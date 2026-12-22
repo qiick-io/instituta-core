@@ -852,6 +852,7 @@ it('adds the lesson and recall tables to an isolated pre-lesson schema', functio
         $drafts->up();
         expect(Schema::hasColumns('agent_lessons', ['draft_signal', 'content_signature']))->toBeTrue()
             ->and(Schema::hasTable('agent_lesson_occurrences'))->toBeTrue()
+            ->and(Schema::hasTable('agent_lesson_submissions'))->toBeTrue()
             ->and(Schema::hasTable('agent_lesson_review_times'))->toBeTrue();
         $drafts->down();
         $recall->down();

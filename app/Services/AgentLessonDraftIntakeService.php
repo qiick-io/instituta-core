@@ -7,13 +7,14 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonSignalData;
+use App\Data\IdempotencyKeyData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
-use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\AgentLesson;
 use App\Models\ApiKey;
+use App\Models\Item;
 use App\Models\Proposal;
 use App\Models\Source;
 use Illuminate\Support\Facades\DB;
@@ -25,8 +26,6 @@ use Normalizer;
  */
 final readonly class AgentLessonDraftIntakeService
 {
-    public const int MAX_DAILY_PER_SUBMITTER = 3;
-
     public const int MAX_OPEN_PER_SUBMITTER = 5;
 
     public const int MAX_DAILY_PER_ORGANISATION = 20;
@@ -43,10 +42,24 @@ final readonly class AgentLessonDraftIntakeService
     }
 
     /**
+     * The task record the caller cites, resolved like any other read of theirs. Its item ID is the
+     * identity every worker shares, whichever reference each one sent.
+     */
+    public function taskItemId(PerimeterData $perimeter, AgentLessonSignalData $signal): string
+    {
+        $task = Item::query()->withinPerimeter($perimeter)->matchingReference($signal->taskReference, $perimeter)->first();
+        if ($task === null || AgentLessonService::isReservedPath($task->path)) {
+            throw new ContractException(ContractErrorCodeEnum::NotFound, 'occurrence_ref is not a task record in your perimeter.');
+        }
+
+        return $task->id;
+    }
+
+    /**
      * Count a report whose text matches an open draft and return that draft. A draft the caller
      * cannot see is ignored, so the answer never reveals that one exists.
      */
-    public function countDuplicate(PerimeterData $perimeter, ApiKey $key, Source $source, AgentLessonData $lesson, AgentLessonSignalData $signal): ?Proposal
+    public function countDuplicate(PerimeterData $perimeter, ApiKey $key, Source $source, AgentLessonData $lesson, string $taskItemId, ?IdempotencyKeyData $binding): ?Proposal
     {
         $matches = AgentLesson::query()->useWritePdo()
             ->where('organisation_id', $source->organisation_id)->where('product_id', $lesson->productId)->where('source_id', $source->id)
@@ -60,38 +73,71 @@ final readonly class AgentLessonDraftIntakeService
         }
 
         // Adding to someone else's draft needs the same live write access as opening one.
-        $attempt = $proposal->replicate()->forceFill(['proposed_by_principal_id' => $perimeter->principalId, 'api_key_id' => $key->id]);
-        $this->publishing->author($attempt, $source, null, $key);
-        $this->recordOccurrence($matches[$proposal->id], $signal);
+        $this->publishing->author($this->asSubmittedBy($proposal, $perimeter, $key), $source, null, $key);
+        $this->recordOccurrence($matches[$proposal->id], $taskItemId);
+        if ($binding !== null) {
+            DB::table('agent_lesson_submissions')->insert([
+                'proposal_id' => $proposal->id, 'api_key_id' => $key->id, 'created_at' => now('UTC'),
+                'idempotency_key' => $binding->key, 'idempotency_fingerprint' => $binding->fingerprint,
+            ]);
+        }
 
         return $proposal;
     }
 
-    public function recordOccurrence(string $lessonId, AgentLessonSignalData $signal): void
+    /**
+     * The draft a retry key was counted on, carrying this caller and the fingerprint of that report.
+     * It is never saved.
+     */
+    public function boundDuplicate(PerimeterData $perimeter, ApiKey $key, IdempotencyKeyData $binding): ?Proposal
+    {
+        $submission = DB::table('agent_lesson_submissions')->useWritePdo()
+            ->where('api_key_id', $key->id)->where('idempotency_key', $binding->key)->first();
+        if ($submission === null) {
+            return null;
+        }
+
+        $proposal = Proposal::query()->useWritePdo()->visibleIn($perimeter)->whereKey((string) $submission->proposal_id)->first()
+            ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'The proposal is no longer available.');
+
+        return $this->asSubmittedBy($proposal, $perimeter, $key)
+            ->forceFill(['id' => $proposal->id, 'idempotency_fingerprint' => $submission->idempotency_fingerprint]);
+    }
+
+    private function asSubmittedBy(Proposal $proposal, PerimeterData $perimeter, ApiKey $key): Proposal
+    {
+        return $proposal->replicate()->forceFill(['proposed_by_principal_id' => $perimeter->principalId, 'api_key_id' => $key->id]);
+    }
+
+    public function recordDraft(string $proposalId, string $lessonId, string $taskItemId): void
+    {
+        DB::table('agent_lesson_submissions')->insert(['proposal_id' => $proposalId, 'created_at' => now('UTC')]);
+        $this->recordOccurrence($lessonId, $taskItemId);
+    }
+
+    private function recordOccurrence(string $lessonId, string $taskItemId): void
     {
         $occurrences = DB::table('agent_lesson_occurrences');
         if ((clone $occurrences)->where('lesson_id', $lessonId)->count() < self::MAX_OCCURRENCES) {
-            $occurrences->insertOrIgnore(['lesson_id' => $lessonId, 'occurrence_hash' => $signal->occurrenceHash]);
+            $occurrences->insertOrIgnore(['lesson_id' => $lessonId, 'task_item_id' => $taskItemId]);
         }
     }
 
-    /**
-     * Bound what automation can put in front of a reviewer. Lessons submitted by hand count
-     * towards the limits and are never refused by them.
-     */
+    /** Bound what automation can put in front of a reviewer. Lessons submitted by hand do not count. */
     public function assertCapacity(PerimeterData $perimeter, ApiKey $key, Source $source): void
     {
-        $lessons = Proposal::query()->useWritePdo()->where('organisation_id', $source->organisation_id)
-            ->where('action', ProposalActionEnum::Create)->whereLike('path', AgentLessonService::PATH_PREFIX.'%')
-            ->whereIn('source_id', Source::query()->where('organisation_id', $source->organisation_id)->where('provider', SourceProviderEnum::Native)->select('id'));
-        // Another key or agent of the same issuer shares the allowance.
-        $submitted = (clone $lessons)->where(fn ($query) => $query->where('proposed_by_principal_id', $perimeter->principalId)
-            ->when($key->created_by !== null, fn ($query) => $query->orWhereIn('api_key_id', ApiKey::query()->where('created_by', $key->created_by)->select('id'))));
-        $since = now()->subDay();
+        $since = now('UTC')->subDay();
+        // Rows without a retry key are the automatic drafts themselves.
+        $drafts = Proposal::query()->useWritePdo()->where('organisation_id', $source->organisation_id)
+            ->whereIn('id', DB::table('agent_lesson_submissions')->whereNull('idempotency_key')->select('proposal_id'));
+        // Another key or agent of the same issuer shares the allowance of the product.
+        $submitted = (clone $drafts)->where('product_id', $source->product_id)
+            ->where(fn ($query) => $query->where('proposed_by_principal_id', $perimeter->principalId)
+                ->when($key->created_by !== null, fn ($query) => $query->orWhereIn('api_key_id', ApiKey::query()->where('created_by', $key->created_by)->select('id'))));
 
-        if ((clone $submitted)->where('created_at', '>', $since)->count() >= self::MAX_DAILY_PER_SUBMITTER
+        if ((clone $submitted)->where('created_at', '>', $since)->count() >= $this->lessons->dailyDraftLimit($source->organisation_id, (string) $source->product_id)
             || $submitted->where('status', ProposalStatusEnum::Open)->count() >= self::MAX_OPEN_PER_SUBMITTER
-            || $lessons->where('created_at', '>', $since)->count() >= self::MAX_DAILY_PER_ORGANISATION) {
+            || $drafts->where('created_at', '>', $since)->count() >= self::MAX_DAILY_PER_ORGANISATION) {
             throw new ContractException(ContractErrorCodeEnum::QuotaExceeded, 'The limit for automatic lesson drafts is reached. Continue the task and leave the lesson for a later one.');
         }
     }

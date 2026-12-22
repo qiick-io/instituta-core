@@ -142,7 +142,7 @@ An eligible owner key can request native trust, visibility or company-level shar
 
 ### Reviewing agent lessons
 
-Select the pilot product in **Review → Proposals** and open the lesson. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Verify the takeaway against the governing rules and the task record before choosing **Approve lesson**. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. The product's normal four-eyes requirements apply.
+Select the pilot product in **Review → Proposals** and open the lesson. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Verify the takeaway against the governing rules and the task record before choosing **Approve lesson**. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. If you issued the key that submitted the lesson, another eligible reviewer must approve it. You can approve it yourself only when you are the sole reviewer and the product does not require four-eyes.
 
 Open an approved lesson's proposal to review the stored text. If you have deletion access, choose **Propose lesson removal** to open a deletion for review. Approval removes the lesson text and its live citation. Rejecting a lesson draft also deletes its text.
 
@@ -154,7 +154,15 @@ An operator can let agents draft lessons from user corrections, reopened tickets
 php artisan instituta:lesson-drafts <product-uuid> user_correction on
 ```
 
-Tell the agent when to draft: "After a user corrects you, submit a lesson with `signal: user_correction` and the ticket ID as `occurrence_ref`. Leave out names and customer details." These are ordinary drafts. Nobody receives them before a reviewer approves them.
+Tell the agent when to draft: "After a user corrects you, submit a lesson with `signal: user_correction` and the path of the ticket summary as `occurrence_ref`. Leave out names and customer details." These are ordinary drafts. Nobody receives them before a reviewer approves them.
+
+The agent must cite a task record it can read, such as a short ticket summary stored in Instituta. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there.
+
+One key issuer can open 3 automatic drafts a day in a product. Change it with `--daily-limit`, from 1 to 20:
+
+```bash
+php artisan instituta:lesson-drafts <product-uuid> user_correction on --daily-limit=6
+```
 
 In **Review → Proposals** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. Then approve or reject each draft on its own page. After a decision the page still links to the rest of the group. The task count helps you decide what to read first. It is not proof.
 

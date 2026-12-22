@@ -94,7 +94,7 @@ final readonly class UpdateAgentLessonSuspensionAction
         if ($proposal->getRawOriginal('client_kind') === 'web') {
             $authorUserId = $proposal->proposedByPrincipal()->useWritePdo()->first()?->user_id;
         }
-        $this->publishing->assertReviewer($perimeter, $reviewer, $proposal, $source, $current, $authorUserId, true, isLessonReapproval: true);
+        $this->publishing->assertReviewer($perimeter, $reviewer, $proposal, $source, $current, $authorUserId, true, isLessonApproval: true);
         $this->lessons->assertReviewedContent($lesson, $reviewHash);
     }
 }

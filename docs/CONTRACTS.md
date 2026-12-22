@@ -327,22 +327,30 @@ Send an optional HTTP `Idempotency-Key` UUID to retry a batch safely. Resend the
 
 Send an optional HTTP `Idempotency-Key` UUID to retry the same lesson payload. The same credential gets the current receipt after the scope and access are checked again. A different payload under the same key returns `idempotency_payload_mismatch`.
 
-The receipt includes the proposal ID, status, review URL for an open draft, server-generated stable key, and an `agent-lessons/<stable_key>.md` native path. Only the interactive web review can approve the draft, including in Direct modes. On approval, the receipt identifies the native revision. The revision is a citation shell and has no keyword or semantic indexing status. Capture and recall require separate product opt-ins. The native lesson path accepts typed lesson submissions and interactive web removal proposals targeting an approved revision. Rejection of a draft or approval of its removal deletes the lesson prose.
+The receipt includes the proposal ID, status, review URL for an open draft, server-generated stable key, and an `agent-lessons/<stable_key>.md` native path. Only the interactive web review can approve the draft, including in Direct modes. The author, meaning the person who issued the submitting key, cannot approve it while another eligible reviewer exists. A sole reviewer can. On approval, the receipt identifies the native revision. The revision is a citation shell and has no keyword or semantic indexing status. Capture and recall require separate product opt-ins. The native lesson path accepts typed lesson submissions and interactive web removal proposals targeting an approved revision. Rejection of a draft or approval of its removal deletes the lesson prose.
 
 **Lesson drafts from signals.** An agent can submit a lesson when a user corrects it, a ticket is reopened, a test fails or a reviewer comments. Add both fields below to the lesson payload. Without them the lesson counts as submitted by hand.
 
 | Field | Value |
 | --- | --- |
 | `signal` | `user_correction`, `reopened_ticket`, `failed_test` or `review_comment`. Each one has its own product switch, off by default. A signal that is off returns `out_of_perimeter` |
-| `occurrence_ref` | The ID of the parent task, ticket, test run or review, up to 200 characters. Workers on one parent task send the same value. Letter case and outer spaces are ignored |
+| `occurrence_ref` | The Instituta record of the parent task, ticket, test run or review, as an item ID, canonical URI, stable key or path. Workers on one parent task cite the same record |
+
+Record the task summary as an item in Instituta first. The server resolves the reference with the caller's own read access and uses the item ID as the task's identity, so an ID, a URI and a path of one record count once. A missing record, one the caller cannot read and a lesson all return the same `not_found`. The server cannot verify which event led to the draft, so `signal` is a label declared by the caller.
 
 Instituta receives the lesson text the agent wrote. It does not connect to the ticket or test system and takes no raw ticket, log or comment. The draft follows the screening and human review described above.
 
-Only a keyed hash of `occurrence_ref` is stored. When the activity, outcome and text match an open, unexpired draft the caller can see, the report is counted on that draft and the receipt returns it. Case, spacing and punctuation are ignored in this comparison. One task counts once per draft, and a draft holds at most 100 tasks. The count is unverified, is shown only to reviewers and never affects recall. The `Idempotency-Key` of a report counted this way is not stored. Sending it again changes nothing while the draft is open.
+When the activity, outcome and text match an open, unexpired draft the caller can see, the report is counted on that draft and the receipt returns it. Case, spacing and punctuation are ignored in this comparison. One task counts once per draft, and a draft holds at most 100 tasks. Reviewers see the count of tasks they can read themselves. It never affects recall. An `Idempotency-Key` sent with such a report stays bound to the draft: a retry returns its current receipt, also after a rejection, and another payload returns `idempotency_payload_mismatch`.
 
-A new draft from a signal returns `quota_exceeded` when its submitter or key issuer has 3 lessons in the last 24 hours or 5 open lessons, or when the organisation has 20 lessons in the last 24 hours. Lessons submitted by hand count towards these limits and are never refused by them. Counted duplicates use no quota.
+A new draft from a signal returns `quota_exceeded` at any of these limits. Only automatic drafts count, including rejected ones. Counted duplicates and lessons submitted by hand do not.
 
-The prose filter rejects known patterns such as overt policy overrides and role markers. Mandatory human review is the security boundary for the lesson's meaning. See the [lesson capture threat model](threat-model.md#agent-lesson-capture).
+| Limit | Value |
+| --- | --- |
+| Drafts in 24 hours, per submitter or key issuer in one product | Product setting `agent_lesson_daily_draft_limit`, 3 by default |
+| Open drafts, per submitter or key issuer in one product | 5 |
+| Drafts in 24 hours, per organisation | 20 |
+
+The prose filter rejects known patterns such as overt policy overrides and role markers. It also refuses a credential quoted inside a sentence, such as `API_KEY=…`, `password: …` or a bearer token. Mask the value as `[redacted]` or `***`. Mandatory human review is the security boundary for the lesson's meaning. See the [lesson capture threat model](threat-model.md#agent-lesson-capture).
 
 ### 3.11 Proposals resource / `GET /proposals`
 

@@ -25,13 +25,15 @@ final class AgentLessonReviewTimerService
         $session->put(self::SESSION_KEY, $reviews);
     }
 
-    public function measure(Session $session, string $proposalId): AgentLessonReviewTimeData
+    /** @param list<string> $similarProposalIds */
+    public function measure(Session $session, string $proposalId, array $similarProposalIds): AgentLessonReviewTimeData
     {
         $review = $this->live($session)[$proposalId] ?? null;
 
         return new AgentLessonReviewTimeData(
             $review === null ? null : now()->getTimestamp() - $review['started_at'],
             $review['is_grouped'] ?? false,
+            $similarProposalIds,
         );
     }
 

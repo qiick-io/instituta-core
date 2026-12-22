@@ -296,7 +296,7 @@ final readonly class NativePublishingPolicyService
         return in_array($reason, ['direct_mode', 'publisher_mode'], true);
     }
 
-    public function assertReviewer(PerimeterData $reviewer, User $person, Proposal $proposal, Source $source, ?Item $current, ?int $authorUserId, bool $isAccepting, bool $isLessonReapproval = false): void
+    public function assertReviewer(PerimeterData $reviewer, User $person, Proposal $proposal, Source $source, ?Item $current, ?int $authorUserId, bool $isAccepting, bool $isLessonApproval = false): void
     {
         if (! $this->allows($reviewer, $proposal, $source, $current, Resource::REVIEW)
             || ($isAccepting && $proposal->action === ProposalActionEnum::Delete && ! $this->allows($reviewer, $proposal, $source, $current, Resource::DELETE))) {
@@ -304,12 +304,12 @@ final readonly class NativePublishingPolicyService
         }
 
         if (($authorUserId === null || $authorUserId === $person->id)
-            && ($this->rule($source)['fourEyes'] || ($isLessonReapproval && $this->hasAlternativeReviewer($person, $proposal, $source, $current)))) {
+            && ($this->rule($source)['fourEyes'] || ($isLessonApproval && $this->hasAlternativeReviewer($person, $proposal, $source, $current)))) {
             throw $this->forbidden();
         }
     }
 
-    /** A sole reviewer may re-approve a lesson when the scope does not require four-eyes. */
+    /** A sole reviewer may approve their own lesson when the scope does not require four-eyes. */
     private function hasAlternativeReviewer(User $person, Proposal $proposal, Source $source, ?Item $current): bool
     {
         $candidates = Principal::query()->useWritePdo()->active()->where('organisation_id', $source->organisation_id)

@@ -114,6 +114,25 @@ final class SecretPiiScanner
         ],
     ];
 
+    /**
+     * Credentials anywhere in a sentence. A masked value or a plain status such as "password: missing" passes.
+     */
+    private const string INLINE_CREDENTIAL = <<<'REGEX'
+        ~
+        (?:
+            (?:pass(?:word|wd|phrase|wort)|pwd|kennwort|secret|token|credentials?|cookie|(?:session|sess)[_-]?id
+                | (?:api|access|private|secret|signing|encryption)[\h_-]?key | api[\h_-]?schlüssel | chiave\h+api)
+            | (?<![\p{L}\p{N}])(?:[\p{L}\p{N}]+_)?pass(?=["'\h]*=)
+        )
+        ["'*_)\]]*\h*(?:=>|:=|[:=])\h*["'*_(\[]*
+        (?!(?:\*{3,}|x{3,}|redacted|masked|hidden|removed|required|missing|invalid|expired|empty|unset|null|none|not\h+set)(?![\p{L}\p{N}_-]))
+        [^\s"'*_(\[)\],;.]
+        | (?<![\p{L}\p{N}])(?:bearer|basic|password|passwd|passwort|secret|token|api[\h_-]?key)\h+(?:(?:is|was|ist|war|è|era)\h+)?["']?
+          (?:(?=[^\s]*\p{N})(?=[^\s]*\p{L})[^\s"']{8,} | (?-i:(?=[^\s]*[a-z][^\s]*[A-Z]))[A-Za-z0-9+/_.=-]{12,})
+        | (?<![\p{L}\p{N}])bearer\h+[a-z0-9+/_.\~=-]{16,}
+        ~ixu
+        REGEX;
+
     /** @var list<array{reason: string, pattern: string}> */
     private const array PERSONAL_DATA_RULES = [
         [
@@ -165,6 +184,12 @@ final class SecretPiiScanner
         }
 
         return null;
+    }
+
+    /** A failed scan counts as a match. */
+    public function hasInlineCredential(#[\SensitiveParameter] string $contents): bool
+    {
+        return preg_match(self::INLINE_CREDENTIAL, $contents) !== 0;
     }
 
     /**

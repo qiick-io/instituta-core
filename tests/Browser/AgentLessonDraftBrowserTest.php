@@ -12,6 +12,7 @@ use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Models\Company;
+use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
@@ -27,16 +28,20 @@ it('leads a reviewer through similar drafts with one approval each', function (s
     $organisation = Organisation::factory()->create();
     $product = Product::factory()->for(Company::factory()->for($organisation))->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute($account, $organisation, RoleEnum::Owner);
-    app(ProvisionNativeSourceAction::class)->execute($product, $account);
+    $source = app(ProvisionNativeSourceAction::class)->execute($product, $account);
     app(SettingsContract::class)->set([
         AgentLessonService::CAPTURE_ENABLED => true, AgentLessonSignalEnum::ReopenedTicket->settingKey() => true,
     ], ScopeRef::of('product', $product->id, $organisation->id));
     $token = app(CreateApiKeyAction::class)->execute(
         $principal, 'Lesson drafts', ScopeTypeEnum::Product, $product->id, RoleEnum::Owner, VisibilityEnum::Internal,
-        scopes: [ApiKeyScopeEnum::BrainWrite->value],
+        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
     )['plain'];
     $proposals = [];
     foreach (['Check eligibility in the current article.', 'Link the current article in the reply.'] as $index => $takeaway) {
+        Item::factory()->create([
+            'source_id' => $source->id, 'company_id' => $product->company_id, 'product_id' => $product->id,
+            'stable_key' => 'ticket-'.$index, 'path' => 'tasks/ticket-'.$index.'.md',
+        ]);
         $proposals[] = $this->postJson('/mcp', [
             'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
             'params' => ['name' => 'instituta_propose', 'arguments' => [

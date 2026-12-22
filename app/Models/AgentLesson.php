@@ -32,6 +32,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $suspended_at
  * @property AgentLessonSignalEnum|null $draft_signal Null for a lesson submitted by hand.
  * @property string|null $content_signature
+ * @property bool $was_grouped A similar draft was decided while this one was open.
  */
 #[Hidden(['situation', 'what_happened', 'takeaway', 'content_signature'])]
 final class AgentLesson extends Model
@@ -61,6 +62,6 @@ final class AgentLesson extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['scope' => 'array', 'expires_at' => 'datetime', 'suspended_at' => 'datetime', 'draft_signal' => AgentLessonSignalEnum::class];
+        return ['scope' => 'array', 'expires_at' => 'datetime', 'suspended_at' => 'datetime', 'draft_signal' => AgentLessonSignalEnum::class, 'was_grouped' => 'boolean'];
     }
 }

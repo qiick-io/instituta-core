@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
@@ -13,9 +14,11 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Models\AgentLesson;
 use App\Models\Company;
+use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Models\User;
 use App\Services\AgentLessonDraftGroupService;
 use App\Services\AgentLessonDraftIntakeService;
@@ -42,6 +45,8 @@ beforeEach(function (): void {
     $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
     $this->product = draftProduct();
     $this->plain = draftKey($this->product);
+    taskRecord('TICKET-1');
+    taskRecord('TICKET-2');
 });
 
 function draftProduct(bool $isEnabled = true): Product
@@ -59,6 +64,18 @@ function draftProduct(bool $isEnabled = true): Product
     return $product;
 }
 
+/** A task summary recorded as an Instituta item. */
+function taskRecord(string $key, ?Product $product = null, VisibilityEnum $visibility = VisibilityEnum::Internal): Item
+{
+    $product ??= test()->product;
+    $source = Source::query()->where('product_id', $product->id)->sole();
+
+    return Item::factory()->create([
+        'source_id' => $source->id, 'company_id' => $product->company_id, 'product_id' => $product->id,
+        'stable_key' => $key, 'path' => 'tasks/'.$key.'.md', 'visibility' => $visibility,
+    ]);
+}
+
 function draftKey(Product $product, bool $canPublish = false): string
 {
     return app(CreateApiKeyAction::class)->execute(
@@ -69,7 +86,7 @@ function draftKey(Product $product, bool $canPublish = false): string
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Internal,
         scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value, ...($canPublish ? [ApiKeyScopeEnum::BrainPublish->value] : [])],
-        pathPrefixes: ['agent-lessons'],
+        pathPrefixes: ['agent-lessons', 'tasks'],
     )['plain'];
 }
 
@@ -124,10 +141,11 @@ const MANUAL = ['signal' => null, 'occurrence_ref' => null];
 
 it('groups the labelled lesson drafts within the eval targets', function (): void {
     $drafts = Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-groups.yaml')['drafts'];
-    $lessons = [];
+    $lessons = $tasks = [];
     foreach ($drafts as $index => $draft) {
         $lessons[$index] = submittedDraft([...MANUAL, 'activity_type' => $draft['activity'], 'situation' => $draft['situation']]);
-        DB::table('agent_lesson_occurrences')->insert(['lesson_id' => $lessons[$index]->id, 'occurrence_hash' => hash('sha256', $draft['task'])]);
+        $tasks[$draft['task']] ??= taskRecord($draft['task'])->id;
+        DB::table('agent_lesson_occurrences')->insert(['lesson_id' => $lessons[$index]->id, 'task_item_id' => $tasks[$draft['task']]]);
     }
     $perimeter = app(BrainRequestScopeService::class)->forScope($this->principal, ScopeTypeEnum::Product, $this->product->id);
     $groups = array_map(fn (AgentLesson $lesson): string => app(BrainPerimeterActorResolverService::class)->forRecipient(
@@ -154,6 +172,7 @@ it('groups the labelled lesson drafts within the eval targets', function (): voi
 it('keeps every signal off until an operator enables it for the product', function (AgentLessonSignalEnum $signal): void {
     $this->product = draftProduct(isEnabled: false);
     $key = draftKey($this->product);
+    taskRecord('TICKET-1');
     $draft = ['signal' => $signal->value];
     $this->artisan('instituta:lesson-drafts', ['product' => $this->product->id, 'signal' => $signal->value, 'state' => 'on'])->assertSuccessful();
     submitDraft($draft, $key)->assertJsonPath('result.isError', true);
@@ -175,11 +194,10 @@ it('refuses an incomplete, unknown or oversized signal before storage', function
 })->with([
     'no task' => [['occurrence_ref' => null]],
     'no signal' => [['signal' => null]],
-    'blank task' => [['occurrence_ref' => "\u{3000} "]],
+    'blank task' => [['occurrence_ref' => '  ']],
     'unknown signal' => [['signal' => 'approved_by_owner']],
     'array task' => [['occurrence_ref' => ['TICKET-1']]],
-    'long task' => [['occurrence_ref' => str_repeat('x', 201)]],
-    'invalid bytes' => [['occurrence_ref' => str_repeat('ﷺ', 60)]],
+    'long task' => [['occurrence_ref' => str_repeat('x', 1001)]],
     'self approval' => [['status' => 'accepted']],
 ]);
 
@@ -189,13 +207,13 @@ it('screens signal drafts and never publishes them, even with a publishing key i
     submitDraft(key: draftKey($this->product, canPublish: true))
         ->assertJsonPath('result.structuredContent.outcome', 'queued_for_review')
         ->assertJsonPath('result.structuredContent.routing_reason', 'lesson_requires_review');
-    $this->assertDatabaseEmpty('items');
+    expect(Item::query()->where('path', 'like', 'agent-lessons/%')->count())->toBe(0);
 });
 
 it('counts one task once and one more task as a second occurrence of the same draft', function (): void {
     $first = submittedDraft();
     // Another worker on the same task, with its own key and trivial wording differences.
-    submitDraft(['what_happened' => 'The draft omitted the  eligibility condition', 'occurrence_ref' => ' ticket-1 ', 'signal' => 'failed_test'], draftKey($this->product))
+    submitDraft(['what_happened' => 'The draft omitted the  eligibility condition', 'occurrence_ref' => 'tasks/TICKET-1.md', 'signal' => 'failed_test'], draftKey($this->product))
         ->assertJsonPath('result.structuredContent.id', $first->proposal_id);
     $this->assertDatabaseCount('agent_lesson_occurrences', 1);
     submitDraft(['occurrence_ref' => 'TICKET-2'])->assertJsonPath('result.structuredContent.id', $first->proposal_id);
@@ -207,23 +225,92 @@ it('counts one task once and one more task as a second occurrence of the same dr
     expect($first->refresh()->what_happened)->toBe('The draft omitted the eligibility condition.');
     decideDraft($first);
     // A decided draft takes no more reports.
-    expect(submittedDraft(['occurrence_ref' => 'TICKET-3'])->id)->not->toBe($first->id);
+    expect(submittedDraft(['occurrence_ref' => 'TICKET-2'])->id)->not->toBe($first->id);
 });
 
-it('stores the task reference only as a hash that differs between products', function (): void {
-    $reference = 'https://support.example.test/tickets/anna-rossi-4711';
-    $first = submittedDraft(['occurrence_ref' => $reference]);
-    submitDraft(['occurrence_ref' => $reference], headers: ['Idempotency-Key' => Str::uuid7()->toString()])->assertDontSee('anna-rossi');
-    $sibling = draftProduct();
-    submitDraft(['occurrence_ref' => $reference, 'scope' => ['product_id' => $sibling->id]], draftKey($sibling))
-        ->assertJsonPath('result.structuredContent.status', 'open')
-        ->assertJsonMissingPath('result.structuredContent.similar')
-        ->assertDontSee($first->proposal_id);
-    expect(DB::table('agent_lesson_occurrences')->distinct()->count('occurrence_hash'))->toBe(2);
-    foreach (Schema::getTableListing(schemaQualified: false) as $table) {
-        expect(json_encode(DB::table($table)->get(), JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES))->not->toContain('anna-rossi');
+it('resolves every reference to one task record and refuses records outside the perimeter', function (): void {
+    $task = Item::query()->where('stable_key', 'TICKET-1')->sole();
+    $first = submittedDraft();
+    foreach ([$task->id, $task->path, 'instituta://items/'.$task->source_id.'/TICKET-1'] as $reference) {
+        submitDraft(['occurrence_ref' => $reference])->assertJsonPath('result.structuredContent.id', $first->proposal_id);
     }
+    expect(DB::table('agent_lesson_occurrences')->get()->map(fn ($row) => (array) $row)->all())
+        ->toBe([['lesson_id' => $first->id, 'task_item_id' => $task->id]]);
+
+    $sibling = draftProduct();
+    $hidden = [
+        taskRecord('SIBLING', $sibling)->id, taskRecord('SECRET', visibility: VisibilityEnum::Restricted)->id,
+        'instituta://items/'.$task->source_id.'/SECRET', 'TICKET-404', Str::uuid7()->toString(),
+    ];
+    $refusals = array_map(fn (string $reference) => submitDraft(['takeaway' => 'Another takeaway.', 'occurrence_ref' => $reference])
+        ->assertJsonPath('result.isError', true)->json('result.content.0.text'), $hidden);
+    // Missing and inaccessible records are indistinguishable.
+    expect(array_unique($refusals))->toBe(['[not_found] occurrence_ref is not a task record in your perimeter.']);
+    $this->assertDatabaseCount('proposals', 1);
 });
+
+it('does not accept a lesson as the task record', function (): void {
+    $lesson = submittedDraft();
+    draftReviewSession();
+    decideDraft($lesson);
+    submitDraft(['takeaway' => 'Another takeaway.', 'occurrence_ref' => $lesson->id])->assertJsonPath('result.isError', true)->assertSee('[not_found]', false);
+});
+
+it('hides tasks the reviewer cannot read from the count', function (): void {
+    $lesson = submittedDraft();
+    DB::table('agent_lesson_occurrences')->insert(['lesson_id' => $lesson->id, 'task_item_id' => taskRecord('ELSEWHERE', draftProduct())->id]);
+    draftReviewSession();
+    $this->get(route('review.proposals.show', $lesson->proposal_id))->assertInertia(fn (Assert $page) => $page->where('lessonGroup.occurrence_count', 1)->etc());
+});
+
+it('binds the retry key of a report counted on an existing draft', function (): void {
+    $first = submittedDraft();
+    $other = draftKey($this->product);
+    $headers = ['Idempotency-Key' => Str::uuid7()->toString()];
+    submitDraft(['occurrence_ref' => 'TICKET-2'], $other, $headers)->assertJsonPath('result.structuredContent.id', $first->proposal_id);
+    submitDraft(['occurrence_ref' => 'TICKET-2'], $other, $headers)->assertJsonPath('result.structuredContent.id', $first->proposal_id)
+        ->assertJsonPath('result.structuredContent.status', 'open');
+    submitDraft(['occurrence_ref' => 'TICKET-1'], $other, $headers)->assertJsonPath('result.isError', true)->assertSee('[idempotency_payload_mismatch]', false);
+    submitDraft([...MANUAL, 'takeaway' => 'Another takeaway.'], $other, $headers)->assertSee('[idempotency_payload_mismatch]', false);
+
+    draftReviewSession();
+    decideDraft($first, 'rejected');
+    // Without the binding this retry would put the rejected text back in the queue.
+    submitDraft(['occurrence_ref' => 'TICKET-2'], $other, $headers)->assertJsonPath('result.structuredContent.id', $first->proposal_id)
+        ->assertJsonPath('result.structuredContent.status', 'rejected');
+    $this->assertDatabaseCount('proposals', 1);
+
+    $keyId = DB::table('agent_lesson_submissions')->whereNotNull('idempotency_key')->value('api_key_id');
+    app(ForgetIdempotencyKeysAction::class)->execute([$keyId]);
+    expect(DB::table('agent_lesson_submissions')->pluck('idempotency_key')->all())->toBe([null]);
+});
+
+it('refuses credentials pasted into any lesson field', function (string $text): void {
+    foreach (['situation', 'what_happened', 'takeaway'] as $field) {
+        submitDraft([$field => $text])->assertJsonPath('result.isError', true)->assertDontSee('synthetic');
+    }
+    submitDraft([...MANUAL, 'what_happened' => $text])->assertJsonPath('result.isError', true);
+    $this->assertDatabaseEmpty('proposals');
+})->with([
+    'The job failed with API_KEY=synthetic-value in the output.',
+    'Login failed, password: synthetic for the test account.',
+    'The request used Bearer syntheticvalue1234 and got a 401.',
+    'The log shows password&#61;synthetic after the retry.',
+]);
+
+it('lets the author approve a lesson only while no other reviewer is eligible', function (array $input): void {
+    $lesson = submittedDraft($input);
+    draftReviewSession();
+    $approval = ['status' => 'accepted', 'lesson_review_hash' => app(AgentLessonService::class)->review($lesson)['review_hash']];
+    $reviewer = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($reviewer, $this->organisation, RoleEnum::Owner);
+    $this->patch(route('review.proposals.update', $lesson->proposal_id), $approval)->assertSessionHasErrors('status');
+    expect(Proposal::query()->findOrFail($lesson->proposal_id)->status)->toBe(ProposalStatusEnum::Open);
+
+    $reviewer->forceFill(['is_active' => false])->save();
+    $this->patch(route('review.proposals.update', $lesson->proposal_id), $approval)->assertSessionHasNoErrors();
+    expect($lesson->refresh()->native_revision_id)->not->toBeNull();
+})->with(['from a signal' => [[]], 'by hand' => [MANUAL]]);
 
 it('does not attach a report to a draft that expired', function (): void {
     $first = submittedDraft();
@@ -231,27 +318,53 @@ it('does not attach a report to a draft that expired', function (): void {
     expect(submittedDraft(['occurrence_ref' => 'TICKET-2'])->id)->not->toBe($first->id);
 });
 
-it('limits automatic drafts per issuer across keys but never a lesson submitted by hand', function (): void {
-    foreach (range(1, AgentLessonDraftIntakeService::MAX_DAILY_PER_SUBMITTER) as $number) {
-        submitDraft(['takeaway' => 'Check condition '.$number.'.'], draftKey($this->product))->assertJsonPath('result.structuredContent.status', 'open');
+it('limits automatic drafts per product and issuer and ignores lessons submitted by hand', function (): void {
+    foreach (range(1, 4) as $number) {
+        submitDraft([...MANUAL, 'takeaway' => 'Check manual condition '.$number.'.'])->assertJsonPath('result.structuredContent.status', 'open');
     }
+    foreach (range(1, AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT) as $number) {
+        $lesson = submittedDraft(['takeaway' => 'Check condition '.$number.'.']);
+    }
+    // A rejected draft still used the reviewer's time.
+    draftReviewSession();
+    decideDraft($lesson, 'rejected');
     $next = ['takeaway' => 'Check one more condition.'];
     submitDraft($next, draftKey($this->product))->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
     // A duplicate adds no work for the reviewer, so it stays available.
     submitDraft(['takeaway' => 'Check condition 1.', 'occurrence_ref' => 'TICKET-2'])->assertJsonPath('result.structuredContent.status', 'open');
     submitDraft($next + MANUAL)->assertJsonPath('result.structuredContent.status', 'open');
-    $this->travel(25)->hours();
-    submitDraft(['takeaway' => 'Check the fifth condition.'])->assertJsonPath('result.structuredContent.status', 'open');
-    submitDraft(['takeaway' => 'Check the sixth condition.'])->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
+
+    $sibling = draftProduct();
+    taskRecord('TICKET-1', $sibling);
+    submitDraft([...$next, 'scope' => ['product_id' => $sibling->id]], draftKey($sibling))->assertJsonPath('result.structuredContent.status', 'open');
+
+    $setting = ['product' => $this->product->id, 'signal' => 'user_correction', 'state' => 'on'];
+    $this->artisan('instituta:lesson-drafts', [...$setting, '--daily-limit' => '21'])->assertFailed();
+    $this->artisan('instituta:lesson-drafts', [...$setting, '--daily-limit' => '4'])->assertSuccessful();
+    submitDraft(['takeaway' => 'Check the fourth condition.'])->assertJsonPath('result.structuredContent.status', 'open');
+    submitDraft(['takeaway' => 'Check the fifth condition.'])->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
+});
+
+it('limits open automatic drafts of one issuer', function (): void {
+    $this->artisan('instituta:lesson-drafts', ['product' => $this->product->id, 'signal' => 'user_correction', 'state' => 'on', '--daily-limit' => '20'])->assertSuccessful();
+    foreach (range(1, AgentLessonDraftIntakeService::MAX_OPEN_PER_SUBMITTER) as $number) {
+        $lesson = submittedDraft(['takeaway' => 'Check condition '.$number.'.']);
+    }
+    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
+    draftReviewSession();
+    decideDraft($lesson);
+    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.structuredContent.status', 'open');
 });
 
 it('limits automatic drafts across the organisation', function (): void {
-    $template = Proposal::query()->findOrFail(submittedDraft(MANUAL)->proposal_id);
+    $template = Proposal::query()->findOrFail(submittedDraft()->proposal_id);
     $other = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Member);
     foreach (range(1, AgentLessonDraftIntakeService::MAX_DAILY_PER_ORGANISATION - 1) as $number) {
-        $template->replicate()->forceFill([
+        $copy = $template->replicate()->forceFill([
             'stable_key' => 'other-'.$number, 'path' => 'agent-lessons/other-'.$number.'.md', 'api_key_id' => null, 'proposed_by_principal_id' => $other->id,
-        ])->save();
+        ]);
+        $copy->save();
+        DB::table('agent_lesson_submissions')->insert(['proposal_id' => $copy->id, 'created_at' => now()]);
     }
     submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
 });
@@ -327,6 +440,20 @@ it('measures review minutes without a lesson, reviewer or time of day', function
     expect(Artisan::output())->toMatch('/baseline\).*1 .*0 .*10\.0 .*10\.0/')->toMatch('/group .*1 .*0 .*4\.0 .*6\.0/')->toContain('-60%')
         ->not->toContain($this->owner->name)->not->toContain($this->owner->email);
 });
+
+it('keeps the last manual draft of a reviewed group out of the solo baseline', function (string $decision): void {
+    $first = submittedDraft(MANUAL);
+    $last = submittedDraft([...MANUAL, 'takeaway' => 'Leave the condition to the linked article.']);
+    draftReviewSession();
+    $this->get(route('review.proposals.show', $first->proposal_id));
+    decideDraft($first, $decision);
+    // A new browser session no longer knows about the group.
+    $this->flushSession();
+    draftReviewSession();
+    $this->get(route('review.proposals.show', $last->proposal_id));
+    decideDraft($last);
+    expect(DB::table('agent_lesson_review_times')->where('is_grouped', true)->count())->toBe(2);
+})->with(['accepted', 'rejected']);
 
 it('records a review that was left open or never opened as not timed', function (): void {
     $idle = submittedDraft();

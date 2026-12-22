@@ -139,6 +139,7 @@ final class ProposeBrainChangeAction
                 throw new ContractException(ContractErrorCodeEnum::NotFound, 'The proposal source is unavailable. Re-read the item before proposing.');
             }
 
+            $taskItemId = null;
             if ($lesson !== null) {
                 $lessons->assertCaptureScope($perimeter, $source, $lesson);
                 $intake = app(AgentLessonDraftIntakeService::class);
@@ -153,7 +154,8 @@ final class ProposeBrainChangeAction
                 $lesson->assertLiveExpiry();
                 $lessons->screen($lesson);
                 if ($signal !== null) {
-                    $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $signal);
+                    $taskItemId = $intake->taskItemId($perimeter, $signal);
+                    $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $taskItemId, $binding);
                     if ($duplicate !== null) {
                         $this->audit->record('instituta_propose', $perimeter, $apiKey, [$duplicate->id]);
 
@@ -249,8 +251,8 @@ final class ProposeBrainChangeAction
                     'draft_signal' => $signal?->signal,
                     'content_signature' => AgentLessonDraftIntakeService::contentSignature($lesson),
                 ])->save();
-                if ($signal !== null) {
-                    app(AgentLessonDraftIntakeService::class)->recordOccurrence($proposal->stable_key, $signal);
+                if ($taskItemId !== null) {
+                    app(AgentLessonDraftIntakeService::class)->recordDraft($proposal->id, $proposal->stable_key, $taskItemId);
                 }
             }
 
@@ -302,7 +304,7 @@ final class ProposeBrainChangeAction
     private function replayLesson(PerimeterData $perimeter, ApiKey $key, IdempotencyKeyData $binding, Source $source, NativePublishingPolicyService $publishing, AgentLessonService $lessons): ?Proposal
     {
         $proposal = Proposal::query()->useWritePdo()->where('api_key_id', $key->id)
-            ->where('idempotency_key', $binding->key)->first();
+            ->where('idempotency_key', $binding->key)->first() ?? app(AgentLessonDraftIntakeService::class)->boundDuplicate($perimeter, $key, $binding);
         if ($proposal === null) {
             return null;
         }
@@ -319,7 +321,8 @@ final class ProposeBrainChangeAction
         $publishing->author($proposal, $source, $current, $key);
         $this->audit->record('instituta_propose', $perimeter, $key, [$proposal->id]);
 
-        return $proposal;
+        // A counted report carries the caller's attribution for the check above. Return the stored draft.
+        return $proposal->exists ? $proposal : Proposal::query()->useWritePdo()->findOrFail($proposal->id);
     }
 
     /** Recheck a same-credential draft or the live create revision under the destination lock. */

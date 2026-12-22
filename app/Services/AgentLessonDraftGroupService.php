@@ -9,6 +9,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Models\AgentLesson;
+use App\Models\Item;
 use App\Models\Proposal;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
@@ -78,24 +79,42 @@ final readonly class AgentLessonDraftGroupService
     }
 
     /** @param list<AgentLesson> $lessons Separate tasks across the drafts. One task reported many times counts once. */
-    public function occurrenceCount(array $lessons): int
+    public function occurrenceCount(PerimeterData $perimeter, array $lessons): int
     {
-        return DB::table('agent_lesson_occurrences')->whereIn('lesson_id', array_column($lessons, 'id'))->distinct()->count('occurrence_hash');
+        return count(array_unique(array_merge(...array_values($this->tasks($perimeter, array_column($lessons, 'id'))))));
+    }
+
+    /**
+     * @param  list<string>  $lessonIds
+     * @return array<string, list<string>> Task records by lesson, limited to those this reviewer may read.
+     */
+    private function tasks(PerimeterData $perimeter, array $lessonIds): array
+    {
+        $rows = DB::table('agent_lesson_occurrences')->whereIn('lesson_id', $lessonIds)->get(['lesson_id', 'task_item_id']);
+        $readable = $rows->isEmpty() ? new Collection : Item::query()->withinPerimeter($perimeter)
+            ->whereIn('items.id', $rows->pluck('task_item_id')->unique())->pluck('items.id')->flip();
+        $tasks = [];
+        foreach ($rows as $row) {
+            if ($readable->has($row->task_item_id)) {
+                $tasks[$row->lesson_id][] = $row->task_item_id;
+            }
+        }
+
+        return $tasks;
     }
 
     /** @return list<non-empty-list<AgentLesson>> */
     private function groups(PerimeterData $perimeter): array
     {
         $drafts = $this->drafts($perimeter);
-        $occurrences = DB::table('agent_lesson_occurrences')->whereIn('lesson_id', $drafts->pluck('id'))->get()
-            ->groupBy('lesson_id')->map(fn (Collection $rows): array => $rows->pluck('occurrence_hash')->all());
+        $tasks = $this->tasks($perimeter, array_column($drafts->all(), 'id'));
         $groups = $words = [];
         foreach ($drafts as $draft) {
             $draftWords = $this->words($draft->situation);
             $position = array_find_key($groups, fn (array $group, int $candidate): bool => $group[0]->activity_type === $draft->activity_type
                 && count($group) < self::MAX_GROUP_SIZE
                 && $this->overlap($words[$candidate], $draftWords) >= (
-                    array_intersect($occurrences->get($group[0]->id, []), $occurrences->get($draft->id, [])) === []
+                    array_intersect($tasks[$group[0]->id] ?? [], $tasks[$draft->id] ?? []) === []
                         ? self::MIN_OVERLAP : self::MIN_OVERLAP_IN_SAME_TASK)) ?? count($groups);
             $groups[$position][] = $draft;
             $words[$position] ??= $draftWords;

@@ -178,7 +178,7 @@ final class ProposalsController extends Controller
 
         return [
             'signal' => $lesson?->draft_signal?->value,
-            'occurrence_count' => $this->lessonGroups->occurrenceCount($lesson === null ? $similar : [$lesson, ...$similar]),
+            'occurrence_count' => $this->lessonGroups->occurrenceCount($perimeter, $lesson === null ? $similar : [$lesson, ...$similar]),
             'similar' => array_map(static fn (AgentLesson $draft): array => [
                 'proposal_id' => $draft->proposal_id,
                 ...Arr::except(app(AgentLessonService::class)->review($draft), ['review_hash']),
@@ -244,7 +244,7 @@ final class ProposalsController extends Controller
                     status: ProposalStatusEnum::from($request->validated('status')),
                     note: $request->validated('note'),
                     lessonReviewHash: $request->validated('lesson_review_hash'),
-                    lessonReviewTime: $isLessonDraft ? $this->lessonTimer->measure($request->session(), $model->id) : null,
+                    lessonReviewTime: $isLessonDraft ? $this->lessonTimer->measure($request->session(), $model->id, $similarIds) : null,
                 ),
                 $user,
             );

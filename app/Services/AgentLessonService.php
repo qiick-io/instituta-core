@@ -37,6 +37,10 @@ final readonly class AgentLessonService
 
     public const string RECALL_ENABLED = 'is_agent_lesson_recall_enabled';
 
+    public const string DAILY_DRAFT_LIMIT = 'agent_lesson_daily_draft_limit';
+
+    public const int DEFAULT_DAILY_DRAFT_LIMIT = 3;
+
     public function __construct(private ProposalContentScreeningService $screening) {}
 
     public static function isReservedPath(string $path): bool
@@ -77,7 +81,9 @@ final readonly class AgentLessonService
 
     public function screen(#[\SensitiveParameter] AgentLessonData $data): void
     {
-        $this->screening->assertSafe([$data->situation, $data->whatHappened, $data->takeaway]);
+        $fields = [$data->situation, $data->whatHappened, $data->takeaway];
+        $this->screening->assertSafe($fields);
+        $this->screening->assertNoInlineCredentials($fields);
     }
 
     /** Apply current screening to prose approved on an earlier version. */
@@ -91,6 +97,7 @@ final readonly class AgentLessonService
                 }
             }
             $this->screening->assertSafe($fields);
+            $this->screening->assertNoInlineCredentials($fields);
         } catch (ContractException) {
             return false;
         }
@@ -181,10 +188,22 @@ final readonly class AgentLessonService
     /** Use the primary so a product opt-out takes effect on the next request. */
     public function isEnabled(string $organisationId, string $productId, string $key): bool
     {
+        return $this->setting($organisationId, $productId, $key) === true;
+    }
+
+    public function dailyDraftLimit(string $organisationId, string $productId): int
+    {
+        $limit = $this->setting($organisationId, $productId, self::DAILY_DRAFT_LIMIT);
+
+        return is_int($limit) ? $limit : self::DEFAULT_DAILY_DRAFT_LIMIT;
+    }
+
+    private function setting(string $organisationId, string $productId, string $key): mixed
+    {
         return Setting::query()->useWritePdo()
             ->where('scope', ScopeTypeEnum::Product->value)->where('scope_id', $productId)
             ->where('organisation_id', $organisationId)->where('group', self::GROUP)->where('key', $key)
-            ->first(['value'])?->value === true;
+            ->first(['value'])?->value;
     }
 
     private function assertPilot(Source $source, string $productId): void

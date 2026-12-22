@@ -153,6 +153,8 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             ...array_map(static fn (AgentLessonSignalEnum $signal): string => $signal->settingKey(), AgentLessonSignalEnum::cases())] as $key) {
             $definitions[] = Definition::bool($key)->in(AgentLessonService::GROUP)->scopes('product')->default(false);
         }
+        $definitions[] = Definition::int(AgentLessonService::DAILY_DRAFT_LIMIT)->in(AgentLessonService::GROUP)->scopes('product')
+            ->default(AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT);
 
         return $definitions;
     }

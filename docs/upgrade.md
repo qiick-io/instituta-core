@@ -28,9 +28,11 @@ Reviewers can suspend or resume recall for an individual published lesson from i
 
 ## Agent lesson drafts from signals
 
-Run the normal upgrade to add the draft source and duplicate signature to lessons, and the tables for task counts and review times. Existing lessons are unchanged. All four signals stay off. Enable one with `php artisan instituta:lesson-drafts <product-uuid> <signal> on`.
+Run the normal upgrade to add the draft source and duplicate signature to lessons, and the tables for task records, submissions and review times. Existing lessons are unchanged. All four signals stay off. Enable one with `php artisan instituta:lesson-drafts <product-uuid> <signal> on`.
 
-Task hashes and duplicate signatures use `APP_KEY`. After a key rotation, a repeated report opens a new draft instead of being counted on the old one.
+Two rules now apply to every lesson. The person who issued the submitting key cannot approve it while another eligible reviewer exists. Lessons that quote a credential inside a sentence are refused, and an already approved one with such text is no longer recalled.
+
+Duplicate signatures use `APP_KEY`. After a key rotation, a repeated report opens a new draft instead of being counted on the old one.
 
 ## qiick package release candidates
 

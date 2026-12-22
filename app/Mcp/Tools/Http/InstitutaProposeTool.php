@@ -84,7 +84,7 @@ class InstitutaProposeTool extends Tool
             'scope' => $schema->object(['product_id' => $schema->string()->format('uuid')->required()])->description('Lesson only. The credential’s exact opted-in product.'),
             'expires_at' => $schema->string()->format('date-time')->description('Lesson only. UTC expiry with whole seconds and a trailing Z within 90 days.'),
             'signal' => $schema->string()->enum(AgentLessonSignalEnum::class)->description('Lesson only. Send it with occurrence_ref when the draft comes from one of these events. The product must have that source enabled.')->nullable(),
-            'occurrence_ref' => $schema->string()->description('Lesson only, required with signal. ID of the parent task, ticket, test run or review, shared by every worker on it, so one task counts once. Stored only as a keyed hash.')->nullable(),
+            'occurrence_ref' => $schema->string()->description('Lesson only, required with signal. Item ID, URI, stable key or path of the Instituta record of the parent task, ticket, test run or review. You must be able to read it. Reports about one record count once.')->nullable(),
             'documents' => $schema->array()->min(1)->max(ProposeNativeBatchAction::MAX_DOCUMENTS)
                 ->items($schema->object($document))->description('Batch of native creates. Omit other arguments. An optional HTTP Idempotency-Key UUID makes the batch retryable.'),
             'action' => $schema->string()->description('create|update|delete|restore. Required for a single proposal.'),
@@ -178,11 +178,12 @@ class InstitutaProposeTool extends Tool
             $input = $request->all();
             $lesson = AgentLessonData::fromInput(Arr::except($input, ['signal', 'occurrence_ref']));
             $signal = isset($input['signal']) || isset($input['occurrence_ref'])
-                ? AgentLessonSignalData::fromInput($lesson->productId, $input['signal'] ?? null, $input['occurrence_ref'] ?? null)
+                ? AgentLessonSignalData::fromInput($input['signal'] ?? null, $input['occurrence_ref'] ?? null)
                 : null;
             $rawText = [$input['situation'], $input['what_happened'], $input['takeaway']];
             assert(is_string($rawText[0]) && is_string($rawText[1]) && is_string($rawText[2]));
             app(ProposalContentScreeningService::class)->assertSafe($rawText);
+            app(ProposalContentScreeningService::class)->assertNoInlineCredentials($rawText);
 
             $header = trim((string) request()->header(IdempotencyKeyService::HEADER));
             $key = $header === '' ? null : app(IdempotencyKeyService::class)->canonicalKey($header);
@@ -191,7 +192,7 @@ class InstitutaProposeTool extends Tool
             }
             $idempotency = $key === null ? null : new IdempotencyKeyData($key, hash_hmac(
                 'sha256', json_encode([
-                    'lesson', $lesson->fields(), $rawText, ...($signal === null ? [] : [$signal->signal->value, $signal->occurrenceHash]),
+                    'lesson', $lesson->fields(), $rawText, ...($signal === null ? [] : [$signal->signal->value, $signal->taskReference]),
                 ], JSON_THROW_ON_ERROR), (string) config('app.key'),
             ));
 

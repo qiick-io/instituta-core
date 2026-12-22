@@ -201,7 +201,7 @@ final class UpdateProposalStatusAction
         if ($decision->status === ProposalStatusEnum::Accepted) {
             $current = $policy->currentItem($document, $source);
             $author = $policy->author($document, $source, $current, $key);
-            $policy->assertReviewer($perimeter, $actor, $document, $source, $current, $author['person']->id, true);
+            $policy->assertReviewer($perimeter, $actor, $document, $source, $current, $author['person']->id, true, isLessonApproval: $lesson !== null);
             app(PublishNativeProposalAction::class)->execute(
                 $document, $source, $current, $perimeter->principalId, $decision->note, lessonReviewHash: $decision->lessonReviewHash,
             );
@@ -235,10 +235,13 @@ final class UpdateProposalStatusAction
         DB::table('agent_lesson_review_times')->insert([
             'product_id' => $lesson->product_id,
             'draft_signal' => $lesson->draft_signal?->value,
-            'is_grouped' => $decision->lessonReviewTime->isGrouped ?? false,
+            'is_grouped' => $lesson->was_grouped || ($decision->lessonReviewTime->isGrouped ?? false),
             'is_approved' => $decision->status === ProposalStatusEnum::Accepted,
             'seconds' => $decision->lessonReviewTime?->seconds,
             'reviewed_on' => now('UTC')->toDateString(),
         ]);
+        // The last draft of a group has nothing left beside it, but it was still read with the others.
+        AgentLesson::query()->where('product_id', $lesson->product_id)
+            ->whereIn('proposal_id', $decision->lessonReviewTime->similarProposalIds ?? [])->update(['was_grouped' => true]);
     }
 }
