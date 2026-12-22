@@ -274,7 +274,7 @@ it('counts overflowing words in MySQL and reads only those within the term limit
         ->and($postings->pluck('item_id')->unique()->all())->toBe([$visible->id]);
 });
 
-it('keeps the term limit when matches are committed between the count and the read', function (int $lateMatches, array $expected): void {
+it('drops only the word that grows past the limit between the count and the read', function (int $lateMatches): void {
     [$source] = mysqlKeywordEvalScope();
     $item = Item::factory()->for($source)->create(['title' => 'Rigging notes']);
     $write = static fn (string $body, int $count): mixed => app(SearchIndexWriterService::class)
@@ -283,6 +283,7 @@ it('keeps the term limit when matches are committed between the count and the re
             ->create());
     $write('Tension', 1);
     $write('Bamboo', 2);
+    $write('Tension spar', 3);
     $template = ItemSection::query()->where('item_id', $item->id)->where('body', 'Tension')->sole();
 
     $reader = DB::connection();
@@ -308,7 +309,7 @@ it('keeps the term limit when matches are committed between the count and the re
     });
 
     $driver = app(MysqlKeywordSearchDriver::class);
-    $queries = MysqlKeywordLexemesService::partialQueries($source->organisation_id, ['tension', 'bamboo']);
+    $queries = MysqlKeywordLexemesService::partialQueries($source->organisation_id, ['tension', 'bamboo', 'spar']);
     $allowedItems = DB::table('items')->select('items.id');
     $reader->statement('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
 
@@ -320,12 +321,10 @@ it('keeps the term limit when matches are committed between the count and the re
     }
 
     expect($statements)->toHaveCount(2)
-        ->and($statements[1])->toEndWith('LIMIT '.(2 * 512 + 1))
-        ->and(collect($postings)->countBy('term')->all())->toBe($expected);
-})->with([
-    'the read reaches its row limit' => [1100, []],
-    'one word grows past its own limit' => [600, [1 => 2]],
-]);
+        ->and($postings)->toHaveCount(5)
+        // Three sections hold both the grown word and a rare one. Only the rare posting remains.
+        ->and(collect($postings)->countBy('term')->sortKeys()->all())->toBe([1 => 2, 2 => 3]);
+})->with([600, 1100, 2000]);
 
 it('keeps the fallback within the statement budget in a large organisation', function (): void {
     [$source, $key] = mysqlKeywordEvalScope();

@@ -289,7 +289,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     /**
      * Authorized postings of the terms that stay within the term limit inside the perimeter.
      * MySQL counts every term first. Another session can add matches before the second statement,
-     * so that statement has its own row limit and terms that grew past theirs are dropped.
+     * so that statement counts again and leaves out only the terms that have grown past the limit.
      *
      * MySQL copies the whole perimeter into each reference to it. Both statements name it once.
      * One probe per term held over 100 MiB while a sentence query was prepared.
@@ -304,15 +304,15 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         $isMatch = 'MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)';
         $source = "FROM mysql_keyword_sections INNER JOIN ({$eligible->toSql()}) AS eligible_posting_items"
             ." ON eligible_posting_items.id = mysql_keyword_sections.item_id WHERE $isMatch";
-        $read = static function (string $columns, array $queries, int $timeout, int $rowLimit) use ($source, $eligible): array {
+        $read = static function (string $select, array $queries, int $timeout) use ($eligible): array {
             return DB::selectFromWriteConnection(
-                "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ $columns $source LIMIT $rowLimit",
+                "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ $select",
                 [...array_values($queries), ...$eligible->getBindings(), implode(' ', $queries)],
             );
         };
 
         $counts = implode(', ', array_map(static fn (int $position): string => "SUM($isMatch > 0) AS term_$position", array_keys($wordQueries)));
-        $frequencies = (array) ($read($counts, $wordQueries, $timeout, 1)[0] ?? []);
+        $frequencies = (array) ($read("$counts $source", $wordQueries, $timeout)[0] ?? []);
         $scopedQueries = array_filter($wordQueries, static function (int $position) use ($frequencies): bool {
             $frequency = (int) ($frequencies["term_$position"] ?? 0);
 
@@ -324,22 +324,19 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             return [];
         }
 
-        $matches = implode(', ', array_map(static fn (int $position): string => "$isMatch > 0 AS term_$position", array_keys($scopedQueries)));
-        $rowLimit = count($scopedQueries) * self::PARTIAL_TERM_LIMIT;
-        $sections = $read("mysql_keyword_sections.section_id, mysql_keyword_sections.item_id, $matches", $scopedQueries, $timeout, $rowLimit + 1);
-
-        // A cut-off result understates every term's frequency, so none of them can be ranked.
-        if (count($sections) > $rowLimit) {
-            return [];
-        }
-
+        $positions = array_keys($scopedQueries);
+        $matches = implode(', ', array_map(static fn (int $position): string => "$isMatch > 0 AS term_$position", $positions));
+        $totals = implode(', ', array_map(static fn (int $position): string => "SUM(term_$position) OVER () AS total_$position", $positions));
+        $isWithinLimit = implode(' OR ', array_map(
+            static fn (int $position): string => "(term_$position = 1 AND total_$position <= ".self::PARTIAL_TERM_LIMIT.')',
+            $positions,
+        ));
+        $sections = $read("* FROM (SELECT matched.*, $totals FROM (SELECT mysql_keyword_sections.section_id, mysql_keyword_sections.item_id, $matches $source) AS matched) AS counted WHERE $isWithinLimit", $scopedQueries, $timeout);
         $postings = [];
 
-        foreach (array_keys($scopedQueries) as $position) {
-            $matching = array_filter($sections, static fn (\stdClass $section): bool => (int) $section->{"term_$position"} === 1);
-
-            if (count($matching) <= self::PARTIAL_TERM_LIMIT) {
-                foreach ($matching as $section) {
+        foreach ($sections as $section) {
+            foreach ($positions as $position) {
+                if ((int) $section->{"term_$position"} === 1 && (int) $section->{"total_$position"} <= self::PARTIAL_TERM_LIMIT) {
                     $postings[] = (object) ['section_id' => $section->section_id, 'item_id' => $section->item_id, 'term' => $position];
                 }
             }
