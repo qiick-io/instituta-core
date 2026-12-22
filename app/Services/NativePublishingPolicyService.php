@@ -16,8 +16,8 @@ use App\Enums\ProposalActionEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\NativeAuthorityRefusedException;
+use App\Models\AgentLesson;
 use App\Models\ApiKey;
-use App\Models\ContractCall;
 use App\Models\Item;
 use App\Models\ItemRevision;
 use App\Models\Principal;
@@ -297,7 +297,7 @@ final readonly class NativePublishingPolicyService
         return in_array($reason, ['direct_mode', 'publisher_mode'], true);
     }
 
-    public function assertReviewer(PerimeterData $reviewer, User $person, Proposal $proposal, Source $source, ?Item $current, ?int $authorUserId, bool $isAccepting, bool $isLessonReapproval = false): void
+    public function assertReviewer(PerimeterData $reviewer, User $person, Proposal $proposal, Source $source, ?Item $current, ?int $authorUserId, bool $isAccepting, ?AgentLesson $lesson = null): void
     {
         if (! $this->allows($reviewer, $proposal, $source, $current, Resource::REVIEW)
             || ($isAccepting && $proposal->action === ProposalActionEnum::Delete && ! $this->allows($reviewer, $proposal, $source, $current, Resource::DELETE))) {
@@ -305,13 +305,13 @@ final readonly class NativePublishingPolicyService
         }
 
         if (($authorUserId === null || $authorUserId === $person->id)
-            && ($this->rule($source)['fourEyes'] || ($isLessonReapproval && $this->hasAlternativeReviewer($person, $proposal, $source, $current)))) {
+            && ($this->rule($source)['fourEyes'] || ($lesson !== null && $this->hasAlternativeReviewer($person, $proposal, $source, $current, $lesson)))) {
             throw $this->forbidden();
         }
     }
 
-    /** A sole reviewer may re-approve a lesson when the scope does not require four-eyes. */
-    private function hasAlternativeReviewer(User $person, Proposal $proposal, Source $source, ?Item $current): bool
+    /** A sole reviewer may approve their own lesson when the scope does not require four-eyes. */
+    private function hasAlternativeReviewer(User $person, Proposal $proposal, Source $source, ?Item $current, AgentLesson $lesson): bool
     {
         $candidates = Principal::query()->useWritePdo()->active()->where('organisation_id', $source->organisation_id)
             ->where('type', Principal::HUMAN_TYPE)->where('user_id', '<>', $person->id)
@@ -322,7 +322,8 @@ final readonly class NativePublishingPolicyService
             $perimeter = $this->scopes->forScope($candidate, $proposal->scope_type, $proposal->scope_id);
             if ($user !== null && $perimeter !== null && $perimeter->role !== RoleEnum::Guest
                 && $this->actors->forRecipient($user, fn (): bool => $this->allows($perimeter, $proposal, $source, $current, Resource::WRITE)
-                    && $this->allows($perimeter, $proposal, $source, $current, Resource::REVIEW))) {
+                    && $this->allows($perimeter, $proposal, $source, $current, Resource::REVIEW)
+                    && app(AgentLessonService::class)->isReadable($perimeter, $lesson))) {
                 return true;
             }
         }
@@ -459,13 +460,7 @@ final readonly class NativePublishingPolicyService
 
     private function isWebDraft(Proposal $proposal): bool
     {
-        $kind = $proposal->getRawOriginal('client_kind');
-
-        return $proposal->api_key_id === null && ($kind === 'web' || ($kind === null
-            // Before client_kind was populated, distinguish a web draft from a deleted credential's draft.
-            && ContractCall::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id)
-                ->where('principal_id', $proposal->proposed_by_principal_id)->whereNull('api_key_id')
-                ->where('tool_or_endpoint', 'POST /review/proposals')->whereJsonContains('item_ids', $proposal->id)->exists()));
+        return $proposal->api_key_id === null && $proposal->getRawOriginal('client_kind') === 'web';
     }
 
     private function binding(ApiKey $key): ?GrantBindingData

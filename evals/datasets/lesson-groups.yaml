@@ -1,0 +1,132 @@
+# Synthetic lesson drafts. `topic` is the label: drafts with one topic belong in one review group.
+# `task` names the parent task. Targets: at most 5% wrong pairs, at least 60% of similar pairs found.
+drafts:
+    - {
+          topic: returns,
+          activity: support,
+          task: t1,
+          situation: Drafting a return reply from the product help article.,
+      }
+    - {
+          topic: returns,
+          activity: support,
+          task: t2,
+          situation: 'Drafting a return reply, from the product help article!',
+      }
+    - {
+          topic: returns,
+          activity: support,
+          task: t3,
+          situation: Drafting a return reply from the current product help article.,
+      }
+    - {
+          topic: returns,
+          activity: support,
+          task: t1,
+          situation: Writing a return reply from the help article for a product.,
+      }
+    - {
+          topic: delivery,
+          activity: support,
+          task: t4,
+          situation: Drafting a delivery delay reply from the carrier status page.,
+      }
+    - {
+          topic: delivery,
+          activity: support,
+          task: t5,
+          situation: Drafting a delivery delay reply from the public carrier status page.,
+      }
+    - {
+          topic: warranty,
+          activity: support,
+          task: t1,
+          situation: Drafting a warranty reply from the signed repair report.,
+      }
+    - {
+          topic: discount,
+          activity: sales,
+          task: t6,
+          situation: Preparing a renewal offer with a discount above the approved limit.,
+      }
+    - {
+          topic: discount,
+          activity: sales,
+          task: t7,
+          situation: Preparing a renewal offer with a discount above the approved team limit.,
+      }
+    - {
+          topic: handoff,
+          activity: sales,
+          task: t8,
+          situation: Preparing a renewal handoff for the delivery team.,
+      }
+    - {
+          topic: migration,
+          activity: coding,
+          task: t9,
+          situation: Running a migration against the worktree database.,
+      }
+    - {
+          topic: migration,
+          activity: coding,
+          task: t10,
+          situation: Running a migration against the shared worktree database.,
+      }
+    - {
+          topic: flaky,
+          activity: coding,
+          task: t11,
+          situation: Running a browser test against the preview build.,
+      }
+    - {
+          topic: rimborso,
+          activity: support,
+          task: t12,
+          situation: Rispondere a una richiesta di rimborso oltre il limite previsto.,
+      }
+    - {
+          topic: rimborso,
+          activity: support,
+          task: t13,
+          situation: Rispondere a una richiesta di rimborso oltre il limite.,
+      }
+    - {
+          topic: rechnung,
+          activity: administration,
+          task: t14,
+          situation: Eine Rechnung mit abweichender Lieferadresse prüfen.,
+      }
+    - {
+          topic: rechnung,
+          activity: administration,
+          task: t15,
+          situation: Eine Rechnung mit abweichender Lieferadresse erneut prüfen.,
+      }
+    - {
+          topic: vertrag,
+          activity: legal,
+          task: t16,
+          situation: Einen Vertrag mit abweichender Haftungsgrenze prüfen.,
+      }
+    # The wording matches a support draft, but another activity must stay apart.
+    - {
+          topic: editorial,
+          activity: writing,
+          task: t17,
+          situation: Drafting a return reply from the product help article.,
+      }
+    # Shares most common words with both the return and the delivery drafts, but not the topic.
+    - {
+          topic: carrier-returns,
+          activity: support,
+          task: t18,
+          situation: Drafting a return reply from the carrier status page.,
+      }
+    # Same topic in other words. Word matching is expected to miss this one.
+    - {
+          topic: returns,
+          activity: support,
+          task: t19,
+          situation: Answering a customer who wants to send an item back.,
+      }

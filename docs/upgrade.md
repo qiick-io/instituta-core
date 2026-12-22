@@ -14,11 +14,25 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## Brain usage history
+
+Run the normal upgrade. It adds columns to `contract_calls` and creates the daily usage tables. Recording starts with the new release. Calls made before it are counted by day, without a client label or sections. The first rollup counts all existing calls in small batches. Sections are stored as hashes keyed with `APP_KEY`, so a [key rotation](runbooks/secrets.md#brain-usage-after-an-app_key-rotation) starts new section histories.
+
+**Brain calls are now deleted after 13 months.** They were kept for the organisation's lifetime before. Session replay and the personal data export no longer show older calls. Export them before upgrading if you must keep them longer. A call is deleted only after the daily totals include it. Daily totals are kept for 25 months. The scheduler runs `instituta:roll-up-brain-stats` every hour and `instituta:prune-brain-stats` every day. Use `php artisan instituta:prune-brain-stats --dry-run` to see what a prune would delete.
+
 ## Agent lesson recall
 
 Run the normal upgrade to add the delivery table and the lesson suspension field. Existing lesson submissions, human approvals and credentials are kept. Product recall stays off by default. Run `php artisan instituta:lesson-recall <product-uuid> on` for the pilot product or use `off` to suspend its recall. For an activity-scoped pilot key, set `--lesson-activity` when issuing a product credential through `instituta:key:create`.
 
 Reviewers can suspend or resume recall for an individual published lesson from its proposal review page. Each change is audited and takes effect on the next context request, including in pinned sessions. Before serving MCP traffic after a restore, keep recall disabled until later lesson withdrawals, suspension changes, erasure actions and credential revocations have been reapplied. Restored lesson records remain subject to current screening and expiry.
+
+## Agent lesson drafts from signals
+
+Run the normal upgrade to add the draft source and duplicate signature to lessons, and the tables for task records, submissions and review times. Existing lessons are unchanged. All four signals stay off. Enable one with `php artisan instituta:lesson-drafts <product-uuid> <signal> on`.
+
+Two rules now apply to every lesson. The person who issued the submitting key cannot approve it while another eligible reviewer exists. Lessons that quote a credential inside a sentence are refused, and an already approved one with such text is no longer recalled.
+
+Duplicate signatures use `APP_KEY`. After a key rotation, a repeated report opens a new draft instead of being counted on the old one.
 
 ## qiick package release candidates
 
@@ -118,7 +132,7 @@ New native documents start as untrusted notes, including in an authoritative sto
 
 If MCP requests fail on Laravel Cloud or a Cloudflare-fronted host with HTTP 403 and `error code: 1010`, turn off Browser Integrity Check for the Instituta environment. [Troubleshooting](troubleshooting.md#mcp-returns-http-403-with-cloudflare-error-1010)
 
-A reviewer can decide an older web draft when its submission audit is available. If that audit has expired, submit a new draft in the web editor.
+The upgrade marks older web drafts from their submission audit, so a reviewer can still decide them after that audit expires. If a draft had no audit left at the time of the upgrade, submit a new draft in the web editor.
 
 ## In-app assistant and security headers
 

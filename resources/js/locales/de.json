@@ -1370,7 +1370,24 @@
                 "proposeRemoval": "Entfernung des Lernhinweises vorschlagen",
                 "suspendRecall": "Abruf des Lernhinweises aussetzen",
                 "resumeRecall": "Lernhinweis genehmigen und Abruf fortsetzen",
-                "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt."
+                "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt.",
+                "hidden": "Der Text ist ausgeblendet, weil Sie den zugrunde liegenden Aufgabeneintrag nicht lesen können. Nur Personen mit Zugriff darauf können diesen Lernhinweis prüfen.",
+                "draftedFrom": "Von einem Agenten entworfen, Auslöser: {{signal}}.",
+                "signals": {
+                    "user_correction": "Korrektur durch Nutzer",
+                    "reopened_ticket": "wieder geöffnetes Ticket",
+                    "failed_test": "fehlgeschlagener Test",
+                    "review_comment": "Review-Kommentar"
+                },
+                "occurrences_one": "Aus {{count}} eigenständigen Aufgabe gemeldet. Die Zahl ist ungeprüft und beeinflusst den Abruf nicht.",
+                "occurrences_other": "Aus {{count}} eigenständigen Aufgaben gemeldet. Die Zahl ist ungeprüft und beeinflusst den Abruf nicht.",
+                "similarTitle_one": "{{count}} ähnlicher Entwurf wartet auf Prüfung",
+                "similarTitle_other": "{{count}} ähnliche Entwürfe warten auf Prüfung",
+                "similarHint": "Lesen Sie die Entwürfe zusammen und prüfen Sie, ob sie sich widersprechen. Jeder Entwurf braucht eine eigene Entscheidung.",
+                "openSimilar": "Diesen Entwurf prüfen",
+                "openSimilarLabel": "Diesen Entwurf prüfen: {{takeaway}}",
+                "similarBadge_one": "{{count}} ähnlicher",
+                "similarBadge_other": "{{count}} ähnliche"
             },
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",
             "diffTooLarge": "Die Datei ist zu groß für einen Vergleich hier; öffne den Branch oder Pull Request.",

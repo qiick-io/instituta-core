@@ -1370,7 +1370,24 @@
                 "proposeRemoval": "Propose lesson removal",
                 "suspendRecall": "Suspend lesson recall",
                 "resumeRecall": "Approve and resume recall",
-                "recallSuspended": "Lesson recall is suspended."
+                "recallSuspended": "Lesson recall is suspended.",
+                "hidden": "The text is hidden because you cannot read the task record it came from. Only its readers can review this lesson.",
+                "draftedFrom": "Drafted by an agent from: {{signal}}.",
+                "signals": {
+                    "user_correction": "user correction",
+                    "reopened_ticket": "reopened ticket",
+                    "failed_test": "failed test",
+                    "review_comment": "review comment"
+                },
+                "occurrences_one": "Reported from {{count}} separate task. The count is unverified and does not affect recall.",
+                "occurrences_other": "Reported from {{count}} separate tasks. The count is unverified and does not affect recall.",
+                "similarTitle_one": "{{count}} similar draft waiting for review",
+                "similarTitle_other": "{{count}} similar drafts waiting for review",
+                "similarHint": "Read them together and check whether they disagree. Each draft needs its own decision.",
+                "openSimilar": "Review this draft",
+                "openSimilarLabel": "Review this draft: {{takeaway}}",
+                "similarBadge_one": "{{count}} similar",
+                "similarBadge_other": "{{count}} similar"
             },
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",
             "diffTooLarge": "The file is too large to compare here; open the branch or pull request.",

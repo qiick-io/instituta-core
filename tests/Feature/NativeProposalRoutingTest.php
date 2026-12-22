@@ -29,6 +29,7 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Models\User;
+use App\Models\VaultVersion;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -260,6 +261,63 @@ it('publishes an Explorer edit pinned to the displayed native revision', functio
         ->and($item->sections()->sole()->body)->toContain('Decisions confirmed.');
 })->group('connector-runtime-native');
 
+it('upgrades legacy native section anchors for live and pinned reads, context and section edits', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    config([
+        'ai.embeddings.enabled' => false,
+        'app.url' => 'https://brain.example.com',
+        'app.key' => 'base64:'.base64_encode(random_bytes(32)),
+    ]);
+    Process::fake();
+    Queue::fake();
+
+    $gapsMarkdown = "## `instituta_gaps`\n\nTriage unresolved reports.";
+    $readMarkdown = "## `instituta_read`\n\nRetrieve the requested content.";
+    $revision = nativeRoutingCall($this->plain, ['target' => 'native', 'body' => "# Tools\n\n$gapsMarkdown\n\n$readMarkdown"])
+        ->assertJsonPath('result.structuredContent.status', 'applied')
+        ->json('result.structuredContent.revision_id');
+    $item = Item::query()->sole();
+    $vault = VaultVersion::query()->where('organisation_id', $item->organisation_id)->whereNotNull('sequence')->sole();
+
+    // The old publisher overwrote the first code-only section with the second at the shared anchor.
+    $item->sections()->where('anchor', 'tools/instituta-gaps')->sole()->delete();
+    $item->sections()->where('anchor', 'tools/instituta-read')->sole()->update(['anchor' => 'tools/section', 'heading' => 'Body']);
+    $readArguments = ['id' => $item->id, 'anchor' => 'tools/instituta-gaps'];
+    nativeRoutingCall($this->plain, $readArguments, 'instituta_read')->assertJsonPath('result.structuredContent.section', null);
+
+    $upgrade = fn () => $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();
+    $upgrade();
+
+    $sectionIds = $item->sections()->orderBy('position')->pluck('id', 'anchor')->all();
+    expect(array_keys($sectionIds))->toBe(['tools', 'tools/instituta-gaps', 'tools/instituta-read']);
+    $upgrade();
+    expect($item->sections()->orderBy('position')->pluck('id', 'anchor')->all())->toBe($sectionIds)
+        ->and($item->refresh()->citation()['revision_id'])->toBe($revision);
+    $this->assertDatabaseCount('item_revisions', 1);
+
+    foreach ([$readArguments, [...$readArguments, 'as_of' => $vault->label]] as $arguments) {
+        nativeRoutingCall($this->plain, $arguments, 'instituta_read')
+            ->assertJsonPath('result.structuredContent.section.markdown', $gapsMarkdown);
+    }
+    nativeRoutingCall($this->plain, ['q' => 'triage unresolved reports'], 'instituta_context')
+        ->assertJsonPath('result.structuredContent.sections.0.anchor', 'tools/instituta-gaps');
+
+    $this->actingAs($this->owner)->post(route('review.proposals.store'), [
+        'action' => 'update',
+        'title' => $item->title,
+        'stable_key' => $item->stable_key,
+        'path' => $item->path,
+        'area' => $item->area,
+        'body' => "## `instituta_gaps`\n\nReview unresolved reports daily.",
+        'section_anchor' => 'tools/instituta-gaps',
+        'base_section_hash' => hash('sha256', $gapsMarkdown),
+        'base_revision_id' => $revision,
+        'source_id' => $item->source_id,
+    ])->assertRedirect()->assertSessionDoesntHaveErrors();
+    expect($item->sections()->where('anchor', 'tools/instituta-gaps')->sole()->markdown)->toContain('Review unresolved reports daily.')
+        ->and($item->sections()->where('anchor', 'tools/instituta-read')->sole()->markdown)->toBe($readMarkdown);
+});
+
 it('keeps credential drafts in review unless a publisher delegated direct publication', function (): void {
     $this->organisation->forceFill(['native_publish_mode' => null])->save();
     app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Guest);
@@ -299,6 +357,9 @@ it('allows a verified older web draft and refuses an older draft from a deleted 
     $web->forceFill(['client_kind' => null])->save();
     $credential->forceFill(['client_kind' => null])->save();
     $credential->apiKey()->delete();
+    (require database_path('migrations/2026_12_22_170000_backfill_web_proposal_client_kind.php'))->up();
+    // The decision no longer depends on audit rows, which expire.
+    ContractCall::query()->delete();
 
     $this->patch(route('review.proposals.update', $credential), ['status' => 'accepted'])
         ->assertSessionHasErrors('status');

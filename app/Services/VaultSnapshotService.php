@@ -66,6 +66,9 @@ final readonly class VaultSnapshotService
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'Snapshot not found in your perimeter.');
         }
 
+        // MCP and REST both select here, once the session is known to belong to this key and scope.
+        request()->attributes->set(ContractAuditService::SESSION_ATTRIBUTE, $session);
+
         return $snapshot;
     }
 

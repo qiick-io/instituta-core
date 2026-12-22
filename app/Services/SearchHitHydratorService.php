@@ -122,6 +122,7 @@ final class SearchHitHydratorService
             'trust' => $trust,
             'score' => round($score, 6),
             'citation' => $item->citation($section->anchor),
+            '_visibility' => $item->visibility,
             '_navigation' => $this->isNavigation($section->heading, $text),
             '_mirror' => SectionRetrievalService::mirror($item, $section, $trust, $metadata),
         ];

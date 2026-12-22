@@ -2,7 +2,9 @@ import { Form, Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+    LessonGroupView,
     LessonReviewView,
+    type LessonGroup,
     type LessonReview,
 } from '@/components/brain/lesson-review-view';
 import { PageLayout } from '@/components/layout/page-layout';
@@ -67,9 +69,11 @@ type Props = {
     proposal: ProposalDetail;
     diff: ProposalDiff | null;
     lesson: LessonReview | null;
+    lessonGroup: LessonGroup | null;
     lessonRecallStatus: 'available' | 'suspended' | null;
     lessonRemoval: LessonRemoval | null;
     canDecide: boolean;
+    isLessonHidden: boolean;
     retryAttempt: number | null;
 };
 
@@ -278,9 +282,11 @@ export default function BrainProposalShow({
     proposal,
     diff,
     lesson,
+    lessonGroup,
     lessonRecallStatus,
     lessonRemoval,
     canDecide,
+    isLessonHidden,
     retryAttempt,
 }: Props) {
     const { t } = useTranslation();
@@ -336,17 +342,20 @@ export default function BrainProposalShow({
                             <X />
                             {t('brain.proposals.reject')}
                         </Button>
-                        <Button
-                            type="button"
-                            onClick={() => decide('accepted')}
-                        >
-                            <Check />
-                            {t(
-                                lesson?.review_hash
-                                    ? 'brain.proposals.lesson.approve'
-                                    : 'brain.proposals.accept',
-                            )}
-                        </Button>
+                        {isLessonHidden &&
+                        proposal.action === 'create' ? null : (
+                            <Button
+                                type="button"
+                                onClick={() => decide('accepted')}
+                            >
+                                <Check />
+                                {t(
+                                    lesson?.review_hash
+                                        ? 'brain.proposals.lesson.approve'
+                                        : 'brain.proposals.accept',
+                                )}
+                            </Button>
+                        )}
                     </>
                 ) : retryAttempt !== null ? (
                     <ProposalRetryForm
@@ -516,7 +525,11 @@ export default function BrainProposalShow({
                     </div>
                 ) : null}
 
-                {lesson ? (
+                {isLessonHidden ? (
+                    <p className="mt-6 text-sm text-muted-foreground">
+                        {t('brain.proposals.lesson.hidden')}
+                    </p>
+                ) : lesson ? (
                     <div className="mt-6">
                         <LessonReviewView
                             lesson={lesson}
@@ -545,6 +558,8 @@ export default function BrainProposalShow({
                         )}
                     </div>
                 )}
+
+                {lessonGroup ? <LessonGroupView group={lessonGroup} /> : null}
 
                 {decisionError && <FieldError>{decisionError}</FieldError>}
                 {canDecide ? (
