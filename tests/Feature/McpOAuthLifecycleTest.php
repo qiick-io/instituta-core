@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
+use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\RetryAccountMcpOAuthRevocationJob;
 use App\Models\Activity;
@@ -214,15 +215,18 @@ it('refuses an administrator proof after a password reset, on replay, from anoth
 
     $afterReset = lifecycleConfirmation($admin, $url);
     app(ResetUserPassword::class)->reset($admin, ['password' => 'new-password-phrase', 'password_confirmation' => 'new-password-phrase']);
-    $this->deleteJson($url, headers: $afterReset)->assertStatus(423);
+    $this->deleteJson($url, headers: $afterReset)->assertForbidden();
+    $this->assertGuest('web');
     $admin->forceFill(['password' => 'password'])->save();
+    $this->signInForConfirmation($admin)->withSession([EnsureActiveBrowserSessionMiddleware::VERSION => $admin->browser_session_version]);
 
     $expired = lifecycleConfirmation($admin, $url);
     $this->travel(5)->minutes();
     $this->deleteJson($url, headers: $expired)->assertStatus(423);
 
     $otherBrowser = lifecycleConfirmation($admin, $url);
-    $this->withCookie(config()->string('session.cookie'), Str::random(40));
+    session()->invalidate();
+    $this->signInForConfirmation($admin)->withSession([EnsureActiveBrowserSessionMiddleware::VERSION => $admin->browser_session_version]);
     $this->deleteJson($url, headers: $otherBrowser)->assertStatus(423);
 
     $this->signInForConfirmation($admin);
