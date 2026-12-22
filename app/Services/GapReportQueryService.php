@@ -147,9 +147,9 @@ final class GapReportQueryService
     {
         $query = $this->visibilityQuery($perimeter, GapReport::query()->with('reporter')->where('status', $status));
         if ($query->getModel()->getConnection()->getDriverName() === 'mysql') {
-            // A semijoin can rescan the organisation's gap candidates for each report.
-            // Keep the live grant proofs correlated with the indexed report and item lookups.
-            $query->selectRaw("/*+ SET_VAR(optimizer_switch = 'semijoin=off') MAX_EXECUTION_TIME(".self::MYSQL_READ_TIMEOUT_MILLISECONDS.') */ gap_reports.*');
+            // Both semijoin and standalone materialization can expand the organisation's gap
+            // candidates before LIMIT. Keep the grant proofs correlated with the indexed lookups.
+            $query->selectRaw("/*+ SET_VAR(optimizer_switch = 'semijoin=off,materialization=off') MAX_EXECUTION_TIME(".self::MYSQL_READ_TIMEOUT_MILLISECONDS.') */ gap_reports.*');
         }
 
         if ($search !== '') {

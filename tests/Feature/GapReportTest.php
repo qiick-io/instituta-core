@@ -10,6 +10,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\SourceProviderEnum;
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaFeedbackTool;
 use App\Models\Company;
@@ -206,6 +207,7 @@ it('does not reload the gap list on a badge-only visit', function (): void {
 
     $this->actingAs($this->owner)->get(route('review.gaps.index'), [
         'X-Inertia' => 'true',
+        'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
         'X-Inertia-Partial-Component' => 'brain/gaps',
         'X-Inertia-Partial-Data' => 'review,notifications',
     ])->assertOk()
@@ -227,6 +229,7 @@ it('keeps the review page usable when its deferred count times out', function ()
 
     $this->actingAs($this->owner)->get(route('review.gaps.index'), [
         'X-Inertia' => 'true',
+        'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
         'X-Inertia-Partial-Component' => 'brain/gaps',
         'X-Inertia-Partial-Data' => 'review,notifications',
     ])->assertOk()
