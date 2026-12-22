@@ -1,4 +1,8 @@
 {
+    "pagination": {
+        "previous": "Indietro",
+        "next": "Avanti"
+    },
     "oauth": {
         "authorize": {
             "title": "Connetti un client MCP"
@@ -408,7 +412,7 @@
             "retentionTitle": "Conservazione dati",
             "retentionDescription": "Per quanto tempo Instituta conserva il registro attività. Le voci più vecchie vengono eliminate ogni giorno.",
             "activityRetentionDays": "Registro attività (giorni)",
-            "activityRetentionDaysHint": "Le voci del registro attività più vecchie di questo valore vengono eliminate.",
+            "activityRetentionDaysHint": "Le attività generali vengono eliminate dopo questo numero di giorni. Gli eventi di sicurezza vengono conservati per almeno 730 giorni.",
             "loginLockoutThreshold": "Tentativi falliti prima del blocco",
             "loginLockoutThresholdDescription": "Password errate per un account prima che venga bloccato.",
             "loginLockoutMinutes": "Durata del blocco (minuti)",

@@ -38,6 +38,7 @@ class DeleteUserAction
         'ip',
         'user_agent',
         'last_login_ip',
+        'last_used_ip',
         'user_public_id',
         'password',
         'two_factor_secret',
@@ -98,6 +99,7 @@ class DeleteUserAction
             ->update([
                 'name' => 'Deleted key '.$publicId,
                 'revoked_at' => now(),
+                'last_used_ip' => null,
             ]);
     }
 
@@ -135,6 +137,8 @@ class DeleteUserAction
         DB::table('sessions')->where('user_id', $user->id)->delete();
         DB::table('user_recovery_code_generations')->where('user_id', $user->id)->delete();
         DB::table('password_reset_tokens')->where('email', $originalEmail)->delete();
+        $user->passkeys()->delete();
+        app(EraseUserInvitationsAction::class)->execute($user, $originalEmail);
         DB::table('notifications')
             ->where('notifiable_type', User::class)
             ->where('notifiable_id', $user->id)

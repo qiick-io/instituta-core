@@ -19,7 +19,9 @@ use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Notifications\GapReportedNotification;
+use App\Notifications\SyncFinishedNotification;
 use App\Services\BrainRequestScopeService;
+use App\Services\NotifyOrganisationUsersService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Facades\File;
@@ -49,6 +51,7 @@ beforeEach(function (): void {
     $source = app(SourceRegistryService::class)->add($this->organisation, 'Fixture', SourceProviderEnum::Local, localPath: $this->brainPath, ref: null, isShared: true);
     app(SourceSyncService::class)->sync($source->fresh());
 
+    $this->source = $source;
     $this->owner = User::factory()->create();
     $ownerPrincipal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
 
@@ -82,7 +85,13 @@ function reportGap(array $overrides = []): TestResponse
     ], test()->headers);
 }
 
-it('lets a read-only agent key report a gap and notifies the organisation', function (): void {
+it('lets a read-only agent key report a gap and notifies only owners who can see it', function (): void {
+    $member = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
+    $limitedOwner = User::factory()->create();
+    $principal = Principal::factory()->create(['user_id' => $limitedOwner->id, 'organisation_id' => $this->organisation->id]);
+    createBrainGrant(['principal_id' => $principal->id, 'areas' => ['brand']], isOwner: true);
+
     $gapId = reportGap()->assertCreated()->assertJsonPath('status', 'open')->json('id');
 
     $gapReport = GapReport::query()->findOrFail($gapId);
@@ -92,6 +101,33 @@ it('lets a read-only agent key report a gap and notifies the organisation', func
         ->and($gapReport->reporter?->name)->toBe('Docs agent');
 
     Notification::assertSentTo($this->owner, GapReportedNotification::class);
+    Notification::assertNotSentTo($member, GapReportedNotification::class);
+    Notification::assertNotSentTo($limitedOwner, GapReportedNotification::class);
+});
+
+it('withholds sync details from a user outside the source perimeter', function (): void {
+    $outsider = User::factory()->create();
+    Principal::factory()->create(['user_id' => $outsider->id, 'organisation_id' => $this->organisation->id]);
+    $notice = new SyncFinishedNotification($this->source, 1);
+
+    app(NotifyOrganisationUsersService::class)->notifyAboutSource($this->source, $notice);
+
+    Notification::assertSentTo($this->owner, SyncFinishedNotification::class);
+    Notification::assertNotSentTo($outsider, SyncFinishedNotification::class);
+});
+
+it('paginates visible gap reports and searches across pages', function (): void {
+    $gap = GapReport::query()->findOrFail(reportGap(['summary' => 'Original gap'])->json('id'));
+    foreach (range(1, 25) as $index) {
+        $gap->replicate()->forceFill(['summary' => 'New gap '.$index, 'created_at' => now()->addSecond()])->save();
+    }
+
+    $this->actingAs($this->owner)->get(route('review.gaps.index'))
+        ->assertInertia(fn (Assert $page) => $page->has('gaps', 25)->where('pagination.next', fn (?string $url): bool => $url !== null));
+    $this->get(route('review.gaps.index', ['page' => 2]))
+        ->assertInertia(fn (Assert $page) => $page->has('gaps', 1)->where('gaps.0.summary', 'Original gap'));
+    $this->get(route('review.gaps.index', ['search' => 'Original']))
+        ->assertInertia(fn (Assert $page) => $page->has('gaps', 1)->where('gaps.0.summary', 'Original gap'));
 });
 
 it('refuses a related item outside the perimeter and an invalid kind', function (): void {

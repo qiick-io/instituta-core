@@ -2,6 +2,8 @@
 
 Instituta asks you to confirm your identity when you open **Settings → Security** or **Settings → Sessions**, when you download your personal data, and for sensitive actions. These include changing your email address or password, managing passkeys and your authenticator app, deleting your account, creating or revoking an API key, changing users, groups, roles and permissions, approving or revoking a connected app, changing the instance security settings, adding, editing or removing a Git connection, changing the connection a source reads with, removing the second reviewer from a publishing rule, and raising the trust of a source, moving it or letting it read personal data.
 
+Creating a client export, erasing a client, deleting a source and updating instance mail settings require confirmation for that action. Erasing a client also asks you to type its name. Downloading a client export requires a confirmation from the last five minutes.
+
 Adding a private repository asks once: confirming the first check of its token also covers the rest of that flow.
 
 A confirmation for the Security and Sessions pages can be reused for five minutes. Every sensitive action asks again when you submit it, and the confirmation only applies to what you submitted. Your form stays open while you confirm.

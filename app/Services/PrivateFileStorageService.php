@@ -31,6 +31,16 @@ final class PrivateFileStorageService
         return Storage::disk($this->diskName());
     }
 
+    /** Existing instance branding may have been stored on the local disk before object storage. */
+    public function diskWithLegacyBranding(string $path): FilesystemAdapter
+    {
+        $disk = $this->disk();
+
+        return $this->diskName() !== 'local' && ! $disk->exists($path)
+            ? Storage::disk('local')
+            : $disk;
+    }
+
     /**
      * Builds the object key from an authorised organisation and a canonical, relative file path.
      * Rejects segments that a filesystem adapter could reinterpret before it reads or writes.

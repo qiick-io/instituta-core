@@ -56,9 +56,11 @@ final class ProposalsController extends Controller
         $status = $request->statusFilter();
         $person = $request->user();
         $policy = app(NativePublishingPolicyService::class);
+        $page = $perimeter === null ? null : $this->proposals->listForUi($perimeter, $status, $request->string('search')->trim()->substr(0, 200)->toString());
 
         return Inertia::render('brain/proposals', [
-            'proposals' => $perimeter === null ? [] : $this->proposals->listForUi($perimeter, $status),
+            'proposals' => $page?->items() ?? [],
+            'pagination' => ['previous' => $page?->previousPageUrl(), 'next' => $page?->nextPageUrl()],
             'hasPerimeter' => $perimeter !== null,
             'statusFilter' => $status->value,
             'canDecide' => $perimeter !== null && $perimeter->role !== RoleEnum::Guest,

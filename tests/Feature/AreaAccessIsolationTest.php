@@ -354,7 +354,9 @@ it('shows a limited owner only the gap reports and health issues of their areas'
     }
 
     $gapReports = app(GapReportQueryService::class);
-    assertNothingOfTheHiddenItem($gapReports->listForUi($perimeter, GapReportStatusEnum::Open));
+    $visibleGaps = $gapReports->listForUi($perimeter, GapReportStatusEnum::Open)->items();
+    expect($visibleGaps)->toHaveCount(1);
+    assertNothingOfTheHiddenItem($visibleGaps);
     expect($gapReports->openCount($perimeter))->toBe(1);
 
     $this->source->forceFill(['last_sync_report' => ['skipped' => [['path' => 'style/Style secret.txt', 'reason' => 'unsupported']]]])->save();

@@ -14,9 +14,9 @@ use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\BrainClientsService;
 use App\Services\ClientExportService;
+use App\Services\ClientExportStorageService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use InvalidArgumentException;
@@ -60,6 +60,7 @@ final class ClientExportController extends Controller
         Request $request,
         Company $company,
         OffboardingRequest $offboarding,
+        ClientExportStorageService $storage,
     ): BinaryFileResponse {
         $user = $request->user();
         abort_unless($user instanceof User, 401);
@@ -77,7 +78,7 @@ final class ClientExportController extends Controller
 
         $exportPath = $offboarding->export_path;
 
-        if (! is_string($exportPath) || $exportPath === '' || ! File::isDirectory($exportPath)) {
+        if (! is_string($exportPath) || $exportPath === '' || ! $storage->hasIndex($exportPath)) {
             abort(404);
         }
 
@@ -88,7 +89,7 @@ final class ClientExportController extends Controller
         }
 
         return response()
-            ->download($zipPath, $company->slug.'-export.zip')
+            ->download($zipPath, $company->slug.'-export.zip', ['Cache-Control' => 'private, no-store'])
             ->deleteFileAfterSend(true);
     }
 }

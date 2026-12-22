@@ -4,19 +4,19 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Services\PrivateFileStorageService;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
- * Stores the uploaded logo, dark logo and favicon on the local disk (`branding/`) and saves
+ * Stores the uploaded logo, dark logo and favicon on the private files disk (`branding/`) and saves
  * their paths in settings. A removed or replaced file is deleted from the disk.
  */
 final class SaveBrandingFilesAction
 {
-    public function __construct(private SettingsRepositoryService $settings) {}
+    public function __construct(private SettingsRepositoryService $settings, private PrivateFileStorageService $files) {}
 
     /**
      * @param  array<string, UploadedFile>  $uploads  setting key (`project_logo`, …) → new file
@@ -35,12 +35,15 @@ final class SaveBrandingFilesAction
                 continue;
             }
 
-            $this->delete($current[$key] ?? null);
             $values[$key] = $upload === null ? null : $this->store($upload);
         }
 
         if ($values !== []) {
             $this->settings->save($values);
+
+            foreach (array_keys($values) as $key) {
+                $this->delete($current[$key] ?? null);
+            }
         }
 
         return $values;
@@ -51,7 +54,7 @@ final class SaveBrandingFilesAction
      */
     private function store(UploadedFile $upload): string
     {
-        $path = $upload->storeAs('branding', Str::random(20).'.'.strtolower($upload->getClientOriginalExtension()), 'local');
+        $path = $upload->storeAs('branding', Str::random(20).'.'.strtolower($upload->getClientOriginalExtension()), $this->files->diskName());
 
         if ($path === false) {
             throw new RuntimeException('The branding file could not be stored.');
@@ -63,7 +66,7 @@ final class SaveBrandingFilesAction
     private function delete(mixed $path): void
     {
         if (is_string($path) && $path !== '') {
-            Storage::disk('local')->delete($path);
+            $this->files->diskWithLegacyBranding($path)->delete($path);
         }
     }
 }

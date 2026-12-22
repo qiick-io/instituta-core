@@ -36,8 +36,7 @@ final class InstanceSettingsController extends Controller
                 'app_name',
                 'description',
                 'report_bug_url',
-                'activity_retention_days',
-            ]),
+            ]) + ['activity_retention_days' => $this->settings->activityRetentionDays()],
         ]);
     }
 

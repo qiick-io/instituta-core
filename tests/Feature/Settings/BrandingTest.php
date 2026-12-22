@@ -16,6 +16,22 @@ beforeEach(function (): void {
     Storage::fake('local');
 });
 
+it('stores and serves branding from the configured private disk', function (): void {
+    config(['instituta.files_disk' => 's3']);
+    Storage::fake('s3');
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+
+    $this->actingAs($admin)->put(route('appearance.update'), [
+        'theme_preset' => 'salvia',
+        'default_appearance' => 'system',
+        'project_logo' => UploadedFile::fake()->image('logo.png', 32, 32),
+    ])->assertRedirect();
+
+    $path = app(SettingsRepositoryService::class)->all()['project_logo'];
+    Storage::disk('s3')->assertExists((string) $path);
+    $this->get(route('branding.show', ['asset' => 'logo']))->assertOk();
+});
+
 it('shows appearance branding urls to the instance super-admin', function (): void {
     $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))
         ->get(route('appearance.edit'))

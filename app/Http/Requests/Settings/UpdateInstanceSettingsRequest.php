@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Settings;
 
+use App\Services\SettingsRepositoryService;
 use App\Traits\AuthorizesInstanceSettingsTrait;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -25,7 +26,7 @@ final class UpdateInstanceSettingsRequest extends FormRequest
             'app_name' => ['nullable', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:1000'],
             'report_bug_url' => ['nullable', 'url:http,https', 'max:2048'],
-            'activity_retention_days' => ['required', 'integer', 'min:1', 'max:3650'],
+            'activity_retention_days' => ['required', 'integer', 'min:'.SettingsRepositoryService::MIN_ACTIVITY_RETENTION_DAYS, 'max:3650'],
         ];
     }
 

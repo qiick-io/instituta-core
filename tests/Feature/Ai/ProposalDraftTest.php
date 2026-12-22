@@ -58,6 +58,15 @@ it('drafts one section from the current markdown and strips a markdown fence', f
     expect($prompt->properties['surface'])->toBe('draft');
 });
 
+it('hides provider failure details from the draft response', function (string $exceptionClass): void {
+    ProposalDraftWriter::fake(fn () => throw new $exceptionClass('provider-specific account details'));
+
+    $response = $this->actingAs($this->user)->postJson(route('ai.drafts'), ['request' => 'Draft a rule'])
+        ->assertStatus(502);
+
+    expect($response->json('message'))->not->toContain('provider-specific account details');
+})->with([RuntimeException::class, InvalidArgumentException::class]);
+
 it('drafts a new document without current markdown', function (): void {
     ProposalDraftWriter::fake(["# Naming\n\nUse full words."]);
 

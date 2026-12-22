@@ -5,7 +5,7 @@
  * Adapted to brain data: files link to their reading view, the open file is active and its
  * folders start open, entries that are not active show their status.
  */
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import {
     ChevronRight,
     FileDown,
@@ -64,10 +64,12 @@ function TreeEntry({
     node,
     activeFileId,
     isRoot,
+    query,
 }: {
     node: BrainTreeNode;
     activeFileId: string | null;
     isRoot: boolean;
+    query: Record<string, string>;
 }) {
     const { t } = useTranslation();
 
@@ -80,7 +82,7 @@ function TreeEntry({
                     tooltip={node.path}
                 >
                     <Link
-                        href={explorerShow.url(node.stable_key)}
+                        href={explorerShow.url(node.stable_key, { query })}
                         preserveScroll
                     >
                         {node.type === 'image' ? (
@@ -125,6 +127,7 @@ function TreeEntry({
                                 node={child}
                                 activeFileId={activeFileId}
                                 isRoot={false}
+                                query={query}
                             />
                         ))}
                     </SidebarMenuSub>
@@ -143,6 +146,10 @@ export function BrainFileTree({
     activeFileId: string | null;
     label: string;
 }) {
+    const query = Object.fromEntries(
+        new URLSearchParams(usePage().url.split('?')[1]),
+    );
+
     return (
         <nav aria-label={label}>
             <SidebarMenu>
@@ -152,6 +159,7 @@ export function BrainFileTree({
                         node={node}
                         activeFileId={activeFileId}
                         isRoot
+                        query={query}
                     />
                 ))}
             </SidebarMenu>

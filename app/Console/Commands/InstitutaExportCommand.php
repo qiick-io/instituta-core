@@ -22,7 +22,7 @@ class InstitutaExportCommand extends Command
 {
     protected $signature = 'instituta:export
         {company : Company UUID or slug}
-        {--path= : Destination directory (default under storage/instituta/exports)}';
+        {--path= : Local destination directory (default: configured private files disk)}';
 
     protected $description = 'Export a client company subtree (manifest + index JSON)';
 

@@ -24,9 +24,9 @@ use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
+use Throwable;
 use ZipArchive;
 
 /**
@@ -37,6 +37,7 @@ final class ClientExportService
     public function __construct(
         private readonly BrainPerimeterQueryService $perimeters,
         private readonly ClientOffboardingInventoryService $inventory,
+        private readonly ClientExportStorageService $exports,
     ) {}
 
     /**
@@ -53,12 +54,24 @@ final class ClientExportService
             Organisation::query()->lockForUpdate()->findOrFail($company->organisation_id);
             $this->inventory->assertNoPendingSourceMoves($company->organisation_id);
 
-            return $this->exportLocked($company, $perimeter, $destination, $causer);
+            if ($destination !== null) {
+                return $this->exportLocked($company, $perimeter, $destination, $destination, $causer);
+            }
+
+            $path = $this->exports->newPath($company);
+            $staging = $this->exports->stagingDirectory();
+            DB::afterRollBack(fn () => rescue(fn () => $this->exports->deleteManaged($path)));
+
+            try {
+                return $this->exportLocked($company, $perimeter, $staging, $path, $causer);
+            } finally {
+                File::deleteDirectory($staging);
+            }
         });
     }
 
     /** @return array{path: string, request: OffboardingRequest, manifest: array<string, mixed>} */
-    private function exportLocked(Company $company, PerimeterData $perimeter, ?string $destination, ?User $causer): array
+    private function exportLocked(Company $company, PerimeterData $perimeter, string $root, string $path, ?User $causer): array
     {
         $company->loadMissing('organisation');
         $products = $this->perimeters->restrict(Product::query(), $perimeter, BrainResourceRegistryService::EXPORT)->where('company_id', $company->id);
@@ -100,8 +113,6 @@ final class ClientExportService
             ? collect()
             : StructuredRow::query()->whereIn('structured_table_id', $tableIds)->orderBy('position')->get();
 
-        $stamp = now()->format('YmdHis');
-        $root = $destination ?? storage_path('instituta/exports/'.$company->slug.'-'.$stamp.'-'.Str::uuid7());
         File::ensureDirectoryExists($root);
 
         $manifest = [
@@ -207,10 +218,14 @@ final class ClientExportService
             throw new RuntimeException('Failed to write index.json');
         }
 
+        if ($this->exports->isManaged($path)) {
+            $this->exports->upload($root, $path);
+        }
+
         $request = OffboardingRequest::query()->create([
             'company_id' => $company->id,
             'status' => OffboardingStatusEnum::Exported,
-            'export_path' => $root,
+            'export_path' => $path,
             'export_index_hash' => hash('sha256', $indexContents),
             'requested_at' => now(),
         ]);
@@ -218,7 +233,7 @@ final class ClientExportService
         app(ActivityEventLoggerService::class)->exportCompleted($company, $request, $causer);
 
         return [
-            'path' => $root,
+            'path' => $path,
             'request' => $request,
             'manifest' => $manifest,
         ];
@@ -270,16 +285,29 @@ final class ClientExportService
             throw new RuntimeException('Failed to create export archive.');
         }
 
-        foreach (['manifest.json', 'index.json', ...$assets] as $fileName) {
-            $absolute = $exportPath.'/'.$fileName;
+        $staging = $this->exports->stagingDirectory();
 
-            if (File::isFile($absolute)) {
-                $archive->addFile($absolute, $fileName);
+        try {
+            foreach (['manifest.json', 'index.json', ...$assets] as $fileName) {
+                $destination = $staging.'/'.$fileName;
+                $this->exports->copyTo($exportPath, $fileName, $destination);
+                if (! $archive->addFile($destination, $fileName)) {
+                    throw new RuntimeException('Failed to include a file in the export archive.');
+                }
             }
+
+            if (! $archive->close()) {
+                throw new RuntimeException('Failed to finish the export archive.');
+            }
+
+            return $zipPath;
+        } catch (Throwable $exception) {
+            unset($archive);
+            File::delete($zipPath);
+
+            throw $exception;
+        } finally {
+            File::deleteDirectory($staging);
         }
-
-        $archive->close();
-
-        return $zipPath;
     }
 }

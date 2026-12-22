@@ -1,4 +1,8 @@
 {
+    "pagination": {
+        "previous": "Zurück",
+        "next": "Weiter"
+    },
     "oauth": {
         "authorize": {
             "title": "MCP-Client verbinden"
@@ -398,7 +402,7 @@
             "retentionTitle": "Datenaufbewahrung",
             "retentionDescription": "Wie lange Instituta das Aktivitätsprotokoll behält. Ältere Einträge werden täglich gelöscht.",
             "activityRetentionDays": "Aktivitätsprotokoll (Tage)",
-            "activityRetentionDaysHint": "Aktivitätsprotokolleinträge älter als dieser Wert werden gelöscht.",
+            "activityRetentionDaysHint": "Allgemeine Aktivitäten werden nach dieser Anzahl an Tagen gelöscht. Sicherheitsereignisse werden mindestens 730 Tage aufbewahrt.",
             "loginLockoutThreshold": "Fehlversuche vor Sperre",
             "loginLockoutThresholdDescription": "Falsche Passwörter für ein Konto, bevor es gesperrt wird.",
             "loginLockoutMinutes": "Sperrdauer (Minuten)",

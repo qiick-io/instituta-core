@@ -35,11 +35,14 @@ final class ExplorerController extends Controller
     public function index(Request $request): Response
     {
         $perimeter = $this->sessions->optionalPerimeter($request);
-        $tree = $perimeter === null ? ['nodes' => [], 'total' => 0] : $this->tree->tree($perimeter);
+        $search = $request->string('search')->trim()->substr(0, 200)->toString();
+        $tree = $perimeter === null ? ['nodes' => [], 'total' => 0, 'pagination' => ['previous' => null, 'next' => null]] : $this->tree->tree($perimeter, $search);
 
         return Inertia::render('brain/explorer', [
             'nodes' => $tree['nodes'],
             'total' => $tree['total'],
+            'pagination' => $tree['pagination'],
+            'search' => $search,
             ...$this->sourceProps($request, $perimeter),
             'item' => null,
             'neighbourhood' => null,
@@ -60,11 +63,14 @@ final class ExplorerController extends Controller
         $itemModel = $this->reading->find($perimeter, $item);
         abort_if($itemModel === null, 404);
         Gate::authorize('view', $itemModel);
-        $tree = $this->tree->tree($perimeter);
+        $search = $request->string('search')->trim()->substr(0, 200)->toString();
+        $tree = $this->tree->tree($perimeter, $search);
 
         return Inertia::render('brain/explorer', [
             'nodes' => $tree['nodes'],
             'total' => $tree['total'],
+            'pagination' => $tree['pagination'],
+            'search' => $search,
             ...$this->sourceProps($request, $perimeter),
             'item' => $this->reading->item($perimeter, $itemModel),
             'neighbourhood' => [

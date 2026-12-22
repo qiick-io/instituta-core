@@ -64,7 +64,7 @@ it('shares stable proposal fields between API summary and UI row', function (): 
     $queries = app(ProposalQueryService::class);
     $this->actingAs($principal->user);
     $apiList = $queries->list($perimeter, $issued['key'], ProposalStatusEnum::Open, 'api');
-    $uiList = $queries->listForUi($perimeter, ProposalStatusEnum::Open);
+    $uiList = $queries->listForUi($perimeter, ProposalStatusEnum::Open)->items();
     $uiDetail = $queries->findForUi($perimeter, $proposal->id);
     $apiSummary = $queries->toSummary($proposal);
 

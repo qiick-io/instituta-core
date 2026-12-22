@@ -11,13 +11,16 @@ use App\Notifications\ApiKeyExpiringNotification;
 use App\Notifications\SyncFinishedNotification;
 use Illuminate\Support\Facades\DB;
 
-test('instituta notify-expiring-keys notifies organisation users once per key', function () {
+test('instituta notify-expiring-keys only notifies the owner once per key', function () {
     $organisation = Organisation::factory()->create();
     $user = User::factory()->create();
     $principal = Principal::factory()->create([
         'organisation_id' => $organisation->id,
         'user_id' => $user->id,
     ]);
+
+    $other = User::factory()->create();
+    Principal::factory()->create(['organisation_id' => $organisation->id, 'user_id' => $other->id]);
 
     ApiKey::factory()->create([
         'owner_principal_id' => $principal->id,
@@ -28,7 +31,8 @@ test('instituta notify-expiring-keys notifies organisation users once per key', 
     $this->artisan('instituta:notify-expiring-keys', ['--days' => 7])
         ->assertSuccessful();
 
-    expect($user->fresh()->notifications()->count())->toBe(1);
+    expect($user->fresh()->notifications()->count())->toBe(1)
+        ->and($other->notifications()->exists())->toBeFalse();
     expect($user->fresh()->notifications()->first()->type)
         ->toBe(ApiKeyExpiringNotification::class);
 

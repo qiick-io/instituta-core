@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 use App\Services\SectionHtmlRendererService;
 
+it('renders a remote Markdown image without loading it in the browser', function (): void {
+    $html = (new SectionHtmlRendererService)->render("## Images\n\n![Example](https://example.test/image.png) ![Next](//example.test/next.png)");
+
+    expect($html)->not->toContain('<img')->toContain('Example');
+});
+
 /**
  * Sections are read as written, and the HTML is safe to insert (#241).
  */

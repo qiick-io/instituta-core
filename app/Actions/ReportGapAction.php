@@ -87,7 +87,7 @@ final readonly class ReportGapAction
         });
 
         // After commit and failure-isolated: a lost notice must not turn a stored report into an error.
-        rescue(fn () => $this->notifier->notify($organisationId, new GapReportedNotification($gapReport)));
+        rescue(fn () => $this->notifier->notifyAboutGap($gapReport, new GapReportedNotification($gapReport)));
 
         return $gapReport;
     }

@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Step-up “Confirm it’s you” blocked state: warning body and a primary **Set up passkey or 2FA** footer button to Account → Security instead of a plain body text link (adopts app-ui `@qiick/step-up-dialog` recoveryHref; Team Leader step-up modal item).
 - **Account recovery actions follow the form footer** (#719). On a centred auth-style page, **Cancel** is an outline control immediately left of **Security**, with the shared gap, right-aligned on desktop and stacked full width on a phone (primary on top). The confirm-password **Account recovery** link is centred under the confirmation form.
 
+- Gap, source sync and API key expiry notifications check the recipient’s access. Client export and erasure, source deletion and instance mail settings require identity confirmation. Account erasure removes passkeys and invitations and clears API key IP addresses.
+- Client exports use the private files disk and expire after seven days from export or erasure. Security activity is retained for at least 730 days. General activity uses the instance setting with a 365-day minimum.
+- Remote Markdown images appear as links. Instance branding uses the private files disk. Explorer, Gaps and Proposals page their results and search across pages. AI drafts return a generic failure message and the queue retries failed embeddings.
+
 ### Added
 
 - Dashboard: admin-only **instance health** card (#718). Current queue, scheduler, database, cache, disk, version and build. Only the instance super-admin receives the snapshot. The brain health card stays the content-health view. A failed-jobs count that hits the cap shows as `999+`.

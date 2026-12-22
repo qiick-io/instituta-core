@@ -470,7 +470,6 @@ export default function BrainClients({
                 description={t('brain.clients.confirm.eraseDescription')}
                 confirmLabel={t('brain.clients.erase')}
                 confirming={erasing}
-                typedConfirmation={pendingErase?.name}
                 onConfirm={() => {
                     if (
                         pendingErase === null ||
