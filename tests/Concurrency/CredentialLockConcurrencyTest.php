@@ -11,6 +11,7 @@ use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\RotateApiKeyAction;
 use App\Actions\SaveRoleAction;
 use App\Actions\SyncPermissionsAction;
+use App\Actions\WithdrawUnsupportedGapDraftsAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -599,7 +600,9 @@ it('lets a role-only change and a group change that names the same role wait for
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS);
 });
 
-it('saves one draft when two calls answer the same gap at once', function (): void {
+/** An open gap, a source that answers it, and a call that saves a draft at the given path. @return array{Organisation, Item, Closure(string): string} */
+function concurrencyGapDraft(): array
+{
     config(['instituta.mcp.enabled' => true]);
     Queue::fake();
     $organisation = Organisation::factory()->create();
@@ -616,7 +619,7 @@ it('saves one draft when two calls answer the same gap at once', function (): vo
         principal: $principal, name: 'gap agent', scopeType: ScopeTypeEnum::Organisation, scopeId: $organisation->id,
         role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, scopes: ['brain:read', 'brain:write', 'brain-review:write'], createdBy: $owner,
     )['plain'];
-    $draft = fn (string $path): string => (string) $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => [
+    $draft = fn (string $path): string => (string) test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => [
         'name' => 'instituta_gap_resolve',
         'arguments' => [
             'gap_ids' => [$gapReport->id], 'outcome' => 'draft',
@@ -626,6 +629,11 @@ it('saves one draft when two calls answer the same gap at once', function (): vo
     ]], ['Authorization' => 'Bearer '.$plain, 'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25'])
         ->json('result.content.0.text');
 
+    return [$organisation, $item, $draft];
+}
+
+it('saves one draft when two calls answer the same gap at once', function (): void {
+    [$organisation, , $draft] = concurrencyGapDraft();
     $first = '';
     $result = raceSessions(function () use ($draft, &$first): void {
         $first = $draft('first.md');
@@ -655,4 +663,39 @@ it('decides a repository gap draft without a deadlock against a gap result', fun
     );
 
     expect($result['outcome'])->toBe('ok:302')->and($proposal->fresh()?->status->value)->toBe('rejected');
+});
+
+it('withdraws a draft whose source is removed while it is being saved', function (): void {
+    [$organisation, $item, $draft] = concurrencyGapDraft();
+    $saved = '';
+
+    // The citation holds the source row, so the removal waits and then finds the committed draft.
+    $result = raceSessions(function () use ($draft, &$saved): void {
+        $saved = $draft('first.md');
+    }, function () use ($item): string {
+        return (string) DB::transaction(function () use ($item): int {
+            Item::query()->whereKey($item->id)->lockForUpdate()->get();
+            WithdrawUnsupportedGapDraftsAction::afterRemoval();
+
+            return Item::query()->whereKey($item->id)->delete();
+        });
+    });
+
+    $proposal = Proposal::query()->where('organisation_id', $organisation->id)->sole();
+    expect($saved)->toContain('gap_draft_requires_review')->and($result['outcome'])->toBe('ok:1')
+        ->and($proposal->status->value)->toBe('rejected')->and($proposal->body)->toBeNull();
+});
+
+it('refuses a draft that waited on the removal of its source', function (): void {
+    [$organisation, $item, $draft] = concurrencyGapDraft();
+
+    $result = raceSessions(
+        function () use ($organisation, $item): void {
+            Organisation::query()->lockForUpdate()->findOrFail($organisation->id);
+            Item::query()->whereKey($item->id)->delete();
+        },
+        fn (): string => $draft('first.md'),
+    );
+
+    expect($result['outcome'])->toStartWith('ok:[')->and(Proposal::query()->where('organisation_id', $organisation->id)->exists())->toBeFalse();
 });

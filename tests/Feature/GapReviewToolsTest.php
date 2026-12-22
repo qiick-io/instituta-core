@@ -6,6 +6,7 @@ use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\ResolveGapAction;
+use App\Actions\WithdrawUnsupportedGapDraftsAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -811,4 +812,118 @@ it('locks the organisation before the proposal when a repository draft is decide
 
     $updated = array_search('proposal', $order, true);
     expect($updated)->toBeInt()->and($order[$updated - 1] ?? null)->toBe('organisation');
+});
+
+/** Publishes a cited answer in the inbox from a finance document. @return array{finance: Item, answer: Item, proposal: string, gap: GapReport} */
+function gapPublishedAnswer(): array
+{
+    $finance = gapDocument('finance/budget.md', "# Budget\n\nThe refund budget is ten thousand.", ['area' => 'finance']);
+    $gapReport = openGap('Refund budget');
+    $proposalId = gapTool('instituta_gap_resolve', gapDraft($gapReport, [
+        'change' => ['action' => 'create', 'title' => 'Refund budget', 'path' => 'faq/budget.md', 'body' => "# Refund budget\n\nderived-canary is ten thousand."],
+        'citations' => [gapCitation($finance, 'ten thousand')],
+    ]))['proposal_id'];
+    gapReviewer(test()->owner);
+    test()->patch(route('review.proposals.update', $proposalId), ['status' => 'accepted'])->assertSessionHasNoErrors();
+    auth()->guard('web')->logout();
+
+    return ['finance' => $finance, 'answer' => Item::query()->where('path', 'faq/budget.md')->sole(), 'proposal' => $proposalId, 'gap' => $gapReport];
+}
+
+/** Every read a credential has, as one text. */
+function gapEverythingVisible(string $key, Item $item): string
+{
+    $session = gapTool('instituta_context', ['q' => 'derived-canary refund budget'], $key);
+    $texts = [
+        $session,
+        gapTool('instituta_search', ['q' => 'derived-canary'], $key),
+        gapTool('instituta_search', ['q' => 'derived-canary', 'session' => $session['session']], $key),
+        gapTool('instituta_changes', ['since' => now()->subDay()->toIso8601String()], $key),
+        gapMcp('tools/call', ['name' => 'instituta_read', 'arguments' => ['id' => $item->id]], $key)->json(),
+        gapMcp('resources/read', ['uri' => 'instituta://catalog/page/first'], $key)->json(),
+        gapMcp('resources/read', ['uri' => 'instituta://proposals/page/first'], $key)->json(),
+        test()->getJson('/api/v1/items/'.$item->id, ['Authorization' => 'Bearer '.$key])->json(),
+    ];
+
+    return json_encode($texts, JSON_THROW_ON_ERROR);
+}
+
+it('keeps the audience of the sources on the published text for every credential', function (): void {
+    ['finance' => $finance, 'answer' => $answer] = gapPublishedAnswer();
+    $narrow = gapKey(overrides: ['areas' => ['inbox']]);
+
+    expect(gapEverythingVisible($this->plain, $answer))->toContain('derived-canary', $answer->id)
+        ->and(gapEverythingVisible($narrow, $answer))->not->toContain($answer->id, 'faq/budget.md')
+        ->and(gapEverythingVisible($narrow, $this->terms))->toContain($this->terms->id)
+        ->and(gapEverythingVisible(gapKey(overrides: ['areas' => ['inbox', 'finance']]), $answer))->toContain($answer->id);
+
+    // Text derived from derived text keeps the first source's audience.
+    $second = gapTool('instituta_gap_resolve', gapDraft(openGap('Budget again'), [
+        'change' => ['action' => 'create', 'title' => 'Second', 'path' => 'faq/second.md', 'body' => '# Second'], 'citations' => [gapCitation($answer, 'ten thousand')],
+    ]))['proposal_id'];
+    gapReviewer($this->owner);
+    $this->patch(route('review.proposals.update', $second), ['status' => 'accepted'])->assertSessionHasNoErrors();
+    auth()->guard('web')->logout();
+    $chained = Item::query()->where('path', 'faq/second.md')->sole();
+    expect(gapEverythingVisible($narrow, $chained))->not->toContain($chained->id);
+
+    // Deleting the source does not open the text. After erasure only an unlimited owner reads it.
+    $finance->delete();
+    expect(gapEverythingVisible($narrow, $answer))->not->toContain($answer->id)
+        ->and(gapEverythingVisible($this->plain, $answer))->toContain($answer->id);
+    DB::table('vault_version_items')->where('item_id', $finance->id)->delete();
+    DB::table('item_revisions')->where('item_id', $finance->id)->delete();
+    $member = gapKey(overrides: ['role' => RoleEnum::Member, 'scopes' => ['brain:read', 'brain:write']]);
+    expect(gapEverythingVisible($this->plain, $answer))->toContain($answer->id)
+        ->and(gapEverythingVisible($narrow, $answer))->not->toContain($answer->id)
+        ->and(gapEverythingVisible($member, $answer))->not->toContain($answer->id);
+});
+
+it('withdraws a waiting draft when a cited source is removed', function (string $removal): void {
+    $source = gapDocument('source.md', "# Source\n\nPlain fact here.");
+    $gapReport = openGap('Plain fact');
+    $draft = gapDraft($gapReport, ['citations' => [gapCitation($source, 'Plain fact'), gapCitation($this->terms, 'within 30 days')]]);
+    $proposalId = gapTool('instituta_gap_resolve', $draft)['proposal_id'];
+    gapReviewer();
+
+    if ($removal === 'native delete') {
+        $this->post(route('review.proposals.store'), [
+            'action' => 'delete', 'source_id' => $source->source_id, 'stable_key' => $source->stable_key, 'path' => $source->path, 'title' => $source->title,
+            'base_content_hash' => $source->content_hash, 'base_revision_id' => DB::table('item_revisions')->where('item_id', $source->id)->value('id'),
+        ])->assertSessionHasNoErrors();
+        expect(Item::query()->whereKey($source->id)->exists())->toBeFalse();
+    } else {
+        // A removal whose follow-up has not run yet: acceptance refuses on its own.
+        $source->delete();
+        $this->patch(route('review.proposals.update', $proposalId), ['status' => 'accepted'])->assertSessionHasErrors('status');
+        expect(Item::query()->where('path', 'faq/refunds.md')->exists())->toBeFalse()->and($gapReport->fresh()?->status)->toBe(GapReportStatusEnum::Open);
+        expect(app(WithdrawUnsupportedGapDraftsAction::class)->execute())->toBe(1);
+    }
+
+    $proposal = Proposal::query()->findOrFail($proposalId);
+    expect($proposal->status)->toBe(ProposalStatusEnum::Rejected)->and($proposal->body)->toBeNull()
+        ->and(ProposalCitation::query()->where('proposal_id', $proposalId)->whereNotNull('quote')->exists())->toBeFalse()
+        ->and($gapReport->fresh()?->status)->toBe(GapReportStatusEnum::Open)
+        ->and(Activity::query()->where('event', 'proposal.withdrawn')->count())->toBe(1);
+    auth()->guard('web')->logout();
+    expect(gapTool('instituta_gap_resolve', gapDraft($gapReport))['status'])->toBe('open');
+})->with(['native delete', 'interrupted']);
+
+it('leaves no trace of a draft in listings, conflicts or retries for a key that cannot read it', function (): void {
+    $finance = gapDocument('finance/budget.md', "# Budget\n\nThe refund budget is ten thousand.", ['area' => 'finance']);
+    $gapReport = openGap('Refund budget', ['related' => [gapRelated($this->terms)]]);
+    $headers = ['Idempotency-Key' => (string) Str::uuid()];
+    $arguments = gapDraft($gapReport, ['citations' => [gapCitation($finance, 'ten thousand')]]);
+    $proposalId = gapTool('instituta_gap_resolve', $arguments, headers: $headers)['proposal_id'];
+    $narrow = gapKey(overrides: ['areas' => ['inbox']]);
+
+    expect(gapTool('instituta_gaps')['groups'][0]['draft_proposal_id'])->toBe($proposalId)
+        ->and(gapTool('instituta_gaps', key: $narrow)['groups'][0])->toMatchArray(['draft_proposal_id' => null, 'triage' => null])
+        ->and(gapTool('instituta_gaps', ['gap_ids' => [$gapReport->id]], $narrow)['groups'][0])->toMatchArray(['draft_proposal_id' => null, 'triage' => null]);
+    expect(gapError('instituta_gap_resolve', gapDraft($gapReport), $narrow))->toStartWith('[invalid_change]')->not->toContain($proposalId, 'draft', 'review');
+
+    // The source becomes restricted, beyond the key that saved the draft: a retry says nothing about the draft.
+    $finance->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
+    expect(gapError('instituta_gap_resolve', $arguments, headers: $headers))->toStartWith('[not_found]')->not->toContain($proposalId)
+        ->and(gapTool('instituta_gaps')['groups'][0])->toMatchArray(['draft_proposal_id' => null, 'triage' => null]);
 });

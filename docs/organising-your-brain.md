@@ -149,6 +149,8 @@ Owners can ask their own AI agent what is missing in the brain and let it prepar
 3. Ask it to resolve a topic. It searches your sources and saves a draft that quotes them, or records in one line what no source says and who could answer.
 4. Open the link it gives you. The proposal shows the change and every quoted source, and marks a source that changed since. Check that the quotes support the text, then accept or reject.
 
+The published item stays limited to people and keys that can read all the quoted sources. If a source is removed before you decide, Instituta withdraws the draft and leaves the gap open.
+
 Accepting the proposal closes the gaps it answers. After a rejection they stay open. The agent cannot approve its own draft, and it cannot draft changes to rules or decisions. For those, use the gap to open a proposal yourself. If your scope requires a second reviewer, someone other than the creator of the key must decide.
 
 ### Reviewing agent lessons

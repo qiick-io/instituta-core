@@ -89,11 +89,6 @@ final class UpdateProposalStatusAction
                 throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside your perimeter.');
             }
 
-            // Readers of the draft must be able to check what it quotes.
-            if (! app(GapDraftPolicyService::class)->hasReadableEvidence($perimeter, $stored)) {
-                throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside your perimeter.');
-            }
-
             if ($stored->status !== ProposalStatusEnum::Open) {
                 throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'Only open proposals can change status.');
             }

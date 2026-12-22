@@ -13,6 +13,7 @@ use App\Enums\GapReportStatusEnum;
 use App\Enums\GapTriageOutcomeEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Exceptions\ContractException;
+use App\Models\EvidenceDependency;
 use App\Models\GapReport;
 use App\Models\GapResolution;
 use App\Models\GapTriage;
@@ -93,6 +94,8 @@ final readonly class ResolveGapAction
     private function store(McpReviewActorData $actor, #[\SensitiveParameter] ResolveGapData $payload, ?IdempotencyKeyData $idempotency, Closure $audit): array
     {
         $this->screening->assertSafe([$payload->missing, $payload->couldAnswerRole]);
+        // A draft that lost a source must not block a new result.
+        app(WithdrawUnsupportedGapDraftsAction::class)->execute($actor->key->organisation_id);
 
         if ($payload->change === null) {
             return DB::transaction(function () use ($actor, $payload, $idempotency, $audit): array {
@@ -191,9 +194,10 @@ final readonly class ResolveGapAction
             return;
         }
 
-        $reference = $this->access->visibleProposalIds($actor, [$openId]) === [] ? '' : ' Existing proposal: '.$openId.'.';
-
-        throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A gap already has a draft waiting for review.'.$reference);
+        // Without access to the draft, the answer does not say that one exists.
+        throw new ContractException(ContractErrorCodeEnum::InvalidChange, $this->access->visibleProposalIds($actor, [$openId]) === []
+            ? 'A gap cannot take a result from this key now.'
+            : 'A gap already has a draft waiting for review. Existing proposal: '.$openId.'.');
     }
 
     private function assertCanAnswer(#[\SensitiveParameter] ResolveGapData $payload, McpReviewActorData $actor): void
@@ -232,6 +236,9 @@ final readonly class ResolveGapAction
 
         foreach ($this->drafts->citations($actor, $payload->citations, $proposal, $source, $target) as $citation) {
             $citation->forceFill(['proposal_id' => $proposal->id])->save();
+        }
+        foreach (array_unique(array_column($payload->citations, 'item_id')) as $citedItemId) {
+            (new EvidenceDependency)->forceFill(['organisation_id' => $proposal->organisation_id, 'proposal_id' => $proposal->id, 'cited_item_id' => $citedItemId])->save();
         }
     }
 

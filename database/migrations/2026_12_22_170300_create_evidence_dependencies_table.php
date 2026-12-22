@@ -1,0 +1,34 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Which items a gap draft, and later the item it published, takes its text from (#753). The item
+ * columns carry no foreign key on purpose: a deleted source must keep limiting the text derived
+ * from it, and an item restored under its old identity must keep its limits.
+ */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('evidence_dependencies', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
+            $table->foreignUuid('proposal_id')->nullable()->constrained('proposals')->nullOnDelete();
+            $table->uuid('cited_item_id')->index();
+            $table->uuid('derived_item_id')->nullable()->index();
+            $table->datetimes();
+            $table->unique(['proposal_id', 'cited_item_id']);
+            $table->index('organisation_id');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('evidence_dependencies');
+    }
+};

@@ -34,6 +34,7 @@ final readonly class BrainPerimeterQueryService
         private BrainResourceRegistryService $resources,
         private BrainPerimeterViewsService $views,
         private SharedSourceReadService $shared,
+        private DerivedContentPerimeterService $derived,
     ) {}
 
     /** @template ResourceModel of Model
@@ -76,6 +77,7 @@ final readonly class BrainPerimeterQueryService
         ?string $recordId = null,
         bool $shouldUseRecordLookup = false,
         ?array $recordIds = null,
+        bool $shouldHideDerived = true,
     ): QueryBuilder {
         $request = $this->request($perimeter, $action);
         $table = $model->getTable();
@@ -171,9 +173,45 @@ final readonly class BrainPerimeterQueryService
             }
 
             $this->restrictPersonalData($eligible, $table, $perimeter, $action);
+            // An owner's export stays complete.
+            if ($shouldHideDerived && $action !== BrainResourceRegistryService::EXPORT) {
+                $this->hideDerivedContent($eligible, $table, $perimeter, $request->organisationId);
+            }
         }
 
         return $eligible;
+    }
+
+    /** Text drafted from other items is readable only with all of them, whoever published it. */
+    private function hideDerivedContent(QueryBuilder $eligible, string $table, PerimeterData $perimeter, ?string $organisationId): void
+    {
+        $itemColumn = ['items' => 'items.id', 'item_revisions' => 'item_revisions.item_id', 'item_changes' => 'item_changes.item_id', 'item_aliases' => 'item_aliases.item_id'][$table] ?? null;
+        if ($organisationId === null || ($itemColumn === null && $table !== 'proposals')
+            || ! BrainAuthorizationMemoService::remember(['has-derived-content', $organisationId], fn (): bool => $this->derived->existsIn($organisationId))) {
+            return;
+        }
+
+        $read = $this->request($perimeter, BrainResourceRegistryService::READ);
+        if ($read === null) {
+            return;
+        }
+
+        $hidden = BrainAuthorizationMemoService::remember(['derived-content', $perimeter, $this->actors->resolve($read)], fn (): array => $this->derived->hidden(
+            $perimeter, $organisationId, fn (Model $model, array $ids): array => array_map(strval(...), array_values($this->eligible(
+                $model, $perimeter, BrainResourceRegistryService::READ, false, recordIds: $ids, shouldHideDerived: false,
+            )->pluck($model->getQualifiedKeyName())->all())),
+        ));
+
+        if ($itemColumn !== null) {
+            $eligible->when($hidden['items'] !== [], static fn (QueryBuilder $rows) => $rows->whereNotIn($itemColumn, $hidden['items']));
+
+            return;
+        }
+
+        $eligible->when($hidden['proposals'] !== [], static fn (QueryBuilder $rows) => $rows->whereNotIn('proposals.id', $hidden['proposals']))
+            // Another proposal for a hidden item names it and can repeat its text.
+            ->when($hidden['items'] !== [], static fn (QueryBuilder $rows) => $rows->whereNotExists(static fn (QueryBuilder $items) => $items->selectRaw('1')->from('items')
+                ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path')->whereIn('items.id', $hidden['items'])));
     }
 
     /** Bind the typed evaluator to one gap primary key before comparing its computed record key. */

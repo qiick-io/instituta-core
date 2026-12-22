@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Actions\ProposeBrainChangeAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\ProposalActionEnum;
@@ -52,22 +51,9 @@ final class ProposalQueryService
     {
         $entries = $this->baseQuery($perimeter, $status);
 
-        // Batches and gap drafts count only when the perimeter reads all of them.
-        $gapDraft = ProposeBrainChangeAction::GAP_DRAFT_REQUIRES_REVIEW;
-        $checked = static fn (Builder $query): Builder => $query->whereNotNull('batch_id')->orWhere('native_routing_reason', $gapDraft);
-
-        return (clone $entries)->whereNull('batch_id')->where(static fn (Builder $query): Builder => $query
-            ->whereNull('native_routing_reason')->orWhere('native_routing_reason', '<>', $gapDraft))->count()
-            + $entries->where($checked)->lazyById()
+        return (clone $entries)->whereNull('batch_id')->count()
+            + $entries->whereNotNull('batch_id')->lazyById()
                 ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))->count();
-    }
-
-    /** Open gap drafts whose evidence this perimeter cannot read, which no list shows. */
-    public function unreadableGapDrafts(PerimeterData $perimeter): int
-    {
-        return Proposal::query()->visibleIn($perimeter)->open()
-            ->where('native_routing_reason', ProposeBrainChangeAction::GAP_DRAFT_REQUIRES_REVIEW)->get()
-            ->reject(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))->count();
     }
 
     /**
@@ -159,13 +145,11 @@ final class ProposalQueryService
      */
     public function findInPerimeter(PerimeterData $perimeter, string $proposalId): ?Proposal
     {
-        $proposal = Proposal::query()
+        return Proposal::query()
             ->whereKey($proposalId)
             ->reviewEntries()
             ->visibleIn($perimeter)
             ->first();
-
-        return $proposal !== null && app(GapDraftPolicyService::class)->hasReadableEvidence($perimeter, $proposal) ? $proposal : null;
     }
 
     /** @return Builder<Proposal> Proposals reviewers can write within the active scope. */
@@ -224,7 +208,7 @@ final class ProposalQueryService
     private function canSeeEntry(PerimeterData $perimeter, Proposal $proposal): bool
     {
         if ($proposal->batch_id === null) {
-            return app(GapDraftPolicyService::class)->hasReadableEvidence($perimeter, $proposal);
+            return true;
         }
 
         $batch = $this->batchRows($proposal);
@@ -380,7 +364,7 @@ final class ProposalQueryService
     }
 
     /**
-     * The evidence of a draft made from a gap (#753). The caller has checked that the perimeter reads all of it.
+     * The evidence of a draft made from a gap (#753). The perimeter hides the proposal from anyone who cannot read all of it.
      *
      * @return list<array{id: string, title: string, path: string, anchor: string, quote: string|null, has_changed: bool}>
      */

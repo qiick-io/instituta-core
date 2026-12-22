@@ -43,7 +43,7 @@ final class ReviewCountsService
                 Proposal::query()->visibleIn($perimeter)->open(),
                 $perimeter,
                 'item_revisions',
-            ) - app(ProposalQueryService::class)->unreadableGapDrafts($perimeter),
+            ),
             'open_gaps' => $perimeter->role === RoleEnum::Owner
                 ? app(GapReportQueryService::class)->openCount($perimeter)
                 : 0,

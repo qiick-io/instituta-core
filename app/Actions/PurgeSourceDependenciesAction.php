@@ -17,6 +17,7 @@ final class PurgeSourceDependenciesAction
 {
     public function execute(Source $source): void
     {
+        WithdrawUnsupportedGapDraftsAction::afterRemoval();
         Proposal::query()->where('source_id', $source->id)->delete();
         // A batch is an index of this source's proposals and may retain their author and replay identifiers.
         DB::table('proposal_batches')->where('source_id', $source->id)->delete();

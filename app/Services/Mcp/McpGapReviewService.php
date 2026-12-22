@@ -10,6 +10,7 @@ use App\Data\McpReviewActorData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
+use App\Enums\GapTriageOutcomeEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Exceptions\ContractException;
 use App\Models\GapReport;
@@ -199,7 +200,9 @@ final readonly class McpGapReviewService
         return array_map(function (array $group) use ($triages, $proposals): array {
             $reports = $group['reports'];
             $ids = array_map(static fn (GapReport $gapReport): string => $gapReport->id, $reports);
-            $groupTriages = $triages->only($ids)->sortByDesc('updated_at');
+            // A draft the caller cannot read, or that no longer exists, leaves no trace in the listing.
+            $groupTriages = $triages->only($ids)->sortByDesc('updated_at')
+                ->filter(static fn (GapTriage $candidate): bool => $candidate->outcome === GapTriageOutcomeEnum::Unanswered || $proposals->has($candidate->proposal_id ?? ''));
             $triage = $groupTriages->first();
             $draft = $groupTriages->first(static fn (GapTriage $candidate): bool => $proposals->get($candidate->proposal_id ?? '')?->status === ProposalStatusEnum::Open);
 

@@ -135,6 +135,7 @@ final readonly class PublishNativeProposalAction
         if ($isDelete) {
             $lesson?->delete();
             $item->delete();
+            WithdrawUnsupportedGapDraftsAction::afterRemoval();
         } else {
             $lesson?->forceFill(['item_id' => $item->id, 'native_revision_id' => $revision->id])->save();
         }

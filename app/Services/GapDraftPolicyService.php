@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Actions\ProposeBrainChangeAction;
-use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Support\FrontmatterParser;
 use App\Data\BrainGrantData;
@@ -16,6 +15,7 @@ use App\Enums\ProposalActionEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\ProposalConflictException;
+use App\Models\EvidenceDependency;
 use App\Models\Item;
 use App\Models\ItemRevision;
 use App\Models\ItemSection;
@@ -200,18 +200,18 @@ final readonly class GapDraftPolicyService
     }
 
     /**
-     * The person who reads a waiting draft must be able to read everything it quotes, also when a
-     * grant or a cited item changed after the draft was saved.
+     * A removal commits before its waiting drafts are withdrawn, and an accepted one can wait for its
+     * commit to the repository. Neither may publish text whose source is gone.
      */
-    public function hasReadableEvidence(PerimeterData $perimeter, Proposal $proposal): bool
+    public function hasLiveEvidence(Proposal $proposal): bool
     {
-        if (! self::isGapDraft($proposal)) {
-            return true;
-        }
+        $citedIds = EvidenceDependency::query()->useWritePdo()->where('proposal_id', $proposal->id)->get()
+            ->map(static fn (EvidenceDependency $dependency): string => $dependency->cited_item_id)->all();
 
-        $itemIds = ProposalCitation::query()->useWritePdo()->where('proposal_id', $proposal->id)->distinct()->pluck('item_id')->all();
+        // Lock the rows, which an aggregate cannot do on PostgreSQL.
+        $live = Item::query()->useWritePdo()->whereKey($citedIds)->sharedLock()->get(['id'])->map(static fn (Item $item): string => $item->id)->all();
 
-        return Item::query()->withinPerimeter($perimeter)->whereKey($itemIds)->count() === count($itemIds);
+        return array_diff($citedIds, $live) === [];
     }
 
     public static function isGapDraft(Proposal $proposal): bool
@@ -225,10 +225,14 @@ final readonly class GapDraftPolicyService
      *
      * @throws ProposalConflictException
      */
-    public function assertFileNotGoverning(Proposal $proposal, string $currentContents): void
+    public function assertStillApplies(Proposal $proposal, string $currentContents): void
     {
         if (! self::isGapDraft($proposal)) {
             return;
+        }
+
+        if (! $this->hasLiveEvidence($proposal)) {
+            throw new ProposalConflictException('A source this draft cites was removed. Write the change again from current sources.');
         }
 
         $parsed = $this->frontmatter->parse($currentContents);
