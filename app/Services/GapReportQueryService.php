@@ -60,16 +60,23 @@ final class GapReportQueryService
 
     /**
      * The newest open reports the perimeter may see, for grouping (#753). A product keeps the
-     * reports that name one of its items, unless the scope already is that product.
+     * reports that name one of its items, unless the scope already is that product. Pass the last
+     * report of a page as `$before` to continue with older ones.
      *
      * @return Collection<int, GapReport>
      */
-    public function newestOpen(PerimeterData $perimeter, int $limit, ?GapReportKindEnum $kind = null, ?string $productId = null): Collection
+    public function newestOpen(PerimeterData $perimeter, int $limit, ?GapReportKindEnum $kind = null, ?string $productId = null, ?GapReport $before = null): Collection
     {
         $query = $this->boundMysqlRead($this->visibilityQuery($perimeter, GapReport::query()->where('status', GapReportStatusEnum::Open)));
 
         if ($kind !== null) {
             $query->where('kind', $kind);
+        }
+
+        if ($before !== null) {
+            $createdAt = $before->getRawOriginal('created_at');
+            $query->where(static fn (Builder $older) => $older->where('created_at', '<', $createdAt)
+                ->orWhere(static fn (Builder $tied) => $tied->where('created_at', $createdAt)->where('id', '<', $before->id)));
         }
 
         if ($productId !== null && $productId !== $perimeter->scopeId) {

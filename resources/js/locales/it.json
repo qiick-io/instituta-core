@@ -1398,7 +1398,6 @@
             "citationsHeading": "Fonti citate",
             "citationsDescription": "Ogni citazione era presente parola per parola nella sezione citata al salvataggio della bozza. Verifica che sostenga la modifica.",
             "citationChanged": "Modificata dopo il salvataggio della bozza",
-            "citationHidden": "Una fonte che non puoi aprire",
             "diffDescription": "Contenuto indicizzato attuale confrontato con la proposta. Il frontmatter non è mostrato.",
             "diffTooLarge": "Il file è troppo grande per il confronto qui; apri il branch o la pull request.",
             "diffLine": {

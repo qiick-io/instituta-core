@@ -71,7 +71,9 @@ trait RunsReviewToolTrait
                 throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.implode(', ', array_keys($validator->failed())).'.');
             }
 
-            $response = Response::structured($handle($actor, $validator->validated()));
+            /** @var array<string, mixed> $validated */
+            $validated = $validator->validated();
+            $response = Response::structured($handle($actor, $validated));
             $outcome = 'ok';
 
             return $response;

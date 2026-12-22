@@ -4,21 +4,30 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\ProposeBrainChangeAction;
+use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Support\FrontmatterParser;
+use App\Data\BrainGrantData;
 use App\Data\McpReviewActorData;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\ProposalConflictException;
 use App\Models\Item;
 use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\Product;
+use App\Models\Proposal;
 use App\Models\ProposalCitation;
 use App\Models\Source;
+use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Authorization\SharedSourceReadService;
 use App\Services\Mcp\McpReviewAccessService;
+use Illuminate\Support\Collection;
 
 /**
  * What a draft made from a gap may change and quote (#753). The server decides from stored
@@ -30,6 +39,8 @@ final readonly class GapDraftPolicyService
         private McpReviewAccessService $access,
         private ProposalContentScreeningService $screening,
         private SharedSourceReadService $shared,
+        private BrainGrantService $grants,
+        private FrontmatterParser $frontmatter,
     ) {}
 
     /** The writable item an update names by source and path, or null for a new document. */
@@ -55,7 +66,7 @@ final readonly class GapDraftPolicyService
      */
     public function assertNotGoverning(?Item $target, #[\SensitiveParameter] ProposeBrainChangeData $change): void
     {
-        if ($target !== null && (in_array($target->type, ['rule', 'decision'], true) || SectionRetrievalService::isRule($target))) {
+        if ($target !== null && $this->isGoverningKind($target)) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A gap draft cannot change a rule or a decision. Record the gap as unanswered so an owner can write the change.');
         }
 
@@ -72,8 +83,11 @@ final readonly class GapDraftPolicyService
      *
      * @throws ContractException
      */
-    public function citations(McpReviewActorData $actor, #[\SensitiveParameter] array $citations, Source $source, ?Item $target): array
+    public function citations(McpReviewActorData $actor, #[\SensitiveParameter] array $citations, Proposal $proposal, Source $source, ?Item $target): array
     {
+        $audience = $this->grants->audienceIn($source->organisation_id);
+        /** @var Collection<string, Product> $products */
+        $products = Product::query()->useWritePdo()->whereKey($audience->where('scopeType', ScopeTypeEnum::Product)->pluck('scopeId')->all())->get()->keyBy('id');
         $itemIds = array_values(array_unique(array_column($citations, 'item_id')));
         $items = Item::query()->useWritePdo()->whereKey($this->access->visibleItemIds($actor, $itemIds))->with('source')->get()->keyBy('id');
         if ($items->count() !== count($itemIds)) {
@@ -102,7 +116,7 @@ final readonly class GapDraftPolicyService
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A quote does not appear word for word in its cited section.');
             }
 
-            if (! $this->isReadableByAudienceOf($item, $source, $target)) {
+            if (! $this->isReadableByAudienceOf($item, $source, $target) || ! $this->isInsideReaderLimits($item, $proposal, $source, $target, $audience, $products)) {
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A cited item has a narrower audience than the draft. Choose another target or record the gap as unanswered.');
             }
 
@@ -150,6 +164,96 @@ final readonly class GapDraftPolicyService
 
         return $isInherited && ($isShared || ($source->product_id !== null && $cited->product_id === null
             && ($cited->company_id === null || $cited->company_id === $source->company_id)));
+    }
+
+    /**
+     * Area and folder limits differ by grant. Everyone whose grant reaches the draft must also reach
+     * the cited item, through that grant or another one of the same person, agent or group.
+     *
+     * @param  Collection<int, BrainGrantData>  $audience
+     * @param  Collection<string, Product>  $products
+     */
+    private function isInsideReaderLimits(Item $cited, Proposal $proposal, Source $source, ?Item $target, Collection $audience, Collection $products): bool
+    {
+        $area = $target->area ?? $proposal->area ?? 'inbox';
+        $visibility = $target->visibility ?? $source->default_visibility;
+
+        return $audience->groupBy(static fn (BrainGrantData $grant): string => $grant->subjectKind?->value.':'.$grant->subjectId)
+            ->every(fn (Collection $grants): bool => ! $grants->contains(fn (BrainGrantData $grant): bool => $grant->admits($area, $proposal->path, $visibility)
+                    && $this->reaches($grant, $source->company_id, $source->product_id, $source, $products))
+                || $grants->contains(fn (BrainGrantData $grant): bool => $grant->admits($cited->area, $cited->path, $cited->visibility)
+                    && $this->reaches($grant, $cited->company_id, $cited->product_id, $cited->source, $products)));
+    }
+
+    /** @param Collection<string, Product> $products */
+    private function reaches(BrainGrantData $grant, ?string $companyId, ?string $productId, ?Source $source, Collection $products): bool
+    {
+        $product = $grant->scopeType === ScopeTypeEnum::Product ? $products->get($grant->scopeId) : null;
+        $isShared = $source?->is_shared === true && $source->company_id !== null && $source->product_id === null;
+
+        return match ($grant->scopeType) {
+            ScopeTypeEnum::Organisation => true,
+            ScopeTypeEnum::Company => $companyId === $grant->scopeId || $isShared,
+            ScopeTypeEnum::Product => $product !== null && ($productId === $product->id
+                || ($productId === null && $product->inherits_from_parent && ($companyId === null || $companyId === $product->company_id || $isShared))),
+        };
+    }
+
+    /**
+     * The person who reads a waiting draft must be able to read everything it quotes, also when a
+     * grant or a cited item changed after the draft was saved.
+     */
+    public function hasReadableEvidence(PerimeterData $perimeter, Proposal $proposal): bool
+    {
+        if (! self::isGapDraft($proposal)) {
+            return true;
+        }
+
+        $itemIds = ProposalCitation::query()->useWritePdo()->where('proposal_id', $proposal->id)->distinct()->pluck('item_id')->all();
+
+        return Item::query()->withinPerimeter($perimeter)->whereKey($itemIds)->count() === count($itemIds);
+    }
+
+    public static function isGapDraft(Proposal $proposal): bool
+    {
+        return $proposal->getAttribute('native_routing_reason') === ProposeBrainChangeAction::GAP_DRAFT_REQUIRES_REVIEW;
+    }
+
+    /**
+     * A file can become a rule or decision after the draft was saved, through frontmatter alone,
+     * which no content hash covers. Checked on the file in the repository before anything is written.
+     *
+     * @throws ProposalConflictException
+     */
+    public function assertFileNotGoverning(Proposal $proposal, string $currentContents): void
+    {
+        if (! self::isGapDraft($proposal)) {
+            return;
+        }
+
+        $parsed = $this->frontmatter->parse($currentContents);
+        $type = $parsed['frontmatter']['type'] ?? null;
+
+        // Severity makes a legacy note in the rules area a rule, so any severity stops the draft.
+        if ($parsed['parse_error'] || isset($parsed['frontmatter']['severity'])
+            || (is_string($type) && in_array(strtolower(trim($type)), ['rule', 'decision'], true))) {
+            throw new ProposalConflictException('The file is now a rule or a decision. A gap draft cannot change it. Open an ordinary proposal instead.');
+        }
+    }
+
+    /** The same check on the indexed item, so a reviewer learns it before the gaps convert. */
+    public function assertTargetNotGoverning(Proposal $proposal): void
+    {
+        $item = self::isGapDraft($proposal) ? Item::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id)
+            ->where('source_id', $proposal->source_id)->where('path', $proposal->path)->first() : null;
+        if ($item !== null && $this->isGoverningKind($item)) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The target is now a rule or a decision. A gap draft cannot change it. Reject the draft and open an ordinary proposal.');
+        }
+    }
+
+    private function isGoverningKind(Item $item): bool
+    {
+        return in_array($item->type, ['rule', 'decision'], true) || SectionRetrievalService::isRule($item);
     }
 
     /** New documents go to the native store, where they start as untrusted notes. */

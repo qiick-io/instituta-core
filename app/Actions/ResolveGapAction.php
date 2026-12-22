@@ -156,7 +156,7 @@ final readonly class ResolveGapAction
         }
 
         $triages = GapTriage::query()->useWritePdo()->whereIn('gap_report_id', $payload->gapIds)->lockForUpdate()->get()->keyBy('gap_report_id');
-        $this->assertNoOpenDraft($actor, array_values($triages->pluck('proposal_id')->filter()->unique()->all()));
+        $this->assertNoOpenDraft($actor, array_values(array_unique(array_filter($triages->map(static fn (GapTriage $triage): ?string => $triage->proposal_id)->all()))));
         $this->assertCanAnswer($payload, $actor);
 
         if ($proposal !== null) {
@@ -230,7 +230,7 @@ final readonly class ResolveGapAction
         $this->drafts->assertDestination($source, $payload->change);
         $this->drafts->assertNotGoverning($target, $payload->change);
 
-        foreach ($this->drafts->citations($actor, $payload->citations, $source, $target) as $citation) {
+        foreach ($this->drafts->citations($actor, $payload->citations, $proposal, $source, $target) as $citation) {
             $citation->forceFill(['proposal_id' => $proposal->id])->save();
         }
     }

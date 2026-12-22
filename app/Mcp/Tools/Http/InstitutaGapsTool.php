@@ -118,6 +118,7 @@ class InstitutaGapsTool extends Tool
     public function handle(Request $request, HttpBrainContext $brain, ContractAuditService $contractCalls): Response|ResponseFactory
     {
         return $this->runReviewTool($request, function (McpReviewActorData $actor, array $arguments) use ($brain, $contractCalls): array {
+            /** @var array{gap_ids?: non-empty-list<string>, kind?: string|null, product_id?: string|null, cursor?: string|null, limit?: int|string|null} $arguments Validated by argumentRules(). */
             try {
                 $result = isset($arguments['gap_ids'])
                     ? $this->gaps->detail($actor, $arguments['gap_ids'])
@@ -138,7 +139,7 @@ class InstitutaGapsTool extends Tool
                 throw new ContractException(ContractErrorCodeEnum::SearchUnsupported, 'Keyword search is unavailable on this install.');
             }
 
-            $gapIds = $arguments['gap_ids'] ?? array_column($result['groups'], 'lead_gap_id');
+            $gapIds = $arguments['gap_ids'] ?? array_values(array_filter(array_column($result['groups'], 'lead_gap_id'), is_string(...)));
             $contractCalls->recordRead($this->name(), $actor->keyPerimeter, $actor->key, $gapIds);
             $this->auditCall($brain, 'ok', $gapIds);
 

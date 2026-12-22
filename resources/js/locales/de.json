@@ -1377,7 +1377,6 @@
             "citationsHeading": "Zitierte Quellen",
             "citationsDescription": "Jedes Zitat stand beim Speichern des Entwurfs wortgleich im zitierten Abschnitt. Prüfe, ob es die Änderung belegt.",
             "citationChanged": "Seit dem Speichern des Entwurfs geändert",
-            "citationHidden": "Eine Quelle, die du nicht öffnen kannst",
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",
             "diffTooLarge": "Die Datei ist zu groß für einen Vergleich hier; öffne den Branch oder Pull Request.",
             "diffLine": {

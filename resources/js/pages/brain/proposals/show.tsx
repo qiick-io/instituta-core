@@ -54,9 +54,9 @@ type ProposalDetail = {
 
 type ProposalCitation = {
     id: string;
-    title: string | null;
-    path: string | null;
-    anchor: string | null;
+    title: string;
+    path: string;
+    anchor: string;
     quote: string | null;
     has_changed: boolean;
 };
@@ -206,13 +206,10 @@ function ProposalCitations({ citations }: { citations: ProposalCitation[] }) {
                 {citations.map((citation) => (
                     <li key={citation.id} className="space-y-1 text-sm">
                         <p>
-                            {citation.title ??
-                                t('brain.proposals.citationHidden')}
-                            {citation.path ? (
-                                <span className="ml-2 font-mono text-xs text-muted-foreground">
+                            {citation.title}
+                            <span className="ml-2 font-mono text-xs text-muted-foreground">
                                     {citation.path} #{citation.anchor}
                                 </span>
-                            ) : null}
                             {citation.has_changed ? (
                                 <Badge variant="outline" className="ml-2">
                                     {t('brain.proposals.citationChanged')}

@@ -43,7 +43,7 @@ final class GapGroupingService
                 && $this->isSimilar($leadWords[$candidate], $words, array_intersect_key($leadItems[$candidate], $items) !== [])) ?? count($members);
 
             $members[$position] = [...($members[$position] ?? []), ...$reports];
-            $duplicateIds[$position] = [...($duplicateIds[$position] ?? []), ...array_column(array_slice($reports, 1), 'id')];
+            $duplicateIds[$position] = [...($duplicateIds[$position] ?? []), ...array_map(static fn (GapReport $duplicate): string => $duplicate->id, array_slice($reports, 1))];
             // The oldest report stays the lead that later ones are compared with.
             $leadWords[$position] ??= $words;
             $leadItems[$position] ??= $items;
@@ -109,7 +109,8 @@ final class GapGroupingService
 
     private function normalise(string $text): string
     {
-        $folded = mb_strtolower(Normalizer::normalize($text, Normalizer::FORM_KC) ?: $text);
+        $normalised = Normalizer::normalize($text, Normalizer::FORM_KC);
+        $folded = mb_strtolower(is_string($normalised) ? $normalised : $text);
 
         // Text made of punctuation only keeps its own identity.
         return trim((string) preg_replace('/[\p{P}\p{Z}\s]+/u', ' ', $folded)) ?: $folded;

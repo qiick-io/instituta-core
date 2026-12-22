@@ -41,6 +41,15 @@ final readonly class BrainGrantData
             && array_diff($other->pathPrefixes, $narrowed->pathPrefixes) === [];
     }
 
+    /** Whether the area, folder and visibility limits let this location be read. The scope is checked apart. */
+    public function admits(string $area, string $path, VisibilityEnum $visibility): bool
+    {
+        return ($visibility === $this->visibility || in_array($visibility, $this->visibility->widerLevels(), true))
+            && ($this->areas === [] || in_array($area, $this->areas, true))
+            && ($this->pathPrefixes === [] || array_any($this->pathPrefixes,
+                static fn (string $folder): bool => $path === $folder || str_starts_with($path, $folder.'/')));
+    }
+
     /** A credential can adopt a narrower role, visibility, set of areas and folders. */
     public function narrowForCredential(self $requested): ?self
     {

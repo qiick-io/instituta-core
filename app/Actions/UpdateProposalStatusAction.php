@@ -24,6 +24,7 @@ use App\Notifications\ProposalResolvedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AgentLessonService;
 use App\Services\ContractAuditService;
+use App\Services\GapDraftPolicyService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\ProposalContentScreeningService;
@@ -88,6 +89,11 @@ final class UpdateProposalStatusAction
                 throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside your perimeter.');
             }
 
+            // Readers of the draft must be able to check what it quotes.
+            if (! app(GapDraftPolicyService::class)->hasReadableEvidence($perimeter, $stored)) {
+                throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside your perimeter.');
+            }
+
             if ($stored->status !== ProposalStatusEnum::Open) {
                 throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'Only open proposals can change status.');
             }
@@ -96,9 +102,13 @@ final class UpdateProposalStatusAction
                 return $this->decideNative($perimeter, $stored, $payload, $actor);
             }
 
+            // The organisation before the proposal, as in every writer (CredentialLockService). The
+            // audit and gap rows written below reference it, so taking it last could deadlock.
+            Organisation::query()->lockForUpdate()->findOrFail($stored->organisation_id);
             $attributes = ['status' => $payload->status, 'decision_note' => $payload->note];
 
             if ($payload->status === ProposalStatusEnum::Accepted) {
+                app(GapDraftPolicyService::class)->assertTargetNotGoverning($stored);
                 if ($stored->source_id === null) {
                     throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Reopen this proposal with an explicit source_id before accepting it.');
                 }

@@ -115,6 +115,7 @@ class InstitutaGapResolveTool extends Tool
     public function handle(Request $request, HttpBrainContext $brain): Response|ResponseFactory
     {
         return $this->runReviewTool($request, function (McpReviewActorData $actor, array $arguments) use ($brain): array {
+            /** @var array{gap_ids: non-empty-list<string>, outcome: string, change?: array<string, string|null>|null, citations?: list<array{item_id: string, anchor: string, section_hash: string, quote: string}>, missing?: string, could_answer_principal_id?: string|null, could_answer_role?: string|null} $arguments Validated by argumentRules(). */
             $outcome = GapTriageOutcomeEnum::from($arguments['outcome']);
             $refusal = $outcome === GapTriageOutcomeEnum::Draft ? $this->writeGate->refusal($actor->key, $actor->keyPerimeter, 'mcp') : null;
             if ($refusal !== null) {
@@ -199,6 +200,6 @@ class InstitutaGapResolveTool extends Tool
         $key = app(IdempotencyKeyService::class)->canonicalKey($header)
             ?? throw new ContractException(ContractErrorCodeEnum::IdempotencyKeyInvalid, 'The Idempotency-Key must be a UUID.');
 
-        return new IdempotencyKeyData($key, hash_hmac('sha256', json_encode($arguments, JSON_THROW_ON_ERROR), (string) config('app.key')));
+        return new IdempotencyKeyData($key, hash_hmac('sha256', json_encode($arguments, JSON_THROW_ON_ERROR), config()->string('app.key')));
     }
 }

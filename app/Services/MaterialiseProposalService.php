@@ -273,6 +273,8 @@ final class MaterialiseProposalService
                 throw new ProposalConflictException('The file no longer exists in the source; re-read and propose again.');
             }
 
+            app(GapDraftPolicyService::class)->assertFileNotGoverning($proposal, $currentContents);
+
             if ($proposal->section_anchor !== null) {
                 $contents = $this->replaceSection($currentContents, $proposal);
             } else {

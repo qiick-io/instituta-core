@@ -37,6 +37,7 @@ use App\Services\ClientErasureService;
 use App\Services\ClientExportService;
 use App\Services\Mcp\McpOAuthGrantService;
 use App\Services\PrincipalLifecycleService;
+use App\Services\SessionPerimeterService;
 use App\Services\StepUp\StepUpActionService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
@@ -633,4 +634,25 @@ it('saves one draft when two calls answer the same gap at once', function (): vo
     expect($first)->toContain('gap_draft_requires_review')
         ->and($result['outcome'])->toStartWith('ok:[invalid_change]')
         ->and(Proposal::query()->where('organisation_id', $organisation->id)->count())->toBe(1);
+});
+
+it('decides a repository gap draft without a deadlock against a gap result', function (): void {
+    Queue::fake();
+    $organisation = Organisation::factory()->create();
+    $owner = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $source = Source::factory()->for($organisation)->create();
+    $proposal = Proposal::factory()->create(['organisation_id' => $organisation->id, 'scope_id' => $organisation->id, 'source_id' => $source->id]);
+    $this->actingAs($owner)->withSession([
+        SessionPerimeterService::SESSION_SCOPE_TYPE => 'organisation', SessionPerimeterService::SESSION_SCOPE_ID => $organisation->id,
+    ]);
+
+    // A gap result takes the organisation, then reads the draft of the gap. The decision must wait before it holds the draft.
+    $result = raceSessions(
+        fn () => Organisation::query()->lockForUpdate()->findOrFail($organisation->id),
+        fn (): string => (string) $this->patch(route('review.proposals.update', $proposal), ['status' => 'rejected'])->getStatusCode(),
+        fn () => Proposal::query()->sharedLock()->findOrFail($proposal->id),
+    );
+
+    expect($result['outcome'])->toBe('ok:302')->and($proposal->fresh()?->status->value)->toBe('rejected');
 });

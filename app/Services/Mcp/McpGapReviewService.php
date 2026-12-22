@@ -46,21 +46,28 @@ final readonly class McpGapReviewService
         private IndexedContractService $contract,
     ) {}
 
-    /** @return array<string, mixed> */
+    /**
+     * @param  array{reports: non-empty-list<GapReport>, duplicate_ids: list<string>}  $group
+     * @return array{int, string}
+     */
+    private static function position(array $group): array
+    {
+        return [-count($group['reports']), $group['reports'][0]->id];
+    }
+
+    /** @return array{groups: list<array<string, mixed>>, next_cursor: string|null, has_older_reports: bool} */
     public function list(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId, ?string $cursor, int $limit): array
     {
         $productId = $this->contract->productIdForSelector($actor->keyPerimeter, $productId);
-        // One more than the limit tells whether older reports were left out.
-        $newest = $this->gapReports->newestOpen($actor->keyPerimeter, self::MAX_REPORTS + 1, $kind, $productId);
-        $groups = $this->grouping->group($this->visibleToPerson($actor, $newest->take(self::MAX_REPORTS)));
+        $newest = $this->newestVisible($actor, $kind, $productId);
+        $groups = $this->grouping->group($newest->take(self::MAX_REPORTS));
 
         // Most reported first. The key of a group is stable while its reports are, so a cursor
         // can resume after the group it names even when others changed.
-        $position = static fn (array $group): array => [-count($group['reports']), $group['reports'][0]->id];
-        usort($groups, static fn (array $left, array $right): int => $position($left) <=> $position($right));
+        usort($groups, static fn (array $left, array $right): int => self::position($left) <=> self::position($right));
         if ($cursor !== null) {
             [$count, $leadId] = explode('.', $cursor);
-            $groups = array_values(array_filter($groups, static fn (array $group): bool => $position($group) > [-(int) $count, $leadId]));
+            $groups = array_values(array_filter($groups, static fn (array $group): bool => self::position($group) > [-(int) $count, $leadId]));
         }
 
         $page = array_slice($groups, 0, $limit);
@@ -74,8 +81,29 @@ final readonly class McpGapReviewService
     }
 
     /**
+     * The newest reports both the key and its creator may see, and one more than the limit when
+     * older ones exist. The cap applies after both perimeters, so a report the creator cannot
+     * read neither takes a place nor shows in the overflow flag.
+     *
+     * @return Collection<int, GapReport>
+     */
+    private function newestVisible(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId): Collection
+    {
+        $visible = new Collection;
+        $last = null;
+
+        do {
+            $page = $this->gapReports->newestOpen($actor->keyPerimeter, self::MAX_REPORTS + 1, $kind, $productId, $last);
+            $last = $page->last();
+            $visible = $visible->concat($this->visibleToPerson($actor, $page));
+        } while ($page->count() > self::MAX_REPORTS && $visible->count() <= self::MAX_REPORTS);
+
+        return $visible;
+    }
+
+    /**
      * @param  non-empty-list<string>  $gapIds
-     * @return array<string, mixed>
+     * @return array{groups: list<array<string, mixed>>, next_cursor: null, has_older_reports: false, gaps: list<array<string, mixed>>, answer_candidates: list<array<string, mixed>>}
      */
     public function detail(McpReviewActorData $actor, array $gapIds): array
     {
@@ -139,7 +167,7 @@ final readonly class McpGapReviewService
         }
 
         $forPerson = $this->access->asPerson($actor, fn (PerimeterData $perimeter): Collection => $this->gapReports
-            ->findManyInPerimeter($perimeter, array_values($gapReports->pluck('id')->all())))->keyBy('id');
+            ->findManyInPerimeter($perimeter, array_values($gapReports->map(static fn (GapReport $gapReport): string => $gapReport->id)->all())))->keyBy('id');
 
         return $gapReports->filter(static function (GapReport $gapReport) use ($forPerson): bool {
             $seen = $forPerson->get($gapReport->id);
@@ -165,12 +193,12 @@ final readonly class McpGapReviewService
         $gapIds = array_merge(...array_map(static fn (array $group): array => array_column($group['reports'], 'id'), $groups));
         $triages = GapTriage::query()->useWritePdo()->whereIn('gap_report_id', $gapIds)->orderByDesc('updated_at')->orderByDesc('id')->get()->toBase()->keyBy('gap_report_id');
         $proposals = Proposal::query()->useWritePdo()
-            ->whereKey($this->access->visibleProposalIds($actor, array_values($triages->pluck('proposal_id')->filter()->unique()->all())))
+            ->whereKey($this->access->visibleProposalIds($actor, array_values(array_unique(array_filter($triages->map(static fn (GapTriage $triage): ?string => $triage->proposal_id)->all())))))
             ->get(['id', 'status'])->keyBy('id');
 
         return array_map(function (array $group) use ($triages, $proposals): array {
             $reports = $group['reports'];
-            $ids = array_column($reports, 'id');
+            $ids = array_map(static fn (GapReport $gapReport): string => $gapReport->id, $reports);
             $groupTriages = $triages->only($ids)->sortByDesc('updated_at');
             $triage = $groupTriages->first();
             $draft = $groupTriages->first(static fn (GapTriage $candidate): bool => $proposals->get($candidate->proposal_id ?? '')?->status === ProposalStatusEnum::Open);
@@ -180,7 +208,7 @@ final readonly class McpGapReviewService
                 'gap_ids' => $ids,
                 'kind' => $reports[0]->kind->value,
                 'reports' => count($reports),
-                'reporters' => count(array_unique(array_column($reports, 'reported_by_principal_id'))),
+                'reporters' => count(array_unique(array_map(static fn (GapReport $gapReport): string => $gapReport->reported_by_principal_id, $reports))),
                 'first_reported_at' => $reports[0]->created_at?->toIso8601String(),
                 'last_reported_at' => max(array_map(static fn (GapReport $gapReport): string => (string) $gapReport->created_at?->toIso8601String(), $reports)),
                 'summary' => $reports[0]->summary,
@@ -224,7 +252,7 @@ final readonly class McpGapReviewService
             $query .= ' '.$leads[0]->question;
         }
 
-        /** @var list<array<string, mixed>> $hits */
+        /** @var list<array{id: string, anchor: string|null, heading: string|null, snippet: string, trust: string, authority: string, citation: array{source: string, path: string}}> $hits */
         $hits = $this->contract->search($actor->keyPerimeter, $actor->key, trim(mb_substr($query, 0, self::MAX_QUERY_CHARACTERS)),
             limit: self::SEARCHED_CANDIDATES, mode: HybridSearchService::MODE_KEYWORD)['results'];
         $visibleItems = $this->access->visibleItemIds($actor, array_values(array_unique(array_column($hits, 'id'))));
