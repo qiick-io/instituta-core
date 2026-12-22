@@ -9,6 +9,7 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\VaultVersion;
+use App\Services\ContractAuditService;
 use App\Services\IndexedContractService;
 use App\Services\VaultSnapshotService;
 use Closure;
@@ -120,6 +121,9 @@ final class HttpBrainContext
     {
         try {
             $snapshot = app(VaultSnapshotService::class)->select($this->perimeter(), $this->apiKey(), $request->get('session'), $request->get('as_of'));
+
+            // Selection has checked that the session belongs to this key and scope.
+            request()->attributes->set(ContractAuditService::SESSION_ATTRIBUTE, $request->get('session'));
 
             return Response::structured($read($snapshot));
         } catch (ContractException $exception) {

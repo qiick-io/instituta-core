@@ -427,7 +427,7 @@ Validation errors keep Laravel's `errors` object; an unknown id stays a plain 40
 
 - Same API keys for MCP and REST.
 - Key is bound to principal + perimeter + role + max visibility (only narrower than grants) + abilities.
-- Each HTTP contract call may append an audit row to `contract_calls` (principal, key, session, tool/endpoint, scope, item ids returned, token estimate, timestamp). **Never** content or secrets.
+- Each HTTP contract call may append an audit row to `contract_calls` (principal, key, session, tool/endpoint, scope, item ids returned, token estimate, timestamp). Context, search and read calls also record the target product, a fixed client label, the lesson activity, the kind of result, low relevance when measured, the highest visibility and the section anchors returned. **Never** content or secrets. Rows are kept for 13 months.
 - Frozen scopes serve the pinned vault version (§2.4).
 
 ## 6. Local reader CLI

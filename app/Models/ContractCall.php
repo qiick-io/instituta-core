@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\VisibilityEnum;
+use App\Enums\BrainClientTypeEnum;
+use App\Enums\BrainResultKindEnum;
 use Database\Factories\ContractCallFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -28,6 +31,14 @@ use Illuminate\Support\Carbon;
  * @property string|null $product_id
  * @property list<string>|null $item_ids
  * @property int|null $token_estimate
+ * @property string|null $target_product_id
+ * @property BrainClientTypeEnum|null $client_type
+ * @property string|null $activity_type
+ * @property BrainResultKindEnum|null $result_kind
+ * @property bool|null $is_low_relevance
+ * @property VisibilityEnum|null $top_visibility
+ * @property array<string, list<string>>|null $sections
+ * @property bool $is_task_start
  * @property Carbon $called_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -44,6 +55,14 @@ use Illuminate\Support\Carbon;
     'product_id',
     'item_ids',
     'token_estimate',
+    'target_product_id',
+    'client_type',
+    'activity_type',
+    'result_kind',
+    'is_low_relevance',
+    'top_visibility',
+    'sections',
+    'is_task_start',
     'called_at',
 ])]
 class ContractCall extends Model
@@ -60,6 +79,12 @@ class ContractCall extends Model
             'scope_type' => ScopeTypeEnum::class,
             'item_ids' => 'array',
             'token_estimate' => 'integer',
+            'client_type' => BrainClientTypeEnum::class,
+            'result_kind' => BrainResultKindEnum::class,
+            'is_low_relevance' => 'boolean',
+            'top_visibility' => VisibilityEnum::class,
+            'sections' => 'array',
+            'is_task_start' => 'boolean',
             'called_at' => 'datetime',
         ];
     }

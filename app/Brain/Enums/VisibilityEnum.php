@@ -28,6 +28,12 @@ enum VisibilityEnum: string
             : $declaration;
     }
 
+    /** @param array<array-key, self|null> $levels */
+    public static function mostRestricted(array $levels): ?self
+    {
+        return array_find([self::Restricted, self::Internal, self::Public], static fn (self $level): bool => in_array($level, $levels, true));
+    }
+
     public static function tryFromLoose(mixed $value): ?self
     {
         if (! is_string($value)) {

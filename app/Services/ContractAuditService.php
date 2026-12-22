@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Data\BrainCallUsageData;
+use App\Enums\BrainClientTypeEnum;
 use App\Enums\QuotaMetricEnum;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Models\ApiKey;
@@ -18,6 +20,9 @@ use PDOException;
  */
 final class ContractAuditService
 {
+    /** Request attribute holding the validated context session that a search or read reuses. */
+    public const string SESSION_ATTRIBUTE = 'instituta.session';
+
     public function __construct(
         private readonly QuotaEnforcementService $quotas = new QuotaEnforcementService,
         private readonly PerimeterScopeColumnsService $scopeColumns = new PerimeterScopeColumnsService,
@@ -35,10 +40,11 @@ final class ContractAuditService
         ?ApiKey $apiKey = null,
         ?array $itemIds = null,
         ?int $tokenEstimate = null,
+        ?BrainCallUsageData $usage = null,
     ): void {
-        $record = function () use ($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate): void {
+        $record = function () use ($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $usage): void {
             try {
-                $this->record($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, shouldLockCredential: true);
+                $this->record($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, shouldLockCredential: true, usage: $usage);
             } catch (PDOException|McpDatabaseTimeoutException $exception) {
                 Log::error('brain.contract_read_served_without_audit', ['tool_or_endpoint' => $toolOrEndpoint]);
                 report($exception);
@@ -64,10 +70,22 @@ final class ContractAuditService
         ?array $itemIds = null,
         ?int $tokenEstimate = null,
         bool $shouldLockCredential = false,
+        ?BrainCallUsageData $usage = null,
     ): ContractCall {
         [$organisationId, $companyId, $productId] = $this->scopeColumns->columnsFor($perimeter);
+        $usageColumns = $usage === null ? [] : [
+            'agent_session_id' => $usage->sessionId ?? request()->attributes->get(self::SESSION_ATTRIBUTE),
+            'target_product_id' => $usage->targetProductId ?? $productId,
+            'client_type' => BrainClientTypeEnum::forCall($apiKey, request()),
+            'activity_type' => $usage->activityType,
+            'result_kind' => $usage->resultKind,
+            'is_low_relevance' => $usage->isLowRelevance,
+            'top_visibility' => $usage->topVisibility,
+            'sections' => $usage->sections,
+            'is_task_start' => $usage->isTaskStart,
+        ];
 
-        return DB::transaction(function () use ($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $shouldLockCredential, $organisationId, $companyId, $productId): ContractCall {
+        return DB::transaction(function () use ($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $shouldLockCredential, $organisationId, $companyId, $productId, $usageColumns): ContractCall {
             if ($shouldLockCredential) {
                 app(CredentialLockService::class)->share($perimeter->principalId, $apiKey?->id);
             }
@@ -77,7 +95,6 @@ final class ContractAuditService
             $call = ContractCall::query()->create([
                 'principal_id' => $perimeter->principalId,
                 'api_key_id' => $apiKey?->id,
-                'agent_session_id' => null,
                 'tool_or_endpoint' => $toolOrEndpoint,
                 'scope_type' => $perimeter->scopeType,
                 'scope_id' => $perimeter->scopeId,
@@ -87,6 +104,7 @@ final class ContractAuditService
                 'item_ids' => $itemIds,
                 'token_estimate' => $tokenEstimate,
                 'called_at' => now(),
+                ...$usageColumns,
             ]);
 
             if ($organisationId !== null && $organisationId !== '') {

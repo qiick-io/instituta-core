@@ -107,6 +107,7 @@ final class ClientErasureService
             $deletedItems = $items->count();
             /** @var list<string> $itemIds */
             $itemIds = array_values($items->modelKeys());
+            $this->eraseUsage($company, $productIds, $itemIds);
             app(SearchIndexWriterService::class)->deleteByItemIds($itemIds);
             $itemQuery->delete();
 
@@ -177,6 +178,31 @@ final class ClientErasureService
                 }
             })
             ->delete();
+    }
+
+    /**
+     * Daily totals go with the client. The item totals follow their items. Calls made with an
+     * organisation-wide key stay as audit rows, without the client's product and section anchors.
+     *
+     * shortcut: reads every call of the organisation, at most 13 months. Index the items if erasure gets slow.
+     *
+     * @param  list<string>  $productIds
+     * @param  list<string>  $itemIds
+     */
+    private function eraseUsage(Company $company, array $productIds, array $itemIds): void
+    {
+        DB::table('brain_call_days')->where('company_id', $company->id)->orWhereIn('product_id', $productIds)->delete();
+
+        $erasedItems = array_flip($itemIds);
+        $calls = ContractCall::query()->where('organisation_id', $company->organisation_id)->whereNotNull('client_type')
+            ->select(['id', 'target_product_id', 'sections']);
+        foreach ($calls->lazyById(1000) as $call) {
+            $isTarget = in_array($call->target_product_id, $productIds, true);
+            $sections = $call->sections === null ? null : array_diff_key($call->sections, $erasedItems);
+            if ($isTarget || $sections !== $call->sections) {
+                $call->forceFill(['sections' => $sections, 'target_product_id' => $isTarget ? null : $call->target_product_id])->save();
+            }
+        }
     }
 
     /**
