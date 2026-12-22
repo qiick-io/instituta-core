@@ -17,6 +17,10 @@ it('preserves MySQL keyword retrieval quality against the complete authorized ra
     $runner = app(EvalRunnerService::class);
     $runner->prepare();
     $dataset = app(EvalDatasetService::class)->load(base_path("evals/datasets/{$version}.yaml"));
+    // Both rankers must see the same corpus. The publishing eval runs in its own command test.
+    $rankingCases = array_values(array_filter($dataset['cases'], static fn (array $case): bool => $case['category'] !== 'publishing'));
+    assert($rankingCases !== []);
+    $dataset['cases'] = $rankingCases;
     $fixture = app(EvalFixtureService::class)->load($version);
     $assessment = app(EvalAssessmentService::class);
     $index = app(MysqlKeywordIndexService::class);

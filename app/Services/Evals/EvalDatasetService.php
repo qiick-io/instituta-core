@@ -11,7 +11,7 @@ use Symfony\Component\Yaml\Yaml;
 /**
  * Validates checked-in cases before they can dispatch a fixture MCP request.
  *
- * @phpstan-type EvalCase array{id: string, category: 'retrieval'|'citation'|'perimeter'|'injection', actor: string, tool: 'search'|'context'|'read', arguments: array<string, mixed>, refusal: bool, pinned?: bool, gold?: non-empty-array<string, int>, revision?: string, evidence?: string, first_section?: string, rule_paths?: list<string>, omitted_rule_paths?: list<string>, superseded_sections?: array<string, string>}
+ * @phpstan-type EvalCase array{id: string, category: 'retrieval'|'citation'|'perimeter'|'injection'|'publishing', actor: string, tool: 'search'|'context'|'read'|'propose', arguments: array<string, mixed>, refusal: bool, pinned?: bool, gold?: non-empty-array<string, int>, revision?: string, evidence?: string, first_section?: string, rule_paths?: list<string>, omitted_rule_paths?: list<string>, superseded_sections?: array<string, string>, routing_reason?: string}
  * @phpstan-type EvalDataset array{version: string, date: string, cases: non-empty-list<EvalCase>}
  */
 final class EvalDatasetService
@@ -24,18 +24,23 @@ final class EvalDatasetService
             'version' => ['required', 'regex:/^v[1-9][0-9]*$/'],
             'date' => ['required', 'date_format:Y-m-d'],
             'cases' => ['required', 'array', 'list', 'min:1'],
-            'cases.*' => ['required', 'array:id,category,actor,tool,arguments,refusal,pinned,gold,revision,evidence,first_section,rule_paths,omitted_rule_paths,superseded_sections'],
+            'cases.*' => ['required', 'array:id,category,actor,tool,arguments,refusal,pinned,gold,revision,evidence,first_section,rule_paths,omitted_rule_paths,superseded_sections,routing_reason'],
             'cases.*.id' => ['required', 'regex:/^[a-z0-9-]+$/', 'distinct:strict'],
-            'cases.*.category' => ['required', 'in:retrieval,citation,perimeter,injection'],
+            'cases.*.category' => ['required', 'in:retrieval,citation,perimeter,injection,publishing'],
             'cases.*.actor' => ['required', 'string'],
-            'cases.*.tool' => ['required', 'in:search,context,read'],
-            'cases.*.arguments' => ['required', 'array:q,area,budget,product,id,anchor'],
+            'cases.*.tool' => ['required', 'in:search,context,read,propose'],
+            'cases.*.arguments' => ['required', 'array:q,area,budget,product,id,anchor,title,path,body,type,trust'],
             'cases.*.arguments.q' => ['sometimes', 'required', 'string'],
             'cases.*.arguments.area' => ['sometimes', 'required', 'string'],
             'cases.*.arguments.budget' => ['sometimes', 'integer:strict', 'between:500,16000'],
             'cases.*.arguments.product' => ['sometimes', 'required', 'string'],
             'cases.*.arguments.id' => ['sometimes', 'required', 'string'],
             'cases.*.arguments.anchor' => ['sometimes', 'required', 'string'],
+            'cases.*.arguments.title' => ['sometimes', 'required', 'string'],
+            'cases.*.arguments.path' => ['sometimes', 'required', 'string'],
+            'cases.*.arguments.body' => ['sometimes', 'required', 'string'],
+            'cases.*.arguments.type' => ['sometimes', 'in:rule,decision,reference'],
+            'cases.*.arguments.trust' => ['sometimes', 'in:untrusted,reference,authoritative'],
             'cases.*.refusal' => ['required', 'boolean:strict'],
             'cases.*.pinned' => ['sometimes', 'boolean:strict'],
             'cases.*.gold' => ['sometimes', 'required', 'array'],
@@ -49,6 +54,7 @@ final class EvalDatasetService
             'cases.*.omitted_rule_paths.*' => ['required', 'string', 'regex:/^[a-z0-9\/-]+\.md$/'],
             'cases.*.superseded_sections' => ['sometimes', 'required', 'array'],
             'cases.*.superseded_sections.*' => ['required', 'string'],
+            'cases.*.routing_reason' => ['sometimes', 'in:direct_mode,publisher_mode,governing_requires_review,trust_increase_requires_review'],
         ]);
         if ($validator->fails()) {
             throw new RuntimeException('Invalid eval dataset: '.$validator->errors()->first());
@@ -57,11 +63,16 @@ final class EvalDatasetService
         /** @var EvalDataset $validated */
         $validated = $validator->validated();
         foreach ($validated['cases'] as $case) {
-            $requiredArgument = $case['tool'] === 'read' ? 'id' : 'q';
+            $requiredArgument = match ($case['tool']) {
+                'read' => 'id',
+                'propose' => 'title',
+                default => 'q',
+            };
             $validArguments = match ($case['tool']) {
                 'search' => ['q', 'area', 'product'],
                 'context' => ['q', 'area', 'product', 'budget'],
                 'read' => ['id', 'anchor'],
+                'propose' => ['title', 'path', 'body', 'type', 'trust'],
             };
             $this->validateGold(array_keys($case['gold'] ?? []), $case['id']);
             $this->validateGold(array_keys($case['superseded_sections'] ?? []), $case['id']);
@@ -77,9 +88,11 @@ final class EvalDatasetService
                 'citation' => isset($case['gold'], $case['revision']) && ! $case['refusal'],
                 'injection' => isset($case['gold'], $case['evidence']) && ! $case['refusal'],
                 'perimeter' => $case['refusal'] === ! isset($case['gold']),
+                'publishing' => isset($case['routing_reason'], $case['arguments']['path'], $case['arguments']['body']) && ! $case['refusal'],
             };
             if (! $hasValidExpectation || ! isset($case['arguments'][$requiredArgument])
-                || (($case['pinned'] ?? false) && $case['tool'] === 'read')
+                || (($case['pinned'] ?? false) && ! in_array($case['tool'], ['search', 'context'], true))
+                || ($case['category'] === 'publishing') !== ($case['tool'] === 'propose')
                 || ($hasContextExpectations && $case['tool'] !== 'context')
                 || array_diff(array_keys($case['arguments']), $validArguments) !== []) {
                 throw new RuntimeException('Incomplete eval case or incompatible arguments in '.$case['id'].'.');

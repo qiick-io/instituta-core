@@ -528,8 +528,13 @@ it('uses the single writable repository or falls back to native in the exact sco
 
     nativeRoutingCall($this->plain)->assertJsonPath('result.structuredContent.source_id', $this->native->id);
     $readOnly->update(['is_read_only' => false]);
-    nativeRoutingCall($this->plain, ['stable_key' => 'notes/meeting'])
-        ->assertJsonPath('result.structuredContent.source_id', $git->id);
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    nativeRoutingCall($this->plain, [
+        'stable_key' => 'rule.deliveries', 'path' => 'rules/deliveries.md',
+        'body' => "---\ntype: rule\nseverity: must\n---\n\nReview deliveries.",
+    ])->assertJsonPath('result.structuredContent.source_id', $git->id)
+        ->assertJsonPath('result.structuredContent.routing_reason', 'repository_review')
+        ->assertJsonPath('result.structuredContent.outcome', 'queued_for_review');
 
     $other = Source::factory()->for($this->organisation)->create();
     nativeRoutingCall($this->plain, ['stable_key' => 'notes/meeting'])
@@ -879,8 +884,8 @@ it('returns a revision for every direct batch document and rolls back an invalid
     $this->assertDatabaseCount('items', 2);
 })->group('connector-runtime-native');
 
-it('projects explicitly trusted native rules and refuses elevation by a write-only credential', function (): void {
-    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+it('requires human review for credential changes to native rules and preserves publish authorization', function (string $mode): void {
+    $this->organisation->forceFill(['native_publish_mode' => $mode])->save();
     Queue::fake();
     $rule = [
         'target' => 'native', 'title' => 'Review deliveries', 'path' => 'rules/deliveries.md',
@@ -905,7 +910,7 @@ it('projects explicitly trusted native rules and refuses elevation by a write-on
         scopeId: $this->organisation->id,
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Internal,
-        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value, ApiKeyScopeEnum::BrainPublish->value],
+        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value, ApiKeyScopeEnum::BrainPublish->value, ApiKeyScopeEnum::BrainDelete->value],
     );
     nativeRoutingCall($publisher['plain'], $rule)->assertJsonPath('result.isError', true)
         ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_contains($error, 'store trust ceiling'));
@@ -922,13 +927,24 @@ it('projects explicitly trusted native rules and refuses elevation by a write-on
     $this->assertDatabaseEmpty('proposal_batches');
     $this->assertDatabaseEmpty('items');
 
-    nativeRoutingCall($publisher['plain'], $rule)->assertJsonPath('result.structuredContent.status', 'applied')
-        ->assertJsonPath('result.structuredContent.trust', 'authoritative');
-    $audit = Activity::query()->where('event', 'proposal.published_directly')->sole();
-    expect($audit->properties->only(['type', 'trust', 'severity'])->all())
-        ->toBe(['type' => 'rule', 'trust' => 'authoritative', 'severity' => 'must']);
-    $item = Item::query()->sole();
     $context = fn () => nativeRoutingCall($publisher['plain'], ['q' => 'review deliveries'], 'instituta_context');
+    $create = nativeRoutingCall($publisher['plain'], $rule)->assertJsonPath('result.structuredContent.status', 'open')
+        ->assertJsonPath('result.structuredContent.outcome', 'queued_for_review')
+        ->assertJsonPath('result.structuredContent.routing_reason', 'governing_requires_review')
+        ->assertJsonMissingPath('result.structuredContent.revision_id')
+        ->json('result.structuredContent.id');
+    $this->assertDatabaseEmpty('items');
+    $this->assertDatabaseEmpty('item_revisions');
+    $context()->assertJsonCount(0, 'result.structuredContent.rules');
+    $this->actingAs($this->owner)->get(route('review.proposals.show', $create))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('canDecide', true));
+    $this->patch(route('review.proposals.update', $create), ['status' => 'accepted'], [
+        'Authorization' => 'Bearer '.$publisher['plain'],
+    ])->assertForbidden();
+    $this->patch(route('review.proposals.update', $create), ['status' => 'accepted'])
+        ->assertRedirect(route('review.proposals.show', $create))->assertSessionDoesntHaveErrors();
+    $this->assertDatabaseHas('proposals', ['id' => $create, 'publication_method' => 'reviewed']);
+    $item = Item::query()->sole();
     $context()->assertJsonPath('result.structuredContent.rules.0.statement', $rule['body'])
         ->assertJsonPath('result.structuredContent.rules.0.trust', 'authoritative');
     $original = ItemRevision::query()->sole()->id;
@@ -938,8 +954,15 @@ it('projects explicitly trusted native rules and refuses elevation by a write-on
     ];
     nativeRoutingCall($memberKey, $update)
         ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_starts_with($error, '[forbidden]'));
-    $currentRevision = nativeRoutingCall($publisher['plain'], $update)
-        ->assertJsonPath('result.structuredContent.trust', 'authoritative')->json('result.structuredContent.revision_id');
+    $item->forceFill(['effective_date' => now()->addDay(), 'severity' => null])->save();
+    $queuedUpdate = nativeRoutingCall($publisher['plain'], $update)
+        ->assertJsonPath('result.structuredContent.routing_reason', 'governing_requires_review')
+        ->assertJsonPath('result.structuredContent.status', 'open')->json('result.structuredContent.id');
+    $this->assertDatabaseCount('item_revisions', 1);
+    $this->patch(route('review.proposals.update', $queuedUpdate), ['status' => 'accepted'])
+        ->assertRedirect(route('review.proposals.show', $queuedUpdate))->assertSessionDoesntHaveErrors();
+    $currentRevision = Proposal::query()->findOrFail($queuedUpdate)->item_revision_id;
+    $item->refresh()->forceFill(['effective_date' => null])->save();
     unset($update['body'], $update['base_content_hash']);
     nativeRoutingCall($memberKey, [
         ...$update, 'action' => 'restore', 'body' => null, 'base_revision_id' => $currentRevision, 'restore_revision_id' => $original,
@@ -958,12 +981,78 @@ it('projects explicitly trusted native rules and refuses elevation by a write-on
         ->assertJsonPath('result.structuredContent.sections.0.authority', 'evidence');
 
     $this->native->forceFill(['maximum_trust_level' => 'authoritative', 'trust_level' => 'authoritative'])->save();
-    nativeRoutingCall($publisher['plain'], ['documents' => [
-        ['title' => 'Delivery reference', 'path' => 'delivery-reference.md', 'body' => 'Delivery background.', 'type' => 'reference', 'trust' => 'reference'],
+    $delete = nativeRoutingCall($publisher['plain'], [
+        ...$update, 'action' => 'delete', 'body' => null, 'base_revision_id' => $currentRevision, 'base_content_hash' => $item->content_hash,
+    ])->assertJsonPath('result.structuredContent.routing_reason', 'governing_requires_review')
+        ->assertJsonPath('result.structuredContent.status', 'open')->json('result.structuredContent.id');
+    $this->assertDatabaseCount('items', 1);
+    $this->patch(route('review.proposals.update', $delete), ['status' => 'accepted'])
+        ->assertRedirect(route('review.proposals.show', $delete))->assertSessionDoesntHaveErrors();
+    $tombstone = Proposal::query()->findOrFail($delete)->item_revision_id;
+    nativeRoutingCall($publisher['plain'], [
+        ...$update, 'action' => 'restore', 'body' => null, 'base_revision_id' => $tombstone, 'restore_revision_id' => $original,
+    ])->assertJsonPath('result.structuredContent.routing_reason', 'governing_requires_review')
+        ->assertJsonPath('result.structuredContent.status', 'open');
+    $this->assertDatabaseEmpty('items');
+    $this->assertDatabaseCount('item_revisions', 3);
+
+    $batch = nativeRoutingCall($publisher['plain'], ['documents' => [
+        $document,
         [...$typed, 'path' => 'rules/second-delivery.md'],
-    ]])->assertJsonPath('result.structuredContent.trust', 'reference')
-        ->assertJsonPath('result.structuredContent.documents.0.trust', 'reference')
-        ->assertJsonPath('result.structuredContent.documents.1.trust', 'authoritative');
+    ]])->assertJsonPath('result.structuredContent.outcome', 'queued_for_review')
+        ->assertJsonPath('result.structuredContent.routing_reason', 'governing_requires_review')
+        ->assertJsonPath('result.structuredContent.documents.0.status', 'open')
+        ->assertJsonPath('result.structuredContent.documents.1.status', 'open')
+        ->assertJsonMissingPath('result.structuredContent.documents.1.revision_id')->json('result.structuredContent.id');
+    $this->assertDatabaseEmpty('items');
+    $this->patch(route('review.proposals.update', $batch), ['status' => 'accepted'])
+        ->assertRedirect(route('review.proposals.show', $batch))->assertSessionDoesntHaveErrors();
+    $this->assertDatabaseCount('items', 2);
+})->with(['direct', 'publishers']);
+
+it('queues governing API submissions while an authorized person can publish in the web UI', function (): void {
+    Queue::fake();
+    $this->organisation->forceFill(['native_publish_mode' => 'publishers'])->save();
+    $this->native->forceFill(['maximum_trust_level' => 'authoritative', 'trust_level' => 'authoritative'])->save();
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $this->owner->principals()->firstOrFail(),
+        name: 'policy publisher',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $this->organisation->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Internal,
+        scopes: [ApiKeyScopeEnum::BrainWrite->value, ApiKeyScopeEnum::BrainPublish->value],
+    )['plain'];
+    $decision = [
+        'action' => 'create', 'target' => 'native', 'title' => 'Delivery window', 'path' => 'decisions/window.md',
+        'type' => 'decision', 'trust' => 'authoritative', 'body' => 'Schedule deliveries in the morning.',
+    ];
+
+    $this->postJson('/api/v1/proposals', $decision, ['Authorization' => 'Bearer '.$key])
+        ->assertCreated()->assertJsonPath('status', 'open')->assertJsonPath('outcome', 'queued_for_review')
+        ->assertJsonPath('routing_reason', 'governing_requires_review')
+        ->assertJsonMissingPath('revision_id');
+    $this->assertDatabaseEmpty('items');
+    $this->assertDatabaseEmpty('item_revisions');
+
+    $reference = [...$decision, 'path' => 'references/window.md', 'type' => 'reference', 'trust' => 'reference'];
+    $referenceId = $this->postJson('/api/v1/proposals', $reference, ['Authorization' => 'Bearer '.$key])
+        ->assertCreated()->assertJsonPath('status', 'open')->assertJsonPath('routing_reason', 'trust_increase_requires_review')
+        ->json('id');
+    $this->assertDatabaseEmpty('items');
+
+    $this->actingAs($this->owner)->post(route('review.proposals.store'), [...$decision, 'path' => 'decisions/person.md'])
+        ->assertRedirect()->assertSessionDoesntHaveErrors();
+    $this->assertDatabaseHas('items', ['path' => 'decisions/person.md', 'type' => 'decision', 'trust_level' => 'authoritative']);
+    $this->patch(route('review.proposals.update', $referenceId), ['status' => 'accepted'])
+        ->assertRedirect(route('review.proposals.show', $referenceId))->assertSessionDoesntHaveErrors();
+
+    $item = Item::query()->where('path', $reference['path'])->sole();
+    nativeRoutingCall($key, [
+        'action' => 'update', 'title' => $item->title, 'path' => $item->path, 'stable_key' => $item->stable_key,
+        'source_id' => $item->source_id, 'base_revision_id' => $item->citation()['revision_id'],
+        'base_content_hash' => $item->content_hash, 'body' => 'Delivery windows vary by warehouse.',
+    ])->assertJsonPath('result.structuredContent.outcome', 'applied_directly');
 });
 
 it('discards the whole native batch when the second document contains screened content', function (bool $isSecret): void {

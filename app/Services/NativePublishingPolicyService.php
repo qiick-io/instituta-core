@@ -35,6 +35,8 @@ use Qiick\McpOAuth\Data\GrantBindingData;
 /** Evaluates native publication against the live author, creator and review perimeters. */
 final readonly class NativePublishingPolicyService
 {
+    public const string GOVERNING_REQUIRES_REVIEW = 'governing_requires_review';
+
     public function __construct(
         private BrainPerimeterQueryService $perimeters,
         private BrainRequestScopeService $scopes,
@@ -233,6 +235,12 @@ final readonly class NativePublishingPolicyService
     public function routingReason(Proposal $proposal, Source $source, ?Item $current, ?ApiKey $key, User $person, PerimeterData $author): string
     {
         $mode = $this->rule($source)['mode'];
+        if ($mode !== NativePublishingModeEnum::AlwaysReview && $key !== null) {
+            $sensitiveChange = $this->credentialReviewReason($proposal, $source, $current);
+            if ($sensitiveChange !== null) {
+                return $sensitiveChange;
+            }
+        }
 
         return match (true) {
             $mode === NativePublishingModeEnum::AlwaysReview => 'always_review',
@@ -246,6 +254,42 @@ final readonly class NativePublishingPolicyService
             ! $this->actors->forRecipient($person, fn (): bool => $this->allows($author, $proposal, $source, $current, Resource::PUBLISH)) => 'publisher_access_required',
             default => 'publisher_mode',
         };
+    }
+
+    /**
+     * Native creates use validated classification, edits preserve it, and restores copy a
+     * pinned revision. Review future or conditional policy without evaluating today's applicability.
+     */
+    private function credentialReviewReason(Proposal $proposal, Source $source, ?Item $current): ?string
+    {
+        $currentTrust = $current->trust_level ?? TrustLevelEnum::Untrusted;
+        $isCurrent = $current === null || $current->status->isCurrent();
+        $isAuthoritativeSource = $source->trust_level === TrustLevelEnum::Authoritative;
+        if ($current !== null && $isAuthoritativeSource && $currentTrust === TrustLevelEnum::Authoritative
+            && $isCurrent && (in_array($current->type, ['rule', 'decision'], true) || SectionRetrievalService::isRule($current))) {
+            return self::GOVERNING_REQUIRES_REVIEW;
+        }
+
+        if (! in_array($proposal->action, [ProposalActionEnum::Create, ProposalActionEnum::Restore], true)) {
+            return null;
+        }
+
+        if ($proposal->action === ProposalActionEnum::Restore) {
+            $target = $this->restoreTarget($proposal, $source, $current)['target'];
+            $type = $target->getRawOriginal('type');
+            $trust = TrustLevelEnum::tryFrom((string) $target->getRawOriginal('trust_level'));
+        } else {
+            $classification = $proposal->frontmatter_changes;
+            $type = $classification['type'] ?? 'note';
+            $trust = TrustLevelEnum::tryFrom((string) ($classification['trust'] ?? TrustLevelEnum::Untrusted->value));
+        }
+
+        if ($trust === null || ! is_string($type) || ($isCurrent && $isAuthoritativeSource
+            && $trust === TrustLevelEnum::Authoritative && in_array($type, ['rule', 'decision'], true))) {
+            return self::GOVERNING_REQUIRES_REVIEW;
+        }
+
+        return $trust->cappedBy($currentTrust) !== $trust ? 'trust_increase_requires_review' : null;
     }
 
     public function isDirectReason(string $reason): bool

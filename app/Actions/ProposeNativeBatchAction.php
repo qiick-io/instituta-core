@@ -106,6 +106,12 @@ final readonly class ProposeNativeBatchAction
             $review = null;
             foreach ($proposals as $proposal) {
                 $reason = (string) $proposal->getAttribute('native_routing_reason');
+                if ($reason === NativePublishingPolicyService::GOVERNING_REQUIRES_REVIEW) {
+                    $review = $reason;
+
+                    break;
+                }
+
                 if (! $this->policy->isDirectReason($reason)) {
                     $review ??= $reason;
                 }
@@ -134,7 +140,7 @@ final readonly class ProposeNativeBatchAction
                     'operation_id' => Str::uuid7()->toString(),
                     // On the review entry, the digest binds the complete ordered request.
                     'operation_digest' => $proposal->id === $batchId ? $digest : null,
-                    'native_routing_reason' => $review !== null && $this->policy->isDirectReason($reason) ? $review : $reason,
+                    'native_routing_reason' => $review !== null && ($proposal->id === $batchId || $this->policy->isDirectReason($reason)) ? $review : $reason,
                 ])->save();
                 if ($review === null) {
                     $this->publish->execute($proposal, $source, $this->policy->currentItem($proposal, $source), directActor: $key);

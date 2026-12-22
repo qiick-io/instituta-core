@@ -849,7 +849,7 @@ paths:
         post:
             tags: [Contract]
             summary: Submit a brain change
-            description: Opens a proposal or directly publishes a native change when the scope's publishing rule allows it.
+            description: Opens a proposal or directly publishes an eligible native change. Credential submissions that affect governing content or increase document trust require signed-in review.
             operationId: createProposal
             security:
                 - ApiKeyBearer: []
@@ -1322,6 +1322,18 @@ components:
                 review_url:
                     type: string
                     description: Web link for a native draft.
+                outcome:
+                    type: string
+                    enum:
+                        [
+                            queued_for_review,
+                            applied_directly,
+                            applied_after_review,
+                            rejected_after_review,
+                        ]
+                routing_reason:
+                    type: string
+                    description: Submission routing reason, including governing_requires_review and trust_increase_requires_review.
                 overlapping_open_proposals:
                     type: array
                     items:

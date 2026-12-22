@@ -39,7 +39,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Submits a brain change for direct native publication or signed-in review.
  */
 #[Name('instituta_propose')]
-#[Description('Submit a brain change, a batch of native creates, or a typed lesson in this scope. Lessons always wait for a signed-in reviewer. Eligible ordinary native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
+#[Description('Submit a brain change, a batch of native creates, or a typed lesson in this scope. Lessons, changes to governing native content and increases in document trust always wait for a signed-in reviewer. Eligible ordinary native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -117,7 +117,7 @@ class InstitutaProposeTool extends Tool
             'overlapping_open_proposals' => $schema->array()->items($schema->string())->required(),
             'review_url' => $schema->string()->description('Web review link for a native draft.'),
             'outcome' => $schema->string()->enum(['queued_for_review', 'applied_directly', 'applied_after_review', 'rejected_after_review'])->required(),
-            'routing_reason' => $schema->string()->description('The store mode, review override or credential access that routed the proposal.')->required(),
+            'routing_reason' => $schema->string()->description('The store mode or reason the change went to review, including governing_requires_review and trust_increase_requires_review.')->required(),
             'keyword_indexing' => $schema->string()->enum(['ready']),
             'semantic_indexing' => $schema->string()->enum(['pending', 'disabled']),
             'revision_id' => $schema->string()->description('Published native revision.'),

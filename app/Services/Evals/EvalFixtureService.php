@@ -6,10 +6,12 @@ namespace App\Services\Evals;
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\ApiKeyScopeEnum;
 use App\Enums\SyncStatusEnum;
 use App\Models\Company;
 use App\Models\Item;
@@ -102,6 +104,12 @@ final readonly class EvalFixtureService
             'kite_key' => $this->actor($organisations['asterglen'], 'kite-key', RoleEnum::Owner, ['public', 'internal'], $products['sablekite']),
             'neighbour' => $this->actor($organisations['wickerwake'], 'neighbour', RoleEnum::Owner, ['public', 'internal', 'restricted']),
         ];
+        if ($version === 'v4') {
+            foreach (['direct', 'publishers'] as $mode) {
+                $organisation = Organisation::factory()->create(['native_publish_mode' => $mode]);
+                $actors['native_'.$mode] = $this->actor($organisation, 'native-'.$mode, RoleEnum::Owner, ['public', 'internal'], nativePublisher: true);
+            }
+        }
 
         return [
             'actors' => $actors,
@@ -115,13 +123,18 @@ final readonly class EvalFixtureService
      * @param  non-empty-list<string>  $visibility
      * @return EvalActor
      */
-    private function actor(Organisation $organisation, string $name, RoleEnum $role, array $visibility, ?Product $product = null): array
+    private function actor(Organisation $organisation, string $name, RoleEnum $role, array $visibility, ?Product $product = null, bool $nativePublisher = false): array
     {
         $user = User::factory()->create([
             'first_name' => 'Fixture', 'last_name' => ucfirst($name),
             'email' => $name.'@evals.example.test', 'username' => $name,
         ]);
         $principal = $this->grant->execute($user, $organisation, $role);
+        if ($nativePublisher) {
+            app(ProvisionNativeSourceAction::class)->execute($organisation, $user)
+                ->forceFill(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative])->save();
+        }
+
         $credential = $this->createKey->execute(
             principal: $principal,
             name: $name,
@@ -129,6 +142,9 @@ final readonly class EvalFixtureService
             scopeId: $product->id ?? $organisation->id,
             role: $role,
             maxVisibility: VisibilityEnum::from($visibility[array_key_last($visibility)]),
+            scopes: $nativePublisher
+                ? [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value, ApiKeyScopeEnum::BrainPublish->value]
+                : [ApiKeyScopeEnum::BrainRead->value],
             expiresAt: now()->addDay(),
         );
 
