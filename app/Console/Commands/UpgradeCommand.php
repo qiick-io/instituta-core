@@ -40,6 +40,7 @@ class UpgradeCommand extends Command
         'access:check' => 'Access',
         'ai-conversations:check' => 'AI conversation',
         'api-keys:check' => 'API keys',
+        'audit:check' => 'Audit',
         'http-basics:check' => 'HTTP basics',
         'outbound:check' => 'Outbound',
         'mcp-oauth:check' => 'MCP OAuth',

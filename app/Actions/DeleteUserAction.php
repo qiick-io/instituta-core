@@ -128,9 +128,12 @@ class DeleteUserAction
         }
 
         $query->get()->unique('id')->each(function (Activity $activity): void {
-            $activity->properties = collect($this->scrubPayload($activity->properties?->toArray() ?? []));
-            $activity->attribute_changes = collect($this->scrubPayload($activity->attribute_changes?->toArray() ?? []));
-            $activity->saveQuietly();
+            // The model refuses updates: audit rows are written once, and erasure is the exception.
+            Activity::query()->toBase()->where('id', $activity->id)->update([
+                'properties' => json_encode($this->scrubPayload($activity->properties?->toArray() ?? []), JSON_THROW_ON_ERROR),
+                'attribute_changes' => json_encode($this->scrubPayload($activity->attribute_changes?->toArray() ?? []), JSON_THROW_ON_ERROR),
+                'anonymised_at' => now('UTC'),
+            ]);
         });
     }
 

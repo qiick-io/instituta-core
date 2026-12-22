@@ -27,6 +27,8 @@ use App\Policies\RolePolicy;
 use App\Policies\SettingPolicy;
 use App\Policies\UserGroupPolicy;
 use App\Services\ActivityEventLoggerService;
+use App\Services\ActivityRetentionService;
+use App\Services\AuditActorResolverService;
 use App\Services\Authorization\AccessSupportService;
 use App\Services\Authorization\BrainAuthorizationMemoService;
 use App\Services\Authorization\BrainGrantGovernanceService;
@@ -50,6 +52,7 @@ use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\ConnectionEstablished;
@@ -84,8 +87,11 @@ use Qiick\Access\Contracts\TwoFactorResponderContract;
 use Qiick\Access\Laravel\SpatieTeamContext;
 use Qiick\Access\Resources\ResourceRegistryService;
 use Qiick\AiConversations\Contracts\ConversationPolicyContract;
+use Qiick\Audit\Contracts\AuditActorResolverContract;
+use Qiick\Settings\Contracts\SettingsChangeRecorderContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\ScopeRegistry;
+use Qiick\Settings\Support\NullSettingsChangeRecorder;
 use Spatie\Activitylog\Facades\Activity as ActivityFacade;
 use Spatie\Permission\Models\Permission;
 use Symfony\Component\HttpFoundation\Response;
@@ -112,6 +118,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(SettingsRepositoryService::class);
         $this->app->tag(SettingsRepositoryService::class, SettingsSchemaContract::class);
         $this->app->singleton(AccessSupportService::class);
+        $this->app->bind(AuditActorResolverContract::class, AuditActorResolverService::class);
         $this->app->bind(TeamContextContract::class, SpatieTeamContext::class);
         $this->app->scoped(BrainPerimeterActorResolverService::class);
         $this->app->alias(BrainPerimeterActorResolverService::class, PerimeterActorResolverContract::class);
@@ -232,6 +239,17 @@ class AppServiceProvider extends ServiceProvider
     {
         ActivityFacade::beforeLogging(function (Activity $activity): void {
             app(ActivityEventLoggerService::class)->addRequestMetadata($activity);
+        });
+
+        // laravel-audit would log every setting with its value, including the never-ingest tokens and
+        // the setup link. The settings pages log the changed keys instead.
+        $this->app->bind(SettingsChangeRecorderContract::class, NullSettingsChangeRecorder::class);
+
+        // A purge or check run by hand must use the saved policy, not the package defaults.
+        Event::listen(CommandStarting::class, static function (CommandStarting $event): void {
+            if (in_array($event->command, ['audit:check', 'audit:prune', 'activitylog:clean'], true)) {
+                app(ActivityRetentionService::class)->applyPolicy();
+            }
         });
     }
 

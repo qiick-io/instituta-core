@@ -21,7 +21,9 @@ export type InstanceSettingsForm = {
     app_name: string | null;
     description: string | null;
     report_bug_url: string | null;
+    activity_retention_keep_latest: number;
     activity_retention_days: number;
+    activity_retention_max_entries: number | null;
     default_language: string;
     default_appearance: DefaultAppearance;
     login_max_attempts: number;

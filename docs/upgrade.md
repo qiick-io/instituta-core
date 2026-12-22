@@ -14,6 +14,20 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## Activity log retention
+
+Run the normal upgrade. The migration adds the `qiick/laravel-audit` columns and indexes to `activity_log` and keeps every row. On MySQL one step copies the table, so allow free space for a second copy of it.
+
+Check these settings before you deploy:
+
+- **`CACHE_STORE` must be `database` or `redis`**, with the same store and prefix on every process. The upgrade now runs `audit:check`, which fails on `array` and `null`.
+- **`ACTIVITYLOG_ENABLED=false` and `ACTIVITYLOG_BUFFER_ENABLED=true` stop a production boot.** Remove them if you set them.
+- **`AUDIT_CHAIN_KEY` must not be blank.** Leave it unset, or supply a 32-byte key.
+
+The saved maximum age is kept. The newest 2,000 entries of each log now stay even past that age. The `security`, `access` and `api-keys` logs are kept for at least 730 days, as `auth` already was. A default limit of 40,000 entries applies unless your maximum age is above 365 days. [Retention settings](configuration.md#activity-log-retention)
+
+Rolling back the code needs no schema change. The previous release ignores the new columns.
+
 ## Brain usage history
 
 Run the normal upgrade. It adds columns to `contract_calls` and creates the daily usage tables. Recording starts with the new release. Calls made before it are counted by day, without a client label or sections. The first rollup counts all existing calls in small batches. Sections are stored as hashes keyed with `APP_KEY`, so a [key rotation](runbooks/secrets.md#brain-usage-after-an-app_key-rotation) starts new section histories.

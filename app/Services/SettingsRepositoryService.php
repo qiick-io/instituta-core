@@ -48,6 +48,15 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     /** The in-app assistant: off until an administrator turns it on, so no provider is called before. */
     public const string AI_ASSISTANT_ENABLED = 'is_ai_assistant_enabled';
 
+    /** Newest activity entries kept in each log, even past the maximum age. */
+    public const string ACTIVITY_KEEP_LATEST = 'activity_retention_keep_latest';
+
+    /** Entry limit for the whole activity log, or null for none. */
+    public const string ACTIVITY_MAX_ENTRIES = 'activity_retention_max_entries';
+
+    /** Result of the last activity purge, written by instituta:prune-activity. */
+    public const string ACTIVITY_LAST_PURGE = 'activity_retention_last_purge';
+
     /** Never-ingest tokens (lowercased list), refused on source name, remote URL and path. */
     public const string INGEST_DENYLIST = 'ingest_denylist';
 
@@ -126,7 +135,10 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             self::AI_ASSISTANT_ENABLED => false,
             // Empty by default: installs that must refuse named organisations add them in the UI.
             self::INGEST_DENYLIST => [],
-            'activity_retention_days' => max(self::MIN_ACTIVITY_RETENTION_DAYS, (int) config('activitylog.clean_after_days', self::MIN_ACTIVITY_RETENTION_DAYS)),
+            'activity_retention_days' => max(self::MIN_ACTIVITY_RETENTION_DAYS, (int) config('instituta.activity_retention.max_age_days')),
+            self::ACTIVITY_KEEP_LATEST => (int) config('instituta.activity_retention.keep_latest'),
+            self::ACTIVITY_MAX_ENTRIES => (int) config('instituta.activity_retention.max_entries'),
+            self::ACTIVITY_LAST_PURGE => [],
         ];
     }
 
@@ -166,10 +178,19 @@ final class SettingsRepositoryService implements SettingsSchemaContract
      */
     public function all(): array
     {
-        return $this->values ??= array_merge(
-            $this->defaults(),
-            $this->instanceAppQuery()->pluck('value', 'key')->all(),
-        );
+        if ($this->values !== null) {
+            return $this->values;
+        }
+
+        $stored = $this->instanceAppQuery()->pluck('value', 'key')->all();
+        $values = array_merge($this->defaults(), $stored);
+
+        // An instance that already chose a longer history must not lose it to the default entry limit.
+        if (! array_key_exists(self::ACTIVITY_MAX_ENTRIES, $stored) && $values['activity_retention_days'] > self::MIN_ACTIVITY_RETENTION_DAYS) {
+            $values[self::ACTIVITY_MAX_ENTRIES] = null;
+        }
+
+        return $this->values = $values;
     }
 
     /**
@@ -504,12 +525,41 @@ final class SettingsRepositoryService implements SettingsSchemaContract
 
     public const int MIN_ACTIVITY_RETENTION_DAYS = 365;
 
+    /** The longest age laravel-audit accepts. */
+    public const int MAX_ACTIVITY_RETENTION_DAYS = 365_000;
+
+    public const int MAX_ACTIVITY_ENTRIES = 100_000_000;
+
     /**
      * Days to keep general activity before the scheduled purge.
      */
     public function activityRetentionDays(): int
     {
-        return max(self::MIN_ACTIVITY_RETENTION_DAYS, $this->integer('activity_retention_days', 1, 3650));
+        return $this->integer('activity_retention_days', self::MIN_ACTIVITY_RETENTION_DAYS, self::MAX_ACTIVITY_RETENTION_DAYS);
+    }
+
+    public function activityKeepLatest(): int
+    {
+        return $this->integer(self::ACTIVITY_KEEP_LATEST, 0, self::MAX_ACTIVITY_ENTRIES);
+    }
+
+    public function activityMaxEntries(): ?int
+    {
+        return $this->all()[self::ACTIVITY_MAX_ENTRIES] === null ? null : $this->integer(self::ACTIVITY_MAX_ENTRIES, 1, self::MAX_ACTIVITY_ENTRIES);
+    }
+
+    /**
+     * The activity policy as the settings form edits it.
+     *
+     * @return array{activity_retention_days: int, activity_retention_keep_latest: int, activity_retention_max_entries: int|null}
+     */
+    public function activityRetention(): array
+    {
+        return [
+            'activity_retention_days' => $this->activityRetentionDays(),
+            self::ACTIVITY_KEEP_LATEST => $this->activityKeepLatest(),
+            self::ACTIVITY_MAX_ENTRIES => $this->activityMaxEntries(),
+        ];
     }
 
     /**

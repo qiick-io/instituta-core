@@ -140,6 +140,7 @@ it('uses the shared fleet password check for the owner', function (): void {
 });
 
 it('runs instituta:upgrade migrate permissions sync and cache clear without create-project', function (): void {
+    useSharedLockStore();
     Process::fake();
 
     $this->artisan('instituta:upgrade', [

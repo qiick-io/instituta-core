@@ -106,6 +106,7 @@ it('lets the administrator suspend CIMD independently and audits both choices', 
 });
 
 it('preserves an audited CIMD opt-out when upgrading and on retries', function (): void {
+    useSharedLockStore();
     Process::fake();
     config(['app.url' => 'https://brain.example.com']);
     $administrator = grantInstanceSuperAdmin(User::factory()->create());
@@ -151,6 +152,7 @@ it('allows product build commands and keeps a cached refusal after the retired s
 });
 
 it('carries retired environment opt-outs into durable settings and audits only the first upgrade', function (): void {
+    useSharedLockStore();
     Process::fake();
     config(['app.url' => 'https://brain.example.com']);
     $settings = app(SettingsRepositoryService::class);
@@ -183,6 +185,7 @@ it('carries retired environment opt-outs into durable settings and audits only t
 });
 
 it('rolls back the legacy settings batch if the audit cannot be saved', function (): void {
+    useSharedLockStore();
     Process::fake();
     ApplicationActivity::creating(static function (ApplicationActivity $activity): void {
         if ($activity->event === 'mcp_cimd_disabled') {

@@ -66,6 +66,7 @@ test('instituta:sync-permissions with prune removes stale permissions', function
 });
 
 test('instituta:upgrade grants new permissions to admin without restoring revoked ones', function (): void {
+    useSharedLockStore();
     $this->seed(PermissionSeeder::class);
     $this->seed(RoleSeeder::class);
 

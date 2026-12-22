@@ -39,6 +39,8 @@ function generalSettingsPayload(array $overrides = []): array
         'description' => 'Company brain for Acme.',
         'report_bug_url' => 'https://example.com/bugs/new',
         'activity_retention_days' => 365,
+        'activity_retention_keep_latest' => 2000,
+        'activity_retention_max_entries' => 40000,
         ...$overrides,
     ];
 }
@@ -252,6 +254,41 @@ it('validates the general settings', function (): void {
         ->assertSessionHasErrors(['app_name', 'description', 'report_bug_url']);
 });
 
+it('refuses activity retention outside the package limits', function (array $values, string $field): void {
+    $this->actingAs(instanceSettingsSuperAdmin())
+        ->put(route('instance.update'), generalSettingsPayload($values))
+        ->assertSessionHasErrors([$field]);
+
+    expect(Setting::query()->where('key', $field)->exists())->toBeFalse();
+})->with([
+    'age below the minimum' => [['activity_retention_days' => 364], 'activity_retention_days'],
+    'age above the maximum' => [['activity_retention_days' => 365001], 'activity_retention_days'],
+    'negative newest entries' => [['activity_retention_keep_latest' => -1], 'activity_retention_keep_latest'],
+    'missing newest entries' => [['activity_retention_keep_latest' => ''], 'activity_retention_keep_latest'],
+    'zero entry limit' => [['activity_retention_max_entries' => 0], 'activity_retention_max_entries'],
+    'text entry limit' => [['activity_retention_max_entries' => 'many'], 'activity_retention_max_entries'],
+]);
+
+it('saves activity retention and audits the old and new values', function (): void {
+    $admin = instanceSettingsSuperAdmin();
+
+    $this->actingAs($admin)
+        ->put(route('instance.update'), generalSettingsPayload(['activity_retention_keep_latest' => 0, 'activity_retention_max_entries' => '']))
+        ->assertRedirect(route('instance.edit'))
+        ->assertSessionHasNoErrors();
+
+    expect(app(SettingsRepositoryService::class)->activityRetention())->toBe([
+        'activity_retention_days' => 365, 'activity_retention_keep_latest' => 0, 'activity_retention_max_entries' => null,
+    ]);
+
+    $activity = Activity::query()->where('event', 'settings_updated')->sole();
+    expect($activity->causer?->is($admin))->toBeTrue()
+        ->and($activity->properties['changes'])->toEqual([
+            'activity_retention_keep_latest' => ['from' => 2000, 'to' => 0],
+            'activity_retention_max_entries' => ['from' => 40000, 'to' => null],
+        ]);
+});
+
 it('saves the authentication and security settings and the app uses them', function (): void {
     $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.security.update'), securitySettingsPayload())
@@ -278,7 +315,7 @@ it('audits a denylist change with the saved keys but never the tokens', function
     expect($activity->causer?->is($admin))->toBeTrue()
         ->and($activity->properties['section'])->toBe('security')
         ->and($activity->properties['keys'])->toContain(SettingsRepositoryService::INGEST_DENYLIST)
-        ->and(json_encode($activity->properties))->not->toContain('globex');
+        ->and(Activity::query()->get()->toJson())->not->toContain('globex');
 });
 
 it('clears the denylist when the field is saved empty', function (): void {
