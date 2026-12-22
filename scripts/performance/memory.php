@@ -127,6 +127,15 @@ if (isset($pages[$operation])) {
 config(['database.connections.observer' => $connection->getConfig()]);
 $observer = DB::connection('observer');
 $observerThread = $observer->selectOne('SELECT PS_CURRENT_THREAD_ID() AS id')->id;
+// An MCP call can reconnect, so the measurement covers every session except this one instead of one thread.
+// That is only correct on a server nobody else uses, and it clears the shared statement history.
+$sessions = $observer->scalar("SELECT COUNT(*) FROM performance_schema.threads WHERE TYPE = 'FOREGROUND'
+    AND PROCESSLIST_COMMAND <> 'Daemon' AND THREAD_ID <> ?", [$observerThread]);
+
+if ($sessions > 1) {
+    throw new RuntimeException('Another MySQL session is open. Measure on an idle server used by nothing else.');
+}
+
 $statements = [];
 DB::listen(static function (QueryExecuted $query) use ($observer, $observerThread, &$statements): void {
     if ($query->connection === $observer) {

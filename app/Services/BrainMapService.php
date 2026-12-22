@@ -50,29 +50,6 @@ final class BrainMapService
     }
 
     /**
-     * Area coverage from an already-authorized item-id set (dashboard reuses one ACL pass).
-     *
-     * @param  iterable<int, string|int>  $itemIds
-     * @return list<array{area: string, count: int, empty: bool}>
-     */
-    public function areasForItemIds(PerimeterData $perimeter, iterable $itemIds): array
-    {
-        /** @var array<string, int> $counts */
-        $counts = [];
-
-        foreach (collect($itemIds)->chunk(self::ITEM_ID_BATCH_SIZE) as $ids) {
-            $areas = Item::query()->whereIn('id', $ids)
-                ->select('area', DB::raw('count(*) as aggregate'))->groupBy('area')->pluck('aggregate', 'area');
-
-            foreach ($areas as $area => $aggregate) {
-                $counts[$area] = ($counts[$area] ?? 0) + (int) $aggregate;
-            }
-        }
-
-        return $this->areasFromCounts($perimeter, collect($counts));
-    }
-
-    /**
      * @param  Collection<string, mixed>  $counts
      * @return list<array{area: string, count: int, empty: bool}>
      */

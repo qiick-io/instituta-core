@@ -83,7 +83,7 @@ final class DashboardOverviewMetricsService
     public function contentStats(PerimeterData $perimeter): array
     {
         $itemIds = $this->authorisedItemIds($perimeter);
-        $areas = $this->map->areasForItemIds($perimeter, $itemIds);
+        $areas = $this->areas($perimeter);
 
         return [
             'items_count' => $itemIds->count(),
@@ -104,7 +104,7 @@ final class DashboardOverviewMetricsService
     public function areaCounts(PerimeterData $perimeter): array
     {
         $areas = array_values(array_filter(
-            $this->map->areasForItemIds($perimeter, $this->authorisedItemIds($perimeter)),
+            $this->areas($perimeter),
             fn (array $area): bool => ! $area['empty'],
         ));
         usort($areas, fn (array $left, array $right): int => $right['count'] <=> $left['count']);
@@ -232,6 +232,16 @@ final class DashboardOverviewMetricsService
         $rows = ActivityLogResource::collection($events)->resolve();
 
         return $rows;
+    }
+
+    /**
+     * The database groups area names by the column's collation, so it must see every item at once.
+     *
+     * @return list<array{area: string, count: int, empty: bool}>
+     */
+    private function areas(PerimeterData $perimeter): array
+    {
+        return once(fn (): array => $this->map->areas($perimeter));
     }
 
     /**

@@ -89,7 +89,7 @@ On a 60,000-section fixture, capture statements for the Sources page and a 50-ro
 
 ## Statement memory
 
-`memory.php` opens each heavy page and calls each MCP tool once, then prints the three statements with the highest peak memory. Run it as a user who can read and truncate Performance Schema tables. Start MySQL with a statement history long enough for one request:
+`memory.php` opens each heavy page and calls each MCP tool once, then prints the three statements with the highest peak memory. Run it as a user who can read and truncate Performance Schema tables, on a dedicated MySQL server that nothing else uses. The script clears the shared statement history and stops if it finds another session. Start MySQL with a statement history long enough for one request:
 
 ```bash
 --performance-schema-consumer-events-statements-history-long=ON \
@@ -103,7 +103,7 @@ php scripts/performance/memory.php "$work_dir/fixture.json" sources 1
 
 The optional arguments select one operation and one agent of the fixture. Agent 0 owns an organisation, agent 1 is a member of a product and agent 2 is a guest of a company. Set `MEMORY_FULL_SQL=1` to print complete statements.
 
-A figure also includes statements that failed or timed out since the previous successful one, because those peaks count too. It excludes the file buffers of joins that spill to disk, which appear as `memory/mysys/IO_CACHE` in `performance_schema.memory_summary_global_by_event_name`. See [database sizing](deployment/database-sizing.md) for measured results.
+Laravel reports only successful statements. If a statement fails or times out, its peak is included in the figure of the next successful one, so a line can show a peak that its own SQL did not cause. The figures are `MAX_TOTAL_MEMORY` from Performance Schema. They exclude the file buffers of joins that spill to disk, which appear as `memory/mysys/IO_CACHE` in `performance_schema.memory_summary_global_by_event_name`. See [database sizing](deployment/database-sizing.md) for measured results.
 
 ## Agency workload
 

@@ -6,6 +6,8 @@ SQLite and PostgreSQL installs are outside these measurements.
 
 ## Which size to choose
 
+The 1 GB rows need both [#771](https://github.com/qiick-io/instituta-core/pull/771) and [#772](https://github.com/qiick-io/instituta-core/pull/772). They describe the workload under [Measured results](#measured-results): 64,000 sections and runs of up to five minutes. The row for 4 workers was measured with two CPUs for MySQL. Other content, traffic or hardware can need more.
+
 | Database memory | Concurrent PHP workers | Queue workers | Conditions |
 | --- | ---: | ---: | --- |
 | **1 GB (minimum)** | up to 4 | 1 | The [1 GB settings](#settings-for-1-gb) |
@@ -18,10 +20,10 @@ Choose 2 GB if you cannot change the MySQL settings and expect more than 4 concu
 
 ### Laravel Cloud
 
-Laravel Cloud's documentation does not list the buffer pool or the other memory settings of its MySQL sizes, so the table cannot promise a result there. The 1 GB size allows 102 connections. [Laravel Cloud connection limits](https://laravel.com/cloud/docs/resources/databases/laravel-mysql#connection-limits)
+Laravel Cloud's documentation does not list the buffer pool or the other memory settings of its MySQL sizes, and Instituta's limits were not tested there. The 1 GB size allows 102 connections. [Laravel Cloud connection limits](https://laravel.com/cloud/docs/resources/databases/laravel-mysql#connection-limits)
 
-- On the 1 GB size, keep web concurrency at 4 PHP workers in total and run one queue worker.
-- Watch **Memory** in the cluster metrics. An idle cluster near 70% is normal, because MySQL keeps its cache full.
+- On the 1 GB size, start a trial with at most 4 PHP workers in total and one queue worker. This limit is unverified on Laravel Cloud.
+- Watch **Memory** in the cluster metrics during the trial. MySQL keeps its cache in memory, so usage stays high when the cluster is idle.
 - Move to 2 GB if memory passes 90% during normal work, or if the cluster restarts.
 
 ## Settings for 1 GB
@@ -59,7 +61,7 @@ Pass them with `-e` to `docker run`, or with `Environment=` in a systemd overrid
 
 ## Measured results
 
-A container with a hard limit of 1 GB (1,024 MiB) and no swap, the settings above, 64,000 sections and a constant mix of pages and MCP calls. "Before" is commit `c192a0cb`.
+A container with a hard limit of 1 GB (1,024 MiB) and no swap, the settings above, 64,000 sections and a constant mix of pages and MCP calls. "Before" is commit `c192a0cb`. "After" includes #771 and #772 as first proposed. Their review changes (how #771 counts common words and how #772 counts areas on Dashboard) came later, and the container runs were not repeated.
 
 | PHP workers | Allocator | Before | After |
 | ---: | --- | --- | --- |
@@ -75,9 +77,15 @@ With 2 GB, a 768 MB buffer pool, 2 CPUs and otherwise stock settings, 16 workers
 
 An import of 2,000 files (10,000 sections) by one worker used at most 4 MiB on its connection.
 
-### Largest statement per operation
+### Performance Schema statement peaks
 
-Peak memory of the most expensive statement, for an organisation owner and for a product member. A page runs its statements one after another, so this is what one worker adds while the page loads.
+The highest `MAX_TOTAL_MEMORY` of any single statement in the operation, for an organisation owner and for a product member. Use it to compare operations, not to predict the size of the MySQL process. It leaves out:
+
+- file buffers of joins that spill to disk, about 16 MiB for each such join
+- open table definitions and other caches shared by all connections
+- memory that the allocator keeps after a statement ends
+
+The container results above include all three.
 
 | Operation | Owner before | Owner after | Product member after |
 | --- | ---: | ---: | ---: |
@@ -88,15 +96,15 @@ Peak memory of the most expensive statement, for an organisation owner and for a
 | Graph | 37 MiB | 12 MiB | 10 MiB |
 | Resolved | 32 MiB | 17 MiB | 14 MiB |
 | Sources | 32 MiB | 12 MiB | 11 MiB |
-| `instituta_context`, long question | 120 MiB | 20 MiB | 11 MiB |
-| `instituta_search`, long question | 119 MiB | 19 MiB | 11 MiB |
+| `instituta_context`, long question | 120 MiB | 17 MiB | 18 MiB |
+| `instituta_search`, long question | 119 MiB | 18 MiB | 18 MiB |
 | `instituta_changes` | 23 MiB | 23 MiB | 35 MiB |
 | `instituta_propose` | 24 MiB | 9 MiB | 11 MiB |
 | `instituta_read` | 8 MiB | 8 MiB | 8 MiB |
 
 For a product member, Sources, Dashboard and `instituta_propose` previously reached 43–49 MiB and spent 2–3 seconds on each scope check.
 
-The "after" column was measured on a larger brain than "before": 64,000 sections compared with 48,000.
+The "before" column was measured with 48,000 sections and the "after" columns with 64,000. The `instituta_context` and `instituta_search` rows are from the final version of #771, with 48,000 sections.
 
 ## What grows with the brain
 
