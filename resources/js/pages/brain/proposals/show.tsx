@@ -1,6 +1,10 @@
 import { Form, Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+    LessonReviewView,
+    type LessonReview,
+} from '@/components/brain/lesson-review-view';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -68,15 +72,6 @@ type Props = {
     retryAttempt: number | null;
 };
 
-type LessonReview = {
-    activity_type: string;
-    what_went_wrong: string;
-    what_to_do_instead: string;
-    scope: { product_id: string };
-    expires_at: string;
-    review_hash?: string;
-};
-
 type LessonRemoval = {
     source_id: string;
     base_content_hash: string;
@@ -113,58 +108,6 @@ function LessonRemovalForm({
                 </Button>
             )}
         </Form>
-    );
-}
-
-function LessonReviewView({ lesson }: { lesson: LessonReview }) {
-    const { t } = useTranslation();
-
-    return (
-        <section
-            className="space-y-2"
-            aria-label={t('brain.proposals.lesson.review')}
-        >
-            <h2 className="text-sm font-medium">
-                {t('brain.proposals.lesson.review')}
-            </h2>
-            <p className="text-xs text-muted-foreground">
-                {t('brain.proposals.lesson.evidence')}
-            </p>
-            <dl className="space-y-3 text-sm">
-                <div>
-                    <dt>{t('brain.proposals.lesson.activity')}</dt>
-                    <dd>{lesson.activity_type}</dd>
-                </div>
-                <div>
-                    <dt>{t('brain.proposals.lesson.product')}</dt>
-                    <dd>{lesson.scope.product_id}</dd>
-                </div>
-                <div>
-                    <dt>{t('brain.proposals.lesson.expiry')}</dt>
-                    <dd>
-                        <time dateTime={lesson.expires_at}>
-                            {lesson.expires_at}
-                        </time>
-                    </dd>
-                </div>
-                <div>
-                    <dt>{t('brain.proposals.lesson.failure')}</dt>
-                    <dd>
-                        <blockquote className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap">
-                            {lesson.what_went_wrong}
-                        </blockquote>
-                    </dd>
-                </div>
-                <div>
-                    <dt>{t('brain.proposals.lesson.recall')}</dt>
-                    <dd>
-                        <blockquote className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap">
-                            {lesson.what_to_do_instead}
-                        </blockquote>
-                    </dd>
-                </div>
-            </dl>
-        </section>
     );
 }
 

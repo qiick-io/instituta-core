@@ -73,10 +73,12 @@ class InstitutaProposeTool extends Tool
         ];
 
         return [
-            'kind' => $schema->string()->enum(['lesson'])->description('Submit a lesson with only the five lesson fields. Omit for ordinary proposals.'),
-            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Lesson only. The activity in which the error occurred.'),
-            'what_went_wrong' => $schema->string()->description('Lesson only. Observable failure in up to 280 characters of plain text.'),
-            'what_to_do_instead' => $schema->string()->description('Lesson only. Conditional guidance in up to 280 characters and 150 estimated tokens.'),
+            'kind' => $schema->string()->enum(['lesson'])->description('Submit a lesson with only the seven lesson fields. Omit for ordinary proposals.'),
+            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Lesson only. The activity in which the outcome occurred.'),
+            'outcome_kind' => $schema->string()->enum(AgentLessonData::OUTCOMES)->description('Lesson only. Whether the submission records a mistake or a success.'),
+            'situation' => $schema->string()->description('Lesson only. Task and relevant conditions in up to 280 plain-text characters. Describe the process and omit names.'),
+            'what_happened' => $schema->string()->description('Lesson only. Observable result in up to 280 plain-text characters. Describe the process and omit names.'),
+            'takeaway' => $schema->string()->description('Lesson only. What worked or what to try next time, with conditions, in up to 280 plain-text characters and 150 estimated tokens.'),
             'scope' => $schema->object(['product_id' => $schema->string()->format('uuid')->required()])->description('Lesson only. The credential’s exact opted-in product.'),
             'expires_at' => $schema->string()->format('date-time')->description('Lesson only. UTC expiry with whole seconds and a trailing Z within 90 days.'),
             'documents' => $schema->array()->min(1)->max(ProposeNativeBatchAction::MAX_DOCUMENTS)
@@ -171,8 +173,8 @@ class InstitutaProposeTool extends Tool
         try {
             $input = $request->all();
             $lesson = AgentLessonData::fromInput($input);
-            $rawText = [$input['what_went_wrong'], $input['what_to_do_instead']];
-            assert(is_string($rawText[0]) && is_string($rawText[1]));
+            $rawText = [$input['situation'], $input['what_happened'], $input['takeaway']];
+            assert(is_string($rawText[0]) && is_string($rawText[1]) && is_string($rawText[2]));
             app(ProposalContentScreeningService::class)->assertSafe($rawText);
 
             $header = trim((string) request()->header(IdempotencyKeyService::HEADER));

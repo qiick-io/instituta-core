@@ -76,16 +76,18 @@ final readonly class AgentLessonService
 
     public function screen(#[\SensitiveParameter] AgentLessonData $data): void
     {
-        $this->screening->assertSafe([$data->whatWentWrong, $data->whatToDoInstead]);
+        $this->screening->assertSafe([$data->situation, $data->whatHappened, $data->takeaway]);
     }
 
-    /** @return array{activity_type: string, what_went_wrong: string, what_to_do_instead: string, scope: array{product_id: string}, expires_at: string, review_hash: string} */
+    /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, review_hash: string} */
     public function review(AgentLesson $lesson): array
     {
         $fields = [
             'activity_type' => $lesson->activity_type,
-            'what_went_wrong' => $lesson->what_went_wrong,
-            'what_to_do_instead' => $lesson->what_to_do_instead,
+            'outcome_kind' => $lesson->outcome_kind,
+            'situation' => $lesson->situation,
+            'what_happened' => $lesson->what_happened,
+            'takeaway' => $lesson->takeaway,
             'scope' => $lesson->scope,
             'expires_at' => $lesson->expires_at->utc()->format('Y-m-d\TH:i:s\Z'),
         ];
@@ -130,8 +132,8 @@ final readonly class AgentLessonService
 
         unset($review['review_hash']);
         $data = AgentLessonData::fromInput(['kind' => 'lesson', ...$review]);
-        if ($data->productId !== $lesson->product_id || $data->fields()['what_went_wrong'] !== $lesson->what_went_wrong
-            || $data->fields()['what_to_do_instead'] !== $lesson->what_to_do_instead) {
+        if ($data->productId !== $lesson->product_id || $data->situation !== $lesson->situation
+            || $data->whatHappened !== $lesson->what_happened || $data->takeaway !== $lesson->takeaway) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The stored lesson is no longer valid.');
         }
         $this->assertPilot($source, $data->productId);

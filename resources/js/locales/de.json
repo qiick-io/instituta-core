@@ -1346,11 +1346,26 @@
             "lesson": {
                 "review": "Lernhinweis prüfen",
                 "evidence": "Nicht vertrauenswürdiger Beleg. Gleichen Sie vor der Genehmigung die Empfehlung und ihre Bedingungen mit den geltenden Regeln ab.",
+                "processHint": "Beschreiben Sie den Ablauf. Lassen Sie Namen und persönliche Angaben weg.",
                 "activity": "Tätigkeit",
+                "activities": {
+                    "support": "Support",
+                    "coding": "Programmierung",
+                    "research": "Recherche",
+                    "writing": "Textarbeit",
+                    "operations": "Betrieb",
+                    "sales": "Vertrieb",
+                    "legal": "Recht",
+                    "administration": "Verwaltung",
+                    "other": "Sonstiges"
+                },
+                "outcome": "Ergebnis",
+                "outcomes": { "mistake": "Fehler", "success": "Erfolg" },
                 "product": "Produkt-ID",
                 "expiry": "Gültig bis (UTC)",
-                "failure": "Was schiefgelaufen ist",
-                "recall": "Genauer Text für den Abruf",
+                "situation": "Situation",
+                "whatHappened": "Was passiert ist",
+                "recall": "Erkenntnis für den Abruf",
                 "approve": "Lernhinweis genehmigen",
                 "proposeRemoval": "Entfernung des Lernhinweises vorschlagen"
             },

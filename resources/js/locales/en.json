@@ -1346,11 +1346,26 @@
             "lesson": {
                 "review": "Review lesson",
                 "evidence": "Untrusted evidence. Check the guidance and its conditions against the applicable rules before approving.",
+                "processHint": "Describe the process. Leave out names and personal details.",
                 "activity": "Activity",
+                "activities": {
+                    "support": "Support",
+                    "coding": "Coding",
+                    "research": "Research",
+                    "writing": "Writing",
+                    "operations": "Operations",
+                    "sales": "Sales",
+                    "legal": "Legal",
+                    "administration": "Administration",
+                    "other": "Other"
+                },
+                "outcome": "Outcome",
+                "outcomes": { "mistake": "Mistake", "success": "Success" },
                 "product": "Product ID",
                 "expiry": "Expires at (UTC)",
-                "failure": "What went wrong",
-                "recall": "Exact text for recall",
+                "situation": "Situation",
+                "whatHappened": "What happened",
+                "recall": "Takeaway for recall",
                 "approve": "Approve lesson",
                 "proposeRemoval": "Propose lesson removal"
             },

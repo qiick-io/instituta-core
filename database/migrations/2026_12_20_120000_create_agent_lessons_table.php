@@ -19,8 +19,10 @@ return new class extends Migration
             $table->foreignUuid('item_id')->nullable()->index()->constrained()->nullOnDelete();
             $table->foreignUuid('native_revision_id')->nullable()->index()->constrained('item_revisions')->nullOnDelete();
             $table->string('activity_type', 32);
-            $table->string('what_went_wrong', 280);
-            $table->string('what_to_do_instead', 280);
+            $table->string('outcome_kind', 16);
+            $table->string('situation', 280);
+            $table->string('what_happened', 280);
+            $table->string('takeaway', 280);
             $table->json('scope');
             $table->dateTime('expires_at');
             $table->index(['organisation_id', 'product_id', 'activity_type', 'expires_at'], 'agent_lessons_activity_expiry');

@@ -23,7 +23,7 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `connector_channels`: `organisation_id`, `source_id`, `verification_config_ciphertext` | Authenticate incoming push webhooks for a registered source | The verifier is replaced on rotation or removed when the webhook is disabled or the source is removed |
 | `proposal_batches`: `source_id`, `proposed_by_principal_id`, `api_key_id`, `request_id`, `status`, `expires_at`, `submitted_at` | Group proposals, attribute submissions and recognise authorised retries | Until source removal or erasure. Unfinished batches expire when the actor or key is revoked or the key disappears; actor attribution is cleared at user erasure |
 | `proposals`, `gap_reports`, `context_freezes`                                                                                                       | Changes, gaps and freezes the person (or their agents) proposed or decided     | The organisation's lifetime; the author is a principal         |
-| `agent_lessons` | Lesson prose, activity, proposal and scope references, and recall expiry | Deleted on rejection, approved removal, or erasure of the parent source or scope. Expiry ends recall eligibility |
+| `agent_lessons` | Situation, observed result, takeaway, outcome kind, activity, proposal and scope references, and recall expiry | Deleted on rejection, approved removal, or erasure of the parent source or scope. Expiry ends recall eligibility |
 | `proposals`, `gap_reports`: `idempotency_key`, `idempotency_fingerprint`                                                                                | The client's random retry UUID and a SHA-256 of its request (#379); no request content | Cleared when the API key is revoked or deleted, or its owner (at any depth) deactivated or erased; otherwise the row's lifetime. Not exported: neither holds personal data |
 | `contract_calls`                                                                                                                                    | Which brain tools or endpoints a principal or key called, and when             | The organisation's lifetime                                    |
 | `agent_sessions`                                                                                                                                   | When a key pinned a vault snapshot, scoped to that key                         | 30 days by default (`instituta:prune-vault-history`)           |
@@ -120,6 +120,8 @@ Each store has a `basis`, and a row may carry its own that overrides it:
 A person who belongs to several organisations has one principal in each: the export covers every
 organisation, and in each one everything the person's principals, and the agent principals they
 own, created.
+
+Lesson records are stored separately from proposal bodies. The submitter's personal export includes the retained lesson prose, outcome kind, activity and the proposal reference under `agent_lessons`. Submissions should describe the process and omit names and personal details.
 
 `item_revisions` includes the revision reference and the subject's submitted edits when a source sync verifies that a proposal was incorporated. Unchanged text from other contributors stays in the organisation's corpus. Git author claims alone do not establish an Instituta account's authorship.
 

@@ -19,12 +19,14 @@ use Illuminate\Support\Carbon;
  * @property string|null $item_id
  * @property string|null $native_revision_id
  * @property string $activity_type
- * @property string $what_went_wrong
- * @property string $what_to_do_instead
+ * @property string $outcome_kind
+ * @property string $situation
+ * @property string $what_happened
+ * @property string $takeaway
  * @property array{product_id: string} $scope
  * @property Carbon $expires_at
  */
-#[Hidden(['what_went_wrong', 'what_to_do_instead'])]
+#[Hidden(['situation', 'what_happened', 'takeaway'])]
 final class AgentLesson extends Model
 {
     public $incrementing = false;

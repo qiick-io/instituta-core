@@ -1367,11 +1367,26 @@
             "lesson": {
                 "review": "Esamina la lezione",
                 "evidence": "Evidenza non attendibile. Prima di approvare, verifica il suggerimento e le sue condizioni rispetto alle regole applicabili.",
+                "processHint": "Descrivi il processo. Ometti nomi e dettagli personali.",
                 "activity": "Attività",
+                "activities": {
+                    "support": "Assistenza",
+                    "coding": "Sviluppo software",
+                    "research": "Ricerca",
+                    "writing": "Scrittura",
+                    "operations": "Operazioni",
+                    "sales": "Vendite",
+                    "legal": "Legale",
+                    "administration": "Amministrazione",
+                    "other": "Altro"
+                },
+                "outcome": "Esito",
+                "outcomes": { "mistake": "Errore", "success": "Successo" },
                 "product": "ID prodotto",
                 "expiry": "Scadenza (UTC)",
-                "failure": "Cosa è andato storto",
-                "recall": "Testo esatto per il richiamo",
+                "situation": "Situazione",
+                "whatHappened": "Cosa è successo",
+                "recall": "Indicazione da richiamare",
                 "approve": "Approva la lezione",
                 "proposeRemoval": "Proponi la rimozione della lezione"
             },

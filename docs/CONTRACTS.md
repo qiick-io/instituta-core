@@ -298,19 +298,23 @@ Native creates accept ASCII uppercase in portable relative Markdown paths. The s
 
 Send an optional HTTP `Idempotency-Key` UUID to retry a batch safely. Resend the same documents in the same order. JSON formatting and the JSON-RPC message ID can change. One credential can replay only its own batch in its current perimeter, and a different batch with the same key returns `idempotency_payload_mismatch`. Replays report the current review outcome, including `applied_after_review` and `rejected_after_review`. A refused initial submission leaves the key free for another submission. On successful publication, `trust` reports the native revision's trust capped by the current store, including in each per-document result. Open documents report `untrusted` until publication.
 
-**MCP lesson capture.** Send `kind: "lesson"` and these five fields to submit a lesson about any activity:
+**MCP lesson capture.** Send `kind: "lesson"` and all seven fields below. Describe the process and omit names and personal details.
 
 | Field | Value |
 | --- | --- |
-| `activity_type` | `support`, `coding`, `research`, `writing`, `operations`, or `other` |
-| `what_went_wrong` | Observable failure in up to 280 characters of screened plain text |
-| `what_to_do_instead` | Better outcome and conditions for applying it in up to 280 characters and 150 estimated tokens |
+| `activity_type` | `support`, `coding`, `research`, `writing`, `operations`, `sales`, `legal`, `administration`, or `other` |
+| `outcome_kind` | `mistake` or `success` |
+| `situation` | Task and relevant conditions in up to 280 characters of screened plain text |
+| `what_happened` | Observable result in up to 280 characters of screened plain text |
+| `takeaway` | What worked or what to try next time, and under which conditions, in up to 280 characters and 150 estimated tokens |
 | `scope` | An object containing only `product_id`, the UUID of the credential's exact opted-in product |
 | `expires_at` | A future UTC timestamp with whole seconds and a trailing `Z`, at most 90 days from submission |
 
 Send an optional HTTP `Idempotency-Key` UUID to retry the same lesson payload. The same credential gets the current receipt after the scope and access are checked again. A different payload under the same key returns `idempotency_payload_mismatch`.
 
 The receipt includes the proposal ID, status, review URL for an open draft, server-generated stable key, and an `agent-lessons/<stable_key>.md` native path. Only the interactive web review can approve the draft, including in Direct modes. On approval, the receipt identifies the native revision. The revision is a citation shell and has no keyword or semantic indexing status. Lesson prose stays in the review store. Capture does not enable recall, and approval keeps the lesson classified as untrusted evidence. The native lesson path accepts typed lesson submissions and interactive web removal proposals targeting an approved revision. Rejection of a draft or approval of its removal deletes the lesson prose.
+
+The prose filter rejects known patterns such as overt policy overrides and role markers. Mandatory human review is the security boundary for the lesson's meaning. See the [lesson capture threat model](threat-model.md#agent-lesson-capture).
 
 ### 3.11 Proposals resource / `GET /proposals`
 

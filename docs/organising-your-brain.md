@@ -142,7 +142,7 @@ An eligible owner key can request native trust, visibility or company-level shar
 
 ### Reviewing agent lessons
 
-Select the pilot product in **Review → Proposals** and open the lesson. Check what happened, the scope and expiry, and the exact proposed recall text. Verify the proposed action and its conditions against the governing rules and the task record before choosing **Approve lesson**. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. The product's normal four-eyes requirements apply.
+Select the pilot product in **Review → Proposals** and open the lesson. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Verify the takeaway against the governing rules and the task record before choosing **Approve lesson**. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. The product's normal four-eyes requirements apply.
 
 Open an approved lesson's proposal to review the stored text. If you have deletion access, choose **Propose lesson removal** to open a deletion for review. Approval removes the lesson text and its live citation. Rejecting a lesson draft also deletes its text.
 

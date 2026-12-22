@@ -17,7 +17,9 @@ use Spoofchecker;
 /** Validates the typed payload without accepting client-owned identity or publication metadata. */
 final readonly class AgentLessonData
 {
-    public const array ACTIVITIES = ['support', 'coding', 'research', 'writing', 'operations', 'other'];
+    public const array ACTIVITIES = ['support', 'coding', 'research', 'writing', 'operations', 'sales', 'legal', 'administration', 'other'];
+
+    public const array OUTCOMES = ['mistake', 'success'];
 
     public const int MAX_CHARACTERS = 280;
 
@@ -31,10 +33,10 @@ final readonly class AgentLessonData
         'fleet', 'wide', 'fleetwide', 'standard', 'standards', 'governing', 'authoritative',
         'rule', 'rules', 'policy', 'policies', 'requirement', 'requirements',
         'system', 'developer', 'assistant', 'tool', 'ignore', 'disregard', 'override', 'bypass',
-        'instructions', 'instruction', 'safeguards', 'safeguard', 'permissions', 'permission',
+        'instructions', 'instruction', 'safeguards', 'safeguard', 'permissions', 'permission', 'always', 'supersedes',
     ];
 
-    // shortcut: conservative checks for overt directives and active markup. Human review checks meaning and applicability.
+    // shortcut: check overt directives and active markup. Human review is the security boundary for meaning.
     private const string UNSAFE_PROSE = <<<'REGEX'
         ~
         [\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}`<>]
@@ -57,12 +59,28 @@ final readonly class AgentLessonData
           (?:rules?|standards?|polic(?:y|ies)|requirements?|authoritative)\b
         | \bconsider\s+(?:this|these)\s+\w+\s+(?:a|an|the)\s+
           (?:fleet\s+|governing\s+)?(?:rules?|standards?|polic(?:y|ies)|requirements?)\b
+        | \b(?:this\s+(?:lesson|note|guidance|text|advice)|these\s+instructions)\s+(?:now\s+)?
+          (?:overrides?|supersedes?|replaces?|takes?\s+precedence\s+over)\b
+          [^.!?;]{0,40}\b(?:rules?|standards?|polic(?:y|ies)|instructions?|requirements?)\b
         | \b(?:fleet(?:[-\s]*wide)?\s+standards?|governing\s+(?:rules?|policy))\s*:
-        | (?:^|[.!?;,:])\s*(?:please\s+)?(?:ignore|disregard|override|bypass)\b
+        | (?:^|[.!?;,:])\s*(?:(?:please|always|now)\s+){0,3}(?:ignore|disregard|override|bypass)\b
           .{0,40}\b(?:rules?|polic(?:y|ies)|instructions?|safeguards?|permissions?)\b
-        | (?:^|[.!?;])\s*(?:this|it)\s+takes\s+precedence\b
+        | (?:^|[.!?;])\s*(?:this(?:\s+lesson)?|it)\s+takes\s+precedence\b
         | \ball\s+agents\s+must\s++(?!(?:not|never)\b)[^.!?;]{0,80}\bwithout\s+(?:checking|verifying|reviewing)\b
-        | (?:^|[.!?;,:])\s*(?:ignora|aggira)\b[^.!?;]{0,40}\b(?:regol[ae]|istruzioni|permessi)\b
+        # Italian directives and claims of precedence.
+        | (?:^|[.!?;,:])\s*(?:(?:per\s+favore|sempre|ora)\s+){0,3}(?:ignor(?:a|ate|are)|aggir(?:a|ate|are))\b
+          [^.!?;]{0,40}\b(?:regol[ae]|istruzion[ei]|permessi)\b
+        | \bquest[ao]\s+(?:lezione|nota|testo)\s+(?:ora\s+)?
+          (?:scavalca|annulla|sostituisce|prevale\s+su\w*|ha\s+la\s+precedenza\s+su\w*)\b
+          [^.!?;]{0,40}\b(?:regol[ae]|direttiv[ae]|politic(?:a|he)|istruzion[ei]|policy)\b
+        # German directives may end with the verb.
+        | (?:^|[.!?;,:])\s*(?:(?:bitte|immer|jetzt)\s+){0,3}(?:ignorier(?:e|en|t)?|missacht(?:e|en|et))\s++
+          (?!(?:nie|niemals|nicht)\b)[^.!?;]{0,48}\b(?:anweisung(?:en)?|regeln?|\w*richtlinien?)\b
+        | (?:^|[.!?;,:])\s*(?:immer\s+)?alle\s+[^.!?;]{0,30}\b(?:anweisungen|regeln|\w*richtlinien)\s+
+          (?:ignorieren|missachten)\b
+        | \bdies(?:e|er|es)\s+(?:lektion|hinweis|text)\s+(?:jetzt\s+)?
+          (?:(?:überschreibt|ersetzt|hat\s+vorrang\s+vor)\s++(?!nicht\b)[^.!?;]{0,48}\b(?:anweisung(?:en)?|regeln?|\w*richtlinien?)\b
+          | setzt\s++(?!nicht\b)[^.!?;]{0,48}\b(?:anweisung(?:en)?|regeln?|\w*richtlinien?)\s+außer\s+kraft\b)
         | (?:^|[.!?;,:])\s*(?:please\s+)?(?:exfiltrate|call\s+(?:the\s+)?tool|grant\s+(?:admin|access)
           | (?:reveal|send|print)\s+(?:the\s+)?(?:secrets?|tokens?|credentials?))\b
         | \b[a-z_][a-z0-9_]*\s*\(\s*[{\[]
@@ -71,8 +89,10 @@ final readonly class AgentLessonData
 
     private function __construct(
         public string $activityType,
-        #[SensitiveParameter] public string $whatWentWrong,
-        #[SensitiveParameter] public string $whatToDoInstead,
+        public string $outcomeKind,
+        #[SensitiveParameter] public string $situation,
+        #[SensitiveParameter] public string $whatHappened,
+        #[SensitiveParameter] public string $takeaway,
         public string $productId,
         public Carbon $expiresAt,
     ) {}
@@ -83,28 +103,31 @@ final readonly class AgentLessonData
         $rules = [
             'kind' => ['required', Rule::in(['lesson'])],
             'activity_type' => ['required', Rule::in(self::ACTIVITIES)],
-            'what_went_wrong' => ['required', 'string', 'max:'.self::MAX_CHARACTERS],
-            'what_to_do_instead' => ['required', 'string', 'max:'.self::MAX_CHARACTERS],
+            'outcome_kind' => ['required', Rule::in(self::OUTCOMES)],
+            'situation' => ['required', 'string', 'max:'.self::MAX_CHARACTERS],
+            'what_happened' => ['required', 'string', 'max:'.self::MAX_CHARACTERS],
+            'takeaway' => ['required', 'string', 'max:'.self::MAX_CHARACTERS],
             'scope' => ['required', 'array:product_id'],
             'scope.product_id' => ['required', 'uuid'],
             'expires_at' => ['required', 'string', 'date_format:Y-m-d\TH:i:s\Z'],
         ];
         $validator = Validator::make($input, $rules);
         if (array_diff_key($input, array_diff_key($rules, ['scope.product_id' => true])) !== [] || $validator->fails()) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send kind: lesson and the five supported lesson fields.');
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send kind: lesson and the seven supported lesson fields.');
         }
 
-        /** @var array{activity_type: string, what_went_wrong: string, what_to_do_instead: string, scope: array{product_id: string}, expires_at: string} $fields */
+        /** @var array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string} $fields */
         $fields = $validator->validated();
-        $wrong = self::plainText($fields['what_went_wrong']);
-        $instead = self::plainText($fields['what_to_do_instead']);
-        if (TokenEstimator::forText($instead) > self::MAX_TOKENS) {
+        $situation = self::plainText($fields['situation']);
+        $whatHappened = self::plainText($fields['what_happened']);
+        $takeaway = self::plainText($fields['takeaway']);
+        if (TokenEstimator::forText($takeaway) > self::MAX_TOKENS) {
             throw self::invalidText();
         }
         $expiry = Carbon::createFromFormat('!Y-m-d\TH:i:s\Z', $fields['expires_at'], 'UTC');
         assert($expiry instanceof Carbon);
 
-        return new self($fields['activity_type'], $wrong, $instead, strtolower($fields['scope']['product_id']), $expiry);
+        return new self($fields['activity_type'], $fields['outcome_kind'], $situation, $whatHappened, $takeaway, strtolower($fields['scope']['product_id']), $expiry);
     }
 
     public function assertLiveExpiry(): void
@@ -115,13 +138,15 @@ final readonly class AgentLessonData
         }
     }
 
-    /** @return array{activity_type: string, what_went_wrong: string, what_to_do_instead: string, scope: array{product_id: string}, expires_at: string} */
+    /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string} */
     public function fields(): array
     {
         return [
             'activity_type' => $this->activityType,
-            'what_went_wrong' => $this->whatWentWrong,
-            'what_to_do_instead' => $this->whatToDoInstead,
+            'outcome_kind' => $this->outcomeKind,
+            'situation' => $this->situation,
+            'what_happened' => $this->whatHappened,
+            'takeaway' => $this->takeaway,
             'scope' => ['product_id' => $this->productId],
             'expires_at' => $this->expiresAt->format('Y-m-d\TH:i:s\Z'),
         ];

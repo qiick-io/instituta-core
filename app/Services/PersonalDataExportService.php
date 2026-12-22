@@ -203,7 +203,8 @@ final class PersonalDataExportService
                 ->whereIn('proposals.proposed_by_principal_id', $principalIds)
                 ->orderBy('proposals.created_at')->orderBy('agent_lessons.id')->get([
                     'agent_lessons.id', 'agent_lessons.organisation_id', 'agent_lessons.product_id', 'agent_lessons.proposal_id',
-                    'agent_lessons.activity_type', 'agent_lessons.what_went_wrong', 'agent_lessons.what_to_do_instead',
+                    'agent_lessons.activity_type', 'agent_lessons.outcome_kind', 'agent_lessons.situation',
+                    'agent_lessons.what_happened', 'agent_lessons.takeaway',
                     'agent_lessons.expires_at',
                 ])->map(fn (object $lesson): array => [
                     ...((array) $lesson),
