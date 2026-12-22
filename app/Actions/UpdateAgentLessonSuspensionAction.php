@@ -20,8 +20,8 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\SuperAdminMutex;
 
-/** Suspends a reviewed lesson and records the reviewer decision atomically. */
-final readonly class SuspendAgentLessonAction
+/** Changes suspension on a reviewed lesson and records the decision atomically. */
+final readonly class UpdateAgentLessonSuspensionAction
 {
     public function __construct(
         private ProposalQueryService $proposals,
@@ -30,7 +30,7 @@ final readonly class SuspendAgentLessonAction
         private ActivityEventLoggerService $audit,
     ) {}
 
-    public function execute(PerimeterData $perimeter, string $proposalId, User $reviewer): void
+    public function execute(PerimeterData $perimeter, string $proposalId, User $reviewer, bool $isSuspended): void
     {
         if ($perimeter->role === RoleEnum::Guest || $perimeter->principalType !== PrincipalTypeEnum::Person
             || $perimeter->credentialId !== null || $perimeter->isAgentRequest) {
@@ -39,7 +39,7 @@ final readonly class SuspendAgentLessonAction
 
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
-        $connection->transaction(function () use ($connection, $perimeter, $proposalId, $reviewer): void {
+        $connection->transaction(function () use ($connection, $perimeter, $proposalId, $reviewer, $isSuspended): void {
             SuperAdminMutex::acquire($connection);
             $proposal = $this->proposals->forDecision($perimeter)->findOrFail($proposalId);
             $canReview = $this->perimeters->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW)
@@ -54,8 +54,11 @@ final readonly class SuspendAgentLessonAction
                 throw new AuthorizationException;
             }
 
-            if (AgentLesson::query()->whereKey($lesson->id)->whereNull('suspended_at')->update(['suspended_at' => now('UTC')]) === 1) {
-                $this->audit->logDurably('brain', 'lesson.recall_suspended', 'lesson.recall_suspended', $reviewer, [
+            $changed = AgentLesson::query()->whereKey($lesson->id)->whereNull('suspended_at', not: ! $isSuspended)
+                ->update(['suspended_at' => $isSuspended ? now('UTC') : null]);
+            if ($changed === 1) {
+                $event = $isSuspended ? 'lesson.recall_suspended' : 'lesson.recall_resumed';
+                $this->audit->logDurably('brain', $event, $event, $reviewer, [
                     'organisation_id' => $lesson->organisation_id,
                     'product_id' => $lesson->product_id,
                     'lesson_id' => $lesson->id,

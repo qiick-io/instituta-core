@@ -1,7 +1,7 @@
 import { Form } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { suspend } from '@/routes/review/proposals/lesson';
+import { update } from '@/routes/review/proposals/lesson';
 
 export type LessonReview = {
     activity_type: string;
@@ -94,22 +94,30 @@ export function LessonReviewView({
                     </dd>
                 </div>
             </dl>
-            {recallStatus === 'available' ? (
-                <Form action={suspend(proposalId)}>
+            {recallStatus === 'suspended' ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {t('brain.proposals.lesson.recallSuspended')}
+                </p>
+            ) : null}
+            {recallStatus !== null ? (
+                <Form
+                    action={update(proposalId)}
+                    transform={() => ({
+                        is_suspended: recallStatus === 'available',
+                    })}
+                >
                     {({ processing }) => (
                         <Button
                             type="submit"
                             variant="outline"
                             disabled={processing}
                         >
-                            {t('brain.proposals.lesson.suspendRecall')}
+                            {recallStatus === 'suspended'
+                                ? t('brain.proposals.lesson.resumeRecall')
+                                : t('brain.proposals.lesson.suspendRecall')}
                         </Button>
                     )}
                 </Form>
-            ) : recallStatus === 'suspended' ? (
-                <p className="text-sm text-muted-foreground" role="status">
-                    {t('brain.proposals.lesson.recallSuspended')}
-                </p>
             ) : null}
         </section>
     );

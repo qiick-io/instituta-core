@@ -46,17 +46,17 @@ final readonly class AgentLessonRecallService
         // Italian
         'agli', 'ai', 'al', 'alla', 'alle', 'allo', 'anche', 'che', 'chi', 'ci', 'con', 'come', 'cui',
         'da', 'dagli', 'dai', 'dal', 'dalla', 'dalle', 'dallo', 'degli', 'dei', 'del', 'della', 'delle',
-        'dello', 'di', 'dove', 'fra', 'gli', 'ha', 'il', 'la', 'le', 'lo', 'nel', 'nella', 'nelle',
-        'nello', 'non', 'per', 'più', 'quale', 'quando', 'quindi', 'se', 'senza', 'si', 'sono', 'su',
+        'dello', 'di', 'dove', 'fra', 'già', 'gli', 'ha', 'il', 'la', 'le', 'lo', 'nel', 'nella', 'nelle',
+        'nello', 'non', 'per', 'più', 'quale', 'quando', 'quindi', 'se', 'senza', 'si', 'sono', 'stata', 'stato', 'su',
         'tra', 'un', 'una', 'uno',
         // German
         'aber', 'alle', 'als', 'am', 'an', 'auch', 'auf', 'aus', 'bei', 'beim', 'bin', 'bis', 'da', 'dabei',
-        'damit', 'das', 'dass', 'dem', 'den', 'der', 'des', 'die', 'dies', 'diese', 'dieser', 'doch', 'dort',
+        'damit', 'dann', 'das', 'dass', 'dem', 'den', 'der', 'des', 'die', 'dies', 'diese', 'dieser', 'doch', 'dort',
         'du', 'ein', 'eine', 'einem', 'einen', 'einer', 'eines', 'er', 'es', 'etwas', 'für', 'gegen', 'hat',
-        'hier', 'ich', 'ihm', 'ihn', 'ihr', 'im', 'ins', 'ist', 'kann', 'kein', 'keine', 'man', 'mit',
-        'nach', 'nicht', 'noch', 'nur', 'ob', 'oder', 'ohne', 'schon', 'sich', 'sie', 'sind', 'so', 'über',
-        'um', 'und', 'uns', 'unter', 'vom', 'von', 'vor', 'war', 'was', 'weil', 'wenn', 'wer', 'wie', 'wir',
-        'wird', 'zu', 'zum', 'zur',
+        'haben', 'hier', 'ich', 'ihm', 'ihn', 'ihr', 'im', 'immer', 'ins', 'ist', 'kann', 'kein', 'keine', 'man', 'mit', 'müssen',
+        'nach', 'nicht', 'noch', 'nur', 'ob', 'oder', 'ohne', 'schon', 'sein', 'seine', 'sich', 'sie', 'sind', 'so', 'über',
+        'um', 'und', 'uns', 'unter', 'vom', 'von', 'vor', 'war', 'was', 'weil', 'wenn', 'wer', 'werden', 'wie', 'wir',
+        'wird', 'wurde', 'zu', 'zum', 'zur',
         // French and Spanish
         'afin', 'alors', 'au', 'aux', 'avec', 'ce', 'ces', 'cette', 'dans', 'de', 'des', 'du', 'en', 'est',
         'et', 'les', 'leur', 'nous', 'où', 'par', 'pas', 'pour', 'quand', 'que', 'qui', 'sans', 'ses', 'sur',
@@ -104,7 +104,7 @@ final readonly class AgentLessonRecallService
             $budget - $tokensUsed,
             IndexedContractService::CONTEXT_RETRIEVAL_MAX_TOKENS - array_sum(array_column($sections, 'token_estimate')),
         );
-        $terms = SearchQueryData::terms($recall->focus ?? $task, additionalStopWords: self::ADDITIONAL_STOP_WORDS);
+        $terms = $this->matchingTerms($recall->focus ?? $task);
         if ($remaining <= 0 || count($terms) < self::MIN_MATCHED_TERMS) {
             return;
         }
@@ -136,7 +136,7 @@ final readonly class AgentLessonRecallService
                 continue;
             }
 
-            $trigger = array_slice(SearchQueryData::terms($lesson->situation, additionalStopWords: self::ADDITIONAL_STOP_WORDS), 0, self::MAX_TRIGGER_TERMS);
+            $trigger = array_slice($this->matchingTerms($lesson->situation), 0, self::MAX_TRIGGER_TERMS);
             $matches = count(array_intersect($trigger, $terms));
             if ($matches >= self::MIN_MATCHED_TERMS && $matches >= count($trigger) * self::MIN_TRIGGER_COVERAGE) {
                 $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => $matches];
@@ -197,6 +197,18 @@ final readonly class AgentLessonRecallService
             $pack['token_estimate'] = $tokensUsed;
             $pack['lessons'] = $delivered;
         }
+    }
+
+    /**
+     * Strip Italian articles and prepositions only when attached by elision.
+     *
+     * @return list<string>
+     */
+    private function matchingTerms(#[\SensitiveParameter] string $text): array
+    {
+        $content = preg_replace("/(?<![\p{L}\p{N}])(?:all|dall|dell|nell|sull|coll|quell|quest|un|d|l)['’](?=\p{L}{2})/iu", '', $text);
+
+        return SearchQueryData::terms($content ?? $text, additionalStopWords: self::ADDITIONAL_STOP_WORDS);
     }
 
     /** @return Collection<int, AgentLesson> */

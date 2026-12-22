@@ -1390,6 +1390,7 @@
                 "approve": "Approva la lezione",
                 "proposeRemoval": "Proponi la rimozione della lezione",
                 "suspendRecall": "Sospendi il richiamo della lezione",
+                "resumeRecall": "Riprendi il richiamo della lezione",
                 "recallSuspended": "Il richiamo della lezione è sospeso."
             },
             "diffDescription": "Contenuto indicizzato attuale confrontato con la proposta. Il frontmatter non è mostrato.",
@@ -1662,7 +1663,8 @@
                 "updated": "Prodotto modificato"
             },
             "lesson": {
-                "recall_suspended": "Richiamo della lezione sospeso"
+                "recall_suspended": "Richiamo della lezione sospeso",
+                "recall_resumed": "Richiamo della lezione ripreso"
             },
             "proposal": {
                 "accepted": "Proposta accettata",

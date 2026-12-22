@@ -189,12 +189,14 @@ it('recalls exact quoted evidence on demand and records each session delivery on
     lessonContext(['q' => $focus['lesson_focus']])->assertJsonMissingPath('result.structuredContent.lessons');
 });
 
-it('allows a browser reviewer to suspend one published lesson once and audits the decision', function (): void {
+it('allows a browser reviewer to suspend and resume a published lesson and audits each change once', function (): void {
     $lesson = approveLessonForRecall([]);
     $lessonReview = route('review.proposals.show', $lesson->proposal_id);
-    $suspend = route('review.proposals.lesson.suspend', $lesson->proposal_id);
+    $recall = route('review.proposals.lesson.update', $lesson->proposal_id);
+    $suspend = ['is_suspended' => true];
+    $resume = ['is_suspended' => false];
     $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'available')->etc());
-    $this->post($suspend, [], ['Authorization' => 'Bearer '.$this->plain])->assertForbidden();
+    $this->patch($recall, $suspend, ['Authorization' => 'Bearer '.$this->plain])->assertForbidden();
     $otherOrganisation = Organisation::factory()->create();
     $otherCompany = Company::factory()->for($otherOrganisation)->create();
     $otherProduct = Product::factory()->for($otherCompany)->create();
@@ -203,7 +205,7 @@ it('allows a browser reviewer to suspend one published lesson once and audits th
     $this->actingAs($otherReviewer)->withSession([
         SessionPerimeterService::SESSION_SCOPE_TYPE => 'product',
         SessionPerimeterService::SESSION_SCOPE_ID => $otherProduct->id,
-    ])->post($suspend)->assertNotFound();
+    ])->patch($recall, $resume)->assertNotFound();
     expect($lesson->refresh()->suspended_at)->toBeNull();
     lessonReviewSession();
 
@@ -211,14 +213,14 @@ it('allows a browser reviewer to suspend one published lesson once and audits th
     $task = ['q' => 'Check the return reply against the product help article.'];
     lessonContext($task)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
     $pinned = lessonContext(['q' => 'Review the ticket'])->json('result.structuredContent.session');
-    $this->post($suspend)->assertRedirect($lessonReview);
+    $this->patch($recall, $suspend)->assertRedirect($lessonReview);
     $suspendedAt = $lesson->refresh()->suspended_at;
     expect($suspendedAt)->not->toBeNull();
     $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'suspended')->etc());
     lessonContext($task + ['session' => $pinned])->assertJsonMissingPath('result.structuredContent.lessons');
 
     $this->travel(1)->second();
-    $this->post($suspend)->assertRedirect($lessonReview);
+    $this->patch($recall, $suspend)->assertRedirect($lessonReview);
     expect($lesson->refresh()->suspended_at)->toEqual($suspendedAt);
     $audit = DB::table('activity_log')->where('event', 'lesson.recall_suspended')->sole();
     expect((string) $audit->causer_id)->toBe((string) $this->owner->id)
@@ -228,6 +230,20 @@ it('allows a browser reviewer to suspend one published lesson once and audits th
             'lesson_id' => $lesson->id,
             'revision_id' => $lesson->native_revision_id,
         ]);
+
+    $this->patch($recall)->assertSessionHasErrors('is_suspended');
+    expect($lesson->refresh()->suspended_at)->toEqual($suspendedAt);
+    $this->patch($recall, $resume, ['Authorization' => 'Bearer '.$this->plain])->assertForbidden();
+    $this->patch($recall, $resume)->assertRedirect($lessonReview);
+    expect($lesson->refresh()->suspended_at)->toBeNull();
+    $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'available')->etc());
+    lessonContext($task + ['session' => $pinned])->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    lessonContext($task + ['session' => $pinned])->assertJsonMissingPath('result.structuredContent.lessons');
+    $this->travel(1)->minute();
+    $this->patch($recall, $resume)->assertRedirect($lessonReview);
+    $resumed = DB::table('activity_log')->where('event', 'lesson.recall_resumed')->sole();
+    expect((string) $resumed->causer_id)->toBe((string) $this->owner->id)
+        ->and($resumed->subject_id)->toBe($lesson->proposal_id);
 });
 
 it('limits delivery count, issuer slots and the available pack budget', function (): void {

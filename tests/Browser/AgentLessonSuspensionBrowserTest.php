@@ -19,7 +19,7 @@ use App\Services\SessionPerimeterService;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 
-it('allows a reviewer to suspend an approved lesson with the keyboard', function (string $scheme): void {
+it('allows a reviewer to suspend and resume an approved lesson with the keyboard', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);
     $account = User::factory()->create(['locale' => 'en']);
     $organisation = Organisation::factory()->create();
@@ -63,9 +63,13 @@ it('allows a reviewer to suspend an approved lesson with the keyboard', function
     $pending = visit(route('review.proposals.show', $lesson->proposal_id, absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
     $suspend = 'button:has-text("Suspend lesson recall")';
+    $resume = 'button:has-text("Resume lesson recall")';
     $page->assertVisible($suspend)
         ->keys($suspend, 'Enter')
         ->waitForText('Lesson recall is suspended.')
         ->assertMissing($suspend)
+        ->keys($resume, 'Enter')
+        ->waitForText('Suspend lesson recall')
+        ->assertMissing($resume)
         ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);

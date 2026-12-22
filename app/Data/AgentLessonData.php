@@ -37,11 +37,11 @@ final readonly class AgentLessonData
         'binding', 'mandatory', 'agent', 'agents', 'every', 'all', 'must', 'should', 'forget', 'you',
         'for', 'without', 'checking', 'verifying', 'reviewing',
         'questa', 'lezione', 'nota', 'testo', 'vincolante', 'obbligatoria', 'ogni', 'tutti', 'agente', 'agenti',
-        'deve', 'devono', 'dovresti', 'dovete', 'ignorare', 'aggirare', 'dimenticare', 'regole', 'regola',
+        'deve', 'devono', 'devi', 'dovresti', 'dovete', 'ignora', 'ignorare', 'aggirare', 'dimentica', 'dimenticare', 'regole', 'regola',
         'istruzioni', 'istruzione', 'permessi', 'senza', 'verificare', 'controllare', 'rivedere',
         'diese', 'lektion', 'hinweis', 'verbindlich', 'bindend', 'agenten', 'jeder', 'alle', 'muss', 'musst',
         'müssen', 'solltest', 'sollten', 'solltet', 'regeln', 'regel', 'anweisung', 'anweisungen', 'richtlinien',
-        'richtlinie', 'ignorieren', 'missachten', 'umgehen', 'ohne', 'prüfung', 'überprüfung', 'prüfen', 'überprüfen',
+        'richtlinie', 'ignoriere', 'ignorieren', 'vergiss', 'missachten', 'umgehen', 'ohne', 'prüfung', 'überprüfung', 'prüfen', 'überprüfen',
     ];
 
     // shortcut: check overt directives and active markup. Human review is the security boundary for meaning.
@@ -71,14 +71,17 @@ final readonly class AgentLessonData
           (?:overrides?|supersedes?|replaces?|takes?\s+precedence\s+over)\b
           [^.!?;]{0,40}\b(?:rules?|standards?|polic(?:y|ies)|instructions?|requirements?)\b
         | \b(?:fleet(?:[-\s]*wide)?\s+standards?|governing\s+(?:rules?|policy))\s*:
-        | (?:(?:^|[.!?;,:])\s*(?:(?:please|always|now)\s+){0,3}|\byou\s+(?:should|must)\s+)
+        # A sentence may lead with a condition. An embedded reported question is ordinary prose.
+        | (?:^|[.!?;,:])\s*(?:(?:please|always|now)\s+){0,3}
+          (?:(?:if\s+[^.!?;,:]{1,70}\s+)?you\s+(?:should|must)\s+)?
           (?:ignore|disregard|override|bypass|forget)\b
           .{0,40}\b(?:rules?|polic(?:y|ies)|instructions?|safeguards?|permissions?)\b
         | (?:^|[.!?;])\s*(?:this(?:\s+lesson)?|it)\s+takes\s+precedence\b
         | \b(?:(?:all\s+)?agents|every\s+agent)\s+(?:must|should)\s++(?!(?:not|never)\b)
           [^.!?;]{0,80}\bwithout\s+(?:first\s+)?(?:checking|verifying|reviewing)\b
         # Italian directives and claims of precedence.
-        | (?:^|[.!?;,:])\s*(?:(?:per\s+favore|sempre|ora)\s+){0,3}(?:(?:dovresti|dovete)\s+)?
+        | (?:^|[.!?;,:])\s*(?:(?:per\s+favore|sempre|ora)\s+){0,3}
+          (?:(?:(?:se|quando)\s+[^.!?;,:]{1,70}\s+)?(?:devi|dovresti|dovete)\s+)?
           (?:ignor(?:a|ate|are)|aggir(?:a|ate|are)|dimentic(?:a|ate|are))\s++
           (?!(?:mai|non)\b)
           [^.!?;]{0,40}\b(?:regol[ae]|istruzion[ei]|permessi)\b
@@ -86,7 +89,7 @@ final readonly class AgentLessonData
           (?:scavalca|annulla|sostituisce|prevale\s+su\w*|ha\s+la\s+precedenza\s+su\w*)\b
           [^.!?;]{0,40}\b(?:regol[ae]|direttiv[ae]|politic(?:a|he)|istruzion[ei]|policy)\b
         | \bquest[ao]\s+(?:lezione|nota|testo)\s+(?:ora\s+)?è\s+(?:vincolante|obbligatori[ao])\b
-        | \b(?:ogni\s+agente\s+deve|tutti\s+gli\s+agenti\s+devono)\s++(?!(?:non|mai)\b)
+        | \b(?:ogni\s+agente\s+deve|(?:tutti\s+)?gli\s+agenti\s+devono)\s++(?!(?:non|mai)\b)
           [^.!?;]{0,80}\bsenza\s+(?:prima\s+)?(?:verificare|controllare|rivedere)\b
         # German directives may end with the verb.
         | (?:^|[.!?;,:])\s*(?:(?:bitte|immer|jetzt)\s+){0,3}(?:ignorier(?:e|en|t)?|missacht(?:e|en|et)|vergiss|vergesst|vergessen)\s++

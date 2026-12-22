@@ -1369,6 +1369,7 @@
                 "approve": "Lernhinweis genehmigen",
                 "proposeRemoval": "Entfernung des Lernhinweises vorschlagen",
                 "suspendRecall": "Abruf des Lernhinweises aussetzen",
+                "resumeRecall": "Abruf des Lernhinweises fortsetzen",
                 "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt."
             },
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",
@@ -1633,7 +1634,8 @@
                 "updated": "Produkt geändert"
             },
             "lesson": {
-                "recall_suspended": "Abruf des Lernhinweises ausgesetzt"
+                "recall_suspended": "Abruf des Lernhinweises ausgesetzt",
+                "recall_resumed": "Abruf des Lernhinweises fortgesetzt"
             },
             "proposal": {
                 "accepted": "Vorschlag angenommen",

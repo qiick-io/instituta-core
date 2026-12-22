@@ -1369,6 +1369,7 @@
                 "approve": "Approve lesson",
                 "proposeRemoval": "Propose lesson removal",
                 "suspendRecall": "Suspend lesson recall",
+                "resumeRecall": "Resume lesson recall",
                 "recallSuspended": "Lesson recall is suspended."
             },
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",
@@ -1633,7 +1634,8 @@
                 "updated": "Product updated"
             },
             "lesson": {
-                "recall_suspended": "Lesson recall suspended"
+                "recall_suspended": "Lesson recall suspended",
+                "recall_resumed": "Lesson recall resumed"
             },
             "proposal": {
                 "accepted": "Proposal accepted",

@@ -39,8 +39,8 @@ use App\Http\Controllers\Brain\SourcePersonalDataController;
 use App\Http\Controllers\Brain\SourcesController;
 use App\Http\Controllers\Brain\SourceSyncController;
 use App\Http\Controllers\Brain\SourceTrustController;
-use App\Http\Controllers\Brain\SuspendAgentLessonController;
 use App\Http\Controllers\Brain\TablesController;
+use App\Http\Controllers\Brain\UpdateAgentLessonSuspensionController;
 use App\Http\Controllers\BrandingController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GlobalSearchController;
@@ -133,8 +133,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('review/proposals/{proposal}', [ProposalsController::class, 'show'])->name('review.proposals.show');
     Route::patch('review/proposals/{proposal}', [ProposalsController::class, 'update'])->name('review.proposals.update');
     Route::post('review/proposals/{proposal}/retry', [ProposalsController::class, 'retry'])->name('review.proposals.retry');
-    Route::post('review/proposals/{proposal}/suspend-lesson', SuspendAgentLessonController::class)
-        ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.suspend');
+    Route::patch('review/proposals/{proposal}/lesson-recall', UpdateAgentLessonSuspensionController::class)
+        ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.update');
     Route::get('review/gaps', [GapsController::class, 'index'])->name('review.gaps.index');
     Route::delete('review/gaps/{gap}', [GapsController::class, 'destroy'])->name('review.gaps.destroy');
 
