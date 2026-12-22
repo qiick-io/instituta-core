@@ -1,6 +1,7 @@
 {
     "dataset": "v4",
     "case_counts": {
+        "publishing": 5,
         "retrieval": 7
     },
     "max_median_context_tokens": 300,

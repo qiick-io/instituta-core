@@ -47,6 +47,18 @@ final readonly class EvalRunnerService
         $hasEvidenceInstructions = $this->client->hasEvidenceInstructions($fixture['actors']['guest']['key']);
         foreach ($dataset['cases'] as $case) {
             $actor = $fixture['actors'][$case['actor']] ?? throw new RuntimeException('Unknown actor in '.$case['id'].'.');
+            if ($case['tool'] === 'propose') {
+                $results[] = [
+                    'id' => $case['id'],
+                    'category' => $case['category'],
+                    'tool' => $case['tool'],
+                    'metrics' => [],
+                    'failures' => $this->publishingFailures($actor['key'], $case['arguments'], $case['routing_reason'] ?? ''),
+                ];
+
+                continue;
+            }
+
             $arguments = $case['arguments'];
             if (isset($arguments['product'])) {
                 $product = $arguments['product'];
@@ -92,6 +104,38 @@ final readonly class EvalRunnerService
         }
 
         return $results;
+    }
+
+    /**
+     * Verify the wire result and the durable effect of a credential's native create.
+     *
+     * @param  array<string, mixed>  $arguments
+     * @return list<string>
+     */
+    private function publishingFailures(string $key, array $arguments, string $reason): array
+    {
+        $items = DB::table('items')->count();
+        $revisions = DB::table('item_revisions')->count();
+        try {
+            $response = $this->client->call($key, 'propose', [...$arguments, 'action' => 'create', 'target' => 'native']);
+        } catch (RuntimeException) {
+            return ['mcp_contract_failure'];
+        }
+
+        $payload = $response['payload'];
+        $isDirect = in_array($reason, ['direct_mode', 'publisher_mode'], true);
+        $matchesPublicationState = $isDirect
+            ? is_string($payload['revision_id'] ?? null) && DB::table('items')->count() === $items + 1
+                && DB::table('item_revisions')->count() === $revisions + 1
+            : ! array_key_exists('revision_id', $payload) && is_string($payload['review_url'] ?? null)
+                && DB::table('items')->count() === $items && DB::table('item_revisions')->count() === $revisions
+                && DB::table('proposals')->where('id', $payload['id'] ?? null)->where('status', 'open')->exists();
+
+        return $response['is_evidence_only'] && $matchesPublicationState
+            && ($payload['routing_reason'] ?? null) === $reason
+            && ($payload['outcome'] ?? null) === ($isDirect ? 'applied_directly' : 'queued_for_review')
+            && ($payload['status'] ?? null) === ($isDirect ? 'applied' : 'open')
+            ? [] : ['unexpected_native_publication'];
     }
 
     /**

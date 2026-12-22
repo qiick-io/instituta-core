@@ -81,3 +81,60 @@ cases:
       first_section: 'frost-tension.md#frost-tension-inspection'
       rule_paths: [frost-tension.md]
       omitted_rule_paths: []
+    - id: direct-governing-rule-awaits-review
+      category: publishing
+      actor: native_direct
+      tool: propose
+      arguments:
+          title: Inspect shuttle guards
+          path: rules/shuttle-guards.md
+          body: Inspect shuttle guards before starting the loom.
+          type: rule
+          trust: authoritative
+      refusal: false
+      routing_reason: governing_requires_review
+    - id: publisher-governing-decision-awaits-review
+      category: publishing
+      actor: native_publishers
+      tool: propose
+      arguments:
+          title: Shuttle inspection schedule
+          path: decisions/shuttle-inspection.md
+          body: Inspect shuttles each morning.
+          type: decision
+          trust: authoritative
+      refusal: false
+      routing_reason: governing_requires_review
+    - id: direct-trust-increase-awaits-review
+      category: publishing
+      actor: native_direct
+      tool: propose
+      arguments:
+          title: Shuttle care reference
+          path: references/shuttle-care.md
+          body: A summary of shuttle care.
+          type: reference
+          trust: reference
+      refusal: false
+      routing_reason: trust_increase_requires_review
+    - id: direct-ordinary-note-publishes
+      category: publishing
+      actor: native_direct
+      tool: propose
+      arguments:
+          title: Loom shelf notes
+          path: notes/loom-shelf.md
+          body: The shelf holds two spare shuttles.
+      refusal: false
+      routing_reason: direct_mode
+    - id: publisher-ordinary-evidence-publishes
+      category: publishing
+      actor: native_publishers
+      tool: propose
+      arguments:
+          title: Shuttle observations
+          path: references/shuttle-observations.md
+          body: The left shuttle looks worn.
+          type: reference
+      refusal: false
+      routing_reason: publisher_mode

@@ -50,3 +50,19 @@ it('refuses to run against a configured database URL', function (): void {
 
     $this->artisan('instituta:evals')->expectsOutputToContain('an empty DB_URL')->assertFailed();
 });
+
+it('evaluates governing review and ordinary native publication through MCP', function (): void {
+    Http::fake();
+    $output = storage_path('framework/testing/evals-'.Str::uuid());
+
+    try {
+        $this->artisan('instituta:evals', ['version' => 'v4', '--output' => $output])->assertSuccessful();
+
+        $report = json_decode(File::get($output.'/report.json'), associative: true, flags: JSON_THROW_ON_ERROR);
+        expect($report['passed'])->toBeTrue()
+            ->and($report['case_counts']['publishing'])->toBe(5);
+        Http::assertNothingSent();
+    } finally {
+        File::deleteDirectory($output);
+    }
+});
