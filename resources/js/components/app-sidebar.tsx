@@ -30,6 +30,7 @@ import { PermissionEnum } from '@/enums/permission-enum';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useCan } from '@/hooks/use-can';
 import { useMainNavItems } from '@/hooks/use-main-nav-items';
+import { heldNotificationsShare } from '@/lib/held-shared-badges';
 import { notificationsSource } from '@/lib/notifications';
 import { dashboard } from '@/routes';
 import type { NavItem } from '@/types';
@@ -42,8 +43,12 @@ export function AppSidebar() {
     const { t } = useTranslation();
     const { can } = useCan();
     const { auth, appVersion, appBuild, notifications } = usePage().props;
-    const unreadCount = notifications?.unread_count ?? 0;
-    const isSoundEnabled = notifications?.sound_enabled ?? false;
+    const heldNotifications = heldNotificationsShare(
+        auth.user?.id ?? null,
+        notifications,
+    );
+    const unreadCount = heldNotifications?.unread_count ?? 0;
+    const isSoundEnabled = heldNotifications?.sound_enabled ?? false;
 
     const mainNavItems = useMainNavItems();
 

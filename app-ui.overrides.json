@@ -10,5 +10,6 @@
     "resources/js/components/step-up-dialog-support.ts": "Adopts the one-dialog radio-card step-up choice from merged app-ui #493 while the registry pin stays at aa56c0d. Drop when the pin includes that change.",
     "resources/js/components/step-up-dialog-parts.tsx": "Adopts the one-dialog radio-card step-up choice from merged app-ui #493 while the registry pin stays at aa56c0d. Drop when the pin includes that change.",
     "resources/js/components/step-up-dialog.tsx": "Adopts the one-dialog radio-card step-up choice from merged app-ui #493 while the registry pin stays at aa56c0d. Drop when the pin includes that change.",
-    "resources/js/components/layout/card-table-scroll.tsx": "Optional `label` and HTML attributes for distinct scroll landmarks when several tables share a view (matches Excuba #506 / app-ui #476). Drop when the registry pin includes the prop."
+    "resources/js/components/layout/card-table-scroll.tsx": "Optional `label` and HTML attributes for distinct scroll landmarks when several tables share a view (matches Excuba #506 / app-ui #476). Drop when the registry pin includes the prop.",
+    "resources/js/components/sidebar-unread-badge.tsx": "Centres the unread count on the nav label (qiick-io/app-ui#496). Drop when the standards pin includes that registry change."
 }

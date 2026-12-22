@@ -13,6 +13,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
+import { heldReviewShare } from '@/lib/held-shared-badges';
 import { dashboard, graph } from '@/routes';
 import { index as activityIndex } from '@/routes/activity';
 import { index as clientsIndex } from '@/routes/clients';
@@ -33,8 +34,14 @@ import type { NavItem } from '@/types';
 export function useMainNavItems(): NavItem[] {
     const { t } = useTranslation();
     const { can } = useCan();
-    const { review, instanceSettings } = usePage().props;
+    const { auth, review, instituta, instanceSettings } = usePage().props;
     const sidebarModules = instanceSettings.sidebarModules;
+    const perimeter = instituta.perimeter;
+    const heldReview = heldReviewShare(
+        auth.user?.id ?? null,
+        perimeter ? `${perimeter.scope_type}:${perimeter.scope_id}` : null,
+        review,
+    );
 
     const isModuleEnabled = (id: string): boolean => {
         if (!sidebarModules || sidebarModules.length === 0) {
@@ -82,7 +89,8 @@ export function useMainNavItems(): NavItem[] {
             href: reviewIndex.url(),
             icon: Inbox,
             badgeCount:
-                (review?.open_proposals ?? 0) + (review?.open_gaps ?? 0),
+                (heldReview?.open_proposals ?? 0) +
+                (heldReview?.open_gaps ?? 0),
         },
         clients: {
             title: t('brain.nav.clients'),
