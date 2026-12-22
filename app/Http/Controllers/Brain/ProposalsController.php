@@ -12,6 +12,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Data\ProposeBrainChangeData;
 use App\Data\UpdateProposalStatusData;
 use App\Enums\GapReportStatusEnum;
+use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
@@ -20,8 +21,10 @@ use App\Http\Requests\Brain\IndexBrainProposalsRequest;
 use App\Http\Requests\Brain\RetryBrainProposalRequest;
 use App\Http\Requests\Brain\StoreBrainProposalRequest;
 use App\Http\Requests\Brain\UpdateBrainProposalStatusRequest;
+use App\Models\Item;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\GapReportQueryService;
@@ -29,6 +32,7 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalDiffService;
 use App\Services\ProposalQueryService;
 use App\Services\SessionPerimeterService;
+use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -80,7 +84,8 @@ final class ProposalsController extends Controller
         }
 
         $model = $this->proposals->findInPerimeter($perimeter, $proposal);
-        $hasReview = $model !== null && (! $model->source()->where('provider', SourceProviderEnum::Native)->exists()
+        $isNative = $model?->source()->where('provider', SourceProviderEnum::Native)->exists() === true;
+        $hasReview = $model !== null && (! $isNative
             || app(BrainPerimeterQueryService::class)->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW)
                 ->whereKey($model->id)->exists());
         $retryAttempt = $perimeter->role !== RoleEnum::Guest
@@ -91,11 +96,40 @@ final class ProposalsController extends Controller
             ? $model->materialisation_attempt
             : null;
 
+        $isLesson = $model !== null && $isNative && AgentLessonService::isReservedPath($model->path);
+        $lessons = app(AgentLessonService::class);
+        $canReviewLesson = $isLesson && $hasReview
+            && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
+            && $this->proposals->forDecision($perimeter)->whereKey($model->id)->exists();
+        $lesson = $canReviewLesson
+            ? match ($model->action) {
+                ProposalActionEnum::Create => $lessons->forProposal($model),
+                ProposalActionEnum::Delete => $model->source_id === null ? null : $lessons->forRevision(
+                    $model->organisation_id, $model->source_id, $model->stable_key, $model->base_revision_id,
+                ),
+                default => null,
+            }
+        : null;
+
+        $removalTarget = $model?->status === ProposalStatusEnum::Accepted && $model->action === ProposalActionEnum::Create && $lesson?->item_id !== null
+            ? app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::DELETE)->find($lesson->item_id)
+            : null;
+        $review = $lesson === null ? null : $lessons->review($lesson);
+        if ($model?->status !== ProposalStatusEnum::Open || $model->action !== ProposalActionEnum::Create) {
+            unset($review['review_hash']);
+        }
+
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
-            'diff' => $model === null || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter),
+            'diff' => $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter),
+            'lesson' => $review,
+            'lessonRemoval' => $removalTarget === null ? null : [
+                'source_id' => $removalTarget->source_id,
+                'base_content_hash' => $removalTarget->content_hash,
+                'base_revision_id' => $lesson->native_revision_id,
+            ],
             'canDecide' => $perimeter->role !== RoleEnum::Guest && $row['status'] === ProposalStatusEnum::Open->value
-                && $hasReview,
+                && $hasReview && (! $isLesson || ($canReviewLesson && ($lesson !== null || $model->action === ProposalActionEnum::Delete))),
             'retryAttempt' => $retryAttempt,
         ]);
     }
@@ -152,6 +186,7 @@ final class ProposalsController extends Controller
                 new UpdateProposalStatusData(
                     status: ProposalStatusEnum::from($request->validated('status')),
                     note: $request->validated('note'),
+                    lessonReviewHash: $request->validated('lesson_review_hash'),
                 ),
                 $user,
             );

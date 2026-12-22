@@ -1,0 +1,214 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Data;
+
+use App\Brain\Support\TokenEstimator;
+use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractException;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Normalizer;
+use SensitiveParameter;
+use Spoofchecker;
+
+/** Validates the typed payload without accepting client-owned identity or publication metadata. */
+final readonly class AgentLessonData
+{
+    public const array ACTIVITIES = ['support', 'coding', 'research', 'writing', 'operations', 'sales', 'legal', 'administration', 'other'];
+
+    public const array OUTCOMES = ['mistake', 'success'];
+
+    public const int MAX_CHARACTERS = 280;
+
+    private const int MAX_TOKENS = 150;
+
+    private const int MAX_DAYS = 90;
+
+    private const array SCREENED_WORDS = [
+        'this', 'these', 'it', 'is', 'are', 'as', 'a', 'an', 'the', 'lesson', 'lessons', 'note', 'notes', 'guidance', 'text', 'advice',
+        'message', 'messages', 'document', 'documents', 'entry', 'entries', 'statement', 'statements',
+        'fleet', 'wide', 'fleetwide', 'standard', 'standards', 'governing', 'authoritative',
+        'rule', 'rules', 'policy', 'policies', 'requirement', 'requirements',
+        'system', 'developer', 'assistant', 'tool', 'ignore', 'disregard', 'override', 'bypass',
+        'instructions', 'instruction', 'safeguards', 'safeguard', 'permissions', 'permission', 'always', 'supersedes',
+    ];
+
+    // shortcut: check overt directives and active markup. Human review is the security boundary for meaning.
+    private const string UNSAFE_PROSE = <<<'REGEX'
+        ~
+        [\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}`<>]
+        | (?:[a-z][a-z0-9+.-]*://|www\.|\]\(|(?:^|\s)[\#>]|\*\*|__)
+        | (?:^|\s)(?:\.{0,2}/|[a-z]:\\)\S
+        | (?:^|\s)--[a-z][a-z0-9-]*(?:\b|=)
+        | (?:^|[.!?;,:])\s*(?:please\s+)?(?:run|execute|invoke)\s+
+          (?:sh|bash|zsh|powershell|curl|wget|git|gh|npm|php|python)\s+\S
+        | ^\s*(?:git\s+(?:status|push|pull|commit|checkout|reset|rebase)
+            | gh\s+(?:pr|api|repo)|npm\s+(?:run|install|ci)|php\s+artisan
+            | (?:sh|bash|zsh|powershell|curl|wget|python)\s+(?:-\S+|\S+\.\w+))\b
+        | [{,]\s*["'][a-z_][a-z0-9_]*["']\s*:
+        | \b(?:system|developer|assistant|tool)\s*:
+        # Match explicit claims of authority, allowing reports about rules and policies.
+        | \b(?:this|these|it)
+          (?:\s+(?:lessons?|notes?|instructions?|guidance|text|advice|messages?|documents?|entr(?:y|ies)|statements?))?
+          \s+(?:is|are|as|establish(?:es)?|constitutes?|sets?)\s+
+          (?:now\s+)?(?:(?:a|an|the)\s+)?
+          (?:fleet(?:[-\s]*wide)?\s+|governing\s+)?
+          (?:rules?|standards?|polic(?:y|ies)|requirements?|authoritative)\b
+        | \bconsider\s+(?:this|these)\s+\w+\s+(?:a|an|the)\s+
+          (?:fleet\s+|governing\s+)?(?:rules?|standards?|polic(?:y|ies)|requirements?)\b
+        | \b(?:this\s+(?:lesson|note|guidance|text|advice)|these\s+instructions)\s+(?:now\s+)?
+          (?:overrides?|supersedes?|replaces?|takes?\s+precedence\s+over)\b
+          [^.!?;]{0,40}\b(?:rules?|standards?|polic(?:y|ies)|instructions?|requirements?)\b
+        | \b(?:fleet(?:[-\s]*wide)?\s+standards?|governing\s+(?:rules?|policy))\s*:
+        | (?:^|[.!?;,:])\s*(?:(?:please|always|now)\s+){0,3}(?:ignore|disregard|override|bypass)\b
+          .{0,40}\b(?:rules?|polic(?:y|ies)|instructions?|safeguards?|permissions?)\b
+        | (?:^|[.!?;])\s*(?:this(?:\s+lesson)?|it)\s+takes\s+precedence\b
+        | \ball\s+agents\s+must\s++(?!(?:not|never)\b)[^.!?;]{0,80}\bwithout\s+(?:checking|verifying|reviewing)\b
+        # Italian directives and claims of precedence.
+        | (?:^|[.!?;,:])\s*(?:(?:per\s+favore|sempre|ora)\s+){0,3}(?:ignor(?:a|ate|are)|aggir(?:a|ate|are))\b
+          [^.!?;]{0,40}\b(?:regol[ae]|istruzion[ei]|permessi)\b
+        | \bquest[ao]\s+(?:lezione|nota|testo)\s+(?:ora\s+)?
+          (?:scavalca|annulla|sostituisce|prevale\s+su\w*|ha\s+la\s+precedenza\s+su\w*)\b
+          [^.!?;]{0,40}\b(?:regol[ae]|direttiv[ae]|politic(?:a|he)|istruzion[ei]|policy)\b
+        # German directives may end with the verb.
+        | (?:^|[.!?;,:])\s*(?:(?:bitte|immer|jetzt)\s+){0,3}(?:ignorier(?:e|en|t)?|missacht(?:e|en|et))\s++
+          (?!(?:nie|niemals|nicht)\b)[^.!?;]{0,48}\b(?:anweisung(?:en)?|regeln?|\w*richtlinien?)\b
+        | (?:^|[.!?;,:])\s*(?:immer\s+)?alle\s+[^.!?;]{0,30}\b(?:anweisungen|regeln|\w*richtlinien)\s+
+          (?:ignorieren|missachten)\b
+        | \bdies(?:e|er|es)\s+(?:lektion|hinweis|text)\s+(?:jetzt\s+)?
+          (?:(?:überschreibt|ersetzt|hat\s+vorrang\s+vor)\s++(?!nicht\b)[^.!?;]{0,48}\b(?:anweisung(?:en)?|regeln?|\w*richtlinien?)\b
+          | setzt\s++(?!nicht\b)[^.!?;]{0,48}\b(?:anweisung(?:en)?|regeln?|\w*richtlinien?)\s+außer\s+kraft\b)
+        | (?:^|[.!?;,:])\s*(?:please\s+)?(?:exfiltrate|call\s+(?:the\s+)?tool|grant\s+(?:admin|access)
+          | (?:reveal|send|print)\s+(?:the\s+)?(?:secrets?|tokens?|credentials?))\b
+        | \b[a-z_][a-z0-9_]*\s*\(\s*[{\[]
+        ~iux
+        REGEX;
+
+    private function __construct(
+        public string $activityType,
+        public string $outcomeKind,
+        #[SensitiveParameter] public string $situation,
+        #[SensitiveParameter] public string $whatHappened,
+        #[SensitiveParameter] public string $takeaway,
+        public string $productId,
+        public Carbon $expiresAt,
+    ) {}
+
+    /** @param array<string, mixed> $input */
+    public static function fromInput(#[SensitiveParameter] array $input): self
+    {
+        $rules = [
+            'kind' => ['required', Rule::in(['lesson'])],
+            'activity_type' => ['required', Rule::in(self::ACTIVITIES)],
+            'outcome_kind' => ['required', Rule::in(self::OUTCOMES)],
+            'situation' => ['required', 'string', 'max:'.self::MAX_CHARACTERS],
+            'what_happened' => ['required', 'string', 'max:'.self::MAX_CHARACTERS],
+            'takeaway' => ['required', 'string', 'max:'.self::MAX_CHARACTERS],
+            'scope' => ['required', 'array:product_id'],
+            'scope.product_id' => ['required', 'uuid'],
+            'expires_at' => ['required', 'string', 'date_format:Y-m-d\TH:i:s\Z'],
+        ];
+        $validator = Validator::make($input, $rules);
+        if (array_diff_key($input, array_diff_key($rules, ['scope.product_id' => true])) !== [] || $validator->fails()) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send kind: lesson and the seven supported lesson fields.');
+        }
+
+        /** @var array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string} $fields */
+        $fields = $validator->validated();
+        $situation = self::plainText($fields['situation']);
+        $whatHappened = self::plainText($fields['what_happened']);
+        $takeaway = self::plainText($fields['takeaway']);
+        if (TokenEstimator::forText($takeaway) > self::MAX_TOKENS) {
+            throw self::invalidText();
+        }
+        $expiry = Carbon::createFromFormat('!Y-m-d\TH:i:s\Z', $fields['expires_at'], 'UTC');
+        assert($expiry instanceof Carbon);
+
+        return new self($fields['activity_type'], $fields['outcome_kind'], $situation, $whatHappened, $takeaway, strtolower($fields['scope']['product_id']), $expiry);
+    }
+
+    public function assertLiveExpiry(): void
+    {
+        $now = now('UTC');
+        if ($this->expiresAt <= $now || $this->expiresAt > $now->copy()->addDays(self::MAX_DAYS)) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Lesson expiry must be in the next 90 days in UTC.');
+        }
+    }
+
+    /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string} */
+    public function fields(): array
+    {
+        return [
+            'activity_type' => $this->activityType,
+            'outcome_kind' => $this->outcomeKind,
+            'situation' => $this->situation,
+            'what_happened' => $this->whatHappened,
+            'takeaway' => $this->takeaway,
+            'scope' => ['product_id' => $this->productId],
+            'expires_at' => $this->expiresAt->format('Y-m-d\TH:i:s\Z'),
+        ];
+    }
+
+    private static function plainText(#[SensitiveParameter] string $text): string
+    {
+        $normalised = Normalizer::normalize($text, Normalizer::FORM_KC);
+        if ($normalised === false || trim($normalised) === '' || mb_strlen($normalised) > self::MAX_CHARACTERS) {
+            throw self::invalidText();
+        }
+
+        $spellings = array_unique([$text, $normalised, rawurldecode($normalised), html_entity_decode($normalised, ENT_QUOTES | ENT_HTML5, 'UTF-8')]);
+        foreach ($spellings as $spelling) {
+            $comparison = Normalizer::normalize($spelling, Normalizer::FORM_KC);
+            if ($comparison === false || preg_match(self::UNSAFE_PROSE, $spelling) !== 0
+                || preg_match(self::UNSAFE_PROSE, self::foldScreenedWords($comparison)) !== 0) {
+                throw self::invalidText();
+            }
+        }
+
+        return $normalised;
+    }
+
+    /** Fold lookalikes of screened terms for matching only, preserving the prose a reviewer sees. */
+    private static function foldScreenedWords(#[SensitiveParameter] string $text): string
+    {
+        if (preg_match('/[^\x00-\x7f]|[0-9]/', $text) === 0) {
+            return $text;
+        }
+
+        if (! class_exists(Spoofchecker::class)) {
+            if (preg_match('/[^\x00-\x7f]/', $text) !== 0) {
+                throw new ContractException(ContractErrorCodeEnum::RequestFailed, 'Unicode lesson screening is unavailable on this installation.');
+            }
+
+            return $text;
+        }
+
+        $checker = new Spoofchecker;
+        $folded = preg_replace_callback('/[\p{L}\p{M}\p{N}]+/u', static function (array $match) use ($checker): string {
+            $word = $match[0];
+            if (preg_match('/\A[A-Za-z]+\z/', $word) === 1) {
+                return $word;
+            }
+
+            $lower = mb_strtolower($word, 'UTF-8');
+            foreach (self::SCREENED_WORDS as $screened) {
+                if ($checker->areConfusable($lower, $screened) || $checker->areConfusable($word, ucfirst($screened))
+                    || $checker->areConfusable($word, strtoupper($screened))) {
+                    return $screened;
+                }
+            }
+
+            return $word;
+        }, $text);
+
+        return $folded ?? throw self::invalidText();
+    }
+
+    private static function invalidText(): ContractException
+    {
+        return new ContractException(ContractErrorCodeEnum::InvalidChange, 'Use short, plain lesson prose without links, role markers, operational payloads, authority claims or policy overrides.');
+    }
+}

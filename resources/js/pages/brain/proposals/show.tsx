@@ -1,16 +1,21 @@
 import { Form, Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+    LessonReviewView,
+    type LessonReview,
+} from '@/components/brain/lesson-review-view';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Field, FieldLabel } from '@/components/ui/field';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import {
     index as proposalsIndex,
     retry as proposalsRetry,
     show as proposalsShow,
+    store as proposalsStore,
     update as proposalsUpdate,
 } from '@/routes/review/proposals';
 import AppLayout from '@/layouts/app-layout';
@@ -61,9 +66,50 @@ type ProposalDiff = {
 type Props = {
     proposal: ProposalDetail;
     diff: ProposalDiff | null;
+    lesson: LessonReview | null;
+    lessonRemoval: LessonRemoval | null;
     canDecide: boolean;
     retryAttempt: number | null;
 };
+
+type LessonRemoval = {
+    source_id: string;
+    base_content_hash: string;
+    base_revision_id: string;
+};
+
+/** Opens a native removal proposal bound to the approved revision. */
+function LessonRemovalForm({
+    lessonRemoval,
+    proposal,
+    onError,
+}: {
+    lessonRemoval: LessonRemoval;
+    proposal: Pick<ProposalDetail, 'stable_key' | 'path' | 'title'>;
+    onError: (message: string | undefined) => void;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <Form
+            action={proposalsStore()}
+            transform={() => ({
+                ...lessonRemoval,
+                action: 'delete',
+                stable_key: proposal.stable_key,
+                path: proposal.path,
+                title: proposal.title,
+            })}
+            onError={(errors) => onError(Object.values(errors)[0])}
+        >
+            {({ processing }) => (
+                <Button type="submit" variant="outline" disabled={processing}>
+                    {t('brain.proposals.lesson.proposeRemoval')}
+                </Button>
+            )}
+        </Form>
+    );
+}
 
 const DIFF_LINE_PREFIX: Record<DiffLine['type'], string> = {
     same: ' ',
@@ -230,6 +276,8 @@ function ProposalMaterialisationDetails({
 export default function BrainProposalShow({
     proposal,
     diff,
+    lesson,
+    lessonRemoval,
     canDecide,
     retryAttempt,
 }: Props) {
@@ -248,12 +296,27 @@ export default function BrainProposalShow({
         ],
     };
     const [decisionNote, setDecisionNote] = useState('');
+    const [decisionError, setDecisionError] = useState<string>();
 
     const decide = (status: 'accepted' | 'rejected') => {
-        router.patch(proposalsUpdate.url(proposal.id), {
-            status,
-            note: decisionNote.trim() === '' ? null : decisionNote,
-        });
+        setDecisionError(undefined);
+        router.patch(
+            proposalsUpdate.url(proposal.id),
+            {
+                status,
+                note: decisionNote.trim() === '' ? null : decisionNote,
+                lesson_review_hash:
+                    status === 'accepted' ? lesson?.review_hash : undefined,
+            },
+            {
+                onError: (errors) =>
+                    setDecisionError(
+                        errors.status ??
+                            errors.lesson_review_hash ??
+                            errors.note,
+                    ),
+            },
+        );
     };
 
     return (
@@ -276,13 +339,23 @@ export default function BrainProposalShow({
                             onClick={() => decide('accepted')}
                         >
                             <Check />
-                            {t('brain.proposals.accept')}
+                            {t(
+                                lesson?.review_hash
+                                    ? 'brain.proposals.lesson.approve'
+                                    : 'brain.proposals.accept',
+                            )}
                         </Button>
                     </>
                 ) : retryAttempt !== null ? (
                     <ProposalRetryForm
                         proposalId={proposal.id}
                         attempt={retryAttempt}
+                    />
+                ) : lessonRemoval ? (
+                    <LessonRemovalForm
+                        lessonRemoval={lessonRemoval}
+                        proposal={proposal}
+                        onError={setDecisionError}
                     />
                 ) : undefined
             }
@@ -441,26 +514,33 @@ export default function BrainProposalShow({
                     </div>
                 ) : null}
 
-                <div className="mt-6 space-y-2">
-                    <h2 className="text-sm font-medium">
-                        {t('brain.proposals.diffHeading')}
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                        {t('brain.proposals.diffDescription')}
-                    </p>
-                    {diff ? (
-                        <ProposalDiffView diff={diff} />
-                    ) : proposal.body ? (
-                        <pre className="overflow-x-auto rounded-xl border border-sidebar-border/70 bg-muted/30 p-4 font-mono text-xs dark:border-sidebar-border">
-                            {proposal.body}
-                        </pre>
-                    ) : (
-                        <p className="text-sm text-muted-foreground">
-                            {t('brain.proposals.bodyEmpty')}
+                {lesson ? (
+                    <div className="mt-6">
+                        <LessonReviewView lesson={lesson} />
+                    </div>
+                ) : (
+                    <div className="mt-6 space-y-2">
+                        <h2 className="text-sm font-medium">
+                            {t('brain.proposals.diffHeading')}
+                        </h2>
+                        <p className="text-xs text-muted-foreground">
+                            {t('brain.proposals.diffDescription')}
                         </p>
-                    )}
-                </div>
+                        {diff ? (
+                            <ProposalDiffView diff={diff} />
+                        ) : proposal.body ? (
+                            <pre className="overflow-x-auto rounded-xl border border-sidebar-border/70 bg-muted/30 p-4 font-mono text-xs dark:border-sidebar-border">
+                                {proposal.body}
+                            </pre>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                {t('brain.proposals.bodyEmpty')}
+                            </p>
+                        )}
+                    </div>
+                )}
 
+                {decisionError && <FieldError>{decisionError}</FieldError>}
                 {canDecide ? (
                     <Field className="mt-6 max-w-2xl">
                         <FieldLabel htmlFor="decision_note">

@@ -22,11 +22,13 @@ use App\Models\Source;
 use App\Models\User;
 use App\Notifications\ProposalResolvedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AgentLessonService;
 use App\Services\ContractAuditService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalQueryService;
+use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\SuperAdminMutex;
 
@@ -186,12 +188,18 @@ final class UpdateProposalStatusAction
             throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'Only open proposals can change status.');
         }
 
+        if (AgentLessonService::isReservedPath($document->path) && ! app(InstitutaStepUpService::class)->allowsBrowserSession(request())) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
+        }
+
         $policy = app(NativePublishingPolicyService::class);
         if ($decision->status === ProposalStatusEnum::Accepted) {
             $current = $policy->currentItem($document, $source);
             $author = $policy->author($document, $source, $current, $key);
             $policy->assertReviewer($perimeter, $actor, $document, $source, $current, $author['person']->id, true);
-            app(PublishNativeProposalAction::class)->execute($document, $source, $current, $perimeter->principalId, $decision->note);
+            app(PublishNativeProposalAction::class)->execute(
+                $document, $source, $current, $perimeter->principalId, $decision->note, lessonReviewHash: $decision->lessonReviewHash,
+            );
 
             return;
         }
@@ -205,5 +213,8 @@ final class UpdateProposalStatusAction
             'decision_note' => $decision->note,
             'body' => null,
         ])->save();
+        if (AgentLessonService::isReservedPath($document->path)) {
+            app(AgentLessonService::class)->forProposal($document)?->delete();
+        }
     }
 }

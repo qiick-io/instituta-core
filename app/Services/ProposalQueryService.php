@@ -271,7 +271,7 @@ final class ProposalQueryService
             $summary['status'] = 'applied';
             $summary['revision_id'] = $proposal->item_revision_id;
             $summary['trust'] = $this->publishedTrust($proposal);
-            if ($proposal->action !== ProposalActionEnum::Delete) {
+            if ($proposal->action !== ProposalActionEnum::Delete && ! AgentLessonService::isReservedPath($proposal->path)) {
                 $summary['keyword_indexing'] = 'ready';
                 $summary['semantic_indexing'] = config('ai.embeddings.enabled') ? 'pending' : 'disabled';
             }

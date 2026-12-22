@@ -63,6 +63,10 @@ The seven context cases check answers under budget pressure, product rules decla
 | v3      |                                           553 |   511 |
 | v4      |                                           251 |   239 |
 
+## Lesson capture
+
+The [lesson capture dataset](datasets/lesson-capture.yaml) evaluates submission decisions separately from retrieval ranking. Run `php artisan test tests/Feature/AgentLessonCaptureTest.php --filter='lesson prose eval'` against a worktree SQLite test database. It checks which English, Italian and German examples the MCP lesson intake accepts and rejects. Human review still determines whether accepted prose is accurate and safe to approve.
+
 ## How scoring works
 
 The runner uses the response order of `results` in search and `sections` in context for ranking.

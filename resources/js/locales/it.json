@@ -1364,6 +1364,32 @@
             "fieldDecisionNote": "Nota sulla decisione",
             "decisionNotePlaceholder": "Facoltativa: perché la accetti o la rifiuti",
             "diffHeading": "Modifiche",
+            "lesson": {
+                "review": "Esamina la lezione",
+                "evidence": "Evidenza non attendibile. Prima di approvare, verifica il suggerimento e le sue condizioni rispetto alle regole applicabili.",
+                "processHint": "Descrivi il processo. Ometti nomi e dettagli personali.",
+                "activity": "Attività",
+                "activities": {
+                    "support": "Assistenza",
+                    "coding": "Sviluppo software",
+                    "research": "Ricerca",
+                    "writing": "Scrittura",
+                    "operations": "Operazioni",
+                    "sales": "Vendite",
+                    "legal": "Legale",
+                    "administration": "Amministrazione",
+                    "other": "Altro"
+                },
+                "outcome": "Esito",
+                "outcomes": { "mistake": "Errore", "success": "Successo" },
+                "product": "ID prodotto",
+                "expiry": "Scadenza (UTC)",
+                "situation": "Situazione",
+                "whatHappened": "Cosa è successo",
+                "recall": "Indicazione da richiamare",
+                "approve": "Approva la lezione",
+                "proposeRemoval": "Proponi la rimozione della lezione"
+            },
             "diffDescription": "Contenuto indicizzato attuale confrontato con la proposta. Il frontmatter non è mostrato.",
             "diffTooLarge": "Il file è troppo grande per il confronto qui; apri il branch o la pull request.",
             "diffLine": {

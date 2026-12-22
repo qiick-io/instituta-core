@@ -1,0 +1,163 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Data\AgentLessonData;
+use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ProposalActionEnum;
+use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
+use App\Exceptions\ContractException;
+use App\Models\AgentLesson;
+use App\Models\Proposal;
+use App\Models\Setting;
+use App\Models\Source;
+use App\Services\StepUp\InstitutaStepUpService;
+use Illuminate\Support\Str;
+
+/** Owns the reserved native lesson location, exact product pilot and reviewed payload. */
+final readonly class AgentLessonService
+{
+    public const string PATH_PREFIX = 'agent-lessons/';
+
+    public const string ANCHOR = 'lesson';
+
+    public const string TITLE = 'Agent lesson';
+
+    public const string SHELL = '# Lesson';
+
+    public const string GROUP = 'agent_lessons';
+
+    public const string CAPTURE_ENABLED = 'is_agent_lesson_capture_enabled';
+
+    public const string RECALL_ENABLED = 'is_agent_lesson_recall_enabled';
+
+    public function __construct(private ProposalContentScreeningService $screening) {}
+
+    public static function isReservedPath(string $path): bool
+    {
+        return str_starts_with(strtolower($path), self::PATH_PREFIX);
+    }
+
+    public static function path(string $id): string
+    {
+        return self::PATH_PREFIX.$id.'.md';
+    }
+
+    public function assertCaptureScope(PerimeterData $perimeter, Source $source, AgentLessonData $data): void
+    {
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->scopeId !== $data->productId) {
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Lessons require the exact opted-in product scope.');
+        }
+
+        $this->assertPilot($source, $data->productId);
+    }
+
+    /** Match a removal to the precise published lesson, never a draft or an unrelated item. */
+    public function forRevision(string $organisationId, string $sourceId, string $stableKey, ?string $revisionId): ?AgentLesson
+    {
+        if ($revisionId === null || ! Str::isUuid($stableKey)) {
+            return null;
+        }
+
+        return AgentLesson::query()->useWritePdo()->where('organisation_id', $organisationId)
+            ->where('source_id', $sourceId)->where('native_revision_id', $revisionId)->whereNotNull('item_id')->find($stableKey);
+    }
+
+    public function forProposal(Proposal $proposal): ?AgentLesson
+    {
+        return AgentLesson::query()->useWritePdo()->where('proposal_id', $proposal->id)
+            ->where('organisation_id', $proposal->organisation_id)->where('source_id', $proposal->source_id)->first();
+    }
+
+    public function screen(#[\SensitiveParameter] AgentLessonData $data): void
+    {
+        $this->screening->assertSafe([$data->situation, $data->whatHappened, $data->takeaway]);
+    }
+
+    /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, review_hash: string} */
+    public function review(AgentLesson $lesson): array
+    {
+        $fields = [
+            'activity_type' => $lesson->activity_type,
+            'outcome_kind' => $lesson->outcome_kind,
+            'situation' => $lesson->situation,
+            'what_happened' => $lesson->what_happened,
+            'takeaway' => $lesson->takeaway,
+            'scope' => $lesson->scope,
+            'expires_at' => $lesson->expires_at->utc()->format('Y-m-d\TH:i:s\Z'),
+        ];
+
+        return [...$fields, 'review_hash' => hash_hmac('sha256', json_encode([
+            $lesson->id, $lesson->proposal_id, $lesson->organisation_id, $lesson->product_id, $lesson->source_id, $fields,
+        ], JSON_THROW_ON_ERROR), (string) config('app.key'))];
+    }
+
+    /** Recheck the approved bytes and their binding under the publication transaction's locks. */
+    public function forPublication(Proposal $proposal, Source $source, ?string $reviewerId, ?string $reviewHash): ?AgentLesson
+    {
+        if (! self::isReservedPath($proposal->path)) {
+            return null;
+        }
+
+        if ($proposal->action === ProposalActionEnum::Delete && $proposal->path === self::path($proposal->stable_key) && $proposal->batch_id === null
+            && $proposal->status === ProposalStatusEnum::Open && $reviewerId !== null
+            && app(InstitutaStepUpService::class)->allowsBrowserSession(request())) {
+            $lesson = $this->forRevision($proposal->organisation_id, $source->id, $proposal->stable_key, $proposal->base_revision_id);
+            if ($lesson !== null) {
+                return $lesson;
+            }
+        }
+
+        $lesson = $this->forProposal($proposal);
+        if ($lesson === null || $reviewerId === null || $reviewHash === null
+            || ! app(InstitutaStepUpService::class)->allowsBrowserSession(request()) || $proposal->status !== ProposalStatusEnum::Open
+            || $proposal->action !== ProposalActionEnum::Create || $proposal->batch_id !== null
+            || $proposal->scope_type !== ScopeTypeEnum::Product || $proposal->scope_id !== $lesson->product_id
+            || $proposal->product_id !== $lesson->product_id || $proposal->stable_key !== $lesson->id
+            || $proposal->path !== self::path($lesson->id) || $proposal->body !== self::SHELL
+            || $proposal->title !== self::TITLE || $proposal->frontmatter_changes !== null
+            || $lesson->item_id !== null || $lesson->native_revision_id !== null) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Publishing a lesson requires explicit web review of its draft.');
+        }
+
+        $review = $this->review($lesson);
+        if (! hash_equals($review['review_hash'], $reviewHash)) {
+            throw new ContractException(ContractErrorCodeEnum::StaleBase, 'The lesson changed. Reload the review before approving it.');
+        }
+
+        unset($review['review_hash']);
+        $data = AgentLessonData::fromInput(['kind' => 'lesson', ...$review]);
+        if ($data->productId !== $lesson->product_id || $data->situation !== $lesson->situation
+            || $data->whatHappened !== $lesson->what_happened || $data->takeaway !== $lesson->takeaway) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The stored lesson is no longer valid.');
+        }
+        $this->assertPilot($source, $data->productId);
+        $data->assertLiveExpiry();
+        $this->screen($data);
+
+        return $lesson;
+    }
+
+    /** Use the primary so a product opt-out takes effect on the next request. */
+    public function isEnabled(string $organisationId, string $productId, string $key): bool
+    {
+        return Setting::query()->useWritePdo()
+            ->where('scope', ScopeTypeEnum::Product->value)->where('scope_id', $productId)
+            ->where('organisation_id', $organisationId)->where('group', self::GROUP)->where('key', $key)
+            ->first(['value'])?->value === true;
+    }
+
+    private function assertPilot(Source $source, string $productId): void
+    {
+        if ($source->provider !== SourceProviderEnum::Native || $source->product_id !== $productId
+            || $source->scope_type !== ScopeTypeEnum::Product || $source->scope_rewrite_id !== null
+            || ! $this->isEnabled($source->organisation_id, $productId, self::CAPTURE_ENABLED)) {
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Lessons require the exact opted-in product scope.');
+        }
+    }
+}

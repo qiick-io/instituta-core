@@ -25,6 +25,7 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AgentLessonService;
 use App\Services\NativeProposalIntakeService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalContentScreeningService;
@@ -46,13 +47,14 @@ final readonly class PublishNativeProposalAction
         private ActivityEventLoggerService $activity,
     ) {}
 
-    public function execute(Proposal $proposal, Source $source, ?Item $current, ?string $reviewerId = null, ?string $note = null, ApiKey|User|null $directActor = null): Proposal
+    public function execute(Proposal $proposal, Source $source, ?Item $current, ?string $reviewerId = null, ?string $note = null, ApiKey|User|null $directActor = null, ?string $lessonReviewHash = null): Proposal
     {
         // Callers hold the organisation and source locks shared with move acceptance and cutover.
         if ($source->scope_rewrite_id !== null) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The source is being moved. Re-read its scope and retry after the move finishes.');
         }
 
+        $lesson = app(AgentLessonService::class)->forPublication($proposal, $source, $directActor === null ? $reviewerId : null, $lessonReviewHash);
         $isCreate = $proposal->action === ProposalActionEnum::Create;
         $isDelete = $proposal->action === ProposalActionEnum::Delete;
         $restore = $proposal->action === ProposalActionEnum::Restore
@@ -69,7 +71,7 @@ final readonly class PublishNativeProposalAction
         $area = $proposal->area ?? $current->area ?? 'inbox';
         $generation = $base === null ? 1 : (int) $base->getRawOriginal('revision_generation') + 1;
         $body = $isDelete ? null : $this->body($proposal, $base, $target);
-        $structure = $body === null ? [] : $this->markdown->parse($body, $proposal->path)['sections'];
+        $structure = $body === null || $lesson !== null ? [] : $this->markdown->parse($body, $proposal->path)['sections'];
         $item = $current ?? new Item;
 
         if ($current === null) {
@@ -131,7 +133,10 @@ final readonly class PublishNativeProposalAction
 
         $revision = $this->recordRevision($proposal, $item, $body, $generation, $target);
         if ($isDelete) {
+            $lesson?->delete();
             $item->delete();
+        } else {
+            $lesson?->forceFill(['item_id' => $item->id, 'native_revision_id' => $revision->id])->save();
         }
 
         $vault = $this->snapshots->publishNativeRevision($source, $revision, $isDelete);
