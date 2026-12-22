@@ -200,6 +200,21 @@ it('deactivates a user, who can then not log in', function (): void {
     $this->assertGuest();
 });
 
+it('revokes browser sessions when an administrator changes account credentials', function (bool $isActive, string $password): void {
+    config(['session.driver' => 'database']);
+    $user = managedUser(attributes: ['remember_token' => 'old-remember-token']);
+    DB::table('sessions')->insert([
+        'id' => 'target-browser', 'user_id' => $user->id, 'payload' => '', 'last_activity' => time(),
+    ]);
+
+    $this->actingAs(managedUser(RoleEnum::Admin))->put(route('users.update', $user), userPayload([
+        'email' => $user->email, 'is_active' => $isActive, 'password' => $password,
+    ]))->assertRedirect(route('users.index'));
+
+    $this->assertDatabaseMissing('sessions', ['id' => 'target-browser']);
+    expect($user->refresh()->remember_token)->not->toBe('old-remember-token');
+})->with(['deactivation' => [false, ''], 'password replacement' => [true, 'correct-horse-battery']]);
+
 it('deletes a user', function (): void {
     $user = managedUser();
 

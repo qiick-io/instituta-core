@@ -28,16 +28,7 @@ final readonly class RevokeBrowserSessionsAction
         $reason = $currentSessionId === null ? RevocationReasonEnum::SessionsRevoked : RevocationReasonEnum::SignedOutEverywhere;
 
         $user->getConnection()->transaction(function () use ($user, $currentSessionId, $actor, $reason): void {
-            $revocations = app(SessionConfirmationRevocationService::class);
-            $others = static fn (ConnectionInterface $sessions): Builder => $sessions
-                ->table((string) config('session.table'))
-                ->where('user_id', $user->getKey())
-                ->when($currentSessionId !== null, fn (Builder $rows) => $rows->where('id', '!=', $currentSessionId));
-            // Revoked browsers lose their identity confirmations with their sessions.
-            foreach ($others(DB::connection(config('session.connection')))->pluck('id') as $sessionId) {
-                $revocations->revoke((string) $user->getKey(), (string) $sessionId);
-            }
-            $revocations->deleteSessions(static fn (ConnectionInterface $sessions): int => $others($sessions)->delete());
+            $this->deleteDatabaseSessions($user, $currentSessionId);
 
             $user->setRememberToken(Str::random(60));
             $user->save();
@@ -47,5 +38,36 @@ final readonly class RevokeBrowserSessionsAction
         });
 
         return $this->revokeOAuth->execute($user, $reason);
+    }
+
+    /** Save the credential change and invalidate other browsers in the same transaction. */
+    public function afterCredentialsChange(User $user, ?string $currentSessionId = null): void
+    {
+        $user->getConnection()->transaction(function () use ($user, $currentSessionId): void {
+            if (config('session.driver') === 'database'
+                && DB::connection(config('session.connection'))->getName() === $user->getConnection()->getName()) {
+                $this->deleteDatabaseSessions($user, $currentSessionId);
+            }
+
+            // The generation also covers other stores and requests already writing a session.
+            $user->browser_session_version = (string) Str::uuid();
+            $user->setRememberToken(Str::random(60));
+            $user->save();
+        });
+    }
+
+    private function deleteDatabaseSessions(User $user, ?string $currentSessionId): void
+    {
+        $revocations = app(SessionConfirmationRevocationService::class);
+        $revocations->lockAccount((string) $user->getKey());
+        $others = static fn (ConnectionInterface $sessions): Builder => $sessions
+            ->table((string) config('session.table'))
+            ->where('user_id', $user->getKey())
+            ->when($currentSessionId !== null, fn (Builder $rows) => $rows->where('id', '!=', $currentSessionId));
+        // Revoked browsers lose their identity confirmations with their sessions.
+        foreach ($others(DB::connection(config('session.connection')))->pluck('id') as $sessionId) {
+            $revocations->revoke((string) $user->getKey(), (string) $sessionId);
+        }
+        $revocations->deleteSessions(static fn (ConnectionInterface $sessions): int => $others($sessions)->delete());
     }
 }

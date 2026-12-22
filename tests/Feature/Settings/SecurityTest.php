@@ -102,7 +102,11 @@ it('security page renders without two factor when feature is disabled', function
 });
 
 it('password can be updated', function (): void {
-    $user = User::factory()->create();
+    config(['session.driver' => 'database']);
+    $user = User::factory()->create(['remember_token' => 'old-remember-token']);
+    DB::table('sessions')->insert([
+        'id' => 'other-browser', 'user_id' => $user->id, 'payload' => '', 'last_activity' => time(),
+    ]);
 
     $response = $this
         ->actingAs($user)
@@ -118,6 +122,9 @@ it('password can be updated', function (): void {
         ->assertRedirect(route('security.edit'));
 
     $this->assertTrue(Hash::check('new-password-phrase', $user->refresh()->password));
+    $this->assertDatabaseMissing('sessions', ['id' => 'other-browser']);
+    expect($user->remember_token)->not->toBe('old-remember-token');
+    $this->get(route('profile.edit'))->assertOk();
 });
 
 it('correct password must be provided to update password', function (): void {
