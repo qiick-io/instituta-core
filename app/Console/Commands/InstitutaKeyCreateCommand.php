@@ -22,6 +22,7 @@ class InstitutaKeyCreateCommand extends Command
         {--role=member : owner|member|guest}
         {--max-visibility=internal : public|internal|restricted}
         {--owner-equivalent : Follow the verified human owner grants within this scope}
+        {--lesson-activity= : Restrict lesson recall on a product key to one supported activity}
         {--expires-at= : ISO-8601 expiry, defaults to 90 days within the configured maximum}';
 
     protected $description = 'Create an API key (plain secret shown once)';
@@ -48,6 +49,7 @@ class InstitutaKeyCreateCommand extends Command
             $role = RoleEnum::from((string) $this->option('role'));
             $visibility = VisibilityEnum::from((string) $this->option('max-visibility'));
             $expires = $this->option('expires-at');
+            $lessonActivity = $this->option('lesson-activity');
             $result = $createApiKey->execute(
                 principal: $principal,
                 name: $name,
@@ -57,6 +59,7 @@ class InstitutaKeyCreateCommand extends Command
                 maxVisibility: $visibility,
                 expiresAt: is_string($expires) && $expires !== '' ? new \DateTimeImmutable($expires) : null,
                 isOwnerEquivalent: (bool) $this->option('owner-equivalent'),
+                lessonActivity: is_string($lessonActivity) ? $lessonActivity : null,
             );
         } catch (InvalidArgumentException|\ValueError $exception) {
             $this->error($exception->getMessage());

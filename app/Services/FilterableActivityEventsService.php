@@ -48,6 +48,8 @@ final class FilterableActivityEventsService
             'proposal.rejected',
             'proposal.materialisation_failed',
             'proposal.materialisation_retried',
+            'lesson.recall_suspended',
+            'lesson.recall_resumed',
             'settings.updated',
             'two_factor.enabled',
             'two_factor.disabled',

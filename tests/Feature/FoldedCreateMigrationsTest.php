@@ -26,6 +26,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_14_162326_align_existing_schema_with_package_candidates.php',
         '2026_12_15_160000_add_scope_rewrite_id_to_sources.php',
         '2026_12_22_080000_add_browser_session_version_to_users.php',
+        '2026_12_22_160000_add_agent_lesson_recall.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();

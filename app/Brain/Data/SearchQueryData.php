@@ -25,15 +25,25 @@ final readonly class SearchQueryData
         'use', 'want', 'was', 'we', 'were', 'what', 'when', 'where', 'which', 'who', 'will', 'with', 'would', 'you', 'your',
     ];
 
-    /** @return list<string> */
-    public static function terms(string $query, bool $isUnderscorePartOfWord = false): array
+    /**
+     * Recall supplies additional stop words and requires a distinctive match.
+     * Ordinary search can fall back to literal terms for an all-stop-word query.
+     *
+     * @param  list<string>|null  $additionalStopWords
+     * @return list<string>
+     */
+    public static function terms(string $query, bool $isUnderscorePartOfWord = false, ?array $additionalStopWords = null): array
     {
         $word = $isUnderscorePartOfWord ? '/[\p{L}\p{N}_]+/u' : '/[\p{L}\p{N}]+/u';
         preg_match_all($word, mb_strtolower($query), $matches);
 
         $terms = array_values(array_unique($matches[0]));
-        $distinctive = array_values(array_filter(array_diff($terms, self::COMMON_WORDS),
+        $distinctive = array_values(array_filter(array_diff($terms, self::COMMON_WORDS, $additionalStopWords ?? []),
             static fn (string $term): bool => mb_strlen($term) > 1 && preg_match('/^\p{N}+$/u', $term) !== 1));
+
+        if ($additionalStopWords !== null) {
+            return array_slice($distinctive, 0, self::MAX_TERMS);
+        }
 
         $prefixes = array_unique(array_map(self::wordPrefix(...), $distinctive === [] ? $terms : $distinctive));
 

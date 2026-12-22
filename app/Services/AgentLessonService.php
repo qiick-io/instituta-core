@@ -12,6 +12,7 @@ use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Models\Activity;
 use App\Models\AgentLesson;
 use App\Models\Proposal;
 use App\Models\Setting;
@@ -79,6 +80,24 @@ final readonly class AgentLessonService
         $this->screening->assertSafe([$data->situation, $data->whatHappened, $data->takeaway]);
     }
 
+    /** Apply current screening to prose approved on an earlier version. */
+    public function isSafeForRecall(AgentLesson $lesson): bool
+    {
+        $fields = [$lesson->situation, $lesson->what_happened, $lesson->takeaway];
+        try {
+            foreach ($fields as $field) {
+                if (AgentLessonData::plainText($field) !== $field) {
+                    return false;
+                }
+            }
+            $this->screening->assertSafe($fields);
+        } catch (ContractException) {
+            return false;
+        }
+
+        return true;
+    }
+
     /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, review_hash: string} */
     public function review(AgentLesson $lesson): array
     {
@@ -92,9 +111,19 @@ final readonly class AgentLessonService
             'expires_at' => $lesson->expires_at->utc()->format('Y-m-d\TH:i:s\Z'),
         ];
 
-        return [...$fields, 'review_hash' => hash_hmac('sha256', json_encode([
+        $binding = [
             $lesson->id, $lesson->proposal_id, $lesson->organisation_id, $lesson->product_id, $lesson->source_id, $fields,
-        ], JSON_THROW_ON_ERROR), (string) config('app.key'))];
+        ];
+        if ($lesson->suspended_at !== null) {
+            $binding[] = $lesson->native_revision_id;
+            $binding[] = $lesson->suspended_at->getTimestamp();
+            // The audit row distinguishes suspensions committed in the same second.
+            $binding[] = Activity::query()->useWritePdo()->where('organisation_id', $lesson->organisation_id)
+                ->where('subject_type', (new Proposal)->getMorphClass())->where('subject_id', $lesson->proposal_id)
+                ->where('event', 'lesson.recall_suspended')->latest('id')->value('public_id');
+        }
+
+        return [...$fields, 'review_hash' => hash_hmac('sha256', json_encode($binding, JSON_THROW_ON_ERROR), (string) config('app.key'))];
     }
 
     /** Recheck the approved bytes and their binding under the publication transaction's locks. */
@@ -125,8 +154,17 @@ final readonly class AgentLessonService
             throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Publishing a lesson requires explicit web review of its draft.');
         }
 
+        $this->assertPilot($source, $lesson->product_id);
+        $this->assertReviewedContent($lesson, $reviewHash);
+
+        return $lesson;
+    }
+
+    /** Publication and re-approval both validate the exact displayed bytes under the write lock. */
+    public function assertReviewedContent(AgentLesson $lesson, ?string $reviewHash): void
+    {
         $review = $this->review($lesson);
-        if (! hash_equals($review['review_hash'], $reviewHash)) {
+        if ($reviewHash === null || ! hash_equals($review['review_hash'], $reviewHash)) {
             throw new ContractException(ContractErrorCodeEnum::StaleBase, 'The lesson changed. Reload the review before approving it.');
         }
 
@@ -136,11 +174,8 @@ final readonly class AgentLessonService
             || $data->whatHappened !== $lesson->what_happened || $data->takeaway !== $lesson->takeaway) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The stored lesson is no longer valid.');
         }
-        $this->assertPilot($source, $data->productId);
         $data->assertLiveExpiry();
         $this->screen($data);
-
-        return $lesson;
     }
 
     /** Use the primary so a product opt-out takes effect on the next request. */

@@ -115,7 +115,12 @@ final class ProposalsController extends Controller
             ? app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::DELETE)->find($lesson->item_id)
             : null;
         $review = $lesson === null ? null : $lessons->review($lesson);
-        if ($model?->status !== ProposalStatusEnum::Open || $model->action !== ProposalActionEnum::Create) {
+        $lessonRecallStatus = $model !== null && $lesson?->isPublishedBy($model)
+            ? ($lesson->suspended_at === null ? 'available' : 'suspended')
+            : null;
+
+        if (($model?->status !== ProposalStatusEnum::Open || $model->action !== ProposalActionEnum::Create)
+            && $lessonRecallStatus !== 'suspended') {
             unset($review['review_hash']);
         }
 
@@ -123,6 +128,7 @@ final class ProposalsController extends Controller
             'proposal' => $row,
             'diff' => $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter),
             'lesson' => $review,
+            'lessonRecallStatus' => $lessonRecallStatus,
             'lessonRemoval' => $removalTarget === null ? null : [
                 'source_id' => $removalTarget->source_id,
                 'base_content_hash' => $removalTarget->content_hash,

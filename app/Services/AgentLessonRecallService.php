@@ -1,0 +1,268 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Actions\RecordAgentLessonDeliveryAction;
+use App\Brain\Data\PerimeterData;
+use App\Brain\Data\SearchQueryData;
+use App\Brain\Enums\ItemStatusEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
+use App\Brain\Support\TokenEstimator;
+use App\Data\AgentLessonRecallData;
+use App\Enums\ProposalMaterialisationStatusEnum;
+use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
+use App\Models\AgentLesson;
+use App\Models\ApiKey;
+use App\Models\Item;
+use App\Models\VaultVersion;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+/** Appends reviewed product lessons after the ordinary pack has consumed its budget. */
+final readonly class AgentLessonRecallService
+{
+    private const int MAX_LESSONS = 2;
+
+    private const int MAX_TOKENS = 300;
+
+    private const int BUDGET_DIVISOR = 10;
+
+    private const int MAX_CANDIDATES = 200;
+
+    private const int MIN_MATCHED_TERMS = 2;
+
+    private const int MAX_TRIGGER_TERMS = 24;
+
+    private const float MIN_TRIGGER_COVERAGE = 0.34;
+
+    // Apply the same function-word filter to the task and situation, even in a mixed-language pack.
+    private const array ADDITIONAL_STOP_WORDS = [
+        // Italian
+        'agli', 'ai', 'al', 'alla', 'alle', 'allo', 'anche', 'che', 'chi', 'ci', 'con', 'come', 'cui',
+        'da', 'dagli', 'dai', 'dal', 'dalla', 'dalle', 'dallo', 'degli', 'dei', 'del', 'della', 'delle',
+        'dello', 'di', 'dove', 'fra', 'già', 'gli', 'ha', 'il', 'la', 'le', 'lo', 'nel', 'nella', 'nelle',
+        'nello', 'non', 'per', 'più', 'quale', 'quando', 'quindi', 'se', 'senza', 'si', 'sono', 'stata', 'stato', 'su',
+        'tra', 'un', 'una', 'uno',
+        // German
+        'aber', 'alle', 'als', 'am', 'an', 'auch', 'auf', 'aus', 'bei', 'beim', 'bin', 'bis', 'da', 'dabei',
+        'damit', 'dann', 'das', 'dass', 'dem', 'den', 'der', 'des', 'die', 'dies', 'diese', 'dieser', 'doch', 'dort',
+        'du', 'ein', 'eine', 'einem', 'einen', 'einer', 'eines', 'er', 'es', 'etwas', 'für', 'gegen', 'hat',
+        'haben', 'hier', 'ich', 'ihm', 'ihn', 'ihr', 'im', 'immer', 'ins', 'ist', 'kann', 'kein', 'keine', 'man', 'mit', 'müssen',
+        'nach', 'nicht', 'noch', 'nur', 'ob', 'oder', 'ohne', 'schon', 'sein', 'seine', 'sich', 'sie', 'sind', 'so', 'über',
+        'um', 'und', 'uns', 'unter', 'vom', 'von', 'vor', 'war', 'was', 'weil', 'wenn', 'wer', 'werden', 'wie', 'wir',
+        'wird', 'wurde', 'zu', 'zum', 'zur',
+        // French and Spanish
+        'afin', 'alors', 'au', 'aux', 'avec', 'ce', 'ces', 'cette', 'dans', 'de', 'des', 'du', 'en', 'est',
+        'et', 'les', 'leur', 'nous', 'où', 'par', 'pas', 'pour', 'quand', 'que', 'qui', 'sans', 'ses', 'sur',
+        'une', 'vous', 'al', 'como', 'cuando', 'del', 'desde', 'donde', 'el', 'entre', 'esta', 'este', 'las',
+        'los', 'más', 'nos', 'para', 'pero', 'por', 'sin', 'sus', 'también', 'una', 'uno',
+    ];
+
+    public function __construct(
+        private AgentLessonService $lessons,
+        private BrainPerimeterQueryService $perimeters,
+        private RecordAgentLessonDeliveryAction $deliveries,
+    ) {}
+
+    /**
+     * The caller has validated the session, built the governing pack and opened a consistent read.
+     *
+     * @param  array<string, mixed>  $pack
+     */
+    public function append(array &$pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, VaultVersion $vault, ?string $area): void
+    {
+        $productId = $perimeter->scopeId;
+        $organisationId = $key->organisation_id;
+        $boundActivity = $key->metadata['lesson_activity_type'] ?? null;
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->credentialId !== $key->id
+            || $key->scope_type !== ScopeTypeEnum::Product || $key->scope_id !== $productId
+            || $pack['product_id'] !== $productId || $organisationId === null || $vault->organisation_id !== $organisationId
+            || ($boundActivity !== null && $recall->activity !== null && $boundActivity !== $recall->activity)
+            || ! $this->lessons->isEnabled($organisationId, $productId, AgentLessonService::RECALL_ENABLED)) {
+            return;
+        }
+
+        /** @var int $budget */
+        $budget = $pack['budget'];
+        /** @var int $tokensUsed */
+        $tokensUsed = $pack['token_estimate'];
+        /** @var string $task */
+        $task = $pack['q'];
+        /** @var string $session */
+        $session = $pack['session'];
+        /** @var list<array{token_estimate: int}> $sections */
+        $sections = $pack['sections'];
+        $remaining = min(
+            self::MAX_TOKENS,
+            intdiv($budget, self::BUDGET_DIVISOR),
+            $budget - $tokensUsed,
+            IndexedContractService::CONTEXT_RETRIEVAL_MAX_TOKENS - array_sum(array_column($sections, 'token_estimate')),
+        );
+        $terms = $this->matchingTerms($recall->focus ?? $task);
+        if ($remaining <= 0 || count($terms) < self::MIN_MATCHED_TERMS) {
+            return;
+        }
+
+        $candidates = $this->candidates($organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session);
+        $itemIds = [];
+        foreach ($candidates as $candidate) {
+            if ($candidate->item_id !== null) {
+                $itemIds[] = $candidate->item_id;
+            }
+        }
+        if ($itemIds === []) {
+            return;
+        }
+
+        $items = $this->perimeters->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true, recordIds: $itemIds)
+            ->whereIn('id', $itemIds)->where('organisation_id', $organisationId)->where('product_id', $productId)
+            ->where('status', ItemStatusEnum::Active->value)->where('trust_level', TrustLevelEnum::Untrusted->value)
+            ->when($area !== null, fn ($query) => $query->where('area', $area))
+            ->get()->keyBy('id');
+
+        $ranked = [];
+        foreach ($candidates as $lesson) {
+            $item = $items->get($lesson->item_id);
+            if ($item === null || $item->source_id !== $lesson->source_id || $item->stable_key !== $lesson->id
+                || $lesson->getAttribute('reviewed_key') !== $lesson->id
+                || $item->path !== AgentLessonService::path($lesson->id)
+                || (int) $item->getRawOriginal('revision_generation') !== (int) $lesson->getAttribute('reviewed_generation')) {
+                continue;
+            }
+
+            $trigger = array_slice($this->matchingTerms($lesson->situation), 0, self::MAX_TRIGGER_TERMS);
+            $matches = count(array_intersect($trigger, $terms));
+            if ($matches >= self::MIN_MATCHED_TERMS && $matches >= count($trigger) * self::MIN_TRIGGER_COVERAGE) {
+                $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => $matches];
+            }
+        }
+        usort($ranked, static fn (array $left, array $right): int => ($right['score'] <=> $left['score']) ?: strcmp($left['lesson']->id, $right['lesson']->id));
+
+        /** @var list<array{statement: string}> $rules */
+        $rules = $pack['rules'];
+        $statements = array_column($rules, 'statement');
+        $delivered = [];
+        $submitters = [];
+        $issuers = [];
+        foreach ($ranked as ['lesson' => $lesson, 'item' => $item]) {
+            $submitter = $lesson->getAttribute('submitter');
+            $issuer = $lesson->getAttribute('issuer');
+            if (($submitter !== null && isset($submitters[$submitter])) || ($issuer !== null && isset($issuers[$issuer]))
+                || $this->isCoveredByRule($lesson->takeaway, $statements) || ! $this->lessons->isSafeForRecall($lesson)) {
+                continue;
+            }
+
+            $evidence = [
+                'lesson_id' => $lesson->id,
+                'activity_type' => $lesson->activity_type,
+                'outcome_kind' => $lesson->outcome_kind,
+                'markdown' => '> '.preg_replace('/\R/u', "\n> ", $lesson->takeaway),
+                'trust' => TrustLevelEnum::Untrusted->value,
+                'authority' => 'evidence',
+                'citation' => [
+                    'path' => $item->path,
+                    'section' => AgentLessonService::ANCHOR,
+                    'revision_id' => $lesson->native_revision_id,
+                ],
+            ];
+            $estimate = TokenEstimator::forText(json_encode(
+                [...$evidence, 'token_estimate' => self::MAX_TOKENS],
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+            ));
+            if ($estimate > $remaining || ! $this->deliveries->execute($lesson, $session)) {
+                continue;
+            }
+
+            $delivered[] = [...$evidence, 'token_estimate' => $estimate];
+            $remaining -= $estimate;
+            $tokensUsed += $estimate;
+            if ($submitter !== null) {
+                $submitters[$submitter] = true;
+            }
+            if ($issuer !== null) {
+                $issuers[$issuer] = true;
+            }
+            if (count($delivered) === self::MAX_LESSONS) {
+                break;
+            }
+        }
+
+        if ($delivered !== []) {
+            $pack['token_estimate'] = $tokensUsed;
+            $pack['lessons'] = $delivered;
+        }
+    }
+
+    /**
+     * Strip Italian articles and prepositions only when attached by elision.
+     *
+     * @return list<string>
+     */
+    private function matchingTerms(#[\SensitiveParameter] string $text): array
+    {
+        $content = preg_replace("/(?<![\p{L}\p{N}])(?:all|dall|dell|nell|sull|coll|quell|quest|un|d|l)['’](?=\p{L}{2})/iu", '', $text);
+
+        return SearchQueryData::terms($content ?? $text, additionalStopWords: self::ADDITIONAL_STOP_WORDS);
+    }
+
+    /** @return Collection<int, AgentLesson> */
+    private function candidates(string $organisationId, string $productId, ?string $activity, VaultVersion $vault, string $session): Collection
+    {
+        // shortcut: bound the pilot scan to 200 scoped rows. Index reviewed triggers before expanding the pilot.
+        $candidates = AgentLesson::query()->useWritePdo()
+            ->join('proposals', 'proposals.id', '=', 'agent_lessons.proposal_id')
+            ->leftJoin('api_keys', 'api_keys.id', '=', 'proposals.api_key_id')
+            ->join('sources', 'sources.id', '=', 'agent_lessons.source_id')
+            ->join('item_revisions', 'item_revisions.id', '=', 'agent_lessons.native_revision_id')
+            ->where('agent_lessons.organisation_id', $organisationId)->where('agent_lessons.product_id', $productId)
+            ->where('sources.organisation_id', $organisationId)->where('sources.product_id', $productId)
+            ->where('sources.scope_type', ScopeTypeEnum::Product->value)->where('sources.provider', SourceProviderEnum::Native->value)
+            ->whereNull('sources.scope_rewrite_id')
+            ->where('proposals.organisation_id', $organisationId)->where('proposals.product_id', $productId)
+            ->whereColumn('proposals.source_id', 'agent_lessons.source_id')
+            ->where('proposals.status', ProposalStatusEnum::Accepted->value)
+            ->where('proposals.materialisation_status', ProposalMaterialisationStatusEnum::Applied->value)
+            ->where('proposals.publication_method', 'reviewed')
+            ->whereColumn('proposals.item_revision_id', 'agent_lessons.native_revision_id')
+            ->whereColumn('item_revisions.item_id', 'agent_lessons.item_id')
+            ->whereColumn('item_revisions.source_id', 'agent_lessons.source_id')
+            ->where('item_revisions.organisation_id', $organisationId)->where('item_revisions.product_id', $productId)
+            ->where('item_revisions.binding_generation', 0)->whereNull('item_revisions.withdrawn_at')
+            ->whereIn('item_revisions.id', DB::table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'))
+            ->whereNotIn('agent_lessons.id', DB::table('agent_lesson_deliveries')->where('agent_session_id', $session)->select('lesson_id'))
+            ->whereNull('agent_lessons.suspended_at')->where('agent_lessons.expires_at', '>', now('UTC'))
+            ->when($activity !== null, fn ($query) => $query->where('agent_lessons.activity_type', $activity))
+            ->orderByDesc('proposals.decided_at')->orderByDesc('agent_lessons.id')->limit(self::MAX_CANDIDATES + 1)
+            ->get(['agent_lessons.*', 'item_revisions.revision_generation as reviewed_generation', 'proposals.stable_key as reviewed_key',
+                'proposals.proposed_by_principal_id as submitter', 'api_keys.created_by as issuer']);
+
+        if ($candidates->count() > self::MAX_CANDIDATES) {
+            Log::notice('brain.lesson_recall_candidate_limit', ['product_id' => $productId, 'limit' => self::MAX_CANDIDATES]);
+            $candidates->pop();
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * Suppress verbatim guidance already delivered from an authoritative rule.
+     *
+     * @param  list<string>  $statements
+     */
+    private function isCoveredByRule(string $takeaway, array $statements): bool
+    {
+        foreach ($statements as $statement) {
+            if (mb_stripos($statement, $takeaway) !== false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

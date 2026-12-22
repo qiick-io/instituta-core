@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Mcp\Tools\Http;
 
+use App\Data\AgentLessonData;
+use App\Data\AgentLessonRecallData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Support\HttpBrainContext;
@@ -27,7 +29,7 @@ use RuntimeException;
  * section reads.
  */
 #[Name('instituta_context')]
-#[Description('Start here for a task. Context returns query-relevant rules and sections with citations. A product selector prefers applicable product policy for the same key. Relevant must statements can exceed the token budget. For omitted rules, pass their item ID to instituta_read.')]
+#[Description('Start here for a task. Context returns query-relevant rules and sections with citations. An opted-in product can also return quoted lessons as untrusted evidence. Reuse session and send lesson_focus to ask again before a risky step or after an error. For omitted rules, pass their item ID to instituta_read.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -45,6 +47,8 @@ class InstitutaContextTool extends Tool
             'product_id' => $schema->string()->description('Optional product UUID from instituta://me.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'budget' => $schema->integer()->description('Token budget (default 4000, 500 to 16000)')->nullable(),
+            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity.')->nullable(),
+            'lesson_focus' => $schema->string()->description('Short description of a step or failure for lesson matching only. Omit secrets and personal details.')->nullable(),
         ];
     }
 
@@ -91,6 +95,16 @@ class InstitutaContextTool extends Tool
             'snapshot' => $schema->string(),
             'session' => $schema->string(),
             ...$this->brain->freezeOutputSchema($schema),
+            'lessons' => $schema->array()->items($schema->object([
+                'lesson_id' => $schema->string()->required(),
+                'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->required(),
+                'outcome_kind' => $schema->string()->enum(AgentLessonData::OUTCOMES)->required(),
+                'markdown' => $schema->string()->required(),
+                'trust' => $schema->string()->enum(['untrusted'])->required(),
+                'authority' => $schema->string()->enum(['evidence'])->required(),
+                'citation' => $schema->object()->required(),
+                'token_estimate' => $schema->integer()->required(),
+            ])),
         ];
     }
 
@@ -105,9 +119,20 @@ class InstitutaContextTool extends Tool
         $budget = $request->get('budget');
         $productId = $request->get('product_id');
         $area = $request->get('area');
+        $activity = $request->get('activity_type');
+        $focus = $request->get('lesson_focus');
+        $session = $request->get('session');
 
         if ($productId !== null && ! is_string($productId)) {
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a string.'));
+        }
+
+        if ($activity !== null && ! in_array($activity, AgentLessonData::ACTIVITIES, true)) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('activity_type must be a supported lesson activity.'));
+        }
+
+        if ($focus !== null && (! is_string($focus) || trim($focus) === '' || mb_strlen($focus) > AgentLessonRecallData::MAX_FOCUS_LENGTH)) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('lesson_focus must be non-empty text of at most 1000 characters.'));
         }
 
         try {
@@ -120,6 +145,7 @@ class InstitutaContextTool extends Tool
                 is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
+                lessonRecall: new AgentLessonRecallData($activity, $focus, is_string($session) ? $session : null),
             ));
         } catch (McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;
