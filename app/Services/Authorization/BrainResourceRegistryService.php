@@ -70,9 +70,10 @@ final class BrainResourceRegistryService
         return in_array($action, [self::WRITE, self::PUBLISH, self::REVIEW, self::DELETE], true);
     }
 
-    public function registry(): ResourceRegistryService
+    /** @param string $productScope Relation proving which product a candidate belongs to or is inherited by. */
+    public function registry(string $productScope = 'brain_perimeter_product_scope'): ResourceRegistryService
     {
-        $products = new ResourceRelationData('brain_perimeter_product_scope', 'record_key', 'product_id', 'organisation_id');
+        $products = new ResourceRelationData($productScope, 'record_key', 'product_id', 'organisation_id');
 
         return new ResourceRegistryService([
             new ResourceTypeData(
