@@ -7,7 +7,6 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Models\Proposal;
-use App\Services\Authorization\ReviewPerimeterCountService;
 
 /**
  * What waits for a person in the session scope (#255): open proposals, and for owners open gap
@@ -39,11 +38,7 @@ final class ReviewCountsService
         ]);
 
         return $this->memo[$key] ??= [
-            'open_proposals' => app(ReviewPerimeterCountService::class)->count(
-                Proposal::query()->visibleIn($perimeter)->open(),
-                $perimeter,
-                'item_revisions',
-            ),
+            'open_proposals' => Proposal::query()->visibleIn($perimeter)->open()->count(),
             'open_gaps' => $perimeter->role === RoleEnum::Owner
                 ? app(GapReportQueryService::class)->openCount($perimeter)
                 : 0,

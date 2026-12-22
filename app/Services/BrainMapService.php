@@ -15,6 +15,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class BrainMapService
 {
+    /** MySQL keeps every bound ID in memory while a statement runs, so the brain's size must not set the list's. */
+    public const int ITEM_ID_BATCH_SIZE = 1_000;
+
     /**
      * Canonical areas from docs/FORMAT.md — empty ones still appear as gaps.
      *
@@ -47,34 +50,12 @@ final class BrainMapService
     }
 
     /**
-     * Area coverage from an already-authorized item-id set (dashboard reuses one ACL pass).
+     * Every known area with its count, then the unknown ones that hold items.
      *
-     * @param  iterable<int, string|int>  $itemIds
+     * @param  Collection<array-key, mixed>  $counts
      * @return list<array{area: string, count: int, empty: bool}>
      */
-    public function areasForItemIds(PerimeterData $perimeter, iterable $itemIds): array
-    {
-        $ids = collect($itemIds)->values();
-
-        if ($ids->isEmpty()) {
-            return $this->areasFromCounts($perimeter, collect());
-        }
-
-        return $this->areasFromCounts(
-            $perimeter,
-            Item::query()
-                ->whereIn('id', $ids)
-                ->select('area', DB::raw('count(*) as aggregate'))
-                ->groupBy('area')
-                ->pluck('aggregate', 'area'),
-        );
-    }
-
-    /**
-     * @param  Collection<string, mixed>  $counts
-     * @return list<array{area: string, count: int, empty: bool}>
-     */
-    private function areasFromCounts(PerimeterData $perimeter, Collection $counts): array
+    public function areasFromCounts(PerimeterData $perimeter, Collection $counts): array
     {
         $rows = [];
         foreach (self::AREAS as $area) {

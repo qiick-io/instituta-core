@@ -104,7 +104,10 @@ final readonly class BrainPerimeterQueryService
             $authorized = $this->evaluator->constraintFor($request, $table)->query();
             $isMysql = $connection->getDriverName() === 'mysql';
             $hasIndexedKey = $isMysql && in_array($table, ['items', 'item_revisions'], true);
-            $shouldUseRecordLookup = $hasIndexedKey && ! $shouldMaterializeKeys && $shouldUseRecordLookup;
+            // Below the organisation the product memberships multiply the candidates, so prove each
+            // record on its own instead of holding the memberships of every record in the organisation.
+            $shouldUseRecordLookup = $hasIndexedKey && ! $shouldMaterializeKeys
+                && ($shouldUseRecordLookup || $perimeter->scopeType !== ScopeTypeEnum::Organisation);
 
             $hasMysqlTypedScope = $isMysql && (in_array($table, ['items', 'item_revisions', 'item_aliases', 'products', 'sources'], true) || $recordId !== null);
             if ($hasMysqlTypedScope || ($recordIds !== null && in_array($connection->getDriverName(), ['mysql', 'pgsql'], true))) {
@@ -135,8 +138,8 @@ final readonly class BrainPerimeterQueryService
                     ->addBinding([...$bindings, ...$candidates->getBindings(), ...$authorized->getBindings()], 'from');
             }
 
-            if (($shouldMaterializeKeys || $table === 'proposals') && $isMysql) {
-                // Bulk ranking and nested proposal reads reuse one authorization key set.
+            if ($shouldMaterializeKeys && $isMysql) {
+                // Bulk ranking reuses one authorization key set.
                 $authorized = $connection->query()->fromSub(
                     $authorized->select('record_key', 'boundary_key')->distinct(),
                     'access_authorized',
@@ -144,8 +147,9 @@ final readonly class BrainPerimeterQueryService
             }
 
             $authorized->selectRaw('1');
-            if ($isMysql && $table === 'gap_reports') {
-                $authorized = $this->gapReportProof($authorized, $candidateTable);
+            $isReviewProof = $isMysql && $recordId === null && $recordIds === null && in_array($table, ['gap_reports', 'proposals'], true);
+            if ($isReviewProof) {
+                $authorized = $this->reviewRecordProof($authorized, $candidateTable, $model->getQualifiedKeyName());
             } elseif ($hasIndexedKey) {
                 // The indexed key identifies this row in the same typed relation without a second candidate scan.
                 $authorized->whereColumn('access_authorized.record_key', $table.'.perimeter_record_key')
@@ -160,7 +164,7 @@ final readonly class BrainPerimeterQueryService
 
             $shared = $this->shared->itemKeys($perimeter, $request, $table, $candidateTable, $recordIds);
             $rows = $shared === null ? $eligible : $eligible->forNestedWhere();
-            if ($shouldUseRecordLookup) {
+            if ($shouldUseRecordLookup || $isReviewProof) {
                 $this->whereRecordProof($rows, $authorized, $model, $request->scope);
             } else {
                 $rows->whereExists($authorized);
@@ -176,17 +180,17 @@ final readonly class BrainPerimeterQueryService
         return $eligible;
     }
 
-    /** Bind the typed evaluator to one gap primary key before comparing its computed record key. */
-    private function gapReportProof(QueryBuilder $authorized, string $candidateTable): QueryBuilder
+    /** Bind the typed evaluator to one review row's primary key before comparing its computed record key. */
+    private function reviewRecordProof(QueryBuilder $authorized, string $candidateTable, string $qualifiedKeyName): QueryBuilder
     {
         $connection = $authorized->getConnection();
         // The CTE shadows the typed view inside the evaluator. Its own definition reads the real view.
-        $candidate = $connection->table($candidateTable.' as gap_candidate')
-            ->whereColumn('gap_candidate.record_id', 'gap_reports.id');
+        $candidate = $connection->table($candidateTable.' as review_candidate')
+            ->whereColumn('review_candidate.record_id', $qualifiedKeyName);
         $productScope = $this->views->productScopeSql($candidateTable, shouldUseRecordLookup: true);
 
         return $authorized->newQuery()
-            ->fromSub("WITH {$candidateTable} AS ({$candidate->toSql()}), brain_perimeter_product_scope AS ({$productScope}) {$authorized->toSql()}", 'gap_report_proof')
+            ->fromSub("WITH {$candidateTable} AS ({$candidate->toSql()}), brain_perimeter_product_scope AS ({$productScope}) {$authorized->toSql()}", 'review_record_proof')
             ->addBinding($authorized->getBindings(), 'from')
             ->selectRaw('1');
     }
@@ -241,15 +245,23 @@ final readonly class BrainPerimeterQueryService
 
             if ($canReadPersonalData) {
                 $blockedItem->whereNotExists($this->activePersonalDataConsent($eligible, 'items'));
-                // A flat NOT IN over the revision perimeter, not a derived table inside NOT EXISTS:
-                // this nests a second perimeter, and SQLite before 3.46 has a fixed parser stack.
-                $allowedRevisionIds = $this->eligible(new ItemRevision, $perimeter, $action, true)->select('item_revisions.id');
+                $revision = new ItemRevision;
+                $isMysql = $revision->getConnection()->getDriverName() === 'mysql';
+                $allowedRevisionIds = $this->eligible($revision, $perimeter, $action, ! $isMysql, shouldUseRecordLookup: true)
+                    ->select('item_revisions.id');
 
                 if (! $requiresCurrentConsent) {
                     $allowedRevisionIds->whereExists($this->activePersonalDataConsent($eligible, 'item_revisions'));
                 }
 
-                $blockedRevision->whereNotIn('base_revision.id', $allowedRevisionIds);
+                if ($isMysql) {
+                    // Prove only the proposal's own revision instead of materializing every readable one.
+                    $blockedRevision->whereNotExists($allowedRevisionIds->whereColumn('item_revisions.id', 'base_revision.id'));
+                } else {
+                    // A flat NOT IN over the revision perimeter, not a derived table inside NOT EXISTS:
+                    // this nests a second perimeter, and SQLite before 3.46 has a fixed parser stack.
+                    $blockedRevision->whereNotIn('base_revision.id', $allowedRevisionIds);
+                }
             }
 
             $eligible->whereNotExists($blockedItem)->whereNotExists($blockedRevision);
@@ -333,7 +345,23 @@ final readonly class BrainPerimeterQueryService
     {
         $request = $this->request($perimeter, $action);
 
-        return $request === null ? null : $this->evaluator->constraintFor($request, $candidate)->query()->useWritePdo();
+        if ($request === null) {
+            return null;
+        }
+
+        $authorized = $this->evaluator->constraintFor($request, $candidate)->query()->useWritePdo();
+
+        if (DB::connection()->getDriverName() !== 'mysql') {
+            return $authorized;
+        }
+
+        // The shared view lists the product membership of every record in the brain. A scope check
+        // reads a handful of scope rows, so give the evaluator the membership of those alone.
+        $productScope = $this->views->productScopeSql($this->resources->candidateTable($candidate));
+
+        return DB::query()->useWritePdo()
+            ->fromSub("WITH brain_perimeter_product_scope AS ({$productScope}) {$authorized->toSql()}", 'authorized_scopes')
+            ->addBinding($authorized->getBindings(), 'from');
     }
 
     /** Checks proposed attributes in the writer's transaction against the registered scope. */
@@ -363,7 +391,14 @@ final readonly class BrainPerimeterQueryService
                 ->where('source_records.company_id', $companyId)->where('source_records.product_id', $productId));
         }
 
-        return $this->evaluator->allowsProspective($request, $candidate);
+        // A prospective row carries the key of its organisation, company or product. Of those only a
+        // product belongs to a product, so its own candidate view proves the membership. The shared
+        // relation would expand every record and revision of the brain for this one row.
+        $evaluator = app()->makeWith(PerimeterEvaluatorService::class, [
+            'registry' => $this->resources->registry($this->resources->candidateTable('products')),
+        ]);
+
+        return $evaluator->allowsProspective($request, $candidate);
     }
 
     private function scopeRecordKey(PerimeterData $perimeter): string
