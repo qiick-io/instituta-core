@@ -201,6 +201,53 @@ it('keeps each section source markdown and line span, ignoring heading-like line
         ->and($sections[2]->markdown)->toBe("## Colours\n\n```md\n# not a heading\n```");
 });
 
+it('gives code-only headings distinct anchors while preserving existing prose and emoji anchors', function (): void {
+    $parsed = (new MarkdownStructureParser)->parse(<<<'MD'
+# Tools
+## `instituta_gaps`
+Read the [gap contract](gaps.md).
+### Details
+## `instituta_read`
+## Use `instituta_search` now
+## `search_tips`
+## 🔎 Search tips
+## 🧭
+MD, 'tools.md');
+
+    expect(array_map(fn (SectionData $section): array => [$section->heading, $section->anchor], $parsed['sections']))
+        ->toBe([
+            ['Tools', 'tools'],
+            ['instituta_gaps', 'tools/instituta-gaps'],
+            ['Details', 'tools/section/details'],
+            ['instituta_read', 'tools/instituta-read'],
+            ['Use  now', 'tools/use-now'],
+            ['search_tips', 'tools/search-tips-2'],
+            ['🔎 Search tips', 'tools/search-tips'],
+            ['🧭', 'tools/section'],
+        ])
+        ->and($parsed['edges'][0]->fromSection)->toBe('tools/instituta-gaps');
+});
+
+it('suffixes repeated anchors and preserves the original anchors of later headings', function (): void {
+    $sections = (new MarkdownStructureParser)->parse(<<<'MD'
+# API
+## Details
+## Details
+## Details 2
+## Use `read`
+## Use `write`
+## `GET` / `POST`
+## `PATCH` / `PUT`
+# CLI
+## Details
+MD, 'tools.md')['sections'];
+
+    expect(array_map(fn (SectionData $section): string => $section->anchor, $sections))->toBe([
+        'api', 'api/details', 'api/details-3', 'api/details-2', 'api/use', 'api/use-2',
+        'api/section', 'api/section-2', 'cli', 'cli/details',
+    ]);
+});
+
 it('summarizes the first descriptive paragraph nested in Markdown blocks', function (string $body, string $summary): void {
     expect((new MarkdownStructureParser)->firstParagraphSummary($body))->toBe($summary);
 })->with([

@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Actions\PreserveLegacyMcpOAuthOptOutsAction;
 use App\Actions\ReconcileNativeSourcesAction;
+use App\Actions\ReindexNativeSectionAnchorsAction;
 use App\Actions\ResetLegacySourceSharingAction;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
@@ -104,6 +105,7 @@ class UpgradeCommand extends Command
 
         app(ResetLegacySourceSharingAction::class)->execute();
         app(ReconcileNativeSourcesAction::class)->execute();
+        app(ReindexNativeSectionAnchorsAction::class)->execute();
 
         if (! $this->option('no-permissions')) {
             $this->info('Running instituta:sync-permissions…');
