@@ -32,9 +32,6 @@ final readonly class BrainPerimeterQueryService
 {
     private const int MAX_RECORD_PLAN_IDS = 500;
 
-    /** Own waiting creates at a taken path that a list shows. Each one is checked against the live grants. */
-    private const int MAX_OWN_CONFLICTS = 25;
-
     public function __construct(
         private PerimeterEvaluatorService $evaluator,
         private PerimeterScopeColumnsService $scopeColumns,
@@ -174,9 +171,9 @@ final readonly class BrainPerimeterQueryService
             // An owner's export stays complete.
             $isDerivedHidden = $shouldHideDerived && $action !== BrainResourceRegistryService::EXPORT;
             $hiddenProposals = $table === 'proposals' && $isDerivedHidden ? $this->hiddenProposals($perimeter, $request->organisationId, $knownIds) : null;
-            $ownCreateIds = $table === 'proposals' && $action === BrainResourceRegistryService::READ ? $this->ownCreatesAtTakenPaths($perimeter, $request->organisationId, $knownIds) : [];
+            $ownCreates = $table === 'proposals' && $action === BrainResourceRegistryService::READ ? $this->ownWaitingCreates($perimeter, $request, $candidateTable, $knownIds) : null;
             // Readable without the item's proof: shared content, or the author's own waiting text.
-            $alsoReadable = $shared ?? ($ownCreateIds === [] ? null : $ownCreateIds);
+            $alsoReadable = $shared ?? $ownCreates;
             $rows = $alsoReadable === null ? $eligible : $eligible->forNestedWhere();
             if ($shouldUseRecordLookup) {
                 $this->whereRecordProof($rows, $authorized, $model, $request->scope);
@@ -186,12 +183,18 @@ final readonly class BrainPerimeterQueryService
             if ($hiddenProposals !== null) {
                 $this->hideProposalsAboutHiddenItems($rows, $hiddenProposals);
             }
+            // Before the alternatives: consent for the item at a path does not cover an author's own create.
+            if ($table === 'proposals') {
+                $this->restrictPersonalData($rows, $table, $perimeter, $action);
+            }
 
             if ($alsoReadable !== null) {
                 $eligible->addNestedWhereQuery($rows->orWhereIn($model->getQualifiedKeyName(), $alsoReadable));
             }
 
-            $this->restrictPersonalData($eligible, $table, $perimeter, $action);
+            if ($table !== 'proposals') {
+                $this->restrictPersonalData($eligible, $table, $perimeter, $action);
+            }
             if ($hiddenProposals !== null) {
                 $this->whereListed($eligible, 'proposals.id', $hiddenProposals['proposals'], isExcluded: true);
                 if ($hiddenProposals['before'] !== null) {
@@ -206,35 +209,42 @@ final readonly class BrainPerimeterQueryService
     }
 
     /**
-     * The author's own creates that nobody accepted, at a path an item holds. That item decides who
-     * reads a proposal about it, and would otherwise hide from authors what they wrote. The live
-     * grants must still allow the place the author chose.
+     * The author's own creates that nobody accepted, authorised by the live grants as if their path
+     * were free. An item at the path would otherwise decide who reads them and hide from authors
+     * what they wrote. All of them qualify, taken path or not, so a hidden item changes no list.
      *
-     * @param  list<string>|null  $proposalIds  Known proposals. A list considers only the newest conflicts.
-     * @return list<string>
+     * @param  list<string>|null  $proposalIds
      */
-    private function ownCreatesAtTakenPaths(PerimeterData $perimeter, ?string $organisationId, ?array $proposalIds): array
+    private function ownWaitingCreates(PerimeterData $perimeter, PerimeterRequestData $request, string $candidateTable, ?array $proposalIds): ?QueryBuilder
     {
-        $own = DB::table('proposals')->useWritePdo()->join('sources', 'sources.id', '=', 'proposals.source_id')
-            ->where('proposals.organisation_id', $organisationId)->where('proposals.scope_type', $perimeter->scopeType)->where('proposals.scope_id', $perimeter->scopeId)
+        $own = DB::table('proposals')->useWritePdo()
+            ->where('proposals.organisation_id', $request->organisationId)->where('proposals.scope_type', $perimeter->scopeType)->where('proposals.scope_id', $perimeter->scopeId)
             ->where('proposals.action', ProposalActionEnum::Create)->where('proposals.status', '<>', ProposalStatusEnum::Accepted)
+            // A proposal tied to a revision follows that revision's access and consent.
+            ->whereNull('proposals.item_revision_id')
             // A key reads what it sent. A person reads what they or their keys sent.
             ->when($perimeter->credentialId !== null, static fn (QueryBuilder $author) => $author->where('proposals.api_key_id', $perimeter->credentialId),
                 static fn (QueryBuilder $query) => $query->where(static fn (QueryBuilder $author) => $author->where('proposals.proposed_by_principal_id', $perimeter->principalId)
                     ->orWhereIn('proposals.api_key_id', DB::table('api_keys')->join('principals', 'principals.user_id', '=', 'api_keys.created_by')
                         ->where('principals.id', $perimeter->principalId)->select('api_keys.id'))))
-            ->whereExists(static fn (QueryBuilder $items) => $items->selectRaw('1')->from('items')
-                ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path'))
-            ->when($proposalIds !== null, static fn (QueryBuilder $known) => $known->whereIn('proposals.id', $proposalIds ?? []),
-                static fn (QueryBuilder $newest) => $newest->orderByDesc('proposals.id')->limit(self::MAX_OWN_CONFLICTS))
-            ->get(['proposals.id', 'proposals.area', 'proposals.path', 'proposals.source_id', 'sources.provider', 'sources.default_visibility']);
+            ->when($proposalIds !== null, static fn (QueryBuilder $known) => $known->whereIn('proposals.id', $proposalIds ?? []));
 
-        return array_values($own->filter(fn (object $create): bool => $this->allowsLocation($perimeter, BrainResourceRegistryService::READ,
-            $create->area === null ? null : (string) $create->area, (string) $create->path,
-            // The visibility a proposal has at a free path.
-            $create->provider === SourceProviderEnum::Native->value ? VisibilityEnum::from((string) $create->default_visibility) : VisibilityEnum::Internal,
-            (string) $create->source_id,
-        ))->map(static fn (object $create): string => (string) $create->id)->all());
+        // With every path free the usual proof already covers them, and the query keeps its plan.
+        if (! (clone $own)->join('items', static fn (JoinClause $join): JoinClause => $join
+            ->on('items.source_id', '=', 'proposals.source_id')->on('items.path', '=', 'proposals.path'))->exists()) {
+            return null;
+        }
+
+        $own->leftJoin('sources as native_source', static fn (JoinClause $join): JoinClause => $join
+            ->on('native_source.id', '=', 'proposals.source_id')->where('native_source.provider', SourceProviderEnum::Native->value))
+            ->select(['proposals.id as record_key', 'proposals.organisation_id', 'proposals.company_id', 'proposals.product_id', 'proposals.path', 'proposals.area'])
+            ->selectRaw("COALESCE(native_source.default_visibility, 'internal') AS visibility");
+        $authorised = $this->evaluator->constraintFor($request, 'proposals')->query()->select('record_key');
+        // Shadow the typed candidate, as shared sources do, so the same live grant proof runs on these rows.
+        $sql = "WITH {$candidateTable} AS ({$own->toSql()}), brain_perimeter_product_scope AS (SELECT record_key, organisation_id, product_id FROM {$candidateTable} WHERE product_id IS NOT NULL) {$authorised->toSql()}";
+
+        return DB::query()->fromSub($sql, 'own_waiting_creates')
+            ->addBinding([...$own->getBindings(), ...$authorised->getBindings()], 'from')->select('record_key');
     }
 
     /**

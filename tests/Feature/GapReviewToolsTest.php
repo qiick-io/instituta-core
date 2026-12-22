@@ -1128,28 +1128,57 @@ it('checks the live grants before an author reads their own create at a taken pa
     expect($reads())->toBe([false, false]);
 });
 
-it('bounds the own creates a list considers and binds each once', function (): void {
-    ['answer' => $answer] = gapPublishedAnswer();
+it('shows an author the same own creates whether or not hidden items hold their paths', function (string $occupant): void {
+    gapDocument('finance/budget.md', "# Budget\n\nTen thousand.", ['area' => 'finance']);
     $narrow = gapKey(overrides: ['areas' => ['inbox']]);
     $key = ApiKey::query()->latest('id')->firstOrFail();
     $ids = [];
-    foreach (range(1, 30) as $number) {
+    foreach (range(1, 60) as $number) {
         $ids[] = Proposal::query()->forceCreate([
             ...collect(Proposal::query()->firstOrFail()->getAttributes())->only(['organisation_id', 'scope_type', 'scope_id', 'source_id', 'action'])->all(),
-            'status' => ProposalStatusEnum::Open, 'stable_key' => 'own-'.$number, 'title' => 'Own', 'path' => $answer->path, 'area' => 'inbox',
+            'status' => ProposalStatusEnum::Open, 'stable_key' => 'own-'.$number, 'title' => 'Own', 'path' => "own/{$number}.md", 'area' => 'inbox',
             'api_key_id' => $key->id, 'proposed_by_principal_id' => $this->principal->id,
         ])->id;
     }
-
     $perimeter = app(BrainRequestScopeService::class)->fromApiKey($key);
-    app(BrainPerimeterActorResolverService::class)->forConsoleCredential($key, function () use ($perimeter, $ids): void {
-        $list = Proposal::query()->visibleIn($perimeter)->where('proposals.status', ProposalStatusEnum::Open);
-        expect(array_count_values(array_filter($list->getQuery()->getBindings(), fn (mixed $binding): bool => in_array($binding, $ids, true))))
-            ->toEqualCanonicalizing(array_fill_keys(array_slice($ids, -25), 1))
-            ->and($list->count())->toBe(25)
-            // An older one still opens by its ID.
-            ->and(Proposal::query()->visibleIn($perimeter, [$ids[0]])->exists())->toBeTrue();
-    });
+    $list = fn (): array => app(BrainPerimeterActorResolverService::class)->forConsoleCredential($key, fn (): array => Proposal::query()->visibleIn($perimeter)
+        ->where('proposals.status', ProposalStatusEnum::Open)->orderBy('proposals.id')->pluck('proposals.id')->all());
+    expect($list())->toBe($ids);
+
+    // Hidden items take the newest thirty paths, by another way of being hidden each time.
+    foreach (range(31, 60) as $number) {
+        $item = Item::factory()->for($this->native)->create(['organisation_id' => $this->organisation->id, 'path' => "own/{$number}.md", 'area' => 'inbox',
+            'visibility' => $occupant === 'restricted' ? VisibilityEnum::Restricted : VisibilityEnum::Internal]);
+        if ($occupant === 'derived') {
+            (new EvidenceDependency)->forceFill(['organisation_id' => $this->organisation->id, 'derived_item_id' => $item->id,
+                'cited_item_id' => Item::query()->where('path', 'finance/budget.md')->value('id')])->save();
+        }
+        if ($occupant === 'personal data') {
+            DB::table('items')->where('id', $item->id)->update(['personal_data_consent_id' => (string) Str::uuid7()]);
+        }
+    }
+    DB::enableQueryLog();
+    expect($list())->toBe($ids);
+    // A read never takes the publication lock and never carries the IDs.
+    foreach (DB::getQueryLog() as $query) {
+        expect($query['query'])->not->toContain('access_locks')->and(array_intersect($query['bindings'], $ids))->toBe([]);
+    }
+    DB::disableQueryLog();
+})->with(['restricted', 'derived', 'personal data']);
+
+it('replays the readable match when an older identical create is hidden', function (): void {
+    $finance = gapDocument('finance/budget.md', "# Budget\n\nTen thousand.", ['area' => 'finance']);
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review'])->save();
+    $create = ['action' => 'create', 'title' => 'Note', 'path' => 'notes/same.md', 'body' => '# Note', 'target' => 'native'];
+    $hiddenId = gapTool('instituta_propose', $create)['id'];
+    // The older one draws on a source this key can no longer read.
+    (new EvidenceDependency)->forceFill(['organisation_id' => $this->organisation->id, 'proposal_id' => $hiddenId, 'cited_item_id' => $finance->id])->save();
+    $finance->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
+
+    $readableId = gapTool('instituta_propose', $create)['id'];
+    expect($readableId)->not->toBe($hiddenId)
+        ->and(gapTool('instituta_propose', $create)['id'])->toBe($readableId)
+        ->and(Proposal::query()->where('path', 'notes/same.md')->count())->toBe(2);
 });
 
 it('opens, retries and decides an exact proposal after its evidence left the list window', function (): void {

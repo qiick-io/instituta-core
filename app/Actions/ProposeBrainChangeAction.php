@@ -382,11 +382,12 @@ final class ProposeBrainChangeAction
         }
 
         // SQL collations may consider different titles, areas or text equal.
-        $match = $candidates->lazyById()->first(fn (Proposal $candidate): bool => $candidate->title === $payload->title
+        $matchingIds = array_values($candidates->get()->filter(fn (Proposal $candidate): bool => $candidate->title === $payload->title
             && $candidate->path === $payload->pathFor(true) && $candidate->area === $payload->areaFor(true)
-            && $candidate->frontmatter_changes == $payload->nativeMetadata() && ($item !== null || $candidate->body === $payload->body));
-        // Authorised by its ID, so an old draft replays as reliably as a new one.
-        $proposal = $match === null ? null : Proposal::query()->useWritePdo()->visibleIn($perimeter, [$match->id])->first();
+            && $candidate->frontmatter_changes == $payload->nativeMetadata() && ($item !== null || $candidate->body === $payload->body))
+            ->map(static fn (Proposal $candidate): string => $candidate->id)->all());
+        // Every match is authorised before one is chosen, so a hidden one never stands in for a readable one.
+        $proposal = $matchingIds === [] ? null : Proposal::query()->useWritePdo()->visibleIn($perimeter, $matchingIds)->orderBy('proposals.id')->first();
         if ($proposal === null) {
             return null;
         }
