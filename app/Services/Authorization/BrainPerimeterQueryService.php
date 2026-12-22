@@ -224,9 +224,11 @@ final readonly class BrainPerimeterQueryService
      */
     private function ownWaitingCreates(PerimeterData $perimeter, PerimeterRequestData $request, string $candidateTable, ?array $proposalIds): ?QueryBuilder
     {
+        // The PostgreSQL grammar has no index hints.
+        $hasIndexHint = $proposalIds === null && in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true);
         $waiting = static fn (string $authorIndex): QueryBuilder => DB::table('proposals')->useWritePdo()
             // Start from the author's rows. MySQL otherwise intersects them with indexes that span the scope.
-            ->when($proposalIds === null, static fn (QueryBuilder $creates) => $creates->forceIndex($authorIndex))
+            ->when($hasIndexHint, static fn (QueryBuilder $creates) => $creates->forceIndex($authorIndex))
             ->join('items', static fn (JoinClause $join): JoinClause => $join
                 ->on('items.source_id', '=', 'proposals.source_id')->on('items.path', '=', 'proposals.path'))
             ->leftJoin('sources as native_source', static fn (JoinClause $join): JoinClause => $join
