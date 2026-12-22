@@ -25,20 +25,19 @@ final readonly class SearchQueryData
         'use', 'want', 'was', 'we', 'were', 'what', 'when', 'where', 'which', 'who', 'will', 'with', 'would', 'you', 'your',
     ];
 
-    /** Normalize inflections so a query prefix also matches the shorter indexed form. */
-    private const array WORD_PREFIXES = ['keys' => 'key', 'hashed' => 'hash', 'shown' => 'show'];
-
     /** @return list<string> */
     public static function terms(string $query, bool $isUnderscorePartOfWord = false): array
     {
         $word = $isUnderscorePartOfWord ? '/[\p{L}\p{N}_]+/u' : '/[\p{L}\p{N}]+/u';
         preg_match_all($word, mb_strtolower($query), $matches);
 
-        $terms = array_values(array_unique(array_map(static fn (string $term): string => self::WORD_PREFIXES[$term] ?? $term, $matches[0])));
+        $terms = array_values(array_unique($matches[0]));
         $distinctive = array_values(array_filter(array_diff($terms, self::COMMON_WORDS),
             static fn (string $term): bool => mb_strlen($term) > 1 && preg_match('/^\p{N}+$/u', $term) !== 1));
 
-        return array_slice($distinctive === [] ? $terms : $distinctive, 0, self::MAX_TERMS);
+        $prefixes = array_unique(array_map(self::wordPrefix(...), $distinctive === [] ? $terms : $distinctive));
+
+        return array_slice(array_values($prefixes), 0, self::MAX_TERMS);
     }
 
     /** @return list<string> */
@@ -51,7 +50,7 @@ final readonly class SearchQueryData
 
         preg_match_all("/$word/u", $query, $words);
         $terms = array_fill_keys(self::terms($query, $isUnderscorePartOfWord), true);
-        $words = array_map(static fn (string $term): string => self::WORD_PREFIXES[$term] ?? $term, $words[0]);
+        $words = array_map(self::wordPrefix(...), $words[0]);
         foreach (array_slice($words, 0, -1) as $position => $current) {
             $next = $words[$position + 1];
             if (isset($terms[$current], $terms[$next]) && $current !== $next) {
@@ -60,6 +59,25 @@ final readonly class SearchQueryData
         }
 
         return array_slice(array_values(array_unique($phrases)), 0, self::MAX_PHRASES);
+    }
+
+    /**
+     * Trim common English plural and past-tense suffixes for prefix search.
+     * Keep compound identifiers and words outside the English alphabet intact.
+     */
+    private static function wordPrefix(string $word): string
+    {
+        if (preg_match('/\A[a-z]{4,}\z/', $word) !== 1 || in_array($word, self::COMMON_WORDS, true)) {
+            return $word;
+        }
+
+        return match (true) {
+            strlen($word) >= 6 && str_ends_with($word, 'ies') => substr($word, 0, -3),
+            strlen($word) >= 6 && preg_match('/(?:[sxz]|[cs]h)es\z/', $word) === 1 => substr($word, 0, -2),
+            strlen($word) >= 5 && str_ends_with($word, 'ed') && ! str_ends_with($word, 'eed') => substr($word, 0, -2),
+            preg_match('/[^siu]s\z/', $word) === 1 => substr($word, 0, -1),
+            default => $word,
+        };
     }
 
     /**

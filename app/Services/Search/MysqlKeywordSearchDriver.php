@@ -32,8 +32,6 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
 
     private const int PARTIAL_TERM_LIMIT = 512;
 
-    private const int PARTIAL_POSTING_LIMIT = 2048;
-
     private const int PARTIAL_STATEMENT_TIMEOUT_MS = 500;
 
     /** Most broad grants can authorize the entire page with one bounded key lookup. */
@@ -178,28 +176,16 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
      */
     private function relevanceShortlist(string $organisationId, array $words, Builder $allowedItems): array
     {
-        $sectionIds = [];
         $allowedItemIds = null;
-
-        foreach (MysqlKeywordLexemesService::relevanceQueries($organisationId, $words) as $booleanQuery) {
-            $sectionIds = [...$sectionIds, ...$this->shortlist($booleanQuery, $allowedItems, $sectionIds, $allowedItemIds)];
-            if (count($sectionIds) === self::CANDIDATE_LIMIT) {
-                return $sectionIds;
-            }
-        }
-
         $wordQueries = MysqlKeywordLexemesService::partialQueries($organisationId, $words);
-        if (count($wordQueries) < 2) {
+        $sectionIds = $this->shortlist(MysqlKeywordLexemesService::shortlistQuery($wordQueries, shouldRequireAll: true), $allowedItems, [], $allowedItemIds);
+        if (count($wordQueries) < 2 || count($sectionIds) === self::CANDIDATE_LIMIT) {
             return $sectionIds;
         }
 
-        $fallback = $sectionIds;
-        foreach (MysqlKeywordLexemesService::relevanceQueries($organisationId, $words, shouldRequireAll: false) as $booleanQuery) {
-            $fallback = [...$fallback, ...$this->shortlist($booleanQuery, $allowedItems, $fallback, $allowedItemIds)];
-            if (count($fallback) === self::CANDIDATE_LIMIT) {
-                break;
-            }
-        }
+        $fallback = [...$sectionIds, ...$this->shortlist(
+            MysqlKeywordLexemesService::shortlistQuery($wordQueries, shouldRequireAll: false), $allowedItems, $sectionIds, $allowedItemIds,
+        )];
 
         // A shortlist that did not fill already contains every authorized match.
         if (count($fallback) < self::CANDIDATE_LIMIT) {
@@ -228,44 +214,46 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
      */
     private function rankPartialMatches(array $wordQueries, Builder $allowedItems): array
     {
-        $probes = [];
-        $termLimit = self::PARTIAL_TERM_LIMIT + 1;
-        $postingLimit = self::PARTIAL_POSTING_LIMIT + 1;
-        $timeout = self::PARTIAL_STATEMENT_TIMEOUT_MS;
-        foreach (array_keys($wordQueries) as $position) {
-            $probes[] = "(SELECT section_id, item_id, {$position} AS term FROM mysql_keyword_sections WHERE MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE) LIMIT $termLimit)";
-        }
+        $deadline = hrtime(true) + self::PARTIAL_STATEMENT_TIMEOUT_MS * 1_000_000;
+        $matches = collect($this->partialPostings($wordQueries, self::PARTIAL_STATEMENT_TIMEOUT_MS))->groupBy('term');
+        $capped = $matches->filter(static fn ($termMatches): bool => $termMatches->count() > self::PARTIAL_TERM_LIMIT);
+        $uncapped = $matches->diffKeys($capped);
+        $itemIds = $uncapped->collapse()->pluck('item_id')->unique()->all();
 
-        $postings = implode(' UNION ALL ', $probes);
-        $matches = DB::selectFromWriteConnection(
-            "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ section_id, item_id, term FROM ($postings) AS partial_postings LIMIT $postingLimit",
-            $wordQueries,
-        );
-        if (count($matches) > self::PARTIAL_POSTING_LIMIT) {
-            return [];
+        $timeout = $this->partialTimeRemaining($deadline);
+        $allowed = [];
+        if ($itemIds !== [] && $timeout > 0) {
+            $eligible = (clone $allowedItems)->whereIn('items.id', $itemIds);
+            $eligibleSql = $eligible->toSql();
+            $allowed = array_fill_keys(array_column(DB::selectFromWriteConnection(
+                "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ id FROM ($eligibleSql) AS eligible_candidates",
+                $eligible->getBindings(),
+            ), 'id'), true);
         }
+        $visible = $uncapped->collapse()->filter(static fn (\stdClass $match): bool => isset($allowed[$match->item_id]))->values()->all();
 
-        // A truncated posting list establishes only that a term is common. It cannot
-        // contribute frequencies or arbitrarily select which sections enter the shortlist.
-        $byTerm = collect($matches)->groupBy('term')
-            ->filter(static fn ($termMatches): bool => $termMatches->count() <= self::PARTIAL_TERM_LIMIT);
-        $itemIds = $byTerm->collapse()->pluck('item_id')->unique()->all();
-        if ($itemIds === []) {
-            return [];
-        }
-
-        $allowed = array_fill_keys((clone $allowedItems)
-            ->select([])->selectRaw("/*+ MAX_EXECUTION_TIME($timeout) */ items.id")
-            ->whereIn('items.id', $itemIds)->pluck('id')->all(), true);
-        $frequencies = array_fill(0, count($wordQueries), 0);
-        $sectionMatches = [];
-        foreach ($byTerm as $position => $termMatches) {
-            foreach ($termMatches as $match) {
-                if (isset($allowed[$match->item_id])) {
-                    $sectionMatches[(string) $match->section_id][$position] = false;
-                    $frequencies[$position]++;
+        // A capped global sample says nothing about the frequency in a narrower perimeter.
+        // Retry those terms with the perimeter inside the limit. Keep the completed probes
+        // if the optional retry runs out of time.
+        $timeout = $this->partialTimeRemaining($deadline);
+        if ($capped->isNotEmpty() && $timeout > 0) {
+            try {
+                $scoped = collect($this->partialPostings(array_intersect_key($wordQueries, $capped->all()), $timeout, $allowedItems))
+                    ->groupBy('term')->filter(static fn ($termMatches): bool => $termMatches->count() <= self::PARTIAL_TERM_LIMIT);
+                $visible = [...$visible, ...$scoped->collapse()->all()];
+            } catch (PDOException $exception) {
+                if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
+                    throw $exception;
                 }
             }
+        }
+
+        $frequencies = array_fill(0, count($wordQueries), 0);
+        $sectionMatches = [];
+        foreach ($visible as $match) {
+            $position = (int) $match->term;
+            $sectionMatches[(string) $match->section_id][$position] = false;
+            $frequencies[$position]++;
         }
 
         $scores = array_map(
@@ -276,6 +264,46 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         arsort($scores);
 
         return array_keys($scores);
+    }
+
+    /**
+     * Read at most one overflow row per term. The scoped retry authorizes only items
+     * with at least one of the capped terms and shares their authorization across probes.
+     *
+     * @param  array<int, string>  $wordQueries
+     * @return list<\stdClass>
+     */
+    private function partialPostings(array $wordQueries, int $timeout, ?Builder $allowedItems = null): array
+    {
+        $scopeSql = '';
+        $scopeBindings = [];
+        $scopeJoin = '';
+        if ($allowedItems !== null) {
+            $matchingItems = DB::table('mysql_keyword_sections')->select('item_id')
+                ->whereRaw('MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)', [implode(' ', $wordQueries)]);
+            $eligible = (clone $allowedItems)->whereIn('items.id', $matchingItems)->distinct();
+            $scopeSql = 'WITH eligible_posting_items AS ('.$eligible->toSql().') ';
+            $scopeBindings = $eligible->getBindings();
+            $scopeJoin = ' INNER JOIN eligible_posting_items ON eligible_posting_items.id = mysql_keyword_sections.item_id';
+        }
+
+        $probes = [];
+        $termLimit = self::PARTIAL_TERM_LIMIT + 1;
+        foreach (array_keys($wordQueries) as $position) {
+            $probes[] = "(SELECT section_id, item_id, {$position} AS term FROM mysql_keyword_sections$scopeJoin WHERE MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE) LIMIT $termLimit)";
+        }
+
+        $postings = implode(' UNION ALL ', $probes);
+
+        return array_values(DB::selectFromWriteConnection(
+            "{$scopeSql}SELECT /*+ MAX_EXECUTION_TIME($timeout) */ section_id, item_id, term FROM ($postings) AS partial_postings",
+            [...$scopeBindings, ...array_values($wordQueries)],
+        ));
+    }
+
+    private function partialTimeRemaining(float $deadline): int
+    {
+        return max(0, (int) (($deadline - hrtime(true)) / 1_000_000));
     }
 
     /**

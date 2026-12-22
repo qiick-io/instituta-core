@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use Generator;
-
 /** Encodes literal Unicode word prefixes as compact, stopword-free InnoDB tokens. */
 final class MysqlKeywordLexemesService
 {
@@ -50,20 +48,15 @@ final class MysqlKeywordLexemesService
     }
 
     /**
-     * Probe full coverage across all bands before admitting partial matches.
+     * A required group matches the word in any of the organisation's length bands.
      *
-     * @param  list<string>  $terms
-     * @return Generator<int, string>
+     * @param  list<string>  $wordQueries
      */
-    public static function relevanceQueries(string $organisationId, array $terms, bool $shouldRequireAll = true): Generator
+    public static function shortlistQuery(array $wordQueries, bool $shouldRequireAll): string
     {
-        $prefixes = array_unique(array_map(self::token(...), $terms));
-        $operator = $shouldRequireAll ? '+' : '';
-        foreach (array_keys(self::BAND_LIMITS) as $band) {
-            $cohort = self::cohortPrefix($organisationId, $band);
-
-            yield implode(' ', array_map(static fn (string $prefix): string => $operator.$cohort.$prefix.'*', $prefixes));
-        }
+        return implode(' ', $shouldRequireAll
+            ? array_map(static fn (string $wordQuery): string => '+('.$wordQuery.')', $wordQueries)
+            : $wordQueries);
     }
 
     /**

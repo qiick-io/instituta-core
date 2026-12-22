@@ -81,6 +81,8 @@ final class IndexedContractService
 
     private const string NO_RELEVANT_RESULTS = 'No relevant results found.';
 
+    private const string LOW_RELEVANCE = 'Low relevance. The result excerpts match at most one query word each.';
+
     /** Keep compact supporting clauses before applying the relevance cutoff. */
     private const int CONTEXT_MIN_SECTION_TOKENS = 250;
 
@@ -350,13 +352,15 @@ final class IndexedContractService
             $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking,
         );
         $hits = array_values(array_filter($hits, static fn (array $hit): bool => ! ($hit['_navigation'] ?? false)));
+        $searchMessage = $this->searchMessage($q, $modeUsed, $hits);
+        $hasRelevantRules = ($searchMessage['message'] ?? null) !== self::LOW_RELEVANCE;
         $authoritativeHits = array_filter($hits, static fn (array $hit): bool => $hit['trust'] === TrustLevelEnum::Authoritative->value);
         $bestScore = max([0.0, ...array_values(array_map(static fn (array $hit): float => $hit['_relevance'] ?? $hit['score'], $authoritativeHits))]);
         $minimumRuleScore = $bestScore * self::CONTEXT_MIN_RELEVANCE_RATIO;
         $ruleScores = [];
         foreach ($hits as $hit) {
             $score = $hit['_relevance'] ?? $hit['score'];
-            if ($hit['authority'] === 'governing' && $score > 0.0 && $score >= $minimumRuleScore) {
+            if ($hasRelevantRules && $hit['authority'] === 'governing' && $score > 0.0 && $score >= $minimumRuleScore) {
                 $ruleScores[$hit['id']] = max($ruleScores[$hit['id']] ?? 0.0, $score);
             }
         }
@@ -504,7 +508,7 @@ final class IndexedContractService
                 'product_id' => $hit['product_id'],
                 'policy_scope' => $hit['policy_scope'],
                 'overridden_for_product' => $hit['overridden_for_product'],
-                'authority' => $trust === TrustLevelEnum::Authoritative->value ? $hit['authority'] : 'evidence',
+                'authority' => $hasRelevantRules && $trust === TrustLevelEnum::Authoritative->value ? $hit['authority'] : 'evidence',
                 'status' => $hit['status'],
                 'superseded_by' => $hit['superseded_by'],
                 'token_estimate' => $section->token_estimate,
@@ -526,7 +530,7 @@ final class IndexedContractService
             'sections' => $sections,
             'omitted' => $omitted,
             'omitted_count' => array_sum($omittedCounts),
-            ...$this->searchMessage($q, $modeUsed, $hits),
+            ...$searchMessage,
             ...$this->freezeMeta($read->freeze),
         ];
     }
@@ -549,7 +553,7 @@ final class IndexedContractService
             && ! array_any($hits, static fn (array $hit): bool => count(SearchQueryData::matches(
                 $terms, $hit['title'], $hit['heading'], $hit['snippet'],
             )) > 1)) {
-            return ['message' => 'Low relevance. The result excerpts match at most one query word each.'];
+            return ['message' => self::LOW_RELEVANCE];
         }
 
         return [];

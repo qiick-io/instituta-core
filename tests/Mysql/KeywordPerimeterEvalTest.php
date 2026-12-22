@@ -34,7 +34,7 @@ beforeEach(function (): void {
 });
 
 /** @return array{Source, string, Principal, BrainGrantData} */
-function mysqlKeywordEvalScope(): array
+function mysqlKeywordEvalScope(RoleEnum $role = RoleEnum::Owner): array
 {
     $organisation = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
@@ -43,7 +43,7 @@ function mysqlKeywordEvalScope(): array
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
-        'role' => RoleEnum::Owner,
+        'role' => $role,
         'max_visibility' => VisibilityEnum::Restricted,
     ]);
     $credential = app(CreateApiKeyAction::class)->execute(
@@ -51,7 +51,7 @@ function mysqlKeywordEvalScope(): array
         name: 'scope-invariance eval',
         scopeType: ScopeTypeEnum::Organisation,
         scopeId: $organisation->id,
-        role: RoleEnum::Owner,
+        role: $role,
         maxVisibility: VisibilityEnum::Internal,
     );
 
@@ -164,16 +164,17 @@ it('keeps a longer full-coverage section ahead of a full shortlist of short part
         ->assertJsonPath('result.structuredContent.results.0.id', $procedure->id);
 });
 
-it('finds the SSO step-up answer in live and pinned context beyond a shortlist of partial matches', function (): void {
+it('finds the SSO step-up answer in live and pinned context with over 2048 candidate postings', function (): void {
     [$source, $key] = mysqlKeywordEvalScope();
     $notes = Item::factory()->for($source)->create(['title' => 'MFA rollout notes']);
     $policy = Item::factory()->for($source)->create(['title' => 'Identity assurance']);
     $sections = app(SearchIndexWriterService::class);
-    $sections->batchSections($notes->id, fn () => ItemSection::factory()->for($notes)->count(205)
+    // Four common words each hit the per-term cap before the distinctive probes are read.
+    $sections->batchSections($notes->id, fn () => ItemSection::factory()->for($notes)->count(600)
         ->sequence(fn (Sequence $sequence): array => [
             'anchor' => 'note-'.$sequence->index,
             'heading' => 'Relations',
-            'body' => 'MFA rollout note '.$sequence->index,
+            'body' => 'Evidence must show user '.$sequence->index,
             'token_estimate' => 6,
         ])->create());
     ItemSection::factory()->for($policy)->create([
@@ -207,7 +208,44 @@ it('finds the SSO step-up answer in live and pinned context beyond a shortlist o
         ->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
 });
 
-it('falls back within the posting and statement budgets in a large organisation', function (): void {
+it('keeps the same member results when restricted postings overflow the term limit', function (): void {
+    [$source, $key] = mysqlKeywordEvalScope(RoleEnum::Member);
+    $store = app(SearchIndexWriterService::class);
+    $notes = Item::factory()->for($source)->create(['title' => 'Rigging notes']);
+    $store->batchSections($notes->id, fn () => ItemSection::factory()->for($notes)->count(205)
+        ->sequence(fn (Sequence $sequence): array => [
+            'anchor' => 'note-'.$sequence->index,
+            'heading' => 'Rigging note',
+            'body' => 'Tension note '.$sequence->index,
+            'token_estimate' => 6,
+        ])->create());
+    $answer = Item::factory()->for($source)->create(['title' => 'Spar service']);
+    ItemSection::factory()->for($answer)->create([
+        'heading' => 'Bamboo spar brace',
+        'body' => 'Check the bamboo spar brace against the jig.',
+        'token_estimate' => 48,
+    ]);
+
+    $search = fn (): TestResponse => mysqlKeywordEvalSearch($key, 'bamboo spar brace tension');
+    $before = $search()->assertJsonPath('result.structuredContent.results.0.id', $answer->id)->json('result.structuredContent.results');
+    $restricted = Item::factory()->for($source)->restricted()->create(['title' => 'Restricted rigging notes']);
+    $store->batchSections($restricted->id, fn () => ItemSection::factory()->for($restricted)->count(600)
+        ->sequence(fn (Sequence $sequence): array => [
+            'anchor' => 'hidden-'.$sequence->index,
+            'heading' => 'Bamboo spar brace',
+            'body' => 'Restricted entry '.$sequence->index,
+            'token_estimate' => 5,
+        ])->create());
+
+    $didRecount = false;
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$didRecount): void {
+        $didRecount = $didRecount || str_contains($sql, 'WITH eligible_posting_items');
+    });
+    expect($search()->json('result.structuredContent.results'))->toBe($before)
+        ->and($didRecount)->toBeTrue();
+});
+
+it('keeps the fallback within the statement budget in a large organisation', function (): void {
     [$source, $key] = mysqlKeywordEvalScope();
     $item = Item::factory()->for($source)->create(['title' => 'Workshop optics motions ledger']);
     $answer = Item::factory()->for($source)->create(['title' => 'Workshop optics motions ledger']);
@@ -240,7 +278,7 @@ it('falls back within the posting and statement budgets in a large organisation'
     });
     $request()->assertJsonPath('result.structuredContent.results.0.id', $answer->id);
     expect($boundedStatements)->toHaveCount(1)
-        ->and($boundedStatements[0])->toContain('AS partial_postings', 'LIMIT 513', 'LIMIT 2049');
+        ->and($boundedStatements[0])->toContain('AS partial_postings', 'LIMIT 513');
 
     $didInterruptProbe = false;
     DB::connection()->beforeExecuting(static function (string $sql) use (&$didInterruptProbe): void {

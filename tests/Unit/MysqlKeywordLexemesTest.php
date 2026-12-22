@@ -31,16 +31,14 @@ it('checks literal word boundaries and nearby terms in shortlisted sections', fu
     expect($matches)->toBe([0 => true, 1 => true, 2 => false, 5 => false]);
 });
 
-it('searches every full-coverage band before collecting partial matches', function (): void {
+it('matches required words across all bands with one full-text probe', function (): void {
     $organisationId = 'c0d04119-6436-4bdf-b52c-77db3e32e0b0';
-    $coverage = iterator_to_array(MysqlKeywordLexemesService::relevanceQueries($organisationId, ['quartz', 'reactor']));
-    $single = iterator_to_array(MysqlKeywordLexemesService::relevanceQueries($organisationId, ['quartz']));
     $partials = MysqlKeywordLexemesService::partialQueries($organisationId, ['quartz', 'reactor']);
-
-    expect($coverage)->toHaveCount(4);
-    expect(array_map(fn (string $query): int => substr_count($query, '+'), $coverage))->toBe([2, 2, 2, 2]);
-    expect($coverage[3])->toContain(MysqlKeywordLexemesService::cohortPrefix($organisationId, 3));
-    expect($single)->toHaveCount(4);
+    $coverage = MysqlKeywordLexemesService::shortlistQuery($partials, shouldRequireAll: true);
+    $anyWord = MysqlKeywordLexemesService::shortlistQuery($partials, shouldRequireAll: false);
+    expect($coverage)->toBe('+('.$partials[0].') +('.$partials[1].')')
+        ->and($anyWord)->toBe(implode(' ', $partials))
+        ->and($coverage)->toContain(MysqlKeywordLexemesService::cohortPrefix($organisationId, 3));
     expect($partials)->toHaveCount(2)
         ->and(explode(' ', $partials[0]))->toHaveCount(4)
         ->and($partials[0])->not->toContain('+');

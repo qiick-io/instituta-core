@@ -98,18 +98,28 @@ it('discovers and validates product selectors without disclosing inaccessible pr
 it('marks a partial match to a refund-policy question and identifies a query with no matches', function (): void {
     config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
     $seed = seedOwnerKey();
+    $seed['source']->update(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative]);
     $item = Item::factory()->for($seed['source'])->create([
         'company_id' => $seed['company']->id,
         'product_id' => $seed['product']->id,
         'title' => 'Warehouse policy',
+        'type' => 'rule',
+        'severity' => 'must',
+        'trust_level' => TrustLevelEnum::Authoritative,
     ]);
     ItemSection::factory()->for($item)->create(['heading' => 'Stock policy', 'body' => 'Our policy is to count the stock weekly.']);
 
     foreach (['instituta_search' => 'results', 'instituta_context' => 'sections'] as $tool => $field) {
-        mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'What is our refund policy?']])
+        $partial = mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'What is our refund policy?', 'product_id' => $seed['product']->id]])
             ->assertOk()->assertJsonPath('result.isError', false)
             ->assertJsonCount(1, 'result.structuredContent.'.$field)
             ->assertJsonPath('result.structuredContent.message', 'Low relevance. The result excerpts match at most one query word each.');
+        if ($tool === 'instituta_context') {
+            $partial->assertJsonPath('result.structuredContent.rules', [])
+                ->assertJsonPath('result.structuredContent.sections.0.authority', 'evidence');
+            mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'stock policy', 'product_id' => $seed['product']->id]])
+                ->assertJsonPath('result.structuredContent.rules.0.item', $item->id);
+        }
         mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund schedule']])
             ->assertOk()->assertJsonPath('result.isError', false)
             ->assertJsonPath('result.structuredContent.'.$field, [])
