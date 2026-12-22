@@ -16,10 +16,7 @@ import type {
     NotificationItem,
 } from '@/lib/notifications-api';
 import { formatDateTime } from '@/lib/format';
-import {
-    heldBadgePermissionKey,
-    rememberHeldNotificationsUnreadCount,
-} from '@/lib/held-shared-badges';
+import { rememberHeldNotificationsUnreadCount } from '@/lib/held-shared-badges';
 import i18n from '@/lib/i18n';
 import notifications from '@/routes/notifications';
 import { index as sources } from '@/routes/repositories';
@@ -27,9 +24,11 @@ import { index as sources } from '@/routes/repositories';
 type SharedNotificationProps = {
     auth?: {
         user?: { id?: string; timezone?: string | null };
-        permissions?: string[];
     };
-    instituta?: { perimeter?: { role?: string } | null };
+    notifications?: {
+        unread_count: number;
+        sound_enabled: boolean;
+    };
 };
 
 /**
@@ -71,11 +70,8 @@ function rememberConfirmedUnreadCount(unreadCount: number): void {
 
     rememberHeldNotificationsUnreadCount(
         props.auth?.user?.id ?? null,
-        heldBadgePermissionKey(
-            props.instituta?.perimeter?.role ?? null,
-            props.auth?.permissions ?? [],
-        ),
         unreadCount,
+        props.notifications,
     );
 }
 

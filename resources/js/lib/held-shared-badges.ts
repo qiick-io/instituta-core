@@ -14,28 +14,61 @@ type NotificationsShare = {
  * follow-up request, so a module cache is what keeps the counts on screen.
  */
 let heldUserId: string | null = null;
-let heldPermissionKey: string | null = null;
+let heldReviewPermissionKey: string | null = null;
 let heldReviewScopeKey: string | null = null;
 let heldReview: ReviewShare | undefined;
 let heldNotifications: NotificationsShare | undefined;
+let lastNotificationsProp: NotificationsShare | undefined;
+let notificationsPropAtConfirmation: NotificationsShare | undefined;
 
-function clearHeldShares(): void {
-    heldReviewScopeKey = null;
-    heldReview = undefined;
-    heldNotifications = undefined;
+function notificationsSharesEqual(
+    left: NotificationsShare,
+    right: NotificationsShare,
+): boolean {
+    return (
+        left.unread_count === right.unread_count &&
+        left.sound_enabled === right.sound_enabled
+    );
 }
 
-function syncHeldIdentity(
-    userId: string | null,
-    permissionKey: string | null,
-): void {
-    if (heldUserId === userId && heldPermissionKey === permissionKey) {
+function clearHeldReview(): void {
+    heldReviewScopeKey = null;
+    heldReview = undefined;
+}
+
+function clearHeldNotifications(): void {
+    heldNotifications = undefined;
+    lastNotificationsProp = undefined;
+    notificationsPropAtConfirmation = undefined;
+}
+
+function clearHeldShares(): void {
+    clearHeldReview();
+    clearHeldNotifications();
+}
+
+function syncHeldUser(userId: string | null): void {
+    if (heldUserId === userId) {
         return;
     }
 
     heldUserId = userId;
-    heldPermissionKey = permissionKey;
+    heldReviewPermissionKey = null;
     clearHeldShares();
+}
+
+function syncHeldReviewIdentity(
+    userId: string | null,
+    permissionKey: string | null,
+): void {
+    syncHeldUser(userId);
+
+    if (heldReviewPermissionKey === permissionKey) {
+        return;
+    }
+
+    heldReviewPermissionKey = permissionKey;
+    clearHeldReview();
 }
 
 /**
@@ -63,7 +96,7 @@ export function heldReviewShare(
     permissionKey: string | null,
     review: ReviewShare | undefined,
 ): ReviewShare | undefined {
-    syncHeldIdentity(userId, permissionKey);
+    syncHeldReviewIdentity(userId, permissionKey);
 
     if (userId === null || scopeKey === null || permissionKey === null) {
         return review;
@@ -82,22 +115,38 @@ export function heldReviewShare(
 }
 
 /**
- * Returns the deferred notifications share, or the last one for this user and
- * permission set while Inertia reloads it.
+ * Returns the deferred notifications share, or the last one for this signed-in
+ * user while Inertia reloads it. Retention is user-scoped: a missing review
+ * perimeter must not drop unread counts.
  */
 export function heldNotificationsShare(
     userId: string | null,
-    permissionKey: string | null,
     notifications: NotificationsShare | undefined,
 ): NotificationsShare | undefined {
-    syncHeldIdentity(userId, permissionKey);
+    syncHeldUser(userId);
 
-    if (userId === null || permissionKey === null) {
+    if (userId === null) {
         return notifications;
     }
 
     if (notifications !== undefined) {
+        lastNotificationsProp = notifications;
+
+        // A partial reload can still carry the prop from before mark-read.
+        // Keep the confirmed count until that prop actually changes.
+        if (
+            notificationsPropAtConfirmation !== undefined &&
+            heldNotifications !== undefined &&
+            notificationsSharesEqual(
+                notifications,
+                notificationsPropAtConfirmation,
+            )
+        ) {
+            return heldNotifications;
+        }
+
         heldNotifications = notifications;
+        notificationsPropAtConfirmation = undefined;
     }
 
     return notifications ?? heldNotifications;
@@ -109,24 +158,32 @@ export function heldNotificationsShare(
  */
 export function rememberHeldNotificationsUnreadCount(
     userId: string | null,
-    permissionKey: string | null,
     unreadCount: number,
+    notificationsProp: NotificationsShare | undefined = lastNotificationsProp,
 ): void {
-    syncHeldIdentity(userId, permissionKey);
+    syncHeldUser(userId);
 
-    if (userId === null || permissionKey === null) {
+    if (userId === null) {
         return;
     }
 
+    const propAtConfirmation = notificationsProp ?? lastNotificationsProp;
+
+    notificationsPropAtConfirmation = propAtConfirmation;
+    lastNotificationsProp = propAtConfirmation ?? lastNotificationsProp;
+
     heldNotifications = {
         unread_count: unreadCount,
-        sound_enabled: heldNotifications?.sound_enabled ?? false,
+        sound_enabled:
+            heldNotifications?.sound_enabled ??
+            propAtConfirmation?.sound_enabled ??
+            false,
     };
 }
 
 /** Clears the cache between unit tests. */
 export function resetHeldSharedBadges(): void {
     heldUserId = null;
-    heldPermissionKey = null;
+    heldReviewPermissionKey = null;
     clearHeldShares();
 }

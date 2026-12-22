@@ -30,10 +30,7 @@ import { PermissionEnum } from '@/enums/permission-enum';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useCan } from '@/hooks/use-can';
 import { useMainNavItems } from '@/hooks/use-main-nav-items';
-import {
-    heldBadgePermissionKey,
-    heldNotificationsShare,
-} from '@/lib/held-shared-badges';
+import { heldNotificationsShare } from '@/lib/held-shared-badges';
 import { notificationsSource } from '@/lib/notifications';
 import { dashboard } from '@/routes';
 import type { NavItem } from '@/types';
@@ -45,14 +42,9 @@ import type { NavItem } from '@/types';
 export function AppSidebar() {
     const { t } = useTranslation();
     const { can } = useCan();
-    const { auth, appVersion, appBuild, notifications, instituta } =
-        usePage().props;
+    const { auth, appVersion, appBuild, notifications } = usePage().props;
     const heldNotifications = heldNotificationsShare(
         auth.user?.id ?? null,
-        heldBadgePermissionKey(
-            instituta.perimeter?.role ?? null,
-            auth.permissions,
-        ),
         notifications,
     );
     const unreadCount = heldNotifications?.unread_count ?? 0;

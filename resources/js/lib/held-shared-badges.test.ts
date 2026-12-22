@@ -86,42 +86,84 @@ describe('held shared sidebar badges', () => {
     });
 
     it('keeps the last notifications share while the deferred prop is absent', () => {
-        heldNotificationsShare('user-1', ownerPermissions, {
+        heldNotificationsShare('user-1', {
             unread_count: 3,
             sound_enabled: true,
         });
 
-        expect(
-            heldNotificationsShare('user-1', ownerPermissions, undefined),
-        ).toEqual({
+        expect(heldNotificationsShare('user-1', undefined)).toEqual({
             unread_count: 3,
             sound_enabled: true,
         });
     });
 
     it('keeps a confirmed mark-read count across the next deferred gap', () => {
-        heldNotificationsShare('user-1', ownerPermissions, {
+        heldNotificationsShare('user-1', {
             unread_count: 2,
             sound_enabled: false,
         });
-        rememberHeldNotificationsUnreadCount('user-1', ownerPermissions, 0);
+        rememberHeldNotificationsUnreadCount('user-1', 0);
 
-        expect(
-            heldNotificationsShare('user-1', ownerPermissions, undefined),
-        ).toEqual({
+        expect(heldNotificationsShare('user-1', undefined)).toEqual({
             unread_count: 0,
             sound_enabled: false,
         });
     });
 
+    it('keeps a confirmed mark-read count over an unchanged notifications prop', () => {
+        const originalShare = {
+            unread_count: 2,
+            sound_enabled: false,
+        };
+
+        heldNotificationsShare('user-1', originalShare);
+        rememberHeldNotificationsUnreadCount('user-1', 0, originalShare);
+
+        expect(heldNotificationsShare('user-1', originalShare)).toEqual({
+            unread_count: 0,
+            sound_enabled: false,
+        });
+    });
+
+    it('replaces the confirmed count when the notifications prop actually changes', () => {
+        const originalShare = {
+            unread_count: 2,
+            sound_enabled: false,
+        };
+
+        heldNotificationsShare('user-1', originalShare);
+        rememberHeldNotificationsUnreadCount('user-1', 0, originalShare);
+
+        expect(
+            heldNotificationsShare('user-1', {
+                unread_count: 1,
+                sound_enabled: false,
+            }),
+        ).toEqual({
+            unread_count: 1,
+            sound_enabled: false,
+        });
+    });
+
+    it('retains notifications for a signed-in user without a review perimeter', () => {
+        heldReviewShare('user-1', null, null, undefined);
+        heldNotificationsShare('user-1', {
+            unread_count: 4,
+            sound_enabled: true,
+        });
+
+        expect(heldNotificationsShare('user-1', undefined)).toEqual({
+            unread_count: 4,
+            sound_enabled: true,
+        });
+    });
+
     it('drops held badges when the signed-in user changes', () => {
-        heldNotificationsShare('user-1', ownerPermissions, {
+        heldNotificationsShare('user-1', {
             unread_count: 3,
             sound_enabled: false,
         });
 
-        expect(
-            heldNotificationsShare('user-2', ownerPermissions, undefined),
-        ).toBeUndefined();
+        expect(heldNotificationsShare('user-2', undefined)).toBeUndefined();
     });
 });
