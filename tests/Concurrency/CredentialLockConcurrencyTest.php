@@ -7,6 +7,7 @@ use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\RotateApiKeyAction;
 use App\Actions\SaveRoleAction;
 use App\Actions\SyncPermissionsAction;
@@ -20,9 +21,13 @@ use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Models\ApiKey;
 use App\Models\Company;
+use App\Models\GapReport;
+use App\Models\Item;
+use App\Models\ItemSection;
 use App\Models\OffboardingRequest;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Proposal;
 use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
@@ -38,6 +43,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
@@ -590,4 +596,41 @@ it('lets a role-only change and a group change that names the same role wait for
 
     expect($result['outcome'])->toStartWith('ok:')
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS);
+});
+
+it('saves one draft when two calls answer the same gap at once', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    Queue::fake();
+    $organisation = Organisation::factory()->create();
+    $owner = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $native = app(ProvisionNativeSourceAction::class)->execute($organisation, $owner);
+    $item = Item::factory()->for($native)->create(['organisation_id' => $organisation->id]);
+    $section = ItemSection::factory()->for($item)->create(['markdown' => 'Refunds take 30 days.']);
+    $gapReport = GapReport::query()->create([
+        'organisation_id' => $organisation->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id,
+        'kind' => 'missing', 'status' => 'open', 'summary' => 'Refund period', 'reported_by_principal_id' => $principal->id,
+    ]);
+    $plain = app(CreateApiKeyAction::class)->execute(
+        principal: $principal, name: 'gap agent', scopeType: ScopeTypeEnum::Organisation, scopeId: $organisation->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, scopes: ['brain:read', 'brain:write', 'brain-review:write'], createdBy: $owner,
+    )['plain'];
+    $draft = fn (string $path): string => (string) $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => [
+        'name' => 'instituta_gap_resolve',
+        'arguments' => [
+            'gap_ids' => [$gapReport->id], 'outcome' => 'draft',
+            'change' => ['action' => 'create', 'title' => 'Refunds', 'path' => $path, 'body' => 'Refunds take 30 days.'],
+            'citations' => [['item_id' => $item->id, 'anchor' => $section->anchor, 'section_hash' => ItemSection::hashOf($section->markdown), 'quote' => '30 days']],
+        ],
+    ]], ['Authorization' => 'Bearer '.$plain, 'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25'])
+        ->json('result.content.0.text');
+
+    $first = '';
+    $result = raceSessions(function () use ($draft, &$first): void {
+        $first = $draft('first.md');
+    }, fn (): string => $draft('second.md'));
+
+    expect($first)->toContain('gap_draft_requires_review')
+        ->and($result['outcome'])->toStartWith('ok:[invalid_change]')
+        ->and(Proposal::query()->where('organisation_id', $organisation->id)->count())->toBe(1);
 });

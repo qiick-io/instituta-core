@@ -49,6 +49,16 @@ type ProposalDetail = {
     };
     overlapping_open_proposals: string[];
     frontmatter_changes: Record<string, unknown> | null;
+    citations: ProposalCitation[];
+};
+
+type ProposalCitation = {
+    id: string;
+    title: string | null;
+    path: string | null;
+    anchor: string | null;
+    quote: string | null;
+    has_changed: boolean;
 };
 
 type DiffLine = {
@@ -174,6 +184,50 @@ function ProposalDiffView({ diff }: { diff: ProposalDiff }) {
                 </div>
             ))}
         </div>
+    );
+}
+
+/** The quotes the server checked for a draft made from a gap. */
+function ProposalCitations({ citations }: { citations: ProposalCitation[] }) {
+    const { t } = useTranslation();
+
+    return (
+        <section
+            aria-labelledby="proposal-citations"
+            className="mt-6 space-y-2"
+        >
+            <h2 id="proposal-citations" className="text-sm font-medium">
+                {t('brain.proposals.citationsHeading')}
+            </h2>
+            <p className="text-xs text-muted-foreground">
+                {t('brain.proposals.citationsDescription')}
+            </p>
+            <ul className="space-y-3">
+                {citations.map((citation) => (
+                    <li key={citation.id} className="space-y-1 text-sm">
+                        <p>
+                            {citation.title ??
+                                t('brain.proposals.citationHidden')}
+                            {citation.path ? (
+                                <span className="ml-2 font-mono text-xs text-muted-foreground">
+                                    {citation.path} #{citation.anchor}
+                                </span>
+                            ) : null}
+                            {citation.has_changed ? (
+                                <Badge variant="outline" className="ml-2">
+                                    {t('brain.proposals.citationChanged')}
+                                </Badge>
+                            ) : null}
+                        </p>
+                        {citation.quote ? (
+                            <blockquote className="border-l-2 pl-3 whitespace-pre-wrap text-muted-foreground">
+                                {citation.quote}
+                            </blockquote>
+                        ) : null}
+                    </li>
+                ))}
+            </ul>
+        </section>
     );
 }
 
@@ -514,6 +568,10 @@ export default function BrainProposalShow({
                             )}
                         </dl>
                     </div>
+                ) : null}
+
+                {proposal.citations.length > 0 ? (
+                    <ProposalCitations citations={proposal.citations} />
                 ) : null}
 
                 {lesson ? (

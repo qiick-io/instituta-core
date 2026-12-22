@@ -108,6 +108,10 @@ Instituta currently has no staff impersonation interface. Any integration that i
 
 Remove calls to `PATCH /api/v1/proposals/{id}` from clients that accept or reject proposals. Authenticated API keys receive `403 forbidden` for either decision, and MCP has no decision tool. Continue submitting proposals through REST or MCP and direct a signed-in reviewer to **Review → Proposals** to decide them. Delete the retired `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` variable from `.env`.
 
+## Gap review over MCP
+
+Run `php artisan migrate` to add the gap result, citation and retry tables. Existing API keys and connected apps do not receive the new `brain-review` permissions. To use the gap tools, a scope owner creates a key with **Gap review (MCP tools)** or connects the app again and selects it. [Contract](CONTRACTS.md#3132-instituta_gaps-and-instituta_gap_resolve)
+
 ## Native publishing
 
 Existing API keys and OAuth grants with `brain:write` can publish eligible ordinary native changes immediately in a **Direct** scope, subject to the creator's current permissions. With one active human member and no explicit publishing rule, the organisation defaults to Direct. To retain review for every native write, select the relevant organisation, company or product and choose **Always review** in **Review → Proposals → Native publishing** before resuming connected clients. Child scopes inherit the nearest explicit rule unless they have one of their own.

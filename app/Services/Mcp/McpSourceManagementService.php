@@ -15,10 +15,8 @@ use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\GitCredential;
 use App\Models\Organisation;
-use App\Models\Principal;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
-use App\Models\User;
 use App\Providers\AppServiceProvider;
 use App\Services\ActivityEventLoggerService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
@@ -29,11 +27,8 @@ use App\Services\CredentialLockService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SourceTrustService;
 use Closure;
-use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
@@ -47,16 +42,11 @@ final readonly class McpSourceManagementService
 {
     private const array VISIBILITY_RANK = ['public' => 0, 'internal' => 1, 'restricted' => 2];
 
-    private const int RATE_LIMIT_DECAY_SECONDS = 60;
-
-    private const int RATE_LIMIT_LOCK_SECONDS = 5;
-
-    private const int RATE_LIMIT_LOCK_WAIT_SECONDS = 3;
-
     public function __construct(
         private BrainRequestScopeService $scopes,
         private BrainPerimeterQueryService $perimeters,
         private BrainPerimeterActorResolverService $resolver,
+        private McpActingCredentialService $credentials,
     ) {}
 
     /**
@@ -71,10 +61,9 @@ final readonly class McpSourceManagementService
             throw new ContractException(ContractErrorCodeEnum::AbilityMissing, 'Scope '.$scope->value.' on an API key is required.');
         }
 
-        $person = $key->created_by === null ? null : User::query()->useWritePdo()->find($key->created_by);
-        $principal = $person === null || ! $person->is_active ? null : $person->principals()->useWritePdo()->active()
-            ->where('type', Principal::HUMAN_TYPE)->where('organisation_id', $key->organisation_id)->first();
-        $personPerimeter = $principal === null ? null : $this->scopes->forScope($principal, $keyPerimeter->scopeType, $keyPerimeter->scopeId);
+        $person = $this->credentials->creator($key);
+        $personPerimeter = $person === null ? null
+            : $this->credentials->perimeterOf($person, $key->organisation_id, $keyPerimeter->scopeType, $keyPerimeter->scopeId);
 
         if ($person === null || $personPerimeter === null) {
             throw new ContractException(ContractErrorCodeEnum::Forbidden, 'The person who created this key no longer has access to this scope.');
@@ -170,13 +159,7 @@ final readonly class McpSourceManagementService
      */
     private function lockActorCredential(McpSourceActorData $actor): void
     {
-        $locks = app(CredentialLockService::class);
-        $locked = $locks->lock($locks->ownerChain($actor->key->owner_principal_id), [$actor->key->id]);
-        $key = $locked['keys']->get($actor->key->id);
-
-        if ($key === null || $key->revoked_at !== null || $key->expires_at?->isPast() || ! $locks->isChainActive($key->owner_principal_id, $locked['principals'])) {
-            throw new ContractException(ContractErrorCodeEnum::Unauthenticated, 'API key has been revoked.');
-        }
+        $key = $this->credentials->lock($actor->key);
 
         Organisation::query()->useWritePdo()->whereKey($key->organisation_id)->sharedLock()->first();
     }
@@ -184,27 +167,7 @@ final readonly class McpSourceManagementService
     /** @throws ContractException */
     public function hitWriteLimit(McpSourceActorData $actor): void
     {
-        $key = 'mcp-source-write:'.$actor->key->id;
-
-        try {
-            // The check and the hit run under one shared lock, so no cache store can interleave
-            // concurrent reservations or reset a window another call already counted in.
-            $isAdmitted = Cache::lock($key.':reservation', self::RATE_LIMIT_LOCK_SECONDS)->block(self::RATE_LIMIT_LOCK_WAIT_SECONDS, static function () use ($key): bool {
-                if (RateLimiter::tooManyAttempts($key, AppServiceProvider::SOURCE_SYNC_REQUESTS_PER_MINUTE)) {
-                    return false;
-                }
-
-                RateLimiter::hit($key, self::RATE_LIMIT_DECAY_SECONDS);
-
-                return true;
-            });
-        } catch (LockTimeoutException) {
-            $isAdmitted = false;
-        }
-
-        if (! $isAdmitted) {
-            throw new ContractException(ContractErrorCodeEnum::RateLimited, 'Too many source changes. Retry in '.max(1, RateLimiter::availableIn($key)).' seconds.');
-        }
+        $this->credentials->hitLimit('mcp-source-write:'.$actor->key->id, AppServiceProvider::SOURCE_SYNC_REQUESTS_PER_MINUTE, 'Too many source changes.');
     }
 
     /**

@@ -11,8 +11,11 @@ use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Models\ApiKey;
+use App\Models\Item;
 use App\Models\ItemRevision;
+use App\Models\ItemSection;
 use App\Models\Proposal;
+use App\Models\ProposalCitation;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
@@ -361,6 +364,32 @@ final class ProposalQueryService
     }
 
     /**
+     * The evidence of a draft made from a gap (#753). A source the reviewer cannot read is listed
+     * without its name or quote, so they know the draft rests on something they cannot check.
+     *
+     * @return list<array{id: string, title: string|null, path: string|null, anchor: string|null, quote: string|null, has_changed: bool}>
+     */
+    private function citations(PerimeterData $perimeter, Proposal $proposal): array
+    {
+        $citations = ProposalCitation::query()->where('proposal_id', $proposal->id)->orderBy('id')->get();
+        $items = Item::query()->withinPerimeter($perimeter)->whereKey($citations->pluck('item_id')->unique()->all())->get()->keyBy('id');
+
+        return array_values($citations->map(static function (ProposalCitation $citation) use ($items): array {
+            $item = $items->get($citation->item_id);
+            $section = $item?->sections()->where('anchor', $citation->anchor)->first();
+
+            return [
+                'id' => $citation->id,
+                'title' => $item?->title,
+                'path' => $item?->path,
+                'anchor' => $item === null ? null : $citation->anchor,
+                'quote' => $item === null ? null : $citation->quote,
+                'has_changed' => $item !== null && ItemSection::hashOf($section?->markdown) !== $citation->section_hash,
+            ];
+        })->all());
+    }
+
+    /**
      * Inertia UI row: materialisation fields; optional body on detail only.
      *
      * @return array<string, mixed>
@@ -400,6 +429,7 @@ final class ProposalQueryService
                 'key_name' => $proposal->apiKey?->name,
             ];
             $row['overlapping_open_proposals'] = $this->overlappingOpenProposalIds($perimeter, $proposal);
+            $row['citations'] = $this->citations($perimeter, $proposal);
         }
 
         return $row;

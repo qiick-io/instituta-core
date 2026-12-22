@@ -57,6 +57,11 @@ use Qiick\Access\SuperAdminMutex;
  */
 final class ProposeBrainChangeAction
 {
+    /** A draft made from a gap: it never publishes directly and never replays an ordinary proposal. */
+    public const string GAP_DRAFT_SURFACE = 'mcp-gap-draft';
+
+    public const string GAP_DRAFT_REQUIRES_REVIEW = 'gap_draft_requires_review';
+
     public function __construct(
         private readonly ContractAuditService $audit = new ContractAuditService,
         private readonly ActivityEventLoggerService $activity = new ActivityEventLoggerService,
@@ -236,6 +241,10 @@ final class ProposeBrainChangeAction
             // One commit with the proposal and its Idempotency-Key, so a failure leaves nothing a retry could duplicate (#379).
             $this->recordOpened($proposal, $perimeter, $apiKey, $payload, $surface, $actor, $organisationId);
 
+            if ($surface === self::GAP_DRAFT_SURFACE) {
+                $proposal->forceFill(['native_routing_reason' => self::GAP_DRAFT_REQUIRES_REVIEW])->save();
+            }
+
             if ($isNative) {
                 $current = $publishing->currentItem($proposal, $source);
                 if ($isRestore) {
@@ -243,7 +252,8 @@ final class ProposeBrainChangeAction
                     $proposal->forceFill(['area' => $restored['target']->getRawOriginal('area')])->save();
                 }
                 $author = $publishing->author($proposal, $source, $current, $lockedKey);
-                $reason = $publishing->routingReason($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter']);
+                $reason = $surface === self::GAP_DRAFT_SURFACE ? self::GAP_DRAFT_REQUIRES_REVIEW
+                    : $publishing->routingReason($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter']);
                 $proposal->forceFill(['native_routing_reason' => $reason])->save();
                 if (! $shouldDeferNativePublication && $publishing->isDirectReason($reason)) {
                     app(PublishNativeProposalAction::class)->execute($proposal, $source, $current, directActor: $lockedKey ?? $author['person']);
@@ -394,6 +404,7 @@ final class ProposeBrainChangeAction
         $this->audit->record(
             toolOrEndpoint: match ($surface) {
                 'mcp' => 'instituta_propose',
+                self::GAP_DRAFT_SURFACE => ResolveGapAction::TOOL,
                 'web' => 'POST /review/proposals',
                 default => 'POST /proposals',
             },

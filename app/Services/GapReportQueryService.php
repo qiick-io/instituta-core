@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Models\GapReport;
 use App\Models\Item;
@@ -55,6 +56,55 @@ final class GapReportQueryService
     public function visibleIn(PerimeterData $perimeter, Builder $query): Collection
     {
         return $this->filterVisibleRelated($perimeter, $this->visibilityQuery($perimeter, $query)->get());
+    }
+
+    /**
+     * The newest open reports the perimeter may see, for grouping (#753). A product keeps the
+     * reports that name one of its items, unless the scope already is that product.
+     *
+     * @return Collection<int, GapReport>
+     */
+    public function newestOpen(PerimeterData $perimeter, int $limit, ?GapReportKindEnum $kind = null, ?string $productId = null): Collection
+    {
+        $query = $this->boundMysqlRead($this->visibilityQuery($perimeter, GapReport::query()->where('status', GapReportStatusEnum::Open)));
+
+        if ($kind !== null) {
+            $query->where('kind', $kind);
+        }
+
+        if ($productId !== null && $productId !== $perimeter->scopeId) {
+            $query->whereExists($this->visibleReference(
+                Item::query()->withinPerimeter($perimeter)->select('id')->where('items.product_id', $productId),
+                $query->getModel()->getConnection()->getDriverName(),
+            ));
+        }
+
+        return $this->filterVisibleRelated($perimeter, $query->latest()->orderByDesc('id')->limit($limit)->get());
+    }
+
+    /**
+     * @param  list<string>  $gapReportIds
+     * @return Collection<int, GapReport>
+     */
+    public function findManyInPerimeter(PerimeterData $perimeter, array $gapReportIds): Collection
+    {
+        return $this->filterVisibleRelated($perimeter, $this->boundMysqlRead(
+            $this->visibilityQuery($perimeter, GapReport::query()->whereKey($gapReportIds)),
+        )->get());
+    }
+
+    /**
+     * Both semijoin and standalone materialization can expand the organisation's gap candidates
+     * before LIMIT. Keep the grant proofs correlated with the indexed lookups.
+     *
+     * @param  Builder<GapReport>  $query
+     * @return Builder<GapReport>
+     */
+    private function boundMysqlRead(Builder $query): Builder
+    {
+        return $query->getModel()->getConnection()->getDriverName() === 'mysql'
+            ? $query->selectRaw("/*+ SET_VAR(optimizer_switch = 'semijoin=off,materialization=off') MAX_EXECUTION_TIME(".self::MYSQL_READ_TIMEOUT_MILLISECONDS.') */ gap_reports.*')
+            : $query;
     }
 
     /** @param Collection<int, GapReport> $gapReports
@@ -145,12 +195,7 @@ final class GapReportQueryService
      */
     public function listForUi(PerimeterData $perimeter, GapReportStatusEnum $status, string $search = ''): Paginator
     {
-        $query = $this->visibilityQuery($perimeter, GapReport::query()->with('reporter')->where('status', $status));
-        if ($query->getModel()->getConnection()->getDriverName() === 'mysql') {
-            // Both semijoin and standalone materialization can expand the organisation's gap
-            // candidates before LIMIT. Keep the grant proofs correlated with the indexed lookups.
-            $query->selectRaw("/*+ SET_VAR(optimizer_switch = 'semijoin=off,materialization=off') MAX_EXECUTION_TIME(".self::MYSQL_READ_TIMEOUT_MILLISECONDS.') */ gap_reports.*');
-        }
+        $query = $this->boundMysqlRead($this->visibilityQuery($perimeter, GapReport::query()->with('reporter')->where('status', $status)));
 
         if ($search !== '') {
             $pattern = '%'.$search.'%';

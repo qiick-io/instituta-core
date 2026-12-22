@@ -1164,6 +1164,8 @@
             "resourceLabel": "AI clients (MCP server) and REST API",
             "brainAccess": "Brain access",
             "brainAccessDescription": "Limit what this key can see and who it acts as inside the Brain.",
+            "reviewResourceLabel": "Gap review (MCP tools)",
+            "reviewScopeDescription": "No access withholds the gap tools. Read lists gap reports in this scope. Write prepares review decisions. A person confirms them. A cited draft also needs Brain Write and always waits for a signed-in reviewer.",
             "sourcesResourceLabel": "Sources (MCP tools)",
             "sourcesScopeDescription": "No access withholds the source-management tools. Read lists source status within scope and can list usable connections for owners. Write cannot add sources. It can queue syncs, change repository sync schedules, lower eligible repository trust and request protected changes. Write requires the key and creator to be Owners of the whole scope, without area or folder limits. Keys never handle secrets; trust increases and personal data wait for a person to confirm."
         },
@@ -1372,6 +1374,10 @@
                 "resumeRecall": "Approve and resume recall",
                 "recallSuspended": "Lesson recall is suspended."
             },
+            "citationsHeading": "Cited sources",
+            "citationsDescription": "Each quote was found word for word in the cited section when the draft was saved. Check that it supports the change.",
+            "citationChanged": "Changed since the draft was saved",
+            "citationHidden": "A source you cannot open",
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",
             "diffTooLarge": "The file is too large to compare here; open the branch or pull request.",
             "diffLine": {

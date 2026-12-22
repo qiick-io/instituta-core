@@ -36,6 +36,12 @@ readonly class ProposeBrainChangeData
         public ?string $severity = null,
     ) {}
 
+    /** The same change for the item its source and path resolved to. */
+    public function forStableKey(string $stableKey): self
+    {
+        return new self(...[...get_object_vars($this), 'stableKey' => $stableKey]);
+    }
+
     /** @return array{type?: string, trust?: string, severity?: string}|null */
     public function nativeMetadata(): ?array
     {

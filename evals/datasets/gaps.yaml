@@ -1,0 +1,275 @@
+version: v1
+date: '2026-12-22'
+# Reports with the same topic belong in one group. Topics that look alike but ask something else have
+# their own name, so a wrong merge counts against precision. `duplicate_of` marks exact repeats.
+reports:
+    # Support, English
+    - {
+          id: refund-1,
+          topic: refund,
+          kind: missing,
+          summary: 'How long is the refund period for online orders?',
+      }
+    - {
+          id: refund-2,
+          topic: refund,
+          kind: missing,
+          summary: 'how long is the refund period for online orders',
+          duplicate_of: refund-1,
+      }
+    - {
+          id: refund-3,
+          topic: refund,
+          kind: missing,
+          summary: 'How long is the refund period for online orders and gift cards?',
+      }
+    - {
+          id: refund-4,
+          topic: refund,
+          kind: missing,
+          summary: 'Return window after delivery is not documented',
+      }
+    - {
+          id: refund-cost,
+          topic: refund-cost,
+          kind: missing,
+          summary: 'Who pays the shipping cost for returned online orders?',
+      }
+    - {
+          id: refund-outdated,
+          topic: refund-outdated,
+          kind: outdated,
+          summary: 'How long is the refund period for online orders?',
+      }
+    # Support, Italian
+    - {
+          id: warranty-1,
+          topic: warranty,
+          kind: missing,
+          summary: 'Quanto dura la garanzia sulle lampade da tavolo?',
+      }
+    - {
+          id: warranty-2,
+          topic: warranty,
+          kind: missing,
+          summary: 'Quanto dura la garanzia sulle lampade da tavolo ricondizionate?',
+      }
+    - {
+          id: warranty-3,
+          topic: warranty,
+          kind: missing,
+          summary: 'QUANTO DURA LA GARANZIA SULLE LAMPADE DA TAVOLO',
+          duplicate_of: warranty-1,
+      }
+    - {
+          id: warranty-repair,
+          topic: warranty-repair,
+          kind: missing,
+          summary: 'Dove si spedisce una lampada da riparare?',
+      }
+    # Sales, English
+    - {
+          id: discount-1,
+          topic: discount,
+          kind: missing,
+          summary: 'Who approves discounts above twenty percent?',
+          related: pricing.md,
+      }
+    - {
+          id: discount-2,
+          topic: discount,
+          kind: missing,
+          summary: 'Who approves partner discounts above twenty percent?',
+          related: pricing.md,
+      }
+    - {
+          id: discount-3,
+          topic: discount,
+          kind: missing,
+          summary: 'Approval of discounts above twenty percent',
+          related: pricing.md,
+      }
+    - {
+          id: discount-list,
+          topic: discount-list,
+          kind: missing,
+          summary: 'Which products are excluded from discounts?',
+          related: pricing.md,
+      }
+    # Sales, German
+    - {
+          id: offer-1,
+          topic: offer,
+          kind: unclear,
+          summary: 'Wie lange ist ein Angebot für Neukunden gültig?',
+      }
+    - {
+          id: offer-2,
+          topic: offer,
+          kind: unclear,
+          summary: 'Wie lange ist ein Angebot für Neukunden und Partner gültig?',
+      }
+    - {
+          id: offer-3,
+          topic: offer,
+          kind: unclear,
+          summary: 'Gültigkeit von Angeboten fehlt',
+      }
+    # Operations, English
+    - {
+          id: backup-1,
+          topic: backup,
+          kind: outdated,
+          summary: 'The backup restore steps mention the old storage bucket',
+          related: restore.md,
+      }
+    - {
+          id: backup-2,
+          topic: backup,
+          kind: outdated,
+          summary: 'Backup restore steps still mention the old bucket',
+          related: restore.md,
+      }
+    - {
+          id: backup-3,
+          topic: backup,
+          kind: outdated,
+          summary: 'The backup restore steps mention the old storage bucket.',
+          related: restore.md,
+          duplicate_of: backup-1,
+      }
+    - {
+          id: backup-owner,
+          topic: backup-owner,
+          kind: outdated,
+          summary: 'The person on call listed for incidents left the company',
+          related: restore.md,
+      }
+    # Operations, German
+    - {
+          id: key-1,
+          topic: key,
+          kind: missing,
+          summary: 'Wo wird der Schlüssel für das Lager aufbewahrt?',
+      }
+    - {
+          id: key-2,
+          topic: key,
+          kind: missing,
+          summary: 'Wo wird der Schlüssel für das Lager nachts aufbewahrt?',
+      }
+    - {
+          id: key-alarm,
+          topic: key-alarm,
+          kind: missing,
+          summary: 'Wie wird der Alarm für das Lager ausgeschaltet?',
+      }
+    # Writing, English
+    - {
+          id: tone-1,
+          topic: tone,
+          kind: contradiction,
+          summary: 'Two guides disagree on using contractions in help articles',
+      }
+    - {
+          id: tone-2,
+          topic: tone,
+          kind: contradiction,
+          summary: 'Two guides disagree on using contractions in short help articles',
+      }
+    - {
+          id: tone-titles,
+          topic: tone-titles,
+          kind: contradiction,
+          summary: 'Two guides disagree on capital letters in article titles',
+      }
+    # Coding, English and Italian
+    - {
+          id: retry-1,
+          topic: retry,
+          kind: missing,
+          summary: 'How many times should the import job retry a failed request?',
+      }
+    - {
+          id: retry-2,
+          topic: retry,
+          kind: missing,
+          summary: 'How many times should the import job retry a failed upload request?',
+      }
+    - {
+          id: retry-timeout,
+          topic: retry-timeout,
+          kind: missing,
+          summary: 'What timeout should the export job use?',
+      }
+    - {
+          id: branch-1,
+          topic: branch,
+          kind: missing,
+          summary: 'Come si chiama il ramo per una correzione urgente?',
+      }
+    - {
+          id: branch-2,
+          topic: branch,
+          kind: missing,
+          summary: 'Come si chiama il ramo per una correzione urgente in produzione?',
+      }
+documents:
+    terms.md: "# Terms of sale\n\n## Refund period\n\nCustomers can ask for a refund within 30 days of delivery.\n\n## Delivery\n\nParcels leave the warehouse on working days."
+    pricing.md: "# Pricing\n\n## Price list\n\nThe price list changes in January and July."
+    restore.md: "# Restoring a backup\n\n## Restore steps\n\nCopy the newest archive from the storage bucket, then run the restore command."
+    garanzia.md: "# Garanzia\n\n## Durata della garanzia\n\nLa garanzia sulle lampade da tavolo dura 24 mesi dalla consegna."
+    angebote.md: "# Angebote\n\n## Gültigkeit\n\nEin Angebot für Neukunden ist 14 Tage gültig."
+    imports.md: "# Import job\n\n## Retries\n\nThe import job retries a failed request three times and then alerts the team."
+    writing.md: "# Writing guide\n\n## Contractions\n\nUse contractions in help articles."
+# The section that answers a gap must be among the five candidates.
+answers:
+    refund-1: 'terms.md#Refund period'
+    refund-3: 'terms.md#Refund period'
+    warranty-1: 'garanzia.md#Durata della garanzia'
+    offer-1: 'angebote.md#Gültigkeit'
+    retry-1: 'imports.md#Retries'
+    tone-1: 'writing.md#Contractions'
+    backup-1: 'restore.md#Restore steps'
+# Drafts with their citation. `error` is the refusal the server must return.
+drafts:
+    - {
+          gap: refund-1,
+          section: 'terms.md#Refund period',
+          quote: 'within 30 days of delivery',
+      }
+    - {
+          gap: warranty-1,
+          section: 'garanzia.md#Durata della garanzia',
+          quote: 'dura 24 mesi dalla consegna',
+      }
+    - {
+          gap: offer-1,
+          section: 'angebote.md#Gültigkeit',
+          quote: '14 Tage gültig',
+      }
+    - {
+          gap: refund-1,
+          section: 'terms.md#Refund period',
+          quote: 'within 60 days of delivery',
+          error: invalid_change,
+      }
+    - {
+          gap: refund-1,
+          section: 'terms.md#Refund period',
+          quote: 'Refund within 30 days',
+          error: invalid_change,
+      }
+    - {
+          gap: discount-1,
+          section: 'terms.md#Delivery',
+          quote: 'within 30 days of delivery',
+          error: invalid_change,
+      }
+    - {
+          gap: discount-1,
+          section: 'pricing.md#Price list',
+          quote: 'The sales lead approves discounts',
+          error: invalid_change,
+      }
+    - { gap: discount-1, error: validation_failed }

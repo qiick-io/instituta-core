@@ -73,6 +73,20 @@ Fourteen cases use questions about SSO claims, release PRs, package checklists, 
 
 The [lesson capture dataset](datasets/lesson-capture.yaml) evaluates which English, Italian and German examples the MCP lesson intake accepts and rejects. The [lesson recall dataset](datasets/lesson-recall.yaml) uses labelled support, sales, legal and coding tasks to check precision, recall and correct abstention. Run `php artisan test tests/Feature/AgentLessonCaptureTest.php` against a worktree SQLite test database. Human review determines whether accepted prose is accurate and safe to approve.
 
+## Gap review
+
+The [gap dataset](datasets/gaps.yaml) covers support, sales, operations, writing and coding in English, Italian and German. `php artisan test tests/Feature/GapReviewToolsTest.php --filter='gap dataset'` sends it through the MCP tools in an in-memory database and checks these targets.
+
+| Measure                                  |       Target |        Current |
+| ---------------------------------------- | -----------: | -------------: |
+| Pairs wrongly grouped                    |   at most 5% |   0% (0 of 17) |
+| Similar pairs found without embeddings   | at least 60% | 77% (17 of 22) |
+| Exact duplicates found                   |         100% |  100% (3 of 3) |
+| Right section among the five candidates  | at least 80% |  100% (7 of 7) |
+| Citation checks with the expected answer |         100% |  100% (8 of 8) |
+
+The sample is small and invented. It guards against regressions and does not predict quality on real reports.
+
 ## How scoring works
 
 The runner uses the response order of `results` in search and `sections` in context for ranking.

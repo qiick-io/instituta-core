@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Models\ApiKey;
 use App\Models\GapReport;
+use App\Models\GapResolution;
 use App\Models\Proposal;
 use App\Services\CredentialLockService;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,7 @@ final class ForgetIdempotencyKeysAction
                 ->update(['idempotency_key' => null, 'idempotency_fingerprint' => null]);
         }
 
+        GapResolution::query()->whereIn('api_key_id', $apiKeyIds)->delete();
         $this->expireBatches($apiKeyIds);
     }
 

@@ -135,6 +135,7 @@ final class UpdateProposalStatusAction
         );
 
         foreach ($proposals as $proposal) {
+            app(SettleGapDraftAction::class)->execute($proposal, $actor);
             $properties = [
                 'organisation_id' => $proposal->organisation_id,
                 'proposal_id' => $proposal->id,

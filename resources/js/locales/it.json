@@ -1183,6 +1183,8 @@
             "resourceLabel": "Client AI (server MCP) e API REST",
             "brainAccess": "Accesso al Brain",
             "brainAccessDescription": "Limita cosa può vedere questa chiave e per chi agisce nel Brain.",
+            "reviewResourceLabel": "Revisione delle lacune (strumenti MCP)",
+            "reviewScopeDescription": "Nessun accesso nega gli strumenti per le lacune. Lettura elenca le segnalazioni di questo ambito. Scrittura prepara le decisioni di revisione. Una persona le conferma. Una bozza con citazioni richiede anche Scrittura sul Brain e attende sempre un revisore connesso.",
             "sourcesResourceLabel": "Fonti (strumenti MCP)",
             "sourcesScopeDescription": "Nessun accesso nega gli strumenti di gestione delle fonti. Lettura elenca lo stato delle fonti nell’ambito e può elencare le connessioni utilizzabili per gli Owner. Scrittura non può aggiungere fonti. Può mettere in coda le sincronizzazioni, modificare le pianificazioni di sync del repository, ridurre la fiducia eleggibile del repository e richiedere modifiche protette. Scrittura richiede che chiave e creatore siano Owner dell’intero ambito, senza limiti di area o cartella. Le chiavi non gestiscono mai segreti; aumenti di fiducia e dati personali attendono la conferma di una persona.",
             "scopeDescriptionGuest": "Nessun accesso impedisce di emettere questa chiave perché è richiesta almeno la Lettura. Le chiavi Guest possono usare solo Lettura per interrogare entro l’ambito e le restrizioni selezionati. Scrittura non è disponibile per Guest.",
@@ -1393,6 +1395,10 @@
                 "resumeRecall": "Approva e riprendi il richiamo",
                 "recallSuspended": "Il richiamo della lezione è sospeso."
             },
+            "citationsHeading": "Fonti citate",
+            "citationsDescription": "Ogni citazione era presente parola per parola nella sezione citata al salvataggio della bozza. Verifica che sostenga la modifica.",
+            "citationChanged": "Modificata dopo il salvataggio della bozza",
+            "citationHidden": "Una fonte che non puoi aprire",
             "diffDescription": "Contenuto indicizzato attuale confrontato con la proposta. Il frontmatter non è mostrato.",
             "diffTooLarge": "Il file è troppo grande per il confronto qui; apri il branch o la pull request.",
             "diffLine": {

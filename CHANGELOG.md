@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Gap review over MCP** (#753). An owner's agent lists open gaps grouped by similarity with `instituta_gaps`, and saves a cited draft or one line on what is missing with `instituta_gap_resolve`. Drafts always wait for a signed-in reviewer, cannot change rules or decisions, and show their checked quotes on the proposal page. New key permissions `brain-review:read` and `brain-review:write`, for scope owners only. Run `php artisan migrate`. [User guide](docs/organising-your-brain.md#working-through-gaps-with-your-agent)
+
 ### Changed
 
 - **Package release candidates of 21 December.** Laravel Access `1.0.0-rc.5`, MCP OAuth `1.0.0-rc.6`, Settings `1.0.0-rc.4`, API Keys, HTTP Basics and Outbound `1.0.0-rc.3`. Rejected password sign-ins use a 500 ms minimum credential-check duration. MCP clients must reconnect once when they use a pre-upgrade authorization code or refresh token. Existing signed access tokens work until expiry or revocation. Out-of-range numbers in JSON settings now read as the declared default. [Upgrade instructions](docs/upgrade.md#package-release-candidates-of-21-december-2026)

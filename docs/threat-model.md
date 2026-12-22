@@ -18,6 +18,20 @@ Reviewers should treat the underlying task record as evidence too. Plausible fal
 
 Clients should send a short description of an error in `lesson_focus` and omit raw payloads and secrets. Instituta uses the field for local matching and excludes it from delivery metrics, response content and embedding requests. Operators should keep full MCP body capture disabled in proxies and monitoring.
 
+## Gap review by agents
+
+Anyone who can read may report a gap, so its summary, question and count are attacker-controlled. An owner's agent reads that text and holds a credential that can save drafts. The server therefore assumes that the agent may follow a hostile report.
+
+- **No decision or publication.** The gap tools cannot approve, reject, dismiss or publish. A draft waits for a signed-in reviewer even in Direct modes and with `brain-publish:write`. Four-eyes rules still count the key's creator as the author.
+- **No governing change.** Rules and decisions are refused as targets whatever their status, and drafts cannot carry frontmatter or a classification.
+- **Checked evidence.** Quotes are compared with the live section inside the transaction that stores the draft. An exact quote proves that the source contains those words. It does not prove that the draft reads them correctly, or that the source is true. An agent could publish an untrusted note and then cite it, so the reviewer sees each source and quote and must judge them.
+- **No wider audience.** The server compares visibility and scope, including product inheritance and shared sources. It does not compare area or folder limits, which differ by person. Reviewers should check that a draft does not move text out of a restricted area.
+- **Live access.** Each call intersects the credential with its creator's current owner access. Losing the role or revoking the key takes effect on the next call. The same error covers unknown and hidden gaps.
+- **Shared notes.** A `missing` line belongs to every gap in the call. An owner limited to some areas can read it on a gap they see, even if it was written about several gaps. Keep such lines free of restricted detail.
+- **No provider.** Grouping and candidate search run inside the instance and send no gap text to an embedding provider.
+
+Results are limited per key and per creator, so rotating keys does not raise the limit. The activity log records identifiers and outcomes only.
+
 ## Native publishing by agents
 
 A credential with delegated publish access can automate ordinary native publication in Direct modes. A compromised credential could otherwise change the instructions that agents follow. Under the same locks used for native publication, submission checks the current item and the classification of the proposed result. A credential submission that affects authoritative rules or active decisions, including policy with a future effective date, or that increases document trust must wait for signed-in review. This also covers restores and batches. Lowering a source’s trust suppresses its authority on reads. Review still checks stored document trust so a later increase cannot make unreviewed changes authoritative. The review decision is made through the authenticated web session and uses live access and the scope’s existing four-eyes rule. Source-level trust increases use the existing human source-policy review. Git-backed changes continue through repository review.
