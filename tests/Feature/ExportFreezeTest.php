@@ -144,6 +144,7 @@ it('answers health live and ready', function (): void {
 });
 
 it('runs instituta:upgrade migrate path', function (): void {
+    useSharedLockStore();
     Process::fake();
 
     $this->artisan('instituta:upgrade', ['--no-migrate' => true])

@@ -33,7 +33,9 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `brain_call_days`, `brain_item_days` | Daily totals by product, client label, activity, item and hashed section. They hold no person, principal, key, session or text | 25 months, or erasure of the client or deletion of the item |
 | `agent_sessions`                                                                                                                                   | When a key pinned a vault snapshot, scoped to that key                         | 30 days by default (`instituta:prune-vault-history`)           |
 | `model_has_roles`, `user_group_user`                                                                                                                | Roles and group memberships                                                    | Erasure (cascade with the account)                             |
-| `activity_log`: `causer_*`, `subject_*`, `properties`, `attribute_changes`                                                                          | The audit trail of changes and sign-ins                                        | General setting, with a 365-day minimum. Security audit records are kept for at least 730 days. Scrubbed at erasure. |
+| `activity_log`: `causer_*`, `subject_*`, `properties`, `attribute_changes`                                                                          | The audit trail of changes and sign-ins                                        | Maximum age in the general settings, with a 365-day minimum. Security audit records are kept for at least 730 days. The newest 2,000 entries of each log (configurable) and entries under a legal hold are kept longer. Scrubbed at erasure. |
+| `held_activity_erasures`: `subject` (encrypted) | Account, principal and key IDs, email, username and name of an erased person, to finish the erasure of activity under legal hold | Until the last of those holds has ended |
+| `activity_log.properties.identifier_hash` | Keyed hash of the email or username typed at a failed sign-in. Entries from before December 2026 hold the typed value | As the security activity log, at least 730 days. It is pseudonymous: the application can match it to an address with `APP_KEY`. Account erasure leaves it in place |
 | `agent_conversations`, `agent_conversation_messages`, `agent_conversation_contexts`                                                                                                | Assistant chats, per organisation (the assistant is off by default)            | Erasure, user deletion, or configured inactivity retention                             |
 
 Assistant prompts and responses are stored in the conversation tables. The current audit entries carry only public IDs and operational metadata. Older prompt previews are scrubbed during user erasure. Set `AI_CONVERSATIONS_RETENTION_DAYS` to a positive integer to enable the package's daily prune.
@@ -62,7 +64,7 @@ transfer outside the EEA that their hosting or AI provider causes.
 | Accounts and sign-in             | Let staff use the dashboard securely                 | Contract or legitimate interest (operator's choice) | Staff: name, email, username, password hash, 2FA, passkeys, sessions, last sign-in IP  | None                                    | Until erasure; sessions as in the table above                                              |
 | Brain access and authorship      | Decide who reads and changes the brain, and who did  | Legitimate interest (Art. 6(1)(f))                  | Staff: principals, grants, API keys, proposals, gap reports, freezes, contract calls   | None                                    | The organisation's lifetime; contract calls 13 months; keys revoked at erasure                                       |
 | Approved repository ingestion   | Make authorised source material available to staff   | The controller determines its legal basis           | People named in source files: emails, phone numbers, IBANs and postal addresses       | People granted Restricted access        | Live index until source removal or the next sync after approval is withdrawn; retained history and attachments until their purge or source erasure |
-| Audit trail (`activity_log`)     | Accountability and security investigation            | Legitimate interest (Art. 6(1)(f))                  | Staff: actions, sign-in attempts                                                       | None                                    | At least 365 days for general activity and 730 days for security activity                                               |
+| Audit trail (`activity_log`)     | Accountability and security investigation            | Legitimate interest (Art. 6(1)(f))                  | Staff: actions, sign-in attempts                                                       | None                                    | At least 365 days for general activity and 730 days for security activity; the newest entries of each log and legal holds longer                                               |
 | AI assistant                     | Answer questions about the brain                     | Legitimate interest or consent (operator's choice)  | Staff: questions typed into the assistant                                              | The AI provider the operator configures | User deletion, erasure, or configured inactivity retention                                                |
 | Personal data export and erasure | Answer GDPR access, portability and erasure requests | Legal obligation (Art. 6(1)(c))                     | Staff: everything above                                                                | The person who asked                    | The `personal_data.exported` audit entry follows the audit retention                       |
 
@@ -75,7 +77,7 @@ Out of the box (Art. 25):
 - **Off until the operator turns it on:** the AI assistant, registration, API or MCP writes to
   the brain, and the Have I Been Pwned password check.
 - **Optional fields:** last name, username, passkeys and two-factor authentication.
-- **Retention:** the data retention setting governs general activity, with a 365-day minimum. Security activity is kept for the longer of that setting or 730 days. Notifications are pruned
+- **Retention:** the data retention setting governs general activity, with a 365-day minimum. Security activity is kept for the longer of that setting or 730 days. The newest entries of each log are kept past these ages; set **Latest entries kept per log** to `0` to turn that off. Notifications are pruned
   after 30 days and password resets expire on their own.
 - **Nothing leaves the server unless configured:** no telemetry; only the AI provider, the
   source remotes and, when turned on, Have I Been Pwned are contacted.
@@ -160,6 +162,9 @@ After upgrading an installation that previously erased accounts, run `php artisa
 Deleting a user (Users → Delete, or Profile → Delete account) runs `DeleteUserAction`: the account
 becomes an anonymised, soft-deleted tombstone; principals are detached, deactivated and renamed;
 their keys are revoked and renamed; sessions, notifications, password resets and assistant
-conversations are deleted; and the person's values are removed from the activity log payloads.
+conversations are deleted; and the person's values in the activity log are replaced with `erased`. A signed record of each
+erasure keeps the log verifiable. Entries under a legal hold stay unchanged. The erasure is then kept,
+encrypted, in `held_activity_erasures`. A daily task scrubs each entry after its hold ends and deletes
+the record when no held entry is left.
 Laravel Settings removes the person's own setting rows and clears their author reference from settings other people use.
 Native batch attribution is cleared for the person and their agents. Batch rows stay with their source until source removal or erasure.

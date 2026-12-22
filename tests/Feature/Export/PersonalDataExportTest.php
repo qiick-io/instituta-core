@@ -21,6 +21,7 @@ use App\Services\PersonalDataExportService;
 use App\Services\SettingsRepositoryService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Auth\Events\Failed;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -203,6 +204,9 @@ it('leaves out other people\'s data, secrets and internal digests', function ():
     Proposal::factory()->create(['proposed_by_principal_id' => $otherPrincipal->id, 'body' => 'Otherina draft body']);
     $decidedReport = gapReport($otherPrincipal, ['summary' => 'Otherina gap', 'question' => 'Otherina question', 'decided_by_user_id' => $user->id, 'decided_at' => now()]);
     activity()->causedByAnonymous()->useLog('auth')->event('failed')->withProperties(['identifier' => 'EXPORT-ME@example.test'])->log('Failed login attempt');
+    event(new Failed('web', null, ['email' => ' Export-Me@example.test', 'password' => 'typed']));
+    event(new Failed('web', null, ['email' => $other->email, 'password' => 'typed']));
+    expect(DB::table('activity_log')->where('event', 'failed')->latest('id')->value('properties'))->toContain('identifier_hash')->not->toContain($other->email);
     activity()->causedByAnonymous()->useLog('auth')->event('failed')->withProperties(['identifier' => $other->email])->log('Failed login attempt');
     activity()->causedBy($user)->performedOn($other)->event('updated')->withProperties(['attributes' => ['first_name' => 'Otherina']])->log('updated');
 
@@ -212,7 +216,7 @@ it('leaves out other people\'s data, secrets and internal digests', function ():
 
     expect(collect($instituta['api_keys']['rows'])->firstWhere('type', 'api_keys'))->toMatchArray(['id' => $issuedKey->id, 'action' => 'created'])
         ->and(collect($instituta['gap_reports']['rows'])->firstWhere('type', 'gap_reports'))->toMatchArray(['id' => $decidedReport, 'action' => 'decided', 'basis' => 'observed'])
-        ->and(collect($instituta['activity_log']['rows'])->where('event', 'failed'))->toHaveCount(1)
+        ->and(collect($instituta['activity_log']['rows'])->where('event', 'failed'))->toHaveCount(2)
         ->and(collect($instituta['activity_log']['rows'])->firstWhere('event', 'updated'))->toMatchArray(['subject_type' => 'User', 'caused_by_you' => true]);
 
     foreach ([

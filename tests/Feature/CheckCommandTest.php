@@ -53,6 +53,7 @@ it('rejects a recorded create migration with a missing proposal column', functio
 });
 
 it('blocks an upgrade when a folded create migration left the live schema stale', function (): void {
+    useSharedLockStore();
     Process::fake();
     Schema::dropColumns('proposals', ['materialisation_attempt']);
 

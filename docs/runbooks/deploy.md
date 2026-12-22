@@ -6,8 +6,8 @@ Commands in order, and what success looks like after each one (fleet convention 
 
 1. Back up the database, `.env` and private file storage first. [Backup runbook](../backup.md)
 2. Before installing the MySQL keyword projection or upgrading its format, drain the previous release's write-capable web and queue workers. Put the new release in place (`git checkout vX.Y.Z` or the new image) and install its dependencies (`composer install --no-dev --optimize-autoloader`, and `npm ci && npm run build` when the built assets ship with the release).
-3. Run `php artisan instituta:upgrade --force --no-interaction`. It runs migrations, permission sync, the MySQL keyword backfill when applicable, and queue restart. Success is a **zero exit status** and the line `Automated subset done.`. The upgrade **clears** any on-disk configuration cache first and re-executes in a fresh process if it found a cache. It uses this release's files and the target from CLI `--env` or process `APP_ENV`.
-   `instituta:upgrade` runs `instituta:check` and the Settings schema check immediately after migrating. After permission sync it runs `optimize:clear` and the Access, AI Conversations, API Keys, HTTP Basics, Outbound and MCP OAuth checks. You can run a failing check directly to see its full remediation message. Before restarting the queue on MySQL, the upgrade backfills an unbuilt, invalidated or outdated projection. Search keeps using a ready projection of the current version throughout a routine upgrade. During a backfill, search uses the slower compatible query. Rerunning the upgrade after an interruption resumes at the last completed item batch for that version.
+3. Run `php artisan instituta:upgrade --force --no-interaction`. It first checks `APP_KEY`, the cache locks, the activity log key and the room for sealing, and applies no migration if one fails. It has already removed the configuration cache by then, so run it in the new release's own directory. Start this release's web, queue and scheduler processes only after it succeeds. It runs migrations, permission sync, the MySQL keyword backfill when applicable, and queue restart. Success is a **zero exit status** and the line `Automated subset done.`. The upgrade **clears** any on-disk configuration cache first and re-executes in a fresh process if it found a cache. It uses this release's files and the target from CLI `--env` or process `APP_ENV`.
+   `instituta:upgrade` runs `instituta:check` and the Settings schema check immediately after migrating. After permission sync it runs `optimize:clear` and the Access, AI Conversations, API Keys, Audit, HTTP Basics, Outbound and MCP OAuth checks. You can run a failing check directly to see its full remediation message. Before restarting the queue on MySQL, the upgrade backfills an unbuilt, invalidated or outdated projection. Search keeps using a ready projection of the current version throughout a routine upgrade. During a backfill, search uses the slower compatible query. Rerunning the upgrade after an interruption resumes at the last completed item batch for that version.
 4. Rebuild the configuration cache in the **deploy pipeline** (not in `instituta:upgrade`), only when the cache build will select the same dotenv files as production boots:
    - Set `APP_ENV` in the **real process environment** (platform / host env vars, the way Laravel Cloud injects them), not only as a key inside `.env`. A value that exists only in `.env` can make `php artisan config:cache` load `.env.production` (or another `.env.{name}`) and bake the wrong database target into the cache.
    - Use the same exported `APP_ENV` (or explicit `--env=`) for build, `config:cache` / `optimize`, and runtime.
@@ -15,6 +15,16 @@ Commands in order, and what success looks like after each one (fleet convention 
    - If you cannot keep those inputs identical, **leave the deployment uncached** (`config:clear` / no `config:cache`) rather than shipping a wrong cache. Laravel Cloud does not persist deploy-time cache writes into the running app, so the build must still produce the cache that will ship when you do cache.
    If Artisan fails to boot on a stale cache before upgrade runs, prefer `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry. `APP_CONFIG_CACHE` pointing at a non-existent path is only a temporary bypass: clear or rebuild the real cache path before normal service.
 5. Check `GET /health/live` and `GET /health/ready` both return `200`, then sign in.
+
+### Activity log cutover
+
+The first deploy that brings `qiick/laravel-audit` needs the previous release out of the way, because its purge and its account erasure do not know legal holds or sealed entries. Later deploys do not need these steps.
+
+1. Stop the scheduler of the previous release, then its queue workers. Wait for running jobs to finish. On Laravel Cloud, turn off the scheduler and the background processes of the environment.
+2. Ask administrators not to delete accounts until step 4.
+3. Deploy and run `php artisan instituta:upgrade --force --no-interaction`. If it reports `Lock wait timeout exceeded`, a transaction still holds the activity log: run it again.
+4. Switch web traffic, and check that no process of the previous release is left.
+5. Start the queue workers, then the scheduler. Sealing starts within the hour. Afterwards `php artisan audit:verify` must succeed.
 
 ## Laravel Cloud
 
@@ -75,6 +85,11 @@ Turn **Browser Integrity Check** off for the Instituta environment. If Laravel C
 
 - Before switching to a build that predates queued source moves, pause move requests and drain queued moves with the current worker. Check that `SELECT COUNT(*) FROM sources WHERE scope_rewrite_id IS NOT NULL` returns zero. The current scheduler requeues a stale move when its queue lease expires.
 - **Code only** (the new release broke something, its migrations were expand-only, F21): on MySQL, run `php artisan instituta:index-mysql-keywords --invalidate --no-interaction` from the current release before switching to a build that predates the projection or uses a different projection version. Put the previous release back, run `composer install --no-dev`, `php artisan optimize:clear` and `php artisan queue:restart`. The schema stays. The next upgrade rebuilds the invalidated projection from `item_sections`.
+- **Activity log:** these limits apply when you go back to a build from before `qiick/laravel-audit`, from the moment the new release has run, even if nothing is sealed yet. Nothing in the previous build enforces them.
+  - Stop the scheduler and the queue workers before you switch, and **keep the scheduler stopped** while the previous build runs. Its daily `instituta:prune-activity` ignores legal holds and deletes the proofs of account erasures. Syncs and reminders stop with it, so keep the rollback short.
+  - **Do not delete accounts**, neither from Users nor from Profile. The previous build edits entries under legal hold and sealed entries.
+  - New entries are safe: the database puts them in the right chain.
+  - When you return, run the upgrade, start the scheduler last and run `php artisan audit:verify`. A break on an account deleted meanwhile is permanent, so note it in the incident record.
 - **Code and data** (a migration damaged data, or the release contracted a column): put the app in maintenance mode (`php artisan down`), restore the backup taken in step 1 ([backup](../backup.md)), put the previous release back, `php artisan up`.
 
 After a source imports personal data, a code-only rollback must use a build that enforces source approvals. For a build from before that feature, use a backup from before the first approval. Disabling an approval still leaves protected revisions that an older build cannot guard.

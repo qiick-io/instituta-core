@@ -27,6 +27,8 @@ use App\Policies\RolePolicy;
 use App\Policies\SettingPolicy;
 use App\Policies\UserGroupPolicy;
 use App\Services\ActivityEventLoggerService;
+use App\Services\ActivityRetentionService;
+use App\Services\AuditActorResolverService;
 use App\Services\Authorization\AccessSupportService;
 use App\Services\Authorization\BrainAuthorizationMemoService;
 use App\Services\Authorization\BrainGrantGovernanceService;
@@ -43,6 +45,7 @@ use App\Services\Search\SqliteFts5SearchDriver;
 use App\Services\Search\UnsupportedSearchDriver;
 use App\Services\SessionBootstrapService;
 use App\Services\SettingsRepositoryService;
+use App\Services\SignInIdentifierService;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
@@ -50,6 +53,7 @@ use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\ConnectionEstablished;
@@ -84,8 +88,11 @@ use Qiick\Access\Contracts\TwoFactorResponderContract;
 use Qiick\Access\Laravel\SpatieTeamContext;
 use Qiick\Access\Resources\ResourceRegistryService;
 use Qiick\AiConversations\Contracts\ConversationPolicyContract;
+use Qiick\Audit\Contracts\AuditActorResolverContract;
+use Qiick\Settings\Contracts\SettingsChangeRecorderContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\ScopeRegistry;
+use Qiick\Settings\Support\NullSettingsChangeRecorder;
 use Spatie\Activitylog\Facades\Activity as ActivityFacade;
 use Spatie\Permission\Models\Permission;
 use Symfony\Component\HttpFoundation\Response;
@@ -112,6 +119,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(SettingsRepositoryService::class);
         $this->app->tag(SettingsRepositoryService::class, SettingsSchemaContract::class);
         $this->app->singleton(AccessSupportService::class);
+        $this->app->bind(AuditActorResolverContract::class, AuditActorResolverService::class);
         $this->app->bind(TeamContextContract::class, SpatieTeamContext::class);
         $this->app->scoped(BrainPerimeterActorResolverService::class);
         $this->app->alias(BrainPerimeterActorResolverService::class, PerimeterActorResolverContract::class);
@@ -231,7 +239,23 @@ class AppServiceProvider extends ServiceProvider
     protected function configureActivityLogging(): void
     {
         ActivityFacade::beforeLogging(function (Activity $activity): void {
-            app(ActivityEventLoggerService::class)->addRequestMetadata($activity);
+            app(ActivityEventLoggerService::class)->addOrganisation($activity);
+        });
+
+        // laravel-audit would log every setting with its value, including the never-ingest tokens and
+        // the setup link. The settings pages log the changed keys instead.
+        $this->app->bind(SettingsChangeRecorderContract::class, NullSettingsChangeRecorder::class);
+
+        // Scheduled or by hand, a purge deletes activity with the policy of Settings → General.
+        Event::listen(CommandStarting::class, static function (CommandStarting $event): void {
+            // Scheduled or by hand: a seal rewrites the whole unsealed backlog.
+            if ($event->command === 'audit:seal') {
+                app(ActivityRetentionService::class)->assertRoomForSeal();
+            }
+
+            if (in_array($event->command, ActivityRetentionService::PURGE_COMMANDS, true)) {
+                app(ActivityRetentionService::class)->applyPolicy();
+            }
         });
     }
 
@@ -254,7 +278,8 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Event::listen(Logout::class, function (Logout $event): void {
-            if (! $event->user instanceof User) {
+            // An erased account must not get a new entry with its IP address.
+            if (! $event->user instanceof User || $event->user->trashed()) {
                 return;
             }
 
@@ -275,7 +300,8 @@ class AppServiceProvider extends ServiceProvider
                 ->useLog('auth')
                 ->event('failed')
                 ->withProperties([
-                    'identifier' => is_string($identifier) ? $identifier : null,
+                    // Never the typed value: people also type passwords and other people's addresses here.
+                    'identifier_hash' => is_string($identifier) ? app(SignInIdentifierService::class)->hash($identifier) : null,
                 ])
                 ->log('Failed login attempt');
         });

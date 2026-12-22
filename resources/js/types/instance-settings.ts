@@ -21,7 +21,9 @@ export type InstanceSettingsForm = {
     app_name: string | null;
     description: string | null;
     report_bug_url: string | null;
+    activity_keep_latest: number;
     activity_retention_days: number;
+    activity_max_rows: number | null;
     default_language: string;
     default_appearance: DefaultAppearance;
     login_max_attempts: number;
@@ -31,3 +33,19 @@ export type InstanceSettingsForm = {
     password_reject_compromised: boolean;
     ingest_denylist: string[];
 };
+
+/** The activity log purge as Settings → General shows it (ActivityRetentionService). */
+export type ActivityRetention = {
+    minimumAgeDays: number;
+    securityMinimumAgeDays: number;
+    securityLogNames: string[];
+    lastPurge: {
+        at: string | null;
+        isSuccessful: boolean;
+        deletedRows: number | null;
+        isOverLimit: boolean;
+    } | null;
+};
+
+/** The result of `audit:check`. */
+export type ActivityRetentionReadiness = { isReady: boolean; message: string };

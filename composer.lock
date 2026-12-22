@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "92bf56289cec4cebb8925ffbb25a002e",
+    "content-hash": "37fa1a2b9074830f6ef4dcdf696b79a8",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -5914,6 +5914,85 @@
             },
             "time": "2026-12-22T14:00:53+00:00",
             "published-time": "2026-12-22T14:01:07+00:00"
+        },
+        {
+            "name": "qiick/laravel-audit",
+            "version": "v1.0.0-rc.6",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/qiick-io/laravel-audit.git",
+                "reference": "bca953033d5f4869a8a85030a11d60b85f6c245c"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/qiick-io/laravel-audit/zipball/bca953033d5f4869a8a85030a11d60b85f6c245c",
+                "reference": "bca953033d5f4869a8a85030a11d60b85f6c245c",
+                "shasum": ""
+            },
+            "require": {
+                "composer-runtime-api": "^2.0",
+                "ext-intl": "*",
+                "ext-mbstring": "*",
+                "illuminate/console": "^12.0 || ^13.0",
+                "illuminate/contracts": "^12.0 || ^13.0",
+                "illuminate/database": "^12.0 || ^13.0",
+                "illuminate/http": "^12.0 || ^13.0",
+                "illuminate/support": "^12.0 || ^13.0",
+                "php": "^8.4",
+                "spatie/laravel-activitylog": "^5.1.3"
+            },
+            "require-dev": {
+                "larastan/larastan": "^3.3",
+                "laravel/pint": "^1.30",
+                "nunomaduro/collision": "^8.5",
+                "orchestra/testbench": "^10.0 || ^11.0",
+                "pestphp/pest": "^4.0",
+                "pestphp/pest-plugin-mutate": "^4.0",
+                "phpstan/phpstan": "^2.1"
+            },
+            "suggest": {
+                "qiick/laravel-access": "Fills actor_kind from its ActorResolverContract.",
+                "qiick/laravel-settings": "Its writes are recorded in the settings log through SettingsChangeRecorderContract."
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "Qiick\\Audit\\Laravel\\AuditServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Qiick\\Audit\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Qiick",
+                    "homepage": "https://qiick.io"
+                }
+            ],
+            "description": "Shared audit log for qiick Laravel products: the activity_log table, a secret-safe logging trait, server-side attribution, GDPR anonymisation and two-floor retention.",
+            "homepage": "https://github.com/qiick-io/laravel-audit",
+            "keywords": [
+                "Audit",
+                "activity-log",
+                "gdpr",
+                "laravel",
+                "qiick",
+                "security"
+            ],
+            "support": {
+                "issues": "https://github.com/qiick-io/laravel-audit/issues",
+                "source": "https://github.com/qiick-io/laravel-audit"
+            },
+            "time": "2026-12-22T21:18:31+00:00",
+            "published-time": "2026-12-22T21:18:41+00:00"
         },
         {
             "name": "qiick/laravel-http-basics",
@@ -16738,6 +16817,7 @@
         "qiick/laravel-access": 5,
         "qiick/laravel-ai-conversations": 20,
         "qiick/laravel-api-keys": 5,
+        "qiick/laravel-audit": 5,
         "qiick/laravel-http-basics": 5,
         "qiick/laravel-mcp-oauth": 5,
         "qiick/laravel-outbound": 5,

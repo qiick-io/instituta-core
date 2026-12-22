@@ -55,6 +55,24 @@ return [
         'replay_ttl_seconds' => (int) env('INSTITUTA_WEBHOOK_REPLAY_TTL_SECONDS', 86400),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Activity log retention defaults
+    |--------------------------------------------------------------------------
+    |
+    | Used until a super-admin saves Settings → General. The entry limits are sized
+    | for a 1 GB MySQL: 25,000 entries take about 90 MB, indexes and hash chain included.
+    |
+    */
+
+    'activity_retention' => [
+        'max_age_days' => (int) env('ACTIVITYLOG_CLEAN_AFTER_DAYS', 365),
+        'keep_latest' => 2_000,
+        'max_rows' => 25_000,
+        // Free database space you vouch for. A database server does not report it to its clients.
+        'seal_max_megabytes' => (int) env('INSTITUTA_ACTIVITY_SEAL_MAX_MB', 100),
+    ],
+
     'snapshot_retention' => [
         'session_days' => 30,
         'snapshot_days' => 90,

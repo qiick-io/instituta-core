@@ -221,3 +221,9 @@ function writeGroupFixture(UserGroup $group, Closure $mutation): void
 {
     $group->getConnection()->transaction(fn () => app(ResourceRoleWriteContextService::class)->run($group, $mutation));
 }
+
+/** laravel-audit refuses the array store of the suite, because other processes cannot see its locks. */
+function useSharedLockStore(): void
+{
+    config(['cache.default' => 'database']);
+}

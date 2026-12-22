@@ -14,6 +14,28 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## Activity log retention
+
+Run the normal upgrade. The migration adds the `qiick/laravel-audit` columns and indexes to `activity_log` and keeps every row. On MySQL the current release can keep writing meanwhile. If a long transaction holds the table, the migration stops after five seconds instead of blocking writes. Run the upgrade again to continue.
+
+Check these settings before you deploy. The upgrade checks them again, and `APP_KEY`, before the first migration. If one is wrong, no migration is applied:
+
+- **`CACHE_STORE` must be `database` or `redis`**, with the same store and prefix on every process. The upgrade refuses `array` and `null`.
+- **`ACTIVITYLOG_ENABLED=false` and `ACTIVITYLOG_BUFFER_ENABLED=true` stop a production boot.** Remove them if you set them.
+- **`AUDIT_CHAIN_KEY` must not be blank.** Leave it unset, or supply a 32-byte key.
+
+The saved maximum age is kept. The newest 2,000 entries of each log now stay even past that age. The `security`, `access` and `api-keys` logs are kept for at least 730 days, as `auth` already was. A default limit of 25,000 entries applies unless your maximum age is above 365 days. [Retention settings](configuration.md#activity-log-retention)
+
+The scheduler now runs `audit:prune` at 03:00 UTC. `instituta:prune-activity` is gone, so replace it in any external cron.
+
+**Switching over.** Use the [drained deploy](runbooks/deploy.md#activity-log-cutover): stop the scheduler and the queue workers, upgrade, then start the new release. Entries the previous release still writes meanwhile join the chain of their organisation.
+
+The first `audit:seal` runs within an hour of the new scheduler starting and links all existing entries. Sealing needs up to 2.8 KB of database space per entry. The upgrade and every seal refuse to run when the entries not sealed yet need more than 100 MB, about 37,000 entries. Check the free space of the database, then raise `INSTITUTA_ACTIVITY_SEAL_MAX_MB`.
+
+**Rolling back** needs no schema change, but the previous release can damage the evidence even before the first seal. [Follow the rollback steps](runbooks/deploy.md#rollback).
+
+Failed sign-ins now store a keyed hash of the typed email or username. The hash is a pseudonym: the application can match it to an account. Older entries keep the typed value until the purge deletes them.
+
 ## Brain usage history
 
 Run the normal upgrade. It adds columns to `contract_calls` and creates the daily usage tables. Recording starts with the new release. Calls made before it are counted by day, without a client label or sections. The first rollup counts all existing calls in small batches. Sections are stored as hashes keyed with `APP_KEY`, so a [key rotation](runbooks/secrets.md#brain-usage-after-an-app_key-rotation) starts new section histories.

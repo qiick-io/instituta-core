@@ -206,7 +206,6 @@ final class CreateApiKeyAction
                 ->causedBy($createdBy ?? $principal->user)
                 ->event('created')
                 ->withProperties([
-                    'api_key_id' => $key->id,
                     'name' => $key->name,
                     'scopes' => $key->scopes,
                     'key_prefix' => $key->key_prefix,

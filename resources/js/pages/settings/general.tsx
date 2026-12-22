@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import InstanceSettingsController from '@/actions/App/Http/Controllers/Settings/InstanceSettingsController';
 import Heading from '@/components/heading';
+import { ActivityRetentionSection } from '@/components/settings/activity-retention-section';
 import { SettingsFormActions } from '@/components/settings-form-actions';
 import { UnsavedChangesGuard } from '@/components/unsaved-changes-guard';
 import {
@@ -16,18 +17,29 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
 import { edit as editInstance } from '@/routes/instance';
-import type { InstanceSettingsForm } from '@/types';
+import type {
+    ActivityRetention,
+    ActivityRetentionReadiness,
+    InstanceSettingsForm,
+} from '@/types';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 
 type GeneralInstanceSettings = Pick<
     InstanceSettingsForm,
-    'app_name' | 'description' | 'report_bug_url' | 'activity_retention_days'
+    | 'app_name'
+    | 'description'
+    | 'report_bug_url'
+    | 'activity_keep_latest'
+    | 'activity_retention_days'
+    | 'activity_max_rows'
 >;
 
 type Props = {
     instance: GeneralInstanceSettings;
     organisationName: string | null;
+    activityRetention: ActivityRetention;
+    activityRetentionReadiness?: ActivityRetentionReadiness;
 };
 
 function buildFormState(
@@ -39,7 +51,9 @@ function buildFormState(
         app_name: instance.app_name ?? '',
         description: instance.description ?? '',
         report_bug_url: instance.report_bug_url ?? '',
-        activity_retention_days: instance.activity_retention_days,
+        activity_keep_latest: String(instance.activity_keep_latest),
+        activity_retention_days: String(instance.activity_retention_days),
+        activity_max_rows: String(instance.activity_max_rows ?? ''),
     };
 }
 
@@ -50,6 +64,8 @@ function buildFormState(
 export default function InstanceSettingsPage({
     instance,
     organisationName,
+    activityRetention,
+    activityRetentionReadiness,
 }: Props) {
     const { t } = useTranslation();
     const layoutProps = {
@@ -72,7 +88,9 @@ export default function InstanceSettingsPage({
         form.app_name !== initialForm.app_name ||
         form.description !== initialForm.description ||
         form.report_bug_url !== initialForm.report_bug_url ||
-        form.activity_retention_days !== initialForm.activity_retention_days;
+        form.activity_keep_latest !== initialForm.activity_keep_latest ||
+        form.activity_retention_days !== initialForm.activity_retention_days ||
+        form.activity_max_rows !== initialForm.activity_max_rows;
 
     return (
         <AppLayout {...layoutProps}>
@@ -271,73 +289,18 @@ export default function InstanceSettingsPage({
 
                                     <Separator />
 
-                                    <div className="space-y-6">
-                                        <Heading
-                                            variant="small"
-                                            title={t(
-                                                'settings.instance.retentionTitle',
-                                            )}
-                                            description={t(
-                                                'settings.instance.retentionDescription',
-                                            )}
-                                        />
-
-                                        <FieldGroup className="gap-6">
-                                            <Field
-                                                data-invalid={
-                                                    errors.activity_retention_days
-                                                        ? true
-                                                        : undefined
-                                                }
-                                            >
-                                                <FieldLabel htmlFor="activity_retention_days">
-                                                    {t(
-                                                        'settings.instance.activityRetentionDays',
-                                                    )}
-                                                </FieldLabel>
-                                                <Input
-                                                    id="activity_retention_days"
-                                                    name="activity_retention_days"
-                                                    type="number"
-                                                    min={365}
-                                                    max={3650}
-                                                    value={
-                                                        form.activity_retention_days
-                                                    }
-                                                    onChange={(event) =>
-                                                        setForm((current) => ({
-                                                            ...current,
-                                                            activity_retention_days:
-                                                                Number(
-                                                                    event.target
-                                                                        .value,
-                                                                ),
-                                                        }))
-                                                    }
-                                                    aria-invalid={
-                                                        errors.activity_retention_days
-                                                            ? true
-                                                            : undefined
-                                                    }
-                                                    aria-describedby={
-                                                        errors.activity_retention_days
-                                                            ? 'instance-activity-retention-error'
-                                                            : 'instance-activity-retention-hint'
-                                                    }
-                                                />
-                                                <FieldDescription id="instance-activity-retention-hint">
-                                                    {t(
-                                                        'settings.instance.activityRetentionDaysHint',
-                                                    )}
-                                                </FieldDescription>
-                                                <FieldError id="instance-activity-retention-error">
-                                                    {
-                                                        errors.activity_retention_days
-                                                    }
-                                                </FieldError>
-                                            </Field>
-                                        </FieldGroup>
-                                    </div>
+                                    <ActivityRetentionSection
+                                        values={form}
+                                        onChange={(field, value) =>
+                                            setForm((current) => ({
+                                                ...current,
+                                                [field]: value,
+                                            }))
+                                        }
+                                        retention={activityRetention}
+                                        readiness={activityRetentionReadiness}
+                                        errors={errors}
+                                    />
 
                                     <SettingsFormActions
                                         processing={processing}

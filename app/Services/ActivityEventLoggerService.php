@@ -17,6 +17,7 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
+use Qiick\Audit\Actions\LogActivityAction;
 
 /**
  * Explicit activity events that are not plain model attribute changes.
@@ -84,15 +85,21 @@ final class ActivityEventLoggerService
             $activity->properties = collect($properties);
         }
 
-        $this->addRequestMetadata($activity);
-        $activity->save();
+        $isBuffered = config('activitylog.buffer.enabled');
+        config(['activitylog.buffer.enabled' => false]);
+
+        try {
+            app(LogActivityAction::class)->execute($activity, $description);
+        } finally {
+            config(['activitylog.buffer.enabled' => $isBuffered]);
+        }
     }
 
     /**
-     * The IP address, user agent and organisation every activity entry carries. Spatie's
-     * beforeLogging callback and logDurably() both call it, so no write path skips them.
+     * The organisation every activity entry carries, from the beforeLogging callback that every
+     * write path runs. laravel-audit adds the request and credential details itself.
      */
-    public function addRequestMetadata(Activity $activity): void
+    public function addOrganisation(Activity $activity): void
     {
         $properties = collect($activity->properties ?? []);
         $organisationId = app(ActivityOrganisationResolverService::class)->resolve(
@@ -105,8 +112,6 @@ final class ActivityEventLoggerService
         }
 
         $activity->properties = $properties->merge([
-            'ip' => request()->ip(),
-            'user_agent' => request()->userAgent(),
             'organisation_id' => $organisationId ?? $properties->get('organisation_id'),
         ]);
     }
