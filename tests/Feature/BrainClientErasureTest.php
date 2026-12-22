@@ -185,7 +185,7 @@ it('erases client A content and keys without touching client B or own company', 
     // An organisation-wide key can read both clients in one call.
     $wideCall = ContractCall::factory()->create([
         'principal_id' => null, 'organisation_id' => $org->id, 'scope_id' => $org->id, 'tool_or_endpoint' => 'instituta_context',
-        'client_type' => 'claude', 'target_product_id' => $productA->id, 'sections' => [$itemA->id => ['client-a'], $itemB->id => ['client-b']],
+        'client_type' => 'claude', 'target_product_id' => $productA->id, 'sections' => [$itemA->id => ['a'], $itemB->id => ['b']],
     ]);
     app(RollUpBrainUsageAction::class)->execute();
     $this->assertDatabaseHas('brain_call_days', ['product_id' => $productA->id, 'company_id' => $clientA->id]);
@@ -207,8 +207,10 @@ it('erases client A content and keys without touching client B or own company', 
     $this->assertDatabaseMissing('brain_call_days', ['company_id' => $clientA->id]);
     $this->assertDatabaseMissing('brain_item_days', ['item_id' => $itemA->id]);
     $this->assertDatabaseHas('brain_item_days', ['item_id' => $itemB->id]);
-    expect($wideCall->refresh()->target_product_id)->toBeNull()
-        ->and($wideCall->sections)->toBe([$itemB->id => ['client-b']]);
+    expect($wideCall->refresh()->target_product_id)->toBeNull();
+    // A later run cannot bring the erased totals back, even for calls it had not counted yet.
+    app(RollUpBrainUsageAction::class)->execute();
+    $this->assertDatabaseMissing('brain_call_days', ['product_id' => $productA->id]);
 
     $reconcile->execute();
     $this->assertDatabaseMissing('sources', ['company_id' => $clientA->id]);

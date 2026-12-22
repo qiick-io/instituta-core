@@ -39,6 +39,7 @@ use Illuminate\Support\Carbon;
  * @property VisibilityEnum|null $top_visibility
  * @property array<string, list<string>>|null $sections
  * @property bool $is_task_start
+ * @property Carbon|null $rolled_up_at
  * @property Carbon $called_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -85,6 +86,7 @@ class ContractCall extends Model
             'top_visibility' => VisibilityEnum::class,
             'sections' => 'array',
             'is_task_start' => 'boolean',
+            'rolled_up_at' => 'datetime',
             'called_at' => 'datetime',
         ];
     }

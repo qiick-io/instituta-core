@@ -268,7 +268,7 @@ final class IndexedContractService
             )));
 
             $this->audit->recordRead('instituta_search', $perimeter, $apiKey, $itemIds, usage: new BrainCallUsageData(
-                BrainCallUsageData::anchorsByItem(array_map(static fn (array $hit): array => [$hit['id'], $hit['anchor']], $results)),
+                BrainCallUsageData::sectionKeys(array_map(static fn (array $hit): array => [$hit['id'], $hit['anchor']], $results)),
                 VisibilityEnum::mostRestricted(array_column($results, '_visibility')),
                 $visibleProduct?->id,
                 isLowRelevance: $this->isLowRelevance($modeUsed, $results),
@@ -308,15 +308,16 @@ final class IndexedContractService
     ): array {
         $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
 
+        $suppliedSession = request()->attributes->get(ContractAuditService::SESSION_ATTRIBUTE);
         $recall = app(AgentLessonRecallService::class);
-        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $snapshot, $recall): array {
+        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $snapshot, $recall, $suppliedSession): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $read->freeze === null) {
                 $vault = $this->snapshots()->latest($perimeter);
             }
 
             [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding);
-            $session = $vault !== null && $snapshot?->id === $vault->id ? $lessonRecall?->session : null;
+            $session = $vault !== null && $snapshot?->id === $vault->id ? $suppliedSession : null;
             $lessons = $lessonRecall !== null && $apiKey !== null && $vault !== null
                 ? $recall->select($payload, $perimeter, $apiKey, $lessonRecall, $vault, $area, $session)
                 : [];
@@ -324,7 +325,6 @@ final class IndexedContractService
             return [$payload, $vault, $session, $lessons, $usage];
         }, $embeddingTimeoutSeconds);
 
-        $reusedSession = $session;
         if ($vault !== null) {
             $payload['snapshot'] = $vault->label;
             $session = $apiKey === null ? null : ($session ?? $this->snapshots()->mint($perimeter, $apiKey, $vault));
@@ -337,7 +337,7 @@ final class IndexedContractService
             $usage->forTask(
                 $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity,
                 $session,
-                isTaskStart: $session !== null && $reusedSession === null,
+                isTaskStart: $suppliedSession === null,
             ),
         );
 
@@ -547,9 +547,9 @@ final class IndexedContractService
             ];
         }
 
-        $usedSections = BrainCallUsageData::anchorsByItem([
+        $usedSections = BrainCallUsageData::sectionKeys([
             // A rule is only projected when its statement is the whole item.
-            ...array_map(static fn (array $rule): array => [$rule['item'], ''], $rules),
+            ...array_map(static fn (array $rule): array => [$rule['item'], null], $rules),
             ...array_map(static fn (array $section): array => [$section['item'], $section['anchor']], $sections),
         ]);
         foreach (array_keys($usedSections) as $itemId) {
@@ -1118,7 +1118,9 @@ final class IndexedContractService
                 $payload['response_token_estimate'] = TokenEstimator::forText((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             }
 
-            $this->audit->recordRead('instituta_get', $perimeter, $apiKey, [$item->id], usage: new BrainCallUsageData([$item->id => ['']], $item->visibility));
+            $this->audit->recordRead('instituta_get', $perimeter, $apiKey, [$item->id], usage: new BrainCallUsageData(
+                BrainCallUsageData::sectionKeys([[$item->id, null]]), $item->visibility,
+            ));
 
             return $payload;
         });
@@ -1141,10 +1143,9 @@ final class IndexedContractService
             $section = $item === null ? null : $this->readSection($item, $anchor);
             $this->audit->recordRead(
                 'instituta_get_section', $perimeter, $apiKey, $item === null ? [] : [$item->id],
-                // Record the stored anchor. The requested one is caller text.
                 usage: $item === null || $section === null
                     ? new BrainCallUsageData(null)
-                    : new BrainCallUsageData([$item->id => [$section->anchor]], $item->visibility),
+                    : new BrainCallUsageData(BrainCallUsageData::sectionKeys([[$item->id, $section->anchor]]), $item->visibility),
             );
 
             return $item === null || $section === null ? null : $this->sectionPayload($item, $section, $read);
@@ -1205,7 +1206,7 @@ final class IndexedContractService
             }
 
             $this->audit->recordRead('instituta_get_sections', $perimeter, $apiKey, array_values(array_unique($readItemIds)), usage: new BrainCallUsageData(
-                $readSections === [] ? null : BrainCallUsageData::anchorsByItem($readSections),
+                $readSections === [] ? null : BrainCallUsageData::sectionKeys($readSections),
                 VisibilityEnum::mostRestricted($visibilities),
             ));
 

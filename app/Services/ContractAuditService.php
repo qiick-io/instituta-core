@@ -20,7 +20,7 @@ use PDOException;
  */
 final class ContractAuditService
 {
-    /** Request attribute holding the validated context session that a search or read reuses. */
+    /** Request attribute holding the validated context session that a call reuses. */
     public const string SESSION_ATTRIBUTE = 'instituta.session';
 
     public function __construct(

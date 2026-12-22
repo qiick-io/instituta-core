@@ -16,9 +16,9 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 ## Brain usage history
 
-Run the normal upgrade. It adds columns to `contract_calls` and creates the daily usage tables. Recording starts with the new release. Calls made before it are counted by day, without a client label or sections.
+Run the normal upgrade. It adds columns to `contract_calls` and creates the daily usage tables. Recording starts with the new release. Calls made before it are counted by day, without a client label or sections. The first rollup counts all existing calls in small batches. Sections are stored as hashes keyed with `APP_KEY`, so a new key starts new section histories.
 
-**Brain calls are now deleted after 13 months.** They were kept for the organisation's lifetime before. Session replay and the personal data export no longer show older calls. Export them before upgrading if you must keep them longer. Daily totals are kept for 25 months. The scheduler runs `instituta:roll-up-brain-stats` every hour and `instituta:prune-brain-stats` every day. Use `php artisan instituta:prune-brain-stats --dry-run` to see what a prune would delete.
+**Brain calls are now deleted after 13 months.** They were kept for the organisation's lifetime before. Session replay and the personal data export no longer show older calls. Export them before upgrading if you must keep them longer. A call is deleted only after the daily totals include it. Daily totals are kept for 25 months. The scheduler runs `instituta:roll-up-brain-stats` every hour and `instituta:prune-brain-stats` every day. Use `php artisan instituta:prune-brain-stats --dry-run` to see what a prune would delete.
 
 ## Agent lesson recall
 

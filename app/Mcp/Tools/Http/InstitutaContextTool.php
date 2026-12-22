@@ -121,7 +121,6 @@ class InstitutaContextTool extends Tool
         $area = $request->get('area');
         $activity = $request->get('activity_type');
         $focus = $request->get('lesson_focus');
-        $session = $request->get('session');
 
         if ($productId !== null && ! is_string($productId)) {
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a string.'));
@@ -145,7 +144,7 @@ class InstitutaContextTool extends Tool
                 is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
-                lessonRecall: new AgentLessonRecallData($activity, $focus, is_string($session) ? $session : null),
+                lessonRecall: new AgentLessonRecallData($activity, $focus),
             ));
         } catch (McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;

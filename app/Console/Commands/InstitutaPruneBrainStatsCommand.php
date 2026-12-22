@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Actions\RollUpBrainUsageAction;
 use App\Models\ContractCall;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
@@ -15,6 +14,8 @@ final class InstitutaPruneBrainStatsCommand extends Command
 {
     private const int CALL_RETENTION_MONTHS = 13;
 
+    private const int TOTAL_RETENTION_MONTHS = 25;
+
     private const int BATCH_SIZE = 1000;
 
     protected $signature = 'instituta:prune-brain-stats {--dry-run : Count records eligible for pruning}';
@@ -24,8 +25,10 @@ final class InstitutaPruneBrainStatsCommand extends Command
     public function handle(): int
     {
         $today = CarbonImmutable::now('UTC')->startOfDay();
-        $calls = ContractCall::query()->where('called_at', '<', $today->subMonthsNoOverflow(self::CALL_RETENTION_MONTHS));
-        $firstKeptDay = $today->subMonthsNoOverflow(RollUpBrainUsageAction::AGGREGATE_RETENTION_MONTHS)->toDateString();
+        // A call waits for the rollup, however late. Calls without an organisation have no totals.
+        $calls = ContractCall::query()->where('called_at', '<', $today->subMonthsNoOverflow(self::CALL_RETENTION_MONTHS))
+            ->where(fn ($counted) => $counted->whereNotNull('rolled_up_at')->orWhereNull('organisation_id'));
+        $firstKeptDay = $today->subMonthsNoOverflow(self::TOTAL_RETENTION_MONTHS)->toDateString();
         $isDryRun = (bool) $this->option('dry-run');
 
         $deletedCalls = $isDryRun ? $calls->count() : 0;
@@ -34,7 +37,7 @@ final class InstitutaPruneBrainStatsCommand extends Command
         }
 
         $deletedTotals = 0;
-        foreach (['brain_call_days', 'brain_item_days', 'brain_usage_days'] as $table) {
+        foreach (['brain_call_days', 'brain_item_days'] as $table) {
             $expired = DB::table($table)->where('day', '<', $firstKeptDay);
             if ($isDryRun) {
                 $deletedTotals += $expired->count();

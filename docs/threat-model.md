@@ -8,9 +8,9 @@ The account change and deletion of revoked sessions share a transaction when ses
 
 ## Brain usage history
 
-Each context, search and read call records which items and section anchors it returned. The caller's question, requested anchors and client name are untrusted text and are not stored. An anchor is copied from the indexed section, and a client name only selects one label from a fixed list. The client reports its own name, so the label is not evidence of identity and grants no access.
+Each context, search and read call records which items and sections it returned. The caller's question, requested anchors and client name are untrusted text and are not stored. A section anchor is made from its heading, which can name a person, so it is stored as a hash keyed with the application key. A client name only selects one label from a fixed list. The client reports its own name, so the label is not evidence of identity and grants no access.
 
-Daily totals are not filtered by perimeter. `top_visibility` keeps the highest visibility among the returned items, so a reader of the totals can exclude calls above a viewer's limit. Code that displays item totals must join the live perimeter query. Client erasure deletes the client's totals and removes its products, items and anchors from calls made with organisation-wide keys.
+Daily totals are not filtered by perimeter. `top_visibility` keeps the highest visibility among the returned items, so a reader of the totals can exclude calls above a viewer's limit. Code that displays item totals must join the live perimeter query. Client erasure deletes the client's totals and detaches its products from calls made with organisation-wide keys. Erasure, the rollup and lesson deliveries lock the organisation first, so a total cannot return after erasure.
 
 ## Agent lesson capture
 

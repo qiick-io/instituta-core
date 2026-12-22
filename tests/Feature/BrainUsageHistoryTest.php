@@ -5,14 +5,17 @@ declare(strict_types=1);
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\PublishVaultSnapshotAction;
+use App\Actions\RecordAgentLessonDeliveryAction;
 use App\Actions\RollUpBrainUsageAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\BrainCallUsageData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\BrainClientTypeEnum;
 use App\Enums\BrainResultKindEnum;
+use App\Enums\OffboardingStatusEnum;
 use App\Models\AgentLesson;
 use App\Models\AgentSession;
 use App\Models\ApiKey;
@@ -20,13 +23,13 @@ use App\Models\Company;
 use App\Models\ContractCall;
 use App\Models\Item;
 use App\Models\ItemSection;
+use App\Models\OffboardingRequest;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\VaultVersion;
-use App\Services\AgentLessonService;
 use App\Services\BrainRequestScopeService;
 use App\Services\IndexedContractService;
 use Illuminate\Http\Request;
@@ -102,22 +105,20 @@ it('records what context, search and read returned without storing any text', fu
     $call('instituta_read', ['sections' => [['item' => $item->id, 'anchor' => 'caller-text'], ['item' => $item->id, 'anchor' => $section->anchor]]]);
     $call('instituta_read', ['id' => $item->id, 'anchor' => 'caller-text']);
 
+    $served = [$item->id => [BrainCallUsageData::sectionKey($item->id, 'refund-window')]];
     $rows = ContractCall::query()->orderBy('id')->get();
     expect($rows)->toHaveCount(7)
         ->and($rows->pluck('client_type')->unique()->all())->toBe([BrainClientTypeEnum::Claude])
         ->and($rows->pluck('agent_session_id')->all())->toBe([$session, $session, $session, $session, null, null, null])
         ->and($rows->pluck('is_task_start')->all())->toBe([true, false, false, false, false, false, false])
-        ->and($rows->pluck('sections')->all())->toBe([
-            [$item->id => ['refund-window']], [$item->id => ['refund-window']], [$item->id => ['refund-window']],
-            [$item->id => ['refund-window']], [$item->id => ['']], [$item->id => ['refund-window']], null,
-        ])
+        ->and($rows->pluck('sections')->all())->toBe([$served, $served, $served, $served, [$item->id => ['']], $served, null])
         ->and($rows[0]->target_product_id)->toBe($this->product->id)
         ->and($rows[0]->result_kind)->toBeIn([BrainResultKindEnum::Governing, BrainResultKindEnum::Evidence])
         ->and($rows[0]->top_visibility)->toBe(VisibilityEnum::Internal)
         ->and($rows[2]->result_kind)->toBeNull();
 
     $stored = json_encode($rows->map->getAttributes());
-    foreach (['zebrafish', 'Jane', 'thirty days', 'Refund', 'caller-text'] as $text) {
+    foreach (['zebrafish', 'Jane', 'thirty days', 'Refund', 'refund-window', 'caller-text'] as $text) {
         expect($stored)->not->toContain($text);
     }
 });
@@ -132,7 +133,9 @@ it('marks a context call as empty and keeps relevance unmeasured when nothing ma
         ->and($call->top_visibility)->toBeNull()
         ->and($call->sections)->toBe([])
         ->and($call->client_type)->toBe(BrainClientTypeEnum::Assistant)
-        ->and($call->is_task_start)->toBeFalse();
+        // Without a published snapshot there is no session, and the task still counts.
+        ->and($call->agent_session_id)->toBeNull()
+        ->and($call->is_task_start)->toBeTrue();
 });
 
 function ownerPerimeterForUsage(): PerimeterData
@@ -166,8 +169,8 @@ it('keeps people, keys, sessions and free text out of the daily tables', functio
         'day', 'bucket', 'organisation_id', 'company_id', 'product_id', 'operation', 'client_type', 'activity_type', 'top_visibility',
         'calls', 'tasks', 'governing_calls', 'evidence_calls', 'empty_calls', 'relevance_measured_calls', 'low_relevance_calls',
     ])->and(Schema::getColumnListing('brain_item_days'))->toEqualCanonicalizing([
-        'item_id', 'day', 'anchor', 'organisation_id', 'context_hits', 'search_hits', 'read_hits', 'lesson_deliveries',
-    ])->and(Schema::getColumnListing('brain_usage_days'))->toEqualCanonicalizing(['day', 'rolled_up_at', 'closed_at']);
+        'item_id', 'day', 'section_key', 'organisation_id', 'context_hits', 'search_hits', 'read_hits', 'lesson_deliveries',
+    ]);
 });
 
 it('summarises a day by operation, product, client and item', function (): void {
@@ -180,12 +183,12 @@ it('summarises a day by operation, product, client and item', function (): void 
     usageCall(['tool_or_endpoint' => 'instituta_search', 'client_type' => 'codex', 'sections' => [$item->id => ['a']]]);
     usageCall(['tool_or_endpoint' => 'instituta_get', 'sections' => [$item->id => ['']]]);
     usageCall(['tool_or_endpoint' => 'instituta_outline']);
-    // Not counted: a read that found nothing, other tools, another day.
+    // Not counted: a read that found nothing and other tools.
     usageCall(['tool_or_endpoint' => 'instituta_get', 'sections' => null]);
     usageCall(['tool_or_endpoint' => 'instituta_health']);
-    usageCall(['called_at' => '2026-12-23 00:00:00']);
 
-    expect(rollUpUsage())->toBe(1);
+    expect(rollUpUsage())->toBe(8)
+        ->and(ContractCall::query()->whereNull('rolled_up_at')->exists())->toBeFalse();
 
     $calls = collect(usageRows('brain_call_days'))->keyBy('operation');
     expect($calls)->toHaveCount(3)
@@ -198,13 +201,13 @@ it('summarises a day by operation, product, client and item', function (): void 
         ->and($calls['search'])->toMatchArray(['calls' => 1, 'client_type' => 'codex', 'product_id' => null, 'company_id' => null])
         ->and($calls['read'])->toMatchArray(['calls' => 2, 'tasks' => 0]);
 
-    $items = collect(usageRows('brain_item_days'))->keyBy('anchor');
+    $items = collect(usageRows('brain_item_days'))->keyBy('section_key');
     expect($items->keys()->sort()->values()->all())->toBe(['', 'a', 'b'])
         ->and($items['a'])->toMatchArray(['item_id' => $item->id, 'context_hits' => 2, 'search_hits' => 1, 'read_hits' => 0, 'lesson_deliveries' => 0])
         ->and($items[''])->toMatchArray(['context_hits' => 0, 'read_hits' => 1]);
 });
 
-it('counts each lesson delivery on the lesson item', function (): void {
+it('counts a lesson delivery once and keeps the count after its session is pruned', function (): void {
     $item = usageItem();
     $lesson = new AgentLesson;
     $lesson->forceFill([
@@ -214,57 +217,74 @@ it('counts each lesson delivery on the lesson item', function (): void {
         'activity_type' => 'support', 'outcome_kind' => 'mistake', 'situation' => 's', 'what_happened' => 'w', 'takeaway' => 't',
         'scope' => ['product_id' => $this->product->id], 'expires_at' => now()->addDay(),
     ])->save();
-    foreach (['2026-12-22 09:00:00', '2026-12-22 09:30:00', '2026-12-21 23:59:59'] as $deliveredAt) {
-        DB::table('agent_lesson_deliveries')->insert([
-            'lesson_id' => $lesson->id, 'agent_session_id' => AgentSession::factory()->create()->id, 'product_id' => $this->product->id,
-            'activity_type' => 'support', 'delivered_at' => $deliveredAt,
-        ]);
-    }
+    [$first, $second] = [AgentSession::factory()->create()->id, AgentSession::factory()->create()->id];
 
+    $deliver = app(RecordAgentLessonDeliveryAction::class);
+    expect([$deliver->execute($lesson, $first), $deliver->execute($lesson, $first), $deliver->execute($lesson, $second)])->toBe([true, false, true]);
+    AgentSession::query()->delete();
     rollUpUsage();
 
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
     expect(usageRows('brain_item_days'))->toHaveCount(1)
-        ->and(usageRows('brain_item_days')[0])->toMatchArray(['anchor' => AgentLessonService::ANCHOR, 'context_hits' => 0, 'lesson_deliveries' => 2]);
+        ->and(usageRows('brain_item_days')[0])->toMatchArray(['day' => '2026-12-22', 'section_key' => '', 'context_hits' => 0, 'lesson_deliveries' => 2]);
 });
 
-it('reads a day in batches without losing calls that share a second', function (): void {
+it('counts a backlog in bounded batches', function (): void {
     $template = usageCall()->getAttributes();
     ContractCall::query()->delete();
-    foreach (range(1, 5) as $batch) {
-        ContractCall::query()->insert(array_map(static fn (int $call): array => [...$template, 'id' => (string) Str::uuid(),
-            'called_at' => $call % 2 === 0 ? '2026-12-22 08:00:00' : '2026-12-22 08:00:01'], range(1, 420)));
+    foreach (range(1, 3) as $batch) {
+        ContractCall::query()->insert(array_map(static fn (int $call): array => [...$template, 'id' => (string) Str::uuid()], range(1, 400)));
     }
 
     DB::enableQueryLog();
-    rollUpUsage();
+    expect(rollUpUsage())->toBe(1200);
     $reads = array_filter(array_column(DB::getQueryLog(), 'query'), static fn (string $query): bool => str_contains($query, 'tool_or_endpoint'));
 
-    expect(usageRows('brain_call_days')[0]['calls'])->toBe(2100)
+    expect(usageRows('brain_call_days'))->toHaveCount(1)
+        ->and(usageRows('brain_call_days')[0]['calls'])->toBe(1200)
         ->and($reads)->toHaveCount(3);
 });
 
-it('gives the same totals after repeated runs and after missed days as after one clean run', function (): void {
+it('counts every call once across repeated runs, missed days and late arrivals', function (): void {
     $item = usageItem();
-    foreach (['2026-12-20 12:00:00', '2026-12-22 08:00:00'] as $calledAt) {
-        usageCall(['called_at' => $calledAt, 'sections' => [$item->id => ['a']]]);
+    $calledAt = ['2026-11-01 12:00:00', '2026-12-20 12:00:00', '2026-12-22 08:00:00'];
+    foreach ($calledAt as $moment) {
+        usageCall(['called_at' => $moment, 'sections' => [$item->id => ['a']]]);
     }
+    expect(rollUpUsage())->toBe(3)->and(rollUpUsage())->toBe(0);
 
-    expect(rollUpUsage())->toBe(3);
-    $snapshot = [usageRows('brain_call_days'), usageRows('brain_item_days')];
+    // A call for a day that was counted long ago still lands on that day.
+    usageCall(['called_at' => '2026-12-20 23:59:59', 'sections' => [$item->id => ['a', 'b']]]);
     expect(rollUpUsage())->toBe(1)
-        ->and([usageRows('brain_call_days'), usageRows('brain_item_days')])->toBe($snapshot)
-        ->and(DB::table('brain_usage_days')->orderBy('day')->pluck('closed_at', 'day')->map(fn ($closed): bool => $closed !== null)->all())
-        ->toBe(['2026-12-20' => true, '2026-12-21' => true, '2026-12-22' => false]);
+        ->and(DB::table('brain_call_days')->orderBy('day')->pluck('calls', 'day')->all())->toBe(['2026-11-01' => 1, '2026-12-20' => 2, '2026-12-22' => 1])
+        ->and(DB::table('brain_item_days')->where('section_key', 'a')->orderBy('day')->pluck('context_hits', 'day')->all())
+        ->toBe(['2026-11-01' => 1, '2026-12-20' => 2, '2026-12-22' => 1]);
+});
 
-    // A call that arrives after the last refresh is counted when the day closes, one hour after midnight.
-    usageCall(['called_at' => '2026-12-22 23:59:59']);
-    $this->travelTo('2026-12-23 00:30:00');
-    rollUpUsage();
-    expect(DB::table('brain_usage_days')->where('day', '2026-12-22')->value('closed_at'))->toBeNull();
-    $this->travelTo('2026-12-23 01:00:00');
-    rollUpUsage();
-    expect(DB::table('brain_usage_days')->where('day', '2026-12-22')->value('closed_at'))->not->toBeNull()
-        ->and(DB::table('brain_call_days')->where('day', '2026-12-22')->sum('calls'))->toEqual(2);
+it('ignores a call that a running request records after its client was erased', function (): void {
+    OffboardingRequest::factory()->create(['company_id' => $this->company->id, 'status' => OffboardingStatusEnum::Erased]);
+    usageCall(['target_product_id' => $this->product->id]);
+    usageCall(['company_id' => $this->company->id]);
+
+    expect(rollUpUsage())->toBe(2);
+    $this->assertDatabaseEmpty('brain_call_days');
+});
+
+it('continues the task when REST or MCP reuses the session', function (): void {
+    VaultVersion::factory()->for($this->organisation)->create(['sequence' => 1]);
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Owner);
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $principal, name: 'Agent', scopeType: ScopeTypeEnum::Organisation, scopeId: $this->organisation->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, scopes: [ApiKeyScopeEnum::BrainRead->value],
+    )['plain'];
+    $context = fn (array $arguments) => $this->withToken($key)->getJson('/api/v1/context?'.http_build_query(['scope' => $this->organisation->id, 'q' => 'refunds', ...$arguments]))->assertOk();
+
+    $session = $context([])->json('session');
+    expect($session)->toBeString();
+    $context(['session' => $session])->assertJsonPath('session', $session);
+
+    expect(ContractCall::query()->orderBy('id')->pluck('is_task_start')->all())->toBe([true, false])
+        ->and(ContractCall::query()->pluck('agent_session_id')->unique()->all())->toBe([$session]);
 });
 
 it('counts older calls without a client but leaves their items unmeasured', function (): void {
@@ -279,7 +299,7 @@ it('counts older calls without a client but leaves their items unmeasured', func
         ->and(usageRows('brain_item_days'))->toBe([]);
 });
 
-it('keeps the previous totals when a run fails halfway', function (): void {
+it('leaves totals and calls untouched when a batch fails halfway, and counts them on the next run', function (): void {
     $item = usageItem();
     usageCall(['sections' => [$item->id => ['a']]]);
     rollUpUsage();
@@ -287,44 +307,46 @@ it('keeps the previous totals when a run fails halfway', function (): void {
 
     usageCall(['sections' => [$item->id => ['b']]]);
     $prefix = 'insert into '.DB::getQueryGrammar()->wrapTable('brain_item_days');
-    DB::connection()->beforeExecuting(static function (string $query) use ($prefix): void {
-        if (str_starts_with($query, $prefix)) {
+    $isFailing = true;
+    DB::connection()->beforeExecuting(static function (string $query) use ($prefix, &$isFailing): void {
+        if ($isFailing && str_starts_with($query, $prefix)) {
             throw new RuntimeException('Interrupted.');
         }
     });
 
     expect(fn () => rollUpUsage())->toThrow(RuntimeException::class, 'Interrupted.')
         ->and([usageRows('brain_call_days'), usageRows('brain_item_days')])->toBe($snapshot);
+
+    $isFailing = false;
+    expect(rollUpUsage())->toBe(1)->and(DB::table('brain_call_days')->sum('calls'))->toEqual(2);
 });
 
 it('prunes calls after 13 months and totals after 25 months and keeps the boundary day', function (): void {
-    $expired = usageCall(['called_at' => '2025-11-21 23:59:59']);
-    $boundary = usageCall(['called_at' => '2025-11-22 00:00:00']);
+    $expired = usageCall(['called_at' => '2025-11-21 23:59:59', 'rolled_up_at' => now()]);
+    $boundary = usageCall(['called_at' => '2025-11-22 00:00:00', 'rolled_up_at' => now()]);
+    $uncounted = usageCall(['called_at' => '2025-11-21 23:59:59']);
     foreach (['2024-11-21', '2024-11-22', '2025-11-21'] as $day) {
-        DB::table('brain_usage_days')->insert(['day' => $day, 'rolled_up_at' => now(), 'closed_at' => now()]);
         DB::table('brain_call_days')->insert([
             'day' => $day, 'bucket' => 'b', 'organisation_id' => $this->organisation->id, 'operation' => 'context', 'calls' => 1, 'tasks' => 0,
             'governing_calls' => 0, 'evidence_calls' => 0, 'empty_calls' => 1, 'relevance_measured_calls' => 0, 'low_relevance_calls' => 0,
         ]);
     }
 
-    $this->artisan('instituta:prune-brain-stats --dry-run')->expectsOutput('Would prune 1 brain calls and 2 daily totals.')->assertSuccessful();
-    expect(ContractCall::query()->count())->toBe(2);
-    $this->artisan('instituta:prune-brain-stats')->expectsOutput('Pruned 1 brain calls and 2 daily totals.')->assertSuccessful();
+    $this->artisan('instituta:prune-brain-stats --dry-run')->expectsOutput('Would prune 1 brain calls and 1 daily totals.')->assertSuccessful();
+    expect(ContractCall::query()->count())->toBe(3);
+    $this->artisan('instituta:prune-brain-stats')->expectsOutput('Pruned 1 brain calls and 1 daily totals.')->assertSuccessful();
 
-    expect(ContractCall::query()->pluck('id')->all())->toBe([$boundary->id])
+    expect(ContractCall::query()->pluck('id')->all())->toEqualCanonicalizing([$boundary->id, $uncounted->id])
         ->and($expired->fresh())->toBeNull()
-        ->and(DB::table('brain_call_days')->orderBy('day')->pluck('day')->all())->toBe(['2024-11-22', '2025-11-21'])
-        ->and(DB::table('brain_usage_days')->count())->toBe(2);
+        ->and(DB::table('brain_call_days')->orderBy('day')->pluck('day')->all())->toBe(['2024-11-22', '2025-11-21']);
 });
 
 it('indexes every daily lookup and schedules both jobs', function (): void {
     $leading = fn (string $table) => collect(Schema::getIndexes($table))->map(fn (array $index): string => implode(',', $index['columns']));
 
-    expect($leading('contract_calls'))->toContain('called_at')
-        ->and($leading('agent_lesson_deliveries'))->toContain('delivered_at')
+    expect($leading('contract_calls'))->toContain('called_at', 'organisation_id,rolled_up_at', 'target_product_id')
         ->and($leading('brain_call_days'))->toContain('day,bucket', 'organisation_id,day', 'product_id,day')
-        ->and($leading('brain_item_days'))->toContain('item_id,day,anchor', 'organisation_id,day', 'day');
+        ->and($leading('brain_item_days'))->toContain('item_id,day,section_key', 'organisation_id,day', 'day');
     $this->artisan('schedule:list')->expectsOutputToContain('instituta:roll-up-brain-stats')->assertSuccessful();
     $this->artisan('schedule:list')->expectsOutputToContain('instituta:prune-brain-stats')->assertSuccessful();
 });

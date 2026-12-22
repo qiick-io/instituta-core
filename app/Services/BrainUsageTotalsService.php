@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use Illuminate\Database\Query\Expression;
+use Illuminate\Support\Facades\DB;
+
+/** Adds counts to the daily usage totals. Writers call `shareOrganisation()` first in their transaction. */
+final class BrainUsageTotalsService
+{
+    public const array NO_CALLS = [
+        'calls' => 0, 'tasks' => 0, 'governing_calls' => 0, 'evidence_calls' => 0, 'empty_calls' => 0,
+        'relevance_measured_calls' => 0, 'low_relevance_calls' => 0,
+    ];
+
+    public const array NO_ITEM_HITS = ['context_hits' => 0, 'search_hits' => 0, 'read_hits' => 0, 'lesson_deliveries' => 0];
+
+    private const int BATCH_SIZE = 500;
+
+    /** Client erasure holds this row exclusively, so it never interleaves with a writer of totals. */
+    public function shareOrganisation(string $organisationId): void
+    {
+        DB::table('organisations')->where('id', $organisationId)->sharedLock()->first(['id']);
+    }
+
+    /** @param list<array<string, int|string|null>> $rows */
+    public function addCalls(array $rows): void
+    {
+        $this->add('brain_call_days', $rows, ['day', 'bucket'], array_keys(self::NO_CALLS));
+    }
+
+    /** @param list<array<string, int|string|null>> $rows */
+    public function addItems(array $rows): void
+    {
+        $this->add('brain_item_days', $rows, ['item_id', 'day', 'section_key'], array_keys(self::NO_ITEM_HITS));
+    }
+
+    /**
+     * @param  literal-string  $table
+     * @param  list<array<string, int|string|null>>  $rows
+     * @param  non-empty-list<non-empty-string>  $key
+     * @param  list<literal-string>  $counters
+     */
+    private function add(string $table, array $rows, array $key, array $counters): void
+    {
+        $isMysql = in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true);
+        $increments = [];
+        foreach ($counters as $counter) {
+            $increments[$counter] = new Expression("{$table}.{$counter} + ".($isMysql ? "values({$counter})" : "excluded.{$counter}"));
+        }
+
+        // Every writer locks rows in key order.
+        usort($rows, static fn (array $left, array $right): int => array_map(static fn (string $column) => $left[$column], $key)
+            <=> array_map(static fn (string $column) => $right[$column], $key));
+        foreach (array_chunk($rows, self::BATCH_SIZE) as $batch) {
+            DB::table($table)->upsert($batch, $key, $increments);
+        }
+    }
+}
