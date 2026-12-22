@@ -7,8 +7,10 @@ namespace App\Mcp\Tools\Http;
 use App\Actions\ProposeBrainChangeAction;
 use App\Actions\ProposeNativeBatchAction;
 use App\Data\AgentLessonData;
+use App\Data\AgentLessonSignalData;
 use App\Data\IdempotencyKeyData;
 use App\Data\ProposeBrainChangeData;
+use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Exceptions\ContractException;
@@ -81,6 +83,8 @@ class InstitutaProposeTool extends Tool
             'takeaway' => $schema->string()->description('Lesson only. What worked or what to try next time, with conditions, in up to 280 plain-text characters and 150 estimated tokens.'),
             'scope' => $schema->object(['product_id' => $schema->string()->format('uuid')->required()])->description('Lesson only. The credential’s exact opted-in product.'),
             'expires_at' => $schema->string()->format('date-time')->description('Lesson only. UTC expiry with whole seconds and a trailing Z within 90 days.'),
+            'signal' => $schema->string()->enum(AgentLessonSignalEnum::class)->description('Lesson only. Send it with occurrence_ref when the draft comes from one of these events. The product must have that source enabled.')->nullable(),
+            'occurrence_ref' => $schema->string()->description('Lesson only, required with signal. Item ID, URI, stable key or path of the Instituta record of the parent task, ticket, test run or review. You must be able to read it. Reports about one record count once.')->nullable(),
             'documents' => $schema->array()->min(1)->max(ProposeNativeBatchAction::MAX_DOCUMENTS)
                 ->items($schema->object($document))->description('Batch of native creates. Omit other arguments. An optional HTTP Idempotency-Key UUID makes the batch retryable.'),
             'action' => $schema->string()->description('create|update|delete|restore. Required for a single proposal.'),
@@ -172,10 +176,14 @@ class InstitutaProposeTool extends Tool
     {
         try {
             $input = $request->all();
-            $lesson = AgentLessonData::fromInput($input);
+            $lesson = AgentLessonData::fromInput(Arr::except($input, ['signal', 'occurrence_ref']));
+            $signal = isset($input['signal']) || isset($input['occurrence_ref'])
+                ? AgentLessonSignalData::fromInput($input['signal'] ?? null, $input['occurrence_ref'] ?? null)
+                : null;
             $rawText = [$input['situation'], $input['what_happened'], $input['takeaway']];
             assert(is_string($rawText[0]) && is_string($rawText[1]) && is_string($rawText[2]));
             app(ProposalContentScreeningService::class)->assertSafe($rawText);
+            app(ProposalContentScreeningService::class)->assertNoInlineCredentials($rawText);
 
             $header = trim((string) request()->header(IdempotencyKeyService::HEADER));
             $key = $header === '' ? null : app(IdempotencyKeyService::class)->canonicalKey($header);
@@ -183,7 +191,9 @@ class InstitutaProposeTool extends Tool
                 throw new ContractException(ContractErrorCodeEnum::IdempotencyKeyInvalid, 'The Idempotency-Key must be a UUID.');
             }
             $idempotency = $key === null ? null : new IdempotencyKeyData($key, hash_hmac(
-                'sha256', json_encode(['lesson', $lesson->fields(), $rawText], JSON_THROW_ON_ERROR), (string) config('app.key'),
+                'sha256', json_encode([
+                    'lesson', $lesson->fields(), $rawText, ...($signal === null ? [] : [$signal->signal->value, $signal->taskReference]),
+                ], JSON_THROW_ON_ERROR), (string) config('app.key'),
             ));
 
             $id = Str::uuid7()->toString();
@@ -206,6 +216,7 @@ class InstitutaProposeTool extends Tool
                 idempotency: $idempotency,
                 prepareResult: fn (Proposal $proposal): ResponseFactory => Response::structured($this->queries->toProposedSummary($perimeter, $proposal)),
                 lesson: $lesson,
+                signal: $signal,
             );
         } catch (ContractException $exception) {
             return Response::error($exception->errorCode->mcpText($exception->getMessage()));

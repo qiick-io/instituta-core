@@ -73,6 +73,24 @@ final readonly class ProposalContentScreeningService
     }
 
     /**
+     * Refuse a credential quoted inside short prose, such as a pasted error. Whole documents keep
+     * the line-based rules, because they also describe credentials.
+     *
+     * @param  list<string>  $fields
+     */
+    public function assertNoInlineCredentials(#[SensitiveParameter] array $fields): void
+    {
+        foreach ($fields as $text) {
+            foreach ($this->spellings($text) as $spelling) {
+                if ($this->scanner->hasInlineCredential($spelling)
+                    || $this->scanner->hasInlineCredential(html_entity_decode($spelling, ENT_QUOTES | ENT_HTML5, 'UTF-8'))) {
+                    throw $this->unsafeContent();
+                }
+            }
+        }
+    }
+
+    /**
      * Check both the original spelling and decoded, normalised spellings without altering stored Markdown.
      *
      * @return Generator<int, string>

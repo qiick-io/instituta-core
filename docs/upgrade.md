@@ -26,6 +26,14 @@ Run the normal upgrade to add the delivery table and the lesson suspension field
 
 Reviewers can suspend or resume recall for an individual published lesson from its proposal review page. Each change is audited and takes effect on the next context request, including in pinned sessions. Before serving MCP traffic after a restore, keep recall disabled until later lesson withdrawals, suspension changes, erasure actions and credential revocations have been reapplied. Restored lesson records remain subject to current screening and expiry.
 
+## Agent lesson drafts from signals
+
+Run the normal upgrade to add the draft source and duplicate signature to lessons, and the tables for task records, submissions and review times. Existing lessons are unchanged. All four signals stay off. Enable one with `php artisan instituta:lesson-drafts <product-uuid> <signal> on`.
+
+Two rules now apply to every lesson. The person who issued the submitting key cannot approve it while another eligible reviewer exists. Lessons that quote a credential inside a sentence are refused, and an already approved one with such text is no longer recalled.
+
+Duplicate signatures use `APP_KEY`. After a key rotation, a repeated report opens a new draft instead of being counted on the old one.
+
 ## qiick package release candidates
 
 MCP OAuth and Settings can be upgraded from `1.0.0-rc.1` to `1.0.0-rc.2` in place with `php artisan instituta:upgrade --force`. This update requires no schema changes.
