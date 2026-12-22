@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\RewriteSourceScopeJob;
@@ -17,18 +18,33 @@ use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
-/**
- * Sources list for the human UI inside the session perimeter.
- */
+/** Sources list for the human UI inside the session perimeter. */
 final class BrainSourcesService
 {
     public const string FIRST_SYNC_SOURCE_SESSION_KEY = 'instituta.first_sync_source';
 
+    private const int SOURCE_PAGE_SIZE = 64;
+
+    /** Keep fingerprint inputs in their stored order and keep report JSON out of the sort. */
+    private const array LIST_COLUMNS = [
+        'id', 'organisation_id', 'company_id', 'product_id', 'scope_type', 'name',
+        'provider', 'remote_url', 'local_path', 'ref', 'sync_interval_minutes', 'path', 'adapter',
+        'default_visibility', 'trust_level', 'maximum_trust_level', 'is_shared', 'last_synced_commit',
+        'sync_status', 'last_synced_at', 'updated_at', 'personal_data_consent_id',
+        'connection_id', 'scope_rewrite_id', 'scope_rewrite_failed_reason',
+    ];
+
+    private const string DECLARED_TRUST_COLUMN = 'sources.last_sync_report->'.Source::DECLARED_TRUST_REPORT_KEY.' as '.Source::DECLARED_TRUST_REPORT_KEY;
+
     public function canView(Source $source, PerimeterData $perimeter): bool
     {
-        return $this->visibleSources($perimeter)->whereKey($source->id)->exists();
+        return $this->directSources($perimeter)->whereKey($source->id)->value('id') !== null
+            || app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true)
+                ->where('source_id', $source->id)->value('id') !== null;
     }
 
     /**
@@ -152,7 +168,7 @@ final class BrainSourcesService
 
         $sources = app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)
             ->orderBy('name')->orderBy('id')
-            ->get(['id', 'name', 'maximum_trust_level', 'last_sync_report', 'trust_level', 'personal_data_consent_id'])
+            ->get(['id', 'name', 'maximum_trust_level', self::DECLARED_TRUST_COLUMN, 'trust_level', 'personal_data_consent_id'])
             ->map(static fn (Source $source): array => [
                 'id' => $source->id,
                 'name' => $source->name,
@@ -164,6 +180,43 @@ final class BrainSourcesService
     }
 
     /**
+     * @return list<array<string, mixed>>
+     */
+    public function list(PerimeterData $perimeter, bool $canManageSourceTrust = false, bool $canManageSourcePersonalData = false): array
+    {
+        $perimeters = app(BrainPerimeterQueryService::class);
+        $canReadReports = $perimeters->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ);
+        $directSources = $this->directSources($perimeter)->select('sources.id');
+        $visibleSources = $this->visibleSources($perimeter, $directSources);
+        $pageQuery = (clone $visibleSources)->select('sources.id', 'sources.name')
+            ->orderBy('name')->orderBy('id');
+        $metadataQuery = $visibleSources->select(self::LIST_COLUMNS)
+            ->addSelect(self::DECLARED_TRUST_COLUMN)
+            ->selectSub(Source::query()->fromSub(clone $directSources, 'direct_sources')->select('direct_sources.id')
+                ->whereColumn('direct_sources.id', 'sources.id'), 'authorized_source_id')
+            ->selectSub(app(SourceWebhookService::class)->activeChannels()->select('id')
+                ->whereColumn('connector_channels.organisation_id', 'sources.organisation_id')
+                ->whereColumn('connector_channels.source_id', 'sources.id')->limit(1), 'webhook_channel_id');
+
+        $rows = [];
+        $pageQuery->chunk(self::SOURCE_PAGE_SIZE, function ($page) use ($metadataQuery, $directSources, $canReadReports, $canManageSourceTrust, $canManageSourcePersonalData, $perimeter, &$rows): void {
+            $metadata = (clone $metadataQuery)->whereKey($page->modelKeys())->get()->keyBy('id');
+            $sources = $page->map(static fn (Source $source): ?Source => $metadata->get($source->id))
+                ->filter();
+            $directIds = $sources->filter(static fn (Source $source): bool => $source->getAttribute('authorized_source_id') !== null)
+                ->map(static fn (Source $source): string => $source->id)->all();
+            $reports = $canReadReports && $directIds !== []
+                ? (clone $directSources)->whereKey($directIds)->select('id', 'last_sync_report')->get()->keyBy('id')
+                : collect();
+            array_push($rows, ...$this->sourceRows(array_values($sources->all()), $reports, $perimeter, $canManageSourceTrust, $canManageSourcePersonalData));
+        });
+
+        return $rows;
+    }
+
+    /**
+     * @param  list<Source>  $sources
+     * @param  Collection<string, Source>  $reports
      * @return list<array{
      *     id: string,
      *     name: string,
@@ -184,22 +237,9 @@ final class BrainSourcesService
      *     personal_data_request: array{id: string, allows_personal_data: bool}|null
      * }>
      */
-    public function list(PerimeterData $perimeter, bool $canManageSourceTrust = false, bool $canManageSourcePersonalData = false): array
+    private function sourceRows(array $sources, Collection $reports, PerimeterData $perimeter, bool $canManageSourceTrust, bool $canManageSourcePersonalData): array
     {
-        $perimeters = app(BrainPerimeterQueryService::class);
         $trust = app(SourceTrustService::class);
-        $canReadReports = $perimeters->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ);
-        $directSources = $this->directSources($perimeter)->select('sources.id');
-        $query = $this->visibleSources($perimeter)->select('sources.*')
-            ->selectSub(Source::query()->fromSub($directSources, 'direct_sources')->select('direct_sources.id')
-                ->whereColumn('direct_sources.id', 'sources.id'), 'authorized_source_id')
-            ->selectSub(app(SourceWebhookService::class)->activeChannels()->select('id')
-                ->whereColumn('connector_channels.organisation_id', 'sources.organisation_id')
-                ->whereColumn('connector_channels.source_id', 'sources.id')->limit(1), 'webhook_channel_id')
-            ->orderBy('name');
-
-        /** @var list<Source> $sources */
-        $sources = $query->get()->all();
         // Requests from API keys are shown only to the people who can confirm them.
         $requests = $canManageSourceTrust || $canManageSourcePersonalData
             ? SourcePolicyRequest::query()->with('apiKey.principal')->whereIn('source_id', array_map(static fn (Source $source): string => $source->id, $sources))->get()
@@ -212,7 +252,7 @@ final class BrainSourcesService
         foreach ($sources as $source) {
             $canReadSource = $source->getAttribute('authorized_source_id') !== null;
             $move = $this->moveStatus($source);
-            $report = $move === null ? $source->last_sync_report : [
+            $report = $move === null ? $reports->get($source->id)?->last_sync_report : [
                 'reason' => $move['reason'],
                 'message' => $move['message'],
             ];
@@ -224,7 +264,7 @@ final class BrainSourcesService
                 'last_synced_commit' => $source->last_synced_commit,
                 'last_synced_at' => $source->last_synced_at?->toIso8601String(),
                 // The report covers the whole source (counts, skipped paths): not for a perimeter limited to some areas (#334).
-                'last_sync_report' => $canReadSource && $canReadReports ? $report : null,
+                'last_sync_report' => $reports->has($source->id) ? $report : null,
                 'scope_type' => $source->scope_type->value,
                 'move_from_scope_id' => $canReadSource && Gate::allows('move', [$source, $perimeter]) ? $source->scopeId() : null,
                 'remote_url' => $canReadSource ? $source->remote_url : null,
@@ -279,14 +319,33 @@ final class BrainSourcesService
         return ['status' => SyncStatusEnum::Queued, 'reason' => 'source_moving', 'message' => __('sources.move_queued')];
     }
 
-    /** @return Builder<Source> */
-    private function visibleSources(PerimeterData $perimeter): Builder
+    /**
+     * @param  Builder<Source>  $directSources
+     * @return Builder<Source>
+     */
+    private function visibleSources(PerimeterData $perimeter, Builder $directSources): Builder
     {
-        $directSources = $this->directSources($perimeter)->select('sources.id');
-        $itemSources = Item::query()->withinPerimeter($perimeter)->select('source_id');
+        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+        $sources = Source::query()->useWritePdo()->where('sources.organisation_id', $organisationId);
+        $itemProof = app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true)
+            ->selectRaw('1')->whereColumn('items.source_id', 'sources.id')->limit(1);
 
-        return Source::query()->useWritePdo()
-            ->where(fn (Builder $sources) => $sources->whereIn('sources.id', $directSources)->orWhereIn('sources.id', $itemSources));
+        // A source is visible as soon as one indexed item proves access.
+        return $sources->where(fn (Builder $visible) => $visible->whereIn('sources.id', $directSources)
+            ->orWhere(function (Builder $inherited) use ($perimeter, $itemProof): void {
+                if ($perimeter->scopeType === ScopeTypeEnum::Product) {
+                    // Reject disjoint product-only sources using the covering index before the grant proof.
+                    // A pending move or sharing can project different coordinates from the stored item.
+                    $compatibleItems = DB::table('items as source_items')->selectRaw('1')
+                        ->whereColumn('source_items.source_id', 'sources.id');
+                    $productItems = (clone $compatibleItems)->where('source_items.product_id', $perimeter->scopeId);
+                    $parentItems = $compatibleItems->whereNull('source_items.product_id');
+                    $inherited->where(fn (Builder $possible) => $possible->where('sources.is_shared', true)
+                        ->orWhereNotNull('sources.scope_rewrite_id')->orWhereExists($productItems)->orWhereExists($parentItems));
+                }
+
+                $inherited->whereExists($itemProof->toBase());
+            }));
     }
 
     /** @return Builder<Source> */

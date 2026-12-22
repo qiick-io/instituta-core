@@ -22,6 +22,10 @@ Proposal bodies stay out of list responses and activity logs. A signed-in review
 
 ### Retries and `Idempotency-Key`
 
+A database disconnect returns HTTP `503 Service Unavailable` with `Retry-After` on REST and HTTP MCP. Wait at least that many seconds before retrying. Use bounded exponential backoff with jitter if the service is still unavailable. Read calls can repeat the same arguments, including the last successful `instituta_changes` cursor.
+
+A disconnect can happen after a write commits. Retry a write automatically only when the operation supports an idempotency key and the retry can send the same key and payload. For other writes, check the operation's state before resubmitting.
+
 `POST /api/v1/proposals` and `POST /api/v1/gaps` take an optional `Idempotency-Key` header (a UUID). A retry with the same key and body returns the created proposal or report (as the key may see it now) instead of opening a second one; the full rules are in [`CONTRACTS.md` §3.13.1](CONTRACTS.md#3131-retrying-a-create-idempotency-key-379).
 
 ```bash

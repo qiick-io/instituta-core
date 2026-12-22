@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Api;
 
 use App\Http\Requests\Concerns\RejectsControlCharactersTrait;
+use App\Services\IndexedContractService;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -28,7 +29,7 @@ final class ListChangesRequest extends FormRequest
             'scope' => ['required', 'string'],
             'since' => ['required', 'string', 'max:64'],
             'area' => ['nullable', 'string'],
-            'cursor' => ['nullable', 'uuid'],
+            'cursor' => ['nullable', 'string', 'max:'.IndexedContractService::MAX_CHANGE_CURSOR_LENGTH],
             'limit' => ['nullable', 'integer', 'min:1', 'max:200'],
         ];
     }

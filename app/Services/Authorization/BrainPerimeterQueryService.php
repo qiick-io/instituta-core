@@ -38,6 +38,7 @@ final readonly class BrainPerimeterQueryService
 
     /** @template ResourceModel of Model
      * @param  Builder<ResourceModel>  $query
+     * @param  list<string>|null  $recordIds
      * @return Builder<ResourceModel>
      */
     public function restrict(
@@ -46,11 +47,12 @@ final readonly class BrainPerimeterQueryService
         string $action = BrainResourceRegistryService::READ,
         bool $shouldMaterializeKeys = false,
         bool $shouldUseRecordLookup = false,
+        ?array $recordIds = null,
     ): Builder {
         $table = $query->getModel()->getTable();
 
         // Restrict the input relation itself so caller disjunctions cannot escape it.
-        $query->fromSub($this->eligible($query->getModel(), $perimeter, $action, $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup), $table)->useWritePdo();
+        $query->fromSub($this->eligible($query->getModel(), $perimeter, $action, $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup, recordIds: $recordIds), $table)->useWritePdo();
 
         return $query;
     }
@@ -61,7 +63,11 @@ final readonly class BrainPerimeterQueryService
         return $this->eligible($proposal, $perimeter, BrainResourceRegistryService::READ, false, $proposal->id)->exists();
     }
 
-    /** The authorized rows of the model's table, unwrapped so another query can nest it without a derived table. */
+    /**
+     * The authorized rows of the model's table, unwrapped so another query can nest it without a derived table.
+     *
+     * @param  list<string>|null  $recordIds
+     */
     private function eligible(
         Model $model,
         PerimeterData $perimeter,
@@ -69,6 +75,7 @@ final readonly class BrainPerimeterQueryService
         bool $shouldMaterializeKeys,
         ?string $recordId = null,
         bool $shouldUseRecordLookup = false,
+        ?array $recordIds = null,
     ): QueryBuilder {
         $request = $this->request($perimeter, $action);
         $table = $model->getTable();
@@ -78,6 +85,10 @@ final readonly class BrainPerimeterQueryService
 
         if ($recordId !== null) {
             $eligible->where($model->getQualifiedKeyName(), $recordId);
+        }
+
+        if ($recordIds !== null) {
+            $eligible->whereIn($model->getQualifiedKeyName(), $recordIds);
         }
 
         if ($request === null || $candidateTable === null) {
@@ -95,7 +106,8 @@ final readonly class BrainPerimeterQueryService
             $hasIndexedKey = $isMysql && in_array($table, ['items', 'item_revisions'], true);
             $shouldUseRecordLookup = $hasIndexedKey && ! $shouldMaterializeKeys && $shouldUseRecordLookup;
 
-            if ($isMysql && (in_array($table, ['items', 'item_revisions', 'item_aliases', 'products'], true) || $recordId !== null)) {
+            $hasMysqlTypedScope = $isMysql && (in_array($table, ['items', 'item_revisions', 'item_aliases', 'products', 'sources'], true) || $recordId !== null);
+            if ($hasMysqlTypedScope || ($recordIds !== null && in_array($connection->getDriverName(), ['mysql', 'pgsql'], true))) {
                 $candidates = $connection->table($candidateTable)
                     ->select('record_key', 'record_type', 'organisation_id', 'company_id', 'product_id')
                     ->where('organisation_id', $request->organisationId);
@@ -105,11 +117,22 @@ final readonly class BrainPerimeterQueryService
                     $authorized->where('access_authorized.record_key', 'proposals:'.$recordId);
                 }
 
-                $productScope = $this->views->productScopeSql('brain_scoped_candidates', $shouldUseRecordLookup);
-                // Every product check refers to the same typed, organisation-local relation in this statement.
+                $productScope = $this->views->productScopeSql('brain_scoped_candidates', $shouldUseRecordLookup || $table === 'sources');
+                $bounded = '';
+                $bindings = [];
+                if ($recordIds !== null) {
+                    // Bound both the evaluator's candidates and its product memberships to this page.
+                    // A nonrecursive PostgreSQL CTE can use its own name to read the underlying view.
+                    $view = $isMysql ? $connection->getDatabaseName().'.'.$candidateTable : $candidateTable;
+                    $typed = $connection->table($view)
+                        ->where('organisation_id', $request->organisationId)->whereIn('record_id', $recordIds);
+                    $bounded = "{$candidateTable} AS ({$typed->toSql()}), ";
+                    $bindings = $typed->getBindings();
+                }
+
                 $authorized = $connection->query()
-                    ->fromSub("WITH brain_scoped_candidates AS ({$candidates->toSql()}), brain_perimeter_product_scope AS ({$productScope}) {$authorized->toSql()}", 'access_authorized')
-                    ->addBinding([...$candidates->getBindings(), ...$authorized->getBindings()], 'from');
+                    ->fromSub("WITH {$bounded}brain_scoped_candidates AS ({$candidates->toSql()}), brain_perimeter_product_scope AS ({$productScope}) {$authorized->toSql()}", 'access_authorized')
+                    ->addBinding([...$bindings, ...$candidates->getBindings(), ...$authorized->getBindings()], 'from');
             }
 
             if (($shouldMaterializeKeys || $table === 'proposals') && $isMysql) {
@@ -133,7 +156,7 @@ final readonly class BrainPerimeterQueryService
                     ->whereColumn('brain_records.record_id', $model->getQualifiedKeyName());
             }
 
-            $shared = $this->shared->itemKeys($perimeter, $request, $table, $candidateTable);
+            $shared = $this->shared->itemKeys($perimeter, $request, $table, $candidateTable, $recordIds);
             $rows = $shared === null ? $eligible : $eligible->forNestedWhere();
             if ($shouldUseRecordLookup) {
                 $this->whereRecordProof($rows, $authorized, $model, $request->scope);

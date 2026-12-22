@@ -196,6 +196,8 @@ For agents that keep a memory of the brain (instructions, caches): what changed 
 
 **Returns:** `changes`, oldest first: `kind` (`created`, `updated`, `moved`, `removed`), `item`, `stable_key`, `title`, `area`, `status`, `superseded_by`, `changed_sections` (for `updated` and `moved`: the anchors whose content changed, appeared or disappeared), `changed_at`, citation (path and commit at that change); and `next_cursor`. A move also carries `previous_path` when the caller can read the prior location. An item changed by several syncs appears once per sync. Removed items stay listed after they are gone. Under a freeze, only changes up to the frozen version show. An unknown version label answers `not_found`, a `since` that is neither a date-time nor a label `validation_failed`.
 
+The server bounds the number of changes it checks per request. Follow `next_cursor` until it is null, including after an empty or short page. Pass the cursor unchanged with the same scope, `since` and `area`. Existing UUID cursors remain valid.
+
 Backed by the sync, which records per item what it created, changed or removed (unchanged files record nothing). Perimeter and audit as every read. HTTP MCP and REST only.
 
 ### 3.4 Outline resource / `GET /items/{id}/outline`

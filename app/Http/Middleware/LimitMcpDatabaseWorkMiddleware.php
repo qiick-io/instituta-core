@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Exceptions\McpDatabaseTimeoutException;
+use App\Http\Responses\DatabaseUnavailableResponse;
 use App\Services\Mcp\McpDatabaseBudgetService;
 use Closure;
 use Illuminate\Http\Request;
@@ -30,6 +31,11 @@ final class LimitMcpDatabaseWorkMiddleware
             $budget->limit(DB::connection());
             $response = $next($request);
 
+            // MCP handles tool failures inside its transport. Upgrade a disconnect to a retryable HTTP response.
+            if ($request->attributes->getBoolean(DatabaseUnavailableResponse::MCP_ATTRIBUTE)) {
+                return DatabaseUnavailableResponse::render($request);
+            }
+
             // Laravel's route pipeline renders middleware exceptions before returning here.
             if (isset($response->exception) && $response->exception instanceof Throwable
                 && McpDatabaseTimeoutException::isDatabaseTimeout($response->exception)) {
@@ -45,6 +51,7 @@ final class LimitMcpDatabaseWorkMiddleware
             return $this->timeoutResponse($request);
         } finally {
             $request->attributes->remove(McpDatabaseBudgetService::REQUEST_ATTRIBUTE);
+            $request->attributes->remove(DatabaseUnavailableResponse::MCP_ATTRIBUTE);
             $budget->restore();
         }
     }

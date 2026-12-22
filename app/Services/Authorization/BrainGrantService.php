@@ -28,6 +28,18 @@ final readonly class BrainGrantService
     /** @return Collection<int, BrainGrantData> */
     public function availableFor(Principal $principal): Collection
     {
+        $grants = BrainAuthorizationMemoService::remember(
+            ['available-grants', $principal->id, $principal->organisation_id, $principal->user_id],
+            fn (): Collection => $this->resolveAvailable($principal),
+        );
+
+        // Callers may filter or transform their collection in place.
+        return clone $grants;
+    }
+
+    /** @return Collection<int, BrainGrantData> */
+    private function resolveAvailable(Principal $principal): Collection
+    {
         $organisationId = $principal->organisation_id;
 
         if ($organisationId === null) {

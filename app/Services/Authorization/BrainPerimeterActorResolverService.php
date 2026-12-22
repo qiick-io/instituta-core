@@ -96,7 +96,12 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
                 return null;
             }
 
-            return $this->credential($request, $credential, $this->consoleBinding ?? $authentication->attributes->get(McpOAuthCredentialService::BINDING_ATTRIBUTE));
+            $binding = $this->consoleBinding ?? $authentication->attributes->get(McpOAuthCredentialService::BINDING_ATTRIBUTE);
+
+            return BrainAuthorizationMemoService::remember(
+                ['credential', $credential->id, $credential->ceiling_version, $request, $perimeter, $binding instanceof GrantBindingData ? $binding : null],
+                fn (): ?PerimeterActorData => $this->credential($request, $credential, $binding),
+            );
         }
 
         if ($perimeter?->credentialId !== null) {
@@ -109,10 +114,12 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
             return null;
         }
 
-        $principals = $user->principals()->useWritePdo()->active()->where('organisation_id', $request->organisationId)->where('type', Principal::HUMAN_TYPE);
-        $principal = $perimeter === null ? $principals->first() : $principals->whereKey($perimeter->principalId)->first();
+        return BrainAuthorizationMemoService::remember(['person', $user->id, $request, $perimeter], static function () use ($user, $request, $perimeter): ?PerimeterActorData {
+            $principals = $user->principals()->useWritePdo()->active()->where('organisation_id', $request->organisationId)->where('type', Principal::HUMAN_TYPE);
+            $principal = $perimeter === null ? $principals->first() : $principals->whereKey($perimeter->principalId)->first();
 
-        return $principal === null ? null : new PerimeterActorData($principal->id, $request->organisationId, 'web');
+            return $principal === null ? null : new PerimeterActorData($principal->id, $request->organisationId, 'web');
+        });
     }
 
     private function credential(PerimeterRequestData $request, ApiKey $authenticated, mixed $oauthBinding): ?PerimeterActorData

@@ -32,11 +32,15 @@ use App\Models\Product;
 use App\Models\Source;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
+use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\SharedSourceReadService;
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Enumerable;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PDOException;
@@ -77,6 +81,17 @@ final class IndexedContractService
     private const int CONTEXT_MIN_SECTION_TOKENS = 250;
 
     private const int GRAPH_BATCH_SIZE = 100;
+
+    private const int CHANGE_BATCH_SIZE = 256;
+
+    private const int MAX_CHANGE_BATCHES = 4;
+
+    // Leave time for the response audit and the MCP database guard.
+    private const int CHANGE_BATCH_WINDOW_NANOSECONDS = 2_000_000_000;
+
+    private const string CHANGE_RESUME_PREFIX = 'changes.';
+
+    public const int MAX_CHANGE_CURSOR_LENGTH = 512;
 
     public function __construct(
         private readonly ContractAuditService $audit = new ContractAuditService,
@@ -580,25 +595,13 @@ final class IndexedContractService
         ?string $cursor = null,
         int $limit = 50,
     ): array {
+        $cursor = $this->decodeChangeCursor($cursor);
+
         return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $apiKey, $since, $area, $cursor, $limit): array {
             $limit = max(1, min(200, $limit));
-            $visibleItems = $read->isPublishedFallback
-                ? $this->readRevisions($perimeter, $read, shouldMaterializeKeys: true)->select('item_id')
-                : Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true)->select('id');
-            $currentItems = $read->isPublishedFallback
-                ? DB::table('vault_version_items')->where('vault_version_id', $read->snapshot?->id)->select('item_id')
-                : Item::query()->select('id');
-            $previousPaths = ItemAlias::query()->withinPerimeter($perimeter)->select('path')
-                ->whereColumn('item_aliases.item_id', 'item_changes.item_id')
-                ->whereColumn('item_aliases.path', 'item_changes.previous_path')
-                ->whereColumn('item_aliases.vault_version_id', 'item_changes.vault_version_id')
-                ->limit(1);
-            $query = ItemChange::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true)->select('item_changes.*')
-                ->selectSub($previousPaths, 'visible_previous_path')
-                ->where(fn (Builder $changes) => $changes->whereIn('item_id', $visibleItems)
-                    ->orWhere(fn (Builder $removals) => $removals->where('kind', ItemChangeKindEnum::Removed->value)
-                        ->whereNotIn('item_id', $currentItems)))
-                ->orderBy('id');
+            [$organisationId, $companyId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+            $query = ItemChange::query()->from('published_item_changes as item_changes')->useWritePdo()
+                ->where('organisation_id', $organisationId);
             $sinceVersion = preg_match('/^instituta@v\d+$/D', $since) === 1
                 ? $this->snapshots()->versionByLabel($perimeter, $since) : null;
 
@@ -626,9 +629,7 @@ final class IndexedContractService
                 $query->where('id', '>', $cursor);
             }
 
-            $changes = $this->sourceTrust()->withCurrentLevel($query)->limit($limit + 1)->get();
-            $hasMore = $changes->count() > $limit;
-            $page = $changes->take($limit)->values();
+            [$page, $nextCursor] = $this->visibleChangePage($query, $perimeter, $read, $companyId, $limit);
 
             $this->audit->record('instituta_changes', $perimeter, $apiKey, array_values(array_unique(array_map(
                 static fn (ItemChange $change): string => $change->item_id,
@@ -658,10 +659,138 @@ final class IndexedContractService
                         ...($change->to_revision_id === null ? [] : ['revision_id' => $change->to_revision_id]),
                     ],
                 ])->all(),
-                'next_cursor' => $hasMore ? $page->last()?->id : null,
+                'next_cursor' => $nextCursor,
                 ...$this->freezeMeta($read->freeze),
             ];
         });
+    }
+
+    /**
+     * The cursor drives a narrow index scan before any product membership work.
+     * An incomplete scan resumes past the last checked row, even when the page is empty.
+     *
+     * @param  Builder<ItemChange>  $candidates
+     * @return array{Collection<int, ItemChange>, ?string}
+     */
+    private function visibleChangePage(Builder $candidates, PerimeterData $perimeter, VaultReadData $read, ?string $companyId, int $pageSize): array
+    {
+        $candidates->select('id', 'item_id', 'company_id', 'product_id', 'previous_path');
+        $isProduct = $perimeter->scopeType === ScopeTypeEnum::Product;
+        if ($isProduct) {
+            $candidates->selectSub(Source::query()->selectRaw('1')
+                ->whereColumn('sources.id', 'item_changes.source_id')
+                ->where(fn (Builder $sources) => $sources->where('is_shared', true)->orWhereNotNull('scope_rewrite_id')), 'may_project_scope');
+        }
+
+        $changes = collect();
+        $lastScannedId = null;
+        $deadline = hrtime(true) + self::CHANGE_BATCH_WINDOW_NANOSECONDS;
+
+        for ($batchNumber = 0; $batchNumber < self::MAX_CHANGE_BATCHES; $batchNumber++) {
+            $candidatesWithLookahead = (clone $candidates)
+                ->when($lastScannedId !== null, fn (Builder $next) => $next->where('id', '>', $lastScannedId))
+                ->orderBy('id')->limit(self::CHANGE_BATCH_SIZE + 1)->get();
+            $batch = $candidatesWithLookahead->take(self::CHANGE_BATCH_SIZE);
+            $lastScannedId = $batch->last()?->id;
+
+            if ($isProduct) {
+                // Moves and explicit sharing can project different scope coordinates.
+                $batch = $batch->filter(static fn (ItemChange $change): bool => $change->getAttribute('may_project_scope') !== null
+                    || $change->product_id === $perimeter->scopeId
+                    || ($change->product_id === null && ($change->company_id === null || $change->company_id === $companyId)));
+            }
+
+            if ($batch->isNotEmpty()) {
+                $changes = $changes->concat($this->authorizeChangeBatch($batch, $perimeter, $read, $pageSize + 1 - $changes->count()));
+            }
+
+            if ($changes->count() > $pageSize) {
+                $page = $changes->take($pageSize);
+
+                return [$page, $page->last()?->id];
+            }
+
+            if ($candidatesWithLookahead->count() <= self::CHANGE_BATCH_SIZE) {
+                return [$changes, null];
+            }
+
+            if (hrtime(true) >= $deadline) {
+                break;
+            }
+        }
+
+        // A resume after invisible rows must not disclose an unreadable change's ID.
+        return [$changes, self::CHANGE_RESUME_PREFIX.Crypt::encryptString(self::CHANGE_RESUME_PREFIX.$lastScannedId)];
+    }
+
+    /**
+     * @param  Collection<int, ItemChange>  $batch
+     * @return Collection<int, ItemChange>
+     */
+    private function authorizeChangeBatch(Collection $batch, PerimeterData $perimeter, VaultReadData $read, int $limit): Collection
+    {
+        $authorization = app(BrainPerimeterQueryService::class);
+        $itemIds = array_values(array_unique($batch->map(static fn (ItemChange $change): string => $change->item_id)->all()));
+        if ($read->isPublishedFallback) {
+            $currentItems = DB::table('vault_version_items')->useWritePdo()
+                ->where('vault_version_id', $read->snapshot?->id)->whereIn('item_id', $itemIds);
+            $revisionIds = array_values((clone $currentItems)->pluck('item_revision_id')
+                ->map(static fn (mixed $revisionId): string => (string) $revisionId)->all());
+            $currentItems->select('item_id');
+            $visibleItems = $authorization->restrict(ItemRevision::query(), $perimeter, shouldMaterializeKeys: true, recordIds: $revisionIds)->select('item_id');
+        } else {
+            $currentItems = Item::query()->whereKey($itemIds)->select('id');
+            $visibleItems = $authorization->restrict(Item::query(), $perimeter, shouldMaterializeKeys: true, recordIds: $itemIds)->select('id');
+        }
+
+        $changeIds = array_values($batch->map(static fn (ItemChange $change): string => $change->id)->all());
+        $authorized = $authorization->restrict(ItemChange::query(), $perimeter, shouldMaterializeKeys: true, recordIds: $changeIds)
+            ->select('item_changes.*')
+            ->where(fn (Builder $eligible) => $eligible->whereIn('item_id', $visibleItems)
+                ->orWhere(fn (Builder $removals) => $removals->where('kind', ItemChangeKindEnum::Removed->value)
+                    ->whereNotIn('item_id', $currentItems)))
+            ->orderBy('id')->limit($limit);
+
+        if ($batch->contains(static fn (ItemChange $change): bool => $change->previous_path !== null)) {
+            $previousPaths = ItemAlias::query()->withinPerimeter($perimeter)->select('path')
+                ->whereColumn('item_aliases.item_id', 'item_changes.item_id')
+                ->whereColumn('item_aliases.path', 'item_changes.previous_path')
+                ->whereColumn('item_aliases.vault_version_id', 'item_changes.vault_version_id')
+                ->limit(1);
+            $authorized->selectSub($previousPaths, 'visible_previous_path');
+        } else {
+            $authorized->selectRaw('null as visible_previous_path');
+        }
+
+        return $this->sourceTrust()->withCurrentLevel($authorized)->get();
+    }
+
+    /** Accept legacy UUID cursors and validate the authenticated resume position before querying. */
+    private function decodeChangeCursor(?string $cursor): ?string
+    {
+        if ($cursor === null || $cursor === '') {
+            return null;
+        }
+
+        if (Str::isUuid($cursor)) {
+            return $cursor;
+        }
+
+        if (strlen($cursor) <= self::MAX_CHANGE_CURSOR_LENGTH && str_starts_with($cursor, self::CHANGE_RESUME_PREFIX)) {
+            try {
+                $position = Crypt::decryptString(substr($cursor, strlen(self::CHANGE_RESUME_PREFIX)));
+                if (str_starts_with($position, self::CHANGE_RESUME_PREFIX)) {
+                    $id = substr($position, strlen(self::CHANGE_RESUME_PREFIX));
+                    if (Str::isUuid($id)) {
+                        return $id;
+                    }
+                }
+            } catch (DecryptException) {
+                // Invalid and stale resume cursors share one validation response.
+            }
+        }
+
+        throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'cursor must be a cursor returned by the changes feed.');
     }
 
     /**

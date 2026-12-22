@@ -7,6 +7,7 @@ namespace App\Mcp\Servers;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseTimeoutException;
+use App\Http\Responses\DatabaseUnavailableResponse;
 use App\Mcp\Prompts\InstitutaProductContextPrompt;
 use App\Mcp\Prompts\InstitutaProposeChangePrompt;
 use App\Mcp\Resources\InstitutaBrainMapResource;
@@ -170,6 +171,13 @@ class HttpBrainServer extends Server
 
     private static function databaseErrorMessage(Throwable $exception): ?string
     {
+        if (DatabaseUnavailableResponse::isDisconnect($exception)) {
+            request()->attributes->set(DatabaseUnavailableResponse::MCP_ATTRIBUTE, true);
+            report($exception);
+
+            return ContractErrorCodeEnum::RequestFailed->mcpText('The MCP database request failed.');
+        }
+
         if (McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
             report($exception);
 

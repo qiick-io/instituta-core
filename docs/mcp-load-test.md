@@ -73,6 +73,20 @@ After an intentional query-path change, run the smoke test against a fresh fixtu
 
 Store local manifests outside the repository as shown above. If you keep one inside the worktree, use `.instituta-perf/fixture.json` in the ignored `.instituta-perf/` directory.
 
+## Sources and changes regressions
+
+Run the focused checks against the disposable MySQL 8.4 schema configured above.
+
+```bash
+php artisan test tests/Feature/SourceItemsTest.php tests/Feature/BrainChangesTest.php \
+  tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/AuthorizationMemoTest.php \
+  tests/Feature/HttpMcpTest.php tests/Feature/Errors/HttpErrorPageTest.php
+```
+
+The Sources test uses a diagnostic larger than a 256 KiB sort buffer and checks that 66 sources fit into two metadata queries. The changes tests check a pending publication and follow the continuation cursor through 10,000 invisible changes for a product key. The authorization test counts queries before and after a repeated actor and grant lookup, then revokes a grant on the same request. The disconnect tests inject a PDO connection failure and verify HTTP 503 with `Retry-After` on web, REST and MCP.
+
+On a 60,000-section fixture, capture statements for the Sources page and a 50-row `instituta_changes` call during a draft publication. Replay the captured SQL and bound parameters with `EXPLAIN ANALYZE`. Compare `ROWS_EXAMINED` in the same MySQL session's `performance_schema.events_statements_history`. The Sources sort should carry only source IDs and names. A product source lookup can use the covering `items_source_id_product_id_index` before probing item authorization. The feed seeks from the cursor and checks up to four batches of 256 candidates per call, with one extra row per batch to check whether the scan can continue. Count each authorized batch separately when the cursor crosses invisible changes.
+
 ## Agency workload
 
 Seed the full fixture and start the same HTTP server, then run `agency` against six developer principals with six to twelve sessions in the first fixture organisation. The three phases measure the read-only control, daily load and first import. Daily load schedules 693 MCP reads and seven staff operations across native proposal creation, reviewer acceptance, source sync and small imports. The first import ingests 2,000 invented Markdown files through the local source synchroniser with readers active.
