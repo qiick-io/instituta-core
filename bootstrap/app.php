@@ -6,6 +6,7 @@ use App\Console\Commands\InstallCommand;
 use App\Http\Middleware\AddContractErrorCodeMiddleware;
 use App\Http\Middleware\AuthenticateApiKeyMiddleware;
 use App\Http\Middleware\AuthenticateMcpMiddleware;
+use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
 use App\Http\Middleware\EnsureInvitationEnrollmentCompletedMiddleware;
 use App\Http\Middleware\EnsureTwoFactorIsEnabledMiddleware;
 use App\Http\Middleware\EnsureUserHasPermissionMiddleware;
@@ -80,6 +81,7 @@ $application = Application::configure(basePath: dirname(__DIR__))
         $middleware->append([AddContractErrorCodeMiddleware::class, SetSecurityHeadersMiddleware::class]);
 
         $middleware->web(append: [
+            EnsureActiveBrowserSessionMiddleware::class,
             // Before permission / Inertia shared props: Spatie team = current organisation.
             SetPermissionsTeamFromOrganisationMiddleware::class,
             HandleAppearance::class,

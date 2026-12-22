@@ -15,17 +15,17 @@ final readonly class EffectivePermissionResolverService
     /** @return list<string> */
     public function permissionsFor(User $user): array
     {
-        return $this->permissions->permissionsFor($user);
+        return $user->is_active ? $this->permissions->permissionsFor($user) : [];
     }
 
     public function hasPermission(User $user, string $permission): bool
     {
-        return $this->permissions->hasPermission($user, $permission);
+        return $user->is_active && $this->permissions->hasPermission($user, $permission);
     }
 
     public function hasAssignedPermission(User $user, string $permission): bool
     {
-        return $this->permissions->hasAssignedPermission($user, $permission);
+        return $user->is_active && $this->permissions->hasAssignedPermission($user, $permission);
     }
 
     /** @return list<string> */
@@ -42,7 +42,7 @@ final readonly class EffectivePermissionResolverService
 
     public function isSuperAdmin(User $user): bool
     {
-        return $this->permissions->isActorSuperAdmin($user);
+        return $user->is_active && $this->permissions->isActorSuperAdmin($user);
     }
 
     /** Protects a target's global role even when its bypass is withheld or another user acts. */

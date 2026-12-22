@@ -2,6 +2,7 @@
 
 namespace App\Actions\Fortify;
 
+use App\Actions\RevokeBrowserSessionsAction;
 use App\Concerns\PasswordValidationRules;
 use App\Models\User;
 use Illuminate\Support\Facades\Validator;
@@ -25,6 +26,8 @@ class ResetUserPassword implements ResetsUserPasswords
 
         $user->forceFill([
             'password' => app(PasswordPolicyService::class)->validatedHash($input['password'], $user),
-        ])->save();
+        ]);
+
+        app(RevokeBrowserSessionsAction::class)->afterCredentialsChange($user);
     }
 }

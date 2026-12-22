@@ -22,6 +22,7 @@ class UpdateUserAction
         private SyncUserRolesAction $syncRoles,
         private SyncUserGroupsAction $syncGroups,
         private PasswordPolicyService $passwords,
+        private RevokeBrowserSessionsAction $revokeBrowserSessions,
     ) {}
 
     /**
@@ -58,7 +59,11 @@ class UpdateUserAction
                 $user->password = $this->passwords->validatedHash($password, User::passwordOwner($firstName, $lastName, $email, $username));
             }
 
-            $user->save();
+            if ($password !== null || (! $isActive && $user->isDirty('is_active'))) {
+                $this->revokeBrowserSessions->afterCredentialsChange($user);
+            } else {
+                $user->save();
+            }
 
             $resolvedOrganisationId = $organisationId
                 ?? (is_string(getPermissionsTeamId()) ? (string) getPermissionsTeamId() : null)

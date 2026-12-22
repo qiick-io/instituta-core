@@ -57,6 +57,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
+ * @property string|null $browser_session_version
  * @property string|null $remember_token
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -75,7 +76,7 @@ use Spatie\Activitylog\Support\LogOptions;
     'last_login_at',
     'last_login_ip',
 ])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'browser_session_version'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -110,6 +111,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      */
     protected $attributes = [
         'is_active' => true,
+        'browser_session_version' => null,
         'last_name' => null,
         'username' => null,
         'locale' => 'en',
@@ -201,7 +203,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function getActivitylogOptions(): LogOptions
     {
         return $this->applicationActivityLogOptions()
-            ->logExcept(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token']);
+            ->logExcept(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'browser_session_version']);
     }
 
     /**

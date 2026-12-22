@@ -25,6 +25,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_14_162029_extend_settings_for_package_adoption.php',
         '2026_12_14_162326_align_existing_schema_with_package_candidates.php',
         '2026_12_15_160000_add_scope_rewrite_id_to_sources.php',
+        '2026_12_22_080000_add_browser_session_version_to_users.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -38,6 +39,7 @@ it('creates folded columns on a fresh migrate', function (): void {
         'timezone',
         'notification_sound_enabled',
         'two_factor_secret',
+        'browser_session_version',
     ]))->toBeTrue();
 
     expect(Schema::hasColumn('agent_conversation_contexts', 'metadata'))->toBeTrue();

@@ -111,7 +111,7 @@ final readonly class RequireIdentityConfirmationMiddleware
                 };
 
                 // Revoking a browser also ends its confirmations, which has to follow the proof in one transaction.
-                $response = $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy')
+                $response = $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy', 'users.update', 'user-password.update')
                     ? $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply))
                     : $this->protection->consume($request, $proof, $apply);
                 // The proof is consumed and committed: only now may it cover the next step of its flow.

@@ -8,6 +8,7 @@ use App\Console\ResilientQueueWorkCommand;
 use App\Contracts\SearchIndexContract;
 use App\Enums\EmailTemplateTypeEnum;
 use App\Http\Client\OutboundHttpFactory;
+use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
 use App\Http\Middleware\PinOutboundHttpMiddleware;
 use App\Models\Activity;
 use App\Models\ApiKey;
@@ -217,6 +218,10 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(Login::class, function (Login $event): void {
             if (! $event->user instanceof User) {
                 return;
+            }
+
+            if ($event->guard === 'web' && app(Request::class)->hasSession()) {
+                app(Request::class)->session()->put(EnsureActiveBrowserSessionMiddleware::VERSION, $event->user->browser_session_version);
             }
 
             activity()

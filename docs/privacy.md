@@ -59,6 +59,8 @@ transfer outside the EEA that their hosting or AI provider causes.
 
 ## Privacy by default
 
+Deactivating an account or replacing its password revokes its browser sessions and remember-me token. A password change from Settings keeps the browser that made the change.
+
 Out of the box (Art. 25):
 
 - **Off until the operator turns it on:** the AI assistant, registration, API or MCP writes to
