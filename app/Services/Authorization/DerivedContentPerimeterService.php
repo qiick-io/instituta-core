@@ -85,10 +85,10 @@ final readonly class DerivedContentPerimeterService
     }
 
     /** @param Closure(Model, list<string>): list<string> $readable */
-    public function isProposalHidden(PerimeterData $perimeter, string $organisationId, string $proposalId, Closure $readable): bool
+    public function isProposalHidden(PerimeterData $perimeter, string $organisationId, string $proposalId, Closure $readable, bool $isAboutItem): bool
     {
         $edges = $this->read($this->edges($organisationId)->where('proposal_id', $proposalId));
-        $targetIds = $this->strings(Item::query()->useWritePdo()->join('proposals', static fn (JoinClause $join): JoinClause => $join
+        $targetIds = ! $isAboutItem ? [] : $this->strings(Item::query()->useWritePdo()->join('proposals', static fn (JoinClause $join): JoinClause => $join
             ->on('proposals.source_id', '=', 'items.source_id')->on('proposals.path', '=', 'items.path'))
             ->where('proposals.id', $proposalId)->pluck('items.id')->all());
 
@@ -97,11 +97,7 @@ final readonly class DerivedContentPerimeterService
             || $this->hiddenItems($perimeter, $organisationId, $targetIds, $readable) !== [];
     }
 
-    /**
-     * A signed-in owner whose access has no limit reads every source, removed ones included. The
-     * caller confirms that one grant covers the whole organisation.
-     */
-    public function isUnlimitedOwner(PerimeterData $perimeter): bool
+    private function isUnlimitedOwner(PerimeterData $perimeter): bool
     {
         return $perimeter->canReadPersonalData() && $perimeter->role === RoleEnum::Owner
             && $perimeter->maxVisibility === VisibilityEnum::Restricted && $perimeter->areas === [] && $perimeter->pathPrefixes === [];

@@ -12,8 +12,12 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\BrainRequestScopeService;
 use App\Services\ItemReferenceService;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -88,6 +92,13 @@ it('keeps reads within time and memory at fifty thousand dependencies', function
         app(BrainPerimeterActorResolverService::class)->forRecipient($user, function () use ($access, $references, $perimeter, $name, $edges, $proposal, &$measured): void {
             $canReadEvidence = $name !== 'narrow';
             $lists = fn (string $path): bool => $access->restrict(Item::query(), $perimeter)->where('path', $path)->exists();
+            // What the same lists cost without the rule.
+            $unruled = fn (Model $model): QueryBuilder => (fn (): QueryBuilder => $this->eligible($model, $perimeter, BrainResourceRegistryService::READ, false, shouldHideDerived: false))->call($access);
+            $measured[$name]['base'] = [
+                'list' => derivedSeconds(fn () => $unruled(new Item)->orderByDesc('items.id')->limit(25)->get(['items.id'])),
+                'count' => derivedSeconds(fn () => $unruled(new Item)->count()),
+                'proposals' => derivedSeconds(fn () => $unruled(new Proposal)->pluck('proposals.id')),
+            ];
             memory_reset_peak_usage();
             $memory = memory_get_usage();
             $measured[$name]['list'] = derivedSeconds(fn () => $access->restrict(Item::query(), $perimeter)->orderByDesc('id')->limit(25)->get(['id']));
@@ -95,9 +106,9 @@ it('keeps reads within time and memory at fifty thousand dependencies', function
             $measured[$name]['proposals'] = derivedSeconds(fn () => expect($access->restrict(Proposal::query(), $perimeter)->pluck('id')->all())->toBe([$proposal->id]));
             expect(memory_get_peak_usage() - $memory)->toBeLessThan(DERIVED_MEMORY_BUDGET_BYTES);
 
-            // Lists evaluate the newest dependencies and leave older text out, except for an owner without limits.
+            // Lists evaluate the newest dependencies and leave older text out.
             expect($lists('derived/'.DERIVED_DEPENDENCIES.'.md'))->toBe($canReadEvidence)
-                ->and($lists('derived/1.md'))->toBe($name === 'unlimited')
+                ->and($lists('derived/1.md'))->toBeFalse()
                 ->and($lists('ordinary.md'))->toBeTrue();
 
             // A named read is exact whatever the age of the text.
@@ -109,10 +120,9 @@ it('keeps reads within time and memory at fifty thousand dependencies', function
     }
 
     foreach ($measured as $times) {
-        foreach ($times as $check => $seconds) {
-            // An owner without limits skips the rule, so their time is what the same list costs without it.
-            expect(str_starts_with($check, 'read ') ? $seconds : $seconds - $measured['unlimited'][$check])
-                ->toBeLessThan(str_starts_with($check, 'read ') ? DERIVED_RECORD_BUDGET_SECONDS : DERIVED_LIST_BUDGET_SECONDS, $check);
+        foreach (Arr::except($times, 'base') as $check => $seconds) {
+            $isRead = str_starts_with($check, 'read ');
+            expect($seconds - ($isRead ? 0 : $times['base'][$check]))->toBeLessThan($isRead ? DERIVED_RECORD_BUDGET_SECONDS : DERIVED_LIST_BUDGET_SECONDS, $check);
         }
     }
 })->with(['live', 'deleted']);

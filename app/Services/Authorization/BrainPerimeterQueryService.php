@@ -8,6 +8,8 @@ use App\Actions\WriteBrainGrantAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\ProposalActionEnum;
+use App\Enums\ProposalStatusEnum;
 use App\Models\ItemRevision;
 use App\Models\Proposal;
 use App\Services\PerimeterScopeColumnsService;
@@ -163,21 +165,24 @@ final readonly class BrainPerimeterQueryService
             }
 
             $shared = $this->shared->itemKeys($perimeter, $request, $table, $candidateTable, $recordIds);
-            $rows = $shared === null ? $eligible : $eligible->forNestedWhere();
+            $ownCreateIds = $table === 'proposals' && $action === BrainResourceRegistryService::READ ? $this->ownCreatesAtTakenPaths($perimeter, $request->organisationId) : [];
+            // Readable without the proof: shared content, or the author's own waiting text.
+            $alsoReadable = $shared ?? ($ownCreateIds === [] ? null : $ownCreateIds);
+            $rows = $alsoReadable === null ? $eligible : $eligible->forNestedWhere();
             if ($shouldUseRecordLookup) {
                 $this->whereRecordProof($rows, $authorized, $model, $request->scope);
             } else {
                 $rows->whereExists($authorized);
             }
 
-            if ($shared !== null) {
-                $eligible->addNestedWhereQuery($rows->orWhereIn($model->getQualifiedKeyName(), $shared));
+            if ($alsoReadable !== null) {
+                $eligible->addNestedWhereQuery($rows->orWhereIn($model->getQualifiedKeyName(), $alsoReadable));
             }
 
             $this->restrictPersonalData($eligible, $table, $perimeter, $action);
             // An owner's export stays complete.
             if ($shouldHideDerived && $action !== BrainResourceRegistryService::EXPORT) {
-                $this->hideDerivedContent($eligible, $model, $perimeter, $request->organisationId, $recordId === null ? $recordIds : [$recordId]);
+                $this->hideDerivedContent($eligible, $model, $perimeter, $request->organisationId, $recordId === null ? $recordIds : [$recordId], $ownCreateIds);
             }
         }
 
@@ -185,11 +190,37 @@ final readonly class BrainPerimeterQueryService
     }
 
     /**
+     * The author's own creates that nobody accepted, at a path an item holds. That item decides who
+     * reads a proposal about it, and would otherwise hide from authors what they wrote. Limits on
+     * scope, area and folder still apply.
+     *
+     * @return list<string>
+     */
+    private function ownCreatesAtTakenPaths(PerimeterData $perimeter, ?string $organisationId): array
+    {
+        return BrainAuthorizationMemoService::remember(['own-creates', $organisationId, $perimeter], static fn (): array => array_values(DB::table('proposals')->useWritePdo()
+            ->where('proposals.organisation_id', $organisationId)->where('proposals.scope_type', $perimeter->scopeType)->where('proposals.scope_id', $perimeter->scopeId)
+            ->where('proposals.action', ProposalActionEnum::Create)->where('proposals.status', '<>', ProposalStatusEnum::Accepted)
+            // A key reads what it sent. A person reads what they or their keys sent.
+            ->when($perimeter->credentialId !== null, static fn (QueryBuilder $own) => $own->where('proposals.api_key_id', $perimeter->credentialId),
+                static fn (QueryBuilder $own) => $own->where(static fn (QueryBuilder $author) => $author->where('proposals.proposed_by_principal_id', $perimeter->principalId)
+                    ->orWhereIn('proposals.api_key_id', DB::table('api_keys')->join('principals', 'principals.user_id', '=', 'api_keys.created_by')
+                        ->where('principals.id', $perimeter->principalId)->select('api_keys.id'))))
+            ->whereExists(static fn (QueryBuilder $items) => $items->selectRaw('1')->from('items')
+                ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path'))
+            ->get(['proposals.id', 'proposals.area', 'proposals.path'])
+            ->filter(static fn (object $own): bool => ($perimeter->areas === [] || in_array($own->area, $perimeter->areas, true))
+                && ($perimeter->pathPrefixes === [] || array_any($perimeter->pathPrefixes, static fn (string $folder): bool => $own->path === $folder || str_starts_with((string) $own->path, $folder.'/'))))
+            ->map(static fn (object $own): string => (string) $own->id)->all()));
+    }
+
+    /**
      * Text drafted from other items is readable only with all of them, whoever published it.
      *
      * @param  list<string>|null  $recordIds  The candidates, when the query already names them.
+     * @param  list<string>  $ownCreateIds
      */
-    private function hideDerivedContent(QueryBuilder $eligible, Model $model, PerimeterData $perimeter, ?string $organisationId, ?array $recordIds): void
+    private function hideDerivedContent(QueryBuilder $eligible, Model $model, PerimeterData $perimeter, ?string $organisationId, ?array $recordIds, array $ownCreateIds): void
     {
         $table = $model->getTable();
         $itemColumn = ['items' => 'items.id', 'item_revisions' => 'item_revisions.item_id', 'item_changes' => 'item_changes.item_id', 'item_aliases' => 'item_aliases.item_id'][$table] ?? null;
@@ -214,13 +245,8 @@ final readonly class BrainPerimeterQueryService
         }
 
         if ($recordIds !== null && count($recordIds) === 1) {
-            $eligible->when($this->derived->isProposalHidden($perimeter, $organisationId, $recordIds[0], $readable), static fn (QueryBuilder $rows) => $rows->whereRaw('1 = 0'));
+            $eligible->when($this->derived->isProposalHidden($perimeter, $organisationId, $recordIds[0], $readable, isAboutItem: ! in_array($recordIds[0], $ownCreateIds, true)), static fn (QueryBuilder $rows) => $rows->whereRaw('1 = 0'));
 
-            return;
-        }
-
-        if ($perimeter->scopeType === ScopeTypeEnum::Organisation && $this->derived->isUnlimitedOwner($perimeter)
-            && $this->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ)) {
             return;
         }
 
@@ -236,9 +262,11 @@ final readonly class BrainPerimeterQueryService
         }
 
         $this->whereListed($eligible, 'proposals.id', $hidden['proposals'], isExcluded: true);
-        // Another proposal for a hidden item names it and can repeat its text.
+        // Another proposal for a hidden item names it and can repeat its text. The author's own
+        // waiting create only shares the path.
         $items = static fn (): QueryBuilder => $eligible->newQuery()->selectRaw('1')->from('items')
-            ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path');
+            ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path')
+            ->whereNotIn('proposals.id', $ownCreateIds);
         if ($hidden['items'] !== []) {
             $listed = $items();
             $this->whereListed($listed, 'items.id', $hidden['items']);

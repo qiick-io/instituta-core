@@ -27,6 +27,8 @@ return new class extends Migration
             $table->unique(['proposal_id', 'cited_item_id']);
             $table->index(['organisation_id', 'id'], 'evidence_dependencies_newest');
             $table->index(['derived_item_id', 'id'], 'evidence_dependencies_derived');
+            // Finds the text that must inherit a source its own source gained.
+            $table->index('cited_item_id', 'evidence_dependencies_cited');
         });
     }
 

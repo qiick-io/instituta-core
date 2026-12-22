@@ -209,15 +209,15 @@ final class ProposeBrainChangeAction
             $hasHiddenOccupant = false;
             if ($isNative && ! $isRestore) {
                 $existing = app(NativeProposalIntakeService::class)->validate($payload, $source, $item);
+                // A queued draft for a path that a hidden item holds is stored, and replayed, like any
+                // other: only the reviewer learns of the conflict.
+                $hasHiddenOccupant = $existing !== null && ! app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, recordIds: [$existing->id])->exists();
                 if ($isCreate && $surface === 'mcp' && ! $shouldDeferNativePublication && $lockedKey !== null) {
-                    $replay = $this->replayNativeCreate($perimeter, $lockedKey, $payload, $source, $existing, $publishing);
+                    $replay = $this->replayNativeCreate($perimeter, $lockedKey, $payload, $source, $hasHiddenOccupant ? null : $existing, $publishing);
                     if ($replay !== null) {
                         return $replay;
                     }
                 }
-                // A queued draft for a path that a hidden item holds is stored like any other: only the
-                // reviewer learns of the conflict.
-                $hasHiddenOccupant = $existing !== null && ! app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, recordIds: [$existing->id])->exists();
                 if ($existing !== null && ! $hasHiddenOccupant) {
                     throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The proposal conflicts with the current destination.');
                 }
@@ -389,7 +389,7 @@ final class ProposeBrainChangeAction
             return null;
         }
 
-        $current = $publishing->currentItem($proposal, $source, isReplayingCreate: $item !== null);
+        $current = $publishing->currentItem($proposal, $source, isReplayingCreate: $item !== null, isOccupantIgnored: $item === null);
         $publishing->author($proposal, $source, $current, $key);
         $this->audit->record('instituta_propose', $perimeter, $key, [$proposal->id]);
 

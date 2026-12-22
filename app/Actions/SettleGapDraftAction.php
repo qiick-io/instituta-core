@@ -17,6 +17,8 @@ use App\Models\Proposal;
 use App\Models\ProposalCitation;
 use App\Models\User;
 use App\Services\GapDraftPolicyService;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 
 /**
  * Closes a gap draft inside the transaction that decides its proposal (#753). Acceptance converts
@@ -24,6 +26,10 @@ use App\Services\GapDraftPolicyService;
  */
 final readonly class SettleGapDraftAction
 {
+    private const int MAX_INHERITED_ROWS = 5000;
+
+    private const int INSERT_CHUNK = 500;
+
     public function __construct(private DecideGapReportAction $decide = new DecideGapReportAction) {}
 
     public function execute(Proposal $proposal, User $reviewer): void
@@ -53,6 +59,7 @@ final readonly class SettleGapDraftAction
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The item this draft changes is no longer available. Reject it and draft the change again.');
         }
         EvidenceDependency::query()->where('proposal_id', $proposal->id)->update(['derived_item_id' => $derivedItemId]);
+        $this->passOnSources($proposal, $derivedItemId);
 
         GapReport::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id)
             ->whereKey(GapTriage::query()->where('proposal_id', $proposal->id)->pluck('gap_report_id')->all())
@@ -60,5 +67,30 @@ final readonly class SettleGapDraftAction
             // An owner may have dismissed one while the draft waited.
             ->where('status', GapReportStatusEnum::Open)
             ->each(fn (GapReport $gapReport): GapReport => $this->decide->execute($gapReport, $reviewer, $proposal));
+    }
+
+    /**
+     * Text already drafted from this item inherits the sources the item gains now. Every descendant
+     * names the item itself, so one lookup finds them all, and the write stays bounded.
+     */
+    private function passOnSources(Proposal $proposal, string $itemId): void
+    {
+        $sourceIds = EvidenceDependency::query()->useWritePdo()->where('proposal_id', $proposal->id)->where('cited_item_id', '<>', $itemId)->get()
+            ->map(static fn (EvidenceDependency $source): string => $source->cited_item_id)->all();
+        $descendants = EvidenceDependency::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id)->where('cited_item_id', $itemId)
+            ->where(static fn (Builder $derived) => $derived->whereNull('derived_item_id')->orWhere('derived_item_id', '<>', $itemId))
+            ->limit(self::MAX_INHERITED_ROWS + 1)->get();
+        if ($descendants->count() * count($sourceIds) > self::MAX_INHERITED_ROWS) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Too much text was drafted from this item to add these sources to it. Reject the draft and write the answer in a new document.');
+        }
+
+        $rows = $descendants->flatMap(static fn (EvidenceDependency $descendant): array => array_map(static fn (string $sourceId): array => [
+            'id' => Str::uuid7()->toString(), 'organisation_id' => $descendant->organisation_id, 'proposal_id' => $descendant->proposal_id,
+            'cited_item_id' => $sourceId, 'derived_item_id' => $descendant->derived_item_id, 'is_direct' => false, 'created_at' => now(), 'updated_at' => now(),
+        ], array_values(array_filter($sourceIds, static fn (string $sourceId): bool => $sourceId !== $descendant->derived_item_id))));
+        foreach ($rows->chunk(self::INSERT_CHUNK) as $chunk) {
+            // A descendant can already name one of the sources.
+            EvidenceDependency::query()->insertOrIgnore($chunk->values()->all());
+        }
     }
 }

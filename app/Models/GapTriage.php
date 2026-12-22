@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $could_answer_principal_id
  * @property string|null $could_answer_role
  * @property string|null $proposal_id
+ * @property string|null $area
  * @property string|null $principal_id
  * @property string|null $api_key_id
  * @property int|null $created_by_user_id
