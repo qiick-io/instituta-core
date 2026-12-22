@@ -237,12 +237,16 @@ it('keeps the same member results when restricted postings overflow the term lim
             'token_estimate' => 5,
         ])->create());
 
-    $didRecount = false;
-    DB::connection()->beforeExecuting(static function (string $sql) use (&$didRecount): void {
-        $didRecount = $didRecount || str_contains($sql, 'WITH eligible_posting_items');
+    $recounts = [];
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$recounts): void {
+        if (str_contains($sql, 'WITH eligible_posting_items')) {
+            $recounts[] = $sql;
+        }
     });
     expect($search()->json('result.structuredContent.results'))->toBe($before)
-        ->and($didRecount)->toBeTrue();
+        ->and($recounts)->toHaveCount(1)
+        // Every probe shares the plain IDs. MySQL copies a perimeter named here once per word.
+        ->and($recounts[0])->toContain('JSON_TABLE')->not->toContain('access_authorized');
 });
 
 it('keeps the fallback within the statement budget in a large organisation', function (): void {

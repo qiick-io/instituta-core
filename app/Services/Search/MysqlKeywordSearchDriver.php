@@ -228,12 +228,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         $timeout = $this->partialTimeRemaining($deadline);
         $allowed = [];
         if ($itemIds !== [] && $timeout > 0) {
-            $eligible = (clone $allowedItems)->whereIn('items.id', $itemIds);
-            $eligibleSql = $eligible->toSql();
-            $allowed = array_fill_keys(array_column(DB::selectFromWriteConnection(
-                "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ id FROM ($eligibleSql) AS eligible_candidates",
-                $eligible->getBindings(),
-            ), 'id'), true);
+            $allowed = array_fill_keys($this->eligibleItemIds((clone $allowedItems)->whereIn('items.id', $itemIds), $timeout), true);
         }
         $visible = $uncapped->collapse()->filter(static fn (\stdClass $match): bool => isset($allowed[$match->item_id]))->values()->all();
 
@@ -272,8 +267,8 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     }
 
     /**
-     * Read at most one overflow row per term. The scoped retry authorizes only items
-     * with at least one of the capped terms and shares their authorization across probes.
+     * Read at most one overflow row per term. The scoped retry authorizes the perimeter's items
+     * once and shares them across probes.
      *
      * @param  array<int, string>  $wordQueries
      * @return list<\stdClass>
@@ -284,11 +279,17 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         $scopeBindings = [];
         $scopeJoin = '';
         if ($allowedItems !== null) {
-            $matchingItems = DB::table('mysql_keyword_sections')->select('item_id')
-                ->whereRaw('MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)', [implode(' ', $wordQueries)]);
-            $eligible = (clone $allowedItems)->whereIn('items.id', $matchingItems)->distinct();
-            $scopeSql = 'WITH eligible_posting_items AS ('.$eligible->toSql().') ';
-            $scopeBindings = $eligible->getBindings();
+            $deadline = hrtime(true) + $timeout * 1_000_000;
+            // MySQL copies the whole perimeter into every probe that names it. Resolve it once and
+            // hand the probes plain IDs, or a sentence query holds over 100 MiB while it is prepared.
+            $eligibleItemIds = $this->eligibleItemIds((clone $allowedItems)->distinct(), $timeout);
+            $timeout = $this->partialTimeRemaining($deadline);
+            if ($eligibleItemIds === [] || $timeout === 0) {
+                return [];
+            }
+
+            $scopeSql = "WITH eligible_posting_items AS (SELECT id FROM JSON_TABLE(?, '$[*]' COLUMNS(id CHAR(36) PATH '$')) AS eligible_ids) ";
+            $scopeBindings = [json_encode($eligibleItemIds, JSON_THROW_ON_ERROR)];
             $scopeJoin = ' INNER JOIN eligible_posting_items ON eligible_posting_items.id = mysql_keyword_sections.item_id';
         }
 
@@ -304,6 +305,15 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             "{$scopeSql}SELECT /*+ MAX_EXECUTION_TIME($timeout) */ section_id, item_id, term FROM ($postings) AS partial_postings",
             [...$scopeBindings, ...array_values($wordQueries)],
         ));
+    }
+
+    /** @return list<string> */
+    private function eligibleItemIds(Builder $eligible, int $timeout): array
+    {
+        return array_column(DB::selectFromWriteConnection(
+            "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ id FROM ({$eligible->toSql()}) AS eligible_candidates",
+            $eligible->getBindings(),
+        ), 'id');
     }
 
     private function partialTimeRemaining(float $deadline): int
