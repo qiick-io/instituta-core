@@ -412,6 +412,21 @@ it('leaves out attempts from before a change whose activity entry was purged', f
         ->and(exportedFailures($user))->toBe(2);
 });
 
+it('never lists attempts from before the account existed, even when its other dates say so', function (): void {
+    $user = exportSubject($this->organisationA);
+    $user->update(['email' => 'freed@example.test', 'username' => 'freed-name']);
+    failOnFreedIdentifiers();
+    $this->travel(1)->days();
+    DB::table('activity_log')->whereIn('event', ['created', 'updated'])->delete();
+    DB::table('users')->where('id', $user->id)->update(['created_at' => now('UTC'), 'email_set_at' => now('UTC')->subDays(2), 'username_set_at' => now('UTC')->subDays(2)]);
+    failOnFreedIdentifiers();
+    expect(exportedFailures($user))->toBe(0);
+
+    $this->travel(1)->seconds();
+    failOnFreedIdentifiers();
+    expect(exportedFailures($user))->toBe(2);
+});
+
 it('starts existing accounts at the migration, whatever their activity says', function (): void {
     $this->freezeSecond();
     $user = exportSubject($this->organisationA);
@@ -437,12 +452,16 @@ it('starts existing accounts at the migration, whatever their activity says', fu
 
 it('dates accounts the previous release creates, and follows its changes while their entry exists', function (): void {
     $columns = array_diff_key((array) DB::table('users')->find(User::factory()->create()->id), array_flip(['id', 'email_set_at', 'username_set_at']));
+    // The test transaction is older than this, and must not give the date.
+    sleep(2);
+    $insertedAt = now()->startOfSecond();
     $id = DB::table('users')->insertGetId([...$columns, 'public_id' => (string) Str::uuid7(), 'email' => 'previous@example.test', 'username' => 'previous-release']);
     $user = User::query()->findOrFail($id);
 
-    // The database clock, in UTC.
-    expect(abs($user->email_set_at?->diffInSeconds(now()) ?? 999))->toBeLessThan(10)
-        ->and(abs($user->username_set_at?->diffInSeconds(now()) ?? 999))->toBeLessThan(10);
+    // The database clock, in UTC. PostgreSQL rounds to the second.
+    foreach ([$user->email_set_at, $user->username_set_at] as $setAt) {
+        expect($setAt?->betweenIncluded($insertedAt, $insertedAt->addSeconds(5)))->toBeTrue();
+    }
 
     $dates = $user->only(['email_set_at', 'username_set_at']);
     $this->travel(1)->days();

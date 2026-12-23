@@ -471,15 +471,17 @@ final class PersonalDataExportService
             return null;
         }
 
+        $since = max($setAt, (string) $user->getRawOriginal('created_at'));
+
         $entry = DB::table('activity_log')->whereIn('event', ['created', 'updated'])
             ->where('subject_type', $user->getMorphClass())->where('subject_id', (string) $user->id)
             ->whereNotNull("attribute_changes->attributes->{$field}")
             ->orderByDesc('created_at')->orderByDesc('id')->first(['id', 'created_at']);
 
-        // The later of the two. The entry follows the change, and also covers a change by a release without the column.
-        return $entry !== null && $entry->created_at >= $setAt
+        // The entry follows the change, and also covers a change by a release without the column.
+        return $entry !== null && $entry->created_at >= $since
             ? [(string) $entry->created_at, (int) $entry->id]
-            : [$setAt, PHP_INT_MAX];
+            : [$since, PHP_INT_MAX];
     }
 
     /**

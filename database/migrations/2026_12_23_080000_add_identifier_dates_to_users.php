@@ -60,7 +60,8 @@ return new class extends Migration
             return;
         }
 
-        $utcNow = DB::getDriverName() === 'pgsql' ? "(now() at time zone 'utc')" : '(utc_timestamp())';
+        // On PostgreSQL, now() is the start of the transaction, which can be before the account got its email.
+        $utcNow = DB::getDriverName() === 'pgsql' ? "(clock_timestamp() at time zone 'utc')" : '(utc_timestamp())';
 
         foreach (['email_set_at', 'username_set_at'] as $column) {
             DB::statement("alter table users alter column {$column} set default {$utcNow}");
