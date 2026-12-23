@@ -4,12 +4,21 @@ declare(strict_types=1);
 
 use App\Actions\DeleteUserAction;
 use App\Actions\EraseActivityAction;
+use App\Actions\EraseActivityBatchAction;
+use App\Enums\ErasureRequestStatusEnum;
+use App\Jobs\EraseActivityJob;
 use App\Models\ApiKey;
+use App\Models\ErasureRequest;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\User;
+use App\Services\ActivityErasureBatchService;
 use App\Services\ActivityEventLoggerService;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 
 /** An account with a key held by an agent it owns, and one audit row per way a row can be theirs. */
 beforeEach(function (): void {
@@ -71,26 +80,137 @@ it('finishes the erasure of held entries, including agent rows and names in free
     app(EraseActivityAction::class)->resume();
 
     expect([$row('held'), $row('agent')])->toEqual($before)
-        ->and((string) DB::table('held_activity_erasures')->sole()->subject)->not->toContain('Zelda');
+        ->and((string) DB::table('erasure_requests')->sole()->subject)->not->toContain('Zelda')
+        ->and(erasurePendingAt($this->person))->not->toBeNull();
 
-    // Only the agent row is free: the other hold still needs the record.
+    // Only the agent row is free: the other hold still needs the request.
     $this->travel(2)->months();
     app(EraseActivityAction::class)->resume();
     expect(json_encode($row('agent')))->not->toContain('zelda.quill')
         ->and($row('held'))->toEqual($before[0])
-        ->and(DB::table('held_activity_erasures')->count())->toBe(1);
+        ->and(ErasureRequest::query()->sole()->completed_at)->toBeNull();
 
     $this->travel(2)->years();
     app(EraseActivityAction::class)->resume();
     expect($row('held')->description)->toBe('Approved by erased')
-        ->and(DB::table('held_activity_erasures')->count())->toBe(0);
+        ->and(ErasureRequest::query()->sole()->only(['status', 'subject', 'resume_after']))->toBe(['status' => ErasureRequestStatusEnum::Completed, 'subject' => null, 'resume_after' => null])
+        ->and(erasurePendingAt($this->person))->toBeNull();
     $this->artisan('audit:verify')->assertSuccessful();
 });
 
-it('keeps no record when nothing of the person is under legal hold', function (): void {
+it('closes the request with a proof that names nobody when nothing is under legal hold', function (): void {
     DB::table('activity_log')->where('event', 'held')->update(['causer_id' => $this->other->id, 'causer_type' => User::class, 'properties' => '{}']);
 
     app(DeleteUserAction::class)->execute($this->person);
 
-    expect(DB::table('held_activity_erasures')->count())->toBe(0);
+    $request = ErasureRequest::query()->sole();
+    $completed = DB::table('activity_log')->where('event', EraseActivityBatchAction::COMPLETED_EVENT)->sole();
+    expect($request->status)->toBe(ErasureRequestStatusEnum::Completed)->and($request->subject)->toBeNull()
+        ->and(json_decode($completed->properties, true))->toMatchArray(['erasure_request_id' => $request->id, 'anonymised_entries' => $request->steps[EraseActivityBatchAction::STEP]['anonymised']])
+        ->and($completed->causer_id)->toBeNull()->and($completed->subject_id)->toBeNull();
+});
+
+function erasurePendingAt(User $person): ?string
+{
+    return DB::table('users')->where('id', $person->id)->value('erasure_pending_at');
+}
+
+/** More entries than two batches hold. */
+function longHistory(User $person): int
+{
+    $entry = (array) DB::table('activity_log')->where('event', 'durable')->sole();
+    unset($entry['id'], $entry['chain_partition']);
+    $count = 2 * ActivityErasureBatchService::BATCH_SIZE + 5;
+    foreach (array_chunk(range(1, $count), 100) as $numbers) {
+        DB::table('activity_log')->insert(array_map(static fn (int $number): array => [...$entry, 'public_id' => (string) Str::uuid7(), 'event' => 'history'], $numbers));
+    }
+
+    return $count;
+}
+
+it('revokes access at once and leaves the activity to batches that resume after an interruption', function (): void {
+    Queue::fake();
+    DB::table('activity_log')->update(['retain_until' => null]);
+    longHistory($this->person);
+    app(DeleteUserAction::class)->execute($this->person);
+
+    $request = ErasureRequest::query()->sole();
+    Queue::assertPushed(EraseActivityJob::class, fn (EraseActivityJob $job): bool => $job->erasureRequestId === $request->id);
+    $named = fn (): int => DB::table('activity_log')->where('event', 'history')->where('description', 'like', '%Zelda%')->count();
+    expect($this->agentKey->refresh()->revoked_at)->not->toBeNull()
+        ->and($this->person->refresh()->email)->toEndWith('@example.invalid')
+        ->and(erasurePendingAt($this->person))->not->toBeNull()
+        ->and($named())->toBe(2 * ActivityErasureBatchService::BATCH_SIZE + 5);
+
+    // One batch commits. The next one fails before it can save anything.
+    $batch = app(EraseActivityBatchAction::class);
+    expect($batch->execute($request->id))->toBeTrue();
+    $left = $named();
+    $this->artisan('audit:verify')->assertSuccessful();
+    $isFailing = true;
+    DB::listen(function (QueryExecuted $query) use (&$isFailing): void {
+        if ($isFailing && str_starts_with($query->sql, 'update') && str_contains($query->sql, 'erasure_requests')) {
+            throw new RuntimeException('The worker was killed.');
+        }
+    });
+    expect(fn () => $batch->execute($request->id))->toThrow(RuntimeException::class);
+    $isFailing = false;
+    (new EraseActivityJob($request->id))->failed(null);
+    expect($named())->toBe($left)
+        ->and($request->refresh()->only(['status', 'attempts', 'last_error_code']))->toBe(['status' => ErasureRequestStatusEnum::Failed, 'attempts' => 1, 'last_error_code' => 'job_failed']);
+
+    // The schedule finds it an hour later, and running it again changes nothing more.
+    $this->travel(61)->minutes();
+    app(EraseActivityAction::class)->resume();
+    Queue::assertPushed(EraseActivityJob::class, 2);
+    (new EraseActivityJob($request->id))->handle($batch);
+    $rows = DB::table('activity_log')->orderBy('id')->get()->all();
+    (new EraseActivityJob($request->id))->handle($batch);
+    app(EraseActivityAction::class)->resume();
+
+    expect(DB::table('activity_log')->orderBy('id')->get()->all())->toEqual($rows)
+        ->and($named())->toBe(0)->and($request->refresh()->status)->toBe(ErasureRequestStatusEnum::Completed)
+        ->and(erasurePendingAt($this->person))->toBeNull();
+    Queue::assertPushed(EraseActivityJob::class, 2);
+    $this->artisan('audit:verify')->assertSuccessful();
+});
+
+it('never takes the lock of access changes while it erases activity', function (): void {
+    Queue::fake();
+    app(DeleteUserAction::class)->execute($this->person);
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = $query->sql;
+    });
+
+    (new EraseActivityJob(ErasureRequest::query()->sole()->id))->handle(app(EraseActivityBatchAction::class));
+
+    expect(array_filter($statements, fn (string $sql): bool => str_contains($sql, 'access_locks')))->toBe([]);
+});
+
+it('stops without a retry when no key opens the snapshot, and says so without a name', function (): void {
+    Queue::fake();
+    app(DeleteUserAction::class)->execute($this->person);
+    DB::table('erasure_requests')->update(['subject' => 'from another key']);
+    $request = ErasureRequest::query()->sole();
+
+    expect(app(EraseActivityBatchAction::class)->execute($request->id))->toBeFalse()
+        ->and($request->refresh()->only(['status', 'last_error_code']))->toBe(['status' => ErasureRequestStatusEnum::Failed, 'last_error_code' => EraseActivityBatchAction::SNAPSHOT_UNREADABLE]);
+    $this->travel(2)->hours();
+    app(EraseActivityAction::class)->resume();
+    Queue::assertPushed(EraseActivityJob::class, 1);
+});
+
+it('takes over an erasure that waited for a legal hold in the previous release', function (): void {
+    $migration = require database_path('migrations/2026_12_23_140000_add_resumable_account_erasure.php');
+    $migration->down();
+    DB::table('held_activity_erasures')->insert(['id' => $id = (string) Str::uuid7(), 'created_at' => now()->subDay(), 'updated_at' => now()->subDay(), 'subject' => Crypt::encryptString(json_encode([
+        'user_id' => (string) $this->person->id, 'user_public_id' => $this->person->public_id, 'public_ids' => [], 'identifiers' => ['Zelda Quill'],
+    ]))]);
+    $migration->up();
+
+    app(EraseActivityAction::class)->resume();
+
+    expect(DB::table('activity_log')->where('event', 'durable')->sole()->description)->toBe('Changed by erased')
+        ->and(ErasureRequest::query()->findOrFail($id)->resume_after)->not->toBeNull();
 });

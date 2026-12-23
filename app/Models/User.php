@@ -49,6 +49,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property Carbon|null $email_verified_at
  * @property Carbon|null $email_set_at
  * @property Carbon|null $username_set_at
+ * @property Carbon|null $erasure_pending_at Set while a deleted account still has activity to erase
  * @property string|null $password
  * @property string $locale
  * @property string $timezone
@@ -171,6 +172,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'email_verified_at' => 'datetime',
             'email_set_at' => 'datetime',
             'username_set_at' => 'datetime',
+            'erasure_pending_at' => 'datetime',
             'password' => 'hashed',
             // two_factor_* are encrypted by Fortify before persist (not an Eloquent cast; casting would double-encrypt).
             'two_factor_confirmed_at' => 'datetime',

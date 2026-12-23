@@ -18,7 +18,7 @@ Artisan::command('inspire', function () {
 
 // Scheduled here, with laravel-audit's own schedule off, to record each result.
 Schedule::call(fn () => app(PurgeActivityAction::class)->execute())->dailyAt('03:00')->timezone('UTC')->name('activity:purge')->withoutOverlapping(5)->onOneServer();
-Schedule::call(fn () => app(EraseActivityAction::class)->resume())->daily()->name('activity:resume-held-erasures')->onOneServer();
+Schedule::call(fn () => app(EraseActivityAction::class)->resume())->hourly()->name('activity:resume-erasures')->onOneServer();
 Schedule::command('instituta:prune-client-exports')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-notifications')->daily();
 Schedule::command('model:prune', ['--model' => [ReviewDecisionSet::class]])->daily()->onOneServer()->withoutOverlapping();
