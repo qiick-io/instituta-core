@@ -701,13 +701,13 @@ it('checks the IP allowlist before it reveals whether an owner is inactive', fun
     $writers['agent']['key']->forceFill(['ip_allowlist' => ['203.0.113.7']])->save();
     Principal::query()->whereKey($writers['person']['principal']->id)->update(['deactivated_at' => now()]);
 
-    // From outside the allowlist the answer is the same 403 whether the owner is active or not.
-    test()->getJson('/api/v1/health/brain', $writers['agent']['headers'])->assertForbidden();
+    // From outside the allowlist the answer is the same generic 401 whether the owner is active or not.
+    test()->getJson('/api/v1/health/brain', $writers['agent']['headers'])->assertUnauthorized()->assertJsonPath('message', 'The API key is not valid.');
     test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])
-        ->getJson('/api/v1/health/brain', $writers['agent']['headers'])->assertUnauthorized();
+        ->getJson('/api/v1/health/brain', $writers['agent']['headers'])->assertUnauthorized()->assertJsonPath('message', 'API key principal or ceiling is inactive.');
 });
 
-it('answers the same 403 from outside the IP allowlist whatever state the key is in', function (string $state): void {
+it('answers the same 401 from outside the IP allowlist whatever state the key is in', function (string $state): void {
     $writer = idempotencyWriteKey();
     $writer['key']->forceFill(['ip_allowlist' => ['203.0.113.7']])->save();
     $headers = $writer['headers'];
@@ -721,8 +721,8 @@ it('answers the same 403 from outside the IP allowlist whatever state the key is
     };
 
     test()->getJson('/api/v1/health/brain', $headers)
-        ->assertForbidden()
-        ->assertExactJson(['message' => 'API key is not allowed from this IP address.', 'error' => 'forbidden']);
+        ->assertUnauthorized()
+        ->assertExactJson(['message' => 'The API key is not valid.', 'error' => 'unauthenticated']);
 })->with(['active', 'revoked', 'expired', 'principal deactivated', 'other organisation']);
 
 it('walks the key\'s owner chain once per admission', function (): void {

@@ -8,6 +8,7 @@ use App\Actions\ForgetIdempotencyKeysAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\ApiKeyRecordData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Traits\HasAreaLimitsTrait;
 use App\Traits\LogsApplicationActivityTrait;
@@ -21,12 +22,13 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Qiick\ApiKeys\Enums\TokenMatchEnum;
 use Qiick\ApiKeys\TokenCodecService;
 use Spatie\Activitylog\Support\LogOptions;
-use Symfony\Component\HttpFoundation\IpUtils;
 
 /**
- * Bearer API key in the fleet token format `ins_{env}_{id}{secret}`.
+ * Bearer API key in the fleet token format `ins_{env}_{id}{secret}`. qiick/laravel-api-keys reads it
+ * through {@see ApiKeyRecordData}.
  *
  * The plaintext appears once on create/rotate. Storage holds the public
  * `key_prefix` (`ins_{env}_{id}`) and SHA-256 of the full token. Declared
@@ -36,6 +38,7 @@ use Symfony\Component\HttpFoundation\IpUtils;
  *
  * @property string $id
  * @property string $name
+ * @property string|null $description
  * @property string $key_prefix
  * @property string $key_hash
  * @property int $token_version
@@ -57,14 +60,22 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * @property array{oauth_sensitive_scopes?: list<string>, lesson_activity_type?: string}|null $metadata
  * @property list<string>|null $ip_allowlist
  * @property int|null $rate_limit_per_minute
+ * @property int|null $rate_limit_per_day
+ * @property int|null $rate_limit_per_month
  * @property Carbon|null $expires_at
+ * @property Carbon|null $expiry_notified_at
+ * @property Carbon|null $expiry_notice_claimed_at
  * @property Carbon|null $last_used_at
  * @property Carbon|null $last_rotated_at
  * @property string|null $last_used_ip
+ * @property string|null $last_used_user_agent
  * @property string|null $oauth_client_id
  * @property array<string, string>|null $oauth_resource_scopes
  * @property string|null $oauth_revocation_reason
+ * @property Carbon|null $exposed_at
  * @property Carbon|null $revoked_at
+ * @property int|null $revoked_by
+ * @property string|null $revocation_reason
  * @property string|null $previous_key_hash
  * @property Carbon|null $previous_key_valid_until
  * @property Carbon|null $created_at
@@ -107,12 +118,6 @@ class ApiKey extends Model
         'hash_algorithm' => TokenCodecService::DEFAULT_HASH_ALGORITHM,
     ];
 
-    /** The first 12 bytes of an IPv4-mapped IPv6 address (`::ffff:0:0/96`). */
-    private const string IPV4_MAPPED_PREFIX = "\0\0\0\0\0\0\0\0\0\0\xff\xff";
-
-    /** Bits of the `::ffff:0:0/96` prefix: a mapped CIDR of /n, n > 96, is an IPv4 CIDR of /(n − 96). */
-    private const int IPV4_MAPPED_PREFIX_BITS = 96;
-
     protected static function booted(): void
     {
         // A deleted key nulls api_key_id on its rows; clear the Idempotency-Key it bound first (#379).
@@ -134,11 +139,17 @@ class ApiKey extends Model
             'oauth_resource_scopes' => 'array',
             'ip_allowlist' => 'array',
             'rate_limit_per_minute' => 'integer',
+            'rate_limit_per_day' => 'integer',
+            'rate_limit_per_month' => 'integer',
             'ceiling_version' => 'integer',
             'expires_at' => 'datetime',
+            'expiry_notified_at' => 'datetime',
+            'expiry_notice_claimed_at' => 'datetime',
             'last_used_at' => 'datetime',
             'last_rotated_at' => 'datetime',
+            'exposed_at' => 'datetime',
             'revoked_at' => 'datetime',
+            'revoked_by' => 'integer',
             'previous_key_valid_until' => 'datetime',
         ];
     }
@@ -176,86 +187,18 @@ class ApiKey extends Model
     }
 
     /**
-     * Null or empty allowlist permits every address. An IPv4-mapped IPv6 address
-     * (`::ffff:203.0.113.5`) is the same host as its IPv4 form on either side: IpUtils only
-     * unwraps a mapped client, so a stored mapped entry is also compared in IPv4 form. The raw
-     * comparison stays, so no address allowed before is refused now.
+     * Whether the presented full token matches the current or in-grace previous digest.
      */
-    public function allowsIp(string $ipAddress): bool
+    public function matchesToken(#[\SensitiveParameter] string $presentedToken): bool
     {
-        $allowlist = $this->ip_allowlist;
-
-        if ($allowlist === null || $allowlist === []) {
-            return true;
-        }
-
-        $unmappedIp = self::unmappedIpv4($ipAddress);
-
-        foreach ($allowlist as $entry) {
-            if (IpUtils::checkIp($ipAddress, $entry) || IpUtils::checkIp($unmappedIp, self::unmappedIpv4Entry($entry))) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /** The dotted IPv4 form of an IPv4-mapped IPv6 address (RFC 4291 §2.5.5.2); any other value unchanged. */
-    private static function unmappedIpv4(string $address): string
-    {
-        $binary = @inet_pton($address);
-
-        if ($binary === false || strlen($binary) !== 16 || ! str_starts_with($binary, self::IPV4_MAPPED_PREFIX)) {
-            return $address;
-        }
-
-        return (string) inet_ntop(substr($binary, 12));
-    }
-
-    /**
-     * A mapped address, or a mapped CIDR longer than /96, as IPv4. A mapped /96 or shorter stays
-     * IPv6: /96 would become IPv4 /0 and admit every native IPv4 client.
-     */
-    private static function unmappedIpv4Entry(string $entry): string
-    {
-        $parts = explode('/', $entry, 2);
-        $subnet = $parts[0];
-        $bits = $parts[1] ?? null;
-        $unmappedSubnet = self::unmappedIpv4($subnet);
-
-        if ($unmappedSubnet === $subnet) {
-            return $entry;
-        }
-
-        if ($bits === null) {
-            return $unmappedSubnet;
-        }
-
-        return ctype_digit($bits) && (int) $bits > self::IPV4_MAPPED_PREFIX_BITS
-            ? $unmappedSubnet.'/'.((int) $bits - self::IPV4_MAPPED_PREFIX_BITS)
-            : $entry;
-    }
-
-    /**
-     * Whether the presented full token matches the current or in-grace previous hash.
-     */
-    public function matchesToken(string $presentedToken): bool
-    {
-        $presentedHash = hash('sha256', $presentedToken);
-
-        if (hash_equals($this->key_hash, $presentedHash)) {
-            return true;
-        }
-
-        if (
-            $this->previous_key_hash === null
-            || $this->previous_key_valid_until === null
-            || $this->previous_key_valid_until->isPast()
-        ) {
-            return false;
-        }
-
-        return hash_equals($this->previous_key_hash, $presentedHash);
+        return app(TokenCodecService::class)->match(
+            $presentedToken,
+            $this->key_hash,
+            $this->previous_key_hash,
+            $this->previous_key_valid_until?->toDateTimeImmutable(),
+            now()->toDateTimeImmutable(),
+            $this->hash_algorithm,
+        ) !== TokenMatchEnum::None;
     }
 
     /**

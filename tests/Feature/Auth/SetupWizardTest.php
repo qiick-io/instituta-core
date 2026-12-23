@@ -13,7 +13,6 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\SetupTokenService;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -191,7 +190,7 @@ it('excludes a second connection while a claim is provisioning the owner', funct
 
             try {
                 expect($tokens->isValid($token))->toBeTrue();
-                expect(fn () => $action->execute($secondOwner, $token))->toThrow(QueryException::class, 'database is locked');
+                expect(fn () => $action->execute($secondOwner, $token))->toThrow(PDOException::class, 'database is locked');
             } finally {
                 DB::setDefaultConnection('setup_first');
             }

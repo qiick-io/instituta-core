@@ -51,25 +51,27 @@ final class ApiKeyIssuerService
     {
         $publicPart = $this->publicPartFromToken($plain);
 
-        if ($publicPart === null) {
-            return null;
-        }
+        return $publicPart === null ? null : $this->findByKeyPrefix($publicPart);
+    }
 
+    public function findByKeyPrefix(string $keyPrefix): ?ApiKey
+    {
         /** @var ApiKey|null $key */
         $key = ApiKey::query()->useWritePdo()
             ->whereNull('oauth_client_id')
-            ->where('key_prefix', $publicPart)
+            ->where('key_prefix', $keyPrefix)
             ->first();
 
         return $key;
     }
 
+    /** The console has no client address, so only a key stored without an allowlist passes; a value that does not decode is refused. */
     public function verifiedConsoleCredential(): ?ApiKey
     {
         $secret = getenv('INSTITUTA_API_KEY');
         $credential = is_string($secret) && $secret !== '' ? $this->findByPlainSecret($secret) : null;
 
-        return $credential?->hasScope(ApiKeyScopeEnum::BrainRead) && empty($credential->ip_allowlist) ? $credential : null;
+        return $credential?->hasScope(ApiKeyScopeEnum::BrainRead) && in_array($credential->getRawOriginal('ip_allowlist'), [null, '[]'], true) ? $credential : null;
     }
 
     /**
