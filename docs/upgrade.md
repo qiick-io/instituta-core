@@ -60,9 +60,9 @@ Duplicate signatures use `APP_KEY`. After a key rotation, a repeated report open
 
 ## Agent lesson outcomes and endings
 
-Run the normal upgrade. It adds two tables and three nullable columns, and changes no existing lesson. Cases recorded earlier have no date and no operator. They count towards the three cases of a rule, but not towards the two operators, and the effect report leaves them out of its periods. Outcome reports and endings need the product's capture switch, which stays as it is.
+Run the normal upgrade. It adds two tables and four nullable columns, and changes no existing lesson. Cases recorded earlier have no date and no operator. They count towards the three cases of a rule, but not towards the two operators, and the effect report leaves them out of its periods. Outcome reports and endings need the product's capture switch, which stays as it is.
 
-Operator hashes use `APP_KEY`. Keep the previous key in `APP_PREVIOUS_KEYS` during a rotation. Without it, one person's later reports look like a second operator's, and erasure cannot clear their older hashes.
+Operator hashes use `APP_KEY`. Keep the previous key in `APP_PREVIOUS_KEYS` during a rotation. Without it, cases from before the rotation no longer count towards the two operators. They never count as another person. The next account erasure clears hashes that match nobody.
 
 ## qiick package release candidates
 

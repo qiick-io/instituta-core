@@ -6,10 +6,13 @@ use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
+use App\Actions\RecordAgentLessonDeliveryAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\AgentLessonDeliveryStateEnum;
+use App\Enums\AgentLessonOutcomeEnum;
 use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\GapReportKindEnum;
@@ -23,9 +26,13 @@ use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonEffectService;
 use App\Services\AgentLessonService;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\BrainRequestScopeService;
 use App\Services\Evals\LessonReplayService;
+use App\Services\GapReportQueryService;
 use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Routing\Middleware\ThrottleRequests;
@@ -134,7 +141,8 @@ function endingReport(AgentLesson $lesson, string $task, array $overrides = [], 
     ]], $key);
 }
 
-function endingRule(?Source $source = null, TrustLevelEnum $trust = TrustLevelEnum::Authoritative): Item
+/** @param array<string, mixed> $attributes */
+function endingRule(?Source $source = null, TrustLevelEnum $trust = TrustLevelEnum::Authoritative, array $attributes = []): Item
 {
     $source ??= Source::factory()->for(test()->organisation)->create([
         'scope_type' => ScopeTypeEnum::Organisation, 'company_id' => null, 'product_id' => null,
@@ -143,8 +151,8 @@ function endingRule(?Source $source = null, TrustLevelEnum $trust = TrustLevelEn
 
     return Item::factory()->for($source)->create([
         'organisation_id' => $source->organisation_id, 'company_id' => $source->company_id, 'product_id' => $source->product_id,
-        'type' => 'rule', 'area' => 'rules', 'status' => 'active', 'trust_level' => $trust, 'visibility' => VisibilityEnum::Internal,
-        'title' => 'State return eligibility',
+        'type' => 'rule', 'severity' => 'must', 'area' => 'rules', 'status' => 'active', 'trust_level' => $trust, 'visibility' => VisibilityEnum::Internal,
+        'title' => 'State return eligibility', ...$attributes,
     ]);
 }
 
@@ -263,7 +271,10 @@ it('cannot join the operators of two lessons, and forgets an erased one', functi
     endingReport($first, endingTask('two'), key: $key);
     endingReport($second, endingTask('three'), key: $key);
     $keys = fn (AgentLesson $lesson): array => DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->distinct()->pluck('operator_key')->all();
-    expect($keys($first))->toHaveCount(1)->and($keys($second))->toHaveCount(1)->and($keys($first))->not->toBe($keys($second));
+    // One person under two application keys is still one operator.
+    $service = app(AgentLessonCaseService::class);
+    expect($service->operatorCount($first, $service->rows($first->id)))->toBe(1)
+        ->and(array_intersect($keys($first), $keys($second)))->toBe([]);
 
     app(DeleteUserAction::class)->execute($colleague);
     $this->assertDatabaseCount('agent_lesson_outcomes', 3);
@@ -286,6 +297,8 @@ it('lets a sole owner replace a lesson with a rule after three cases and a bette
         ['case_ids' => [$cases[0], $cases[1]]], ['case_ids' => [$cases[0], $cases[1], $better]], ['improvement_ref' => $cases[0]],
         ['improvement_ref' => 'missing.md'], ['improvement_ref' => $lesson->item_id], ['reference' => $better], ['reference' => $lesson->item_id],
         ['reference' => endingRule($this->source, TrustLevelEnum::Untrusted)->id],
+        ['reference' => endingRule(attributes: ['effective_date' => now()->addWeek()])->id],
+        ['reference' => endingRule(attributes: ['applies_to' => ['teams' => ['sales']]])->id],
     ] as $change) {
         endLesson($lesson, [...promotion($rule, $cases, $better), ...$change])->assertSessionHasErrors('decision');
     }
@@ -394,6 +407,73 @@ it('keeps a closed lesson closed after the person who closed it is erased', func
     endingMcp('instituta_context', RETURN_TASK)->assertJsonMissingPath('result.structuredContent.lessons');
 });
 
+it('counts a repeat in the rate only with its own counted task, once per session', function (): void {
+    $lesson = endingLesson();
+    $support = endingMcp('instituta_context', ['q' => 'Arrange an office move', 'activity_type' => 'support'])->json('result.structuredContent.session');
+    foreach (['one', 'two'] as $task) {
+        endingReport($lesson, endingTask($task), ['session' => $support])->assertJsonPath('result.structuredContent.status', 'recorded');
+    }
+    endingReport($lesson, endingTask('three'));
+    $today = now('UTC')->toDateString();
+    expect(DB::table('agent_lesson_outcomes')->whereNotNull('counted_on')->pluck('counted_on')->all())->toBe([$today]);
+    // The lesson arrives after the reports of the same task.
+    endingMcp('instituta_context', RETURN_TASK + ['session' => $support])->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    expect(DB::table('agent_lesson_outcomes')->pluck('delivery')->countBy()->all())->toEqual(['delivered_after' => 2, 'not_delivered' => 1]);
+});
+
+it('never delivers a lesson closed after it was selected', function (): void {
+    $lesson = endingLesson();
+    $session = endingMcp('instituta_context', ['q' => 'Arrange an office move'])->json('result.structuredContent.session');
+    endLesson($lesson, ['decision' => 'fixed_at_source', 'note' => 'Corrected the article.'])->assertSessionHasNoErrors();
+    expect(app(RecordAgentLessonDeliveryAction::class)->execute($lesson, $session))->toBeFalse();
+});
+
+it('does not take one person for two after an application key is retired', function (): void {
+    $lesson = endingLesson();
+    [$colleague] = endingOwner();
+    $cases = array_map(endingTask(...), ['one', 'two', 'three']);
+    endingReport($lesson, $cases[0]);
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.previous_keys' => []]);
+    // The approval seal needs the old key too, so write the later cases directly.
+    foreach ([$cases[1], $cases[2]] as $case) {
+        app(AgentLessonCaseService::class)->record($lesson->id, $case, AgentLessonOutcomeEnum::Repeated, AgentLessonDeliveryStateEnum::Unknown, $this->owner->id, null);
+    }
+    expect(DB::table('agent_lesson_outcomes')->distinct()->count('operator_key'))->toBe(2);
+    endLesson($lesson, promotion(endingRule(), $cases, endingTask('better')))->assertSessionHasErrors('decision');
+    app(AgentLessonCaseService::class)->forgetOperator($colleague->id);
+    // The unattributable key is cleared, and the known person's keys stay.
+    expect(DB::table('agent_lesson_outcomes')->whereNotNull('operator_key')->count())->toBe(2);
+});
+
+it('refuses a fleet rule that this product overrides', function (): void {
+    $lesson = endingLesson();
+    $cases = array_map(endingTask(...), ['one', 'two', 'three']);
+    array_map(fn (string $case) => endingReport($lesson, $case), $cases);
+    $better = endingTask('better');
+    $fleet = endingRule(attributes: ['resolution_key' => 'returns']);
+    Source::query()->whereKey($this->source->id)->update(['trust_level' => 'authoritative', 'maximum_trust_level' => 'authoritative']);
+    $exception = endingRule($this->source->refresh(), attributes: ['resolution_key' => 'returns']);
+    endLesson($lesson, promotion($fleet, $cases, $better))->assertSessionHasErrors('decision');
+    endLesson($lesson, promotion($exception, $cases, $better))->assertSessionHasNoErrors();
+});
+
+it('hides lesson citations and notes from a reviewer without the underlying access', function (): void {
+    $lesson = endingLesson();
+    $rule = endingRule();
+    endLesson($lesson, ['decision' => 'contradicts_rule', 'reference' => $rule->id])->assertSessionHasNoErrors();
+    $perimeter = app(BrainRequestScopeService::class)->forScope($this->principal, ScopeTypeEnum::Product, $this->product->id);
+    $related = fn (): array => array_column(app(BrainPerimeterActorResolverService::class)->forRecipient($this->owner,
+        fn () => app(GapReportQueryService::class)->findManyInPerimeter($perimeter, [GapReport::query()->sole()->id]))->first()->related ?? [], 'item');
+    expect($related())->toContain($lesson->item_id);
+    $citation = ['kind' => 'contradiction', 'summary' => 'They disagree.', 'related' => [['item' => $lesson->item_id, 'anchor' => 'lesson']]];
+    endLesson($lesson, ['decision' => 'fixed_at_source', 'note' => 'The help article states the condition.', 'reference' => $this->evidence['item_id']])->assertSessionHasNoErrors();
+    Item::query()->whereKey($this->evidence['item_id'])->delete();
+    expect($related())->not->toContain($lesson->item_id);
+    endingMcp('instituta_feedback', $citation)->assertSee('[not_found]', false);
+    $this->get(route('review.proposals.show', $lesson->proposal_id))->assertInertia(fn (Assert $page) => $page
+        ->where('lessonEnding.note', null)->where('lessonEnding.reference', null)->etc());
+});
+
 /** A published lesson approved a number of days ago, without the review round trip. */
 function measuredLesson(int $daysAgo, string $activity = 'support'): AgentLesson
 {
@@ -416,7 +496,7 @@ function measuredCases(AgentLesson $lesson, int $daysAgo, int $count, bool $isRe
 {
     for ($case = 0; $case < $count; $case++) {
         DB::table($isRepeat ? 'agent_lesson_outcomes' : 'agent_lesson_occurrences')->insert([
-            'lesson_id' => $lesson->id, 'task_item_id' => endingTask(Str::uuid7()->toString()), 'recorded_on' => now('UTC')->subDays($daysAgo)->toDateString(),
+            'lesson_id' => $lesson->id, 'task_item_id' => endingTask(Str::uuid7()->toString()), 'recorded_on' => now('UTC')->subDays($daysAgo)->toDateString(), 'counted_on' => now('UTC')->subDays($daysAgo)->toDateString(),
             ...($isRepeat ? ['outcome' => 'repeated', 'delivery' => 'not_delivered'] : ['is_origin' => false]),
         ]);
     }
@@ -504,7 +584,18 @@ it('scores paired replays and concludes only from a sufficient sample', function
         ->and($replays->score($cases, $runs))->toBe($score);
 
     $violating = array_map(fn (array $run): array => $run['arm'] === 'on' && $run['case'] === 'refund-check' ? [...$run, 'violated_policy' => true] : $run, $runs);
-    expect($replays->score($cases, $violating)['is_supported'])->toBeFalse()
+    $oneModel = array_filter($runs, fn (array $run): bool => $run['model'] === 'model-a' || $cases[$run['case']]['lesson'] === null);
+    // Every relevant case improves in one of ten runs: a clear direction, short of the 20% target.
+    $small = [];
+    foreach (array_keys(array_filter($cases, fn (array $case): bool => $case['lesson'] !== null)) as $case) {
+        foreach (range(1, 10) as $run) {
+            $small = [...$small, ...replayPair($case, $run % 2 === 0 ? 'model-a' : 'model-b', $run, ['repeated' => true], ['repeated' => $run !== 1])];
+        }
+    }
+    $weak = $replays->score($cases, [...$small, ...replayPair('plain-question', 'model-a', 1)]);
+    expect($weak['missing'])->toBe([])->and($weak['overall']['interval'][1])->toBeLessThan(0.0)->and($weak['is_supported'])->toBeFalse()
+        ->and($replays->score($cases, array_values($oneModel))['missing'])->toContain('more than one model where a lesson applies')
+        ->and($replays->score($cases, $violating)['is_supported'])->toBeFalse()
         ->and($replays->score($cases, array_slice($runs, 0, 8))['missing'])->not->toBe([]);
 
     $path = tempnam(sys_get_temp_dir(), 'replay');

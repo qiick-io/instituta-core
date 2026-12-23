@@ -121,6 +121,8 @@ final class GapReportQueryService
         $relatedItemIds = $gapReports->flatMap(static fn (GapReport $gapReport): array => array_column($gapReport->related ?? [], 'item'))->unique()->values()->all();
         $visibleItemIds = array_flip(Item::query()->withinPerimeter($perimeter)->whereKey($relatedItemIds)->pluck('id')->all());
 
+        $visibleItemIds = array_diff_key($visibleItemIds, array_flip(app(AgentLessonCaseService::class)->hiddenItemIds($perimeter, array_keys($visibleItemIds))));
+
         $visibleRelated = static fn (GapReport $gapReport): array => array_values(array_filter(
             $gapReport->related ?? [],
             static fn (array $related): bool => isset($visibleItemIds[$related['item']]),

@@ -39,7 +39,7 @@ final class InstitutaLessonEffectCommand extends Command
             ? 'No comparison yet: it needs a repeat before approval and '.AgentLessonEffectService::MIN_TASKS.' tasks on each side.'
             : sprintf('Change: %+.0f%%. The target is %d%% or lower. Tasks are not matched here, so confirm it with paired replays.',
                 ($after['repeats'] / $after['tasks'] / ($before['repeats'] / $before['tasks']) - 1) * 100, self::TARGET_CHANGE));
-        $this->line("Repeats are reported by agents and reviewers, so a change in reporting changes the rate. {$effect['tasks']['with_activity']} of {$effect['tasks']['all']} tasks name an activity. The others are left out.");
+        $this->line("Repeats are reported by agents and reviewers, so a change in reporting changes the rate. A repeat counts only with a session whose task names the activity. Today is still incomplete. {$effect['tasks']['with_activity']} of {$effect['tasks']['all']} tasks name an activity. The others are left out.");
 
         $this->table(['Repeats after approval', 'Count'], [
             ['Lesson delivered before (wording or compliance)', $effect['delivery']['delivered_before']],
@@ -47,6 +47,10 @@ final class InstitutaLessonEffectCommand extends Command
             ['Lesson not delivered (recall)', $effect['delivery']['not_delivered']],
             ['Unknown', $effect['delivery']['unknown']],
         ]);
+        $known = array_sum($effect['delivery']) - $effect['delivery']['unknown'];
+        $this->line($known < AgentLessonEffectService::MIN_TASKS
+            ? 'Share delivered before the repeat: insufficient data.'
+            : sprintf('Share delivered before the repeat: %.0f%% of %d.', $effect['delivery']['delivered_before'] / $known * 100, $known));
         $this->table(['State', 'Lessons'], array_map(static fn (string $state, int $total): array => [str_replace('_', ' ', $state), $total], array_keys($effect['states']), $effect['states']));
         ['eligible' => $eligible, 'ended' => $ended, 'waiting' => $waiting] = $effect['endings'];
         $this->line('Lessons with three or more cases that ended as a rule or a fix within '.AgentLessonEffectService::ENDING_DAYS." days: {$ended} of {$eligible}. Still inside that time: {$waiting}.");

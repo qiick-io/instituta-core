@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Data\BrainCallUsageData;
+use App\Enums\AgentLessonDeliveryStateEnum;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Models\AgentLesson;
 use App\Services\BrainUsageTotalsService;
@@ -21,6 +22,10 @@ final class RecordAgentLessonDeliveryAction
         try {
             return DB::transaction(function () use ($lesson, $session): bool {
                 $this->totals->shareOrganisation($lesson->organisation_id);
+                // An ending holds this lock exclusively. Check it here, or a waiting request delivers a closed lesson.
+                if (DB::table('agent_lesson_endings')->where('lesson_id', $lesson->id)->exists()) {
+                    return false;
+                }
                 $deliveredAt = now('UTC');
                 $isClaimed = DB::table('agent_lesson_deliveries')->insertOrIgnore([
                     'lesson_id' => $lesson->id,
@@ -29,6 +34,12 @@ final class RecordAgentLessonDeliveryAction
                     'activity_type' => $lesson->activity_type,
                     'delivered_at' => $deliveredAt,
                 ]) === 1;
+
+                // A repeat reported earlier in this task happened before the lesson arrived.
+                if ($isClaimed) {
+                    DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->where('agent_session_id', $session)
+                        ->where('delivery', AgentLessonDeliveryStateEnum::NotDelivered->value)->update(['delivery' => AgentLessonDeliveryStateEnum::After->value]);
+                }
 
                 // The claim expires with its session, so count it now.
                 if ($isClaimed && $lesson->item_id !== null) {

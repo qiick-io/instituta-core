@@ -16,6 +16,7 @@ use App\Models\Item;
 use App\Models\User;
 use App\Notifications\GapReportedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonService;
 use App\Services\ContractAuditService;
 use App\Services\CredentialLockService;
@@ -113,6 +114,7 @@ final readonly class ReportGapAction
     {
         return array_map(
             fn (array $entry): array => $this->entryFor(
+                $perimeter,
                 Item::query()->withinPerimeter($perimeter)->whereKey($entry['item'])->first(),
                 $entry['item'],
                 $entry['anchor'],
@@ -129,6 +131,7 @@ final readonly class ReportGapAction
     private function relatedEntry(PerimeterData $perimeter, string $itemReference, ?string $anchor): array
     {
         return $this->entryFor(
+            $perimeter,
             app(ItemReferenceService::class)->named($perimeter, $itemReference)->first(),
             $itemReference,
             $anchor,
@@ -140,11 +143,11 @@ final readonly class ReportGapAction
      *
      * @throws ContractException When the item (or its anchor) is not in the perimeter.
      */
-    private function entryFor(?Item $item, string $itemReference, ?string $anchor): array
+    private function entryFor(PerimeterData $perimeter, ?Item $item, string $itemReference, ?string $anchor): array
     {
         // A lesson is cited by its own anchor, which its citation shell does not store as a section.
         $isLesson = $item !== null && $anchor === AgentLessonService::ANCHOR && AgentLessonService::isReservedPath($item->path);
-        if ($item === null || ($anchor !== null && ! $isLesson && ! $item->sections()->where('anchor', $anchor)->exists())) {
+        if ($item === null || app(AgentLessonCaseService::class)->hiddenItemIds($perimeter, [$item->id]) !== [] || ($anchor !== null && ! $isLesson && ! $item->sections()->where('anchor', $anchor)->exists())) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'A related item or section is not in your perimeter: '.$itemReference.($anchor !== null ? '#'.$anchor : '').'.');
         }
 

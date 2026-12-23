@@ -46,7 +46,7 @@ it('counts a draft as a repeat and closes the lesson with a rule', function (str
         'trust_level' => TrustLevelEnum::Authoritative, 'maximum_trust_level' => TrustLevelEnum::Authoritative,
     ]);
     $rule = Item::factory()->for($rules)->create([
-        'organisation_id' => $organisation->id, 'company_id' => null, 'product_id' => null, 'type' => 'rule', 'area' => 'rules',
+        'organisation_id' => $organisation->id, 'company_id' => null, 'product_id' => null, 'type' => 'rule', 'severity' => 'must', 'area' => 'rules',
         'status' => 'active', 'trust_level' => TrustLevelEnum::Authoritative, 'visibility' => VisibilityEnum::Internal, 'title' => 'State return eligibility',
     ]);
     $propose = fn (string $takeaway, array $signal): string => $this->postJson('/mcp', [

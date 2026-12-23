@@ -340,7 +340,7 @@ The receipt includes the proposal ID, status, review URL for an open draft, serv
 | --- | --- |
 | `signal` | `user_correction`, `reopened_ticket`, `failed_test` or `review_comment`. Each one has its own product switch, off by default. A signal that is off returns `out_of_perimeter` |
 | `occurrence_ref` | The Instituta record of the parent task, ticket, test run or review, as an item ID, canonical URI, stable key or path. Workers on one parent task cite the same record |
-| `session` | Optional. The context session of that task. It lets the server tell a reviewer's link to a published lesson whether the lesson had reached the task |
+| `session` | Optional. The context session of that task. If a reviewer counts the draft as a repeat, it shows whether the published lesson had reached the task, and lets the case enter the repeat rate |
 
 Record the task summary as an item in Instituta first. The server resolves the reference with the caller's own read access and uses the item ID as the task's identity, so an ID, a URI and a path of one record count once. A missing record, one the caller cannot read and a lesson all return the same `not_found`. The server cannot verify which event led to the draft, so `signal` is a label declared by the caller.
 
@@ -398,7 +398,7 @@ For an agent that finds something missing or wrong but cannot write the fix (#22
 | `occurrence_ref` | The Instituta record of the parent task, resolved like the one of a signal draft |
 | `was_delivered_first` | Required when that session received the lesson: `true` if it arrived before the mistake |
 
-The answer holds the lesson ID and `status`: `recorded`, or `already_counted` when the same task record counts already. The server decides from its own delivery records whether the lesson reached the session. Only the order of events comes from the caller. `new_mistake` needs a lesson delivered first. A lesson that is missing, unpublished, closed, about another activity or outside the caller's access returns the same `not_found`. A lesson takes at most 1,000 outcomes, then the call returns `quota_exceeded`. Reports never change a lesson, its approval or its ranking.
+The answer holds the lesson ID and `status`: `recorded`, or `already_counted` when the same task record counts already. The server decides from its own delivery records whether the lesson reached the session. Only the order of events comes from the caller. If the lesson arrives later in the same session, an earlier report changes to delivered after the mistake. `new_mistake` needs a lesson delivered first. A lesson that is missing, unpublished, closed, about another activity or outside the caller's access returns the same `not_found`. A lesson takes at most 1,000 outcomes, then the call returns `quota_exceeded`. Reports never change a lesson, its approval or its ranking.
 
 ### 3.13.1 Retrying a create: `Idempotency-Key` (#379)
 

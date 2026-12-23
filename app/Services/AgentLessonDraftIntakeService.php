@@ -130,7 +130,8 @@ final readonly class AgentLessonDraftIntakeService
             $occurrences->insertOrIgnore([
                 'lesson_id' => $lessonId, 'task_item_id' => $taskItemId, 'is_origin' => $isOrigin,
                 'operator_key' => $this->cases->operatorKey($lessonId, $key?->created_by),
-                'recorded_on' => now('UTC')->toDateString(), 'agent_session_id' => $session,
+                'recorded_on' => now('UTC')->toDateString(), 'counted_on' => $isOrigin ? null : $this->cases->countedOn($lessonId, $session),
+                'agent_session_id' => $session,
             ]);
         }
     }

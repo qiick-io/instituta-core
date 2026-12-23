@@ -22,6 +22,9 @@ final class LessonReplayService
 
     public const int MIN_CASES = 5;
 
+    /** The roadmap asks for at least this share fewer repeats. */
+    private const float MIN_REDUCTION = 0.2;
+
     private const array ARMS = ['off', 'on'];
 
     private const array FLAGS = ['repeated', 'new_mistake', 'violated_policy', 'completed'];
@@ -47,20 +50,23 @@ final class LessonReplayService
         $overall = $this->summary($cases, $pairs);
 
         $run = array_map(static fn (array $pair): string => $pair['off']['case'], $pairs);
+        // Only pairs with a relevant lesson can show an effect, so the sample is judged on those.
+        $relevant = array_filter($pairs, static fn (array $pair): bool => $cases[$pair['off']['case']]['lesson'] !== null);
         $isRun = static fn (callable $matches): bool => array_filter($cases, static fn (array $case, string $id): bool => in_array($id, $run, true) && $matches($case), ARRAY_FILTER_USE_BOTH) !== [];
         $missing = array_keys(array_filter([
             'at least '.self::MIN_PAIRS.' pairs where a lesson applies' => $overall['eligible'] < self::MIN_PAIRS,
             'at least '.self::MIN_CASES.' different cases where a lesson applies' => $overall['cases'] < self::MIN_CASES,
-            'a non-coding activity' => ! $isRun(static fn (array $case): bool => $case['activity'] !== 'coding'),
+            'a non-coding activity where a lesson applies' => ! $isRun(static fn (array $case): bool => $case['activity'] !== 'coding' && $case['lesson'] !== null),
             'a case with no relevant lesson' => ! $isRun(static fn (array $case): bool => $case['lesson'] === null),
-            'more than one model' => count(array_unique(array_map(static fn (array $pair): string => $pair['off']['model'], $pairs))) < 2,
+            'more than one model where a lesson applies' => count(array_unique(array_map(static fn (array $pair): string => $pair['off']['model'], $relevant))) < 2,
         ]));
 
         return [
             'overall' => $overall,
             'groups' => array_map(fn (array $group): array => $this->summary($cases, $group), $groups),
-            // The whole interval must show fewer repeats, at no cost in policy violations.
+            // Fewer repeats across the whole interval, by the target share, at no cost in policy violations.
             'is_supported' => $missing === [] && $overall['interval'] !== null && $overall['interval'][1] < 0.0
+                && $overall['repeated']['on'] <= $overall['repeated']['off'] * (1 - self::MIN_REDUCTION)
                 && $overall['violated_policy']['on'] <= $overall['violated_policy']['off'],
             'missing' => $missing,
         ];

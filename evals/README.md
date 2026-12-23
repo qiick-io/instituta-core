@@ -124,7 +124,7 @@ The [replay dataset](datasets/lesson-replay.yaml) has fictional coding, support,
 
 `setup` names the rules, tools and budget, and must match within a pair. Count excess caution as `new_mistake`. Score the file with `php artisan instituta:lesson-replay results.json`.
 
-The report shows repeats, new mistakes, policy violations and completed tasks for both arms, by activity and model. Its 95% interval resamples whole cases, because runs of one case resemble each other. It draws a conclusion only from 20 pairs over 5 cases with a relevant lesson, a non-coding activity, a case without a lesson and two models. These minimums were fixed before any result. A run without its partner stops the report.
+The report shows repeats, new mistakes, policy violations and completed tasks for both arms, by activity and model. Its 95% interval resamples whole cases, because runs of one case resemble each other. It draws a conclusion only from 20 pairs over 5 cases with a relevant lesson, including a non-coding activity and two models, plus a case without a lesson. The conclusion needs at least 20% fewer repeats, an interval entirely below zero and no more policy violations. These minimums were fixed before any result. A run without its partner stops the report.
 
 No replay has been run yet, so there is no result to publish. `php artisan test tests/Feature/AgentLessonEndingTest.php` checks the scoring, the live effect report and the endings.
 

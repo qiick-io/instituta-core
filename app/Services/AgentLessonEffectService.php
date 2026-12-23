@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Measures the published lessons of one product from reported repeats and counted tasks. It reads
- * no person: tasks are daily totals, and a case names a task record only.
+ * no person: tasks are daily totals. A repeat enters a rate only when its own task is in them.
  */
 final readonly class AgentLessonEffectService
 {
@@ -73,7 +73,7 @@ final readonly class AgentLessonEffectService
 
             $reported = $outcomes->get($lesson->id) ?? new Collection;
             $repeats = $reported->where('outcome', AgentLessonOutcomeEnum::Repeated->value);
-            $days = $repeats->concat($earlier->get($lesson->id) ?? [])->pluck('recorded_on')->filter();
+            $days = $repeats->concat($earlier->get($lesson->id) ?? [])->pluck('counted_on')->filter();
             $approved = CarbonImmutable::instance($lesson->approved_at ?? $today)->startOfDay();
             // A lesson that expired or ended can no longer prevent anything.
             $last = min($today, $approved->addDays(self::MAX_WINDOW_DAYS), CarbonImmutable::instance($lesson->expires_at)->startOfDay(),

@@ -45,8 +45,8 @@ final class InstitutaLessonReplayCommand extends Command
         $this->table(['Group', 'Pairs', 'Repeats off / on', 'Change in points (95% interval)', 'New mistakes off / on', 'Policy violations off / on', 'Completed off / on'], $rows);
         $this->line(match (true) {
             $result['missing'] !== [] => 'No conclusion yet. The sample needs '.implode(', ', $result['missing']).'.',
-            $result['is_supported'] => 'Fewer repeats with lessons in these replays, with no more policy violations. Weigh the new mistakes too.',
-            default => 'These replays do not show that lessons reduce repeats.',
+            $result['is_supported'] => 'At least 20% fewer repeats with lessons in these replays, with no more policy violations. Weigh the new mistakes too.',
+            default => 'These replays do not show 20% fewer repeats with lessons.',
         });
 
         return self::SUCCESS;

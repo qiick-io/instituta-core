@@ -197,7 +197,7 @@ Tell your agents: "If a mistake covered by a published lesson happens again, rep
 php artisan instituta:lesson-effect <product-uuid>
 ```
 
-The report divides repeated mistakes by all tasks of the same activity, over equally long periods before and after each approval, up to 90 days. It shows a rate only from 20 tasks per period, with its 95% interval. The case that created the lesson is left out. It also shows:
+The report divides repeated mistakes by all tasks of the same activity, over equally long periods before and after each approval, up to 90 days. A repeat enters the rate only when the report names a context session that started with the lesson's activity, once per session. Agents should therefore send `activity_type` when they start a task, or use a key bound to an activity. The current day is included and still incomplete. The report shows a rate only from 20 tasks per period, with its 95% interval. The case that created the lesson is left out. It also shows:
 
 - **Not delivered** repeats, which point to recall, and **delivered before** repeats, which point to wording or compliance.
 - New mistakes that followed a lesson.
@@ -211,11 +211,11 @@ A lesson is temporary. It should end as a rule, as a fix, or by expiring. Open t
 
 | Choice | Use it when | What you need |
 | --- | --- | --- |
-| **A rule replaces it** | The advice should hold every time | The published rule, at least three separate cases and the task record of one better result |
+| **A rule replaces it** | The advice should hold every time | The published rule in effect for this product, at least three separate cases and the task record of one better result |
 | **The cause is fixed** | A script, form or help article was corrected | A note on what was fixed, and the corrected entry if it is in Instituta |
 | **It contradicts a rule** | The rule and the lesson disagree | The rule. This opens a contradiction under **Gaps** and leaves the lesson as it is |
 
-Write and publish the rule yourself first, in the normal workflow. Instituta never turns lesson text into a rule. The rule must govern the lesson's product. A company or fleet rule from a Git source counts too. Open each case and the better result before you confirm.
+Write and publish the rule yourself first, in the normal workflow. Instituta never turns lesson text into a rule. The rule must govern the lesson's product. A company or fleet rule from a Git source counts too, unless this product overrides it. A rule with a later effective date or further conditions does not count yet. Open each case and the better result before you confirm.
 
 If another reviewer is eligible, the cases must come from at least two operators. An operator is the person who issued the reporting key, so several keys of one person count once. As the only eligible reviewer you can close the lesson with cases from one operator, and the record says so.
 

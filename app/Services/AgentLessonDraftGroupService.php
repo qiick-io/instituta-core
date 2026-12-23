@@ -98,9 +98,11 @@ final readonly class AgentLessonDraftGroupService
                 $overlaps[$lesson->id] = $this->overlap($this->words($lesson->situation), $draftWords);
 
                 return $overlaps[$lesson->id] >= self::MIN_OVERLAP_IN_SAME_TASK;
-            })->sortByDesc(fn (AgentLesson $lesson): float => $overlaps[$lesson->id])->take(self::MAX_PUBLISHED_MATCHES);
+            })->sortByDesc(fn (AgentLesson $lesson): float => $overlaps[$lesson->id]);
 
-        return array_values($lessons->filter(fn (AgentLesson $lesson): bool => $this->cases->published($perimeter, $lesson->product_id, $lesson->id) !== null)->all());
+        // Check access before the limit, or hidden lessons would push visible ones out of the list.
+        return array_values($lessons->lazy()->filter(fn (AgentLesson $lesson): bool => $this->cases->published($perimeter, $lesson->product_id, $lesson->id) !== null)
+            ->take(self::MAX_PUBLISHED_MATCHES)->all());
     }
 
     /** @param list<AgentLesson> $lessons Separate tasks across the drafts. One task reported many times counts once. */

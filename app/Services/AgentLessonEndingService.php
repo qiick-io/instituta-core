@@ -48,7 +48,8 @@ final readonly class AgentLessonEndingService
         return [
             'ending' => $ending->ending,
             'ended_at' => Carbon::parse($ending->ended_at, 'UTC')->format('Y-m-d\TH:i:s\Z'),
-            'note' => $ending->note,
+            // The note may describe the entry, so it needs the same access.
+            'note' => $ending->reference_item_id === null || $item !== null ? $ending->note : null,
             'is_sole_reviewer' => $ending->ending === AgentLessonEndingEnum::PromotedToRule->value && (bool) $ending->is_sole_reviewer,
             'reference' => $item === null ? null : ['title' => $item->title, 'href' => route('explorer.show', ['item' => $item->id], absolute: false)],
         ];
@@ -57,12 +58,12 @@ final readonly class AgentLessonEndingService
     /** @return array{cases: list<array{id: string, title: string, href: string}>, min_cases: int, needs_two_operators: bool} */
     public function options(AgentLesson $lesson, Proposal $proposal, PerimeterData $perimeter, User $reviewer): array
     {
-        $caseIds = $this->cases->rows($lesson->id)->take(self::MAX_LISTED_CASES)->pluck('task_item_id');
+        $caseIds = $this->cases->rows($lesson->id)->pluck('task_item_id');
         $items = Item::query()->withinPerimeter($perimeter)->whereIn('items.id', $caseIds)->get()->keyBy('id');
         $source = Source::query()->useWritePdo()->findOrFail($lesson->source_id);
 
         return [
-            'cases' => array_values($items->sortBy(fn (Item $item): int => (int) $caseIds->search($item->id))->map(fn (Item $item): array => [
+            'cases' => array_values($items->sortBy(fn (Item $item): int => (int) $caseIds->search($item->id))->take(self::MAX_LISTED_CASES)->map(fn (Item $item): array => [
                 'id' => $item->id, 'title' => $item->title, 'href' => route('explorer.show', ['item' => $item->id], absolute: false),
             ])->all()),
             'min_cases' => self::MIN_CASES,
@@ -78,7 +79,7 @@ final readonly class AgentLessonEndingService
         return $item === null || $item->status !== ItemStatusEnum::Active || AgentLessonService::isReservedPath($item->path) ? null : $item;
     }
 
-    /** A live rule or decision that governs the lesson's product, a parent's included. */
+    /** A rule or decision that governs the lesson's product now, a parent's included. */
     public function governingRule(PerimeterData $perimeter, AgentLesson $lesson, string $reference): ?Item
     {
         $product = Product::query()->useWritePdo()->findOrFail($lesson->product_id);
@@ -88,8 +89,14 @@ final readonly class AgentLessonEndingService
         ProductPolicyScopeService::policies($items);
         ProductPolicyScopeService::matchProduct($items, $product);
         $item = $items->first();
+        if ($item === null || AgentLessonService::isReservedPath($item->path)
+            || ! SectionRetrievalService::canGovern($item, TrustLevelEnum::Authoritative->value, now(), $product->id)) {
+            return null;
+        }
+        $isOverridden = array_any(app(IndexedContractService::class)->resolveForView($perimeter, $product->id),
+            static fn (array $entry): bool => $entry['id'] === $item->id && $entry['overridden_for_product'] === true);
 
-        return $item === null || AgentLessonService::isReservedPath($item->path) ? null : $item;
+        return $isOverridden ? null : $item;
     }
 
     /** Endings need the same opt-in as capture. Suspension stays available without it. */

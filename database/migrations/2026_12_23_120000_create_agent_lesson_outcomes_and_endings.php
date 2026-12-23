@@ -16,6 +16,8 @@ return new class extends Migration
             // lesson, and cannot be joined across lessons to count one person's mistakes.
             $table->char('operator_key', 64)->nullable();
             $table->date('recorded_on')->nullable();
+            // The day its task was counted for the lesson's activity. Only such cases enter a rate.
+            $table->date('counted_on')->nullable();
             $table->foreignUuid('agent_session_id')->nullable()->index()->constrained()->nullOnDelete();
         });
 
@@ -26,14 +28,17 @@ return new class extends Migration
             $table->string('delivery', 24);
             $table->char('operator_key', 64)->nullable();
             $table->date('recorded_on');
+            $table->date('counted_on')->nullable();
+            $table->foreignUuid('agent_session_id')->nullable()->index()->constrained()->nullOnDelete();
             $table->primary(['lesson_id', 'task_item_id', 'outcome']);
         });
 
         Schema::create('agent_lesson_endings', function (Blueprint $table): void {
             $table->foreignUuid('lesson_id')->primary()->constrained('agent_lessons')->cascadeOnDelete();
             $table->string('ending', 24);
-            // The rule that replaces the lesson, or the entry that was corrected.
-            $table->foreignUuid('reference_item_id')->nullable()->index()->constrained('items')->nullOnDelete();
+            // The rule that replaces the lesson, or the entry that was corrected. No foreign key on
+            // purpose: a deleted entry must keep limiting who reads the note about it.
+            $table->uuid('reference_item_id')->nullable();
             $table->json('case_item_ids')->nullable();
             $table->json('improvement')->nullable();
             $table->boolean('is_sole_reviewer');
@@ -50,7 +55,7 @@ return new class extends Migration
         Schema::table('agent_lesson_occurrences', function (Blueprint $table): void {
             $table->dropForeign(['agent_session_id']);
             $table->dropIndex(['agent_session_id']);
-            $table->dropColumn(['operator_key', 'recorded_on', 'agent_session_id']);
+            $table->dropColumn(['operator_key', 'recorded_on', 'counted_on', 'agent_session_id']);
         });
     }
 };

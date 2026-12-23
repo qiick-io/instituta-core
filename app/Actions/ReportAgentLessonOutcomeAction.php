@@ -68,7 +68,7 @@ final readonly class ReportAgentLessonOutcomeAction
                 throw new ContractException(ContractErrorCodeEnum::QuotaExceeded, 'This lesson has enough reports. Continue the task without another one.');
             }
 
-            $isNew = $this->cases->record($lesson->id, $taskItemId, $report->outcome, $delivery, $key->created_by);
+            $isNew = $this->cases->record($lesson->id, $taskItemId, $report->outcome, $delivery, $key->created_by, $report->session);
             $this->audit->record('instituta_feedback', $perimeter, $key, [(string) $lesson->item_id]);
 
             return $isNew;

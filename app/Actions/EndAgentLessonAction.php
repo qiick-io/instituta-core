@@ -81,13 +81,13 @@ final readonly class EndAgentLessonAction
         $rule = $this->endings->governingRule($perimeter, $lesson, (string) $decision->reference)
             ?? throw $this->invalid('Name a published rule or decision that governs this product. Write it in the normal workflow first.');
 
-        $cases = $this->cases->rows($lesson->id);
+        $cases = $this->cases->rows($lesson->id, isLocking: true);
         $chosen = $cases->whereIn('task_item_id', $decision->caseItemIds);
         $readable = Item::query()->withinPerimeter($perimeter)->whereIn('items.id', $chosen->pluck('task_item_id'))->count();
         if ($chosen->count() < AgentLessonEndingService::MIN_CASES || $readable !== $chosen->count()) {
             throw $this->invalid('Choose at least three separate cases of this lesson that you can read.');
         }
-        if (! $isSoleReviewer && $chosen->pluck('operator_key')->filter()->unique()->count() < AgentLessonEndingService::MIN_OPERATORS) {
+        if (! $isSoleReviewer && $this->cases->operatorCount($lesson, $chosen) < AgentLessonEndingService::MIN_OPERATORS) {
             throw $this->invalid('Another reviewer is eligible here, so the cases must come from at least two operators.');
         }
 

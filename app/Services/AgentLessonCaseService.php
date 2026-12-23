@@ -16,6 +16,7 @@ use App\Models\Item;
 use App\Models\Principal;
 use App\Models\Proposal;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -44,19 +45,63 @@ final readonly class AgentLessonCaseService
             ? $lesson : null;
     }
 
-    /** The operator's key within one lesson. An earlier signing key keeps its value after a rotation. */
+    /**
+     * Lesson shells whose text or evidence the reader may not see now. The shell itself is an
+     * ordinary item, so a citation of it needs this extra check.
+     *
+     * @param  list<string>  $itemIds
+     * @return list<string>
+     */
+    public function hiddenItemIds(PerimeterData $perimeter, array $itemIds): array
+    {
+        return array_values(AgentLesson::query()->useWritePdo()->whereIn('item_id', $itemIds)->get()
+            ->reject(fn (AgentLesson $lesson): bool => $this->lessons->isReadable($perimeter, $lesson) && $this->lessons->hasReadableEvidence($lesson, $perimeter))
+            ->map(fn (AgentLesson $lesson): string => (string) $lesson->item_id)->all());
+    }
+
+    /** A keyed hash of the operator that differs per lesson. */
     public function operatorKey(string $lessonId, ?int $userId): ?string
     {
-        if ($userId === null) {
+        return $userId === null ? null : $this->operatorKeys($lessonId, $userId)[0];
+    }
+
+    /**
+     * How many known people reported these cases. A key that matches nobody, such as one signed
+     * with a retired application key, counts as none and never as another person.
+     *
+     * @param  Collection<int, \stdClass>  $cases
+     */
+    public function operatorCount(AgentLesson $lesson, Collection $cases): int
+    {
+        $known = $cases->pluck('operator_key')->filter()->unique();
+
+        return $this->operators($lesson->organisation_id)
+            ->filter(fn (int $userId): bool => $known->intersect($this->operatorKeys($lesson->id, $userId))->isNotEmpty())->count();
+    }
+
+    /**
+     * The day the session's task entered the daily totals of the lesson's activity. Null when it did
+     * not, or when the session already has a case of this lesson, so a rate never exceeds its tasks.
+     */
+    public function countedOn(string $lessonId, ?string $session): ?string
+    {
+        $lesson = $session === null ? null : AgentLesson::query()->useWritePdo()->find($lessonId, ['id', 'product_id', 'activity_type']);
+        if ($lesson === null) {
             return null;
         }
-        $keys = $this->operatorKeys($lessonId, $userId);
+        foreach (['agent_lesson_occurrences', 'agent_lesson_outcomes'] as $table) {
+            if (DB::table($table)->useWritePdo()->where('lesson_id', $lessonId)->where('agent_session_id', $session)->whereNotNull('counted_on')->exists()) {
+                return null;
+            }
+        }
+        $startedAt = DB::table('contract_calls')->useWritePdo()->where('agent_session_id', $session)->where('is_task_start', true)
+            ->where('target_product_id', $lesson->product_id)->where('activity_type', $lesson->activity_type)->min('called_at');
 
-        return $this->rows($lessonId)->pluck('operator_key')->first(static fn (?string $known): bool => in_array($known, $keys, true)) ?? $keys[0];
+        return is_string($startedAt) ? CarbonImmutable::parse($startedAt, 'UTC')->toDateString() : null;
     }
 
     /** Adds one outcome. False when this task record already counts for the lesson. */
-    public function record(string $lessonId, string $taskItemId, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId, ?string $day = null): bool
+    public function record(string $lessonId, string $taskItemId, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId, ?string $session, ?string $day = null): bool
     {
         if ($outcome === AgentLessonOutcomeEnum::Repeated
             && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId)->exists()) {
@@ -66,6 +111,7 @@ final readonly class AgentLessonCaseService
         return DB::table('agent_lesson_outcomes')->insertOrIgnore([
             'lesson_id' => $lessonId, 'task_item_id' => $taskItemId, 'outcome' => $outcome->value, 'delivery' => $delivery->value,
             'operator_key' => $this->operatorKey($lessonId, $userId), 'recorded_on' => $day ?? now('UTC')->toDateString(),
+            'counted_on' => $outcome === AgentLessonOutcomeEnum::Repeated ? $this->countedOn($lessonId, $session) : null, 'agent_session_id' => $session,
         ]) === 1;
     }
 
@@ -79,9 +125,8 @@ final readonly class AgentLessonCaseService
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The draft is not a repeat of a published lesson about the same activity.');
         }
 
-        $userIds = Principal::query()->useWritePdo()->where('organisation_id', $draft->organisation_id)
-            ->where('type', Principal::HUMAN_TYPE)->whereNotNull('user_id')->pluck('user_id');
-        foreach (DB::table('agent_lesson_occurrences')->where('lesson_id', $draft->id)->get() as $case) {
+        $userIds = $this->operators($draft->organisation_id);
+        foreach (DB::table('agent_lesson_occurrences')->where('lesson_id', $draft->id)->lockForUpdate()->get() as $case) {
             // A lesson delivered in the task that drafted it again leaves the order of events open.
             $isKnownMiss = $case->agent_session_id !== null && ! $this->wasDelivered($lesson->id, $case->agent_session_id);
             $this->record(
@@ -89,7 +134,7 @@ final readonly class AgentLessonCaseService
                 $isKnownMiss ? AgentLessonDeliveryStateEnum::NotDelivered : AgentLessonDeliveryStateEnum::Unknown,
                 // The key belongs to the draft, so find its operator again to count them under the lesson.
                 $case->operator_key === null ? null : $userIds->first(fn (int $userId): bool => in_array($case->operator_key, $this->operatorKeys($draft->id, $userId), true)),
-                $case->recorded_on,
+                $case->agent_session_id, $case->recorded_on,
             );
         }
     }
@@ -99,25 +144,42 @@ final readonly class AgentLessonCaseService
         return DB::table('agent_lesson_deliveries')->useWritePdo()->where('lesson_id', $lessonId)->where('agent_session_id', $session)->exists();
     }
 
-    /** @return Collection<int, \stdClass> One row per task record, newest first. */
-    public function rows(string $lessonId): Collection
+    /**
+     * @param  bool  $isLocking  Read the last commit inside a decision whose snapshot may be older.
+     * @return Collection<int, \stdClass> One row per task record, newest first.
+     */
+    public function rows(string $lessonId, bool $isLocking = false): Collection
     {
         return DB::table('agent_lesson_occurrences')->useWritePdo()->where('lesson_id', $lessonId)
-            ->get(['task_item_id', 'operator_key', 'recorded_on'])
+            ->when($isLocking, fn ($query) => $query->sharedLock())->get(['task_item_id', 'operator_key', 'recorded_on'])
             ->concat(DB::table('agent_lesson_outcomes')->useWritePdo()->where('lesson_id', $lessonId)
-                ->where('outcome', AgentLessonOutcomeEnum::Repeated->value)->get(['task_item_id', 'operator_key', 'recorded_on']))
+                ->where('outcome', AgentLessonOutcomeEnum::Repeated->value)
+                ->when($isLocking, fn ($query) => $query->sharedLock())->get(['task_item_id', 'operator_key', 'recorded_on']))
             ->unique('task_item_id')->sortByDesc('recorded_on')->values();
     }
 
-    /** Unlink an erased person from the cases their keys reported. The cases themselves name no one. */
-    public function forgetOperator(int $userId): void
+    /**
+     * Unlink an erased person from the cases their keys reported. A key nobody else matches is
+     * cleared too: it could be theirs under an application key that was retired since.
+     */
+    public function forgetOperator(int $erasedUserId): void
     {
-        foreach (['agent_lesson_occurrences', 'agent_lesson_outcomes'] as $table) {
-            foreach (DB::table($table)->whereNotNull('operator_key')->distinct()->pluck('lesson_id') as $lessonId) {
-                DB::table($table)->where('lesson_id', $lessonId)->whereIn('operator_key', $this->operatorKeys($lessonId, $userId))
-                    ->update(['operator_key' => null]);
+        foreach (AgentLesson::query()->select(['id', 'organisation_id'])->where(fn ($query) => $query
+            ->whereIn('id', DB::table('agent_lesson_occurrences')->whereNotNull('operator_key')->select('lesson_id'))
+            ->orWhereIn('id', DB::table('agent_lesson_outcomes')->whereNotNull('operator_key')->select('lesson_id')))->lazyById() as $lesson) {
+            $kept = $this->operators($lesson->organisation_id)->reject(fn (int $userId): bool => $userId === $erasedUserId)
+                ->flatMap(fn (int $userId): array => $this->operatorKeys($lesson->id, $userId))->all();
+            foreach (['agent_lesson_occurrences', 'agent_lesson_outcomes'] as $table) {
+                DB::table($table)->where('lesson_id', $lesson->id)->whereNotNull('operator_key')->whereNotIn('operator_key', $kept)->update(['operator_key' => null]);
             }
         }
+    }
+
+    /** @return Collection<int, int> */
+    private function operators(string $organisationId): Collection
+    {
+        return Principal::query()->useWritePdo()->where('organisation_id', $organisationId)->where('type', Principal::HUMAN_TYPE)
+            ->whereNotNull('user_id')->toBase()->pluck('user_id')->map(static fn (mixed $userId): int => (int) $userId)->values();
     }
 
     /** @return non-empty-list<string> */
