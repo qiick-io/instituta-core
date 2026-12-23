@@ -153,6 +153,7 @@ it('user deletion erases personal data from app tables', function (): void {
         'last_name' => 'Doe',
         'email' => 'jane.doe@example.com',
         'username' => 'janedoe',
+        'last_login_at' => now(),
         'last_login_ip' => '203.0.113.7',
         'two_factor_secret' => encrypt('secret'),
         'two_factor_recovery_codes' => encrypt(json_encode(['code1'])),
@@ -246,6 +247,7 @@ it('user deletion erases personal data from app tables', function (): void {
     $erasedUser = User::withTrashed()->findOrFail($user->id);
     expect($erasedUser->email)->not->toBe('jane.doe@example.com')
         ->and($erasedUser->username)->not->toBe('janedoe')
+        ->and($erasedUser->last_login_at)->toBeNull()
         ->and($erasedUser->last_login_ip)->toBeNull()
         ->and($erasedUser->two_factor_secret)->toBeNull()
         ->and($erasedUser->two_factor_recovery_codes)->toBeNull()
