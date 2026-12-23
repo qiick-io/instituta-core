@@ -64,6 +64,8 @@ For the 22 December candidates, let in-flight outbound attempts finish before sw
 
 Before upgrading, review stored API-key origin wildcards against the refreshed Public Suffix List. Keys with wildcards over newly listed suffixes will be rejected. Replace affected wildcards with explicit allowed origins. [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.4/UPGRADING.md#100-rc4)
 
+API Keys `1.0.0-rc.5` fixes a security advisory (GHSA-xv4f-7x24-x8gj). It adds no migration. Restart all web processes and workers together, because they share the counter of failed API key attempts. Run `php artisan api-keys:check`: it now fails when the cache store cannot count or lock those attempts. `CACHE_STORE=database` and `redis` both work. [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.5/UPGRADING.md#100-rc5)
+
 If an external scheduler runs Passport purges, use `php artisan passport:purge --expired --hours=720` for the default 30-day refresh token lifetime. Set `--hours` to at least 24 times the longest refresh token lifetime still in use, and omit `--revoked` to preserve refresh-token reuse detection. [MCP OAuth upgrade guide](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.7/UPGRADING.md#100-rc7)
 
 MCP OAuth and Settings can be upgraded from `1.0.0-rc.1` to `1.0.0-rc.2` in place with `php artisan instituta:upgrade --force`. This update requires no schema changes.
