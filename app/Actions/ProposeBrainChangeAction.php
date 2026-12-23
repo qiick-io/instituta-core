@@ -31,6 +31,7 @@ use App\Services\ActivityEventLoggerService;
 use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonEvidenceService;
 use App\Services\AgentLessonService;
+use App\Services\AgentLessonTaskRecordService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\ContractAuditService;
@@ -174,7 +175,7 @@ final class ProposeBrainChangeAction
                     if ($signal->session !== null) {
                         app(VaultSnapshotService::class)->select($perimeter, $lockedKey, $signal->session, null);
                     }
-                    $taskItemId = $intake->taskItemId($perimeter, $signal->taskReference);
+                    $taskItemId = $intake->taskItemId($perimeter, $signal->taskReference, isProposing: true);
                     $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $taskItemId, $signal->session, $binding);
                     if ($duplicate !== null) {
                         $this->audit->record('instituta_propose', $perimeter, $apiKey, [$duplicate->id]);
@@ -187,6 +188,10 @@ final class ProposeBrainChangeAction
 
             $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;
             $path = $payload->pathFor($isNative);
+            if ($isNative && $isCreate && AgentLessonTaskRecordService::isTaskRecordPath($path)) {
+                // Agents save these unasked and a Direct scope publishes them at once, so they get the screen of a lesson.
+                $this->screening->assertNoInlineCredentials([$payload->title, $path, (string) $payload->area, (string) $payload->body]);
+            }
             if ($isNative && $lesson === null && AgentLessonService::isReservedPath($path)
                 && ($payload->action !== ProposalActionEnum::Delete || $surface !== 'web' || $apiKey !== null
                     || $payload->body !== null || $item === null || $item->path !== $path

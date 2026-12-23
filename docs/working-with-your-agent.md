@@ -10,7 +10,7 @@ Nobody has to explain this to the agent. Instituta sends short instructions when
 | ---- | ------------ | ------------------------- |
 | It starts a task | Calls `instituta_context` and follows the rules it returns, with their source | Nothing |
 | The brain has no answer, a wrong one, or two that disagree | Reports a gap with `instituta_feedback` | Nothing. Owners see the report. |
-| You correct it, a task is reopened, a check fails, or a reviewer asks for a change | Proposes one short lesson with `instituta_propose`, if that event is switched on for the product | Nothing until a person approves the lesson |
+| You correct it, a task is reopened, a check fails, or a reviewer asks for a change | Proposes one short lesson with `instituta_propose`, if that event is switched on for the product. Saves a short task record first if there is none | The task record is published at once in a **Direct** scope. The lesson changes nothing until a person approves it |
 | It starts a task with a key that can review | Offers to go through open proposals, gaps and lessons with you | Nothing |
 
 The agent proposes any other change to the content when you ask for it or agree to it. In a scope set to **Direct**, an ordinary note proposed with `instituta_propose` is published at once. Rules, decisions and lessons always wait for a person. Choose **Always review** to make every change wait. See [Reviewing changes](organising-your-brain.md#reviewing-changes).
@@ -45,7 +45,7 @@ An agent cannot confirm its own work. Approval always happens in a signed-in bro
    - Add **Brain Write** to let the agent propose changes and lessons.
    - Add **Review with your agent (MCP tools)** to let it review with you. Only an owner of the scope can give this permission.
 2. Select the product in the header and open **Settings → Agent lessons**. Turn on **Let agents propose lessons** and the events that should create a draft. You need to be an owner of the product.
-3. Keep short task records in the brain, such as ticket summaries. A lesson has to cite one that the agent can read. If the key is limited to folders, include `agent-lessons` and the folder of those records.
+3. A lesson has to cite a short task record in the brain, such as a ticket summary. You can keep these yourself. If a task has none, the agent saves one under `tasks`. If the key is limited to folders, include `agent-lessons` and `tasks`.
 4. Ask your agent for something. It starts with the brain.
 
 Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-http-mcp).
@@ -57,6 +57,8 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 **Can text in the brain give my agent orders?** Only rules and decisions from sources you marked as authoritative govern the agent. Everything else, including gap reports, proposals and lessons, is marked as quoted evidence.
 
 **What does a lesson contain?** The situation, what happened and what to do next time, in neutral words of up to 280 characters each. The agent is told to leave out names, customer details and secrets, and Instituta refuses text in which it detects them. A person still has to check.
+
+**What does a task record contain?** Two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. The agent is told to leave out names, contact and customer details, secrets, and text copied from tickets, logs, messages or search results. Instituta refuses what it detects, which is not everything. In a **Direct** scope nobody checks the record before others see it. It is Internal, unless you changed the visibility of the product's native store. Choose **Always review** if you want to. The agent then cannot cite a new record until you accept it, and skips that lesson.
 
 **How many drafts can an agent create?** 3 automatic drafts a day for each person who issued keys, unless you change it, with at most 5 open at a time. The whole organisation is limited to 20 a day.
 

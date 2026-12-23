@@ -25,8 +25,6 @@ final readonly class AgentLessonData
 
     public const string EVIDENCE_HELP = 'Pin one to three Instituta records of the task, each {item_id, revision_id}. A link, a session or a description is not accepted. Open the record with instituta_read and the session from instituta_context: item_id is item.id and revision_id is item.citation.revision_id. If the record changed after the session began, call instituta_context without session first.';
 
-    private const string RECORD_HELP = 'If the task has no record yet, its short neutral summary can be saved first with instituta_propose, action create, target native. Use the revision_id of that answer and the item.id from instituta_read of its stable_key. If that waits for review, skip the lesson.';
-
     private const int MAX_TOKENS = 150;
 
     private const int MAX_DAYS = 90;
@@ -128,8 +126,11 @@ final readonly class AgentLessonData
         public array $evidence,
     ) {}
 
-    /** @param array<string, mixed> $input */
-    public static function fromInput(#[SensitiveParameter] array $input): self
+    /**
+     * @param  array<string, mixed>  $input
+     * @param  string  $recordHelp  What this caller can do about a task without a record.
+     */
+    public static function fromInput(#[SensitiveParameter] array $input, string $recordHelp = ''): self
     {
         $rules = [
             'kind' => ['required', Rule::in(['lesson'])],
@@ -155,7 +156,7 @@ final readonly class AgentLessonData
         if ($validator->fails()) {
             // Only rules and field names reach the message, never the submitted text.
             throw new ContractException(ContractErrorCodeEnum::ValidationFailed, $validator->errors()->first().match (strtok($validator->errors()->keys()[0], '.')) {
-                'evidence' => ' '.self::EVIDENCE_HELP.' '.self::RECORD_HELP,
+                'evidence' => rtrim(' '.self::EVIDENCE_HELP.' '.$recordHelp),
                 'activity_type' => ' Use one of: '.implode(', ', self::ACTIVITIES).'.',
                 'outcome_kind' => ' Use one of: '.implode(', ', self::OUTCOMES).'.',
                 'expires_at' => ' Use UTC with whole seconds and a trailing Z, at most '.self::MAX_DAYS.' days ahead.',
