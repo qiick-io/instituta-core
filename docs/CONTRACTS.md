@@ -13,7 +13,7 @@ Everything is scoped by the caller's **perimeter**. Nothing accepts a scope wide
 | REST | `/api/v1/…` | Bearer API keys |
 | Artisan reader | `php artisan instituta:read --path=<repo> …` | Local folder; no key |
 
-The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. `brain-review:read` and `brain-review:write` add the MCP [gap tools](#3132-instituta_gaps-and-instituta_gap_resolve). Write includes read, existing keys receive neither, and only an owner of the scope can issue them. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Credential submissions that affect governing native content or increase document trust wait for signed-in review in both Direct modes. Git-backed writes go through the repository review and materialisation flow.
+The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. `brain-review:read` and `brain-review:write` add the MCP [gap tools](#3132-instituta_gaps-and-instituta_gap_resolve). Write includes read, existing keys receive neither, and only an owner of the scope can issue them. `admin:read` adds the MCP [admin tool](#3133-instituta_admin). Existing keys do not receive it, and only an owner of the whole organisation without area or folder limits can issue it, for a key without such limits. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Credential submissions that affect governing native content or increase document trust wait for signed-in review in both Direct modes. Git-backed writes go through the repository review and materialisation flow.
 
 OAuth uses PKCE S256 and validates the `APP_URL/mcp` audience on every call. The grant's access ceiling is intersected with the human owner's current perimeter. Access tokens default to 15 minutes. The caller chooses whether to allow proposals when consenting to a connection.
 
@@ -121,11 +121,13 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 | Report a gap | `instituta_feedback` | `POST /gaps` | — |
 | List and open gaps (owners) | `instituta_gaps` | — | — |
 | Save a cited gap draft or a missing answer (owners) | `instituta_gap_resolve` | — | — |
+| Read the organisation's setup, health and activity (owners) | `instituta_admin` | — | — |
+| Brain usage | `instituta_stats` | — | — |
 | Brain health (owners) | `instituta://health` | `GET /health/brain` | `validate` (one folder) |
 
 OpenAPI 3.1 lives at `resources/openapi/instituta-v1.yaml` and is served at `GET /api/v1/openapi.json` with a route-coverage test.
 
-The HTTP MCP tools advertise JSON output schemas and operation hints. The read tools, including `instituta_gaps`, are read-only and idempotent. Proposals, feedback and gap results create review records, so clients should ask before calling them. Proposal decisions are unavailable over MCP.
+The HTTP MCP tools advertise JSON output schemas and operation hints. The read tools, including `instituta_gaps`, `instituta_admin` and `instituta_stats`, are read-only and idempotent. Proposals, feedback and gap results create review records, so clients should ask before calling them. Proposal decisions are unavailable over MCP.
 
 Read the discovery map at `instituta://map`. The catalog and proposal page templates take `first` and then the returned `next_cursor` with the same filters. Both accept a `limit` from 1 to 100 and default to 25. Catalog status values are `active`, `draft`, `deprecated` and `superseded`. Proposal status values are `open`, `accepted` and `rejected`. Encode each item reference or table key as a URI path segment. Resource views use the active freeze when one applies.
 
@@ -453,6 +455,47 @@ Grouping uses no model. Reports are duplicates when kind, normalised summary and
 - An `Idempotency-Key` header with a UUID makes a call retryable for that credential. The same arguments return the current state of the first result. Different arguments return `idempotency_payload_mismatch`.
 
 All stored text is returned with `trust: "untrusted"`. Every call writes an activity entry with the tool, outcome, credential, creator and record IDs, and never text.
+
+### 3.13.3 `instituta_admin`
+
+An owner's agent reads how the organisation is set up and whether Instituta runs well (#789). MCP over HTTP only. The tool changes nothing.
+
+The credential needs `admin:read` and must cover the whole organisation without area or folder limits. The person who created it must own the whole organisation now, also without such limits. Anyone else gets `forbidden`, and discovery hides the tool. The credential's own role does not matter, because a connected app never holds the Owner role.
+
+`view` is required. `cursor` and `limit` (1 to 50, default 25) page every view except `settings`. An argument that belongs to another view returns `validation_failed`, and errors never repeat submitted values.
+
+| `view` | Returns | The creator also needs |
+|---|---|---|
+| `structure` | `companies` (clients and own companies) with `id`, `name`, `slug`, `kind` and `products`, and `areas` with `key`, `name` and `item_count` | — |
+| `members` | `people` with `id`, `name`, `is_active`, `roles` and `brain_access`, and `open_invitations` with `id`, `roles`, scope and expiry. With `include_roles`, `roles` with their permissions | Permission to show users, and to show roles for `include_roles` |
+| `settings` | Every instance setting with `key`, `value`, `is_set`, `entry_count`, `change_via` and `page_url`. With `product_id`, the lesson settings of that product | Super-admin for instance settings |
+| `health` | `error_count`, `warning_count`, `counts` by code and `issues`. For a super-admin also `instance`: queue, scheduler, database, cache and disk | — |
+| `activity` | `entries` with time, `log`, `event`, actor, subject, `tool` and `outcome`. Filters: `log`, `event`, `since` (default 7 days ago, at most 90) | An owner without a visibility limit, as on the Activity page |
+
+- Every answer has `trust: "untrusted"`, because people typed the names and values in it, and `links` to the pages where a person makes changes.
+- Item counts and health issues cover what both the credential and its creator can read.
+- Areas and open invitations are on the first page only. `has_more_products` is true when a page of companies holds more than 1,000 products. Repeat it with a smaller `limit`.
+- `activity` applies the credential's own visibility limit too. Below Restricted, which includes every connected app, `is_partial` is true and only a fixed list of structural events is returned: changes to clients, products, people, invitations, groups, roles, principals, API keys and settings, client exports and offboarding, and sign-ins. Every other event needs a Restricted API key, whatever record it names. This includes events about content, sources, proposals, gaps and lessons, and MCP calls. A new event stays out until it is added to the list. A cursor that points to a hidden entry returns the same error as an unknown one.
+- Super-admins see only the organisation of the credential.
+- An unknown product and one of another organisation both return `not_found`. An unknown cursor returns `validation_failed`.
+
+**Left out.** Secrets, email addresses and IP addresses. For the bug-report link, uploaded images, email templates and the never-ingest list, `value` is null and `is_set` says whether there is one. `entry_count` gives the number of templates or never-ingest entries. Health issues have no message, and those about a skipped or unreadable file have no path. Activity has no description, old or new values.
+
+`change_via` is `web`, and `page_url` is the page where a person changes the setting. `mcp` is reserved.
+
+Every call writes an activity entry with the tool, view, outcome, credential and creator. It also counts towards the credential's rate limit and quota.
+
+### 3.13.4 `instituta_stats`
+
+Every credential with `brain:read` can ask how much the brain is used. MCP over HTTP only.
+
+It takes `view` (only `usage` for now), `period_days` (7, 14, 30 or 90, default 14) and an optional `product_id`. It returns `period`, `previous_period`, `measured_since` and `metrics`. Each metric has `key`, `value`, `previous`, `unit`, `numerator`, `denominator`, `status` and a one-line `definition`.
+
+- Metrics: `context_calls`, `search_calls`, `read_calls`, `tasks`, `governing_context_share` and `empty_context_share`.
+- The numbers come from daily totals that hold no person, key or client name. They update every hour. Calls of this tool do not count.
+- They cover the products and visibility levels that the credential can read. Calls from before the usage history have no recorded level, so only a credential that reads Restricted content counts them. A credential limited to areas or folders gets `not_available`, because one call can mix areas.
+- `value` is null, never zero, when `status` is `not_measured`, `not_available` or `insufficient_data`. A share needs at least 20 tasks in the period. `previous` is null when the earlier period was not fully measured or had too few tasks.
+- An unknown or inaccessible `product_id` returns `validation_failed`, as in search and context.
 
 ## 4. Errors
 

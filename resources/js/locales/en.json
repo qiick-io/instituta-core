@@ -1216,6 +1216,8 @@
             "brainAccessDescription": "Limit what this key can see and who it acts as inside the Brain.",
             "reviewResourceLabel": "Gap review (MCP tools)",
             "reviewScopeDescription": "No access withholds the gap tools. Read lists gap reports in this scope. Write prepares review decisions. A person confirms them. A cited draft also needs Brain Write and always waits for a signed-in reviewer.",
+            "adminResourceLabel": "Administration (MCP tools)",
+            "adminScopeDescription": "No access withholds the administration tool. Read lists clients, products, people with their roles, settings, health and recent activity of the whole organisation. It cannot change anything and never returns secrets or email addresses. Use a separate key for administration.",
             "sourcesResourceLabel": "Sources (MCP tools)",
             "sourcesScopeDescription": "No access withholds the source-management tools. Read lists source status within scope and can list usable connections for owners. Write cannot add sources. It can queue syncs, change repository sync schedules, lower eligible repository trust and request protected changes. Write requires the key and creator to be Owners of the whole scope, without area or folder limits. Keys never handle secrets; trust increases and personal data wait for a person to confirm."
         },
@@ -2679,9 +2681,10 @@
             "approve": "Connect",
             "topLevel": "Start authorization in a top-level browser tab.",
             "stepUp": "Confirm your identity to connect this app.",
-            "sensitiveRequiresWrite": "Select Write access to enable these additional permissions.",
+            "sensitiveRequiresWrite": "Publishing and deletion need Write access.",
             "publishScope": "Allow publishing brain changes",
-            "deleteScope": "Allow requesting deletion of brain items"
+            "deleteScope": "Allow requesting deletion of brain items",
+            "adminReadScope": "Allow reading clients, people, settings, health and activity"
         }
     },
     "passwordInput": {

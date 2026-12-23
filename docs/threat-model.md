@@ -63,6 +63,19 @@ Anyone who can read may report a gap, so its summary, question and count are att
 
 Results are limited per key and per creator, so rotating keys does not raise the limit. The activity log records identifiers and outcomes only.
 
+## Reading the administration from an agent
+
+`instituta_admin` shows an agent the clients, people, settings, health and activity of an organisation. The same agent may read hostile documents, and the names in these answers can be hostile too.
+
+- **Separate permission.** `admin:read` is offered only to an owner of the whole organisation, is never preselected, and is not part of any other scope. Existing credentials do not have it.
+- **Live access.** Each call checks the creator's ownership again, and then the permission of the matching page. A super-admin's credential does not get the super-admin bypass: named checks open the instance settings, the instance status, and the lists of users and roles. Lists stay inside the credential's organisation. A credential with a visibility limit gets only activity from a fixed list of structural event names, even when its creator may read all of it. The record of an entry does not decide this, because a refused proposal names an API key.
+- **Nothing to act on.** The tool and its services write nothing except their audit entry. An agent that follows an instruction hidden in a client name gains no new power from this tool.
+- **Text is data.** Names and values carry `trust: "untrusted"`. The server instructions say to use the tool only when the person asks. That helps, but it is not counted as a control.
+- **Fields are allowlisted.** Email and IP addresses, tokens, file paths of uploads, template text, never-ingest names, sync messages, skipped paths and activity details are left out. A new setting fails a test until someone decides whether an agent may read it.
+- **What a stolen credential shows.** Names of clients and people, roles, security settings such as whether two-factor sign-in is required, and which events happened when. Use a short expiry and a separate credential, and revoke it when it is not needed.
+
+`instituta_stats` needs only `brain:read`. It reads daily totals without people and applies the caller's products and visibility levels. A call whose level was never recorded counts only for callers without a visibility limit. In a very small organisation, or for a product with one person, a number can still say how much a colleague works with the brain.
+
 ## Native publishing by agents
 
 A credential with delegated publish access can automate ordinary native publication in Direct modes. A compromised credential could otherwise change the instructions that agents follow. Under the same locks used for native publication, submission checks the current item and the classification of the proposed result. A credential submission that affects authoritative rules or active decisions, including policy with a future effective date, or that increases document trust must wait for signed-in review. This also covers restores and batches. Lowering a source’s trust suppresses its authority on reads. Review still checks stored document trust so a later increase cannot make unreviewed changes authoritative. The review decision is made through the authenticated web session and uses live access and the scope’s existing four-eyes rule. Source-level trust increases use the existing human source-policy review. Git-backed changes continue through repository review.

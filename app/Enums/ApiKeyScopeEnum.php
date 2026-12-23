@@ -20,6 +20,7 @@ enum ApiKeyScopeEnum: string
     case BrainReviewWrite = 'brain-review:write';
     case SourcesRead = 'sources:read';
     case SourcesWrite = 'sources:write';
+    case AdminRead = 'admin:read';
 
     /**
      * @return list<string>

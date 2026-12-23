@@ -68,6 +68,19 @@ final readonly class BrainGrantService
     }
 
     /**
+     * The live grants these principals and groups hold themselves, in one query.
+     *
+     * @param  list<string>  $principalIds
+     * @param  list<int>  $groupIds
+     * @return Collection<int, BrainGrantData>
+     */
+    public function heldBy(string $organisationId, array $principalIds, array $groupIds): Collection
+    {
+        return $this->display($this->active($organisationId)->where(static fn (Builder $subjects): Builder => $subjects
+            ->whereIn('grants.principal_id', $principalIds)->orWhereIn('grants.user_group_id', $groupIds)));
+    }
+
+    /**
      * Every live grant of people, agents and groups. A credential ceiling only narrows its owner's
      * grants, so it is not an audience of its own.
      *

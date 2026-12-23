@@ -908,7 +908,7 @@ it('loads the graph neighbours with one perimeter query per link batch', functio
         ->toHaveCount(2);
 });
 
-it('advertises the six brain tools with structured output and operation hints', function (): void {
+it('advertises the brain tools with structured output and operation hints', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
     $seed['key']->forceFill(['scopes' => [ApiKeyScopeEnum::BrainWrite->value]])->save();
@@ -919,10 +919,10 @@ it('advertises the six brain tools with structured output and operation hints', 
 
     expect(array_column($tools, 'name'))->toBe([
         'instituta_context', 'instituta_search', 'instituta_read', 'instituta_changes',
-        'instituta_propose', 'instituta_feedback']);
+        'instituta_propose', 'instituta_feedback', 'instituta_stats']);
 
     foreach ($tools as $tool) {
-        $isReadOnly = in_array($tool['name'], ['instituta_context', 'instituta_search', 'instituta_read', 'instituta_changes'], true);
+        $isReadOnly = in_array($tool['name'], ['instituta_context', 'instituta_search', 'instituta_read', 'instituta_changes', 'instituta_stats'], true);
         $isOpenWorld = in_array($tool['name'], ['instituta_context', 'instituta_search'], true);
         expect($tool['outputSchema']['type'])->toBe('object')
             ->and($tool['outputSchema']['properties'])->not->toBeEmpty()

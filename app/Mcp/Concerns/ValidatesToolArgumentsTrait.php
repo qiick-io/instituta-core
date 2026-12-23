@@ -1,0 +1,42 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Mcp\Concerns;
+
+use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractException;
+use Illuminate\Support\Facades\Validator;
+
+/** Refuses unknown and invalid tool arguments without repeating a submitted value. */
+trait ValidatesToolArgumentsTrait
+{
+    /** @return array<string, mixed> Laravel validation rules for the tool's arguments. */
+    abstract protected function argumentRules(): array;
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     * @return array<string, mixed>
+     *
+     * @throws ContractException
+     */
+    protected function validatedArguments(array $arguments): array
+    {
+        $rules = $this->argumentRules();
+
+        if (array_diff_key($arguments, $rules) !== []) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'An argument is not accepted by this tool.');
+        }
+
+        $validator = Validator::make($arguments, $rules);
+
+        if ($validator->fails()) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.implode(', ', array_keys($validator->failed())).'.');
+        }
+
+        /** @var array<string, mixed> $validated */
+        $validated = $validator->validated();
+
+        return $validated;
+    }
+}

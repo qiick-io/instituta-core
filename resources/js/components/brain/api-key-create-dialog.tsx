@@ -130,6 +130,22 @@ function permissionResources(
                   },
               ]
             : []),
+        ...(options?.canIssueAdminKey
+            ? [
+                  {
+                      resource: 'admin',
+                      label: t('brain.keys.adminResourceLabel'),
+                      description: t('brain.keys.adminScopeDescription'),
+                      availableActions: ['read'] as const,
+                      // The server refuses the scope on a key limited to areas or a folder.
+                      disabledActions:
+                          values.areas.length > 0 ||
+                          values.path_prefix.trim() !== ''
+                              ? (['read'] as const)
+                              : [],
+                  },
+              ]
+            : []),
         ...(
             [
                 [
@@ -193,6 +209,7 @@ function issuePayload(values: BrainKeyFormValues, expiryInstant: Date) {
             access === 'write' &&
             apiKeyAccessLevel(values.scopes, 'brain-delete') === 'write',
         review_access: apiKeyAccessLevel(values.scopes, 'brain-review'),
+        admin_access: apiKeyAccessLevel(values.scopes, 'admin'),
         sources_access: apiKeyAccessLevel(values.scopes, 'sources'),
     };
 }
