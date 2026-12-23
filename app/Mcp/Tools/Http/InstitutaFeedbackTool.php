@@ -26,7 +26,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Lets an agent say what is missing or wrong in the brain (#229) without writing a proposal.
  */
 #[Name('instituta_feedback')]
-#[Description('Report a gap in the brain when you cannot write the fix yourself: kind missing (no entry answers the question), contradiction (two entries disagree), unclear or outdated. Give a one-line summary, the question that led you here, and the related items (id, stable_key or path, optional anchor). It changes nothing in the brain: the owners see it and turn it into a proposal or dismiss it. Any key that can read may report.')]
+#[Description('Report a gap in the brain as soon as you meet it, without waiting to be asked, when you cannot write the fix yourself: kind missing (no entry answers the question), contradiction (two entries disagree), unclear or outdated. Give a one-line summary, the question that led you here, and the related items (id, stable_key or path, optional anchor). It changes nothing in the brain: the owners see it and turn it into a proposal or dismiss it. Any key that can read may report.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Agents know what to do** (#785). The MCP instructions tell a connected agent when to report a gap, propose a lesson and offer a review. The first `instituta_context` answer of a task adds the lesson duties of the product and, for a key with **Gap review**, how many proposals, lesson drafts and gaps are open. An owner of the product sets the lesson switches under **Settings → Agent lessons**. Every change is in the activity log, including changes from `instituta:lesson-recall` and `instituta:lesson-drafts`. [User guide](docs/working-with-your-agent.md)
 - **Gap review over MCP** (#753). An owner's agent lists open gaps grouped by similarity with `instituta_gaps`, and saves a cited draft or one line on what is missing with `instituta_gap_resolve`. Drafts always wait for a signed-in reviewer, cannot change rules or decisions, and show their checked quotes on the proposal page. New key permissions `brain-review:read` and `brain-review:write`, for scope owners only. Run `php artisan migrate`. [User guide](docs/organising-your-brain.md#working-through-gaps-with-your-agent)
 
 ### Changed

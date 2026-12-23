@@ -198,6 +198,7 @@ jobs:
           tests/Browser/SourceOnboardingBrowserTest.php
           tests/Browser/SourcePersonalDataBrowserTest.php
           tests/Browser/ApiKeyCreateFormBrowserTest.php
+          tests/Browser/AgentLessonSettingsBrowserTest.php
           tests/Browser/AgentLessonSuspensionBrowserTest.php
           tests/Browser/DashboardKpiTilesBrowserTest.php
           tests/Browser/McpOAuthConsentBrowserTest.php
@@ -418,7 +419,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Feature/GapReportTest.php tests/Feature/GapReviewToolsTest.php tests/Feature/BrainUsageHistoryTest.php tests/Mysql
+        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Feature/GapReportTest.php tests/Feature/GapReviewToolsTest.php tests/Feature/AgentDutiesTest.php tests/Feature/BrainUsageHistoryTest.php tests/Mysql
 
       - name: Agent lesson trust eval on MySQL
         env:

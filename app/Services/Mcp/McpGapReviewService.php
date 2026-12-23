@@ -81,6 +81,12 @@ final readonly class McpGapReviewService
         ];
     }
 
+    /** Among the newest open reports the key sees, how many its creator sees too. One bounded read. */
+    public function countOpen(McpReviewActorData $actor, int $limit): int
+    {
+        return $this->visibleToPerson($actor, $this->gapReports->newestOpen($actor->keyPerimeter, $limit))->count();
+    }
+
     /**
      * The newest reports both the key and its creator may see, and one more than the limit when
      * older ones exist. The cap applies after both perimeters, so a report the creator cannot

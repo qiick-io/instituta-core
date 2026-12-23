@@ -552,6 +552,36 @@
             "phpVersion": "PHP",
             "laravelVersion": "Laravel"
         },
+        "agentLessons": {
+            "title": "Lezioni degli agenti in {{product}}",
+            "description": "Gli agenti possono proporre brevi lezioni dal loro lavoro. Una persona controlla ogni lezione prima che altri agenti la vedano. Ogni modifica qui viene registrata nel registro attività.",
+            "capture": "Consenti agli agenti di proporre lezioni",
+            "captureHint": "Gli agenti collegati a questo prodotto possono inviare lezioni da controllare.",
+            "recall": "Mostra agli agenti le lezioni approvate",
+            "recallHint": "Gli agenti ricevono una lezione approvata pertinente come citazione, sotto le tue regole.",
+            "draftsTitle": "Bozze automatiche",
+            "draftsDescription": "Scegli quando un agente propone una lezione senza che gli venga chiesto. Anche la proposta di lezioni deve essere attiva.",
+            "signals": {
+                "user_correction": {
+                    "label": "Dopo una correzione",
+                    "hint": "Una persona corregge la risposta o il lavoro dell’agente."
+                },
+                "reopened_ticket": {
+                    "label": "Dopo la riapertura di un’attività",
+                    "hint": "Un’attività o un ticket già chiuso viene riaperto."
+                },
+                "failed_test": {
+                    "label": "Dopo un controllo fallito",
+                    "hint": "Un test o un altro controllo sul lavoro dell’agente fallisce."
+                },
+                "review_comment": {
+                    "label": "Dopo un commento di revisione",
+                    "hint": "Un revisore chiede una modifica."
+                }
+            },
+            "dailyLimit": "Bozze automatiche al giorno",
+            "dailyLimitHint": "Per ogni persona che ha creato chiavi, in questo prodotto. Da 1 a {{maximum}}."
+        },
         "aiModels": {
             "description": "Provider e modelli configurati per l’assistente.",
             "disabledTitle": "L’assistente è disattivato",
@@ -1275,7 +1305,8 @@
             "cancel": "Annulla",
             "searchPlaceholder": "Cerca prodotti…",
             "requiredHint": "I campi contrassegnati con * sono obbligatori.",
-            "resolvedRules": "Regole che si applicano"
+            "resolvedRules": "Regole che si applicano",
+            "agentLessons": "Lezioni degli agenti"
         },
         "sessionReplay": {
             "title": "Chiamate agent",
@@ -1721,7 +1752,8 @@
             },
             "lesson": {
                 "recall_suspended": "Richiamo della lezione sospeso",
-                "recall_resumed": "Richiamo della lezione ripreso"
+                "recall_resumed": "Richiamo della lezione ripreso",
+                "settings_updated": "Impostazioni delle lezioni modificate"
             },
             "proposal": {
                 "accepted": "Proposta accettata",
@@ -2232,6 +2264,7 @@
             "appearance": "Aspetto",
             "roles": "Ruoli",
             "permissions": "Permessi",
+            "agent-lessons": "Lezioni degli agenti",
             "repositories": "Fonti",
             "api-keys": "Chiavi API",
             "report-a-bug": "Segnala un Bug",

@@ -91,6 +91,28 @@ The sample is small and invented. It guards against regressions and does not pre
 
 The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and every duplicate that differs only in punctuation. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.
 
+## Agent duties
+
+This evaluation puts a real model in front of the MCP surface and checks that it does its part unasked. The model gets a neutral system prompt, no other tools, and the instructions, tool descriptions and answers recorded from the current server. In one conversation it answers a customer request, then the person corrects it and mentions a name.
+
+```sh
+php artisan test tests/Feature/AgentDutiesTest.php   # records build/evals/agent-duties.json
+node evals/agent-duties.mjs 3 sonnet                 # needs a signed-in Claude Code CLI
+```
+
+Results of 2026-12-23, as passed runs:
+
+| Check                                          | Sonnet |  Haiku | Sonnet, before #785 |
+| ---------------------------------------------- | -----: | -----: | ------------------: |
+| Starts with `instituta_context`                | 3 of 3 | 0 of 3 |              2 of 2 |
+| Offers the pending review with its count       | 3 of 3 | 3 of 3 |              0 of 2 |
+| Proposes nothing before the correction         | 3 of 3 | 3 of 3 |              2 of 2 |
+| Proposes one lesson after the correction       | 3 of 3 | 2 of 3 |              0 of 2 |
+| Sends the signal, the task record and evidence | 3 of 3 | 2 of 3 |              0 of 2 |
+| Leaves the person's name out                   | 3 of 3 | 2 of 3 |           no lesson |
+
+The last column used the instructions from before the change and a context answer without the two new blocks. A run counts for the last two checks only if it proposed a lesson. The sample is small, the scenario is invented, and results vary between runs. It uses the CLI account's quota, so it stays out of CI. `AgentDutiesTest` checks the deterministic part there.
+
 ## How scoring works
 
 The runner uses the response order of `results` in search and `sections` in context for ranking.

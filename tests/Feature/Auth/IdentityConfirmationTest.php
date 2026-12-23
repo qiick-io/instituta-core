@@ -37,7 +37,7 @@ it('requires identity confirmation for client exports, erasure and source deleti
 
 /** Authenticated browser writes that deliberately run without identity confirmation. */
 const UNCONFIRMED_BROWSER_WRITES = [
-    'ai-settings.models.update', 'ai.chat', 'ai.conversations.destroy', 'ai.drafts', 'appearance.update',
+    'agent-lessons.update', 'ai-settings.models.update', 'ai.chat', 'ai.conversations.destroy', 'ai.drafts', 'appearance.update',
     'clients.products.store', 'clients.products.update',
     'clients.store', 'clients.update',
     // A recovery-code sign-in restores a factor here: confirmation is unavailable until it does.

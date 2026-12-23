@@ -541,6 +541,36 @@
             "phpVersion": "PHP",
             "laravelVersion": "Laravel"
         },
+        "agentLessons": {
+            "title": "Agent lessons in {{product}}",
+            "description": "Agents can propose short lessons from their work. A person reviews every lesson before other agents see it. Every change here is recorded in the activity log.",
+            "capture": "Let agents propose lessons",
+            "captureHint": "Agents connected to this product can submit lessons for review.",
+            "recall": "Show approved lessons to agents",
+            "recallHint": "Agents receive a matching approved lesson as quoted evidence, below your rules.",
+            "draftsTitle": "Automatic drafts",
+            "draftsDescription": "Choose when an agent proposes a lesson without being asked. Proposing lessons must be on too.",
+            "signals": {
+                "user_correction": {
+                    "label": "After a correction",
+                    "hint": "A person corrects the agent’s answer or work."
+                },
+                "reopened_ticket": {
+                    "label": "After a reopened task",
+                    "hint": "A task or ticket that was closed is opened again."
+                },
+                "failed_test": {
+                    "label": "After a failed check",
+                    "hint": "A test or another check of the agent’s work fails."
+                },
+                "review_comment": {
+                    "label": "After a review comment",
+                    "hint": "A reviewer asks for a change."
+                }
+            },
+            "dailyLimit": "Automatic drafts per day",
+            "dailyLimitHint": "For each person who issued keys, in this product. From 1 to {{maximum}}."
+        },
         "aiModels": {
             "description": "Providers and models configured for the assistant.",
             "disabledTitle": "Assistant is off",
@@ -1254,7 +1284,8 @@
             "cancel": "Cancel",
             "searchPlaceholder": "Search products…",
             "requiredHint": "Fields marked with * are required.",
-            "resolvedRules": "Rules that apply"
+            "resolvedRules": "Rules that apply",
+            "agentLessons": "Agent lessons"
         },
         "sessionReplay": {
             "title": "Agent calls",
@@ -1689,7 +1720,8 @@
             },
             "lesson": {
                 "recall_suspended": "Lesson recall suspended",
-                "recall_resumed": "Lesson recall resumed"
+                "recall_resumed": "Lesson recall resumed",
+                "settings_updated": "Lesson settings changed"
             },
             "proposal": {
                 "accepted": "Proposal accepted",
@@ -2191,6 +2223,7 @@
             "appearance": "Appearance",
             "roles": "Roles",
             "permissions": "Permissions",
+            "agent-lessons": "Agent lessons",
             "repositories": "Sources",
             "api-keys": "API keys",
             "report-a-bug": "Report a Bug",

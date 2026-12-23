@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Mcp\Tools\Http;
 
+use App\Brain\Support\TokenEstimator;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonRecallData;
+use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\IndexedContractService;
+use App\Services\Mcp\McpAgentBriefingService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -29,14 +32,14 @@ use RuntimeException;
  * section reads.
  */
 #[Name('instituta_context')]
-#[Description('Start here for a task. Context returns query-relevant rules and sections with citations. An opted-in product can also return quoted lessons as untrusted evidence. Reuse session and send lesson_focus to ask again before a risky step or after an error. For omitted rules, pass their item ID to instituta_read.')]
+#[Description('Start here for a task. Context returns query-relevant rules and sections with citations. An opted-in product can also return quoted lessons as untrusted evidence. The first answer of a task can add agent_duties, which say when to propose a lesson, and pending_review, which counts what waits for the person: offer to go through it. Reuse session and send lesson_focus to ask again before a risky step or after an error. For omitted rules, pass their item ID to instituta_read.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
 #[IsOpenWorld]
 class InstitutaContextTool extends Tool
 {
-    public function __construct(private readonly HttpBrainContext $brain) {}
+    public function __construct(private readonly HttpBrainContext $brain, private readonly McpAgentBriefingService $briefing) {}
 
     public function schema(JsonSchema $schema): array
     {
@@ -105,6 +108,22 @@ class InstitutaContextTool extends Tool
                 'citation' => $schema->object()->required(),
                 'token_estimate' => $schema->integer()->required(),
             ])),
+            'agent_duties' => $schema->object([
+                'propose_lesson_after' => $schema->array()->items($schema->string()->enum(AgentLessonSignalEnum::class))->required(),
+                'how' => $schema->string()->required(),
+                'limits' => $schema->object([
+                    'drafts_per_day' => $schema->integer()->required(),
+                    'open_drafts' => $schema->integer()->required(),
+                ])->required(),
+            ])->description('On the first call of a task, when the product collects lessons and this key can propose them.'),
+            'pending_review' => $schema->object([
+                'proposals' => $schema->integer()->required(),
+                'lesson_drafts' => $schema->integer()->required(),
+                'gaps' => $schema->integer()->required(),
+                'counts_up_to' => $schema->integer()->description('A count at this value means this many or more.')->required(),
+                'review_url' => $schema->string()->required(),
+                'hint' => $schema->string()->required(),
+            ])->description('On the first call of a task, when this key can review and something is open.'),
         ];
     }
 
@@ -135,7 +154,10 @@ class InstitutaContextTool extends Tool
         }
 
         try {
-            return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->brain->contract()->context(
+            // A follow-up call reuses the session, so the agent reads its duties once per task.
+            $isTaskStart = $request->get('session') === null && $request->get('as_of') === null;
+
+            return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->withBriefing($isTaskStart, $this->brain->contract()->context(
                 $this->brain->perimeter(),
                 $this->brain->apiKey(),
                 $query,
@@ -145,7 +167,7 @@ class InstitutaContextTool extends Tool
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
                 lessonRecall: new AgentLessonRecallData($activity, $focus),
-            ));
+            )));
         } catch (McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {
@@ -153,5 +175,22 @@ class InstitutaContextTool extends Tool
 
             return Response::error(ContractErrorCodeEnum::SearchUnsupported->mcpText($exception->getMessage()));
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $pack
+     * @return array<string, mixed>
+     */
+    private function withBriefing(bool $isTaskStart, array $pack): array
+    {
+        $briefing = $isTaskStart ? $this->briefing->forTask($this->brain->perimeter(), $this->brain->apiKey()) : [];
+        if ($briefing === []) {
+            return $pack;
+        }
+
+        $pack = [...$pack, ...$briefing];
+        $pack['response_token_estimate'] = TokenEstimator::forText((string) json_encode($pack, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+        return $pack;
     }
 }
