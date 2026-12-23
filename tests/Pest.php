@@ -17,14 +17,15 @@ use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\SettingsRepositoryService;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Resources\ResourceRoleWriteContextService;
 use Spatie\Permission\Contracts\Role;
 use Tests\Support\ConnectorSchemaGuardService;
+use Tests\Support\TruncatesCommittedRowsTrait;
 use Tests\TestCase;
 
 /*
@@ -65,13 +66,19 @@ pest()->extend(TestCase::class)
 
 // Two-session lock races (MySQL only, outside the default suites): `php artisan test tests/Concurrency`.
 pest()->extend(TestCase::class)
-    ->use(DatabaseMigrations::class)
+    ->use(TruncatesCommittedRowsTrait::class)
     ->in('Concurrency');
 
 // InnoDB full-text search only sees committed rows.
 pest()->extend(TestCase::class)
-    ->use(DatabaseMigrations::class)
+    ->use(TruncatesCommittedRowsTrait::class)
     ->in('Mysql');
+
+/** The next test finds the schema of the migrations again. Call it in `afterEach()`. */
+function migrateAgainAfterwards(): void
+{
+    RefreshDatabaseState::$migrated = false;
+}
 
 // Browser axe smoke (#52) runs outside the default suite: `vendor/bin/pest tests/Browser`.
 pest()->extend(TestCase::class)

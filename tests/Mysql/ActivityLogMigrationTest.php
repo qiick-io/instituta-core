@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 // Here because PostgreSQL builds an index concurrently only outside the transaction of the default suites.
+afterEach(fn () => migrateAgainAfterwards());
+
 it('completes the activity log after a stopped upgrade, online where the database can', function (): void {
     $isPostgres = DB::getDriverName() === 'pgsql';
     $lockTimeout = static fn (): mixed => DB::getDriverName() === 'sqlite' ? null : DB::scalar($isPostgres ? "select current_setting('lock_timeout')" : 'select @@session.lock_wait_timeout');
