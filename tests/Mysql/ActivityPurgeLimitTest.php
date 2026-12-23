@@ -11,7 +11,6 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
 
 // Here because a live purge with an entry limit refuses to run inside the transaction of the default suites.
@@ -50,9 +49,10 @@ function expiredActivity(): int
 /** Read past Laravel, so that the look itself does not change the limits. */
 function databaseTimeLimits(): array
 {
-    return DB::connection()->getPdo()
-        ->query('select @@session.max_execution_time as statement_limit, @@session.innodb_lock_wait_timeout as row_lock, @@session.lock_wait_timeout as metadata_lock')
-        ->fetch(PDO::FETCH_ASSOC);
+    return DB::connection()->getPdo()->query(DB::getDriverName() === 'pgsql'
+        ? "select current_setting('statement_timeout') as statement_limit, current_setting('lock_timeout') as row_lock"
+        : 'select @@session.max_execution_time as statement_limit, @@session.innodb_lock_wait_timeout as row_lock, @@session.lock_wait_timeout as metadata_lock',
+    )->fetch(PDO::FETCH_ASSOC);
 }
 
 function skipUnlessMysql(): void
@@ -96,16 +96,22 @@ it('starts no delete after the deadline, neither the first nor a later one', fun
 ]);
 
 it('gives up on a locked entry without limiting the release of the purge lock on the same connection', function (string $lockTable): void {
-    skipUnlessMysql();
+    $isPostgres = DB::getDriverName() === 'pgsql';
+
+    if ($lockTable === 'ACTIVITY_LOG' ? ! $isPostgres : DB::getDriverName() === 'sqlite') {
+        $this->markTestSkipped('Needs lock waits, and for ACTIVITY_LOG table names that differ only by case.');
+    }
+
     config(['cache.stores.database.lock_table' => $lockTable]);
-    if (! Schema::hasTable($lockTable)) {
-        DB::statement("create table {$lockTable} like cache_locks");
+
+    if ($lockTable !== 'cache_locks') {
+        DB::statement($isPostgres ? "create table \"{$lockTable}\" (like cache_locks including all)" : "create table {$lockTable} like cache_locks");
     }
     $id = expiredActivity();
     $before = databaseTimeLimits();
     $duringPurge = $atLockRelease = [];
     DB::listen(function (QueryExecuted $query) use (&$duringPurge, &$atLockRelease, $lockTable): void {
-        if (str_starts_with($query->sql, 'select distinct `log_name`')) {
+        if (preg_match('/^select distinct .log_name/', $query->sql) === 1) {
             $duringPurge[] = databaseTimeLimits();
         } elseif (preg_match("/^delete from .{$lockTable}. where .*owner/", $query->sql) === 1) {
             $atLockRelease[] = databaseTimeLimits();
@@ -123,7 +129,7 @@ it('gives up on a locked entry without limiting the release of the purge lock on
     }
 
     expect((hrtime(true) - $startedAt) / 1e9)->toBeLessThan(12)
-        ->and($duringPurge)->toBe([['statement_limit' => 10000, 'row_lock' => 5, 'metadata_lock' => 5]])
+        ->and($duringPurge)->toBe([$isPostgres ? ['statement_limit' => '10s', 'row_lock' => '5s'] : ['statement_limit' => 10000, 'row_lock' => 5, 'metadata_lock' => 5]])
         ->and($atLockRelease)->toBe([$before])
         ->and(databaseTimeLimits())->toBe($before)
         ->and(DB::table($lockTable)->count())->toBe(0)
@@ -131,7 +137,7 @@ it('gives up on a locked entry without limiting the release of the purge lock on
 
     app(PurgeActivityAction::class)->execute();
     expect(DB::table('activity_log')->where('id', $id)->exists())->toBeFalse();
-})->with(['cache_locks', 'activity_log_locks']);
+})->with(['cache_locks', 'activity_log_locks', 'ACTIVITY_LOG']);
 
 it('reports why the purge failed when its outcome cannot be recorded either', function (): void {
     skipUnlessMysql();

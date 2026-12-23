@@ -88,9 +88,10 @@ final class ActivityPurgeLimitService
     private function limitActivityStatements(Connection $connection, bool &$isRunning, ?array &$originalSettings): void
     {
         // The quoted name as the target of the statement: neither a lock table such as
-        // activity_log_locks nor a schema with the name of the table matches.
+        // activity_log_locks nor a schema with the name of the table matches. PostgreSQL also
+        // tells "ACTIVITY_LOG" apart, so only the keywords ignore case.
         $table = $connection->getQueryGrammar()->wrapTable((new Activity)->getTable());
-        $activityTarget = '/\b(?:from|into|update|join) '.preg_quote($table, '/').'(?!\.)/i';
+        $activityTarget = '/\b(?i:from|into|update|join) '.preg_quote($table, '/').'(?!\.)/';
         $deadline = ($this->monotonicNanoseconds)()
             + (config()->integer('audit.prune.max_seconds_per_run') + self::GRACE_SECONDS) * self::NANOSECONDS_PER_SECOND;
 
