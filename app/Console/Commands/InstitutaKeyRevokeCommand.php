@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Actions\RevokeApiKeyAction;
 use App\Models\ApiKey;
 use Illuminate\Console\Command;
+use Illuminate\Support\Str;
 
 class InstitutaKeyRevokeCommand extends Command
 {
@@ -16,7 +17,9 @@ class InstitutaKeyRevokeCommand extends Command
 
     public function handle(RevokeApiKeyAction $revokeApiKey): int
     {
-        $key = ApiKey::query()->find($this->argument('key'));
+        $keyId = $this->argument('key');
+        $key = Str::isUuid($keyId) ? ApiKey::query()->find($keyId) : null;
+
         if ($key === null) {
             $this->error('API key not found.');
 
