@@ -29,6 +29,8 @@ return [
     |
     */
 
+    // `retry_after` must stay above the longest job timeout (240 s, RewriteSourceScopeJob; the Docker worker allows 300 s): a job still running past it
+    // is started a second time by another worker.
     'connections' => [
 
         'sync' => [
@@ -48,7 +50,7 @@ return [
             'driver' => 'beanstalkd',
             'host' => env('BEANSTALKD_QUEUE_HOST', 'localhost'),
             'queue' => env('BEANSTALKD_QUEUE', 'default'),
-            'retry_after' => (int) env('BEANSTALKD_QUEUE_RETRY_AFTER', 90),
+            'retry_after' => (int) env('BEANSTALKD_QUEUE_RETRY_AFTER', 360),
             'block_for' => 0,
             'after_commit' => false,
         ],
@@ -68,7 +70,7 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
-            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
+            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 360),
             'block_for' => null,
             'after_commit' => false,
         ],
