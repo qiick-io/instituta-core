@@ -25,7 +25,7 @@ final class NotifyOrganisationUsersJob implements ShouldQueue
 
     public int $tries = 4;
 
-    /** Below the shortest `retry_after` of the queue connections, 90 seconds. */
+    /** Well below the `retry_after` of the queue connections (360 seconds by default). */
     public int $timeout = 80;
 
     /** The proposal, report or source is gone, so there is nothing left to announce. */
