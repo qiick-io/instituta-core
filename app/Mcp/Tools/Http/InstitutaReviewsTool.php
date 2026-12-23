@@ -56,7 +56,7 @@ class InstitutaReviewsTool extends Tool
             'decision_set_id' => $schema->string()->format('uuid')->description('Read the state and results of a decision set this key prepared. Omit everything else.'),
             'risk' => $schema->string()->enum(ProposalRiskEnum::class)->description('List only this risk. A page can be empty while next_cursor continues.'),
             'source_id' => $schema->string()->format('uuid')->description('List only proposals for this source.'),
-            'cursor' => $schema->string()->format('uuid')->description('next_cursor of the previous page, with the same filters.'),
+            'cursor' => $schema->string()->description('Opaque next_cursor of the previous page, with the same filters.'),
             'limit' => $schema->integer()->min(1)->max(McpProposalReviewService::MAX_PAGE)->description('Proposals per page (default 25).'),
         ];
     }
@@ -78,7 +78,7 @@ class InstitutaReviewsTool extends Tool
         $listed = $schema->object(['total' => $schema->integer()->required(), 'items' => $strings])->required();
         $decidable = [
             'can_decide' => $schema->boolean()->required(),
-            'blocked_reason' => $schema->string()->enum(['four_eyes', 'permission', 'expired', null])->nullable()->required(),
+            'blocked_reason' => $schema->string()->enum(['four_eyes', 'permission', 'expired', 'change_unavailable', null])->nullable()->required(),
             'batchable' => $schema->boolean()->description('False: decide it alone, in a set of its own.')->required(),
             'trust' => $schema->string()->enum(['untrusted'])->required(),
         ];
@@ -209,7 +209,7 @@ class InstitutaReviewsTool extends Tool
                         $actor,
                         isset($arguments['risk']) ? ProposalRiskEnum::from($arguments['risk']) : null,
                         $arguments['source_id'] ?? null,
-                        isset($arguments['cursor']) ? strtolower($arguments['cursor']) : null,
+                        $arguments['cursor'] ?? null,
                         (int) ($arguments['limit'] ?? McpProposalReviewService::DEFAULT_PAGE),
                     ),
                 ],
@@ -226,11 +226,12 @@ class InstitutaReviewsTool extends Tool
     /** @return array<string, mixed> */
     private function decisionSet(McpReviewActorData $actor, string $setId): array
     {
+        $missing = new ContractException(ContractErrorCodeEnum::NotFound, 'No readable decision set with this ID was prepared with this key.');
         // Only the key that prepared a set reads it back: another key can have a narrower view.
         $set = ReviewDecisionSet::query()->useWritePdo()->where('api_key_id', $actor->key->id)->where('user_id', $actor->person->id)->find(strtolower($setId))
-            ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'No decision set with this ID was prepared with this key.');
+            ?? throw $missing;
 
-        return $this->sets->result($set);
+        return $this->sets->result($set, $actor) ?? throw $missing;
     }
 
     protected function requiredScope(): ApiKeyScopeEnum
@@ -252,7 +253,7 @@ class InstitutaReviewsTool extends Tool
             'decision_set_id' => ['sometimes', 'required', 'string', 'uuid', 'prohibits:proposal_ids,include_diff,risk,source_id,cursor,limit'],
             'risk' => ['nullable', 'string', Rule::enum(ProposalRiskEnum::class)],
             'source_id' => ['nullable', 'string', 'uuid'],
-            'cursor' => ['nullable', 'string', 'uuid'],
+            'cursor' => ['nullable', 'string', 'max:2048'],
             'limit' => ['nullable', 'integer', 'between:1,'.McpProposalReviewService::MAX_PAGE],
         ];
     }

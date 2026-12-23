@@ -466,9 +466,9 @@ Owners review open proposals from their own agent (#784). Both tools are MCP onl
 |---|---|
 | Nothing, or `risk`, `source_id`, `cursor` and `limit` (1 to 50, default 25) | `counts` of open `proposals`, `lessons` and `gaps` on the first page (`is_partial` when a count stopped at 500), `groups` by risk, action and source with one sentence for each proposal, and `next_cursor` |
 | `proposal_ids` (1 to 20), and `include_diff` with exactly one ID | `proposals` with the full summary, and `diff` with up to 400 `lines` and `truncated` |
-| `decision_set_id` | `decision_set` with its `state` and the `result` and `reason` of each entry. Only the key that prepared the set can read it |
+| `decision_set_id` | `decision_set` with its `state` and the `result` and `reason` of each entry. Only the key that prepared the set can read it, and an entry it or its creator can no longer read is left out |
 
-Start with the counts and groups and open details on demand. Risk is computed on read. A `risk` filter looks at 100 proposals per call, so a page can be empty while `next_cursor` continues.
+Start with the counts and groups and open details on demand. Risk is computed on read. A `risk` filter looks at 100 proposals per call, so a page can be empty while `next_cursor` continues. Counts, pages and cursors depend only on entries that the key and its creator can read completely: one hidden document hides its batch. `next_cursor` is opaque and works only for the same key and filters.
 
 The server computes each summary from the diff and stored records:
 
@@ -476,7 +476,7 @@ The server computes each summary from the diff and stored records:
 - `what_changes` has the line counts, headings, changed `fields` (the proposed title is one of them) and the first three changed lines. `from_sources` lists the checked quotes. `effect` is `publishes_in_instituta` or `opens_repository_change`. `audience` and `authority` show the state before and after. `added_links` and `added_commands` have a `total` and up to 10 `items`.
 - `risk` is `high`, `medium` or `low`, with fixed codes in `risk_reasons`. The highest one wins, and what the server cannot classify is high.
 - `digest` changes with the exact change, its base, the current item, the source policy or the cited sections.
-- `can_decide` and `blocked_reason` (`four_eyes`, `permission`, `expired`) apply to the person who created the key. `batchable` is false for a high risk.
+- `can_decide` and `blocked_reason` (`four_eyes`, `permission`, `expired`, `change_unavailable`) apply to the person who created the key. `batchable` is false for a high risk. `change_unavailable` means that the complete change cannot be shown here, so it is decided on its proposal page or in the repository. With `permission`, the summary and the diff contain no changed text.
 - A document batch is one entry with the highest risk of its `documents`.
 - Hidden characters are written as `\u{202E}`. In a diff, a `skipped` line holds the number of unchanged lines left out, and a `file` line names the document of a batch.
 
@@ -487,10 +487,10 @@ The server computes each summary from the diff and stored records:
 
 **`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. It changes no proposal or gap.
 
-- The answer has `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`. If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `four_eyes`, `permission`, `expired`, `high_risk_alone`, `conflicting_change` and `too_many_documents`.
+- The answer has `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`. If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `four_eyes`, `permission`, `expired`, `change_unavailable`, `high_risk_alone`, `conflicting_change` and `too_many_documents`.
 - A high-risk proposal must be alone. Two approvals for the same document are refused. Every document of a batch counts towards the limit of 20. An expired batch can only be rejected.
 - Only the person who created the key can open `confirm_url`. They can untick entries and confirm once with a passkey, or a password and authenticator code. The set expires after 30 minutes and cannot be edited.
-- Confirming checks everything again. If any entry changed, or a ticked entry is no longer allowed, nothing is applied and the state becomes `stale`. Otherwise entries are applied in order. A refused entry gets the result `failed` with an error code and stays open, and the others are applied. An unticked entry gets `unticked`. An interruption applies nothing and leaves the set waiting.
+- Confirming checks everything again for the key and for the person, including every document of a batch. If any entry changed, or a ticked entry is no longer allowed, nothing is applied and the state becomes `stale`. Otherwise entries are applied in order. A refused entry gets the result `failed` with an error code and stays open, and the others are applied. An unticked entry gets `unticked`. An interruption applies nothing and leaves the set waiting.
 - Approving a repository proposal opens the change in its repository, where the pull request is the review.
 - Limits: 10 calls per minute for each key and each creator, and three waiting sets for each creator, shared by all their keys. A limit returns `rate_limited`.
 - An `Idempotency-Key` header with a UUID makes a call retryable for that credential. A retry returns the first set in its current state, without summaries. Different arguments return `idempotency_payload_mismatch`.

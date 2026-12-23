@@ -1525,7 +1525,7 @@
                 "base_changed": "Das Dokument hat sich seit dem Vorschlag geändert",
                 "path_taken": "Ein anderes Dokument nutzt diesen Pfad bereits",
                 "overlapping_proposal": "Ein anderer offener Vorschlag ändert denselben Inhalt",
-                "change_unavailable": "Die Änderung kann hier nicht verglichen werden",
+                "change_unavailable": "Die Änderung ist zu groß oder unvollständig für einen Zeilenvergleich",
                 "new_links": "Fügt Links hinzu",
                 "updates_existing": "Ändert ein bestehendes Dokument",
                 "no_verified_source": "Hat keine geprüfte Quelle",
@@ -2378,7 +2378,8 @@
                 "high_risk_alone": "Hohes Risiko. Entscheide es einzeln, in einer eigenen Liste.",
                 "forbidden": "Die Änderung kann mit dem aktuellen Zugriff nicht mehr angewendet werden, etwa weil der vorschlagende Schlüssel widerrufen wurde.",
                 "stale_base": "Das Dokument wurde inzwischen geändert.",
-                "other": "Der Eintrag konnte nicht angewendet werden und bleibt offen. Öffne ihn unter Prüfung für Details."
+                "other": "Der Eintrag konnte nicht angewendet werden und bleibt offen. Öffne ihn unter Prüfung für Details.",
+                "change_unavailable": "Instituta kann diese Änderung hier nicht vollständig zeigen. Entscheide sie auf der Vorschlagsseite oder im Repository."
             }
         }
     },

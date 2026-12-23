@@ -20,11 +20,14 @@ use App\Services\Authorization\BrainPerimeterQueryService;
  * sections joined for a whole-file change; frontmatter is not indexed, so it is not shown).
  *
  * A plain longest-common-subsequence diff: brain files are small, and no diff library is a
- * production dependency. Above {@see self::MAX_LINES} lines per side it returns no lines.
+ * production dependency. Above {@see self::MAX_SHOWN_LINES} lines per side it returns no lines.
  */
 final class ProposalDiffService
 {
     private const int MAX_LINES = 1500;
+
+    /** Above every native document. A larger repository file is reviewed in its pull request. */
+    private const int MAX_SHOWN_LINES = 70_000;
 
     public function __construct(private readonly ProposalTextScanService $scan = new ProposalTextScanService) {}
 
@@ -33,6 +36,7 @@ final class ProposalDiffService
      * @return array{
      *     current: string|null,
      *     proposed: string|null,
+     *     is_large: bool,
      *     is_too_large: bool,
      *     lines: list<array{type: 'same'|'added'|'removed', text: string}>
      * }
@@ -56,11 +60,13 @@ final class ProposalDiffService
 
         $currentLines = $this->splitLines($current);
         $proposedLines = $this->splitLines($proposed);
-        $isTooLarge = count($currentLines) > self::MAX_LINES || count($proposedLines) > self::MAX_LINES;
+        $longest = max(count($currentLines), count($proposedLines));
+        $isTooLarge = $longest > self::MAX_SHOWN_LINES;
 
         return [
             'current' => $current,
             'proposed' => $proposed,
+            'is_large' => $longest > self::MAX_LINES,
             'is_too_large' => $isTooLarge,
             'lines' => $isTooLarge ? [] : $this->diffLines($currentLines, $proposedLines),
         ];
@@ -166,6 +172,13 @@ final class ProposalDiffService
     {
         $currentCount = count($currentLines);
         $proposedCount = count($proposedLines);
+        if ($currentCount * $proposedCount > self::MAX_LINES ** 2) {
+            // Too much to match line by line. Everything out and everything in is still the complete change.
+            return [
+                ...array_map(static fn (string $text): array => ['type' => 'removed', 'text' => $text], $currentLines),
+                ...array_map(static fn (string $text): array => ['type' => 'added', 'text' => $text], $proposedLines),
+            ];
+        }
 
         // commonLengths[i][j]: longest common subsequence of the suffixes from i and j.
         $commonLengths = array_fill(0, $currentCount + 1, array_fill(0, $proposedCount + 1, 0));

@@ -11,6 +11,7 @@ use App\Brain\Support\FrontmatterParser;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalRiskEnum;
 use App\Enums\ProposalRiskReasonEnum as Reason;
+use App\Enums\ReviewBlockEnum;
 use App\Enums\SourceProviderEnum;
 use App\Models\Item;
 use App\Models\ItemRevision;
@@ -37,6 +38,9 @@ final readonly class ProposalSummaryService
     private const int VERSION = 1;
 
     private const int MAX_TEXT = 160;
+
+    /** A longer metadata value is not shown completely, so its proposal is reviewed on its own page. */
+    private const int MAX_FIELD_TEXT = 1000;
 
     private const int MAX_FIRST_LINES = 3;
 
@@ -103,6 +107,34 @@ final readonly class ProposalSummaryService
         }
 
         return $described;
+    }
+
+    /**
+     * Nobody decides from a list on a change that the list cannot show completely.
+     *
+     * @param  list<array{path: string, is_comparable: bool, lines: list<DiffLine>}>  $files
+     */
+    public static function blockIncomplete(?ReviewBlockEnum $block, array $files): ?ReviewBlockEnum
+    {
+        $isComplete = $files !== [] && array_filter($files, static fn (array $file): bool => ! $file['is_comparable']) === [];
+
+        return $isComplete || $block === ReviewBlockEnum::Permission ? $block : ReviewBlockEnum::ChangeUnavailable;
+    }
+
+    /**
+     * What explains a proposal to someone who may not review it: no proposed text.
+     *
+     * @param  Summary  $summary
+     * @return Summary
+     */
+    public static function withoutChangedText(array $summary): array
+    {
+        $summary['what_changes'] = [...$summary['what_changes'], 'headings' => [], 'fields' => [], 'first_lines' => []];
+        $summary['added_links']['items'] = [];
+        $summary['added_commands']['items'] = [];
+        $summary['documents'] = array_map(static fn (array $document): array => [...$document, 'fields' => []], $summary['documents']);
+
+        return $summary;
     }
 
     /**
@@ -204,6 +236,7 @@ final readonly class ProposalSummaryService
         $links = $this->scan->newLinks($diff['current'] ?? '', $diff['proposed'] ?? '');
         $commands = $this->scan->newCommands($lines);
         [$fields, $isMetadataReadable] = $this->changedFields($proposal, $item, $isNative);
+        [$visibleFields, $isMetadataComplete] = $this->visibleFields($fields);
 
         $before = $item === null ? null : [
             'visibility' => $item->visibility->value, 'trust' => $item->trust_level->value, 'governing' => $this->governs($item),
@@ -229,7 +262,7 @@ final readonly class ProposalSummaryService
             Reason::BaseChanged->value => $isMissing || ($item !== null && $this->hasBaseChanged($proposal, $item, $isNative)),
             Reason::PathTaken->value => $isCreate && $occupant !== null,
             Reason::OverlappingProposal->value => $overlapping !== [],
-            Reason::ChangeUnavailable->value => ! $isComparable || ! $isMetadataReadable,
+            Reason::ChangeUnavailable->value => ! $isComparable || $diff['is_large'] || ! $isMetadataReadable || ! $isMetadataComplete,
             Reason::NewLinks->value => $links !== [],
             Reason::UpdatesExisting->value => $proposal->action === ProposalActionEnum::Update,
             Reason::NoVerifiedSource->value => $isCreate && $citations === [],
@@ -246,7 +279,7 @@ final readonly class ProposalSummaryService
             'lines_added' => count($added),
             'lines_removed' => count($changed) - count($added),
             'headings' => $this->headings($lines),
-            'fields' => $this->visibleFields($fields),
+            'fields' => $visibleFields,
             'first_lines' => array_map(fn (array $line): array => ['type' => $line['type'], 'text' => $this->scan->visible($line['text'], self::MAX_TEXT)],
                 array_slice(array_values(array_filter($changed, static fn (array $line): bool => trim($line['text']) !== '')), 0, self::MAX_FIRST_LINES)),
             'sources' => array_map(static function (array $citation): array {
@@ -264,7 +297,7 @@ final readonly class ProposalSummaryService
             'overlapping' => $overlapping,
             'digest' => $this->digest($proposal, $source, $item, $restored, $citations),
             'lines' => $lines,
-            'is_comparable' => $isComparable,
+            'is_comparable' => $isComparable && $isMetadataComplete,
         ];
     }
 
@@ -378,17 +411,20 @@ final readonly class ProposalSummaryService
 
     /**
      * @param  array<string, mixed>  $fields
-     * @return list<array{field: string, value: string|null}>
+     * @return array{list<array{field: string, value: string|null}>, bool} The values, and whether each is complete.
      */
     private function visibleFields(array $fields): array
     {
         $visible = [];
+        $isComplete = true;
         foreach ($fields as $field => $value) {
             $text = is_string($value) ? $value : (json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?: '');
-            $visible[] = ['field' => $this->scan->visible((string) $field, self::MAX_TEXT), 'value' => $value === null ? null : $this->scan->visible($text, self::MAX_TEXT)];
+            $shown = $this->scan->visible($text, self::MAX_FIELD_TEXT);
+            $isComplete = $isComplete && $shown === $this->scan->visible($text);
+            $visible[] = ['field' => $this->scan->visible((string) $field, self::MAX_TEXT), 'value' => $value === null ? null : $shown];
         }
 
-        return $visible;
+        return [$visible, $isComplete];
     }
 
     /**

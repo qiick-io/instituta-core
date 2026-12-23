@@ -446,7 +446,7 @@ jobs:
           DB_PASSWORD: secret
         run: >-
           php artisan test --compact tests/Feature/ReviewDecisionsTest.php
-          --filter='starts with counts|review pages|mixed set|four-eyes|applies nothing|document batch|keeps the applied|hides what|holds its limits|returns the first set|exports, forgets'
+          --filter='starts with counts|review pages|mixed set|four-eyes|applies nothing|document batch|keeps the applied|hides what|lost one document|no trace|holds its limits|returns the first set|exports, forgets'
 
       # Credential locking and source-move recovery exercise independent committed sessions.
       - name: Pest credential and source move races on MySQL

@@ -43,7 +43,6 @@
     "the document changed since the proposal was written": "il documento è cambiato dopo la stesura della proposta",
     "another document already uses this path": "un altro documento usa già questo percorso",
     "another open proposal changes the same content": "un’altra proposta aperta modifica lo stesso contenuto",
-    "the change cannot be compared here": "la modifica non può essere confrontata qui",
     "it adds links": "aggiunge link",
     "it changes an existing document": "modifica un documento esistente",
     "it has no verified source": "non ha una fonte verificata",
@@ -69,5 +68,6 @@
     "Select entries of this decision set.": "Seleziona voci di questo elenco di decisioni.",
     "The person who created this key must be an owner of this scope.": "La persona che ha creato questa chiave deve essere owner di questo ambito.",
     " It can list gaps and open proposals with their changed text, save cited drafts and prepare review decisions. A person confirms every decision.": " Può elencare lacune e proposte aperte con il testo modificato, salvare bozze con citazioni e preparare decisioni di revisione. Una persona conferma ogni decisione.",
-    " It can list gaps and open proposals with their changed text.": " Può elencare lacune e proposte aperte con il testo modificato."
+    " It can list gaps and open proposals with their changed text.": " Può elencare lacune e proposte aperte con il testo modificato.",
+    "the change is too large or incomplete to compare line by line": "la modifica è troppo grande o incompleta per un confronto riga per riga"
 }

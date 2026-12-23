@@ -13,11 +13,12 @@ use App\Enums\ReviewBlockEnum;
 use App\Exceptions\ContractException;
 use App\Models\Proposal;
 use App\Services\AgentLessonService;
-use App\Services\ProposalQueryService;
 use App\Services\ProposalSummaryService;
 use App\Services\ReviewEligibilityService;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Crypt;
 
 /**
  * Reads open proposals for an owner's agent (#784): counts and groups first, details on demand.
@@ -51,7 +52,6 @@ final readonly class McpProposalReviewService
     public function __construct(
         private McpReviewAccessService $access,
         private McpGapReviewService $gaps,
-        private ProposalQueryService $proposals,
         private ProposalSummaryService $summaries,
         private ReviewEligibilityService $eligibility,
     ) {}
@@ -63,11 +63,7 @@ final readonly class McpProposalReviewService
      */
     public function counts(McpReviewActorData $actor): array
     {
-        $count = function (bool $isLesson) use ($actor): int {
-            $ids = array_values($this->openEntries($actor, $isLesson)->orderByDesc('id')->limit(self::MAX_COUNTED + 1)->pluck('id')->all());
-
-            return count($this->access->visibleProposalIds($actor, $ids));
-        };
+        $count = fn (bool $isLesson): int => count($this->visibleEntries($actor, self::MAX_COUNTED + 1, $isLesson));
         $proposals = $count(false);
         $lessons = $count(true);
         $gaps = $this->gaps->countOpen($actor);
@@ -87,36 +83,67 @@ final readonly class McpProposalReviewService
      */
     public function list(McpReviewActorData $actor, ?ProposalRiskEnum $risk, ?string $sourceId, ?string $cursor, int $limit): array
     {
+        $scan = $risk === null ? $limit : self::MAX_SCANNED;
+        // One more than this call describes, so the end of the list depends only on entries the caller may read.
+        $ids = $this->visibleEntries($actor, $scan + 1, sourceId: $sourceId, after: $cursor === null ? null : $this->position($actor, $risk, $sourceId, $cursor));
         $found = [];
-        $scanned = 0;
-        $hasMore = true;
+        $last = null;
 
-        while ($hasMore && count($found) < $limit && $scanned < self::MAX_SCANNED) {
-            $size = $risk === null ? $limit - count($found) : min(self::DEFAULT_PAGE, self::MAX_SCANNED - $scanned);
-            $ids = array_values($this->openEntries($actor)
-                ->when($sourceId !== null, static fn (Builder $entries) => $entries->where('source_id', $sourceId))
-                ->when($cursor !== null, fn (Builder $entries) => $this->after($entries, (string) $cursor))
-                ->orderBy('id')->limit($size + 1)->pluck('id')->all());
-            $hasMore = count($ids) > $size;
-            $ids = array_slice($ids, 0, $size);
-            $reviewed = $this->review($actor, $this->load($this->access->visibleProposalIds($actor, $ids)));
-
-            foreach ($ids as $position => $id) {
-                $cursor = $id;
-                $scanned++;
-                $candidate = $reviewed[$id] ?? null;
+        foreach (array_chunk(array_slice($ids, 0, $scan), self::DEFAULT_PAGE) as $chunk) {
+            $reviewed = $this->review($actor, $this->load($chunk));
+            foreach ($chunk as $last) {
+                $candidate = $reviewed[$last] ?? null;
                 if ($candidate !== null && ($risk === null || $candidate['summary']['risk'] === $risk->value)) {
                     $found[] = $candidate;
                 }
                 if (count($found) === $limit) {
-                    $hasMore = $hasMore || $position < count($ids) - 1;
-
-                    break;
+                    break 2;
                 }
             }
         }
 
-        return ['groups' => $this->groups($found), 'next_cursor' => $hasMore ? $cursor : null];
+        $hasMore = $last !== null && $last !== $ids[count($ids) - 1];
+
+        return ['groups' => $this->groups($found), 'next_cursor' => $hasMore ? $this->cursor($actor, $risk, $sourceId, $last) : null];
+    }
+
+    /**
+     * Open entries both readers may see completely, in ID order. A hidden one is skipped without a trace.
+     *
+     * @return list<string>
+     */
+    private function visibleEntries(McpReviewActorData $actor, int $limit, bool $isLesson = false, ?string $sourceId = null, ?string $after = null): array
+    {
+        $visible = [];
+        do {
+            $ids = array_values($this->openEntries($actor, $isLesson)
+                ->when($sourceId !== null, static fn (Builder $entries) => $entries->where('source_id', $sourceId))
+                ->when($after !== null, fn (Builder $entries) => $this->after($entries, (string) $after))
+                ->orderBy('id')->limit($limit)->pluck('id')->all());
+            $visible = [...$visible, ...$this->access->visibleEntryIds($actor, $ids)];
+            $after = $ids === [] ? null : $ids[count($ids) - 1];
+        } while (count($ids) === $limit && count($visible) < $limit);
+
+        return array_slice($visible, 0, $limit);
+    }
+
+    /** An opaque position that only this credential can continue, with the same filters. */
+    private function cursor(McpReviewActorData $actor, ?ProposalRiskEnum $risk, ?string $sourceId, string $last): string
+    {
+        return Crypt::encryptString(json_encode([$actor->key->id, $risk?->value, $sourceId, $last], JSON_THROW_ON_ERROR));
+    }
+
+    private function position(McpReviewActorData $actor, ?ProposalRiskEnum $risk, ?string $sourceId, string $cursor): string
+    {
+        try {
+            $position = json_decode(Crypt::decryptString($cursor), true);
+        } catch (DecryptException) {
+            $position = null;
+        }
+
+        return is_array($position) && array_slice($position, 0, 3) === [$actor->key->id, $risk?->value, $sourceId] && is_string($position[3] ?? null)
+            ? $position[3]
+            : throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'The cursor is not valid for this key and these filters. Start the list again.');
     }
 
     /**
@@ -129,7 +156,9 @@ final readonly class McpProposalReviewService
 
         return [
             'proposals' => array_map($this->entry(...), $reviewed),
-            ...($shouldIncludeDiff ? ['diff' => $this->diff($reviewed[0]['files'])] : []),
+            // Changed text is for a person who may review it.
+            ...($shouldIncludeDiff ? ['diff' => $reviewed[0]['block'] === ReviewBlockEnum::Permission
+                ? ['lines' => [], 'truncated' => true] : $this->diff($reviewed[0]['files'])] : []),
         ];
     }
 
@@ -145,7 +174,7 @@ final readonly class McpProposalReviewService
     public function reviewOpen(McpReviewActorData $actor, array $proposalIds): array
     {
         $ids = array_map(strtolower(...), $proposalIds);
-        $reviewed = $this->review($actor, $this->load($this->access->visibleProposalIds($actor, $ids)));
+        $reviewed = $this->review($actor, $this->load($this->access->visibleEntryIds($actor, $ids)));
         if (count($reviewed) !== count($ids)) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'A proposal is not open for review in your perimeter. List them with instituta_reviews. Agent lessons are reviewed on their own page.');
         }
@@ -165,14 +194,13 @@ final readonly class McpProposalReviewService
             return [];
         }
 
-        $blocks = $this->access->asPerson($actor, fn (PerimeterData $perimeter): array => $this->eligibility->blocks($perimeter, $actor->person,
-            $entries->filter(fn (Proposal $entry): bool => $entry->batch_id === null || $this->proposals->batchDocuments($perimeter, $entry) !== null)->values()));
-        $described = $this->summaries->withLines($actor->keyPerimeter, $entries->filter(static fn (Proposal $entry): bool => array_key_exists($entry->id, $blocks))->values());
+        $blocks = $this->access->asPerson($actor, fn (PerimeterData $perimeter): array => $this->eligibility->blocks($perimeter, $actor->person, $entries));
+        $described = $this->summaries->withLines($actor->keyPerimeter, $entries);
 
         $reviewed = [];
         foreach ($entries as $entry) {
             if (isset($described[$entry->id])) {
-                $reviewed[$entry->id] = ['entry' => $entry, ...$described[$entry->id], 'block' => $blocks[$entry->id]];
+                $reviewed[$entry->id] = ['entry' => $entry, ...$described[$entry->id], 'block' => ProposalSummaryService::blockIncomplete($blocks[$entry->id], $described[$entry->id]['files'])];
             }
         }
 
@@ -245,6 +273,9 @@ final readonly class McpProposalReviewService
     public function entry(array $reviewed): array
     {
         ['entry' => $entry, 'summary' => $summary, 'block' => $block] = $reviewed;
+        if ($block === ReviewBlockEnum::Permission) {
+            $summary = ProposalSummaryService::withoutChangedText($summary);
+        }
 
         return [
             'proposal_id' => $entry->id,

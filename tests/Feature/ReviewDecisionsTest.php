@@ -29,6 +29,7 @@ use App\Models\ReviewDecisionSet;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\PersonalDataExportService;
+use App\Services\ProposalDiffService;
 use App\Services\ProposalTextScanService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -105,6 +106,26 @@ function confirmSet(string $setId, ?array $entryIds = null, ?User $person = null
     return test()->post(route('review.decisions.confirm', $setId), [
         'entry_ids' => $entryIds ?? ReviewDecisionEntry::query()->where('review_decision_set_id', $setId)->orderBy('position')->pluck('id')->all(),
     ]);
+}
+
+/** @param list<string> $areas One document for each area. The first one is the review entry. */
+function openBatch(string $prefix, array $areas): Proposal
+{
+    return Proposal::query()->findOrFail(gapMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => ['documents' => array_map(
+        static fn (string $area, int $number): array => ['title' => 'Note '.$number, 'path' => "{$prefix}/{$number}.md", 'body' => "# Note\n\nText.", 'area' => $area], $areas, array_keys($areas),
+    )]])->assertJsonPath('result.isError', false)->json('result.structuredContent.id'));
+}
+
+/** Replaces the live access of a principal or of a key's ceiling. @param list<string> $areas */
+function narrowAccess(string $principalId, array $areas): void
+{
+    DB::table('resource_grants')->where('principal_id', $principalId)->update(['revoked_at' => now()]);
+    createBrainGrant(['principal_id' => $principalId, 'scope_id' => test()->organisation->id, 'role' => RoleEnum::Owner, 'areas' => $areas]);
+}
+
+function preparingCeiling(string $setId): string
+{
+    return ApiKey::query()->findOrFail(ReviewDecisionSet::query()->findOrFail($setId)->api_key_id)->ceiling_principal_id;
 }
 
 /** @return array<string, mixed> */
@@ -541,6 +562,114 @@ it('hides what the credential or its creator cannot read', function (): void {
     createBrainGrant(['principal_id' => $ceiling, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'areas' => ['inbox']]);
     confirmSet($prepared['decision_set_id']);
     expect($finance->fresh()->status)->toBe(ProposalStatusEnum::Open);
+});
+
+it('applies nothing when the key or the person lost one document of a batch', function (string $who): void {
+    $batch = openBatch('mixed', ['inbox', 'finance']);
+    $single = openProposal('single.md');
+    $setId = prepareSet([$single->id => 'approve', $batch->id => 'approve'])['decision_set_id'];
+    narrowAccess($who === 'key' ? preparingCeiling($setId) : $this->principal->id, ['inbox']);
+
+    confirmSet($setId);
+    expect(ReviewDecisionSet::query()->findOrFail($setId)->state)->toBe(ReviewDecisionSetStateEnum::Stale)
+        ->and(ReviewDecisionEntry::query()->where('proposal_id', $batch->id)->sole()->reason)->toBe('changed')
+        ->and(Proposal::query()->open()->count())->toBe(3)
+        ->and(Item::query()->where('path', 'like', 'mixed/%')->exists())->toBeFalse();
+
+    // The result names only what both can still read completely.
+    $result = gapTool('instituta_reviews', ['decision_set_id' => $setId])['decision_set'];
+    expect(array_column($result['entries'], 'proposal_id'))->toBe([$single->id])->and(json_encode($result))->not->toContain($batch->id);
+})->with(['key', 'person']);
+
+it('leaves no trace of hidden entries in counts, pages and cursors', function (): void {
+    $first = openProposal('a.md');
+    $second = openProposal('b.md');
+    $hidden = [openProposal('c.md', overrides: ['area' => 'finance']), openBatch('mixed', ['inbox', 'finance'])];
+    $narrow = gapKey(overrides: ['areas' => ['inbox']]);
+    $ids = fn (array $list): array => array_column(array_merge(...array_column($list['groups'], 'proposals')), 'proposal_id');
+
+    $all = gapTool('instituta_reviews', ['limit' => 2]);
+    expect($all['counts']['proposals'])->toBe(4)->and($all['next_cursor'])->not->toBeNull();
+
+    foreach ([['limit' => 2], ['limit' => 2, 'risk' => 'medium']] as $filters) {
+        $list = gapTool('instituta_reviews', $filters, $narrow);
+        expect($list['counts'])->toMatchArray(['proposals' => 2, 'is_partial' => false])
+            ->and($ids($list))->toBe([$first->id, $second->id])
+            // Only hidden entries follow, so this is the end.
+            ->and($list['next_cursor'])->toBeNull();
+    }
+    foreach ($hidden as $proposal) {
+        expect(gapError('instituta_reviews', ['proposal_ids' => [$proposal->id]], $narrow))->toStartWith('[not_found]');
+    }
+
+    $cursor = gapTool('instituta_reviews', ['limit' => 1], $narrow)['next_cursor'];
+    expect($cursor)->not->toContain($first->id)->and($ids(gapTool('instituta_reviews', ['limit' => 1, 'cursor' => $cursor], $narrow)))->toBe([$second->id]);
+    // A cursor belongs to one key and its filters.
+    foreach ([[['cursor' => $cursor], null], [['cursor' => $cursor, 'risk' => 'medium'], $narrow], [['cursor' => $first->id], $narrow]] as [$arguments, $key]) {
+        expect(gapError('instituta_reviews', $arguments, $key))->toStartWith('[validation_failed]');
+    }
+});
+
+it('hides a decision set whose entries are no longer readable, also from a retry', function (): void {
+    $batch = openBatch('mixed', ['inbox', 'finance']);
+    $headers = ['Idempotency-Key' => (string) Str::uuid7()];
+    $setId = prepareSet([$batch->id => 'approve'], headers: $headers)['decision_set_id'];
+    expect(gapTool('instituta_reviews', ['decision_set_id' => $setId])['decision_set']['entries'])->toHaveCount(1);
+
+    narrowAccess(preparingCeiling($setId), ['inbox']);
+    expect(gapError('instituta_reviews', ['decision_set_id' => $setId]))->toBe(gapError('instituta_reviews', ['decision_set_id' => (string) Str::uuid7()]))
+        ->and(gapError('instituta_review_prepare', ['decisions' => [['proposal_id' => $batch->id, 'decision' => 'approve']]], headers: $headers))->toStartWith('[not_found]');
+});
+
+it('refuses a decision on a change it cannot show completely', function (): void {
+    $source = Source::factory()->for($this->organisation)->create();
+    $item = Item::factory()->for($source)->create(['organisation_id' => $this->organisation->id, 'type' => 'note', 'trust_level' => 'untrusted', 'visibility' => 'internal']);
+    $proposal = Proposal::factory()->for($this->organisation)->for($source)->create([
+        'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'action' => ProposalActionEnum::Update, 'stable_key' => $item->stable_key, 'path' => $item->path,
+        'area' => null, 'body' => 'New text.', 'base_content_hash' => $item->content_hash, 'proposed_by_principal_id' => $this->principal->id,
+    ]);
+    $setId = prepareSet([$proposal->id => 'approve'])['decision_set_id'];
+
+    foreach ([['body' => str_repeat("line\n", 70_001)], ['body' => 'New text.', 'frontmatter_changes' => ['summary' => str_repeat('a', 1001)]]] as $change) {
+        $proposal->forceFill($change)->save();
+        expect(reviewSummary($proposal))->toMatchArray(['risk' => 'high', 'can_decide' => false, 'blocked_reason' => 'change_unavailable']);
+        foreach (['approve', 'reject'] as $decision) {
+            expect(prepareSet([$proposal->id => $decision])['refused'][0]['reason'])->toBe('change_unavailable');
+        }
+    }
+
+    // The confirmation checks it too, even when the stored digest matches.
+    ReviewDecisionEntry::query()->update(['digest' => reviewSummary($proposal)['digest']]);
+    gapReviewer($this->owner);
+    $this->get(route('review.decisions.show', $setId))->assertInertia(fn (Assert $page) => $page->where('decisionSet.problem', 'blocked')->where('decisionSet.entries.0.block', 'change_unavailable'));
+    confirmSet($setId);
+    expect($proposal->fresh()->status)->toBe(ProposalStatusEnum::Open)->and(ReviewDecisionEntry::query()->sole()->reason)->toBe('change_unavailable');
+});
+
+it('shows every line of a rewrite that is too large to match', function (): void {
+    $lines = fn (string $word): string => implode("\n", array_map(fn (int $number): string => $word.' '.$number, range(1, 1600)));
+    $diff = (new ProposalDiffService)->forProposal(new Proposal(['action' => ProposalActionEnum::Create, 'body' => $lines('new')]));
+    expect($diff['is_large'])->toBeTrue()->and($diff['lines'])->toHaveCount(1600);
+
+    $source = Source::factory()->for($this->organisation)->create();
+    $item = Item::factory()->for($source)->create(['organisation_id' => $this->organisation->id]);
+    ItemSection::factory()->for($item)->create(['markdown' => "Same start\n".$lines('old')]);
+    $diff = (new ProposalDiffService)->forProposal(Proposal::factory()->for($this->organisation)->for($source)->make([
+        'action' => ProposalActionEnum::Update, 'stable_key' => $item->stable_key, 'path' => $item->path, 'body' => "Same start\n".$lines('new'),
+    ]));
+    expect($diff['is_too_large'])->toBeFalse()->and(array_count_values(array_column($diff['lines'], 'type')))->toBe(['same' => 1, 'removed' => 1600, 'added' => 1600]);
+});
+
+it('gives no changed text to an owner who may not review that area', function (): void {
+    $proposal = openProposal('finance/a.md', "# Budget\n\nSecret-looking text. https://x.example.test", ['area' => 'finance', 'title' => 'Budget canary']);
+    DB::table('resource_grants')->where('principal_id', $this->principal->id)->update(['revoked_at' => now()]);
+    createBrainGrant(['principal_id' => $this->principal->id, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'areas' => ['inbox']]);
+    createBrainGrant(['principal_id' => $this->principal->id, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Member]);
+
+    $detail = gapTool('instituta_reviews', ['proposal_ids' => [$proposal->id], 'include_diff' => true]);
+    expect($detail['proposals'][0])->toMatchArray(['can_decide' => false, 'blocked_reason' => 'permission'])
+        ->and($detail['diff'])->toBe(['lines' => [], 'truncated' => true])
+        ->and(json_encode($detail))->not->toContain('Secret-looking', 'Budget canary', 'x.example.test');
 });
 
 it('counts agent lessons and never offers them', function (): void {

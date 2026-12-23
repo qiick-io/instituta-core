@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Data\McpReviewActorData;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalRiskEnum;
 use App\Enums\ReviewBlockEnum;
@@ -18,6 +19,8 @@ use App\Models\ReviewDecisionEntry;
 use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use App\Services\Mcp\McpActingCredentialService;
+use App\Services\Mcp\McpGapReviewService;
+use App\Services\Mcp\McpReviewAccessService;
 
 /**
  * Reads a decision set as the person who must confirm it sees it now (#784): every entry is
@@ -39,6 +42,8 @@ final readonly class ReviewDecisionSetService
         private CredentialLockService $locks,
         private ProposalTextScanService $scan,
         private SessionPerimeterService $sessions,
+        private McpReviewAccessService $access,
+        private McpGapReviewService $gaps,
     ) {}
 
     /** The stored report, not the part of it that one reader sees. */
@@ -69,7 +74,7 @@ final readonly class ReviewDecisionSetService
             $proposal = $described[$entry->proposal_id ?? ''] ?? null;
             $gap = $gaps->get($entry->gap_report_id ?? '');
             $digest = $proposal['summary']['digest'] ?? ($gap === null ? null : self::gapDigest($gap));
-            $block = $blocks[$entry->proposal_id ?? ''] ?? null;
+            $block = $proposal === null ? null : ProposalSummaryService::blockIncomplete($blocks[$entry->proposal_id ?? ''] ?? null, $proposal['files']);
 
             return [
                 'entry' => $entry,
@@ -187,19 +192,27 @@ final readonly class ReviewDecisionSetService
     }
 
     /**
-     * What the agent reads after the person decided: states and codes, never text.
+     * What the agent reads after the person decided: states and codes, never text. An entry that the
+     * credential or its creator can no longer read completely is left out.
      *
-     * @return array<string, mixed>
+     * @return array<string, mixed>|null Null when nothing readable is left.
      */
-    public function result(ReviewDecisionSet $set): array
+    public function result(ReviewDecisionSet $set, McpReviewActorData $actor): ?array
     {
-        return [
+        $entries = $set->entries()->get();
+        $readable = [
+            ...$this->access->visibleEntryIds($actor, array_values($entries->pluck('proposal_id')->filter()->all())),
+            ...$this->gaps->visibleIds($actor, array_values($entries->pluck('gap_report_id')->filter()->all()), isOpenOnly: false),
+        ];
+        $entries = $entries->filter(static fn (ReviewDecisionEntry $entry): bool => in_array($entry->proposal_id ?? $entry->gap_report_id, $readable, true));
+
+        return $entries->isEmpty() ? null : [
             'decision_set_id' => $set->id,
             'state' => $set->currentState()->value,
             'confirm_url' => route('review.decisions.show', $set),
             'expires_at' => $set->expires_at->toIso8601String(),
             'confirmed_at' => $set->confirmed_at?->toIso8601String(),
-            'entries' => array_values($set->entries()->get()->map(static fn (ReviewDecisionEntry $entry): array => [
+            'entries' => array_values($entries->map(static fn (ReviewDecisionEntry $entry): array => [
                 'proposal_id' => $entry->proposal_id,
                 'gap_id' => $entry->gap_report_id,
                 'decision' => $entry->decision->value,

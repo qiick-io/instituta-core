@@ -9,6 +9,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\GapReportKindEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
@@ -17,6 +18,7 @@ use App\Models\ReviewDecisionEntry;
 use App\Models\Source;
 use App\Models\User;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -87,11 +89,14 @@ it('reads and confirms reviews within budget beside fifty thousand open proposal
     ]);
     DB::statement('ANALYZE TABLE items, item_sections, proposals, gap_reports, resource_grants');
 
+    // A position half way through the scope, as the tool would return it after many pages.
+    $middle = Crypt::encryptString(json_encode([ApiKey::query()->sole()->id, null, $source->id, Proposal::query()->orderBy('id')->skip(25_000)->value('id')], JSON_THROW_ON_ERROR));
+
     memory_reset_peak_usage();
     $memory = memory_get_usage();
     $costs = [
         'overview' => reviewCost(fn (): array => gapTool('instituta_reviews')),
-        'second list' => reviewCost(fn (): array => gapTool('instituta_reviews', ['cursor' => Proposal::query()->orderBy('id')->skip(25_000)->value('id'), 'source_id' => $source->id])),
+        'second list' => reviewCost(fn (): array => gapTool('instituta_reviews', ['cursor' => $middle, 'source_id' => $source->id])),
         'risk filter' => reviewCost(fn (): array => gapTool('instituta_reviews', ['risk' => 'low'])),
         'details' => reviewCost(fn (): array => gapTool('instituta_reviews', ['proposal_ids' => $waiting->pluck('id')->all()])),
     ];

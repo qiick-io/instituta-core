@@ -54,7 +54,7 @@ enum ProposalRiskReasonEnum: string
             self::BaseChanged => __('the document changed since the proposal was written'),
             self::PathTaken => __('another document already uses this path'),
             self::OverlappingProposal => __('another open proposal changes the same content'),
-            self::ChangeUnavailable => __('the change cannot be compared here'),
+            self::ChangeUnavailable => __('the change is too large or incomplete to compare line by line'),
             self::NewLinks => __('it adds links'),
             self::UpdatesExisting => __('it changes an existing document'),
             self::NoVerifiedSource => __('it has no verified source'),

@@ -1525,7 +1525,7 @@
                 "base_changed": "The document changed since the proposal was written",
                 "path_taken": "Another document already uses this path",
                 "overlapping_proposal": "Another open proposal changes the same content",
-                "change_unavailable": "The change cannot be compared here",
+                "change_unavailable": "The change is too large or incomplete to compare line by line",
                 "new_links": "Adds links",
                 "updates_existing": "Changes an existing document",
                 "no_verified_source": "Has no verified source",
@@ -2378,7 +2378,8 @@
                 "high_risk_alone": "High risk. Decide it alone, in a set of its own.",
                 "forbidden": "The change can no longer be applied with the current access, for example because the proposing key was revoked.",
                 "stale_base": "The document changed in the meantime.",
-                "other": "The entry could not be applied and stays open. Open it under Review for details."
+                "other": "The entry could not be applied and stays open. Open it under Review for details.",
+                "change_unavailable": "Instituta cannot show this change completely here. Decide it on its proposal page or in the repository."
             }
         }
     },

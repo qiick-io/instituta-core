@@ -1551,7 +1551,7 @@
                 "base_changed": "Il documento è cambiato dopo la stesura della proposta",
                 "path_taken": "Un altro documento usa già questo percorso",
                 "overlapping_proposal": "Un’altra proposta aperta modifica lo stesso contenuto",
-                "change_unavailable": "La modifica non può essere confrontata qui",
+                "change_unavailable": "La modifica è troppo grande o incompleta per un confronto riga per riga",
                 "new_links": "Aggiunge link",
                 "updates_existing": "Modifica un documento esistente",
                 "no_verified_source": "Non ha una fonte verificata",
@@ -2423,7 +2423,8 @@
                 "high_risk_alone": "Rischio alto. Va decisa da sola, in un elenco a parte.",
                 "forbidden": "La modifica non può più essere applicata con gli accessi attuali, per esempio perché la chiave che l’ha proposta è stata revocata.",
                 "stale_base": "Il documento è cambiato nel frattempo.",
-                "other": "La voce non è stata applicata e resta aperta. Aprila in Revisione per i dettagli."
+                "other": "La voce non è stata applicata e resta aperta. Aprila in Revisione per i dettagli.",
+                "change_unavailable": "Instituta non può mostrare qui la modifica completa. Decidila nella pagina della proposta o nel repository."
             }
         }
     },

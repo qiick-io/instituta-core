@@ -159,15 +159,16 @@ final readonly class McpGapReviewService
     }
 
     /**
-     * The open gaps among these that both may see.
+     * The gaps among these that both may see.
      *
      * @param  list<string>  $gapIds
      * @return list<string>
      */
-    public function visibleIds(McpReviewActorData $actor, array $gapIds): array
+    public function visibleIds(McpReviewActorData $actor, array $gapIds, bool $isOpenOnly = true): array
     {
         return $gapIds === [] ? [] : array_values($this->visibleToPerson($actor, $this->gapReports->findManyInPerimeter($actor->keyPerimeter, $gapIds))
-            ->where('status', GapReportStatusEnum::Open)->map(static fn (GapReport $gapReport): string => $gapReport->id)->all());
+            ->filter(static fn (GapReport $gapReport): bool => ! $isOpenOnly || $gapReport->status === GapReportStatusEnum::Open)
+            ->map(static fn (GapReport $gapReport): string => $gapReport->id)->all());
     }
 
     private function notFound(): ContractException

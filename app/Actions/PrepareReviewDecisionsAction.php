@@ -274,7 +274,7 @@ final readonly class PrepareReviewDecisionsAction
         $entries = $set->entries()->get();
         $proposalIds = array_values($entries->pluck('proposal_id')->filter()->all());
         $gapIds = array_values($entries->pluck('gap_report_id')->filter()->all());
-        if ($entries->count() !== $set->entries_count || count($this->access->visibleProposalIds($actor, $proposalIds)) !== count($proposalIds)) {
+        if ($entries->count() !== $set->entries_count || count($this->access->visibleEntryIds($actor, $proposalIds)) !== count($proposalIds)) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'The decision set is no longer available in your perimeter.');
         }
         if ($gapIds !== []) {

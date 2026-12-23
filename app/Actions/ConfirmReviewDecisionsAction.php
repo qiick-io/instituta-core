@@ -80,6 +80,8 @@ final readonly class ConfirmReviewDecisionsAction
             SuperAdminMutex::acquire($connection);
             $keys = $this->lockCredentials($set, $person);
             Organisation::query()->lockForUpdate()->findOrFail($set->organisation_id);
+            // Access read before the locks is not evidence any more.
+            BrainAuthorizationMemoService::advance(request());
             $locked = ReviewDecisionSet::query()->lockForUpdate()->findOrFail($set->id);
             if (! $locked->isWaiting()) {
                 return $locked;
@@ -174,7 +176,8 @@ final readonly class ConfirmReviewDecisionsAction
         $proposalIds = array_values(array_filter(array_map(static fn (array $candidate): ?string => $candidate['entry']->proposal_id, $live)));
         $gapIds = array_values(array_filter(array_map(static fn (array $candidate): ?string => $candidate['entry']->gap_report_id, $live)));
         $readable = $this->actors->forConsoleCredential($actor->key, fn (): array => [
-            ...$this->access->visibleProposalIds($actor, $proposalIds),
+            // Every document of a batch, not only its entry.
+            ...$this->access->visibleEntryIds($actor, $proposalIds),
             ...$this->gaps->visibleIds($actor, $gapIds),
         ], $this->publishing->binding($actor->key));
 

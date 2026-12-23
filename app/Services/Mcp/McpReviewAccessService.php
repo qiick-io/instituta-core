@@ -20,6 +20,7 @@ use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\PerimeterScopeColumnsService;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Authorises the MCP review tools (#753): the credential's own scope, intersected with the current
@@ -98,6 +99,30 @@ final readonly class McpReviewAccessService
         return $this->visibleIds($actor, $proposalIds, static fn (PerimeterData $perimeter, array $ids): array => array_values(
             Proposal::query()->visibleIn($perimeter, $ids)->get(['id'])->map(static fn (Proposal $proposal): string => $proposal->id)->all(),
         ));
+    }
+
+    /**
+     * The review entries among these IDs that both may read completely. One hidden document hides
+     * its whole batch, whatever the status, because a batch is described and decided as one.
+     *
+     * @param  list<string>  $entryIds
+     * @return list<string> In the given order.
+     */
+    public function visibleEntryIds(McpReviewActorData $actor, array $entryIds): array
+    {
+        if ($entryIds === []) {
+            return [];
+        }
+
+        // The ID of a batch is the ID of its review entry.
+        $documents = Proposal::query()->useWritePdo()
+            ->where(static fn (Builder $entries) => $entries->whereKey($entryIds)->orWhereIn('batch_id', $entryIds))
+            ->get(['id', 'batch_id'])->toBase();
+        $visible = array_flip($this->visibleProposalIds($actor, array_values($documents->map(static fn (Proposal $document): string => $document->id)->all())));
+        $hidden = $documents->reject(static fn (Proposal $document): bool => isset($visible[$document->id]))
+            ->map(static fn (Proposal $document): string => $document->batch_id ?? $document->id)->all();
+
+        return array_values(array_filter($entryIds, static fn (string $id): bool => isset($visible[$id]) && ! in_array($id, $hidden, true)));
     }
 
     /**

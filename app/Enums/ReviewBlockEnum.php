@@ -14,4 +14,5 @@ enum ReviewBlockEnum: string
     case ConflictingChange = 'conflicting_change';
     case TooManyDocuments = 'too_many_documents';
     case Changed = 'changed';
+    case ChangeUnavailable = 'change_unavailable';
 }
