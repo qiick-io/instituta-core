@@ -20,6 +20,7 @@ import {
 import { oauthRequest, oauthResponseStatus } from '@/lib/mcp-oauth-http';
 import { toast } from '@/lib/toast';
 import connectedAppRoutes from '@/routes/mcp-oauth/connected-apps';
+import { edit as editProfile } from '@/routes/profile';
 
 type ConnectedApp = {
     id: string;
@@ -174,7 +175,12 @@ export default function ConnectedApps({
         );
 
     return (
-        <AppLayout breadcrumbs={[{ title, href: connectedAppRoutes.index() }]}>
+        <AppLayout
+            breadcrumbs={[
+                { title: t('settingsNavigation.title'), href: editProfile() },
+                { title, href: connectedAppRoutes.index() },
+            ]}
+        >
             <SettingsLayout>
                 <Head title={title} />
                 <h1 className="sr-only">{title}</h1>

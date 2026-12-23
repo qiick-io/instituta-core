@@ -43,7 +43,7 @@ export default function InstanceIntegrationsSettingsPage({ mcpOAuth }: Props) {
         <AppLayout
             breadcrumbs={[
                 {
-                    title: t('settingsNavigation.items.profile'),
+                    title: t('settingsNavigation.title'),
                     href: editProfile.url(),
                 },
                 {

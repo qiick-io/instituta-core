@@ -23,6 +23,7 @@ import type {
     InstanceSettingsForm,
 } from '@/types';
 import AppLayout from '@/layouts/app-layout';
+import { edit as editProfile } from '@/routes/profile';
 import SettingsLayout from '@/layouts/settings/layout';
 
 type GeneralInstanceSettings = Pick<
@@ -70,6 +71,7 @@ export default function InstanceSettingsPage({
     const { t } = useTranslation();
     const layoutProps = {
         breadcrumbs: [
+            { title: t('settingsNavigation.title'), href: editProfile() },
             {
                 title: t('settingsNavigation.items.general'),
                 href: editInstance(),
