@@ -61,11 +61,11 @@ final class BrainWriteGateService
     public function refusalForSelection(array $scopes, RoleEnum $role): ?ContractException
     {
         if (! ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::BrainWrite)) {
-            return new ContractException(ContractErrorCodeEnum::AbilityMissing, 'Ability brain:write is required.');
+            return new ContractException(ContractErrorCodeEnum::AbilityMissing, 'Ability brain:write is required. This credential can read and report gaps, not propose. Ask the person for an API key with Brain Write, or to reconnect the app and allow it to propose changes. Do not retry with this credential.');
         }
 
         if ($role === RoleEnum::Guest) {
-            return new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guest keys cannot write.');
+            return new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guest keys cannot write. Ask the person for a key with the member role and Brain Write.');
         }
 
         return null;
