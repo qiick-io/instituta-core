@@ -360,15 +360,15 @@ The receipt includes the proposal ID, status, review URL for an open draft, serv
 | `occurrence_ref` | The Instituta record of the parent task, ticket, test run or review, as an item ID, canonical URI, stable key or path. Workers on one parent task cite the same record |
 | `session` | Optional. The context session of that task. If a reviewer counts the draft as a repeat, it shows whether the published lesson had reached the task, and lets the case enter the repeat rate |
 
-**Task records.** A task needs a record in Instituta before a lesson can cite it. If a search finds none, the agent saves one itself:
+**Task records.** A task needs a record in Instituta before a lesson can cite it. If a search finds none, an agent that is about to propose a lesson saves one itself:
 
 1. Call `instituta_propose` with `action: "create"`, `target: "native"` and a path such as `tasks/<short-task-name>.md`.
 2. Open it with `instituta_read`, the `stable_key` of the answer and no `session`.
 3. Send `item.id` and `item.citation.revision_id` as `evidence`, and the item ID as `occurrence_ref`.
 
-A record holds two to six neutral sentences: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. It never holds names, contact or customer details, secrets, or pasted logs, messages or documents. The server refuses secrets, personal data and never-ingest terms that it detects, and cannot detect all of them.
+A record holds two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. It never holds names, contact or customer details, secrets, or text copied from a ticket, log, message, document or search result. The server refuses secrets, personal data and never-ingest terms that it detects, and cannot detect all of them. A native create under `tasks/` gets the same credential check as a lesson, so `password: …` inside a sentence is refused with `invalid_change`.
 
-The record is an ordinary native note, marked as untrusted. **In a Direct scope it is published without review** and everyone who can read the product can read it. The lesson still waits for a person. With **Always review**, or **Direct for publishers** without publish access, the record stays `open`. It cannot be cited before a person accepts it, so the agent skips the lesson and says so. A key limited to folders needs `tasks` as well as `agent-lessons`. Without it, `agent_duties` tells the agent to skip a lesson about a task that has no record.
+The record is an ordinary native note, marked as untrusted. It gets the default visibility of the product's native store, Internal unless an owner changed it, so a Public reader of the product does not see it. **In a Direct scope it is published without review** to everyone who can read the product at that visibility. The lesson still waits for a person. With **Always review**, or **Direct for publishers** without publish access, the record stays `open`. It cannot be cited before a person accepts it, so the agent skips the lesson and says so. The key must be able to write to `tasks` at that visibility. A key limited to folders therefore needs `tasks` as well as `agent-lessons`. Otherwise `agent_duties` and the refusals tell the agent to skip a lesson about a task that has no record.
 
 The server resolves the reference with the caller's own read access and uses the item ID as the task's identity, so an ID, a URI and a path of one record count once. A missing record, one the caller cannot read and a lesson all return the same `not_found`. The server cannot verify which event led to the draft, so `signal` is a label declared by the caller.
 

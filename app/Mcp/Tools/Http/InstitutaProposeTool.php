@@ -18,6 +18,7 @@ use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\Proposal;
 use App\Services\AgentLessonService;
+use App\Services\AgentLessonTaskRecordService;
 use App\Services\BrainWriteGateService;
 use App\Services\IdempotencyKeyService;
 use App\Services\ProposalContentScreeningService;
@@ -41,7 +42,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Submits a brain change for direct native publication or signed-in review.
  */
 #[Name('instituta_propose')]
-#[Description('Submit a brain change, a batch of native creates, or a typed lesson in this scope. Use it when the person asks for a change or agrees to one you suggest, and, when agent_duties from instituta_context lists the signal, once after a user correction, a reopened task or a failed check with kind lesson. If that task has no record to cite, save a short neutral one first, as agent_duties describes. Lessons, changes to governing native content and increases in document trust always wait for a signed-in reviewer. Eligible ordinary native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
+#[Description('Submit a brain change, a batch of native creates, or a typed lesson in this scope. Use it when the person asks for a change or agrees to one you suggest, and, when agent_duties from instituta_context lists the signal, once after a user correction, a reopened task or a failed check with kind lesson. If that task has no record to cite, agent_duties says whether to save a short neutral one first. Lessons, changes to governing native content and increases in document trust always wait for a signed-in reviewer. Eligible ordinary native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -183,7 +184,7 @@ class InstitutaProposeTool extends Tool
         try {
             app(AgentLessonService::class)->assertProductCredential($this->brain->perimeter());
             $input = $request->all();
-            $lesson = AgentLessonData::fromInput(Arr::except($input, ['signal', 'occurrence_ref', 'session']));
+            $lesson = AgentLessonData::fromInput(Arr::except($input, ['signal', 'occurrence_ref', 'session']), app(AgentLessonTaskRecordService::class)->help($this->brain->perimeter()));
             $signal = isset($input['signal']) || isset($input['occurrence_ref']) || isset($input['session'])
                 ? AgentLessonSignalData::fromInput($input['signal'] ?? null, $input['occurrence_ref'] ?? null, $input['session'] ?? null)
                 : null;

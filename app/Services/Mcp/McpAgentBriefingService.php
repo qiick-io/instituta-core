@@ -6,13 +6,13 @@ namespace App\Services\Mcp;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
-use App\Data\AgentLessonData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
 use App\Services\AgentLessonSettingsService;
+use App\Services\AgentLessonTaskRecordService;
 use App\Services\BrainWriteGateService;
 use Illuminate\Support\Facades\Cache;
 
@@ -29,14 +29,13 @@ final readonly class McpAgentBriefingService
 
     private const string LESSON_ON_REQUEST = 'Propose a lesson with instituta_propose and kind "lesson" only when the person asks for one. Leave signal out. A person reviews every lesson.';
 
-    private const string NO_RECORD_FOLDER = 'This key cannot save task records in '.AgentLessonData::TASK_RECORD_PATH.'. Skip the lesson if the task has no record you can read, and tell the person.';
-
     private const string REVIEW_HINT = 'End your first answer with one question: ask the person whether to go through open proposals, gaps and lesson drafts for review now. You can list them after a yes, with instituta_reviews if it is listed, with instituta_gaps for gaps, or by sharing review_url. This hint is the same whether or not any are open, so do not say that some are. The person decides and confirms every item.';
 
     public function __construct(
         private McpReviewAccessService $access,
         private AgentLessonSettingsService $lessonSettings,
         private BrainWriteGateService $writeGate,
+        private AgentLessonTaskRecordService $records,
     ) {}
 
     public static function forgetDuties(string $productId): void
@@ -89,8 +88,8 @@ final readonly class McpAgentBriefingService
             return $duties;
         }
 
-        // The switches are cached for the product, but the folders belong to this key.
-        $duties['how'] .= ' '.($perimeter->allowsLocation(null, AgentLessonData::TASK_RECORD_PATH) ? AgentLessonData::RECORD_HELP : self::NO_RECORD_FOLDER);
+        // The switches are cached for the product, but what can be saved depends on this key.
+        $duties['how'] = rtrim($duties['how'].' '.$this->records->help($perimeter));
 
         return $duties;
     }
