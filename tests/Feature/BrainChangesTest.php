@@ -161,6 +161,8 @@ it('serves the last published brain in flight and after a disconnect, then publi
     $jobPayload = DB::table('jobs')->value('payload');
     $worker = app('queue.worker');
     $worker->runNextJob('database', 'default', new WorkerOptions);
+    // The failed sync also queued its notice, which does not wait for the retry.
+    $worker->runNextJob('database', 'default', new WorkerOptions);
 
     expect($hasReadInFlight)->toBeTrue();
     expect(Item::query()->find($removed->id))->toBeNull();
@@ -178,6 +180,7 @@ it('serves the last published brain in flight and after a disconnect, then publi
 
     $isDisconnected = false;
     $this->travel(91)->seconds();
+    $worker->runNextJob('database', 'default', new WorkerOptions);
     $worker->runNextJob('database', 'default', new WorkerOptions);
 
     expect(DB::table('jobs')->count())->toBe(0);
