@@ -12,13 +12,15 @@ use PDO;
 use PDOException;
 use WeakMap;
 
-/** Applies database limits only while a remote MCP request is dispatching. */
+/** Applies database limits only while a remote MCP request is dispatching or the scheduled activity purge runs. */
 final class McpDatabaseBudgetService
 {
     public const string REQUEST_ATTRIBUTE = 'instituta.mcp_database_budget';
 
     // Leave room under the 20-second gateway timeout for the last statement and response.
-    private const int QUERY_START_WINDOW_NANOSECONDS = 10_000_000_000;
+    private const int QUERY_START_WINDOW_SECONDS = 10;
+
+    private const int NANOSECONDS_PER_SECOND = 1_000_000_000;
 
     private const int STATEMENT_LIMIT_MILLISECONDS = 8000;
 
@@ -35,11 +37,17 @@ final class McpDatabaseBudgetService
     /** @var array<int, array{Connection, PDO, string}> */
     private array $sessionRestores = [];
 
-    /** @param (Closure(): (int|float))|null $monotonicNanoseconds */
-    public function __construct(?Closure $monotonicNanoseconds = null)
-    {
+    /**
+     * @param  (Closure(): (int|float))|null  $monotonicNanoseconds
+     * @param  string|null  $onlyTable  the deadline stops only queries that name this table; the statement limits apply to all
+     */
+    public function __construct(
+        ?Closure $monotonicNanoseconds = null,
+        int $queryStartWindowSeconds = self::QUERY_START_WINDOW_SECONDS,
+        private readonly ?string $onlyTable = null,
+    ) {
         $this->monotonicNanoseconds = $monotonicNanoseconds ?? static fn (): int|float => hrtime(true);
-        $this->deadline = ($this->monotonicNanoseconds)() + self::QUERY_START_WINDOW_NANOSECONDS;
+        $this->deadline = ($this->monotonicNanoseconds)() + $queryStartWindowSeconds * self::NANOSECONDS_PER_SECOND;
     }
 
     /** Applies to new PDOs too when Laravel reconnects after a lost connection. */
@@ -98,10 +106,10 @@ final class McpDatabaseBudgetService
             return;
         }
 
-        $connection->beforeExecuting(static function (): void {
+        $connection->beforeExecuting(static function (string $query): void {
             $budget = app()->bound('request') ? request()->attributes->get(self::REQUEST_ATTRIBUTE) : null;
 
-            if ($budget instanceof self) {
+            if ($budget instanceof self && ($budget->onlyTable === null || str_contains($query, $budget->onlyTable))) {
                 $budget->assertCanStartQuery();
             }
         });

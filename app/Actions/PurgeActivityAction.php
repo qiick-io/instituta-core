@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Exceptions\McpDatabaseTimeoutException;
+use App\Models\Activity;
 use App\Services\ActivityRetentionService;
+use App\Services\Mcp\McpDatabaseBudgetService;
+use Closure;
 use Qiick\Audit\Audit;
 use Qiick\Audit\Data\RetentionPurgeResultData;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -17,21 +22,51 @@ final class PurgeActivityAction
 {
     public const string EVENT = 'activity_purged';
 
-    public function __construct(private readonly ActivityRetentionService $retention) {}
+    /** After this, no query on the activity log starts. The package stops by itself at 25 seconds (config/audit.php). */
+    private const int DEADLINE_SECONDS = 30;
+
+    /** @param (Closure(): (int|float))|null $monotonicNanoseconds */
+    public function __construct(
+        private readonly ActivityRetentionService $retention,
+        private readonly ?Closure $monotonicNanoseconds = null,
+    ) {}
 
     /** @throws Throwable the reason the purge failed, after the failure is recorded */
     public function execute(): void
     {
         try {
-            $this->retention->applyPolicy();
-            $result = Audit::prune();
+            $result = $this->purge();
         } catch (Throwable $exception) {
             $this->record(null);
 
-            throw $exception;
+            throw McpDatabaseTimeoutException::isDatabaseTimeout($exception)
+                ? new RuntimeException('The activity purge stopped at a database time limit. The next run continues.', previous: $exception)
+                : $exception;
         }
 
         $this->record($result);
+    }
+
+    /**
+     * The scheduler waits for this run. The package checks its time only after a delete, and cannot
+     * interrupt a blocked statement, so the database limits of MCP requests bound both.
+     */
+    private function purge(): RetentionPurgeResultData
+    {
+        $activity = new Activity;
+        // Only the activity log: the package must still be able to release its lock after the deadline.
+        $budget = new McpDatabaseBudgetService($this->monotonicNanoseconds, queryStartWindowSeconds: self::DEADLINE_SECONDS, onlyTable: $activity->getTable());
+        request()->attributes->set(McpDatabaseBudgetService::REQUEST_ATTRIBUTE, $budget);
+
+        try {
+            $budget->limit($activity->getConnection());
+            $this->retention->applyPolicy();
+
+            return Audit::prune();
+        } finally {
+            request()->attributes->remove(McpDatabaseBudgetService::REQUEST_ATTRIBUTE);
+            $budget->restore();
+        }
     }
 
     private function record(?RetentionPurgeResultData $result): void
