@@ -28,6 +28,12 @@ trait ValidatesToolArgumentsTrait
             throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'An argument is not accepted by this tool.');
         }
 
+        // Laravel skips the enum, uuid and pattern rules for an empty text, which would then reach the tool.
+        $empty = array_keys(array_filter($arguments, static fn (mixed $argument): bool => is_string($argument) && trim($argument) === ''));
+        if ($empty !== []) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.implode(', ', $empty).'.');
+        }
+
         $validator = Validator::make($arguments, $rules);
 
         if ($validator->fails()) {

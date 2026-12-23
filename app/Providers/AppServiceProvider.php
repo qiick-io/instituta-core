@@ -270,6 +270,10 @@ class AppServiceProvider extends ServiceProvider
                 app(Request::class)->session()->put(EnsureActiveBrowserSessionMiddleware::VERSION, $event->user->browser_session_version);
             }
 
+            // Without model events: a sign-in is not a change of the account.
+            User::query()->whereKey($event->user->id)->toBase()
+                ->update(['last_login_at' => now(), 'last_login_ip' => app(Request::class)->ip()]);
+
             activity()
                 ->causedBy($event->user)
                 ->useLog('auth')

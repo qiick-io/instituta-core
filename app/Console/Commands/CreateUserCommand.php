@@ -72,8 +72,8 @@ class CreateUserCommand extends Command
         ];
 
         $validator = Validator::make($input, [
-            'first_name' => ['required', 'string', 'max:255'],
-            'last_name' => ['nullable', 'string', 'max:255'],
+            'first_name' => ['required', ...User::NAME_RULES],
+            'last_name' => ['nullable', ...User::NAME_RULES],
             'username' => self::usernameRules(),
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', app(PasswordPolicyService::class)->forAccount(User::passwordOwner((string) $input['first_name'], $input['last_name'], $input['email'], $input['username']))],

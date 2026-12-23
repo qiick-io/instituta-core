@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { MailPlus, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/admin/data-table';
@@ -36,7 +36,11 @@ export default function AdminInvitationsIndex({
     can: { create: boolean };
 }) {
     const { t } = useTranslation();
-    const columns = useInvitationTableColumns(can.create);
+    const { auth } = usePage().props;
+    const columns = useInvitationTableColumns(
+        can.create,
+        auth.user?.timezone ?? 'UTC',
+    );
 
     const breadcrumbs: BreadcrumbItem[] = [
         { title: t('users.title'), href: usersRoutes.index.url() },

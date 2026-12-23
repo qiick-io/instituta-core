@@ -39,8 +39,8 @@ class StoreFirstOwnerRequest extends FormRequest
             'setup_token' => ['required', 'string', 'size:48'],
             'organisation_name' => ['nullable', 'string', 'max:255'],
             'organisation_slug' => ['required', 'string', 'max:255', 'unique:'.Organisation::class.',slug'],
-            'first_name' => ['required', 'string', 'max:255'],
-            'last_name' => ['nullable', 'string', 'max:255'],
+            'first_name' => ['required', ...User::NAME_RULES],
+            'last_name' => ['nullable', ...User::NAME_RULES],
             'email' => ['required', 'string', 'email', 'max:255'],
             'password' => ['required', 'string', 'confirmed', app(PasswordPolicyService::class)->forAccount(User::passwordOwner($this->input('first_name'), $this->input('last_name'), $this->input('email')))],
         ];

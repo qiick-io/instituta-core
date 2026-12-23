@@ -96,6 +96,12 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      * Records when the email and username became this account's. Pending invitations this user issued
      * die with the account (R3 / R4).
      */
+    /**
+     * Rules of a first or last name. Control characters and text-direction overrides are refused,
+     * because a name with them can read as another one.
+     */
+    public const array NAME_RULES = ['string', 'max:255', 'not_regex:/[\p{Cc}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u'];
+
     protected static function booted(): void
     {
         // Saved with the value itself: somebody else may have used the same email or username before.
@@ -108,6 +114,11 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         });
 
         static::updated(function (User $user): void {
+            if ($user->wasChanged(['first_name', 'last_name'])) {
+                $user->principals()->where('type', Principal::HUMAN_TYPE)->get()
+                    ->each(static fn (Principal $principal): bool => $principal->update(['name' => $user->name]));
+            }
+
             if ($user->wasChanged('is_active') && $user->is_active === false) {
                 app(RevokePendingOrganisationInvitationsForInviterAction::class)->execute($user);
                 app(RevokePendingOrganisationInvitationsForInviteeAction::class)->execute((string) $user->email);

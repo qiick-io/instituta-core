@@ -25,7 +25,7 @@ trait ProfileValidationRules
     {
         return [
             'first_name' => $this->nameRules(),
-            'last_name' => ['nullable', 'string', 'max:255'],
+            'last_name' => ['nullable', ...User::NAME_RULES],
             'username' => self::usernameRules($userId),
             'email' => $this->emailRules($userId),
         ];
@@ -38,7 +38,7 @@ trait ProfileValidationRules
      */
     protected function nameRules(): array
     {
-        return ['required', 'string', 'max:255'];
+        return ['required', ...User::NAME_RULES];
     }
 
     /**

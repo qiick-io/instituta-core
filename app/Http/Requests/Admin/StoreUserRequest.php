@@ -47,8 +47,8 @@ class StoreUserRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'first_name' => ['required', 'string', 'max:255'],
-            'last_name' => ['nullable', 'string', 'max:255'],
+            'first_name' => ['required', ...User::NAME_RULES],
+            'last_name' => ['nullable', ...User::NAME_RULES],
             'username' => self::usernameRules(),
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique(User::class)],
             'password' => ['required', 'string', $this->passwordRule()],

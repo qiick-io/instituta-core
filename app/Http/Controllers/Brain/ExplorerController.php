@@ -36,6 +36,7 @@ final class ExplorerController extends Controller
 
     public function index(Request $request): Response
     {
+        $request->validate(['search' => ['nullable', 'string']]);
         $perimeter = $this->sessions->optionalPerimeter($request);
         $search = $request->string('search')->trim()->substr(0, 200)->toString();
         $tree = $perimeter === null ? ['nodes' => [], 'total' => 0, 'pagination' => ['previous' => null, 'next' => null]] : $this->tree->tree($perimeter, $search);
@@ -58,6 +59,7 @@ final class ExplorerController extends Controller
      */
     public function show(Request $request, string $item): Response
     {
+        $request->validate(['search' => ['nullable', 'string']]);
         $perimeter = $this->sessions->requirePerimeter($request);
 
         Gate::authorize('viewAny', Item::class);

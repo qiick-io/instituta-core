@@ -27,6 +27,7 @@ use App\Models\User;
 use App\Services\Authorization\BrainGrantService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Throwable;
@@ -37,6 +38,8 @@ use Throwable;
 final class ClientErasureService
 {
     private const int GAP_REPORT_CHUNK = 1000;
+
+    private const int NOTIFICATION_CHUNK = 1000;
 
     public function __construct(
         private readonly ActivityEventLoggerService $activity,
@@ -123,6 +126,7 @@ final class ClientErasureService
                 $this->purgeSourceDependencies->execute($source);
             }
             $sources->delete();
+            $this->deleteOrphanedNotifications($company->organisation_id);
 
             foreach ($lockedSources as $source) {
                 app(BrainAssetStorageService::class)->erasePersonalData($source);
@@ -173,6 +177,25 @@ final class ClientErasureService
                 GapReport::query()->whereKey($reports->filter(static fn (GapReport $report): bool => array_any(
                     $report->related ?? [], static fn (array $entry): bool => isset($isErased[$entry['item']]),
                 ))->modelKeys())->delete();
+            });
+    }
+
+    /** Notifications keep the name or title of their record, so they go when it is gone. */
+    private function deleteOrphanedNotifications(string $organisationId): void
+    {
+        $tables = ['source_id' => 'sources', 'proposal_id' => 'proposals', 'gap_report_id' => 'gap_reports'];
+
+        DB::table('notifications')->useWritePdo()->select(['id', 'data'])
+            ->where('data', 'like', '%"organisation_id":"'.$organisationId.'"%')
+            ->chunkById(self::NOTIFICATION_CHUNK, static function (SupportCollection $notifications) use ($tables): void {
+                $payloads = $notifications->pluck('data', 'id')->map(static fn (string $data): array => (array) json_decode($data, true));
+                $orphans = [];
+                foreach ($tables as $key => $table) {
+                    $referenced = $payloads->pluck($key)->filter()->unique()->values();
+                    $gone = $referenced->diff(DB::table($table)->useWritePdo()->whereIn('id', $referenced)->pluck('id'))->flip();
+                    $orphans = [...$orphans, ...$payloads->filter(static fn (array $data): bool => isset($data[$key]) && $gone->has($data[$key]))->keys()];
+                }
+                DB::table('notifications')->whereIn('id', $orphans)->delete();
             });
     }
 

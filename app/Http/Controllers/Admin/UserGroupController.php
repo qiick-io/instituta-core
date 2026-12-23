@@ -90,14 +90,14 @@ class UserGroupController extends Controller
 
     public function store(StoreUserGroupRequest $request, SaveUserGroupAction $saveGroup): RedirectResponse
     {
-        $saveGroup->execute(
+        $this->refusingTaken('name', 'user_groups', fn (): UserGroup => $saveGroup->execute(
             new UserGroup,
             $request->string('name')->toString(),
             $request->filled('description') ? $request->string('description')->toString() : null,
             $request->userIds() ?? [],
             $request->roleIds() ?? [],
             $request->brainAccess(),
-        );
+        ));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('User group created.')]);
 
@@ -106,14 +106,14 @@ class UserGroupController extends Controller
 
     public function update(UpdateUserGroupRequest $request, UserGroup $group, SaveUserGroupAction $saveGroup): RedirectResponse
     {
-        $saveGroup->execute(
+        $this->refusingTaken('name', 'user_groups', fn (): UserGroup => $saveGroup->execute(
             $group,
             $request->string('name')->toString(),
             $request->filled('description') ? $request->string('description')->toString() : null,
             $request->userIds(),
             $request->roleIds(),
             $request->brainAccess(),
-        );
+        ));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('User group updated.')]);
 

@@ -31,6 +31,7 @@ final class GraphController extends Controller
 
     public function __invoke(Request $request): Response
     {
+        $request->validate(array_fill_keys(['focus', 'to', 'area', 'layout', 'review', 'colour'], ['nullable', 'string']));
         $perimeter = $this->sessions->optionalPerimeter($request);
         $focus = $request->string('focus')->toString();
         $to = $request->string('to')->toString();

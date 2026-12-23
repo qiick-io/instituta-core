@@ -28,6 +28,7 @@ final class IndexBrainProposalsRequest extends FormRequest
     {
         return [
             'status' => ['nullable', 'string', 'max:32'],
+            'search' => ['nullable', 'string'],
             'risk' => ['nullable', 'string', 'max:32'],
         ];
     }
