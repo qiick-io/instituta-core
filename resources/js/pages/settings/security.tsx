@@ -18,6 +18,7 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { edit } from '@/routes/security';
 import AppLayout from '@/layouts/app-layout';
+import { edit as editProfile } from '@/routes/profile';
 import SettingsLayout from '@/layouts/settings/layout';
 
 // oxfmt-ignore
@@ -33,6 +34,7 @@ export default function Security(props: Props) {
     const { t } = useTranslation();
     const layoutProps = {
         breadcrumbs: [
+            { title: t('settingsNavigation.title'), href: editProfile() },
             {
                 title: t('settingsNavigation.items.security'),
                 href: edit(),

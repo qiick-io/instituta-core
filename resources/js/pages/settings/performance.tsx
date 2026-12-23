@@ -4,6 +4,7 @@ import Heading from '@/components/heading';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { edit as editPerformance } from '@/routes/instance/performance';
+import { edit as editProfile } from '@/routes/profile';
 
 type PerformanceStatus = {
     cacheStore: string;
@@ -71,7 +72,12 @@ export default function InstancePerformanceSettingsPage({
     ];
 
     return (
-        <AppLayout breadcrumbs={[{ title, href: editPerformance.url() }]}>
+        <AppLayout
+            breadcrumbs={[
+                { title: t('settingsNavigation.title'), href: editProfile() },
+                { title, href: editPerformance.url() },
+            ]}
+        >
             <SettingsLayout>
                 <Head title={title} />
                 <h1 className="sr-only">{title}</h1>

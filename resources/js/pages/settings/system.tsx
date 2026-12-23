@@ -6,6 +6,7 @@ import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { appLocale } from '@/lib/format';
 import { index as systemIndex } from '@/routes/system';
+import { edit as editProfile } from '@/routes/profile';
 
 /**
  * System → System: readiness checks and runtime versions.
@@ -30,7 +31,12 @@ export default function SystemSettingsPage({
     const locale = appLocale(i18n.language);
 
     return (
-        <AppLayout breadcrumbs={[{ title, href: systemIndex.url() }]}>
+        <AppLayout
+            breadcrumbs={[
+                { title: t('settingsNavigation.title'), href: editProfile() },
+                { title, href: systemIndex.url() },
+            ]}
+        >
             <SettingsLayout>
                 <Head title={title} />
                 <h1 className="sr-only">{title}</h1>

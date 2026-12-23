@@ -6,6 +6,7 @@ import Heading from '@/components/heading';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { index as jobsIndex } from '@/routes/jobs';
+import { edit as editProfile } from '@/routes/profile';
 
 type FailedJob = {
     uuid: string;
@@ -32,7 +33,12 @@ export default function JobsSettingsPage({
     const isEmpty = pendingCount === 0 && failed.length === 0;
 
     return (
-        <AppLayout breadcrumbs={[{ title, href: jobsIndex.url() }]}>
+        <AppLayout
+            breadcrumbs={[
+                { title: t('settingsNavigation.title'), href: editProfile() },
+                { title, href: jobsIndex.url() },
+            ]}
+        >
             <SettingsLayout wide>
                 <Head title={title} />
                 <h1 className="sr-only">{title}</h1>
