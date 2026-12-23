@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Brain;
 
+use App\Enums\ProposalRiskEnum;
 use App\Enums\ProposalStatusEnum;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -27,6 +28,7 @@ final class IndexBrainProposalsRequest extends FormRequest
     {
         return [
             'status' => ['nullable', 'string', 'max:32'],
+            'risk' => ['nullable', 'string', 'max:32'],
         ];
     }
 
@@ -42,5 +44,11 @@ final class IndexBrainProposalsRequest extends FormRequest
         }
 
         return ProposalStatusEnum::Open;
+    }
+
+    /** Risk describes a waiting change, so the filter applies to open proposals only. */
+    public function riskFilter(): ?ProposalRiskEnum
+    {
+        return $this->statusFilter() === ProposalStatusEnum::Open ? ProposalRiskEnum::tryFrom($this->string('risk')->toString()) : null;
     }
 }
