@@ -91,7 +91,7 @@ jobs:
   tests:
     name: PHP ${{ matrix.php }}
     runs-on: ubuntu-latest
-    # Pest takes 8 to 14 minutes on a hosted runner since tests confirm identity, and the browser tests 5 more.
+    # Pest takes about 7 minutes in parallel on a hosted runner (up to 22 in one process), and the browser tests at least 6 more.
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -167,7 +167,7 @@ jobs:
         run: vendor/bin/pint --test
 
       - name: Pest
-        run: php artisan test
+        run: vendor/bin/pest --parallel
 
       - name: Connector schema and provider runtime fixtures on SQLite
         if: matrix.php == '8.4'
