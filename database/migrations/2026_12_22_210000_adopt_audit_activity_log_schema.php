@@ -7,6 +7,7 @@ use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\Schema\ColumnDefinition;
+use Illuminate\Database\Schema\IndexDefinition;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -14,8 +15,10 @@ use Illuminate\Support\Facades\Schema;
  * Adds the laravel-audit columns and indexes to the existing activity log and keeps every row.
  * Each step checks what is already there, because MySQL commits every schema change on its own.
  *
- * The running release keeps writing audit rows meanwhile: on MySQL every step is online or fails,
- * and a step that cannot get its metadata lock gives up instead of queueing every writer behind it.
+ * The running release keeps writing audit rows meanwhile: on MySQL and MariaDB every step is online
+ * or fails. On PostgreSQL the indexes are built concurrently, but one step blocks the table: the
+ * generated column rewrites it. A step that cannot get its table lock gives up instead of queueing
+ * every writer behind it.
  *
  * The previous release inserts rows without a chain key. The database fills it in from here on, so its
  * late rows still join the chain of their organisation. Adding that rule waits for open transactions,
@@ -27,28 +30,40 @@ return new class extends Migration
 
     private const int LOCK_WAIT_SECONDS = 5;
 
+    /** Each step commits on its own, so on PostgreSQL no lock lasts longer than one step. A stopped run continues where it was. */
+    public $withinTransaction = false;
+
     public function up(): void
     {
         $connection = Schema::getConnection();
 
-        if ($connection->getDriverName() !== 'mysql') {
-            $this->adoptSchema();
-            $this->fillChainKeyOnInsert();
-            $this->adoptRows();
+        [$read, $set, $limit] = match (true) {
+            $connection instanceof MySqlConnection => ['select @@session.lock_wait_timeout', 'set session lock_wait_timeout = %s', (string) self::LOCK_WAIT_SECONDS],
+            $connection->getDriverName() === 'pgsql' => ["select current_setting('lock_timeout')", "set session lock_timeout = '%s'", self::LOCK_WAIT_SECONDS.'s'],
+            default => [null, null, null],
+        };
+
+        if ($read === null || $set === null) {
+            $this->adopt();
 
             return;
         }
 
-        $lockWaitSeconds = (int) $connection->scalar('select @@session.lock_wait_timeout');
-        $connection->statement('set session lock_wait_timeout = '.self::LOCK_WAIT_SECONDS);
+        $original = (string) $connection->scalar($read, useReadPdo: false);
+        $connection->statement(sprintf($set, $limit));
 
         try {
-            $this->adoptSchema();
-            $this->fillChainKeyOnInsert();
-            $this->adoptRows();
+            $this->adopt();
         } finally {
-            $connection->statement('set session lock_wait_timeout = '.$lockWaitSeconds);
+            $connection->statement(sprintf($set, $original));
         }
+    }
+
+    private function adopt(): void
+    {
+        $this->adoptSchema();
+        $this->fillChainKeyOnInsert();
+        $this->adoptRows();
     }
 
     private function adoptSchema(): void
@@ -76,7 +91,7 @@ return new class extends Migration
             'chain_position' => static fn (Blueprint $table) => $table->unsignedBigInteger('chain_position')->nullable(),
             'previous_created_at' => static fn (Blueprint $table) => $table->dateTime('previous_created_at')->nullable(),
             // A stored column copies the whole table on MySQL and is refused by SQLite. PostgreSQL
-            // before 18 has no virtual ones.
+            // cannot index a virtual one.
             'chain_partition' => static fn (Blueprint $table) => $connection->getDriverName() === 'pgsql'
                 ? $table->string('chain_partition', 64)->nullable()->storedAs("coalesce(chain_key, '')")
                 : $binary($table->string('chain_partition', 64))->virtualAs("coalesce(chain_key, '')"),
@@ -105,14 +120,10 @@ return new class extends Migration
         }
 
         foreach ($indexes as $name => $indexed) {
-            if (! Schema::hasIndex(self::TABLE, $name)) {
-                Schema::table(self::TABLE, static fn (Blueprint $table) => $table->index($indexed, $name)->inplace()->lock('none'));
-            }
+            $this->addIndex($name, static fn (Blueprint $table) => $table->index($indexed, $name));
         }
 
-        if (! Schema::hasIndex(self::TABLE, 'activity_log_chain_position_unique')) {
-            Schema::table(self::TABLE, static fn (Blueprint $table) => $table->unique(['chain_partition', 'chain_position'], 'activity_log_chain_position_unique')->inplace()->lock('none'));
-        }
+        $this->addIndex('activity_log_chain_position_unique', static fn (Blueprint $table) => $table->unique(['chain_partition', 'chain_position'], 'activity_log_chain_position_unique'));
 
         // The new composite indexes start with the same column.
         foreach (['activity_log_organisation_id_index', 'activity_log_log_name_index'] as $name) {
@@ -122,15 +133,32 @@ return new class extends Migration
         }
     }
 
-    /** The package always sends chain_key, null for the instance chain, so on MySQL this only affects the previous release. */
+    /** @param Closure(Blueprint): IndexDefinition $define */
+    private function addIndex(string $name, Closure $define): void
+    {
+        $connection = Schema::getConnection();
+        // PostgreSQL refuses a concurrent build inside a transaction.
+        $isConcurrent = $connection->getDriverName() === 'pgsql' && $connection->transactionLevel() === 0;
+
+        // A concurrent build that was stopped leaves an invalid index with the name.
+        if ($isConcurrent && $connection->scalar('select not indisvalid from pg_index where indexrelid = to_regclass(?)', [$name], useReadPdo: false) === true) {
+            DB::statement("drop index concurrently {$name}");
+        }
+
+        if (! Schema::hasIndex(self::TABLE, $name)) {
+            Schema::table(self::TABLE, static fn (Blueprint $table) => $isConcurrent ? $define($table)->online() : $define($table)->inplace()->lock('none'));
+        }
+    }
+
+    /** The package always sends chain_key, null for the instance chain, so on MySQL and MariaDB this only affects the previous release. */
     private function fillChainKeyOnInsert(): void
     {
-        $driver = Schema::getConnection()->getDriverName();
+        $connection = Schema::getConnection();
 
-        if ($driver === 'mysql') {
+        if ($connection instanceof MySqlConnection) {
             DB::statement('alter table activity_log alter column chain_key set default (lower(organisation_id))');
-        } elseif ($driver === 'pgsql') {
-            // Only MySQL accepts another column in a default.
+        } elseif ($connection->getDriverName() === 'pgsql') {
+            // Only MySQL and MariaDB accept another column in a default.
             DB::unprepared(<<<'SQL'
                 create or replace function activity_log_fill_chain_key() returns trigger language plpgsql as $$
                 begin
