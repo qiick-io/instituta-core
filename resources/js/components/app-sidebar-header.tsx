@@ -78,17 +78,21 @@ export function AppSidebarHeader({
 
     return (
         <header className="flex h-16 shrink-0 items-center gap-2 border-b border-sidebar-border/40 px-6 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 md:px-4">
+            {/* Toggle and leading icons sit flush (their own padding spaces them); only the
+                breadcrumbs clip, so hover backgrounds and focus rings of the icons stay whole.
+                On phones the breadcrumbs keep room for the back link and actions scroll at
+                their full size. */}
             <div className="flex shrink-0 items-center">
                 <SidebarToggle />
                 {leading}
             </div>
-            <div className="min-w-0 flex-1 overflow-hidden">
+            <div className="min-w-11 flex-1 overflow-hidden sm:min-w-0">
                 <Breadcrumbs breadcrumbs={breadcrumbs} />
             </div>
             {actions ? (
                 <div
                     ref={actionsRef}
-                    className="flex min-w-0 items-center justify-end-safe gap-2 overflow-x-auto overflow-y-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    className="flex min-w-0 items-center justify-end-safe gap-2 overflow-x-auto overflow-y-hidden outline-none *:shrink-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 >
                     {actions}
                 </div>
