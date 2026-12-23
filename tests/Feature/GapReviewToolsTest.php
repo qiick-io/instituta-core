@@ -530,6 +530,22 @@ it('replays a keyed call without creating anything new or showing lost content',
     expect(gapError('instituta_gap_resolve', $arguments, headers: $headers))->toStartWith('[not_found]');
 });
 
+it('treats an upper case id like the stored one', function (): void {
+    $answered = openGap('How long is the refund period?');
+    $unanswered = openGap('Who approves refunds?');
+    $citation = gapCitation($this->terms, 'within 30 days of delivery');
+    $draft = gapTool('instituta_gap_resolve', gapDraft($answered, [
+        'gap_ids' => [strtoupper($answered->id)], 'citations' => [[...$citation, 'item_id' => strtoupper($citation['item_id'])]],
+    ]));
+    gapTool('instituta_gap_resolve', ['gap_ids' => [strtoupper($unanswered->id)], 'outcome' => 'unanswered', 'missing' => 'No source names an approver.', 'could_answer_principal_id' => strtoupper($this->principal->id)]);
+
+    $groups = collect(gapTool('instituta_gaps')['groups'])->keyBy('lead_gap_id');
+    expect($draft['gap_ids'])->toBe([$answered->id])
+        ->and($groups[$answered->id]['draft_proposal_id'])->toBe($draft['proposal_id'])
+        ->and($groups[$unanswered->id]['triage'])->toMatchArray(['outcome' => 'unanswered', 'could_answer_principal_id' => $this->principal->id])
+        ->and(gapTool('instituta_gaps', ['gap_ids' => [strtoupper($answered->id)]])['gaps'][0]['id'])->toBe($answered->id);
+});
+
 it('does not let a late retry replace a newer result', function (): void {
     $gapReport = openGap('Discounts');
     $headers = ['Idempotency-Key' => (string) Str::uuid()];
