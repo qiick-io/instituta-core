@@ -43,7 +43,8 @@ trait RejectsControlCharactersTrait
         foreach ($inputs as $key => $value) {
             if (is_string($value) && preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
                 throw ValidationException::withMessages([
-                    $key => 'The '.$key.' contains control characters.',
+                    // A caller can send any text as a key, also a secret: name only the fields this request declares.
+                    array_key_exists($key, $this->rules()) ? $key : 'query' => 'A field contains control characters.',
                 ]);
             }
         }
