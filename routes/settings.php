@@ -96,7 +96,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('settings/sessions', [BrowserSessionController::class, 'index'])->name('sessions.index');
     Route::delete('settings/sessions/others', [BrowserSessionController::class, 'destroyOthers'])->name('sessions.destroy-others');
-    Route::delete('settings/sessions/{publicId}', [BrowserSessionController::class, 'destroy'])->whereUuid('publicId')->name('sessions.destroy');
+    Route::delete('settings/sessions/{publicId}', [BrowserSessionController::class, 'destroy'])
+        ->where('publicId', '[0-9a-f]{64}')
+        ->name('sessions.destroy');
 
     // Keep previous personal appearance URLs working through the controller redirect.
     Route::get('settings/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance.edit');
