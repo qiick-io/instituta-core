@@ -236,7 +236,7 @@ export default function Security(props: Props) {
                                         </Button>
 
                                         {recentlySuccessful ? (
-                                            <p className="animate-in text-sm text-muted-foreground duration-200 ease-in-out fade-in">
+                                            <p className="text-sm text-muted-foreground">
                                                 {t('common.saved')}
                                             </p>
                                         ) : null}
