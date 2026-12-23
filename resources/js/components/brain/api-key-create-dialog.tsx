@@ -120,6 +120,16 @@ function permissionResources(
             availableActions: ['read', 'write'],
             disabledActions: values.role === 'owner' ? [] : ['write'],
         },
+        ...(options?.canIssueReviewKey
+            ? [
+                  {
+                      resource: 'brain-review',
+                      label: t('brain.keys.reviewResourceLabel'),
+                      description: t('brain.keys.reviewScopeDescription'),
+                      availableActions: ['read', 'write'] as const,
+                  },
+              ]
+            : []),
         ...(
             [
                 [
@@ -182,6 +192,7 @@ function issuePayload(values: BrainKeyFormValues, expiryInstant: Date) {
         can_delete:
             access === 'write' &&
             apiKeyAccessLevel(values.scopes, 'brain-delete') === 'write',
+        review_access: apiKeyAccessLevel(values.scopes, 'brain-review'),
         sources_access: apiKeyAccessLevel(values.scopes, 'sources'),
     };
 }

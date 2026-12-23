@@ -11,8 +11,11 @@ use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Models\ApiKey;
+use App\Models\Item;
 use App\Models\ItemRevision;
+use App\Models\ItemSection;
 use App\Models\Proposal;
+use App\Models\ProposalCitation;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
@@ -153,16 +156,18 @@ final class ProposalQueryService
     public function findInPerimeter(PerimeterData $perimeter, string $proposalId): ?Proposal
     {
         return Proposal::query()
-            ->whereKey($proposalId)
             ->reviewEntries()
-            ->visibleIn($perimeter)
+            ->visibleIn($perimeter, [$proposalId])
             ->first();
     }
 
-    /** @return Builder<Proposal> Proposals reviewers can write within the active scope. */
-    public function forDecision(PerimeterData $perimeter): Builder
+    /**
+     * @param  list<string>|null  $proposalIds  Known proposals, checked exactly.
+     * @return Builder<Proposal> Proposals reviewers can write within the active scope.
+     */
+    public function forDecision(PerimeterData $perimeter, ?array $proposalIds = null): Builder
     {
-        return app(BrainPerimeterQueryService::class)->restrict(Proposal::query()->reviewEntries(), $perimeter, BrainResourceRegistryService::WRITE)
+        return app(BrainPerimeterQueryService::class)->restrict(Proposal::query()->reviewEntries(), $perimeter, BrainResourceRegistryService::WRITE, recordIds: $proposalIds)
             ->where('scope_type', $perimeter->scopeType)
             ->where('scope_id', $perimeter->scopeId);
     }
@@ -227,7 +232,7 @@ final class ProposalQueryService
     public function batchDocuments(PerimeterData $perimeter, Proposal $head): ?Collection
     {
         $batch = $this->batchRows($head);
-        $documents = (clone $batch)->visibleIn($perimeter)->orderBy('operation_id')->get();
+        $documents = (clone $batch)->visibleIn($perimeter, array_values((clone $batch)->get(['id'])->map(static fn (Proposal $document): string => $document->id)->all()))->orderBy('operation_id')->get();
 
         return $documents->isNotEmpty() && $documents->count() === $batch->count() ? $documents : null;
     }
@@ -371,6 +376,37 @@ final class ProposalQueryService
     }
 
     /**
+     * The evidence of a draft made from a gap (#753). The perimeter hides the proposal from anyone who cannot read all of it.
+     *
+     * @return list<array{id: string, title: string, path: string, anchor: string, quote: string|null, has_changed: bool}>
+     */
+    private function citations(PerimeterData $perimeter, Proposal $proposal): array
+    {
+        $citations = ProposalCitation::query()->where('proposal_id', $proposal->id)->orderBy('id')->get();
+        $items = Item::query()->withinPerimeter($perimeter)->whereKey($citations->pluck('item_id')->unique()->all())->get()->keyBy('id');
+        $rows = [];
+
+        foreach ($citations as $citation) {
+            $item = $items->get($citation->item_id);
+            if ($item === null) {
+                continue;
+            }
+
+            $section = ItemSection::query()->where('item_id', $item->id)->where('anchor', $citation->anchor)->first();
+            $rows[] = [
+                'id' => $citation->id,
+                'title' => $item->title,
+                'path' => $item->path,
+                'anchor' => $citation->anchor,
+                'quote' => $citation->quote,
+                'has_changed' => ItemSection::hashOf($section?->markdown) !== $citation->section_hash,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
      * Inertia UI row: materialisation fields; optional body on detail only.
      *
      * @return array<string, mixed>
@@ -410,6 +446,7 @@ final class ProposalQueryService
                 'key_name' => $proposal->apiKey?->name,
             ];
             $row['overlapping_open_proposals'] = $this->overlappingOpenProposalIds($perimeter, $proposal);
+            $row['citations'] = $this->citations($perimeter, $proposal);
         }
 
         return $row;

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Actions\PublishVaultSnapshotAction;
+use App\Actions\WithdrawUnsupportedGapDraftsAction;
 use App\Brain\Data\BrainRepositoryData;
 use App\Brain\Data\ItemData;
 use App\Brain\Data\LinkEdgeData;
@@ -1251,6 +1252,7 @@ final class SourceSyncService
 
         DB::table('vault_version_items')->where('vault_version_id', $vault->id)->whereIn('item_id', $itemIds)->delete();
         Item::query()->whereIn('id', $itemIds)->delete();
+        WithdrawUnsupportedGapDraftsAction::afterRemoval();
     }
 
     /**

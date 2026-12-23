@@ -22,6 +22,7 @@ type ScopeOptions = {
     canIssueWriteKey: boolean;
     canIssuePublishKey: boolean;
     canIssueDeleteKey: boolean;
+    canIssueReviewKey: boolean;
 };
 
 /** Abort obsolete requests and bind each permission response to its own scope. */

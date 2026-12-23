@@ -88,6 +88,7 @@ it('explains why creating an agent key is blocked and focuses the missing agent 
         ->click('[role="option"]:has-text("Maximum available")')
         ->assertSeeIn('button[id$="-brain"]', 'Write')
         ->assertSeeIn('button[id$="-sources"]', 'Read')
+        ->assertSeeIn('button[id$="-brain-review"]', 'Write')
         ->assertSeeIn('button[id$="-brain-publish"]', 'Write')
         ->assertSeeIn('button[id$="-brain-delete"]', 'Write')
         ->assertSeeIn('[id$="-brain-publish-description"]', 'Write is required to publish eligible native edits in publisher-only mode')
@@ -108,5 +109,5 @@ it('explains why creating an agent key is blocked and focuses the missing agent 
 
     $key = ApiKey::query()->sole();
     expect($key->scope_id)->toBe($target->id)
-        ->and($key->scopes)->toEqualCanonicalizing(['brain:write', 'sources:read', 'brain-publish:write', 'brain-delete:write']);
+        ->and($key->scopes)->toEqualCanonicalizing(['brain:write', 'sources:read', 'brain-publish:write', 'brain-delete:write', 'brain-review:write']);
 });

@@ -140,6 +140,19 @@ Native updates and deletions use the current revision ID from the citation. Dele
 
 An eligible owner key can request native trust, visibility or company-level sharing through `instituta_source_update`. Review the request under **Review → Proposals**. Applying it requires a signed-in reviewer, the dedicated permission and [identity confirmation](identity-confirmation.md). Four-eyes rules also apply to these requests. A more restrictive visibility setting limits earlier revisions as well as future notes.
 
+### Working through gaps with your agent
+
+Owners can ask their own AI agent what is missing in the brain and let it prepare answers. The agent works over MCP and Instituta needs no AI provider for it.
+
+1. In **Settings → API keys**, create a key and set **Gap review (MCP tools)** to Read or Write. Only an owner of the scope sees this permission. Add Brain Write if the agent should save drafts. When you connect an app instead, choose the same permission on the consent page.
+2. Ask the agent what is missing. It lists similar reports as one topic with the number of reports.
+3. Ask it to resolve a topic. It searches your sources and saves a draft that quotes them, or records in one line what no source says and who could answer.
+4. Open the link it gives you. The proposal shows the change and every quoted source, and marks a source that changed since. Check that the quotes support the text, then accept or reject.
+
+The published item stays limited to people and keys that can read all the quoted sources. If a source is removed before you decide, Instituta withdraws the draft and leaves the gap open.
+
+Accepting the proposal closes the gaps it answers. After a rejection they stay open. The agent cannot approve its own draft, and it cannot draft changes to rules or decisions. For those, use the gap to open a proposal yourself. If your scope requires a second reviewer, someone other than the creator of the key must decide.
+
 ### Reviewing agent lessons
 
 Select the pilot product in **Review → Proposals** and open the lesson. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Open the linked records under **Pinned task records** to inspect the supporting evidence. Verify the takeaway against those records and the governing rules before choosing **Approve lesson**. Confirm your identity when prompted. Record whether the takeaway removes a check or step and explain any removal in the decision note. Keep suspected causes out of the observed result unless the record confirms them. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. If you issued the key that submitted the lesson, another eligible reviewer must approve it. You can approve it yourself only when you are the sole reviewer and the product does not require four-eyes.

@@ -9,6 +9,8 @@ use App\Brain\Enums\RoleEnum;
 use App\Data\BrainGrantData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
+use App\Services\Mcp\McpActingCredentialService;
+use App\Services\Mcp\McpReviewAccessService;
 use InvalidArgumentException;
 
 /** Describes the Brain operations available through the key's request perimeter and proposal gate. */
@@ -17,6 +19,8 @@ final readonly class ApiKeyEffectiveAccessService
     public function __construct(
         private BrainRequestScopeService $perimeters,
         private BrainWriteGateService $writes,
+        private McpReviewAccessService $reviews,
+        private McpActingCredentialService $credentials,
     ) {}
 
     /**
@@ -41,6 +45,7 @@ final readonly class ApiKeyEffectiveAccessService
             $grant->pathPrefixes,
             $this->sourcesAccess($scopes, $grant->role),
             isOAuthClient: $isOAuthClient,
+            review: $issuer->role === RoleEnum::Owner ? $this->reviewAccess($scopes) : 'none',
         );
     }
 
@@ -63,6 +68,8 @@ final readonly class ApiKeyEffectiveAccessService
             $perimeter->areas,
             $perimeter->pathPrefixes,
             $this->sourcesAccess($key->scopes ?? [], $perimeter->role),
+            review: $this->reviews->canDelegate($this->credentials->creator($key), $perimeter->scopeType, $perimeter->scopeId)
+                ? $this->reviewAccess($key->scopes ?? []) : 'none',
         );
     }
 
@@ -82,11 +89,24 @@ final readonly class ApiKeyEffectiveAccessService
     }
 
     /**
+     * @param  list<string>  $scopes
+     * @return 'none'|'read'|'write'
+     */
+    private function reviewAccess(array $scopes): string
+    {
+        return match (true) {
+            ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::BrainReviewWrite) => 'write',
+            ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::BrainReviewRead) => 'read',
+            default => 'none',
+        };
+    }
+
+    /**
      * @param  list<string>  $areas
      * @param  list<string>  $paths
      * @return array{can: string, cannot: string}
      */
-    private function describe(bool $canRead, bool $canPropose, array $areas = [], array $paths = [], string $sources = 'none', bool $isOAuthClient = false): array
+    private function describe(bool $canRead, bool $canPropose, array $areas = [], array $paths = [], string $sources = 'none', bool $isOAuthClient = false, string $review = 'none'): array
     {
         if (! $canRead) {
             return [
@@ -110,6 +130,12 @@ final readonly class ApiKeyEffectiveAccessService
         $can .= match ($sources) {
             'write' => __(' It can list sources and connections, change their schedule and default visibility and start syncs, as far as your own current permissions allow. Adding sources, trust increases and personal data wait for a person in Instituta.'),
             'read' => __(' It can list sources with their sync status.'),
+            default => '',
+        };
+
+        $can .= match ($review) {
+            'write' => __(' It can list gap reports and save cited drafts or notes about them. A person confirms every draft.'),
+            'read' => __(' It can list gap reports.'),
             default => '',
         };
 

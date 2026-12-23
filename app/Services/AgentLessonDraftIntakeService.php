@@ -47,7 +47,7 @@ final readonly class AgentLessonDraftIntakeService
      */
     public function taskItemId(PerimeterData $perimeter, AgentLessonSignalData $signal): string
     {
-        $task = Item::query()->withinPerimeter($perimeter)->matchingReference($signal->taskReference, $perimeter)->first();
+        $task = app(ItemReferenceService::class)->named($perimeter, $signal->taskReference)->first();
         if ($task === null || AgentLessonService::isReservedPath($task->path)) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'occurrence_ref is not a task record in your perimeter.');
         }
@@ -73,8 +73,8 @@ final readonly class AgentLessonDraftIntakeService
             ->filter(fn (AgentLesson $draft): bool => $draft->evidence !== null && $pins($draft->evidence) === $incomingPins);
         $matches = $this->lessons->readable($perimeter, $matches)->pluck('id', 'proposal_id');
         // The perimeter check is the costly part. Run it only for real matches.
-        $proposal = $matches->isEmpty() ? null : Proposal::query()->useWritePdo()->visibleIn($perimeter)
-            ->whereIn('proposals.id', $matches->keys())->where('status', ProposalStatusEnum::Open)
+        $proposal = $matches->isEmpty() ? null : Proposal::query()->useWritePdo()->visibleIn($perimeter, array_values(array_map(strval(...), $matches->keys()->all())))
+            ->where('status', ProposalStatusEnum::Open)
             ->where('action', ProposalActionEnum::Create)->orderBy('proposals.id')->first();
         if ($proposal === null) {
             return null;
@@ -105,7 +105,7 @@ final readonly class AgentLessonDraftIntakeService
             return null;
         }
 
-        $proposal = Proposal::query()->useWritePdo()->visibleIn($perimeter)->whereKey((string) $submission->proposal_id)->first()
+        $proposal = Proposal::query()->useWritePdo()->visibleIn($perimeter, [(string) $submission->proposal_id])->first()
             ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'The proposal is no longer available.');
 
         return $this->asSubmittedBy($proposal, $perimeter, $key)

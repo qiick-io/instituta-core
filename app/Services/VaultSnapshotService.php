@@ -107,23 +107,29 @@ final readonly class VaultSnapshotService
         }
     }
 
-    /** @return Builder<ItemRevision> */
+    /**
+     * @param  list<string>|null  $itemIds  Limits the read to these candidates.
+     * @return Builder<ItemRevision>
+     */
     public function revisions(
         PerimeterData $perimeter,
         VaultVersion $vault,
         bool $isPublishedFallback = false,
         bool $shouldMaterializeKeys = false,
+        ?array $itemIds = null,
     ): Builder {
         $authorization = app(BrainPerimeterQueryService::class);
         // Organisation-wide snapshot scans favor the existing set plan.
         $shouldUseRecordLookup = $perimeter->scopeType !== ScopeTypeEnum::Organisation;
-        $revisions = $authorization->restrict(ItemRevision::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup)
+        $revisionIds = $itemIds === null ? null : array_values(array_map(strval(...), $vault->getConnection()->table('vault_version_items')->useWritePdo()
+            ->where('vault_version_id', $vault->id)->whereIn('item_id', $itemIds)->pluck('item_revision_id')->all()));
+        $revisions = $authorization->restrict(ItemRevision::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup, recordIds: $revisionIds)
             ->whereIn('id', $vault->getConnection()->table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'));
 
         if (! $isPublishedFallback) {
             // Historical pins also require access to the current item. During a draft the latest
             // publication itself supplies the current coordinates for unpinned reads.
-            $currentItems = $authorization->restrict(Item::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup);
+            $currentItems = $authorization->restrict(Item::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup, recordIds: $itemIds);
             $revisions->whereIn('item_id', $currentItems->select('id'));
         }
 
@@ -132,13 +138,10 @@ final readonly class VaultSnapshotService
 
     public function find(PerimeterData $perimeter, VaultVersion $vault, string $reference, bool $isPublishedFallback = false): ?Item
     {
-        $revisions = app(SharedSourceReadService::class)->productLayer(
-            $this->revisions($perimeter, $vault, $isPublishedFallback), $perimeter, shouldIncludeParentPolicies: true,
-        );
-
-        // A snapshot pins one revision per item. Try the indexed identity before checking path aliases.
-        $revision = (Str::isUuid($reference) ? (clone $revisions)->where('item_id', $reference)->first() : null)
-            ?? $revisions->matchingReference($reference, $perimeter, 'item_id', $vault->sequence)->first();
+        $revision = app(SharedSourceReadService::class)->productLayer(
+            $this->revisions($perimeter, $vault, $isPublishedFallback, itemIds: app(ItemReferenceService::class)->candidates($perimeter, $reference)),
+            $perimeter, shouldIncludeParentPolicies: true,
+        )->matchingReference($reference, $perimeter, 'item_id', $vault->sequence)->first();
 
         return $revision === null ? null : $this->item($revision);
     }

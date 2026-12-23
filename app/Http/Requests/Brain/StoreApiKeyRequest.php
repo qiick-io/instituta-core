@@ -36,6 +36,7 @@ class StoreApiKeyRequest extends ApiKeyScopeRequest
             'can_write' => ['boolean'],
             'can_publish' => ['boolean'],
             'can_delete' => ['boolean'],
+            'review_access' => ['nullable', Rule::in(['none', 'read', 'write'])],
             'sources_access' => ['nullable', Rule::in(['none', 'read', 'write'])],
             // Wall time from the shared picker (ISO with offset) or a legacy date-only value.
             'expires_at' => ['required', 'date', 'after:now', 'before_or_equal:'.$latestExpiry],

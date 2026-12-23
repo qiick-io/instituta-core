@@ -26,6 +26,7 @@ use App\Notifications\ProposalResolvedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AgentLessonService;
 use App\Services\ContractAuditService;
+use App\Services\GapDraftPolicyService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\ProposalContentScreeningService;
@@ -84,7 +85,7 @@ final class UpdateProposalStatusAction
                 throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
             }
 
-            $stored = app(ProposalQueryService::class)->forDecision($perimeter)->find($proposal->id);
+            $stored = app(ProposalQueryService::class)->forDecision($perimeter, [$proposal->id])->find($proposal->id);
 
             if ($stored === null) {
                 throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside your perimeter.');
@@ -98,9 +99,13 @@ final class UpdateProposalStatusAction
                 return $this->decideNative($perimeter, $stored, $payload, $actor);
             }
 
+            // The organisation before the proposal, as in every writer (CredentialLockService). The
+            // audit and gap rows written below reference it, so taking it last could deadlock.
+            Organisation::query()->lockForUpdate()->findOrFail($stored->organisation_id);
             $attributes = ['status' => $payload->status, 'decision_note' => $payload->note];
 
             if ($payload->status === ProposalStatusEnum::Accepted) {
+                app(GapDraftPolicyService::class)->assertTargetNotGoverning($stored);
                 if ($stored->source_id === null) {
                     throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Reopen this proposal with an explicit source_id before accepting it.');
                 }
@@ -137,6 +142,7 @@ final class UpdateProposalStatusAction
         );
 
         foreach ($proposals as $proposal) {
+            app(SettleGapDraftAction::class)->execute($proposal, $actor);
             $properties = [
                 'organisation_id' => $proposal->organisation_id,
                 'proposal_id' => $proposal->id,
@@ -220,6 +226,7 @@ final class UpdateProposalStatusAction
             'decided_at' => now(),
             'decision_note' => $decision->note,
             'body' => null,
+            'replay_hash' => null,
         ])->save();
         if (AgentLessonService::isReservedPath($document->path)) {
             app(AgentLessonService::class)->forProposal($document)?->delete();

@@ -1259,18 +1259,13 @@ final class IndexedContractService
      */
     private function findSectionItems(PerimeterData $perimeter, VaultReadData $read, array $references): array
     {
-        $itemsQuery = $this->itemsQuery($perimeter, $read, shouldIncludeParentPolicies: true, shouldIncludeLessonShells: true);
-        $ids = array_filter($references, static fn (string $reference): bool => Str::isUuid($reference) && strtolower($reference) === $reference);
-        $identityColumn = $read->usesLiveIndex() ? 'id' : 'item_id';
-        $items = $ids !== []
-            ? (clone $itemsQuery)->whereIn($identityColumn, array_values($ids))->get()->map($this->readItem(...))->keyBy('id')->all()
-            : [];
+        $ids = array_values(array_filter($references, static fn (string $reference): bool => Str::isUuid($reference) && strtolower($reference) === $reference));
+        $items = $ids === [] ? [] : $this->itemsQuery($perimeter, $read, shouldIncludeParentPolicies: true, shouldIncludeLessonShells: true, itemIds: $ids)->get()->map($this->readItem(...))->keyBy('id')->all();
 
         foreach (array_diff($references, array_keys($items)) as $reference) {
-            $record = (clone $itemsQuery)->matchingReference($reference, $perimeter, $identityColumn, $read->snapshot?->sequence)->first();
-
-            if ($record !== null) {
-                $items[$reference] = $this->readItem($record);
+            $item = $this->findItem($perimeter, $reference, $read, shouldIncludeLessonShells: true);
+            if ($item !== null) {
+                $items[$reference] = $item;
             }
         }
 
@@ -1699,7 +1694,8 @@ final class IndexedContractService
     private function findItem(PerimeterData $perimeter, string $id, VaultReadData $read, bool $shouldIncludeLessonShells = false): ?Item
     {
         $item = $read->usesLiveIndex()
-            ? Item::firstMatchingReference($this->liveItems($perimeter, $read, shouldIncludeParentPolicies: true), $id, $perimeter)
+            ? $this->liveItems($perimeter, $read, shouldIncludeParentPolicies: true, recordIds: app(ItemReferenceService::class)->candidates($perimeter, $id))
+                ->matchingReference($id, $perimeter)->first()
             : ($read->snapshot === null ? null : $this->snapshots()->find($perimeter, $read->snapshot, $id, $read->isPublishedFallback));
 
         return $item !== null && ! $shouldIncludeLessonShells && $this->isLessonShell($item) ? null : $item;
@@ -1718,22 +1714,28 @@ final class IndexedContractService
             : $item->sections()->where('anchor', $anchor)->first();
     }
 
-    /** @return Builder<Item> */
-    private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false): Builder
+    /**
+     * @param  list<string>|null  $recordIds
+     * @return Builder<Item>
+     */
+    private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, ?array $recordIds = null): Builder
     {
         $items = app(SharedSourceReadService::class)->productLayer(
-            Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys), $perimeter, $shouldIncludeParentPolicies,
+            app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, recordIds: $recordIds), $perimeter, $shouldIncludeParentPolicies,
         );
 
         return $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter($items, $read->freeze));
     }
 
-    /** @return Builder<Item>|Builder<ItemRevision> */
-    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, bool $shouldIncludeLessonShells = false): Builder
+    /**
+     * @param  list<string>|null  $itemIds
+     * @return Builder<Item>|Builder<ItemRevision>
+     */
+    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, bool $shouldIncludeLessonShells = false, ?array $itemIds = null): Builder
     {
         $items = $read->usesLiveIndex()
-            ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys, $shouldIncludeParentPolicies)
-            : app(SharedSourceReadService::class)->productLayer($this->readRevisions($perimeter, $read, $shouldMaterializeKeys), $perimeter, $shouldIncludeParentPolicies);
+            ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys, $shouldIncludeParentPolicies, $itemIds)
+            : app(SharedSourceReadService::class)->productLayer($this->readRevisions($perimeter, $read, $shouldMaterializeKeys, $itemIds), $perimeter, $shouldIncludeParentPolicies);
 
         if (! $shouldIncludeLessonShells) {
             $items->where(fn ($normal) => $normal->where('path', 'not like', AgentLessonService::PATH_PREFIX.'%')
@@ -1743,14 +1745,17 @@ final class IndexedContractService
         return $items;
     }
 
-    /** @return Builder<ItemRevision> */
-    private function readRevisions(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false): Builder
+    /**
+     * @param  list<string>|null  $itemIds
+     * @return Builder<ItemRevision>
+     */
+    private function readRevisions(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, ?array $itemIds = null): Builder
     {
         if ($read->snapshot === null) {
             return ItemRevision::query()->whereRaw('1 = 0');
         }
 
-        return $this->snapshots()->revisions($perimeter, $read->snapshot, $read->isPublishedFallback, $shouldMaterializeKeys);
+        return $this->snapshots()->revisions($perimeter, $read->snapshot, $read->isPublishedFallback, $shouldMaterializeKeys, $itemIds);
     }
 
     private function readItem(Item|ItemRevision $record): Item
