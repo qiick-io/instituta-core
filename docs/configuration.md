@@ -47,7 +47,7 @@ Some entries are kept whatever the settings say. General activity is kept for at
 
 **The entry limit is not a hard limit on disk space.** Minimum ages, the latest entries and legal holds take precedence. An instance that writes more than 25,000 entries a year stays above the limit, and the page says so. On MySQL 8.4, 25,000 typical entries take about 90 MB with indexes, or about 3.5 KB each.
 
-The scheduler runs `php artisan audit:prune` daily at 03:00 UTC with the saved settings. The same section shows the last result and whether the purge can run. Each scheduled run adds one `activity_purged` entry to the log. `php artisan audit:prune --dry-run` previews a purge with the saved settings, and `php artisan audit:check` explains a **Not ready** state.
+The scheduler purges the log daily at 03:00 UTC with the saved settings. One run deletes at most 20,000 entries and takes about 30 seconds; the next run continues. Run `php artisan audit:prune` to continue at once. The same section shows the last result and whether the purge can run. Each scheduled run adds one `activity_purged` entry to the log. `php artisan audit:prune --dry-run` previews a purge with the saved settings, and `php artisan audit:check` explains a **Not ready** state.
 
 ### Tamper evidence
 

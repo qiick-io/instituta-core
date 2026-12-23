@@ -8,9 +8,13 @@ use App\Services\InitialSuperAdminPasswordService;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Events\MigrationsStarted;
 use Illuminate\Database\Events\NoPendingMigrations;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Schema;
+use Qiick\Audit\Audit;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -246,3 +250,15 @@ it('stops an upgrade before the first change when the audit environment is unusa
     'not enough room to seal' => [['cache.default' => 'database', 'instituta.activity_retention.seal_max_megabytes' => -1], 'INSTITUTA_ACTIVITY_SEAL_MAX_MB'],
     'blank chain key' => [['cache.default' => 'database', 'audit.chain.key' => ''], 'audit.chain.key'],
 ]);
+
+it('lets an upgrade complete an activity log table that is not ready yet', function (): void {
+    useSharedLockStore();
+    Process::fake();
+    Schema::table('activity_log', static fn (Blueprint $table) => $table->dropIndex('activity_log_content_hash_index'));
+    DB::table('migrations')->where('migration', '2026_12_22_210000_adopt_audit_activity_log_schema')->delete();
+    expect(Audit::readiness()->isReady)->toBeFalse();
+
+    $this->artisan('instituta:upgrade')->assertSuccessful();
+
+    expect(Audit::readiness()->isReady)->toBeTrue();
+});
