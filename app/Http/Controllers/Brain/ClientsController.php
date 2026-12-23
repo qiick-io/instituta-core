@@ -48,12 +48,12 @@ final class ClientsController extends Controller
 
         $validated = $request->validated();
 
-        $company = $action->execute($user, new ClientCompanyData(
+        $company = $this->refusingTaken('slug', 'companies', fn (): Company => $action->execute($user, new ClientCompanyData(
             name: $validated['name'],
             slug: $validated['slug'],
             logo: $request->file('logo'),
             removeLogo: $request->boolean('remove_logo'),
-        ));
+        )));
 
         if ($request->expectsJson()) {
             return response()->json(['id' => $company->id, 'name' => $company->name], 201);

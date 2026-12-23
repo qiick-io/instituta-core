@@ -24,9 +24,12 @@ use App\Models\OffboardingRequest;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\VaultVersion;
+use App\Notifications\ProposalOpenedNotification;
+use App\Notifications\SyncFinishedNotification;
 use App\Services\BrainRequestScopeService;
 use App\Services\ClientErasureService;
 use App\Services\ClientExportService;
@@ -326,4 +329,21 @@ it('forbids erase outside owner perimeter and before export', function (): void 
     $this->actingAs($user)
         ->post(route('clients.export.erase', [$foreignClient, $foreignExport]))
         ->assertForbidden();
+});
+
+it('deletes the notifications about records that an erasure removes', function (): void {
+    ['org' => $org, 'user' => $user] = clientErasureOwnerContext();
+    $client = Company::factory()->client()->create(['organisation_id' => $org->id]);
+    $kept = Source::factory()->create(['organisation_id' => $org->id, 'name' => 'Handbook']);
+    $source = Source::factory()->create(['organisation_id' => $org->id, 'company_id' => $client->id, 'name' => 'Secret client']);
+    $proposal = Proposal::factory()->create(['organisation_id' => $org->id, 'company_id' => $client->id, 'source_id' => $source->id, 'title' => 'Secret plan']);
+    foreach ([new SyncFinishedNotification($kept, 1), new SyncFinishedNotification($source, 1), new ProposalOpenedNotification($proposal)] as $notification) {
+        $user->notifyNow($notification);
+    }
+
+    $this->actingAs($user);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($user->principals()->sole(), ScopeTypeEnum::Organisation, $org->id);
+    app(ClientErasureService::class)->erase(app(ClientExportService::class)->export($client, $perimeter)['request'], $user);
+
+    expect($user->notifications()->get()->pluck('data.source_id')->all())->toBe([$kept->id]);
 });

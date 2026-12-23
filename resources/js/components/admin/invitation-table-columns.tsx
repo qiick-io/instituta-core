@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { formatDateTime } from '@/lib/format';
 import invitationsRoutes from '@/routes/invitations';
 
 export type InvitationRow = {
@@ -21,8 +22,9 @@ export type InvitationRow = {
  */
 export function useInvitationTableColumns(
     canCreate: boolean,
+    timeZone: string,
 ): ColumnDef<InvitationRow>[] {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
 
     return useMemo(
         () => [
@@ -58,7 +60,12 @@ export function useInvitationTableColumns(
                 cell: ({ row }) =>
                     row.original.is_expired
                         ? t('invitations.expired')
-                        : row.original.expires_at,
+                        : formatDateTime(
+                              row.original.expires_at,
+                              { dateStyle: 'medium', timeStyle: 'short' },
+                              i18n.language,
+                              timeZone,
+                          ),
             },
             ...(canCreate
                 ? [
@@ -110,6 +117,6 @@ export function useInvitationTableColumns(
                   ]
                 : []),
         ],
-        [canCreate, t],
+        [canCreate, i18n.language, t, timeZone],
     );
 }

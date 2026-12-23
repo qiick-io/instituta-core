@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
 use Inertia\Testing\AssertableInertia;
 
 beforeEach(function (): void {
@@ -109,4 +110,28 @@ test('a model-not-found 404 shares auth so the app layout can render', function 
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->component('errors/error-page')
             ->where('auth.user.id', $user->public_id));
+});
+
+test('an unhandled exception renders the inertia error page outside debug mode', function (bool $isDebug): void {
+    config(['app.debug' => $isDebug]);
+    Route::middleware('web')->get('/__test/unhandled', static fn () => throw new LogicException('Private detail.'));
+
+    $response = $this->actingAs(User::factory()->create())->get('/__test/unhandled')->assertStatus(500);
+
+    if ($isDebug) {
+        $response->assertSee('Private detail.');
+
+        return;
+    }
+
+    $response->assertDontSee('Private detail.')
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('errors/error-page')->where('status', 500));
+})->with(['debug' => true, 'production' => false]);
+
+test('an exception while rendering the error page falls back to the default page', function (): void {
+    config(['app.debug' => false]);
+    Route::middleware('web')->get('/__test/unhandled', static fn () => throw new LogicException('Private detail.'));
+    Inertia::share('broken', static fn () => throw new LogicException('Second failure.'));
+
+    $this->get('/__test/unhandled')->assertStatus(500)->assertDontSee('Private detail.')->assertDontSee('Second failure.');
 });

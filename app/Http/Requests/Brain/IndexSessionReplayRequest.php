@@ -29,6 +29,7 @@ final class IndexSessionReplayRequest extends FormRequest
     {
         return [
             'search' => ['nullable', 'string', 'max:255'],
+            ...array_fill_keys(['principal_id', 'api_key_id', 'agent_session_id', 'tool_or_endpoint', 'date_from', 'date_to'], ['nullable', 'string']),
             'page' => ['nullable', 'integer', 'min:1'],
         ];
     }

@@ -50,6 +50,8 @@ class Principal extends Model
 
     public const string HUMAN_TYPE = 'user';
 
+    public const int NAME_MAX_LENGTH = 255;
+
     /**
      * When a person loses membership, revoke invitations they issued in that organisation.
      */
@@ -87,6 +89,17 @@ class Principal extends Model
             'expires_at' => 'datetime',
             'deactivated_at' => 'datetime',
         ];
+    }
+
+    /**
+     * A person's first and last name can each fill their own column, so together they can be longer
+     * than this one.
+     *
+     * @return Attribute<string, string>
+     */
+    protected function name(): Attribute
+    {
+        return Attribute::make(set: static fn (string $name): string => mb_substr($name, 0, self::NAME_MAX_LENGTH));
     }
 
     /** @return Attribute<PrincipalTypeEnum, PrincipalTypeEnum|string> */

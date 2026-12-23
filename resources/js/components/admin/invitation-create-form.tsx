@@ -137,7 +137,8 @@ export function InvitationCreateForm({
                                 setProductId('');
                             }}
                         >
-                            <SelectTrigger>
+                            <SelectTrigger
+ aria-label={t('invitations.scope')}>
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -165,7 +166,8 @@ export function InvitationCreateForm({
                                 value={companyId}
                                 onValueChange={setCompanyId}
                             >
-                                <SelectTrigger>
+                                <SelectTrigger
+ aria-label={t('invitations.company')}>
                                     <SelectValue
                                         placeholder={t('invitations.company')}
                                     />
@@ -196,7 +198,8 @@ export function InvitationCreateForm({
                                 value={productId}
                                 onValueChange={setProductId}
                             >
-                                <SelectTrigger>
+                                <SelectTrigger
+ aria-label={t('invitations.product')}>
                                     <SelectValue
                                         placeholder={t('invitations.product')}
                                     />

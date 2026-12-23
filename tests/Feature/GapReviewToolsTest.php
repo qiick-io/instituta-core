@@ -117,7 +117,7 @@ it('lists groups with duplicates once, most reported first, and pages through th
     expect(array_column($second['groups'], 'lead_gap_id'))->toBe([$alone->id])->and($second['next_cursor'])->toBeNull()
         ->and(array_column(gapTool('instituta_gaps', ['kind' => 'unclear'])['groups'], 'lead_gap_id'))->toBe([$alone->id]);
 
-    foreach ([['unknown' => 1], ['cursor' => 'x'], ['limit' => 26], ['gap_ids' => []], ['gap_ids' => [$lead->id], 'kind' => 'missing'], ['gap_ids' => ['1']]] as $invalid) {
+    foreach ([['unknown' => 1], ['cursor' => 'x'], ['kind' => ''], ['product_id' => ' '], ['limit' => 26], ['gap_ids' => []], ['gap_ids' => [$lead->id], 'kind' => 'missing'], ['gap_ids' => ['1']]] as $invalid) {
         expect(gapError('instituta_gaps', $invalid))->toStartWith('[validation_failed]');
     }
 });

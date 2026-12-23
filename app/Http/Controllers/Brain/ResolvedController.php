@@ -23,6 +23,7 @@ final class ResolvedController extends Controller
 
     public function __invoke(Request $request): Response
     {
+        $request->validate(['product' => ['nullable', 'string']]);
         $perimeter = $this->sessions->optionalPerimeter($request);
 
         if ($perimeter === null) {
