@@ -3,10 +3,16 @@
 declare(strict_types=1);
 
 use App\Actions\PurgeActivityAction;
+use App\Exceptions\ActivityPurgeStoppedException;
+use App\Services\ActivityPurgeLimitService;
 use App\Services\ActivityRetentionService;
 use App\Services\SettingsRepositoryService;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Qiick\Audit\Audit;
 
 // Here because a live purge with an entry limit refuses to run inside the transaction of the default suites.
 it('records whether the entry limit is unmet or the run only stopped at its budget', function (int $rowsPerRun, int $deletedRows, bool $isOverLimit): void {
@@ -41,68 +47,130 @@ function expiredActivity(): int
     return (int) DB::table('activity_log')->value('id');
 }
 
+/** Read past Laravel, so that the look itself does not change the limits. */
 function databaseTimeLimits(): array
 {
-    return (array) DB::selectOne('select @@session.max_execution_time as statement_limit, @@session.innodb_lock_wait_timeout as row_lock, @@session.lock_wait_timeout as metadata_lock');
+    return DB::connection()->getPdo()
+        ->query('select @@session.max_execution_time as statement_limit, @@session.innodb_lock_wait_timeout as row_lock, @@session.lock_wait_timeout as metadata_lock')
+        ->fetch(PDO::FETCH_ASSOC);
 }
 
-it('starts no query on the activity log after the deadline and still releases the purge lock', function (): void {
+function skipUnlessMysql(): void
+{
     if (DB::getDriverName() !== 'mysql') {
-        $this->markTestSkipped('The time limits apply to MySQL and PostgreSQL.');
+        test()->markTestSkipped('SQLite has no lock waits or session limits.');
     }
+}
 
-    $id = expiredActivity();
-    $queries = [];
-    DB::listen(function (QueryExecuted $query) use (&$queries): void {
-        $queries[] = $query->sql;
+function blockerConnection(): Connection
+{
+    config(['database.connections.blocker' => config('database.connections.'.DB::getDefaultConnection())]);
+    test()->beforeApplicationDestroyed(static fn () => DB::purge('blocker'));
+
+    return DB::connection('blocker');
+}
+
+it('starts no delete after the deadline, neither the first nor a later one', function (string $lastQueryInTime, int $deletedRows): void {
+    expiredActivity();
+    activity('default')->log('also expired');
+    DB::table('activity_log')->update(['created_at' => now('UTC')->subDays(400)]);
+    config(['audit.prune.chunk_size' => 1]);
+    app(ActivityRetentionService::class)->applyPolicy();
+    $isLate = false;
+    DB::listen(function (QueryExecuted $query) use (&$isLate, $lastQueryInTime): void {
+        $isLate = $isLate || preg_match($lastQueryInTime, $query->sql) === 1;
     });
-    $purge = new PurgeActivityAction(app(ActivityRetentionService::class), function () use (&$queries): int {
-        // The first look at the log takes longer than the whole run may.
-        return array_any($queries, static fn (string $sql): bool => str_contains($sql, 'distinct')) ? 31_000_000_000 : 0;
+    $limits = new ActivityPurgeLimitService(static function () use (&$isLate): int {
+        return $isLate ? 31_000_000_000 : 0;
     });
 
-    expect(fn () => $purge->execute())->toThrow(RuntimeException::class, 'time limit');
-
-    expect(array_filter($queries, static fn (string $sql): bool => str_starts_with($sql, 'delete from `activity_log`')))->toBe([])
-        ->and(DB::table('activity_log')->where('id', $id)->exists())->toBeTrue()
-        ->and(app(ActivityRetentionService::class)->lastPurge())->toMatchArray(['isSuccessful' => false, 'deletedRows' => null]);
+    expect(fn () => $limits->run(static fn () => Audit::prune()))->toThrow(ActivityPurgeStoppedException::class, 'time limit')
+        ->and(DB::table('activity_log')->count())->toBe(2 - $deletedRows)
+        ->and(DB::table('cache_locks')->count())->toBe(0);
 
     app(PurgeActivityAction::class)->execute();
-    expect(DB::table('activity_log')->where('id', $id)->exists())->toBeFalse();
-});
+    expect(app(ActivityRetentionService::class)->lastPurge())->toMatchArray(['isSuccessful' => true, 'deletedRows' => 2 - $deletedRows]);
+})->with([
+    'slow first look at the log' => ['/^select distinct/', 0],
+    'slow first delete' => ['/^delete from .activity_log/', 1],
+]);
 
-it('gives up on a locked entry, restores the session limits and lets the next run continue', function (): void {
-    if (DB::getDriverName() !== 'mysql') {
-        $this->markTestSkipped('The time limits apply to MySQL and PostgreSQL.');
+it('gives up on a locked entry without limiting the release of the purge lock on the same connection', function (string $lockTable): void {
+    skipUnlessMysql();
+    config(['cache.stores.database.lock_table' => $lockTable]);
+    if (! Schema::hasTable($lockTable)) {
+        DB::statement("create table {$lockTable} like cache_locks");
     }
-
     $id = expiredActivity();
     $before = databaseTimeLimits();
-    $during = null;
-    DB::listen(function (QueryExecuted $query) use (&$during): void {
-        if ($during === null && str_contains($query->sql, 'distinct')) {
-            $during = [];
-            $during = databaseTimeLimits();
+    $duringPurge = $atLockRelease = [];
+    DB::listen(function (QueryExecuted $query) use (&$duringPurge, &$atLockRelease, $lockTable): void {
+        if (str_starts_with($query->sql, 'select distinct `log_name`')) {
+            $duringPurge[] = databaseTimeLimits();
+        } elseif (preg_match("/^delete from .{$lockTable}. where .*owner/", $query->sql) === 1) {
+            $atLockRelease[] = databaseTimeLimits();
         }
     });
-    config(['database.connections.blocker' => config('database.connections.'.DB::getDefaultConnection())]);
-    $blocker = DB::connection('blocker');
+    $blocker = blockerConnection();
     $blocker->beginTransaction();
     $blocker->table('activity_log')->where('id', $id)->lockForUpdate()->first();
     $startedAt = hrtime(true);
 
     try {
-        expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(RuntimeException::class, 'time limit');
+        expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(ActivityPurgeStoppedException::class, 'database timeout');
     } finally {
         $blocker->rollBack();
-        DB::purge('blocker');
     }
 
-    expect((hrtime(true) - $startedAt) / 1e9)->toBeLessThan(8)
-        ->and($during)->toBe(['statement_limit' => 8000, 'row_lock' => 2, 'metadata_lock' => 2])
+    expect((hrtime(true) - $startedAt) / 1e9)->toBeLessThan(12)
+        ->and($duringPurge)->toBe([['statement_limit' => 10000, 'row_lock' => 5, 'metadata_lock' => 5]])
+        ->and($atLockRelease)->toBe([$before])
         ->and(databaseTimeLimits())->toBe($before)
-        ->and(app(ActivityRetentionService::class)->lastPurge())->toMatchArray(['isSuccessful' => false]);
+        ->and(DB::table($lockTable)->count())->toBe(0)
+        ->and(app(ActivityRetentionService::class)->lastPurge())->toMatchArray(['isSuccessful' => false, 'deletedRows' => null]);
 
     app(PurgeActivityAction::class)->execute();
     expect(DB::table('activity_log')->where('id', $id)->exists())->toBeFalse();
+})->with(['cache_locks', 'activity_log_locks']);
+
+it('reports why the purge failed when its outcome cannot be recorded either', function (): void {
+    skipUnlessMysql();
+    $id = expiredActivity();
+    $before = databaseTimeLimits();
+    Log::spy();
+    $blocker = blockerConnection();
+    $blocker->unprepared('lock tables activity_log write');
+    $startedAt = hrtime(true);
+
+    try {
+        expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(ActivityPurgeStoppedException::class, 'database timeout');
+    } finally {
+        $blocker->unprepared('unlock tables');
+    }
+
+    // Five seconds for the purge and five for its outcome.
+    expect((hrtime(true) - $startedAt) / 1e9)->toBeLessThan(15)
+        ->and(databaseTimeLimits())->toBe($before);
+    Log::shouldHaveReceived('error')->once()->withArgs(fn (string $message, array $context): bool => str_contains($message, 'could not be recorded') && $context['is_successful'] === false);
+
+    app(PurgeActivityAction::class)->execute();
+    expect(DB::table('activity_log')->where('id', $id)->exists())->toBeFalse();
+});
+
+it('leaves no limit active when setting them fails halfway', function (): void {
+    skipUnlessMysql();
+    expiredActivity();
+    $before = databaseTimeLimits();
+    $hasFailed = false;
+    DB::listen(function (QueryExecuted $query) use (&$hasFailed): void {
+        if (! $hasFailed && str_starts_with($query->sql, 'set session innodb_lock_wait_timeout')) {
+            $hasFailed = true;
+
+            throw new RuntimeException('failed halfway');
+        }
+    });
+
+    expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(RuntimeException::class, 'failed halfway')
+        ->and(databaseTimeLimits())->toBe($before)
+        ->and(DB::table('cache_locks')->count())->toBe(0);
 });
