@@ -260,6 +260,7 @@ final readonly class AgentLessonService
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'State whether the lesson removes a check or step. Explain any removal in the decision note.');
         }
         $this->screening->assertSafe([$note]);
+        $this->screening->assertNoInlineCredentials([(string) $note]);
 
         $data = AgentLessonData::fromInput(['kind' => 'lesson', ...$this->reviewFields($review)]);
         if ($data->productId !== $lesson->product_id || $data->situation !== $lesson->situation

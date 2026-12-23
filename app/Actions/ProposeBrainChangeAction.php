@@ -188,7 +188,7 @@ final class ProposeBrainChangeAction
 
             $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;
             $path = $payload->pathFor($isNative);
-            if ($isNative && $isCreate && AgentLessonTaskRecordService::isTaskRecordPath($path)) {
+            if ($isNative && $payload->action !== ProposalActionEnum::Delete && AgentLessonTaskRecordService::isTaskRecordPath($item->path ?? $path)) {
                 // Agents save these unasked and a Direct scope publishes them at once, so they get the screen of a lesson.
                 $this->screening->assertNoInlineCredentials([$payload->title, $path, (string) $payload->area, (string) $payload->body]);
             }

@@ -368,3 +368,34 @@ it('holds a report over MCP to the limits of the REST endpoint', function (): vo
     HttpBrainServer::tool(InstitutaFeedbackTool::class, [...$report, 'related' => [['item' => 'rules/coding', 'anchor' => '']]])->assertOk();
     expect(GapReport::query()->sole()->related[0]['anchor'])->toBeNull();
 });
+
+it('refuses a credential inside a sentence over MCP and REST before storing a report', function (array $fields): void {
+    request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
+    $report = ['kind' => 'missing', 'summary' => 'No rule on test logins', ...$fields];
+
+    HttpBrainServer::tool(InstitutaFeedbackTool::class, $report)->assertHasErrors(['[invalid_change] Remove secrets or personal data'])->assertDontSee('hunter2');
+    $this->postJson('/api/v1/gaps', $report, $this->headers)->assertUnprocessable()
+        ->assertJsonPath('error', 'invalid_change')->assertDontSee('hunter2');
+
+    expect(GapReport::query()->count())->toBe(0);
+    Notification::assertNothingSent();
+})->with([
+    'summary' => [['summary' => 'The login failed because password: hunter2-not-real was in use.']],
+    'question' => [['question' => 'Why does password: hunter2-not-real fail?']],
+    'anchor' => [['related' => [['item' => 'rules/coding', 'anchor' => 'password: hunter2-not-real']]]],
+    'item' => [['related' => [['item' => 'password: hunter2-not-real']]]],
+    'later item' => [['related' => [['item' => 'rules/coding'], ['item' => 'password: hunter2-not-real', 'anchor' => 'rules']]]],
+]);
+
+it('names the position of an unavailable related item and never repeats what was sent', function (): void {
+    request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
+
+    foreach ([['item' => 'hunter2-not-real'], ['item' => 'rules/coding', 'anchor' => 'hunter2-not-real']] as $entry) {
+        $report = ['kind' => 'missing', 'summary' => 'No rule on test logins', 'related' => [['item' => 'rules/coding'], $entry]];
+        HttpBrainServer::tool(InstitutaFeedbackTool::class, $report)->assertHasErrors(['[not_found] A related item or section is not in your perimeter: related.1.'])->assertDontSee('hunter2');
+        $this->postJson('/api/v1/gaps', $report, $this->headers)->assertUnprocessable()->assertJsonPath('error', 'not_found')->assertDontSee('hunter2');
+    }
+    expect(GapReport::query()->count())->toBe(0);
+});

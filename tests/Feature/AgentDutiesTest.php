@@ -12,16 +12,19 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\AgentLessonSignalEnum;
 use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
+use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemRevision;
+use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\AgentLessonService;
 use App\Services\Mcp\McpAgentBriefingService;
+use App\Services\SessionPerimeterService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -216,6 +219,68 @@ it('refuses secrets and personal data in a task record before storing it', funct
     'password in another spelling of the folder' => ['The login used password: hunter2-not-real there.', 'Return reply', 'Tasks/Return-reply.md'],
     'phone number' => ['The customer called from 202-555-0143.'],
     'private key' => ["The log showed:\n-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----"],
+]);
+
+it('refuses a credential in a later change of a task record and leaves other folders alone', function (string $mode): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    $secret = 'The login failed because password: hunter2-not-real was in use.';
+    $call = fn (array $arguments): array => dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => $arguments])->json('result');
+    $create = fn (string $path, string $body): array => $call(['action' => 'create', 'target' => 'native', 'title' => 'Return reply', 'path' => $path, 'body' => $body])['structuredContent'];
+    $create('tasks/return-reply.md', "# Return reply\n\nA reply was drafted.\n\n## Result\n\nThe reply was corrected.");
+    // Ordinary documents can explain a setting.
+    expect($create('help/login.md', 'Set password: example in the file.')['status'])->toBe('applied');
+
+    $item = Item::query()->where('path', 'tasks/return-reply.md')->sole();
+    $base = ['action' => 'update', 'title' => $item->title, 'path' => $item->path, 'stable_key' => $item->stable_key, 'source_id' => $item->source_id,
+        'base_revision_id' => $item->citation()['revision_id'], 'base_content_hash' => $item->content_hash];
+    $section = $item->sections()->where('heading', 'Result')->sole();
+    $this->organisation->forceFill(['native_publish_mode' => $mode])->save();
+    $proposals = Proposal::query()->count();
+
+    foreach ([
+        ['body' => $secret], ['title' => $secret, 'body' => 'Clean text.'],
+        ['body' => "## Result\n\n".$secret, 'section_anchor' => $section->anchor, 'base_section_hash' => ItemSection::hashOf($section->markdown)],
+    ] as $change) {
+        $result = $call([...$base, ...$change]);
+        expect($result['isError'])->toBeTrue()->and($result['content'][0]['text'])->toContain('[invalid_change]', 'Remove secrets')->not->toContain('hunter2');
+    }
+    expect(Proposal::query()->count())->toBe($proposals)->and($item->fresh()->content_hash)->toBe($item->content_hash)
+        ->and($call([...$base, 'body' => 'The password section was corrected.'])['isError'])->toBeFalse();
+})->with(['direct', 'always_review']);
+
+it('does not restore an earlier version of a task record that quotes a credential', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    $call = fn (array $arguments): array => dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => $arguments])->json('result');
+    $call(['action' => 'create', 'target' => 'native', 'title' => 'Return reply', 'path' => 'tasks/return-reply.md', 'body' => 'A reply was drafted.']);
+    $item = Item::query()->where('path', 'tasks/return-reply.md')->sole();
+    $original = $item->citation()['revision_id'];
+    $identity = ['title' => $item->title, 'path' => $item->path, 'stable_key' => $item->stable_key, 'source_id' => $item->source_id];
+    expect($call([...$identity, 'action' => 'update', 'body' => 'The reply was corrected.', 'base_revision_id' => $original, 'base_content_hash' => $item->content_hash])['isError'])->toBeFalse();
+    $restore = [...$identity, 'action' => 'restore', 'base_revision_id' => $item->fresh()->citation()['revision_id'], 'restore_revision_id' => $original];
+    // Stored before this check existed.
+    DB::table('item_revisions')->where('id', $original)->update(['native_markdown' => 'The login used password: hunter2-not-real there.']);
+
+    $result = $call($restore);
+    expect($result['isError'])->toBeTrue()->and($result['content'][0]['text'])->toContain('[invalid_change]', 'Remove secrets')->not->toContain('hunter2')
+        ->and($item->fresh()->citation()['revision_id'])->toBe($restore['base_revision_id']);
+
+    // The same restore works once the text is clean, so the credential is the reason for the refusal.
+    DB::table('item_revisions')->where('id', $original)->update(['native_markdown' => 'A reply was drafted.']);
+    expect($call($restore)['isError'])->toBeFalse();
+});
+
+it('does not publish a waiting task record that quotes a credential', function (string $path, bool $isRefused): void {
+    // Stored before this check existed.
+    $proposal = dutyProposal($path, ['action' => 'create', 'title' => 'Return reply', 'body' => 'The login used password: hunter2-not-real there.', 'api_key_id' => ApiKey::query()->sole()->id, 'client_kind' => 'api_key']);
+    $this->actingAs($this->owner)->withSession([SessionPerimeterService::SESSION_SCOPE_TYPE => 'product', SessionPerimeterService::SESSION_SCOPE_ID => $this->product->id]);
+    $response = $this->patch(route('review.proposals.update', $proposal), ['status' => 'accepted']);
+
+    $isRefused ? $response->assertSessionHasErrors() : $response->assertSessionHasNoErrors();
+    expect(Item::query()->where('path', $path)->exists())->toBe(! $isRefused)
+        ->and($proposal->fresh()->status->value)->toBe($isRefused ? 'open' : 'accepted');
+})->with([
+    'task record' => ['tasks/return-reply.md', true],
+    'ordinary document' => ['help/login.md', false],
 ]);
 
 it('asks for no task record from a key that cannot save one, whichever key asked first', function (): void {

@@ -97,6 +97,7 @@ final readonly class ResolveGapAction
     private function store(McpReviewActorData $actor, #[\SensitiveParameter] ResolveGapData $payload, ?IdempotencyKeyData $idempotency, Closure $audit): array
     {
         $this->screening->assertSafe([$payload->missing, $payload->couldAnswerRole]);
+        $this->screening->assertNoInlineCredentials([(string) $payload->missing, (string) $payload->couldAnswerRole]);
         // A draft that lost a source must not block a new result.
         app(WithdrawUnsupportedGapDraftsAction::class)->execute($actor->key->organisation_id);
 

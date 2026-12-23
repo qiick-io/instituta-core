@@ -368,7 +368,7 @@ The receipt includes the proposal ID, status, review URL for an open draft, serv
 2. Open it with `instituta_read`, the `stable_key` of the answer and no `session`.
 3. Send `item.id` and `item.citation.revision_id` as `evidence`, and the item ID as `occurrence_ref`.
 
-A record holds two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. It never holds names, contact or customer details, secrets, or text copied from a ticket, log, message, document or search result. The server refuses secrets, personal data and never-ingest terms that it detects, and cannot detect all of them. A native create under `tasks/` gets the same credential check as a lesson, so `password: …` inside a sentence is refused with `invalid_change`.
+A record holds two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. It never holds names, contact or customer details, secrets, or text copied from a ticket, log, message, document or search result. The server refuses secrets, personal data and never-ingest terms that it detects, and cannot detect all of them. Every native create, update and restore under `tasks/` gets the same credential check as a lesson, so `password: …` inside a sentence is refused with `invalid_change`. The check runs again on the whole text at publication. Documents in other folders can show such examples.
 
 The record is an ordinary native note, marked as untrusted. It gets the default visibility of the product's native store, Internal unless an owner changed it, so a Public reader of the product does not see it. **In a Direct scope it is published without review** to everyone who can read the product at that visibility. The lesson still waits for a person. With **Always review**, or **Direct for publishers** without publish access, the record stays `open`. It cannot be cited before a person accepts it, so the agent skips the lesson and says so. The key must be able to write to `tasks` at that visibility. A key limited to folders therefore needs `tasks` as well as `agent-lessons`. Otherwise `agent_duties` and the refusals tell the agent to skip a lesson about a task that has no record.
 
@@ -410,9 +410,9 @@ The decision operation was retired before the beta API contract freeze. Its comp
 
 For an agent that finds something missing or wrong but cannot write the fix (#229).
 
-**Body:** `kind` (`missing`: nothing answers the question; `contradiction`: two entries disagree; `unclear`; `outdated`), `summary` (one line, required), `question` (what led there), `related` (at most 10 `{item, anchor?}`, item by id, stable_key or path). `summary` and `question` have at most 2,000 characters, `item` 512 and `anchor` 255. A longer value returns `validation_failed`.
+**Body:** `kind` (`missing`: nothing answers the question; `contradiction`: two entries disagree; `unclear`; `outdated`), `summary` (one line, required), `question` (what led there), `related` (at most 10 `{item, anchor?}`, item by id, stable_key or path). `summary` and `question` have at most 2,000 characters, `item` 512 and `anchor` 255. A longer value returns `validation_failed`. A credential inside a sentence, such as `password: …`, returns `invalid_change`. Mask it as `[redacted]` or `***`.
 
-**Behaviour:** open to any key with `brain:read`, guests included: a report changes nothing in the brain. Related items and anchors must be inside the reporter's perimeter (otherwise `not_found`, and nothing is stored), so a report never names what the reporter cannot read. The report is stored for the scope, the organisation's users are notified, and the scope's **owners** see it on the Gaps page, where they turn it into a proposal (the propose drawer, prefilled; storing the proposal closes the report as `converted`) or dismiss it. Audited like every call.
+**Behaviour:** open to any key with `brain:read`, guests included: a report changes nothing in the brain. Related items and anchors must be inside the reporter's perimeter (otherwise `not_found` with the position, such as `related.0`, never the submitted text, and nothing is stored), so a report never names what the reporter cannot read. The report is stored for the scope, the organisation's users are notified, and the scope's **owners** see it on the Gaps page, where they turn it into a proposal (the propose drawer, prefilled; storing the proposal closes the report as `converted`) or dismiss it. Audited like every call.
 
 **Returns:** `201` with the report's `id`, `kind`, `status` (`open`), `summary` and `related`.
 
@@ -474,7 +474,7 @@ Owners work through reported gaps from their own agent (#753). Both tools are MC
 
 Grouping uses no model. Reports are duplicates when kind, normalised summary and visible related items match. A report joins a group when the kind matches the lead and they share at least 70% of their distinct words, or at least 50% and a related item. A group holds at most 25 reports. Groups are computed for the caller and have no stored ID.
 
-**`instituta_gap_resolve`** needs `brain-review:write`. It takes `gap_ids` (1 to 25 open gaps), `outcome`, and optional `could_answer_principal_id` and `could_answer_role` (80 characters).
+**`instituta_gap_resolve`** needs `brain-review:write`. It takes `gap_ids` (1 to 25 open gaps), `outcome`, and optional `could_answer_principal_id` and `could_answer_role` (80 characters). A credential inside a sentence of `missing` or `could_answer_role` returns `invalid_change`.
 
 | `outcome` | Also send | Result |
 |---|---|---|
@@ -565,7 +565,7 @@ The server computes each summary from the diff and stored records:
 | High | `governing`, `authoritative`, `classification_changed`, `visibility_changed`, `area_changed`, `deletes`, `restores`, `hidden_characters`, `commands`, `embedded_content`, `citation_changed`, `base_changed`, `path_taken`, `overlapping_proposal`, `change_unavailable` |
 | Medium | `new_links`, `updates_existing`, `no_verified_source`, `other_type`, `long_document` (a new note above 40 lines) |
 
-**`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. It changes no proposal or gap.
+**`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. A credential inside a sentence of a note returns `invalid_change`. It changes no proposal or gap.
 
 - The answer has `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`. If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `four_eyes`, `permission`, `expired`, `change_unavailable`, `high_risk_alone`, `conflicting_change` and `too_many_documents`.
 - A high-risk proposal must be alone. Two approvals for the same document are refused. Every document of a batch counts towards the limit of 20. An expired batch can only be rejected.

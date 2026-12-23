@@ -72,6 +72,14 @@ it('rejects control characters in the free-text filters of the other list reques
     }
 });
 
+it('never repeats an unknown query key in the refusal', function (string $path): void {
+    $this->getJson($path.'?'.http_build_query(['scope' => 'x', 'q' => 'teal', 'password:hunter2-not-real' => "\0"]), $this->headers)
+        ->assertStatus(422)
+        ->assertJsonPath('message', 'A field contains control characters.')
+        ->assertJsonValidationErrors(['query'])
+        ->assertDontSee('hunter2');
+})->with(['/api/v1/search', '/api/v1/items', '/api/v1/context', '/api/v1/changes']);
+
 it('accepts clean filter values without a validation error', function (): void {
     $this->getJson('/api/v1/items?'.http_build_query(['scope' => $this->scope, 'area' => 'rules']), $this->headers)
         ->assertOk();

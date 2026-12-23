@@ -521,7 +521,7 @@ it('hides lesson citations and notes from a reviewer without the underlying acce
     endingMcp('instituta_feedback', $citation)->assertJsonPath('result.structuredContent.status', 'open');
     GapReport::query()->where('summary', 'They disagree.')->delete();
     endLesson($lesson, ['decision' => 'fixed_at_source', 'note' => 'The help article states the condition.', 'reference' => $this->evidence['item_id']])->assertSessionHasNoErrors();
-    endingMcp('instituta_feedback', $citation)->assertSee('[not_found] A related item or section is not in your perimeter: '.$lesson->item_id.'#lesson.', false);
+    endingMcp('instituta_feedback', $citation)->assertSee('[not_found] A related item or section is not in your perimeter: related.0.', false);
     Item::query()->whereKey($this->evidence['item_id'])->delete();
     // Another item under the same key must not unlock the note.
     Item::factory()->for($this->source)->create(['company_id' => $this->company->id, 'product_id' => $this->product->id, 'stable_key' => $this->evidence['item_id'], 'path' => 'decoy.md']);
