@@ -121,13 +121,14 @@ final class UpdateProposalStatusAction
         });
 
         if ($proposal->materialisation_status === ProposalMaterialisationStatusEnum::Pending) {
-            MaterialiseProposalJob::dispatch($proposal->id);
+            // A confirmed set decides inside its own transaction: a worker must not start before it commits.
+            MaterialiseProposalJob::dispatch($proposal->id)->afterCommit();
         }
 
-        rescue(fn () => app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
+        DB::afterCommit(static fn () => rescue(static fn () => app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
             $proposal,
             new ProposalResolvedNotification($proposal, $payload->status),
-        ));
+        )));
 
         return $proposal->refresh();
     }

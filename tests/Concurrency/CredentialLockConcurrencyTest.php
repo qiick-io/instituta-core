@@ -23,6 +23,7 @@ use App\Enums\OffboardingStatusEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Enums\SourceProviderEnum;
 use App\Models\ApiKey;
@@ -36,6 +37,7 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
+use App\Models\ReviewDecisionSet;
 use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
@@ -777,3 +779,81 @@ it('lets a revocation win over the replay hash upgrade, whichever starts first',
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
         ->and($hash())->toBeNull()->and($key->fresh()?->revoked_at)->not->toBeNull();
 })->with(['upgrade first' => true, 'revocation first' => false]);
+
+/** Two open proposals of one owner and a call that prepares a set for one of them with any of two keys. @return array{Organisation, User, list<Proposal>, Closure(int, Proposal): string} */
+function concurrencyReview(): array
+{
+    config(['instituta.mcp.enabled' => true]);
+    Queue::fake();
+    $organisation = Organisation::factory()->create(['native_publish_mode' => 'always_review']);
+    $owner = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $native = app(ProvisionNativeSourceAction::class)->execute($organisation, $owner);
+    $proposals = array_map(static fn (string $path): Proposal => Proposal::factory()->for($organisation)->for($native)->create([
+        'scope_id' => $organisation->id, 'path' => $path, 'area' => 'inbox', 'action' => ProposalActionEnum::Create, 'status' => ProposalStatusEnum::Open,
+        'body' => "# Note\n\nText.", 'proposed_by_principal_id' => $principal->id, 'client_kind' => 'web', 'frontmatter_changes' => null,
+    ]), ['one.md', 'two.md']);
+    $keys = array_map(static fn (): string => app(CreateApiKeyAction::class)->execute(
+        principal: $principal, name: 'review agent', scopeType: ScopeTypeEnum::Organisation, scopeId: $organisation->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, scopes: ['brain:read', 'brain-review:write'], createdBy: $owner,
+    )['plain'], [0, 1]);
+    $prepare = fn (int $key, Proposal $proposal): string => (string) test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => [
+        'name' => 'instituta_review_prepare', 'arguments' => ['decisions' => [['proposal_id' => $proposal->id, 'decision' => 'approve']]],
+    ]], ['Authorization' => 'Bearer '.$keys[$key], 'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25'])
+        ->json('result.content.0.text');
+
+    return [$organisation, $owner, $proposals, $prepare];
+}
+
+function concurrencyConfirm(User $owner): string
+{
+    $set = ReviewDecisionSet::query()->where('user_id', $owner->id)->latest('id')->firstOrFail();
+    app('request')->attributes->remove('instituta.api_key');
+
+    return (string) test()->actingAs($owner)->post(route('review.decisions.confirm', $set), ['entry_ids' => $set->entries()->pluck('id')->all()])->getStatusCode();
+}
+
+it('keeps the limit of waiting decision sets when two keys prepare at once', function (): void {
+    [$organisation, , [$one, $two], $prepare] = concurrencyReview();
+    $prepare(0, $one);
+    $prepare(1, $one);
+
+    $result = raceSessions(fn () => $prepare(0, $one), fn (): string => $prepare(1, $two));
+
+    expect($result['outcome'])->toStartWith('ok:[rate_limited]')
+        ->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->count())->toBe(3);
+});
+
+it('applies nothing when the preparing key is revoked while the confirmation waits', function (): void {
+    [$organisation, $owner, [$one], $prepare] = concurrencyReview();
+    $prepare(0, $one);
+    $key = ApiKey::query()->findOrFail(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole()->api_key_id);
+
+    $result = raceSessions(fn () => app(RevokeApiKeyAction::class)->execute($key), fn (): string => concurrencyConfirm($owner));
+
+    expect($result['outcome'])->toBe('ok:302')->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Open)
+        ->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole()->state)->toBe(ReviewDecisionSetStateEnum::Waiting);
+});
+
+it('confirms after another publication that commits while it waits', function (): void {
+    [, $owner, [$one], $prepare] = concurrencyReview();
+    $prepare(0, $one);
+
+    $result = raceSessions(fn () => SuperAdminMutex::acquire(DB::connection()), fn (): string => concurrencyConfirm($owner));
+
+    expect($result['outcome'])->toBe('ok:302')->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Accepted);
+});
+
+it('applies a decision once when it is made on its own page while the set waits', function (): void {
+    [$organisation, $owner, [$one], $prepare] = concurrencyReview();
+    $prepare(0, $one);
+
+    $result = raceSessions(function () use ($organisation, $one): void {
+        SuperAdminMutex::acquire(DB::connection());
+        Organisation::query()->lockForUpdate()->findOrFail($organisation->id);
+        $one->forceFill(['status' => ProposalStatusEnum::Rejected, 'body' => null])->save();
+    }, fn (): string => concurrencyConfirm($owner));
+
+    expect($result['outcome'])->toBe('ok:302')->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Rejected)
+        ->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole()->state)->toBe(ReviewDecisionSetStateEnum::Stale);
+});

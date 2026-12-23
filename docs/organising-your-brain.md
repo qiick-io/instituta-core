@@ -144,7 +144,7 @@ An eligible owner key can request native trust, visibility or company-level shar
 
 Owners can ask their own AI agent what is missing in the brain and let it prepare answers. The agent works over MCP and Instituta needs no AI provider for it.
 
-1. In **Settings → API keys**, create a key and set **Gap review (MCP tools)** to Read or Write. Only an owner of the scope sees this permission. Add Brain Write if the agent should save drafts. When you connect an app instead, choose the same permission on the consent page.
+1. In **Settings → API keys**, create a key and set **Review with your agent (MCP tools)** to Read or Write. Only an owner of the scope sees this permission. Add Brain Write if the agent should save drafts. When you connect an app instead, choose the same permission on the consent page.
 2. Ask the agent what is missing. It lists similar reports as one topic with the number of reports.
 3. Ask it to resolve a topic. It searches your sources and saves a draft that quotes them, or records in one line what no source says and who could answer.
 4. Open the link it gives you. The proposal shows the change and every quoted source, and marks a source that changed since. Check that the quotes support the text, then accept or reject.
@@ -152,6 +152,28 @@ Owners can ask their own AI agent what is missing in the brain and let it prepar
 The published item stays limited to people and keys that can read all the quoted sources. If a source is removed before you decide, Instituta withdraws the draft and leaves the gap open.
 
 Accepting the proposal closes the gaps it answers. After a rejection they stay open. The agent cannot approve its own draft, and it cannot draft changes to rules or decisions. For those, use the gap to open a proposal yourself. If your scope requires a second reviewer, someone other than the creator of the key must decide.
+
+### Reviewing proposals with your agent
+
+You can review everything from your own AI agent and open Instituta only to confirm. Use the same key as for gaps, with **Review with your agent (MCP tools)** set to Write.
+
+1. Ask the agent what is waiting. It tells you how many proposals and gaps are open and groups the proposals by risk.
+2. Go through them. For each proposal the agent reads you one sentence that Instituta wrote from the actual change, and can show the changed lines.
+3. Say what you want, for example "approve the first three, reject the last one". The agent prepares the list and gives you a link.
+4. Open the link while you are signed in. Check the list, untick what you do not want and confirm once with your passkey, or your password and an authenticator code. The link works for 30 minutes and only for you.
+5. The agent reads the results and tells you what was applied.
+
+Instituta computes the risk from the change, not from what the proposer says:
+
+- **High:** rules, decisions and authoritative content, changes to who can see or follow a document, deletions and restores, commands, images and other embedded content, hidden characters, a source or document that changed in the meantime, and changes that compete with another open proposal.
+- **Medium:** other changes to an existing document, new documents without a checked source, and new links.
+- **Low:** a short new note with checked sources and no links.
+
+Risk helps you decide what to read first. It never approves anything, and a low risk does not mean that the text is true.
+
+A high-risk proposal must be confirmed in a list of its own. Two changes to the same document cannot be approved in one list. If anything on the list changes before you confirm, nothing is applied and the agent has to prepare it again. If one entry can no longer be applied, it stays open and the others go through. Agent lessons are not part of these lists: review each one on its own page. If your scope requires a second reviewer, you cannot approve what your own keys proposed.
+
+The same summary and risk appear under **Review → Proposals**, where you can filter by risk. If an administrator turned the assistant on, **Explain with AI** on a proposal sends the summary and the changed lines to the AI provider of your instance. The explanation can be wrong and changes nothing.
 
 ### Reviewing agent lessons
 

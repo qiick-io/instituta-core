@@ -15,6 +15,7 @@ use App\Data\UpdateProposalStatusData;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
+use App\Enums\ProposalRiskEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Http\Controllers\Controller;
@@ -36,6 +37,7 @@ use App\Services\GapReportQueryService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalDiffService;
 use App\Services\ProposalQueryService;
+use App\Services\ProposalSummaryService;
 use App\Services\SessionPerimeterService;
 use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Http\RedirectResponse;
@@ -53,12 +55,15 @@ final class ProposalsController extends Controller
     /** Keeps the rest of a group reachable after its draft was decided and, on rejection, deleted. */
     private const string SIMILAR_LESSONS = 'similar_lesson_proposals';
 
+    private const int RISK_FILTERED_PROPOSALS = 100;
+
     public function __construct(
         private readonly SessionPerimeterService $sessions,
         private readonly ProposalQueryService $proposals,
         private readonly UpdateProposalStatusAction $updateStatus,
         private readonly ProposeBrainChangeAction $propose,
         private readonly ProposalDiffService $diffs,
+        private readonly ProposalSummaryService $summaries,
         private readonly GapReportQueryService $gapReports,
         private readonly DecideGapReportAction $decideGap,
         private readonly AgentLessonDraftGroupService $lessonGroups,
@@ -71,10 +76,16 @@ final class ProposalsController extends Controller
         $status = $request->statusFilter();
         $person = $request->user();
         $policy = app(NativePublishingPolicyService::class);
-        $page = $perimeter === null ? null : $this->proposals->listForUi($perimeter, $status, $request->string('search')->trim()->substr(0, 200)->toString());
+        $risk = $request->riskFilter();
+        [$riskIds, $isRiskPartial] = $perimeter === null || $risk === null ? [null, false] : $this->entriesWithRisk($perimeter, $risk);
+        $page = $perimeter === null ? null : $this->proposals->listForUi($perimeter, $status, $request->string('search')->trim()->substr(0, 200)->toString(), $riskIds);
+        $rowIds = array_values(array_filter(array_column($page?->items() ?? [], 'id'), is_string(...)));
 
         return Inertia::render('brain/proposals', [
             'proposals' => $page?->items() ?? [],
+            'risks' => $perimeter === null || $status !== ProposalStatusEnum::Open ? [] : $this->summaries->risks($perimeter, $rowIds),
+            'riskFilter' => $risk?->value,
+            'isRiskPartial' => $isRiskPartial,
             'similarLessonCounts' => $perimeter !== null && $status === ProposalStatusEnum::Open && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
                 ? $this->lessonGroups->similarCounts($perimeter)
                 : [],
@@ -86,6 +97,19 @@ final class ProposalsController extends Controller
             'nativePolicyRequests' => $perimeter === null || ! $person instanceof User ? [] : $policy->policyRequests($perimeter, $person),
             'publishingScopeId' => $perimeter?->scopeId,
         ]);
+    }
+
+    /**
+     * Risk is computed on read, so the filter looks at the newest open proposals only.
+     *
+     * @return array{list<string>, bool}
+     */
+    private function entriesWithRisk(PerimeterData $perimeter, ProposalRiskEnum $risk): array
+    {
+        $newest = $this->proposals->modelsInPerimeter($perimeter, ProposalStatusEnum::Open, self::RISK_FILTERED_PROPOSALS + 1);
+        $ids = array_values($newest->take(self::RISK_FILTERED_PROPOSALS)->map(static fn (Proposal $proposal): string => $proposal->id)->all());
+
+        return [array_keys($this->summaries->risks($perimeter, $ids), $risk->value, true), $newest->count() > self::RISK_FILTERED_PROPOSALS];
     }
 
     public function show(Request $request, string $proposal): Response
@@ -155,9 +179,14 @@ final class ProposalsController extends Controller
             ? $this->lessonGroup($request, $perimeter, $model, $lesson, $canDecide)
             : null;
 
+        $diff = $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter);
+        $summary = $model?->status !== ProposalStatusEnum::Open || $isLesson ? null
+            : $this->summaries->describe($perimeter, collect([$model]))[$model->id] ?? null;
+
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
-            'diff' => $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter),
+            'summary' => $summary,
+            'diff' => $diff === null ? null : [...$diff, 'lines' => $this->diffs->visibleLines($diff['lines'])],
             'lesson' => $isLessonEvidenceUnavailable && $lesson?->evidence !== null ? null : $review,
             'isLessonEvidenceUnavailable' => $isLessonEvidenceUnavailable,
             'lessonRecallStatus' => $lessonRecallStatus,

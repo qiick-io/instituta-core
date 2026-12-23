@@ -1,0 +1,241 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions;
+
+use App\Brain\Data\PerimeterData;
+use App\Data\McpReviewActorData;
+use App\Data\UpdateProposalStatusData;
+use App\Enums\ApiKeyScopeEnum;
+use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ProposalStatusEnum;
+use App\Enums\ReviewBlockEnum;
+use App\Enums\ReviewDecisionEnum;
+use App\Enums\ReviewDecisionSetStateEnum;
+use App\Enums\ReviewEntryResultEnum;
+use App\Exceptions\ContractException;
+use App\Models\ApiKey;
+use App\Models\GapReport;
+use App\Models\Organisation;
+use App\Models\Principal;
+use App\Models\Proposal;
+use App\Models\ReviewDecisionEntry;
+use App\Models\ReviewDecisionSet;
+use App\Models\User;
+use App\Services\ActivityEventLoggerService;
+use App\Services\Authorization\BrainAuthorizationMemoService;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\BrainRequestScopeService;
+use App\Services\CredentialLockService;
+use App\Services\Mcp\McpGapReviewService;
+use App\Services\Mcp\McpReviewAccessService;
+use App\Services\NativePublishingPolicyService;
+use App\Services\ReviewDecisionSetService;
+use App\Services\StepUp\InstitutaStepUpService;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use Qiick\Access\SuperAdminMutex;
+
+/**
+ * Applies a decision set after the person who created its key confirmed it (#784). Every entry
+ * goes through the same action as a decision on its own page.
+ *
+ * All of it is one transaction with the identity proof. A refused entry rolls back alone and stays
+ * open. An interruption applies nothing, keeps the proof and leaves the set waiting.
+ */
+final readonly class ConfirmReviewDecisionsAction
+{
+    public function __construct(
+        private ReviewDecisionSetService $sets,
+        private McpReviewAccessService $access,
+        private McpGapReviewService $gaps,
+        private BrainRequestScopeService $scopes,
+        private BrainPerimeterActorResolverService $actors,
+        private NativePublishingPolicyService $publishing,
+        private CredentialLockService $locks,
+        private InstitutaStepUpService $stepUp,
+        private UpdateProposalStatusAction $decideProposal,
+        private DecideGapReportAction $decideGap,
+        private ActivityEventLoggerService $activity,
+    ) {}
+
+    /**
+     * @param  list<string>  $tickedEntryIds
+     * @param  bool  $hasConfirmedIdentity  The request consumed a proof bound to this set and these entries.
+     *
+     * @throws ContractException
+     */
+    public function execute(ReviewDecisionSet $set, User $person, array $tickedEntryIds, bool $hasConfirmedIdentity): ReviewDecisionSet
+    {
+        if ($set->user_id !== $person->id || ! $this->stepUp->allowsBrowserSession(request()) || auth('web')->id() !== $person->id) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Only the signed-in person who asked for these decisions can confirm them.');
+        }
+
+        $connection = DB::connection();
+        SuperAdminMutex::assertCommittedIsolation($connection);
+
+        return $connection->transaction(function () use ($connection, $set, $person, $tickedEntryIds, $hasConfirmedIdentity): ReviewDecisionSet {
+            SuperAdminMutex::acquire($connection);
+            $keys = $this->lockCredentials($set, $person);
+            Organisation::query()->lockForUpdate()->findOrFail($set->organisation_id);
+            $locked = ReviewDecisionSet::query()->lockForUpdate()->findOrFail($set->id);
+            if (! $locked->isWaiting()) {
+                return $locked;
+            }
+            if (! $hasConfirmedIdentity) {
+                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Confirm your identity to apply these decisions.');
+            }
+
+            $key = $keys[$locked->api_key_id ?? ''] ?? throw $this->inactiveKey();
+            $actor = $this->actor($locked, $key, $person);
+            $live = $this->sets->live($locked, $actor->personPerimeter, $person);
+            $ticked = array_values(array_filter($live, static fn (array $candidate): bool => in_array($candidate['entry']->id, $tickedEntryIds, true)));
+            if ($ticked === [] || count($ticked) !== count($tickedEntryIds)) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Select entries of this decision set.');
+            }
+
+            if ($this->isStale($locked, $actor, $live, $ticked)) {
+                $locked->forceFill(['state' => ReviewDecisionSetStateEnum::Stale])->save();
+                $this->record($locked, $person, []);
+
+                return $locked;
+            }
+
+            $applied = [];
+            foreach ($live as ['entry' => $entry]) {
+                $isTicked = in_array($entry->id, $tickedEntryIds, true);
+                $entry->forceFill($isTicked ? $this->apply($actor, $entry) : ['result' => ReviewEntryResultEnum::Unticked])->save();
+                if ($entry->result === ReviewEntryResultEnum::Applied) {
+                    $applied[] = $entry;
+                }
+                // A decision can change what the next one may read.
+                BrainAuthorizationMemoService::advance(request());
+            }
+
+            $locked->forceFill(['state' => ReviewDecisionSetStateEnum::Confirmed, 'confirmed_at' => now()])->save();
+            $this->record($locked, $person, $applied);
+
+            return $locked;
+        });
+    }
+
+    /**
+     * Every credential the entries need, before the organisation, in the global order (CredentialLockService).
+     *
+     * @return array<string, ApiKey> The keys whose owners are all active.
+     */
+    private function lockCredentials(ReviewDecisionSet $set, User $person): array
+    {
+        $proposalIds = $set->entries()->whereNotNull('proposal_id')->pluck('proposal_id')->all();
+        $keyIds = Proposal::query()->useWritePdo()
+            ->where(static fn (Builder $documents) => $documents->whereKey($proposalIds)->orWhereIn('batch_id', $proposalIds))
+            ->whereNotNull('api_key_id')->distinct()->pluck('api_key_id')->push($set->api_key_id)->filter()->unique()->values()->all();
+        $owners = ApiKey::query()->useWritePdo()->whereKey($keyIds)->pluck('owner_principal_id')->unique()->all();
+        $chains = array_map($this->locks->ownerChain(...), array_values($owners));
+        $own = $person->principals()->useWritePdo()->where('type', Principal::HUMAN_TYPE)->where('organisation_id', $set->organisation_id)->pluck('id')->all();
+        $locked = $this->locks->lock(array_values(array_unique(array_merge($own, ...$chains))), array_values($keyIds));
+
+        return $locked['keys']->filter(fn (ApiKey $key): bool => $this->locks->isChainActive($key->owner_principal_id, $locked['principals']))->all();
+    }
+
+    /** The preparing key and its creator as they are now, judged on the locked rows. */
+    private function actor(ReviewDecisionSet $set, ApiKey $key, User $person): McpReviewActorData
+    {
+        try {
+            $perimeter = $this->scopes->fromApiKey($key->loadMissing('principal'));
+        } catch (InvalidArgumentException) {
+            throw $this->inactiveKey();
+        }
+
+        $actor = $this->access->actor($key, $perimeter, ApiKeyScopeEnum::BrainReviewWrite);
+        if ($actor->person->id !== $person->id || $perimeter->scopeType !== $set->scope_type || $perimeter->scopeId !== $set->scope_id) {
+            throw $this->inactiveKey();
+        }
+
+        return $actor;
+    }
+
+    private function inactiveKey(): ContractException
+    {
+        return new ContractException(ContractErrorCodeEnum::Forbidden, 'The key that prepared these decisions is no longer active.');
+    }
+
+    /**
+     * Whether anything differs from what was prepared. One changed entry stops the whole set, also
+     * when it is not ticked. Records the reason on each entry.
+     *
+     * @param  list<array{entry: ReviewDecisionEntry, block: ReviewBlockEnum|null}>  $live
+     * @param  list<array{entry: ReviewDecisionEntry, block: ReviewBlockEnum|null}>  $ticked
+     */
+    private function isStale(ReviewDecisionSet $set, McpReviewActorData $actor, array $live, array $ticked): bool
+    {
+        $proposalIds = array_values(array_filter(array_map(static fn (array $candidate): ?string => $candidate['entry']->proposal_id, $live)));
+        $gapIds = array_values(array_filter(array_map(static fn (array $candidate): ?string => $candidate['entry']->gap_report_id, $live)));
+        $readable = $this->actors->forConsoleCredential($actor->key, fn (): array => [
+            ...$this->access->visibleProposalIds($actor, $proposalIds),
+            ...$this->gaps->visibleIds($actor, $gapIds),
+        ], $this->publishing->binding($actor->key));
+
+        $isStale = count($live) !== $set->entries_count;
+        foreach ($live as ['entry' => $entry, 'block' => $block]) {
+            $isReadable = in_array($entry->proposal_id ?? $entry->gap_report_id, $readable, true);
+            $reason = $isReadable ? $block : ReviewBlockEnum::Changed;
+            $isTicked = in_array($entry->id, array_map(static fn (array $candidate): string => $candidate['entry']->id, $ticked), true);
+            if ($reason !== null && ($isTicked || $reason === ReviewBlockEnum::Changed)) {
+                $entry->forceFill(['reason' => $reason->value])->save();
+                $isStale = true;
+            }
+        }
+
+        return $isStale;
+    }
+
+    /**
+     * Applies one entry on its own savepoint. Only a refusal is a result: any other failure, such
+     * as a lost connection or a deadlock, ends the whole confirmation.
+     *
+     * @return array{result: ReviewEntryResultEnum, reason: string|null}
+     */
+    private function apply(McpReviewActorData $actor, ReviewDecisionEntry $entry): array
+    {
+        try {
+            DB::transaction(fn () => $entry->gap_report_id === null
+                ? $this->decide($actor->personPerimeter, $entry, $actor->person)
+                : $this->decideGap->execute(GapReport::query()->lockForUpdate()->findOrFail($entry->gap_report_id), $actor->person));
+        } catch (InvalidArgumentException $exception) {
+            return ['result' => ReviewEntryResultEnum::Failed, 'reason' => ContractException::codeOf($exception)->value];
+        }
+
+        return ['result' => ReviewEntryResultEnum::Applied, 'reason' => null];
+    }
+
+    private function decide(PerimeterData $perimeter, ReviewDecisionEntry $entry, User $person): void
+    {
+        $this->decideProposal->execute($perimeter, Proposal::query()->useWritePdo()->findOrFail($entry->proposal_id), new UpdateProposalStatusData(
+            status: $entry->decision === ReviewDecisionEnum::Approve ? ProposalStatusEnum::Accepted : ProposalStatusEnum::Rejected,
+            note: $entry->note,
+        ), $person);
+    }
+
+    /**
+     * The decision belongs to the person. The entry links the key that prepared it.
+     *
+     * @param  list<ReviewDecisionEntry>  $applied
+     */
+    private function record(ReviewDecisionSet $set, User $person, array $applied): void
+    {
+        $this->activity->logDurably('brain', 'review.decisions_confirmed', 'review.decisions_confirmed', $person, [
+            'organisation_id' => $set->organisation_id,
+            'scope_type' => $set->scope_type->value,
+            'scope_id' => $set->scope_id,
+            'decision_set_id' => $set->id,
+            // The credential of this request is the browser session. This key only prepared the list.
+            'prepared_by' => $set->api_key_id,
+            'outcome' => $set->state->value,
+            'proposal_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->proposal_id, $applied))),
+            'gap_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->gap_report_id, $applied))),
+        ]);
+    }
+}

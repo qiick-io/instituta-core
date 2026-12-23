@@ -61,6 +61,23 @@ Anyone who can read may report a gap, so its summary, question and count are att
 
 Results are limited per key and per creator, so rotating keys does not raise the limit. The activity log records identifiers and outcomes only.
 
+## Reviews prepared by agents
+
+An owner's agent reads proposals that anyone may have written, and holds a credential that can prepare decisions. The server cannot tell a person's yes in a chat from a call the agent made alone. It therefore assumes that the agent may describe a change falsely or prepare decisions nobody asked for.
+
+- **An agent never decides.** `instituta_review_prepare` stores a list and changes no proposal or gap. Only the person who created the key can open and confirm it, in a browser session. API keys, OAuth tokens and agent requests are refused, and the link contains only an ID. Anyone else gets the same answer as for an unknown ID.
+- **One strong confirmation.** The proof is single-use and bound to the stored set and the submitted entries. A password alone is refused, also for accounts without a second factor. The proof and every decision commit together.
+- **The server describes the change.** The summary, the risk and the page come from the diff and stored records. The proposed title appears only as changed text, and the agent's note is labelled as such. Hidden and direction-changing characters are written out. Links are shown as text and nothing in a proposal loads.
+- **What was shown is what is applied.** Each entry keeps a digest of the exact change, its base, the current item, the source policy and the cited sections. A difference in any entry stops the whole set, also when that entry is not ticked.
+- **Checks run again.** Confirming locks and checks the preparing key, its owners, the person's role, the access of both, four-eyes and expiry. Each decision then goes through the same action as on the proposal page. Turning four-eyes on after the preparation stops the set.
+- **High risk stays single.** Such an entry needs a set of its own. The person can see a competing proposal that a narrower key cannot. The page then marks the entry and refuses the set, and the key learns nothing.
+- **Wider reading.** A key with `brain-review:read` can read the changed text of open proposals that both the key and its creator may read. Proposals about personal data and agent lessons stay out.
+- **Limits.** 10 calls per minute and three waiting sets for each person, shared by all their keys, and 20 documents in a set.
+
+The risk level uses patterns. It can miss a command written in an unusual way, and it cannot judge whether a text is true. It orders the work and is not a filter that approves. A person who confirms without reading can still publish a harmful note, which starts as untrusted evidence unless the page says otherwise.
+
+The optional AI explanation sends the summary and the changed lines to the configured provider, only when a person asks. Hostile text can influence it, so it stands below the computed summary, has no tools and changes neither the risk nor the digest.
+
 ## Native publishing by agents
 
 A credential with delegated publish access can automate ordinary native publication in Direct modes. A compromised credential could otherwise change the instructions that agents follow. Under the same locks used for native publication, submission checks the current item and the classification of the proposed result. A credential submission that affects authoritative rules or active decisions, including policy with a future effective date, or that increases document trust must wait for signed-in review. This also covers restores and batches. Lowering a source’s trust suppresses its authority on reads. Review still checks stored document trust so a later increase cannot make unreviewed changes authoritative. The review decision is made through the authenticated web session and uses live access and the scope’s existing four-eyes rule. Source-level trust increases use the existing human source-policy review. Git-backed changes continue through repository review.

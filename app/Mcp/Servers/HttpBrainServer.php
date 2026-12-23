@@ -28,6 +28,8 @@ use App\Mcp\Tools\Http\InstitutaGapResolveTool;
 use App\Mcp\Tools\Http\InstitutaGapsTool;
 use App\Mcp\Tools\Http\InstitutaProposeTool;
 use App\Mcp\Tools\Http\InstitutaReadTool;
+use App\Mcp\Tools\Http\InstitutaReviewPrepareTool;
+use App\Mcp\Tools\Http\InstitutaReviewsTool;
 use App\Mcp\Tools\Http\InstitutaSearchTool;
 use App\Mcp\Tools\Http\InstitutaSourcesTool;
 use App\Mcp\Tools\Http\InstitutaSourceSyncTool;
@@ -70,6 +72,8 @@ class HttpBrainServer extends Server
         InstitutaFeedbackTool::class,
         InstitutaGapsTool::class,
         InstitutaGapResolveTool::class,
+        InstitutaReviewsTool::class,
+        InstitutaReviewPrepareTool::class,
         InstitutaSourcesTool::class,
         InstitutaSourceUpdateTool::class,
         InstitutaSourceSyncTool::class,

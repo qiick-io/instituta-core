@@ -26,7 +26,10 @@ final class ProposalDiffService
 {
     private const int MAX_LINES = 1500;
 
+    public function __construct(private readonly ProposalTextScanService $scan = new ProposalTextScanService) {}
+
     /**
+     * @param  Item|null  $visibleItem  The changed item, when the caller already read it inside the perimeter.
      * @return array{
      *     current: string|null,
      *     proposed: string|null,
@@ -34,23 +37,25 @@ final class ProposalDiffService
      *     lines: list<array{type: 'same'|'added'|'removed', text: string}>
      * }
      */
-    public function forProposal(Proposal $proposal, ?PerimeterData $perimeter = null): array
+    public function forProposal(Proposal $proposal, ?PerimeterData $perimeter = null, ?Item $visibleItem = null): array
     {
         $isNative = $proposal->source()->where('provider', SourceProviderEnum::Native)->exists();
         if ($isNative && $proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied) {
             $current = $this->revisionText($proposal, $perimeter, $proposal->base_revision_id);
             $proposed = $this->revisionText($proposal, $perimeter, $proposal->item_revision_id);
         } else {
-            $current = $proposal->action === ProposalActionEnum::Create ? null : $this->currentText($proposal, $isNative, $perimeter);
+            $current = $proposal->action === ProposalActionEnum::Create ? null : $this->currentText($proposal, $isNative, $perimeter, $visibleItem);
             $proposed = match ($proposal->action) {
                 ProposalActionEnum::Delete => null,
                 ProposalActionEnum::Restore => $this->revisionText($proposal, $perimeter, $proposal->restore_revision_id),
+                // A metadata-only update keeps the text as it is (#219).
+                ProposalActionEnum::Update => ($proposal->body ?? '') === '' ? $current : rtrim((string) $proposal->body),
                 default => rtrim($proposal->body ?? ''),
             };
         }
 
-        $currentLines = $current === null || $current === '' ? [] : explode("\n", $current);
-        $proposedLines = $proposed === null || $proposed === '' ? [] : explode("\n", $proposed);
+        $currentLines = $this->splitLines($current);
+        $proposedLines = $this->splitLines($proposed);
         $isTooLarge = count($currentLines) > self::MAX_LINES || count($proposedLines) > self::MAX_LINES;
 
         return [
@@ -61,7 +66,24 @@ final class ProposalDiffService
         ];
     }
 
-    private function currentText(Proposal $proposal, bool $isNative, ?PerimeterData $perimeter): ?string
+    /**
+     * Characters that do not show are written out, so a hidden instruction cannot pass a review.
+     *
+     * @param  list<array{type: 'same'|'added'|'removed', text: string}>  $lines
+     * @return list<array{type: 'same'|'added'|'removed', text: string}>
+     */
+    public function visibleLines(array $lines): array
+    {
+        return array_map(fn (array $line): array => ['type' => $line['type'], 'text' => $this->scan->visible($line['text'])], $lines);
+    }
+
+    /** @return list<string> */
+    private function splitLines(?string $text): array
+    {
+        return $text === null || $text === '' ? [] : explode("\n", str_replace("\r\n", "\n", $text));
+    }
+
+    private function currentText(Proposal $proposal, bool $isNative, ?PerimeterData $perimeter, ?Item $visibleItem): ?string
     {
         if ($isNative && $perimeter === null) {
             return null;
@@ -70,7 +92,7 @@ final class ProposalDiffService
         $items = $isNative
             ? app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter)
             : Item::query();
-        $item = $items
+        $item = $visibleItem ?? $items
             ->where('organisation_id', $proposal->organisation_id)
             ->where('stable_key', $proposal->stable_key)
             ->when($proposal->source_id !== null, fn ($query) => $query->where('source_id', $proposal->source_id))
@@ -110,6 +132,37 @@ final class ProposalDiffService
      * @return list<array{type: 'same'|'added'|'removed', text: string}>
      */
     private function diffLines(array $currentLines, array $proposedLines): array
+    {
+        // Most edits touch a few lines. Only the part between the equal ends needs the quadratic table.
+        $start = 0;
+        $shortest = min(count($currentLines), count($proposedLines));
+        while ($start < $shortest && $currentLines[$start] === $proposedLines[$start]) {
+            $start++;
+        }
+
+        $end = 0;
+        while ($end < $shortest - $start && $currentLines[count($currentLines) - 1 - $end] === $proposedLines[count($proposedLines) - 1 - $end]) {
+            $end++;
+        }
+
+        $same = static fn (string $text): array => ['type' => 'same', 'text' => $text];
+
+        return [
+            ...array_map($same, array_slice($currentLines, 0, $start)),
+            ...$this->changedLines(
+                array_slice($currentLines, $start, count($currentLines) - $start - $end),
+                array_slice($proposedLines, $start, count($proposedLines) - $start - $end),
+            ),
+            ...array_map($same, array_slice($currentLines, count($currentLines) - $end)),
+        ];
+    }
+
+    /**
+     * @param  list<string>  $currentLines
+     * @param  list<string>  $proposedLines
+     * @return list<array{type: 'same'|'added'|'removed', text: string}>
+     */
+    private function changedLines(array $currentLines, array $proposedLines): array
     {
         $currentCount = count($currentLines);
         $proposedCount = count($proposedLines);

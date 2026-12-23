@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mcp\Concerns;
 
+use App\Data\IdempotencyKeyData;
 use App\Data\McpReviewActorData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
@@ -11,6 +12,7 @@ use App\Exceptions\ContractException;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
+use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpReviewAccessService;
 use Closure;
 use Illuminate\Support\Facades\Validator;
@@ -19,7 +21,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 
 /**
- * The shared gate of the review tools (#753): discovery and calls need the tool's scope and a
+ * The shared gate of the review tools (#753, #784): discovery and calls need the tool's scope and a
  * creator who owns the scope now, unknown arguments are refused, errors never echo a value, and
  * every call leaves one audit entry that names records and never text.
  */
@@ -91,13 +93,22 @@ trait RunsReviewToolTrait
         }
     }
 
-    /** @param list<string> $gapIds */
-    protected function auditCall(HttpBrainContext $brain, string $outcome, array $gapIds = [], ?string $proposalId = null): void
+    /** The activity event of this tool's calls. */
+    protected function auditEvent(): string
+    {
+        return 'gap.mcp_call';
+    }
+
+    /**
+     * @param  list<string>  $gapIds
+     * @param  array{proposal_ids?: list<string>, decision_set_id?: string|null}  $reviewed
+     */
+    protected function auditCall(HttpBrainContext $brain, string $outcome, array $gapIds = [], ?string $proposalId = null, array $reviewed = []): void
     {
         $key = $brain->apiKey();
         $perimeter = $brain->perimeter();
 
-        app(ActivityEventLoggerService::class)->logDurably('brain', 'gap.mcp_call', 'gap.mcp_call',
+        app(ActivityEventLoggerService::class)->logDurably('brain', $this->auditEvent(), $this->auditEvent(),
             $key->created_by === null ? null : User::withTrashed()->find($key->created_by), [
                 'organisation_id' => $key->organisation_id,
                 'scope_type' => $perimeter->scopeType->value,
@@ -110,8 +121,27 @@ trait RunsReviewToolTrait
                 'outcome' => $outcome,
                 'gap_ids' => $gapIds,
                 'proposal_id' => $proposalId,
+                ...$reviewed,
                 'channel' => 'mcp',
             ]);
-        $this->hasAudited = $outcome === 'ok';
+        $this->hasAudited = true;
+    }
+
+    /**
+     * The retry key of a write, bound to its exact arguments.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    protected function idempotency(#[\SensitiveParameter] array $arguments): ?IdempotencyKeyData
+    {
+        $header = trim((string) request()->header(IdempotencyKeyService::HEADER));
+        if ($header === '') {
+            return null;
+        }
+
+        $key = app(IdempotencyKeyService::class)->canonicalKey($header)
+            ?? throw new ContractException(ContractErrorCodeEnum::IdempotencyKeyInvalid, 'The Idempotency-Key must be a UUID.');
+
+        return new IdempotencyKeyData($key, hash_hmac('sha256', json_encode($arguments, JSON_THROW_ON_ERROR), config()->string('app.key')));
     }
 }

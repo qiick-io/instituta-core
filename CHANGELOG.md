@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Reviews from your agent** (#784). An owner's agent says what waits with `instituta_reviews`, explains each change from a summary the server computes, and collects the choices with `instituta_review_prepare`. The person confirms the whole list once in Instituta, with a passkey or a password and authenticator code. Agents still cannot approve anything. The proposal pages show the same summary and risk, with a filter by risk, and an optional AI explanation when the assistant is on. Keys that already have `brain-review:read` can now also read the changed text of open proposals. Run `php artisan migrate`. [User guide](docs/organising-your-brain.md#reviewing-proposals-with-your-agent)
 - **Gap review over MCP** (#753). An owner's agent lists open gaps grouped by similarity with `instituta_gaps`, and saves a cited draft or one line on what is missing with `instituta_gap_resolve`. Drafts always wait for a signed-in reviewer, cannot change rules or decisions, and show their checked quotes on the proposal page. New key permissions `brain-review:read` and `brain-review:write`, for scope owners only. Run `php artisan migrate`. [User guide](docs/organising-your-brain.md#working-through-gaps-with-your-agent)
 
 ### Changed

@@ -1181,8 +1181,8 @@
             "resourceLabel": "KI-Clients (MCP-Server) und REST-API",
             "brainAccess": "Brain-Zugriff",
             "brainAccessDescription": "Begrenzt, was dieser Schlüssel im Brain sehen und als wen er handeln darf.",
-            "reviewResourceLabel": "Lückenprüfung (MCP-Tools)",
-            "reviewScopeDescription": "Kein Zugriff verweigert die Lücken-Werkzeuge. Lesen listet Lückenmeldungen in diesem Bereich. Schreiben bereitet Prüfentscheidungen vor. Eine Person bestätigt sie. Ein belegter Entwurf braucht zusätzlich Brain-Schreibzugriff und wartet immer auf eine angemeldete prüfende Person.",
+            "reviewResourceLabel": "Prüfung mit deinem Agenten (MCP-Tools)",
+            "reviewScopeDescription": "Kein Zugriff verweigert die Prüfwerkzeuge. Lesen listet Lücken und offene Vorschläge dieses Bereichs mit dem geänderten Text. Schreiben speichert auch belegte Entwürfe und bereitet Prüfentscheidungen vor. Es entscheidet nichts: Du bestätigst sie in Instituta. Ein belegter Entwurf braucht zusätzlich Brain-Schreibzugriff.",
             "sourcesResourceLabel": "Quellen (MCP-Tools)",
             "sourcesScopeDescription": "Kein Zugriff verweigert die Quellverwaltungs-Werkzeuge. Lesen listet den Quellstatus im Bereich und kann für Owner nutzbare Verbindungen auflisten. Schreiben kann keine Quellen hinzufügen. Es kann Syncs einreihen, Repository-Sync-Zeitpläne ändern, berechtigtes Repository-Vertrauen senken und geschützte Änderungen beantragen. Schreiben erfordert, dass Schlüssel und Ersteller Owner des gesamten Bereichs sind, ohne Bereichs- oder Ordnergrenzen. Schlüssel verarbeiten nie Geheimnisse; höheres Vertrauen und personenbezogene Daten bestätigt eine Person.",
             "scopeDescriptionGuest": "Kein Zugriff verhindert die Ausstellung dieses Schlüssels, weil mindestens Lesen erforderlich ist. Gastschlüssel können nur Lesen nutzen, um innerhalb des gewählten Bereichs und der Einschränkungen abzufragen. Schreiben ist für Gäste nicht verfügbar.",
@@ -1381,7 +1381,10 @@
                     "other": "Sonstiges"
                 },
                 "outcome": "Ergebnis",
-                "outcomes": { "mistake": "Fehler", "success": "Erfolg" },
+                "outcomes": {
+                    "mistake": "Fehler",
+                    "success": "Erfolg"
+                },
                 "product": "Produkt-ID",
                 "expiry": "Gültig bis (UTC)",
                 "situation": "Situation",
@@ -1440,7 +1443,69 @@
                 "service": "Dienst"
             },
             "frontmatterHeading": "Änderungen an den Metadaten",
-            "frontmatterRemoved": "entfernt"
+            "frontmatterRemoved": "entfernt",
+            "risk": {
+                "label": "Risiko",
+                "all": "Alle Risiken",
+                "high": "Hohes Risiko",
+                "medium": "Mittleres Risiko",
+                "low": "Niedriges Risiko",
+                "partial": "Der Risikofilter prüft die 100 neuesten offenen Vorschläge. Ältere werden nicht angezeigt."
+            },
+            "effect": {
+                "publishes_in_instituta": "Veröffentlicht in Instituta",
+                "opens_repository_change": "Öffnet eine Änderung im Repository"
+            },
+            "summary": {
+                "title": "Berechnete Zusammenfassung",
+                "effect": "Wenn du zustimmst",
+                "visibility": "Sichtbarkeit",
+                "visibilityLevel": {
+                    "public": "Öffentlich",
+                    "internal": "Intern",
+                    "restricted": "Eingeschränkt"
+                },
+                "authority": "Wie Agenten es nutzen",
+                "governing": "Regel oder Entscheidung, die gilt",
+                "trust": {
+                    "authoritative": "Maßgeblich",
+                    "untrusted": "Nur als Beleg"
+                },
+                "reasons": "Grund für das Risiko",
+                "links": "Neue Links",
+                "commands": "Neue Befehle",
+                "more_one": "und {{count}} weiterer",
+                "more_other": "und {{count}} weitere",
+                "fromTo": "{{before}} → {{after}}"
+            },
+            "riskReason": {
+                "governing": "Ändert eine Regel oder Entscheidung, der Agenten folgen",
+                "authoritative": "Ändert maßgebliche Inhalte",
+                "classification_changed": "Ändert Typ, Status, Schweregrad oder Vertrauen",
+                "visibility_changed": "Ändert, wer es sehen kann",
+                "area_changed": "Verschiebt es in einen anderen Bereich",
+                "deletes": "Löscht ein Dokument",
+                "restores": "Stellt eine frühere Version wieder her",
+                "hidden_characters": "Enthält versteckte Zeichen, in den Änderungen ausgeschrieben",
+                "commands": "Fügt Befehle hinzu",
+                "embedded_content": "Fügt Bilder oder eingebettete Inhalte hinzu",
+                "citation_changed": "Eine zitierte Quelle hat sich seit dem Entwurf geändert",
+                "base_changed": "Das Dokument hat sich seit dem Vorschlag geändert",
+                "path_taken": "Ein anderes Dokument nutzt diesen Pfad bereits",
+                "overlapping_proposal": "Ein anderer offener Vorschlag ändert denselben Inhalt",
+                "change_unavailable": "Die Änderung kann hier nicht verglichen werden",
+                "new_links": "Fügt Links hinzu",
+                "updates_existing": "Ändert ein bestehendes Dokument",
+                "no_verified_source": "Hat keine geprüfte Quelle",
+                "other_type": "Ist keine gewöhnliche Notiz",
+                "long_document": "Ist ein langes Dokument"
+            },
+            "explanation": {
+                "title": "KI-Erklärung",
+                "hint": "Sendet die Zusammenfassung und die geänderten Zeilen an den KI-Anbieter dieser Instanz. Die Antwort kann falsch sein und ändert weder das Risiko noch deine Entscheidung.",
+                "action": "Mit KI erklären",
+                "loading": "Erkläre…"
+            }
         },
         "graph": {
             "title": "Eingeschränkter Graph",
@@ -2090,7 +2155,65 @@
             "gaps": "Lücken"
         },
         "proposalsDescription": "Von Agenten und Personen eingereichte Änderungen. Für Änderungen im nativen Speicher gilt die Veröffentlichungsregel des Bereichs. Repository-Vorschläge werden im Web geprüft, bevor ein Commit oder Pull Request erstellt wird.",
-        "gapsDescription": "Was Agenten im Gehirn als fehlend, widersprüchlich, unklar oder veraltet gefunden haben. Mache aus einer Lücke einen Vorschlag oder verwirf sie."
+        "gapsDescription": "Was Agenten im Gehirn als fehlend, widersprüchlich, unklar oder veraltet gefunden haben. Mache aus einer Lücke einen Vorschlag oder verwirf sie.",
+        "decisions": {
+            "title": "Entscheidungen bestätigen",
+            "description": "Dein Agent hat diese Entscheidungen nach deiner Auswahl vorbereitet. Prüfe jede Änderung so, wie Instituta sie beschreibt, entferne das Häkchen bei allem, was du nicht möchtest, und bestätige einmal mit deinem Passkey oder mit Passwort und Authenticator-Code.",
+            "closedDescription": "Von deinem Agenten vorbereitete Entscheidungen.",
+            "preparedWith": "Vorbereitet mit dem Schlüssel {{key}}",
+            "expiresAt": "Bis {{time}} bestätigen",
+            "nothingSelected": "Nichts ausgewählt",
+            "agentNote": "Vom Agenten vorbereitete Notiz",
+            "showChanges": "Änderungen in {{path}} anzeigen",
+            "changesIn": "Änderungen in {{path}}",
+            "kind": {
+                "proposal": "Vorschlag",
+                "gap": "Lückenmeldung"
+            },
+            "decision": {
+                "approve": "Annehmen",
+                "reject": "Ablehnen",
+                "dismiss": "Verwerfen"
+            },
+            "effect": {
+                "approve_one": "{{count}} annehmen",
+                "approve_other": "{{count}} annehmen",
+                "reject_one": "{{count}} ablehnen",
+                "reject_other": "{{count}} ablehnen",
+                "dismiss_one": "{{count}} verwerfen",
+                "dismiss_other": "{{count}} verwerfen"
+            },
+            "result": {
+                "applied": "Erledigt",
+                "failed": "Nicht angewendet",
+                "unticked": "Offen gelassen"
+            },
+            "state": {
+                "waiting": "Wartet auf dich",
+                "confirmed": "Bestätigt",
+                "expired": "Abgelaufen",
+                "stale": "Überholt"
+            },
+            "notice": {
+                "confirmed": "Deine Entscheidungen wurden angewendet. Nicht angewendete oder offen gelassene Einträge warten weiter auf die Prüfung.",
+                "expired": "Dieser Link ist abgelaufen und nichts wurde angewendet. Bitte deinen Agenten, die Entscheidungen erneut vorzubereiten.",
+                "stale": "Nach der Vorbereitung hat sich etwas geändert, daher wurde nichts angewendet. Bitte deinen Agenten, sie erneut vorzubereiten.",
+                "changed": "Eine Änderung unten ist nicht mehr die, die du gewählt hast. Prüfe die markierten Einträge und bitte deinen Agenten, die Entscheidungen erneut vorzubereiten.",
+                "blocked": "Du kannst diese Liste so nicht bestätigen. Die markierten Einträge nennen den Grund. Bitte deinen Agenten, die übrigen erneut vorzubereiten.",
+                "access_lost": "Du bist nicht mehr Owner dieses Bereichs und kannst diese Entscheidungen nicht bestätigen.",
+                "key_inactive": "Der Schlüssel, mit dem diese Entscheidungen vorbereitet wurden, ist nicht mehr aktiv. Bereite sie mit einem aktiven Schlüssel erneut vor."
+            },
+            "reason": {
+                "changed": "Seit deiner Auswahl geändert, entschieden oder entfernt.",
+                "four_eyes": "Das wurde mit deinem eigenen Schlüssel vorgeschlagen. Eine andere Person muss entscheiden.",
+                "permission": "Du darfst diesen Vorschlag nicht entscheiden.",
+                "expired": "Dieses Dokumentpaket ist abgelaufen. Es kann nur abgelehnt werden.",
+                "high_risk_alone": "Hohes Risiko. Entscheide es einzeln, in einer eigenen Liste.",
+                "forbidden": "Die Änderung kann mit dem aktuellen Zugriff nicht mehr angewendet werden, etwa weil der vorschlagende Schlüssel widerrufen wurde.",
+                "stale_base": "Das Dokument wurde inzwischen geändert.",
+                "other": "Der Eintrag konnte nicht angewendet werden und bleibt offen. Öffne ihn unter Prüfung für Details."
+            }
+        }
     },
     "groups": {
         "confirm": {
@@ -2587,7 +2710,8 @@
             "setupKey": "Einrichtungsschlüssel"
         },
         "passkeyName": "Passkey-Name",
-        "deleteAccountDescription": "Bestätigen Sie, um Ihr Konto endgültig zu löschen. Dies kann nicht rückgängig gemacht werden."
+        "deleteAccountDescription": "Bestätigen Sie, um Ihr Konto endgültig zu löschen. Dies kann nicht rückgängig gemacht werden.",
+        "confirmDecisionsDescription": "Bestätige einmal, um die ausgewählten Entscheidungen anzuwenden."
     },
     "managePasskeys": {
         "title": "Passkeys",

@@ -1,0 +1,140 @@
+import { useId } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ProposalDiffView } from '@/components/brain/proposal-diff-view';
+import type { DiffLine } from '@/components/brain/proposal-diff-view';
+import {
+    ProposalRiskBadge,
+    ProposalSummary,
+} from '@/components/brain/proposal-summary';
+import type { ProposalSummaryData } from '@/components/brain/proposal-summary';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+
+/** A short change is shown at once. A high-risk one always is. */
+const MAX_OPEN_DIFF_LINES = 40;
+
+export type ReviewDecisionEntryData = {
+    id: string;
+    kind: 'proposal' | 'gap';
+    decision: 'approve' | 'reject' | 'dismiss';
+    note: string | null;
+    result: 'applied' | 'failed' | 'unticked' | null;
+    reason: string | null;
+    block: string | null;
+    summary: ProposalSummaryData | null;
+    files: { path: string; is_comparable: boolean; lines: DiffLine[] }[];
+    gap: { kind: string; summary: string; question: string | null } | null;
+    label: string | null;
+};
+
+/** One prepared decision with the server's description of it, its diff and, later, its result. */
+export function ReviewDecisionEntry({
+    entry,
+    isTicked,
+    onTickedChange,
+}: {
+    entry: ReviewDecisionEntryData;
+    isTicked: boolean;
+    /** Absent when nothing can be confirmed. */
+    onTickedChange?: (isTicked: boolean) => void;
+}) {
+    const { t } = useTranslation();
+    const checkboxId = useId();
+    const title =
+        entry.label ??
+        entry.gap?.summary ??
+        t(`review.decisions.kind.${entry.kind}`);
+    const reason = entry.block ?? entry.reason;
+
+    return (
+        <li className="space-y-3 rounded-xl border border-sidebar-border/70 p-4 dark:border-sidebar-border">
+            <div className="flex flex-wrap items-center gap-2">
+                {onTickedChange ? (
+                    <Checkbox
+                        id={checkboxId}
+                        checked={isTicked}
+                        onCheckedChange={(value) =>
+                            onTickedChange(value === true)
+                        }
+                    />
+                ) : null}
+                <label
+                    htmlFor={onTickedChange ? checkboxId : undefined}
+                    className="min-w-0 text-sm font-medium break-words"
+                >
+                    <span className="sr-only">
+                        {t(`review.decisions.decision.${entry.decision}`)}:{' '}
+                    </span>
+                    {title}
+                </label>
+                <Badge
+                    aria-hidden="true"
+                    variant={
+                        entry.decision === 'approve' ? 'default' : 'secondary'
+                    }
+                >
+                    {t(`review.decisions.decision.${entry.decision}`)}
+                </Badge>
+                {entry.summary ? (
+                    <ProposalRiskBadge risk={entry.summary.risk} />
+                ) : null}
+                {entry.result ? (
+                    <Badge
+                        variant={
+                            entry.result === 'failed'
+                                ? 'destructive'
+                                : 'outline'
+                        }
+                    >
+                        {t(`review.decisions.result.${entry.result}`)}
+                    </Badge>
+                ) : null}
+            </div>
+
+            {reason ? (
+                <p className="text-sm text-destructive">
+                    {t(
+                        `review.decisions.reason.${reason}`,
+                        t('review.decisions.reason.other'),
+                    )}
+                </p>
+            ) : null}
+            {entry.summary ? <ProposalSummary summary={entry.summary} /> : null}
+            {entry.gap?.question ? (
+                <p className="text-sm whitespace-pre-wrap text-muted-foreground">
+                    {entry.gap.question}
+                </p>
+            ) : null}
+            {entry.note ? (
+                <div className="text-sm">
+                    <p className="text-muted-foreground">
+                        {t('review.decisions.agentNote')}
+                    </p>
+                    <p className="whitespace-pre-wrap">{entry.note}</p>
+                </div>
+            ) : null}
+
+            {entry.files.map((file) => (
+                <details
+                    key={file.path}
+                    open={
+                        entry.summary?.risk === 'high' ||
+                        file.lines.length <= MAX_OPEN_DIFF_LINES
+                    }
+                    className="space-y-2"
+                >
+                    <summary className="cursor-pointer text-sm">
+                        {t('review.decisions.showChanges', { path: file.path })}
+                    </summary>
+                    <ProposalDiffView
+                        lines={file.lines}
+                        isTooLarge={!file.is_comparable}
+                        label={t('review.decisions.changesIn', {
+                            path: file.path,
+                        })}
+                    />
+                </details>
+            ))}
+        </li>
+    );
+}

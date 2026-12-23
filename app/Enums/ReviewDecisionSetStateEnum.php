@@ -1,0 +1,14 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Enums;
+
+/** Expired is derived from the clock and never stored. */
+enum ReviewDecisionSetStateEnum: string
+{
+    case Waiting = 'waiting';
+    case Confirmed = 'confirmed';
+    case Expired = 'expired';
+    case Stale = 'stale';
+}

@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\ProvisionNativeSourceAction;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Enums\GapReportKindEnum;
+use App\Enums\ProposalActionEnum;
+use App\Enums\ProposalStatusEnum;
+use App\Models\Item;
+use App\Models\ItemSection;
+use App\Models\Organisation;
+use App\Models\Proposal;
+use App\Models\ReviewDecisionEntry;
+use App\Models\Source;
+use App\Models\User;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+
+require_once __DIR__.'/../Support/gap-review-helpers.php';
+
+const REVIEW_OPEN_PROPOSALS = 50_000;
+
+/** Whole calls, with authentication and audit. The row budgets do not depend on the machine. */
+const REVIEW_READ_BUDGET_SECONDS = 4.0;
+
+const REVIEW_CONFIRM_BUDGET_SECONDS = 15.0;
+
+/** Proving access to every open proposal of the scope read sixteen rows for each. */
+const REVIEW_CALL_BUDGET_ROWS = 1.5 * REVIEW_OPEN_PROPOSALS;
+
+/** A page also counts the open proposals for its badge. */
+const REVIEW_PAGE_BUDGET_ROWS = 3 * REVIEW_OPEN_PROPOSALS;
+
+const REVIEW_MEMORY_BUDGET_BYTES = 48 * 1024 * 1024;
+
+/** @param Closure(): mixed $call @return array{seconds: float, rows: int, disk: int} The best of three runs, so a busy machine does not decide. */
+function reviewCost(Closure $call, int $runs = 3): array
+{
+    $status = static fn (string $name): int => (int) collect(DB::select("SHOW SESSION STATUS LIKE '{$name}'"))->sum('Value');
+
+    return collect(range(1, $runs))->map(static function () use ($call, $status): array {
+        [$rows, $disk, $started] = [$status('Handler_read%'), $status('Created_tmp_disk_tables'), hrtime(true)];
+        $call();
+
+        return ['seconds' => (hrtime(true) - $started) / 1e9, 'rows' => $status('Handler_read%') - $rows, 'disk' => $status('Created_tmp_disk_tables') - $disk];
+    })->sortBy('seconds')->first();
+}
+
+it('reads and confirms reviews within budget beside fifty thousand open proposals', function (): void {
+    if (DB::getDriverName() !== 'mysql') {
+        $this->markTestSkipped('This budget is for the MySQL plans.');
+    }
+
+    config(['instituta.mcp.enabled' => true]);
+    Queue::fake();
+    Notification::fake();
+    $this->withoutVite();
+    $this->organisation = Organisation::factory()->create(['native_publish_mode' => 'always_review']);
+    $this->owner = User::factory()->create();
+    $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $native = app(ProvisionNativeSourceAction::class)->execute($this->organisation, $this->owner);
+    $source = Source::factory()->for($this->organisation)->create();
+    $this->plain = gapKey();
+
+    $shared = ['scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'status' => ProposalStatusEnum::Open, 'proposed_by_principal_id' => $this->principal->id];
+    $itemRow = Item::factory()->for($source)->make(['organisation_id' => $this->organisation->id, 'area' => 'inbox', 'visibility' => 'internal'])->getAttributes();
+    $sectionRow = ItemSection::factory()->make(['item_id' => null, 'organisation_id' => $this->organisation->id, 'markdown' => '# Note', 'embedding_input_hash' => str_repeat('a', 64)])->getAttributes();
+    $proposalRow = Proposal::factory()->for($this->organisation)->for($source)->make([...$shared, 'area' => null, 'action' => ProposalActionEnum::Update, 'body' => '# Changed'])->getAttributes();
+    foreach (Collection::range(1, REVIEW_OPEN_PROPOSALS)->chunk(1000) as $numbers) {
+        $rows = $numbers->map(static fn (int $number): array => ['id' => (string) Str::uuid7(), 'path' => "bulk/{$number}.md", 'stable_key' => 'bulk-'.$number, 'created_at' => now(), 'updated_at' => now()])->values()->all();
+        DB::table('items')->insert(array_map(static fn (array $row): array => [...$itemRow, ...$row], $rows));
+        DB::table('item_sections')->insert(array_map(static fn (array $row): array => [...$sectionRow, 'id' => (string) Str::uuid7(), 'item_id' => $row['id']], $rows));
+        DB::table('proposals')->insert(array_map(static fn (array $row): array => [...$proposalRow, ...$row, 'id' => (string) Str::uuid7(), 'base_content_hash' => $itemRow['content_hash']], $rows));
+    }
+    // One item with many rivals: each of its proposals competes with all the others.
+    DB::table('proposals')->whereIn('path', array_map(static fn (int $number): string => "bulk/{$number}.md", range(1, 500)))->update(['path' => 'bulk/1.md', 'stable_key' => 'bulk-1']);
+    openGap('Something is missing', ['kind' => GapReportKindEnum::Missing]);
+    $waiting = Proposal::factory()->for($this->organisation)->for($native)->count(20)->sequence(static fn ($sequence): array => ['path' => "fresh/{$sequence->index}.md"])->create([
+        ...$shared, 'area' => 'inbox', 'action' => ProposalActionEnum::Create, 'body' => "# Note\n\nText.", 'client_kind' => 'web', 'frontmatter_changes' => null,
+    ]);
+    DB::statement('ANALYZE TABLE items, item_sections, proposals, gap_reports, resource_grants');
+
+    memory_reset_peak_usage();
+    $memory = memory_get_usage();
+    $costs = [
+        'overview' => reviewCost(fn (): array => gapTool('instituta_reviews')),
+        'second list' => reviewCost(fn (): array => gapTool('instituta_reviews', ['cursor' => Proposal::query()->orderBy('id')->skip(25_000)->value('id'), 'source_id' => $source->id])),
+        'risk filter' => reviewCost(fn (): array => gapTool('instituta_reviews', ['risk' => 'low'])),
+        'details' => reviewCost(fn (): array => gapTool('instituta_reviews', ['proposal_ids' => $waiting->pluck('id')->all()])),
+    ];
+    $peak = memory_get_peak_usage() - $memory;
+
+    $prepared = null;
+    $costs['prepare'] = reviewCost(function () use ($waiting, &$prepared): void {
+        $prepared = gapTool('instituta_review_prepare', ['decisions' => $waiting->map(static fn (Proposal $proposal): array => ['proposal_id' => $proposal->id, 'decision' => 'approve'])->all()]);
+    }, 1);
+
+    gapReviewer($this->owner)->refresh();
+    $costs['web list page'] = reviewCost(fn (): TestResponse => $this->get(route('review.proposals.index'))->assertOk());
+    $costs['web risk page'] = reviewCost(fn (): TestResponse => $this->get(route('review.proposals.index', ['risk' => 'low']))->assertOk());
+    $costs['confirmation page'] = reviewCost(fn (): TestResponse => $this->get($prepared['confirm_url'])->assertOk());
+    $entryIds = ReviewDecisionEntry::query()->orderBy('position')->pluck('id')->all();
+    $confirm = reviewCost(fn (): TestResponse => $this->post(route('review.decisions.confirm', $prepared['decision_set_id']), ['entry_ids' => $entryIds])->assertRedirect(), 1);
+
+    expect(ReviewDecisionEntry::query()->where('result', 'applied')->count())->toBe(20)
+        ->and($confirm['seconds'])->toBeLessThan(REVIEW_CONFIRM_BUDGET_SECONDS)
+        ->and($peak)->toBeLessThan(REVIEW_MEMORY_BUDGET_BYTES);
+    foreach ($costs as $name => $cost) {
+        expect($cost['seconds'])->toBeLessThan(REVIEW_READ_BUDGET_SECONDS, $name)->and($cost['rows'])->toBeLessThan(str_ends_with($name, ' page') ? REVIEW_PAGE_BUDGET_ROWS : REVIEW_CALL_BUDGET_ROWS, $name);
+    }
+});

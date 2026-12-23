@@ -6,6 +6,7 @@ namespace App\Services\StepUp;
 
 use App\Brain\Enums\TrustLevelEnum;
 use App\Models\Company;
+use App\Models\ReviewDecisionSet;
 use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
@@ -59,7 +60,7 @@ final class StepUpActionService
         'passport.authorizations.approve', 'mcp-oauth.admin.grants.destroy', 'mcp-oauth.connected-apps.destroy',
         'instance.integrations.mcp-oauth.update', 'instance.integrations.mcp-oauth.cimd.update', 'instance.security.update',
         'sources.store', 'sources.move', 'repositories.trust.update', 'repositories.personal-data.update',
-        'review.proposals.source-policy.update', 'review.proposals.publishing.update',
+        'review.proposals.source-policy.update', 'review.proposals.publishing.update', 'review.decisions.confirm',
         'integrations.git-credentials.store', 'integrations.git-credentials.update', 'integrations.git-credentials.destroy',
         'repositories.store', 'repositories.update', 'repositories.destroy', 'sources.reconnect', 'sources.check-access',
         'clients.export.store', 'clients.export.erase', 'instance.mail.update',
@@ -140,6 +141,8 @@ final class StepUpActionService
             'repositories.trust.update' => $source instanceof Source && $this->raisesTrust($request, $source),
             'repositories.personal-data.update' => $request->boolean('allows_personal_data'),
             'review.proposals.publishing.update' => $this->removesFourEyes($request),
+            // Nothing is left to confirm once a set was applied or expired: the page shows its result.
+            'review.decisions.confirm' => ! $request->route('decisionSet') instanceof ReviewDecisionSet || $request->route('decisionSet')->isWaiting(),
             // Without a pending or confirmed enrollment there is no secret to protect: Fortify answers empty.
             'two-factor.qr-code', 'two-factor.secret-key' => $user->two_factor_secret !== null,
             default => true,
@@ -206,7 +209,8 @@ final class StepUpActionService
             'passkey.store' => $request->boolean('replace_lost_passkey') ? Requirement::ReplacePasskey : Requirement::FirstFactor,
             'two-factor.enable', 'two-factor.confirm', 'two-factor.qr-code', 'two-factor.secret-key' => Requirement::FirstFactor,
             'passkey.destroy', 'two-factor.disable', 'two-factor.recovery-codes', 'two-factor.regenerate-recovery-codes',
-            'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy' => Requirement::Strong,
+            // One confirmation can publish many changes, so a password alone is never enough.
+            'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy', 'review.decisions.confirm' => Requirement::Strong,
             default => Requirement::Recent,
         };
     }
