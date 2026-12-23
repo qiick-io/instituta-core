@@ -76,6 +76,14 @@ it('issues the fleet token format and stores SHA-256 of the full token', functio
         ->and($key->credential_kind)->toBe(CredentialKindEnum::ApiKey->value);
 });
 
+it('rejects a malformed CLI principal ID before looking it up', function (): void {
+    $this->expectsDatabaseQueryCount(0);
+
+    $this->artisan('instituta:key:create', ['principal' => 'invalid-id'])
+        ->expectsOutput('Principal not found.')
+        ->assertFailed();
+});
+
 it('defaults CLI keys within the configured maximum and rejects later expiry', function (int $maximum, int $defaultDays): void {
     $this->freezeSecond();
     config(['instituta.mcp.api_key_max_lifetime_days' => $maximum]);

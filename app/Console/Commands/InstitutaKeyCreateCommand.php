@@ -10,6 +10,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\Principal;
 use Illuminate\Console\Command;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 class InstitutaKeyCreateCommand extends Command
@@ -29,7 +30,8 @@ class InstitutaKeyCreateCommand extends Command
 
     public function handle(CreateApiKeyAction $createApiKey): int
     {
-        $principal = Principal::query()->find($this->argument('principal'));
+        $principalId = $this->argument('principal');
+        $principal = Str::isUuid($principalId) ? Principal::query()->find($principalId) : null;
         if ($principal === null) {
             $this->error('Principal not found.');
 
