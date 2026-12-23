@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\Mcp\McpAdminAccessService;
 use App\Services\Mcp\McpReviewAccessService;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -135,7 +136,7 @@ final class BrainKeysService
         return $options;
     }
 
-    /** @return array{areaOptions: list<string>, canIssueWriteKey: bool, canIssuePublishKey: bool, canIssueDeleteKey: bool, canIssueReviewKey: bool} */
+    /** @return array{areaOptions: list<string>, canIssueWriteKey: bool, canIssuePublishKey: bool, canIssueDeleteKey: bool, canIssueReviewKey: bool, canIssueAdminKey: bool} */
     public function creationOptions(User $user, PerimeterData $perimeter): array
     {
         $publishing = app(NativePublishingPolicyService::class);
@@ -146,6 +147,7 @@ final class BrainKeysService
             'canIssuePublishKey' => $publishing->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId, ApiKeyScopeEnum::BrainPublish),
             'canIssueDeleteKey' => $publishing->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId, ApiKeyScopeEnum::BrainDelete),
             'canIssueReviewKey' => app(McpReviewAccessService::class)->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId),
+            'canIssueAdminKey' => app(McpAdminAccessService::class)->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId),
         ];
     }
 

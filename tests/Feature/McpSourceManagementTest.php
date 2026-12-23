@@ -382,7 +382,7 @@ it('runs the whole source flow over MCP', function (): void {
     $schemas = McpOutputSchemaAssertions::fromDiscovery($discovery);
     expect($schemas->tools())->toEqualCanonicalizing([
         'instituta_context', 'instituta_search', 'instituta_read', 'instituta_changes', 'instituta_propose',
-        'instituta_feedback', 'instituta_sources', 'instituta_source_update', 'instituta_source_sync',
+        'instituta_feedback', 'instituta_sources', 'instituta_source_update', 'instituta_source_sync', 'instituta_stats',
     ]);
     $outputSchemas = array_column($discovery->json('result.tools'), 'outputSchema', 'name');
     foreach ([

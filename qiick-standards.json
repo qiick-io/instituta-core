@@ -9,7 +9,7 @@
     "uiParity": {
         "divergences": {
             "api-keys/create": {
-                "reason": "Instituta issues Brain keys. The permission picker includes Brain, Sources and Review with your agent (#753, #784), defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields (including Public / Internal / Restricted radio cards with one-line meanings, #649) and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked. The Key details slot contains the independent issuance Scope selector from ADR 0011 (#671). Organisation-wide scope is labelled All companies (#673). Permission descriptions explain each offered access level (app-ui #475).",
+                "reason": "Instituta issues Brain keys. The permission picker includes Brain, Sources, Review with your agent (#753, #784) and read-only Administration (#789), defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields (including Public / Internal / Restricted radio cards with one-line meanings, #649) and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked. The Key details slot contains the independent issuance Scope selector from ADR 0011 (#671). Organisation-wide scope is labelled All companies (#673). Permission descriptions explain each offered access level (app-ui #475).",
                 "decision": "https://github.com/qiick-io/instituta-core/issues/677",
                 "review_by": "2027-01-31",
                 "changes": {
@@ -207,6 +207,25 @@
                                 "descriptions": [
                                     {
                                         "text": "No access withholds the review tools. Read lists gaps and open proposals of this scope, with the changed text. Write also saves cited drafts and prepares review decisions. It decides nothing: you confirm them in Instituta. A cited draft also needs Brain Write.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Administration (MCP tools)",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "No access",
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "No access withholds the administration tool. Read lists clients, products, people with their roles, settings, health and recent activity of the whole organisation. It cannot change anything and never returns secrets or email addresses. Use a separate key for administration.",
+                                        "key": null
+                                    },
+                                    {
+                                        "text": "Highest you can grant: Read.",
                                         "key": null
                                     }
                                 ]
@@ -422,6 +441,14 @@
                                 "key": null
                             },
                             {
+                                "text": "No access withholds the administration tool. Read lists clients, products, people with their roles, settings, health and recent activity of the whole organisation. It cannot change anything and never returns secrets or email addresses. Use a separate key for administration.",
+                                "key": null
+                            },
+                            {
+                                "text": "Highest you can grant: Read.",
+                                "key": null
+                            },
+                            {
                                 "text": "Your account cannot grant access to this resource.",
                                 "key": null
                             },
@@ -484,6 +511,8 @@
                             "No access withholds the source-management tools. Read lists source status within scope and can list usable connections for owners. Write cannot add sources. It can queue syncs, change repository sync schedules, lower eligible repository trust and request protected changes. Write requires the key and creator to be Owners of the whole scope, without area or folder limits. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
                             "Highest you can grant: Read.",
                             "No access withholds the review tools. Read lists gaps and open proposals of this scope, with the changed text. Write also saves cited drafts and prepares review decisions. It decides nothing: you confirm them in Instituta. A cited draft also needs Brain Write.",
+                            "No access withholds the administration tool. Read lists clients, products, people with their roles, settings, health and recent activity of the whole organisation. It cannot change anything and never returns secrets or email addresses. Use a separate key for administration.",
+                            "Highest you can grant: Read.",
                             "Your account cannot grant access to this resource.",
                             "Your account cannot grant access to this resource.",
                             "Limit what this key can see and who it acts as inside the Brain.",

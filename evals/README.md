@@ -110,6 +110,10 @@ The [gap dataset](datasets/gaps.yaml) covers support, sales, operations, writing
 
 The sample is small and invented. It guards against regressions and does not predict quality on real reports.
 
+## Administration answers
+
+The [admin read dataset](datasets/admin-read.yaml) lists hostile text for the names of a client, a product, a person and the instance, and values that must never be returned: email and IP addresses, a never-ingest name, an upload path, a link with a token, template text, sync messages and activity details. The test plants all of them and reads every view of `instituta_admin` and `instituta_stats`. The hostile text must come back unchanged and marked `untrusted`, no protected value may appear, and no record may change. Targets are zero leaks and zero changes, and the current result is zero for both. Whether a model picks the right view, or ignores the hostile text, is not measured. Run `php artisan test tests/Feature/AdminReadToolsTest.php`.
+
 ## Review risk
 
 The [risk dataset](datasets/review-risk.yaml) holds invented proposals in English, Italian and German with the risk a reviewer should see. `php artisan test tests/Feature/ReviewDecisionsTest.php --filter='high-risk fixture'` sends them through the MCP tools.

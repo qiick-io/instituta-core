@@ -164,7 +164,7 @@ Run `php artisan migrate` to add the gap result, citation, evidence and retry ta
 
 ## Reviews over MCP
 
-Run `php artisan migrate` to add the decision set tables, and keep the scheduler running: it deletes sets 30 days after they expire. `brain-review:read` and `brain-review:write` now also cover open proposals. A key that holds one of them can read the changed text of the proposals its creator may review, and with write it can prepare decisions. Revoke keys that should only see gaps. [Contract](CONTRACTS.md#3133-instituta_reviews-and-instituta_review_prepare)
+Run `php artisan migrate` to add the decision set tables, and keep the scheduler running: it deletes sets 30 days after they expire. `brain-review:read` and `brain-review:write` now also cover open proposals. A key that holds one of them can read the changed text of the proposals its creator may review, and with write it can prepare decisions. Revoke keys that should only see gaps. [Contract](CONTRACTS.md#3135-instituta_reviews-and-instituta_review_prepare)
 
 ## Native publishing
 

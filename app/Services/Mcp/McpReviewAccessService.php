@@ -20,7 +20,6 @@ use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\PerimeterScopeColumnsService;
 use Closure;
-use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Authorises the MCP review tools (#753): the credential's own scope, intersected with the current
@@ -114,10 +113,11 @@ final readonly class McpReviewAccessService
             return [];
         }
 
-        // The ID of a batch is the ID of its review entry.
-        $documents = Proposal::query()->useWritePdo()
-            ->where(static fn (Builder $entries) => $entries->whereKey($entryIds)->orWhereIn('batch_id', $entryIds))
-            ->get(['id', 'batch_id'])->toBase();
+        $entries = Proposal::query()->useWritePdo()->whereKey($entryIds)->get(['id', 'batch_id'])->toBase();
+        // Two indexed reads: one with an OR would scan the scope.
+        $batchIds = $entries->pluck('batch_id')->filter()->values()->all();
+        $documents = $batchIds === [] ? $entries
+            : $entries->concat(Proposal::query()->useWritePdo()->whereIn('batch_id', $batchIds)->get(['id', 'batch_id']))->unique('id');
         $visible = array_flip($this->visibleProposalIds($actor, array_values($documents->map(static fn (Proposal $document): string => $document->id)->all())));
         $hidden = $documents->reject(static fn (Proposal $document): bool => isset($visible[$document->id]))
             ->map(static fn (Proposal $document): string => $document->batch_id ?? $document->id)->all();

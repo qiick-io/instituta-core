@@ -317,6 +317,14 @@ export function McpOAuthConsent({
         (option) => option.isSensitive,
     );
     const hasBrainWrite = scopes.includes('brain:write');
+    // Publishing and deletion extend Brain Write. Reading the administration does not.
+    const isAvailable = (option: { value: string }, hasWrite: boolean) =>
+        hasWrite || option.value === 'admin:read';
+    const sensitiveScopeLabels: Record<string, string> = {
+        'brain-publish:write': t('mcpOAuth.consent.publishScope'),
+        'brain-delete:write': t('mcpOAuth.consent.deleteScope'),
+        'admin:read': t('mcpOAuth.consent.adminReadScope'),
+    };
     const isOrganisationMissing = organisations.length > 1 && !organisation;
     const canApprove =
         canGrant &&
@@ -369,18 +377,21 @@ export function McpOAuthConsent({
                         legend={t('mcpOAuth.consent.access')}
                         description={t('mcpOAuth.consent.accessDescription')}
                         onChange={(selection) =>
-                            onScopesChange(
-                                selection.includes('brain:write')
-                                    ? [
-                                          ...selection,
-                                          ...sensitiveOptions
-                                              .filter((option) =>
-                                                  scopes.includes(option.value),
-                                              )
-                                              .map((option) => option.value),
-                                      ]
-                                    : selection,
-                            )
+                            onScopesChange([
+                                ...selection,
+                                ...sensitiveOptions
+                                    .filter(
+                                        (option) =>
+                                            scopes.includes(option.value) &&
+                                            isAvailable(
+                                                option,
+                                                selection.includes(
+                                                    'brain:write',
+                                                ),
+                                            ),
+                                    )
+                                    .map((option) => option.value),
+                            ])
                         }
                     />
                     {sensitiveOptions.length > 0 && !hasBrainWrite && (
@@ -400,7 +411,7 @@ export function McpOAuthConsent({
                                     disabled={
                                         isProcessing ||
                                         !option.isGrantable ||
-                                        !hasBrainWrite
+                                        !isAvailable(option, hasBrainWrite)
                                     }
                                     onChange={(event) =>
                                         onScopesChange(
@@ -415,9 +426,8 @@ export function McpOAuthConsent({
                                     }
                                 />
                                 <FieldLabel htmlFor={inputId}>
-                                    {option.value === 'brain-publish:write'
-                                        ? t('mcpOAuth.consent.publishScope')
-                                        : t('mcpOAuth.consent.deleteScope')}
+                                    {sensitiveScopeLabels[option.value] ??
+                                        option.value}
                                 </FieldLabel>
                             </Field>
                         );

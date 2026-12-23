@@ -153,6 +153,23 @@ The published item stays limited to people and keys that can read all the quoted
 
 Accepting the proposal closes the gaps it answers. After a rejection they stay open. The agent cannot approve its own draft, and it cannot draft changes to rules or decisions. For those, use the gap to open a proposal yourself. If your scope requires a second reviewer, someone other than the creator of the key must decide.
 
+### Asking your agent about your Instituta
+
+Owners can ask their own AI agent how Instituta is set up and whether it runs well, without opening the web UI.
+
+1. In **Settings → API keys**, create a key for the whole organisation and set **Administration (MCP tools)** to Read. Only an owner of the whole organisation sees this permission. When you connect an app instead, tick the administration permission on the consent page. It is never selected for you.
+2. Use a separate key or connection for this. An agent that reads web pages, tickets or email does not need it.
+3. Ask, for example:
+    - "Which clients and products do we have?"
+    - "Who is in our organisation, and what can they do?"
+    - "Is lesson recall on for the support product?"
+    - "Is everything healthy, and what changed this week?"
+
+The agent sees what you can see in the web UI at that moment. People and roles need the permission to show them, and instance settings need a super-admin. It cannot change anything. Ask it for the page, and make the change there.
+
+Secrets, email addresses and the details of an activity entry are never returned. Open the Activity page to see what exactly changed. A connected app, or a key limited to Internal or Public, lists only sign-ins and changes to clients, products, people, roles, keys and settings. For the rest, use a key with **Restricted** visibility. Every question is in the activity log too, with the key that asked.
+
+Any agent that can read the brain can also answer "Is our brain used?" with the number of calls and tasks. The numbers never name a person.
 ### Reviewing proposals with your agent
 
 You can review from your own AI agent and open Instituta only to confirm. A connected agent offers this at the start of a task. [Working with Instituta through your AI agent](working-with-your-agent.md) describes the whole flow. Use the same key as for gaps, with **Review with your agent (MCP tools)** set to Write.

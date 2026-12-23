@@ -1235,6 +1235,8 @@
             "brainAccessDescription": "Limita cosa può vedere questa chiave e per chi agisce nel Brain.",
             "reviewResourceLabel": "Revisione con il tuo agente (strumenti MCP)",
             "reviewScopeDescription": "Nessun accesso nega gli strumenti di revisione. Lettura elenca lacune e proposte aperte di questo ambito, con il testo modificato. Scrittura salva anche bozze con citazioni e prepara le decisioni di revisione. Non decide nulla: le confermi tu in Instituta. Una bozza con citazioni richiede anche Scrittura sul Brain.",
+            "adminResourceLabel": "Amministrazione (strumenti MCP)",
+            "adminScopeDescription": "Nessun accesso nega lo strumento di amministrazione. Lettura elenca clienti, prodotti, persone con i loro ruoli, impostazioni, stato e attività recente dell’intera organizzazione. Non può modificare nulla e non restituisce mai segreti o indirizzi email. Usa una chiave separata per l’amministrazione.",
             "sourcesResourceLabel": "Fonti (strumenti MCP)",
             "sourcesScopeDescription": "Nessun accesso nega gli strumenti di gestione delle fonti. Lettura elenca lo stato delle fonti nell’ambito e può elencare le connessioni utilizzabili per gli Owner. Scrittura non può aggiungere fonti. Può mettere in coda le sincronizzazioni, modificare le pianificazioni di sync del repository, ridurre la fiducia eleggibile del repository e richiedere modifiche protette. Scrittura richiede che chiave e creatore siano Owner dell’intero ambito, senza limiti di area o cartella. Le chiavi non gestiscono mai segreti; aumenti di fiducia e dati personali attendono la conferma di una persona.",
             "scopeDescriptionGuest": "Nessun accesso impedisce di emettere questa chiave perché è richiesta almeno la Lettura. Le chiavi Guest possono usare solo Lettura per interrogare entro l’ambito e le restrizioni selezionati. Scrittura non è disponibile per Guest.",
@@ -2852,9 +2854,10 @@
             "approve": "Collega",
             "topLevel": "Avvia l’autorizzazione in una scheda del browser principale.",
             "stepUp": "Conferma la tua identità per collegare questa app.",
-            "sensitiveRequiresWrite": "Seleziona l’accesso in scrittura per abilitare queste autorizzazioni aggiuntive.",
+            "sensitiveRequiresWrite": "Pubblicazione ed eliminazione richiedono l’accesso in scrittura.",
             "publishScope": "Consenti la pubblicazione delle modifiche alla base di conoscenza",
-            "deleteScope": "Consenti le richieste di eliminazione degli elementi"
+            "deleteScope": "Consenti le richieste di eliminazione degli elementi",
+            "adminReadScope": "Consenti la lettura di clienti, persone, impostazioni, stato e attività"
         }
     },
     "passwordInput": {

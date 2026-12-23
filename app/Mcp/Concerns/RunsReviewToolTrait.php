@@ -15,24 +15,31 @@ use App\Services\ActivityEventLoggerService;
 use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpReviewAccessService;
 use Closure;
-use Illuminate\Support\Facades\Validator;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 
 /**
- * The shared gate of the review tools (#753, #784): discovery and calls need the tool's scope and a
+ * The shared gate of the review and admin tools (#753, #784, #789): discovery and calls need the tool's scope and a
  * creator who owns the scope now, unknown arguments are refused, errors never echo a value, and
  * every call leaves one audit entry that names records and never text.
  */
 trait RunsReviewToolTrait
 {
+    use ValidatesToolArgumentsTrait;
+
     private bool $hasAudited = false;
 
     abstract protected function requiredScope(): ApiKeyScopeEnum;
 
     /** @return array<string, mixed> Laravel validation rules for the tool's arguments. */
     abstract protected function argumentRules(): array;
+
+    /** @throws ContractException When the credential or its creator has no access now. */
+    protected function actor(HttpBrainContext $brain): McpReviewActorData
+    {
+        return app(McpReviewAccessService::class)->actor($brain->apiKey(), $brain->perimeter(), $this->requiredScope());
+    }
 
     /** Hide the tool from discovery without current access. A direct call still gets the contract error. */
     public function shouldRegister(HttpBrainContext $brain): bool
@@ -42,7 +49,7 @@ trait RunsReviewToolTrait
         }
 
         try {
-            app(McpReviewAccessService::class)->actor($brain->apiKey(), $brain->perimeter(), $this->requiredScope());
+            $this->actor($brain);
 
             return true;
         } catch (ContractException) {
@@ -60,22 +67,8 @@ trait RunsReviewToolTrait
         $this->hasAudited = false;
 
         try {
-            $actor = app(McpReviewAccessService::class)->actor($brain->apiKey(), $brain->perimeter(), $this->requiredScope());
-            $arguments = $request->all();
-            $rules = $this->argumentRules();
-
-            if (array_diff_key($arguments, $rules) !== []) {
-                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'An argument is not accepted by this tool.');
-            }
-
-            $validator = Validator::make($arguments, $rules);
-            if ($validator->fails()) {
-                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.implode(', ', array_keys($validator->failed())).'.');
-            }
-
-            /** @var array<string, mixed> $validated */
-            $validated = $validator->validated();
-            $response = Response::structured($handle($actor, $validated));
+            $actor = $this->actor($brain);
+            $response = Response::structured($handle($actor, $this->validatedArguments($request->all())));
             $outcome = 'ok';
 
             return $response;
