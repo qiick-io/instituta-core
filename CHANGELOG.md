@@ -30,7 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Gap results sent with upper case IDs.** On MySQL, `instituta_gap_resolve` saved the result but `instituta_gaps` did not show it. Both tools now accept IDs in either case.
 - **Usage over MCP, client export downloads and published lessons.** `instituta_stats`, the download of a finished client export, the review page of a published lesson in an organisation with a second reviewer, and the console commands that register a local source or export a person's data failed with an error. They work again.
 - **Breadcrumbs follow the page hierarchy.** A client's products page reads Clients > client name > Products, and every settings page starts at a linked Settings crumb.
 - **Personal data export.** It lists failed sign-ins only since the account got its current email address or username, so a person who takes over a freed one no longer sees earlier attempts on it. Existing accounts start at this upgrade: their exports no longer list their own older failed sign-ins either.
