@@ -348,3 +348,22 @@ it('reports a gap over MCP', function (): void {
 
     expect(GapReport::query()->where('kind', 'missing')->count())->toBe(1);
 });
+
+it('holds a report over MCP to the limits of the REST endpoint', function (): void {
+    request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
+    $report = ['kind' => 'missing', 'summary' => str_repeat('s', 2000), 'question' => str_repeat('q', 2000)];
+    $tooLong = [
+        ['summary' => str_repeat('s', 2001)], ['question' => str_repeat('q', 2001)],
+        ['related' => [['item' => str_repeat('i', 513)]]], ['related' => [['item' => 'rules/coding', 'anchor' => str_repeat('a', 256)]]],
+    ];
+
+    foreach ($tooLong as $fields) {
+        HttpBrainServer::tool(InstitutaFeedbackTool::class, [...$report, ...$fields])->assertHasErrors(['[validation_failed]']);
+        $this->postJson('/api/v1/gaps', [...$report, ...$fields], $this->headers)->assertUnprocessable();
+    }
+    expect(GapReport::query()->count())->toBe(0);
+
+    HttpBrainServer::tool(InstitutaFeedbackTool::class, [...$report, 'related' => [['item' => 'rules/coding', 'anchor' => '']]])->assertOk();
+    expect(GapReport::query()->sole()->related[0]['anchor'])->toBeNull();
+});

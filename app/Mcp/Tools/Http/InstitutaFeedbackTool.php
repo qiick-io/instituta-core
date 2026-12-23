@@ -12,9 +12,11 @@ use App\Enums\AgentLessonOutcomeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\GapReportKindEnum;
 use App\Exceptions\ContractException;
+use App\Http\Requests\Api\ReportGapRequest;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\BrainWriteGateService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\Validator;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -49,8 +51,8 @@ class InstitutaFeedbackTool extends Tool
     {
         return [
             'kind' => $schema->string()->enum([...array_column(GapReportKindEnum::cases(), 'value'), self::LESSON_OUTCOME])->description('missing, contradiction, unclear, outdated, or lesson_outcome')->required(),
-            'summary' => $schema->string()->description('One line: what is missing or wrong. Required for a gap. Omit for lesson_outcome.'),
-            'question' => $schema->string()->description('The question or task that led you here')->nullable(),
+            'summary' => $schema->string()->max(2000)->description('One line: what is missing or wrong. Required for a gap. Omit for lesson_outcome.'),
+            'question' => $schema->string()->max(2000)->description('The question or task that led you here')->nullable(),
             'related' => $schema->array()->items($schema->object([
                 'item' => $schema->string()->description('Item id, stable_key or path')->required(),
                 'anchor' => $schema->string()->description('Optional section anchor'),
@@ -79,20 +81,24 @@ class InstitutaFeedbackTool extends Tool
             return $this->lessonOutcome($request);
         }
 
-        $kind = GapReportKindEnum::tryFrom((string) $request->get('kind'));
-        $summary = $request->get('summary');
-        $question = $request->get('question');
-        $related = $this->related($request->get('related'));
+        // The limits of the REST endpoint, so no key can store or repeat text of any size here.
+        $validator = Validator::make($request->all(), (new ReportGapRequest)->rules());
 
-        if ($kind === null || ! is_string($summary) || trim($summary) === '' || mb_strlen($summary) > 2000 || $related === null) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('kind must be missing, contradiction, unclear, outdated or lesson_outcome; summary is required; related is a list of at most 10 {item, anchor}.'));
+        if ($validator->fails()) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('kind must be missing, contradiction, unclear, outdated or lesson_outcome; summary is required; summary and question have at most 2000 characters; related is a list of at most 10 {item, anchor}.'));
         }
+
+        /** @var array{kind: string, summary: string, question?: string|null, related?: list<array{item: string, anchor?: string|null}>|null} $report */
+        $report = $validator->validated();
+        $question = trim($report['question'] ?? '');
 
         try {
             $gapReport = $this->report->execute(
                 $this->brain->perimeter(),
                 $this->brain->apiKey(),
-                new ReportGapData($kind, trim($summary), is_string($question) && trim($question) !== '' ? trim($question) : null, $related),
+                new ReportGapData(GapReportKindEnum::from($report['kind']), trim($report['summary']), $question === '' ? null : $question, array_map(static fn (array $entry): array => [
+                    'item' => $entry['item'], 'anchor' => ($entry['anchor'] ?? '') === '' ? null : $entry['anchor'],
+                ], $report['related'] ?? [])),
                 'mcp',
             );
         } catch (ContractException $exception) {
@@ -117,34 +123,5 @@ class InstitutaFeedbackTool extends Tool
         }
 
         return Response::structured(['id' => $report->lessonId, 'status' => $isNew ? 'recorded' : 'already_counted']);
-    }
-
-    /**
-     * @return list<array{item: string, anchor: string|null}>|null
-     */
-    private function related(mixed $rawRelated): ?array
-    {
-        if ($rawRelated === null) {
-            return [];
-        }
-
-        if (! is_array($rawRelated) || ! array_is_list($rawRelated) || count($rawRelated) > 10) {
-            return null;
-        }
-
-        $related = [];
-
-        foreach ($rawRelated as $entry) {
-            $item = is_array($entry) ? ($entry['item'] ?? null) : null;
-            $anchor = is_array($entry) ? ($entry['anchor'] ?? null) : null;
-
-            if (! is_string($item) || $item === '' || ($anchor !== null && ! is_string($anchor))) {
-                return null;
-            }
-
-            $related[] = ['item' => $item, 'anchor' => $anchor === '' ? null : $anchor];
-        }
-
-        return $related;
     }
 }

@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Gap reports over MCP** have the length limits of `POST /gaps`: 2,000 characters for the question, 512 for a related item and 255 for its anchor. Longer reports are refused with `validation_failed`.
 - **Breadcrumbs follow the page hierarchy.** A client's products page reads Clients > client name > Products, and every settings page starts at a linked Settings crumb.
 - **Personal data export.** It lists failed sign-ins only since the account got its current email address or username, so a person who takes over a freed one no longer sees earlier attempts on it. Existing accounts start at this upgrade: their exports no longer list their own older failed sign-ins either.
 - **Sidebar review and notification counts stay visible while navigating.** Shared `review` and `notifications` props stay deferred on the first paint, and the last known counts remain on screen until the follow-up request updates them in place. Mark-read writes the confirmed unread count into that hold. An unchanged carried `notifications` prop does not restore the pre-confirmation count, while a newly resolved payload is adopted even when the unread count matches the pre-read value. Notification retention is user-scoped, including signed-in users without a review perimeter. A same-scope role change still drops owner-only review counts. The unread badge is vertically centred with the nav label, and in the icon-only sidebar it sits on the icon corner (#761).
