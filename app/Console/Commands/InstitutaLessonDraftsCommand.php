@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\UpdateAgentLessonSettingsAction;
 use App\Enums\AgentLessonSignalEnum;
 use App\Models\Product;
 use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
-use Qiick\Settings\Contracts\SettingsContract;
-use Qiick\Settings\ScopeRef;
 
 /** Lets an operator allow agents to draft lessons from one signal in one product. */
 final class InstitutaLessonDraftsCommand extends Command
@@ -20,7 +19,7 @@ final class InstitutaLessonDraftsCommand extends Command
 
     protected $description = 'Enable or disable lesson drafts from one signal for one product';
 
-    public function handle(SettingsContract $settings): int
+    public function handle(UpdateAgentLessonSettingsAction $settings): int
     {
         $productId = $this->argument('product');
         $signal = AgentLessonSignalEnum::tryFrom($this->argument('signal'));
@@ -39,17 +38,16 @@ final class InstitutaLessonDraftsCommand extends Command
         }
 
         $product = Product::query()->useWritePdo()->find($productId);
-        $company = $product?->company;
-        if ($product === null || $company === null) {
+        if ($product?->company === null) {
             $this->error('Product not found.');
 
             return self::FAILURE;
         }
 
-        $settings->set([
+        $settings->execute($product, [
             $signal->settingKey() => $state === 'on',
             ...($limit === null ? [] : [AgentLessonService::DAILY_DRAFT_LIMIT => (int) $limit]),
-        ], ScopeRef::of('product', $product->id, $company->organisation_id));
+        ], null);
         $this->info('Lesson drafts from '.$signal->value.' are '.$state.' for the product. Capture must be on too.');
 
         return self::SUCCESS;

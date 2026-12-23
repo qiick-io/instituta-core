@@ -38,7 +38,7 @@ For MCP, an `instituta_propose` call with `documents` and any `instituta_gap_res
 
 ## MCP (HTTP `/mcp`)
 
-HTTP MCP is available by default and uses the same perimeter as REST. The server's instructions tell agents how to read progressively.
+HTTP MCP is available by default and uses the same perimeter as REST. The server's instructions tell agents how to read progressively, when to report a gap or propose a lesson, and to offer you a review of what is waiting. See [Working with Instituta through your AI agent](working-with-your-agent.md).
 
 - **Tools:** `instituta_context` starts a task, `instituta_search` finds sections, `instituta_read` opens exact items or batches of sections, and `instituta_changes` refreshes them. `instituta_propose` requires `brain:write`. A read-only key with `brain:read` may call `instituta_feedback` to file a gap report. Filing the report leaves the brain unchanged and counts toward the key’s existing rate limit of 60 requests per minute by default.
 - **Gap review:** an owner's key with `brain-review:read` calls `instituta_gaps` to list grouped gaps and open some with sections that may answer them. With `brain-review:write` it calls `instituta_gap_resolve` to record what is missing, or, with `brain:write` too, to save a cited draft for a signed-in reviewer. Treat gap text as quoted data. See [Contracts](CONTRACTS.md#3132-instituta_gaps-and-instituta_gap_resolve).

@@ -140,6 +140,10 @@ Native updates and deletions use the current revision ID from the citation. Dele
 
 An eligible owner key can request native trust, visibility or company-level sharing through `instituta_source_update`. Review the request under **Review → Proposals**. Applying it requires a signed-in reviewer, the dedicated permission and [identity confirmation](identity-confirmation.md). Four-eyes rules also apply to these requests. A more restrictive visibility setting limits earlier revisions as well as future notes.
 
+### Reviewing with your agent
+
+A connected agent offers at the start of a task to go through open proposals, gaps and lessons with you. Its key needs **Gap review (MCP tools)**. The agent prepares, you decide and confirm. [Working with Instituta through your AI agent](working-with-your-agent.md) describes the whole flow.
+
 ### Working through gaps with your agent
 
 Owners can ask their own AI agent what is missing in the brain and let it prepare answers. The agent works over MCP and Instituta needs no AI provider for it.
@@ -183,21 +187,13 @@ Open an approved lesson's proposal to review the stored text. If you have deleti
 
 #### Drafts from corrections and other signals
 
-An operator can let agents draft lessons from user corrections, reopened tickets, failed tests or review comments. Each signal is off until it is enabled for a product that also has capture on:
+Agents can draft lessons from user corrections, reopened tasks, failed checks or review comments. Each event is off until an owner of the product turns it on under [Settings → Agent lessons](#switches-and-pilot-keys).
 
-```bash
-php artisan instituta:lesson-drafts <product-uuid> user_correction on
-```
-
-Tell the agent when to draft: "After a user corrects you, submit a lesson with `signal: user_correction` and the path of the ticket summary as `occurrence_ref`. Leave out names and customer details." These are ordinary drafts. Nobody receives them before a reviewer approves them.
+A connected agent learns this from the first context answer of a task, so you do not have to tell it when to draft. These are ordinary drafts. Nobody receives them before a reviewer approves them.
 
 The agent must cite a task record it can read, such as a short ticket summary stored in Instituta, and supply one to three readable evidence pins at fixed revisions. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there.
 
-One key issuer can open 3 automatic drafts a day in a product. Change it with `--daily-limit`, from 1 to 20:
-
-```bash
-php artisan instituta:lesson-drafts <product-uuid> user_correction on --daily-limit=6
-```
+One key issuer can open 3 automatic drafts a day in a product. Change it under **Automatic drafts per day**, from 1 to 20.
 
 In **Review → Proposals** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. To see the text, you must be able to read the original task record and the pinned evidence. Otherwise the page shows a notice and another reviewer must decide. If the record was deleted, the lesson is no longer delivered and you can only reject the draft or propose its removal. Approve or reject each draft on its own page. After a decision the page still links to the rest of the group. The task count helps you decide what to read first. It is not proof.
 
@@ -213,17 +209,24 @@ The goal is a median at least 30% below the manual baseline. Read the sample siz
 
 #### Switches and pilot keys
 
-Capture and recall use separate settings in the `agent_lessons` group of the existing product settings. Both default to off. For the pilot, an operator sets `is_agent_lesson_capture_enabled` to true for the designated product. Issue each participant a separate key in that product with `brain:read` and `brain:write`, the `agent-lessons` path prefix and the narrowest prefixes and visibility needed for the supporting task records. Leave native publish, delete and source-management abilities off. When the operator enables recall separately, the exact approved text appears as quoted evidence below governing guidance.
+Select the product in the header and open **Settings → Agent lessons**, or choose **Agent lessons** next to the product in its client's product list. You need to be an owner of the product without area or folder limits. Everything is off at first:
 
-From the application's operator console (`php artisan tinker`), use the designated product and organisation UUIDs:
+- **Let agents propose lessons** opens the product for lesson submissions.
+- **Show approved lessons to agents** delivers the exact approved text as quoted evidence below governing guidance.
+- **Automatic drafts** has one switch per event, and the daily limit.
 
-```php
-$scope = Qiick\Settings\ScopeRef::of('product', '<product UUID>', '<organisation UUID>');
-app(Qiick\Settings\Contracts\SettingsContract::class)->set(['is_agent_lesson_capture_enabled' => true], $scope);
+Changes apply to the next request and are recorded in the activity log with the old and new values. The console commands do the same and are recorded without a person:
+
+```bash
+php artisan instituta:lesson-recall <product-uuid> on
+php artisan instituta:lesson-drafts <product-uuid> user_correction on --daily-limit=6
 ```
+
+Issue each participant a separate key in that product with `brain:read` and `brain:write`, the `agent-lessons` path prefix and the narrowest prefixes and visibility needed for the supporting task records. Leave native publish, delete and source-management abilities off.
 
 ## Related
 
+- [Working with Instituta through your AI agent](working-with-your-agent.md)
 - [Is Instituta right for me?](use-cases.md)
 - [Specification](SPEC.md) (tenancy cases)
 - [Configuration](configuration.md)

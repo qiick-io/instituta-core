@@ -12,6 +12,7 @@ import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { cn } from '@/lib/utils';
 import { edit as editSidebar } from '@/routes/instance/sidebar';
+import { edit as editProfile } from '@/routes/profile';
 import type { BreadcrumbItem } from '@/types';
 
 type SidebarModuleSetting = {
@@ -36,6 +37,7 @@ export default function InstanceSidebarSettingsPage({ project }: Props) {
     );
 
     const breadcrumbs: BreadcrumbItem[] = [
+        { title: t('settingsNavigation.title'), href: editProfile() },
         {
             title: t('settingsNavigation.items.sidebar'),
             href: editSidebar.url(),

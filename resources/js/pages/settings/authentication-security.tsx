@@ -17,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { edit as editSecurity } from '@/routes/instance/security';
 import type { InstanceSettingsForm } from '@/types';
 import AppLayout from '@/layouts/app-layout';
+import { edit as editProfile } from '@/routes/profile';
 import SettingsLayout from '@/layouts/settings/layout';
 
 type SecurityInstanceSettings = Pick<
@@ -56,6 +57,7 @@ export default function InstanceSecuritySettingsPage({ instance }: Props) {
     const { t } = useTranslation();
     const layoutProps = {
         breadcrumbs: [
+            { title: t('settingsNavigation.title'), href: editProfile() },
             {
                 title: t('settingsNavigation.items.authentication-security'),
                 href: editSecurity(),

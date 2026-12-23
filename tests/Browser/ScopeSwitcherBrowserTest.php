@@ -67,6 +67,10 @@ it('opens company products from their rows, keeps Edit in the menu and links bac
         ->keys('tbody a[href="'.$clientProducts.'"]', 'Enter')
         ->assertPathIs($clientProducts)
         ->assertSee('Portal')
+        ->assertSeeIn('nav[aria-label="Breadcrumb"] li:nth-of-type(1) a', 'Clients')
+        ->assertSeeIn('nav[aria-label="Breadcrumb"] a[href="'.$clientProducts.'"]', 'Acme Client')
+        ->assertSeeIn('nav[aria-label="Breadcrumb"] [aria-current="page"]', 'Products')
+        ->assertDontSeeIn('nav[aria-label="Breadcrumb"] [aria-current="page"]', 'Acme Client')
         ->keys('tbody tr[tabindex="0"]', 'Enter')
         ->assertSeeIn('[role="dialog"]', 'Edit product')
         ->assertNoJavaScriptErrors();

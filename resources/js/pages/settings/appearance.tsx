@@ -13,6 +13,7 @@ import type {
     ThemePresetSlug,
 } from '@/types';
 import AppLayout from '@/layouts/app-layout';
+import { edit as editProfile } from '@/routes/profile';
 import SettingsLayout from '@/layouts/settings/layout';
 
 /**
@@ -38,6 +39,7 @@ export default function Appearance({
     const title = t('settingsNavigation.items.appearance');
     const layoutProps = {
         breadcrumbs: [
+            { title: t('settingsNavigation.title'), href: editProfile() },
             {
                 title,
                 href: editAppearance(),

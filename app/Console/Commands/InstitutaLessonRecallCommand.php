@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\UpdateAgentLessonSettingsAction;
 use App\Models\Product;
 use App\Services\AgentLessonService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
-use Qiick\Settings\Contracts\SettingsContract;
-use Qiick\Settings\ScopeRef;
 
 /** Allows pilot operators to suspend recall without changing access or approval records. */
 final class InstitutaLessonRecallCommand extends Command
@@ -18,7 +17,7 @@ final class InstitutaLessonRecallCommand extends Command
 
     protected $description = 'Enable or suspend approved lesson recall for one product';
 
-    public function handle(SettingsContract $settings): int
+    public function handle(UpdateAgentLessonSettingsAction $settings): int
     {
         $productId = $this->argument('product');
         $state = $this->argument('state');
@@ -29,14 +28,13 @@ final class InstitutaLessonRecallCommand extends Command
         }
 
         $product = Product::query()->useWritePdo()->find($productId);
-        $company = $product?->company;
-        if ($product === null || $company === null) {
+        if ($product?->company === null) {
             $this->error('Product not found.');
 
             return self::FAILURE;
         }
 
-        $settings->set([AgentLessonService::RECALL_ENABLED => $state === 'on'], ScopeRef::of('product', $product->id, $company->organisation_id));
+        $settings->execute($product, [AgentLessonService::RECALL_ENABLED => $state === 'on'], null);
         $this->info('Lesson recall is '.$state.' for the product.');
 
         return self::SUCCESS;

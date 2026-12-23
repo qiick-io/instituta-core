@@ -183,6 +183,13 @@ Each entry contains the quoted approved takeaway in `markdown`, `lesson_id`, `ac
 
 The pilot considers the 200 most recently approved candidates from the scoped product and logs `brain.lesson_recall_candidate_limit` when more are available. Reviewers can suspend an individual lesson from its original proposal review. Resuming requires explicit human re-approval of the current revision. A reviewer distinct from the original author must approve if another eligible reviewer is available or the scope requires four-eyes. The current state also applies to pinned sessions. Expiry and delivery history still apply when recall resumes.
 
+**MCP task briefing.** A context call over MCP without `session` or `as_of` starts a task. Its answer can end with two more blocks. Both are left out when they do not apply, and when reading them fails.
+
+- `agent_duties`, when the product has lesson capture on and the credential could submit a lesson there: it is scoped to that exact product, holds `brain:write` with a member or owner role, and its limits allow `agent-lessons`. `propose_lesson_after` lists the enabled signals (`user_correction`, `reopened_ticket`, `failed_test`, `review_comment`), `how` says how to submit, and `limits` has `drafts_per_day` and `open_drafts`. An empty list means a lesson only at the person's request. The switches are read again after a change on the settings page or with the console commands.
+- `pending_review`, when the credential holds `brain-review:read` and its creator owns the scope now: a fixed `hint` that open proposals, gaps and lesson drafts can be reviewed together with the person, and `review_url`. It reads no pending record and does not say whether any exist. The review tools list them, with their own access checks and pages.
+
+`response_token_estimate` includes both blocks. REST and the assistant do not return them.
+
 For exact MCP reads, pass the delivered path or item ID with anchor `lesson` to `instituta_read`, either singly or in `sections`. Exact reads require the opted-in product credential and its bound activity, when set. Both exact reads and context check current access to the pinned task records and the exact approved revision. A withdrawal, expiry, changed record or lesson, or a governing policy change takes effect on the next request, including pinned sessions and frozen versions. Unavailable sections use the ordinary missing-section response. The whole-item form omits lesson shells.
 
 ### 3.3 `instituta_search` / `GET /search`

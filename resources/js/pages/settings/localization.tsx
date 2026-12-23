@@ -20,6 +20,7 @@ import {
 import { edit as editLocalization } from '@/routes/instance/localization';
 import type { InstanceSettingsForm } from '@/types';
 import AppLayout from '@/layouts/app-layout';
+import { edit as editProfile } from '@/routes/profile';
 import SettingsLayout from '@/layouts/settings/layout';
 
 type LocalizationInstanceSettings = Pick<
@@ -42,6 +43,7 @@ export default function InstanceLocalizationSettingsPage({
     const { t } = useTranslation();
     const layoutProps = {
         breadcrumbs: [
+            { title: t('settingsNavigation.title'), href: editProfile() },
             {
                 title: t('settingsNavigation.items.localization'),
                 href: editLocalization(),

@@ -85,6 +85,11 @@
                     "id": "repositories",
                     "label": "Sources",
                     "icon": "Database"
+                },
+                {
+                    "id": "agent-lessons",
+                    "label": "Agent lessons",
+                    "icon": "Lightbulb"
                 }
             ]
         }

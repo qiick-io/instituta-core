@@ -42,6 +42,7 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'ai.proposals.explanation', 'appearance.update',
     'clients.products.store', 'clients.products.update',
     'clients.store', 'clients.update',
+    'agent-lessons.update',
     // A recovery-code sign-in restores a factor here: confirmation is unavailable until it does.
     'identity-confirmation.begin-recovered-totp', 'identity-confirmation.complete-recovered-passkey',
     'identity-confirmation.complete-recovered-totp',

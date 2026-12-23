@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Settings\AgentLessonSettingsController;
 use App\Http\Controllers\Settings\AiModelsSettingsController;
 use App\Http\Controllers\Settings\AiToolsSettingsController;
 use App\Http\Controllers\Settings\AppearanceSettingsController;
@@ -92,6 +93,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Keep previous personal appearance URLs working through the controller redirect.
     Route::get('settings/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance.edit');
+
+    // ProductPolicy limits these to an owner of the product.
+    Route::get('settings/products/{product}/agent-lessons', [AgentLessonSettingsController::class, 'edit'])->name('agent-lessons.edit');
+    Route::put('settings/products/{product}/agent-lessons', [AgentLessonSettingsController::class, 'update'])->name('agent-lessons.update');
 
     // Instance settings require super-admin authority through SettingPolicy.
     Route::middleware('can:update,'.Setting::class)->group(function () {
