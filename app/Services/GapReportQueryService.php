@@ -82,7 +82,7 @@ final class GapReportQueryService
 
         if ($productId !== null && $productId !== $perimeter->scopeId) {
             $query->whereExists($this->visibleReference(
-                Item::query()->withinPerimeter($perimeter)->select('id')->where('items.product_id', $productId),
+                $this->referencableItems($perimeter)->where('items.product_id', $productId),
                 $query->getModel()->getConnection()->getDriverName(),
             ));
         }

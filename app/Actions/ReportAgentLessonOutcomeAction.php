@@ -50,6 +50,9 @@ final readonly class ReportAgentLessonOutcomeAction
             app(CredentialLockService::class)->share($perimeter->principalId, $key->id);
             // Draft intake and lesson decisions hold the same row, so counts and endings do not race.
             Organisation::query()->lockForUpdate()->findOrFail($organisationId);
+            // The session before its deliveries, as the pruning of expired sessions locks them.
+            DB::table('agent_sessions')->where('id', $report->session)->sharedLock()->first(['id'])
+                ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'Snapshot not found in your perimeter.');
             $lesson = $this->cases->published($perimeter, $perimeter->scopeId, $report->lessonId);
             $activity = $key->metadata['lesson_activity_type'] ?? null;
             if ($lesson === null || ($activity !== null && $activity !== $lesson->activity_type)) {

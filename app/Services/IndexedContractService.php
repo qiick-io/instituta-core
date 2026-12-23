@@ -1691,9 +1691,10 @@ final class IndexedContractService
         }
     }
 
+    /** Reads the last committed freeze, even inside a decision whose snapshot is older. */
     public function isFrozen(PerimeterData $perimeter): bool
     {
-        return $this->activeFreeze($perimeter) !== null;
+        return $this->activeFreeze($perimeter, isLocking: true) !== null;
     }
 
     private function findItem(PerimeterData $perimeter, string $id, VaultReadData $read, bool $shouldIncludeLessonShells = false): ?Item
@@ -1947,9 +1948,9 @@ final class IndexedContractService
         return $query;
     }
 
-    private function activeFreeze(PerimeterData $perimeter): ?ContextFreeze
+    private function activeFreeze(PerimeterData $perimeter, bool $isLocking = false): ?ContextFreeze
     {
-        $query = ContextFreeze::query()->active()->with('vaultVersion');
+        $query = ContextFreeze::query()->active()->with('vaultVersion')->when($isLocking, fn ($freezes) => $freezes->useWritePdo()->sharedLock());
 
         return match ($perimeter->scopeType) {
             ScopeTypeEnum::Organisation => $query

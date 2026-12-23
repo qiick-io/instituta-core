@@ -424,6 +424,13 @@ it('counts a repeat in the rate only with its own counted task, once per session
     $lesson->forceFill(['approved_at' => now('UTC')->subDay()])->save();
     $after = fn (): array => app(AgentLessonEffectService::class)->forProduct($this->product->id)['lessons'][0]['after'];
     expect($after())->toBe(['repeats' => 0, 'tasks' => 0]);
+    // Pruning the session must not make the repeat look totalled.
+    $sessions = DB::table('agent_lesson_outcomes')->pluck('agent_session_id', 'task_item_id');
+    DB::table('agent_lesson_outcomes')->update(['agent_session_id' => null]);
+    expect($after())->toBe(['repeats' => 0, 'tasks' => 0]);
+    foreach ($sessions as $taskId => $sessionId) {
+        DB::table('agent_lesson_outcomes')->where('task_item_id', $taskId)->update(['agent_session_id' => $sessionId]);
+    }
     $this->artisan('instituta:roll-up-brain-stats')->assertSuccessful();
     expect($after())->toBe(['repeats' => 1, 'tasks' => 1]);
     $lesson->forceFill(['approved_at' => $approvedAt])->save();
@@ -488,7 +495,7 @@ it('hides lesson citations and notes from a reviewer without the underlying acce
     endingMcp('instituta_feedback', $citation)->assertJsonPath('result.structuredContent.status', 'open');
     GapReport::query()->where('summary', 'They disagree.')->delete();
     endLesson($lesson, ['decision' => 'fixed_at_source', 'note' => 'The help article states the condition.', 'reference' => $this->evidence['item_id']])->assertSessionHasNoErrors();
-    endingMcp('instituta_feedback', $citation)->assertSee('[not_found] A related lesson', false);
+    endingMcp('instituta_feedback', $citation)->assertSee('[not_found] A related item or section is not in your perimeter: '.$lesson->item_id.'#lesson.', false);
     Item::query()->whereKey($this->evidence['item_id'])->delete();
     // Another item under the same key must not unlock the note.
     Item::factory()->for($this->source)->create(['company_id' => $this->company->id, 'product_id' => $this->product->id, 'stable_key' => $this->evidence['item_id'], 'path' => 'decoy.md']);
@@ -645,6 +652,7 @@ it('rejects replay runs that cannot be compared', function (array $runs): void {
     'different setup' => [fn (): array => replayPair('refund-check', 'model-a', 1, on: ['setup' => 'rules-2'])],
     'unknown case' => [fn (): array => replayPair('unlisted', 'model-a', 1)],
     'duplicate run' => [fn (): array => [...replayPair('refund-check', 'model-a', 1), ...replayPair('refund-check', 'model-a', 1)]],
+    'two families for one model' => [fn (): array => [...replayPair('refund-check', 'model-a', 1), ...replayPair('return-eligibility', 'model-a', 1, ['family' => 'other'], ['family' => 'other'])]],
     'missing family' => [fn (): array => replayPair('refund-check', 'model-a', 1, on: ['family' => ''])],
     'missing result' => [fn (): array => replayPair('refund-check', 'model-a', 1, on: ['repeated' => null])],
 ]);

@@ -79,11 +79,14 @@ final class LessonReplayService
      */
     private function pairs(array $cases, array $runs): array
     {
-        $arms = [];
+        $arms = $families = [];
         foreach ($runs as $index => $input) {
             $run = $this->run($input) ?? throw new InvalidArgumentException('Run '.($index + 1).' needs case, model, family, run, arm (off or on), setup and the four true or false results.');
             if (! isset($cases[$run['case']])) {
                 throw new InvalidArgumentException('Run '.($index + 1).' names an unknown case.');
+            }
+            if (($families[$run['model']] ??= $run['family']) !== $run['family']) {
+                throw new InvalidArgumentException('Run '.($index + 1).' gives a model a second family.');
             }
             $key = json_encode([$run['case'], $run['model'], $run['run']], JSON_THROW_ON_ERROR);
             if (isset($arms[$key][$run['arm']])) {

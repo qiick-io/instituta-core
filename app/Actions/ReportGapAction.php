@@ -14,6 +14,7 @@ use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\GapReport;
 use App\Models\Item;
+use App\Models\Organisation;
 use App\Models\User;
 use App\Notifications\GapReportedNotification;
 use App\Services\ActivityEventLoggerService;
@@ -60,7 +61,6 @@ final readonly class ReportGapAction
         }
 
         $related = array_map(fn (array $entry): array => $this->relatedEntry($perimeter, $entry['item'], $entry['anchor']), $payload->related);
-        $this->assertLessonCitations($perimeter, array_column($related, 'item'));
         $apiKey?->loadMissing('principal.user');
         $causer = $actor ?? $apiKey?->principal?->user;
 
@@ -69,6 +69,8 @@ final readonly class ReportGapAction
             if ($binding === null) {
                 app(CredentialLockService::class)->share($perimeter->principalId, $apiKey?->id);
             }
+
+            $this->assertLessonCitations($perimeter, $organisationId, $related, $payload->related);
 
             $gapReport = GapReport::query()->create([
                 'organisation_id' => $organisationId,
@@ -106,20 +108,31 @@ final readonly class ReportGapAction
     }
 
     /**
-     * A new report can cite a published, open lesson, next to the rule or entry it is about.
+     * A new report can cite a published, open lesson, next to the rule or entry it is about. Any
+     * other lesson gets the answer of an item that does not exist.
      *
-     * @param  list<string>  $itemIds
+     * @param  list<array{item: string, stable_key: string, path: string, title: string, anchor: string|null}>  $related
+     * @param  list<array{item: string, anchor: string|null}>  $references  What the caller sent, in the same order.
      */
-    private function assertLessonCitations(PerimeterData $perimeter, array $itemIds): void
+    private function assertLessonCitations(PerimeterData $perimeter, string $organisationId, array $related, array $references): void
     {
-        $lessons = AgentLesson::query()->useWritePdo()->whereIn('item_id', $itemIds)->get();
-        foreach ($lessons as $lesson) {
-            if (app(AgentLessonCaseService::class)->published($perimeter, $lesson->product_id, $lesson->id) === null
-                || ! app(AgentLessonEndingService::class)->isEnabled($lesson)) {
-                throw new ContractException(ContractErrorCodeEnum::NotFound, 'A related lesson is not a published lesson in your perimeter.');
+        $itemIds = array_column($related, 'item');
+        $lessons = AgentLesson::query()->useWritePdo()->whereIn('item_id', $itemIds)->get()->keyBy('item_id');
+        if ($lessons->isEmpty()) {
+            return;
+        }
+
+        // An ending holds this row exclusively, so a report never lands on a lesson closed meanwhile.
+        Organisation::query()->sharedLock()->findOrFail($organisationId, ['id']);
+        $ended = DB::table('agent_lesson_endings')->whereIn('lesson_id', $lessons->pluck('id'))->sharedLock()->pluck('lesson_id');
+        foreach ($itemIds as $index => $itemId) {
+            $lesson = $lessons->get($itemId);
+            if ($lesson !== null && ($ended->contains($lesson->id) || ! app(AgentLessonEndingService::class)->isEnabled($lesson)
+                || app(AgentLessonCaseService::class)->published($perimeter, $lesson->product_id, $lesson->id) === null)) {
+                throw $this->unavailable($references[$index]['item'], $references[$index]['anchor']);
             }
         }
-        if ($lessons->isNotEmpty() && $lessons->count() === count(array_unique($itemIds))) {
+        if (array_diff($itemIds, $lessons->keys()->all()) === []) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Name the rule or entry that the lesson concerns in related too.');
         }
     }
@@ -170,9 +183,14 @@ final readonly class ReportGapAction
         // A lesson is cited by its own anchor, which its citation shell does not store as a section.
         $isLesson = $item !== null && $anchor === AgentLessonService::ANCHOR && AgentLessonService::isReservedPath($item->path);
         if ($item === null || app(AgentLessonCaseService::class)->hiddenItemIds($perimeter, [$item->id]) !== [] || ($anchor !== null && ! $isLesson && ! $item->sections()->where('anchor', $anchor)->exists())) {
-            throw new ContractException(ContractErrorCodeEnum::NotFound, 'A related item or section is not in your perimeter: '.$itemReference.($anchor !== null ? '#'.$anchor : '').'.');
+            throw $this->unavailable($itemReference, $anchor);
         }
 
         return ['item' => $item->id, 'stable_key' => $item->stable_key, 'path' => $item->path, 'title' => $item->title, 'anchor' => $anchor];
+    }
+
+    private function unavailable(string $itemReference, ?string $anchor): ContractException
+    {
+        return new ContractException(ContractErrorCodeEnum::NotFound, 'A related item or section is not in your perimeter: '.$itemReference.($anchor !== null ? '#'.$anchor : '').'.');
     }
 }
