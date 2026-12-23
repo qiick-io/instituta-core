@@ -85,7 +85,7 @@ final class SearchHitHydratorService
     /** @return SearchHit */
     public function hit(Item $item, ItemSection $section, string $trust, string $snippet, float $score, \DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking = null): array
     {
-        $metadata = SectionRetrievalService::metadata($item, $section, $trust, $effectiveAt, $policyRanking?->productId);
+        $metadata = SectionRetrievalService::metadata($item, $section, $trust, $effectiveAt, $policyRanking?->productFor($item));
         $isOverridden = isset($policyRanking?->overriddenItems[$item->id]);
         if ($isOverridden) {
             $metadata['authority'] = 'evidence';

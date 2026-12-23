@@ -416,6 +416,7 @@ paths:
                                                             budget,
                                                             relevance,
                                                             section_limit,
+                                                            rule_limit,
                                                         ]
                                                 token_estimate:
                                                     type: integer

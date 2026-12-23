@@ -10,7 +10,7 @@ One policy often governs an entire fleet. A product sometimes needs a more speci
 
 ## Decision
 
-A rule or decision without a product selector applies to every product within the reader's existing perimeter. A policy scoped to a product applies only to that product. An active, applicable and authoritative product policy takes precedence over a fleet default with the same `resolution_key`. Product-scoped search, context and resolved views put the product policy first and mark the fleet policy as overridden for that product. Unscoped search can show both with their scope labels.
+A rule or decision without a product selector applies to every product within the reader's existing perimeter. A policy scoped to a product applies only to that product. An active, applicable and authoritative product policy takes precedence over a fleet default with the same `resolution_key`. Product-scoped search, context and resolved views put the product policy first and mark the fleet policy as overridden for that product. Unscoped search can show both with their scope labels. [ADR 0028](../adr/0028-rank-rules-on-their-own-in-context.md) applies the override in context when the task names one product.
 
 ## Alternatives considered
 

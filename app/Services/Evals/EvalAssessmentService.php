@@ -74,6 +74,13 @@ final class EvalAssessmentService
             }
         }
 
+        if (isset($case['required_rule_paths'])) {
+            $rules = $payload['rules'] ?? null;
+            if (! is_array($rules) || array_diff($case['required_rule_paths'], array_column(array_column($rules, 'citation'), 'path')) !== []) {
+                $failures[] = 'missing_governing_rule';
+            }
+        }
+
         if (isset($case['omitted_rule_paths'])) {
             $omitted = $payload['omitted'] ?? [];
             $omittedRules = is_array($omitted) ? array_filter($omitted, static fn (mixed $row): bool => is_array($row) && ($row['kind'] ?? null) === 'rule') : [];

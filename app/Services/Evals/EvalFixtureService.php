@@ -69,7 +69,7 @@ final readonly class EvalFixtureService
         foreach (['sablekite' => 'asterglen', 'coppermoth' => 'asterglen', 'mosscradle' => 'wickerwake'] as $slug => $organisation) {
             $products[$slug] = Product::factory()->create([
                 'company_id' => $companies[$organisation]->id, 'slug' => $slug, 'name' => ucfirst($slug),
-                'inherits_from_parent' => in_array($version, ['v3', 'v4', 'v5'], true),
+                'inherits_from_parent' => in_array($version, ['v3', 'v4', 'v5', 'v6'], true),
             ]);
         }
 
@@ -84,7 +84,7 @@ final readonly class EvalFixtureService
             $sources = match ($version) {
                 'v3' => ['asterglen-fleet' => $fleet, 'asterglen-kite' => self::SOURCES['asterglen-kite']],
                 'v4' => ['asterglen-fleet' => $fleet],
-                'v5' => ['asterglen-company' => $fleet],
+                'v5', 'v6' => ['asterglen-company' => $fleet],
                 default => self::SOURCES,
             };
             foreach ($sources as $name => [$organisation, $product, $trust]) {
