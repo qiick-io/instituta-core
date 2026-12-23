@@ -9,6 +9,7 @@ use App\Services\StepUp\SessionConfirmationRevocationService;
 use App\Services\StepUp\SourceOnboardingConfirmationService;
 use App\Services\StepUp\StepUpActionService;
 use Closure;
+use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,10 @@ use Throwable;
 /** Challenges browser writes, then consumes a proof around the existing route's mutation. */
 final readonly class RequireIdentityConfirmationMiddleware
 {
+    use DetectsConcurrencyErrors;
+
+    private const int CONSUME_ATTEMPTS = 3;
+
     public const string PROOF = 'X-Identity-Confirmation';
 
     public const string TYPED_NAME = 'X-Identity-Confirmation-Name';
@@ -113,7 +118,7 @@ final readonly class RequireIdentityConfirmationMiddleware
                 // Revoking a browser also ends its confirmations, which has to follow the proof in one transaction.
                 $response = $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy', 'users.update', 'user-password.update')
                     ? $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply))
-                    : $this->protection->consume($request, $proof, $apply);
+                    : $this->consume($request, $proof, $apply);
                 // The proof is consumed and committed: only now may it cover the next step of its flow.
                 $this->onboarding->publish($request, $user, $response, $confirmed);
 
@@ -138,5 +143,26 @@ final readonly class RequireIdentityConfirmationMiddleware
             'purpose' => $action->purpose,
             'typed_name' => $action->typedName,
         ], 423)->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * Confirming a decision set waits for other publications. One that commits meanwhile makes the
+     * transaction start over. It rolled back with its proof, so running it again is safe.
+     *
+     * @param  Closure(StepUpConfirmationData): Response  $apply
+     */
+    private function consume(Request $request, #[\SensitiveParameter] string $proof, Closure $apply): Response
+    {
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return $this->protection->consume($request, $proof, $apply);
+            } catch (Throwable $exception) {
+                $cause = $exception instanceof HttpResponseException ? $exception->getResponse()->exception ?? null : null;
+                if ($attempt >= self::CONSUME_ATTEMPTS || ! $request->routeIs('review.decisions.confirm')
+                    || ! $cause instanceof Throwable || ! $this->causedByConcurrencyError($cause)) {
+                    throw $exception;
+                }
+            }
+        }
     }
 }

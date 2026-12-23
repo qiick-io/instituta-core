@@ -1,0 +1,89 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Enums\ReviewDecisionSetStateEnum;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\MassPrunable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
+
+/**
+ * Decisions an agent prepared for the person who created its key (#784). It decides nothing: only
+ * that person can confirm it, once, before it expires. It cannot be edited.
+ *
+ * @property string $id
+ * @property string $organisation_id
+ * @property ScopeTypeEnum $scope_type
+ * @property string $scope_id
+ * @property string|null $api_key_id
+ * @property int $user_id
+ * @property ReviewDecisionSetStateEnum $state
+ * @property int $entries_count
+ * @property string|null $idempotency_key
+ * @property string|null $idempotency_fingerprint
+ * @property Carbon $expires_at
+ * @property Carbon|null $confirmed_at
+ * @property Carbon|null $created_at
+ */
+final class ReviewDecisionSet extends Model
+{
+    use HasUuids, MassPrunable;
+
+    public const int LIFETIME_MINUTES = 30;
+
+    private const int RETENTION_DAYS = 30;
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return [
+            'scope_type' => ScopeTypeEnum::class,
+            'state' => ReviewDecisionSetStateEnum::class,
+            'expires_at' => 'datetime',
+            'confirmed_at' => 'datetime',
+        ];
+    }
+
+    /** @return HasMany<ReviewDecisionEntry, $this> */
+    public function entries(): HasMany
+    {
+        return $this->hasMany(ReviewDecisionEntry::class)->orderBy('position');
+    }
+
+    /** @return BelongsTo<ApiKey, $this> */
+    public function apiKey(): BelongsTo
+    {
+        return $this->belongsTo(ApiKey::class);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function currentState(): ReviewDecisionSetStateEnum
+    {
+        return $this->state === ReviewDecisionSetStateEnum::Waiting && $this->expires_at->isPast()
+            ? ReviewDecisionSetStateEnum::Expired
+            : $this->state;
+    }
+
+    public function isWaiting(): bool
+    {
+        return $this->currentState() === ReviewDecisionSetStateEnum::Waiting;
+    }
+
+    /** @return Builder<static> */
+    public function prunable(): Builder
+    {
+        return self::query()->where('expires_at', '<', now()->subDays(self::RETENTION_DAYS));
+    }
+}

@@ -9,6 +9,7 @@ use App\Http\Controllers\Ai\AiConversationController;
 use App\Http\Controllers\Ai\AiDraftController;
 use App\Http\Controllers\Ai\AiPageController;
 use App\Http\Controllers\Ai\AiStatusController;
+use App\Http\Controllers\Ai\ProposalExplanationController;
 use App\Http\Controllers\Auth\AcceptInvitationController;
 use App\Http\Controllers\Auth\SetupController;
 use App\Http\Controllers\Brain\BrainAssetController;
@@ -32,6 +33,7 @@ use App\Http\Controllers\Brain\OnboardSourceController;
 use App\Http\Controllers\Brain\ProposalsController;
 use App\Http\Controllers\Brain\ReconnectSourceController;
 use App\Http\Controllers\Brain\ResolvedController;
+use App\Http\Controllers\Brain\ReviewDecisionsController;
 use App\Http\Controllers\Brain\ScopeSwitcherController;
 use App\Http\Controllers\Brain\SessionReplayController;
 use App\Http\Controllers\Brain\SourceAccessController;
@@ -139,6 +141,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('review/proposals/{proposal}/retry', [ProposalsController::class, 'retry'])->name('review.proposals.retry');
     Route::patch('review/proposals/{proposal}/lesson-recall', UpdateAgentLessonSuspensionController::class)
         ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.update');
+    // Decisions an agent prepared: the person who created its key confirms them once.
+    Route::get('review/decisions/{decisionSet}', [ReviewDecisionsController::class, 'show'])->name('review.decisions.show');
+    Route::post('review/decisions/{decisionSet}', [ReviewDecisionsController::class, 'confirm'])
+        ->middleware('throttle:sensitive-action')->name('review.decisions.confirm');
     Route::post('review/proposals/{proposal}/lesson-ending', EndAgentLessonController::class)
         ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.end');
     Route::get('review/gaps', [GapsController::class, 'index'])->name('review.gaps.index');
@@ -232,6 +238,7 @@ Route::middleware(['auth', 'verified', 'permission:'.PermissionEnum::CanUseAi->v
         Route::middleware(EnsureAiAssistantEnabledMiddleware::class)->group(function (): void {
             Route::post('chat', AiChatController::class)->middleware('throttle:20,1')->name('chat');
             Route::post('drafts', AiDraftController::class)->middleware('throttle:20,1')->name('drafts');
+            Route::post('proposals/{proposal}/explanation', ProposalExplanationController::class)->middleware('throttle:20,1')->name('proposals.explanation');
             Route::get('conversations', [AiConversationController::class, 'index'])->name('conversations.index');
             Route::get('conversations/{conversation}', [AiConversationController::class, 'show'])->name('conversations.show');
             Route::delete('conversations/{conversation}', [AiConversationController::class, 'destroy'])->name('conversations.destroy');

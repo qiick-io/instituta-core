@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Actions\CreateApiKeyAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProposeBrainChangeAction;
@@ -51,16 +50,15 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
-use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
-use Laravel\Mcp\Enums\ProtocolVersion;
 use Qiick\Access\Resources\WriteResourceGrantAction;
 use Qiick\McpOAuth\Data\ClientInfoData;
 use Qiick\McpOAuth\Data\ConsentDecisionData;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Yaml\Yaml;
-use Tests\Support\McpOutputSchemaAssertions;
+
+require_once __DIR__.'/../Support/gap-review-helpers.php';
 
 /** Owners' agents group open gaps and save cited drafts that a person decides (#753). */
 beforeEach(function (): void {
@@ -78,117 +76,6 @@ beforeEach(function (): void {
     $this->plain = gapKey();
     $this->terms = gapDocument('terms.md', "# Terms\n\n## Refunds\n\nCustomers can ask for a refund within 30 days of delivery.");
 });
-
-/** @param list<string>|null $scopes */
-/** @param array<string, mixed> $overrides */
-function gapKey(?User $creator = null, ?array $scopes = null, array $overrides = []): string
-{
-    $creator ??= test()->owner;
-
-    return app(CreateApiKeyAction::class)->execute(...[
-        'principal' => $creator->principals()->where('organisation_id', test()->organisation->id)->firstOrFail(),
-        'name' => 'gap agent',
-        'scopeType' => ScopeTypeEnum::Organisation,
-        'scopeId' => test()->organisation->id,
-        'role' => RoleEnum::Owner,
-        'maxVisibility' => VisibilityEnum::Internal,
-        'scopes' => $scopes ?? ['brain:read', 'brain:write', 'brain-publish:write', 'brain-review:write'],
-        'createdBy' => $creator,
-        ...$overrides,
-    ])['plain'];
-}
-
-/** @param array<string, mixed> $parameters @param array<string, string> $headers */
-function gapMcp(string $method, array $parameters = [], ?string $key = null, array $headers = []): TestResponse
-{
-    return test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters], [
-        'Authorization' => 'Bearer '.($key ?? test()->plain),
-        'Accept' => 'application/json, text/event-stream',
-        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
-        ...$headers,
-    ])->assertOk();
-}
-
-/** @param array<string, mixed> $arguments @param array<string, string> $headers @return array<string, mixed> */
-function gapTool(string $tool, array $arguments = [], ?string $key = null, array $headers = []): array
-{
-    $response = gapMcp('tools/call', ['name' => $tool, 'arguments' => $arguments === [] ? new stdClass : $arguments], $key, $headers);
-    expect($response->json('result.isError'))->toBeFalse((string) $response->json('result.content.0.text'));
-    McpOutputSchemaAssertions::fromDiscovery(gapMcp('tools/list', key: $key))->assertOutput($tool, $response);
-
-    return $response->json('result.structuredContent');
-}
-
-/** @param array<string, mixed> $arguments @param array<string, string> $headers */
-function gapError(string $tool, array $arguments = [], ?string $key = null, array $headers = []): string
-{
-    $response = gapMcp('tools/call', ['name' => $tool, 'arguments' => $arguments === [] ? new stdClass : $arguments], $key, $headers);
-    expect($response->json('result.isError'))->toBeTrue();
-
-    return (string) $response->json('result.content.0.text');
-}
-
-/** Publishes a native document through the ordinary tool. @param array<string, mixed> $overrides */
-function gapDocument(string $path, string $body, array $overrides = [], ?string $key = null): Item
-{
-    gapMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => [
-        'action' => 'create', 'target' => 'native', 'title' => Str::headline(basename($path, '.md')), 'path' => $path, 'body' => $body, ...$overrides,
-    ]], $key)->assertJsonPath('result.structuredContent.status', 'applied');
-
-    return Item::query()->where('path', $path)->latest('id')->firstOrFail();
-}
-
-/** @param array<string, mixed> $attributes */
-function openGap(string $summary, array $attributes = []): GapReport
-{
-    return GapReport::query()->create([
-        'organisation_id' => test()->organisation->id,
-        'scope_type' => ScopeTypeEnum::Organisation,
-        'scope_id' => test()->organisation->id,
-        'kind' => GapReportKindEnum::Missing,
-        'status' => GapReportStatusEnum::Open,
-        'summary' => $summary,
-        'reported_by_principal_id' => test()->principal->id,
-        ...$attributes,
-    ]);
-}
-
-/** @return array{item: string, stable_key: string, path: string, title: string, anchor: null} */
-function gapRelated(Item $item): array
-{
-    return ['item' => $item->id, 'stable_key' => $item->stable_key, 'path' => $item->path, 'title' => $item->title, 'anchor' => null];
-}
-
-/** @param array<string, mixed> $overrides @return array<string, string> */
-function gapCitation(Item $item, string $quote, array $overrides = []): array
-{
-    $section = $item->sections()->get()->firstOrFail(fn (ItemSection $section): bool => str_contains((string) $section->markdown, $quote));
-
-    return ['item_id' => $item->id, 'anchor' => $section->anchor, 'section_hash' => ItemSection::hashOf($section->markdown), 'quote' => $quote, ...$overrides];
-}
-
-/** @param array<string, mixed> $overrides @return array<string, mixed> */
-function gapDraft(GapReport $gapReport, array $overrides = []): array
-{
-    return [
-        'gap_ids' => [$gapReport->id],
-        'outcome' => 'draft',
-        'change' => ['action' => 'create', 'title' => 'Refund period', 'path' => 'faq/refunds.md', 'body' => "# Refund period\n\nRefunds are possible for 30 days after delivery."],
-        'citations' => [gapCitation(test()->terms, 'within 30 days of delivery')],
-        ...$overrides,
-    ];
-}
-
-function gapReviewer(?User $user = null): User
-{
-    $user ??= tap(User::factory()->create(), fn (User $reviewer) => app(GrantOrganisationAccessAction::class)->execute($reviewer, test()->organisation, RoleEnum::Owner));
-    test()->actingAs($user)->withSession([
-        SessionPerimeterService::SESSION_SCOPE_TYPE => 'organisation',
-        SessionPerimeterService::SESSION_SCOPE_ID => test()->organisation->id,
-    ]);
-
-    return $user;
-}
 
 it('shows the tools only to a key with the scope and refuses direct calls', function (): void {
     $names = fn (string $key): array => array_column(gapMcp('tools/list', key: $key)->json('result.tools'), 'name');

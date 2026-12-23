@@ -198,6 +198,7 @@ jobs:
           tests/Browser/SourceOnboardingBrowserTest.php
           tests/Browser/SourcePersonalDataBrowserTest.php
           tests/Browser/ApiKeyCreateFormBrowserTest.php
+          tests/Browser/ReviewDecisionsBrowserTest.php
           tests/Browser/AgentLessonEndingBrowserTest.php
           tests/Browser/AgentLessonSuspensionBrowserTest.php
           tests/Browser/DashboardKpiTilesBrowserTest.php
@@ -435,6 +436,19 @@ jobs:
           php artisan test --compact tests/Feature/AgentLessonCaptureTest.php \
             --filter='delivers zero|withholds lesson metadata|open review|frozen vault|erases lesson prose|quarantines|approved prose'
           php artisan test --compact tests/Feature/AgentLessonEndingTest.php
+
+      # The risk and wording tests do not depend on the database.
+      - name: Review queries and decision sets on MySQL
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: >-
+          php artisan test --compact tests/Feature/ReviewDecisionsTest.php
+          --filter='starts with counts|review pages|mixed set|four-eyes|applies nothing|document batch|keeps the applied|hides what|lost one document|no trace|holds its limits|returns the first set|exports, forgets'
 
       # Credential locking and source-move recovery exercise independent committed sessions.
       - name: Pest credential and source move races on MySQL

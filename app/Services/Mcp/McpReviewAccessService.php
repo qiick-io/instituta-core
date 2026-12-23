@@ -101,6 +101,31 @@ final readonly class McpReviewAccessService
     }
 
     /**
+     * The review entries among these IDs that both may read completely. One hidden document hides
+     * its whole batch, whatever the status, because a batch is described and decided as one.
+     *
+     * @param  list<string>  $entryIds
+     * @return list<string> In the given order.
+     */
+    public function visibleEntryIds(McpReviewActorData $actor, array $entryIds): array
+    {
+        if ($entryIds === []) {
+            return [];
+        }
+
+        $entries = Proposal::query()->useWritePdo()->whereKey($entryIds)->get(['id', 'batch_id'])->toBase();
+        // Two indexed reads: one with an OR would scan the scope.
+        $batchIds = $entries->pluck('batch_id')->filter()->values()->all();
+        $documents = $batchIds === [] ? $entries
+            : $entries->concat(Proposal::query()->useWritePdo()->whereIn('batch_id', $batchIds)->get(['id', 'batch_id']))->unique('id');
+        $visible = array_flip($this->visibleProposalIds($actor, array_values($documents->map(static fn (Proposal $document): string => $document->id)->all())));
+        $hidden = $documents->reject(static fn (Proposal $document): bool => isset($visible[$document->id]))
+            ->map(static fn (Proposal $document): string => $document->batch_id ?? $document->id)->all();
+
+        return array_values(array_filter($entryIds, static fn (string $id): bool => isset($visible[$id]) && ! in_array($id, $hidden, true)));
+    }
+
+    /**
      * @param  list<string>  $ids
      * @param  Closure(PerimeterData, list<string>): list<string>  $read
      * @return list<string>

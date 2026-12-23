@@ -596,7 +596,10 @@ final readonly class BrainPerimeterQueryService
             ->addBinding($authorized->getBindings(), 'from');
     }
 
-    /** Checks proposed attributes in the writer's transaction against the registered scope. */
+    /**
+     * Checks proposed attributes against the registered scope: in a writer's transaction under the
+     * writers' lock, and for a page or tool that only asks as a plain read.
+     */
     public function allowsLocation(PerimeterData $perimeter, string $action, ?string $area, string $path, VisibilityEnum $visibility, ?string $sourceId = null): bool
     {
         $request = $this->request($perimeter, $action);
@@ -623,6 +626,10 @@ final readonly class BrainPerimeterQueryService
                 ->where('source_records.company_id', $companyId)->where('source_records.product_id', $productId));
         }
 
+        if (DB::transactionLevel() === 0) {
+            return $this->provesLocation($request, $candidate);
+        }
+
         // A prospective row carries the key of its organisation, company or product. Of those only a
         // product belongs to a product, so its own candidate view proves the membership. The shared
         // relation would expand every record and revision of the brain for this one row.
@@ -631,6 +638,18 @@ final readonly class BrainPerimeterQueryService
         ]);
 
         return $evaluator->allowsProspective($request, $candidate);
+    }
+
+    /** The same live grant proof without a lock, for a check that no write follows. */
+    private function provesLocation(PerimeterRequestData $request, QueryBuilder $candidate): bool
+    {
+        // Shadow a typed candidate with the one proposed row, as the author's own waiting creates do.
+        $table = $this->resources->candidateTable('proposals');
+        $authorised = $this->evaluator->constraintFor($request, 'proposals')->query()->select('record_key');
+        $sql = "WITH {$table} AS ({$candidate->toSql()}), brain_perimeter_product_scope AS (SELECT record_key, organisation_id, product_id FROM {$table} WHERE product_id IS NOT NULL) {$authorised->toSql()}";
+
+        return DB::query()->useWritePdo()->fromSub($sql, 'proposed_location')
+            ->addBinding([...$candidate->getBindings(), ...$authorised->getBindings()], 'from')->exists();
     }
 
     private function scopeRecordKey(PerimeterData $perimeter): string

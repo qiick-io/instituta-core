@@ -7,6 +7,7 @@ namespace App\Services\StepUp;
 use App\Models\Company;
 use App\Models\GitCredential;
 use App\Models\OffboardingRequest;
+use App\Models\ReviewDecisionSet;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\EffectivePermissionResolverService;
@@ -65,6 +66,14 @@ final readonly class StepUpAuthorizationService
                 || ! GitCredential::query()->whereKey($submitted)->where('organisation_id', $organisationId)->exists()) {
                 return false;
             }
+        }
+
+        if ($name === 'review.decisions.confirm') {
+            $decisionSet = $request->route('decisionSet');
+            // Someone else's set looks like one that does not exist.
+            abort_unless($decisionSet instanceof ReviewDecisionSet && $decisionSet->user_id === $actor->id, 404);
+
+            return $decisionSet->isWaiting();
         }
 
         if (in_array($name, ['clients.export.store', 'clients.export.erase'], true)) {

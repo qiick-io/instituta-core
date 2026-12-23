@@ -15,6 +15,7 @@ use App\Models\AgentSession;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContractCall;
+use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemChange;
 use App\Models\OffboardingRequest;
@@ -25,6 +26,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\BrainGrantService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Throwable;
@@ -34,6 +36,8 @@ use Throwable;
  */
 final class ClientErasureService
 {
+    private const int GAP_REPORT_CHUNK = 1000;
+
     public function __construct(
         private readonly ActivityEventLoggerService $activity,
         private readonly RevokeApiKeyAction $revokeApiKey,
@@ -113,6 +117,7 @@ final class ClientErasureService
 
             // The change log (#228) names erased items too: it goes with them.
             $this->inventory->forClient(ItemChange::query(), $company)->delete();
+            $this->deleteGapReports($company, $itemIds);
 
             foreach ($lockedSources as $source) {
                 $this->purgeSourceDependencies->execute($source);
@@ -150,6 +155,25 @@ final class ClientErasureService
             'deleted_items' => $deletedItems,
             'revoked_keys' => $revokedKeys,
         ];
+    }
+
+    /**
+     * The client's reports, and those of the organisation that name one of its items: they keep its
+     * title and path, and their text is about it. Results recorded for a report go with it.
+     *
+     * @param  list<string>  $itemIds
+     */
+    private function deleteGapReports(Company $company, array $itemIds): void
+    {
+        $this->inventory->forClient(GapReport::query(), $company)->delete();
+
+        $isErased = array_fill_keys($itemIds, true);
+        GapReport::query()->useWritePdo()->select(['id', 'related'])->where('organisation_id', $company->organisation_id)->whereNotNull('related')
+            ->chunkById(self::GAP_REPORT_CHUNK, static function (Collection $reports) use ($isErased): void {
+                GapReport::query()->whereKey($reports->filter(static fn (GapReport $report): bool => array_any(
+                    $report->related ?? [], static fn (array $entry): bool => isset($isErased[$entry['item']]),
+                ))->modelKeys())->delete();
+            });
     }
 
     /**
