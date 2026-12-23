@@ -53,11 +53,16 @@ final readonly class McpActingCredentialService
      * (CredentialLockService). Judged on the locked rows: a key revoked or an owner deactivated
      * meanwhile writes nothing. Call it first in the write transaction.
      *
+     * On InnoDB the first plain read fixes what the whole transaction sees. Pass a chain read before the
+     * transaction when it must also see what the call it waited for has written.
+     *
+     * @param  list<string>|null  $ownerChain  A chain that changed meanwhile is refused.
+     *
      * @throws ContractException
      */
-    public function lock(ApiKey $actingKey): ApiKey
+    public function lock(ApiKey $actingKey, ?array $ownerChain = null): ApiKey
     {
-        $locked = $this->locks->lock($this->locks->ownerChain($actingKey->owner_principal_id), [$actingKey->id]);
+        $locked = $this->locks->lock($ownerChain ?? $this->ownerChain($actingKey), [$actingKey->id]);
         $key = $locked['keys']->get($actingKey->id);
 
         if ($key === null || $key->revoked_at !== null || $key->expires_at?->isPast() || ! $this->locks->isChainActive($key->owner_principal_id, $locked['principals'])) {
@@ -65,6 +70,12 @@ final readonly class McpActingCredentialService
         }
 
         return $key;
+    }
+
+    /** @return list<string> */
+    public function ownerChain(ApiKey $key): array
+    {
+        return $this->locks->ownerChain($key->owner_principal_id);
     }
 
     /** @throws ContractException When the limiter admits no more calls in this window. */

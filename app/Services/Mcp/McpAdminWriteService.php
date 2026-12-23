@@ -44,10 +44,14 @@ final readonly class McpAdminWriteService
      */
     public function run(string $tool, McpReviewActorData $original, ?IdempotencyKeyData $idempotency, Closure $write, Closure $replay, Closure $audit): array
     {
+        // Read before the transaction, so its first statement is the lock and every later read sees what an
+        // overlapping call committed. Otherwise a parallel retry would miss the record it repeats.
+        $ownerChain = $this->credentials->ownerChain($original->key);
+
         try {
-            return DB::transaction(function () use ($tool, $original, $idempotency, $write, $replay, $audit): array {
+            return DB::transaction(function () use ($ownerChain, $tool, $original, $idempotency, $write, $replay, $audit): array {
                 // Calls of one credential wait for each other here, so a retry sees the first result.
-                $this->credentials->lock($original->key);
+                $this->credentials->lock($original->key, $ownerChain);
                 Organisation::query()->lockForUpdate()->findOrFail($original->key->organisation_id);
                 $actor = $this->access->actor($original->key, $original->keyPerimeter, ApiKeyScopeEnum::AdminWrite);
                 $earlier = $idempotency === null ? null : McpAdminChange::query()
