@@ -8,6 +8,7 @@ use App\Actions\RevokeApiKeyAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\StatsPeriodData;
 use App\Enums\AgentLessonSignalEnum;
 use App\Exceptions\ApiKeyScopeException;
 use App\Models\Activity;
@@ -25,6 +26,9 @@ use App\Models\User;
 use App\Models\UserGroup;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AgentLessonService;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\BrainRequestScopeService;
+use App\Services\Dashboard\BrainUsageMetricsService;
 use App\Services\FilterableActivityEventsService;
 use App\Services\Mcp\McpAdminReadService;
 use App\Services\Mcp\McpOAuthConsentService;
@@ -324,7 +328,7 @@ it('shows instance settings to a super-admin only and product settings to the ow
 
     expect(adminError(['view' => 'settings']))->toStartWith('[forbidden]')->toContain('super-admin');
     $product = collect(adminTool(['view' => 'settings', 'product_id' => $this->product->id])['settings'])->keyBy('key');
-    expect($product[AgentLessonService::RECALL_ENABLED])->toMatchArray(['value' => true, 'scope' => 'product', 'change_via' => 'console', 'page_url' => null])
+    expect($product[AgentLessonService::RECALL_ENABLED])->toMatchArray(['value' => true, 'scope' => 'product', 'change_via' => 'web', 'page_url' => route('agent-lessons.edit', $this->product)])
         ->and($product[AgentLessonService::CAPTURE_ENABLED]['value'])->toBeFalse()
         ->and($product[AgentLessonService::DAILY_DRAFT_LIMIT]['value'])->toBe(3)
         ->and($product)->toHaveCount(3 + count(AgentLessonSignalEnum::cases()))
@@ -625,6 +629,15 @@ it('gives each caller the usage of their own perimeter', function (): void {
     $memberMetrics = usageMetrics(adminKey($member, ['brain:read']));
     expect($values($memberMetrics))->toEqual(['context_calls' => 30, 'search_calls' => 7, 'read_calls' => 5, 'tasks' => 25, 'governing_context_share' => 40, 'empty_context_share' => 20])
         ->and($memberMetrics['governing_context_share'])->toMatchArray(['numerator' => 12, 'denominator' => 30, 'status' => 'ok', 'previous' => null]);
+
+    // The Value page counts the same calls for the same viewer.
+    foreach ([[$this->owner, $ownerKey], [$member, null]] as [$viewer, $key]) {
+        $perimeter = app(BrainRequestScopeService::class)->forScope($viewer->principals()->sole(), ScopeTypeEnum::Organisation, $this->organisation->id);
+        $page = app(BrainPerimeterActorResolverService::class)->forRecipient($viewer, fn () => app(BrainUsageMetricsService::class)->usage($perimeter, new StatsPeriodData, null));
+        $tool = $key === null ? $memberMetrics : usageMetrics($key);
+        expect([$tool['context_calls']['value'], $tool['tasks']['value'], $tool['governing_context_share']['value']])
+            ->toEqual([$page['context']['calls'], $page['context']['tasks'], $page['results']['share']]);
+    }
 
     $guest = adminPerson(['role' => RoleEnum::Guest, 'max_visibility' => VisibilityEnum::Public]);
     expect($values(usageMetrics(adminKey($guest, ['brain:read'], ['maxVisibility' => VisibilityEnum::Public]))))->toMatchArray(['context_calls' => 0, 'search_calls' => 7, 'read_calls' => 5]);

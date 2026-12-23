@@ -82,8 +82,8 @@ class InstitutaAdminTool extends Tool
                 'value' => $schema->union(['string', 'integer', 'boolean', 'array', 'null'])->description('Null with is_set true means that the value is withheld.')->required(),
                 'is_set' => $schema->boolean()->required(),
                 'entry_count' => $schema->integer()->nullable()->required(),
-                'change_via' => $schema->string()->enum(['mcp', 'web', 'console'])->required(),
-                'page_url' => $schema->string()->nullable()->required(),
+                'change_via' => $schema->string()->enum(['mcp', 'web'])->required(),
+                'page_url' => $schema->string()->required(),
             ])->withoutAdditionalProperties()),
             'health' => $this->healthSchema($schema),
             'activity' => $schema->object([

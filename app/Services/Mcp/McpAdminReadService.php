@@ -271,11 +271,11 @@ final readonly class McpAdminReadService
         $rows = [];
 
         foreach (self::READABLE_SETTINGS as $key => $page) {
-            $rows[] = $this->setting($key, SettingsRepositoryService::SCOPE_INSTANCE, $values[$key], self::isSet($values[$key]), null, $page);
+            $rows[] = $this->setting($key, SettingsRepositoryService::SCOPE_INSTANCE, $values[$key], self::isSet($values[$key]), null, route($page));
         }
 
         foreach (self::WITHHELD_SETTINGS as $key => $page) {
-            $rows[] = $this->setting($key, SettingsRepositoryService::SCOPE_INSTANCE, null, self::isSet($stored[$key]), is_array($stored[$key]) ? count($stored[$key]) : null, $page);
+            $rows[] = $this->setting($key, SettingsRepositoryService::SCOPE_INSTANCE, null, self::isSet($stored[$key]), is_array($stored[$key]) ? count($stored[$key]) : null, route($page));
         }
 
         return ['settings' => $rows, 'next_cursor' => null];
@@ -480,19 +480,20 @@ final readonly class McpAdminReadService
 
         $lessons = app(AgentLessonService::class);
         $organisationId = $actor->personPerimeter->scopeId;
+        $page = route('agent-lessons.edit', $productId);
         $switches = [
             AgentLessonService::CAPTURE_ENABLED, AgentLessonService::RECALL_ENABLED,
             ...array_map(static fn (AgentLessonSignalEnum $signal): string => $signal->settingKey(), AgentLessonSignalEnum::cases()),
         ];
 
         return [
-            ...array_map(fn (string $key): array => $this->setting($key, 'product', $lessons->isEnabled($organisationId, $productId, $key), true, null, null), $switches),
-            $this->setting(AgentLessonService::DAILY_DRAFT_LIMIT, 'product', $lessons->dailyDraftLimit($organisationId, $productId), true, null, null),
+            ...array_map(fn (string $key): array => $this->setting($key, 'product', $lessons->isEnabled($organisationId, $productId, $key), true, null, $page), $switches),
+            $this->setting(AgentLessonService::DAILY_DRAFT_LIMIT, 'product', $lessons->dailyDraftLimit($organisationId, $productId), true, null, $page),
         ];
     }
 
-    /** @return array{key: string, scope: string, value: mixed, is_set: bool, entry_count: int|null, change_via: string, page_url: string|null} */
-    private function setting(string $key, string $scope, mixed $value, bool $isSet, ?int $entryCount, ?string $page): array
+    /** @return array{key: string, scope: string, value: mixed, is_set: bool, entry_count: int|null, change_via: string, page_url: string} */
+    private function setting(string $key, string $scope, mixed $value, bool $isSet, ?int $entryCount, string $pageUrl): array
     {
         return [
             'key' => $key,
@@ -500,8 +501,8 @@ final readonly class McpAdminReadService
             'value' => $value,
             'is_set' => $isSet,
             'entry_count' => $entryCount,
-            'change_via' => $page === null ? 'console' : 'web',
-            'page_url' => $page === null ? null : route($page),
+            'change_via' => 'web',
+            'page_url' => $pageUrl,
         ];
     }
 

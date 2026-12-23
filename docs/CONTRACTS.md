@@ -481,7 +481,7 @@ The credential needs `admin:read` and must cover the whole organisation without 
 
 **Left out.** Secrets, email addresses and IP addresses. For the bug-report link, uploaded images, email templates and the never-ingest list, `value` is null and `is_set` says whether there is one. `entry_count` gives the number of templates or never-ingest entries. Health issues have no message, and those about a skipped or unreadable file have no path. Activity has no description, old or new values.
 
-`change_via` is `web`, or `console` for a setting that has no page yet. `mcp` is reserved.
+`change_via` is `web`, and `page_url` is the page where a person changes the setting. `mcp` is reserved.
 
 Every call writes an activity entry with the tool, view, outcome, credential and creator. It also counts towards the credential's rate limit and quota.
 
