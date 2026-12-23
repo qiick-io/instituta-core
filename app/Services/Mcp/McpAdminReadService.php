@@ -64,10 +64,23 @@ final readonly class McpAdminReadService
     private const int MAX_ROLES = 100;
 
     /**
-     * Records that carry no brain content. Entries about anything else, or about no record, can concern
-     * content above a credential's visibility limit, so only a credential without that limit reads them.
+     * Events about clients, products, access and settings. Any other event can concern content above a
+     * credential's visibility limit, whatever record it is attached to: a refused proposal names an API
+     * key. A credential with a limit reads these only, so a new event stays hidden until it is listed.
      */
-    private const array CONTENT_FREE_SUBJECTS = [
+    private const array STRUCTURAL_EVENTS = [
+        'client.created', 'client.updated', 'product.created', 'product.updated',
+        'export.completed', 'offboarding.exported', 'offboarding.erased',
+        'organisation_invitation_created', 'organisation_invitation_resent', 'organisation_invitation_revoked', 'organisation_invitation_accepted',
+        'groups_synced', 'members_synced', 'roles_synced', 'permissions_synced', 'brain_access_synced',
+        'principal.deactivated', 'principal.expired',
+        'settings.updated', 'settings_updated', 'two_factor.enabled', 'two_factor.disabled', 'login', 'logout',
+    ];
+
+    /** Names that every model can log. They are structural only on the records below. */
+    private const array RECORD_EVENTS = ['created', 'updated', 'deleted', 'restored', 'rotated', 'revoked'];
+
+    private const array STRUCTURAL_RECORDS = [
         Organisation::class, Company::class, Product::class, User::class, UserGroup::class, Role::class, Principal::class, ApiKey::class,
         OrganisationInvitation::class,
     ];
@@ -321,7 +334,9 @@ final readonly class McpAdminReadService
         // The credential's own limit, from its live grants. A connected app never reads above Internal.
         $isPartial = ! $this->perimeters->allowsUnrestrictedScope($actor->keyPerimeter, BrainResourceRegistryService::READ);
         $entries = static fn (): Builder => Activity::query()->forOrganisation($organisationId)
-            ->when($isPartial, static fn (Builder $query) => $query->whereIn('subject_type', self::contentFreeSubjectTypes()));
+            ->when($isPartial, static fn (Builder $query) => $query->where(static fn (Builder $structural) => $structural
+                ->whereIn('event', self::STRUCTURAL_EVENTS)
+                ->orWhere(static fn (Builder $records) => $records->whereIn('event', self::RECORD_EVENTS)->whereIn('subject_type', self::structuralRecordTypes()))));
         $last = $cursor === null ? null : $entries()->where('public_id', $cursor)->toBase()->first(['id', 'created_at']);
 
         if ($cursor !== null && $last === null) {
@@ -533,9 +548,9 @@ final readonly class McpAdminReadService
     }
 
     /** @return list<string> */
-    private static function contentFreeSubjectTypes(): array
+    private static function structuralRecordTypes(): array
     {
-        return array_map(static fn (string $model): string => (new $model)->getMorphClass(), self::CONTENT_FREE_SUBJECTS);
+        return array_map(static fn (string $model): string => (new $model)->getMorphClass(), self::STRUCTURAL_RECORDS);
     }
 
     private static function code(mixed $value): ?string

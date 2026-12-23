@@ -468,7 +468,7 @@ The credential needs `admin:read` and must cover the whole organisation without 
 - Every answer has `trust: "untrusted"`, because people typed the names and values in it, and `links` to the pages where a person makes changes.
 - Item counts and health issues cover what both the credential and its creator can read.
 - Areas and open invitations are on the first page only. `has_more_products` is true when a page of companies holds more than 1,000 products. Repeat it with a smaller `limit`.
-- `activity` applies the credential's own visibility limit too. Below Restricted, which includes every connected app, `is_partial` is true and only entries about clients, products, the organisation, people, invitations, groups, roles, principals and API keys are listed. Entries about content, sources or proposals, and entries without a record such as MCP calls, need a Restricted API key.
+- `activity` applies the credential's own visibility limit too. Below Restricted, which includes every connected app, `is_partial` is true and only a fixed list of structural events is returned: changes to clients, products, people, invitations, groups, roles, principals, API keys and settings, client exports and offboarding, and sign-ins. Every other event needs a Restricted API key, whatever record it names. This includes events about content, sources, proposals, gaps and lessons, and MCP calls. A new event stays out until it is added to the list. A cursor that points to a hidden entry returns the same error as an unknown one.
 - Super-admins see only the organisation of the credential.
 - An unknown product and one of another organisation both return `not_found`. An unknown cursor returns `validation_failed`.
 

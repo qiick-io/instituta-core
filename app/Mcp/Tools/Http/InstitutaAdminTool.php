@@ -88,7 +88,7 @@ class InstitutaAdminTool extends Tool
             'health' => $this->healthSchema($schema),
             'activity' => $schema->object([
                 'since' => $schema->string()->required(),
-                'is_partial' => $schema->boolean()->description('True when the key has a visibility limit: only entries about clients, products, people, roles and keys are listed.')->required(),
+                'is_partial' => $schema->boolean()->description('True when the key has a visibility limit: only changes to clients, products, access and settings, and sign-ins, are listed.')->required(),
                 'entries' => $schema->array()->items($schema->object([
                     'id' => $schema->string()->required(),
                     'at' => $schema->string()->required(),

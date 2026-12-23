@@ -167,7 +167,7 @@ Owners can ask their own AI agent how Instituta is set up and whether it runs we
 
 The agent sees what you can see in the web UI at that moment. People and roles need the permission to show them, and instance settings need a super-admin. It cannot change anything. Ask it for the page, and make the change there.
 
-Secrets, email addresses and the details of an activity entry are never returned. Open the Activity page to see what exactly changed. A connected app, or a key limited to Internal or Public, lists only activity about clients, products, people, roles and keys. For the rest, use a key with **Restricted** visibility. Every question is in the activity log too, with the key that asked.
+Secrets, email addresses and the details of an activity entry are never returned. Open the Activity page to see what exactly changed. A connected app, or a key limited to Internal or Public, lists only sign-ins and changes to clients, products, people, roles, keys and settings. For the rest, use a key with **Restricted** visibility. Every question is in the activity log too, with the key that asked.
 
 Any agent that can read the brain can also answer "Is our brain used?" with the number of calls and tasks. The numbers never name a person.
 

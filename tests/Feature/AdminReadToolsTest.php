@@ -23,7 +23,9 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Services\ActivityEventLoggerService;
 use App\Services\AgentLessonService;
+use App\Services\FilterableActivityEventsService;
 use App\Services\Mcp\McpAdminReadService;
 use App\Services\Mcp\McpOAuthConsentService;
 use App\Services\SessionPerimeterService;
@@ -375,7 +377,7 @@ it('lists recent activity of the organisation with filters and without details',
     $log('client.created', 'tenancy', 1);
     $log('settings.updated', 'settings', 2);
     $log('client.updated', 'tenancy', 30);
-    $log('client.foreign', 'tenancy', 1, Organisation::factory()->create());
+    $log('product.created', 'tenancy', 1, Organisation::factory()->create());
     Activity::query()->where('event', 'created')->delete();
     $events = fn (array $arguments = []): array => array_values(array_diff(array_column(adminTool(['view' => 'activity', ...$arguments])['activity']['entries'], 'event'), ['admin.mcp_call']));
 
@@ -397,17 +399,18 @@ it('lists recent activity of the organisation with filters and without details',
 
 it('pages through entries of the same second without gaps', function (): void {
     foreach (range(1, 5) as $number) {
-        activity('tenancy')->event('batch.'.$number)->performedOn($this->client)->withProperties(['organisation_id' => $this->organisation->id])->log('batch');
+        activity('tenancy')->event('client.updated')->performedOn($this->client)->withProperties(['organisation_id' => $this->organisation->id])->log('batch '.$number);
     }
     $seen = [];
     $cursor = null;
     do {
         $page = adminTool(['view' => 'activity', 'log' => 'tenancy', 'limit' => 2, ...($cursor === null ? [] : ['cursor' => $cursor])]);
-        $seen = [...$seen, ...array_column($page['activity']['entries'], 'event')];
+        $seen = [...$seen, ...array_column($page['activity']['entries'], 'id')];
         $cursor = $page['next_cursor'];
     } while ($cursor !== null);
 
-    expect(array_values(array_filter($seen, static fn (string $event): bool => str_starts_with($event, 'batch.'))))->toBe(['batch.5', 'batch.4', 'batch.3', 'batch.2', 'batch.1']);
+    $batch = Activity::query()->where('description', 'like', 'batch %')->orderByDesc('id')->pluck('public_id')->all();
+    expect($batch)->toHaveCount(5)->and(array_values(array_intersect($seen, $batch)))->toBe($batch);
 });
 
 it('applies the visibility limit of the key to activity, whatever its creator may read', function (string $level): void {
@@ -435,6 +438,46 @@ it('applies the visibility limit of the key to activity, whatever its creator ma
         ->and(adminError(['view' => 'activity', 'cursor' => Activity::query()->where('event', 'source.synced')->sole()->public_id], $limited))
         ->toBe(adminError(['view' => 'activity', 'cursor' => (string) Str::uuid7()], $limited));
 })->with(['internal', 'public']);
+
+it('never shows a proposal, gap, lesson or source event to a key with a visibility limit, whatever record it names', function (): void {
+    Activity::query()->delete();
+    // The production entry that names an API key instead of the proposal.
+    app(ActivityEventLoggerService::class)->proposalAuthorityRefused($this->organisation->id, $this->principal->id, ApiKey::query()->sole());
+    $contentEvents = [
+        ...array_filter(FilterableActivityEventsService::all(), static fn (string $event): bool => preg_match('/\A(proposal|lesson|source|freeze)\./', $event) === 1),
+        'gap.reported', 'gap.dismissed', 'gap.converted', 'gap.mcp_call', 'source.mcp_call', 'admin.mcp_call', 'ai_prompt', 'an.event_added_later',
+    ];
+    $properties = ['organisation_id' => $this->organisation->id];
+    foreach ($contentEvents as $event) {
+        foreach ([ApiKey::query()->firstOrFail(), $this->owner, $this->client, $this->product, null] as $subject) {
+            $logger = activity('brain')->event($event)->withProperties($properties);
+            ($subject === null ? $logger : $logger->performedOn($subject))->log($event);
+        }
+    }
+    activity('ingest')->event('updated')->performedOn(Source::factory()->create(['organisation_id' => $this->organisation->id]))->withProperties($properties)->log('updated');
+    activity('keys')->event('updated')->performedOn($this->owner)->withProperties($properties)->log('updated');
+    $hidden = Activity::query()->where('event', 'proposal.authority_refused')->sole();
+    $limited = adminKey(overrides: ['maxVisibility' => VisibilityEnum::Internal]);
+    $full = adminKey(overrides: ['maxVisibility' => VisibilityEnum::Restricted, 'role' => RoleEnum::Owner]);
+    $read = function (string $key, array $arguments = []): array {
+        $entries = [];
+        $cursor = null;
+        do {
+            $page = adminTool(['view' => 'activity', 'limit' => 50, ...$arguments, ...($cursor === null ? [] : ['cursor' => $cursor])], $key);
+            $entries = [...$entries, ...$page['activity']['entries']];
+            $cursor = $page['next_cursor'];
+        } while ($cursor !== null);
+
+        return $entries;
+    };
+
+    $partial = $read($limited);
+    expect(array_intersect(array_column($partial, 'event'), [...$contentEvents, 'proposal.authority_refused']))->toBe([])
+        ->and(array_column(array_filter($partial, static fn (array $entry): bool => $entry['event'] === 'updated'), 'subject_type'))->toContain('user')->not->toContain('source')
+        ->and($read($limited, ['event' => 'proposal.authority_refused']))->toBe([])
+        ->and($read($full, ['event' => 'proposal.authority_refused']))->toHaveCount(1)
+        ->and(adminError(['view' => 'activity', 'cursor' => $hidden->public_id], $limited))->toBe(adminError(['view' => 'activity', 'cursor' => (string) Str::uuid7()], $limited));
+});
 
 it('needs the access of the Activity page for activity', function (): void {
     $limited = adminPerson(['role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Internal]);
