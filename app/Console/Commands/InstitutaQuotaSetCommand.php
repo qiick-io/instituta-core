@@ -8,6 +8,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\QuotaMetricEnum;
 use App\Services\QuotaEnforcementService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Str;
 use Symfony\Component\Console\Attribute\AsCommand;
 use ValueError;
 
@@ -47,9 +48,16 @@ class InstitutaQuotaSetCommand extends Command
             return self::FAILURE;
         }
 
+        $scopeId = $this->argument('scope_id');
+        if (! Str::isUuid($scopeId)) {
+            $this->error('Scope ID must be a UUID.');
+
+            return self::FAILURE;
+        }
+
         $quota = $quotas->setLimit(
             scopeType: $scopeType,
-            scopeId: (string) $this->argument('scope_id'),
+            scopeId: $scopeId,
             metric: $metric,
             limitValue: $limit,
         );

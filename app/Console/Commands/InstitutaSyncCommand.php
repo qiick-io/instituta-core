@@ -10,6 +10,7 @@ use App\Models\Source;
 use App\Services\SourceSyncService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 class InstitutaSyncCommand extends Command
 {
@@ -22,7 +23,14 @@ class InstitutaSyncCommand extends Command
 
     public function handle(SourceSyncService $sync, QueueSourceSyncAction $queueSync): int
     {
-        $sources = $this->resolveSources();
+        $sourceId = $this->argument('source');
+        if (is_string($sourceId) && $sourceId !== '' && ! Str::isUuid($sourceId)) {
+            $this->error('Source not found.');
+
+            return self::FAILURE;
+        }
+
+        $sources = $this->resolveSources($sourceId);
         if ($sources->isEmpty()) {
             $this->warn('No sources to sync.');
 
@@ -80,11 +88,10 @@ class InstitutaSyncCommand extends Command
     /**
      * @return Collection<int, Source>
      */
-    private function resolveSources(): Collection
+    private function resolveSources(?string $sourceId): Collection
     {
-        $id = $this->argument('source');
-        if (is_string($id) && $id !== '') {
-            $source = Source::query()->syncable()->find($id);
+        if ($sourceId !== null && $sourceId !== '') {
+            $source = Source::query()->syncable()->find($sourceId);
             if ($source === null) {
                 $this->error('Source not found.');
 

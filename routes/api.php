@@ -53,7 +53,7 @@ Route::prefix('v1')
         Route::get('health/brain', BrainHealthController::class)->name('api.v1.health.brain');
         Route::get('search', SearchController::class)->name('api.v1.search');
         Route::get('similar', SimilarSearchController::class)->name('api.v1.similar');
-        Route::get('products/{id}/resolved', ProductResolveController::class)->name('api.v1.products.resolved');
+        Route::get('products/{id}/resolved', ProductResolveController::class)->whereUuid('id')->name('api.v1.products.resolved');
 
         Route::middleware([RequireBrainWriteMiddleware::class])->group(function (): void {
             Route::get('proposals', [ProposalController::class, 'index'])->name('api.v1.proposals.index');
@@ -64,5 +64,6 @@ Route::prefix('v1')
 
 // Push webhooks: signed per source, no API key (#199).
 Route::post('webhooks/sources/{source}', SourceWebhookController::class)
+    ->whereUuid('source')
     ->middleware('throttle:60,1')
     ->name('webhooks.sources');
