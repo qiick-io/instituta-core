@@ -28,17 +28,36 @@ const DAY_CELL_WIDTH = 24;
 const LABEL_AND_TOTAL_WIDTH = 176;
 
 /**
- * What the arrow keys stop at in a row: its disclosure button, its name, a day or the total.
- * A cell is remembered by its last day, so the stop survives the change from days to weeks.
+ * What the arrow keys stop at in a row: 'toggle' for its button, 'label' for its name, 'total',
+ * or a date. A cell is remembered by date, so the stop survives weeks and another period.
  */
-type HeatmapStop = 'toggle' | 'label' | 'total' | number;
+type HeatmapPosition = { rowKey: string; stop: string };
 
-type HeatmapPosition = { rowKey: string; stop: HeatmapStop };
+const isDate = (stop: string) => /^\d/.test(stop);
+
+/** The stop itself when the row still has it, otherwise the nearest one: exactly one always exists. */
+function nearestStop(
+    row: ActivityHeatmapRow,
+    stop: string,
+    days: string[],
+): string {
+    if (isDate(stop)) {
+        return days.find((day) => day >= stop) ?? days.at(-1) ?? 'total';
+    }
+
+    if (stop === 'total') {
+        return stop;
+    }
+
+    const hasToggle = !!row.children?.length;
+
+    return hasToggle && (stop === 'toggle' || !row.href) ? 'toggle' : 'label';
+}
 
 /** Marks a stop for the arrow keys; only one stop of the grid is in the Tab order. */
 type StopProps = {
     'data-row': string;
-    'data-stop': HeatmapStop;
+    'data-stop': string;
     tabIndex: 0 | -1;
 };
 
@@ -175,7 +194,7 @@ function HeatmapRowLabel({
     isOpen: boolean;
     toggleLabel: string;
     onToggle: () => void;
-    stopProps: (stop: HeatmapStop) => StopProps;
+    stopProps: (stop: string) => StopProps;
 }) {
     return (
         <span
@@ -361,47 +380,42 @@ export function ActivityHeatmap({
 
     const visibleRows = flattenRows(rows, (key) => openKeys.includes(key));
     const lastCellIndex = cellCount - 1;
-    const firstRow = visibleRows[0]?.row;
     // The remembered row can disappear when its parent closes or the data changes.
-    const currentStop: HeatmapPosition | null =
-        tabStop && visibleRows.some(({ row }) => row.key === tabStop.rowKey)
-            ? tabStop
-            : firstRow
-              ? {
-                    rowKey: firstRow.key,
-                    stop: firstRow.children?.length ? 'toggle' : 'label',
-                }
-              : null;
+    const currentRow =
+        visibleRows.find(({ row }) => row.key === tabStop?.rowKey)?.row ??
+        visibleRows[0]?.row;
+    const currentStop =
+        currentRow && nearestStop(currentRow, tabStop?.stop ?? 'toggle', days);
+    const cellOfDate = (date: string) => cellOf(days.indexOf(date));
+    const isCurrentStop = (rowKey: string, stop: string) =>
+        currentStop !== undefined &&
+        rowKey === currentRow?.key &&
+        (isDate(stop) && isDate(currentStop)
+            ? cellOfDate(stop) === cellOfDate(currentStop)
+            : stop === currentStop);
     const stopPropsOf =
         (rowKey: string) =>
-        (stop: HeatmapStop): StopProps => ({
+        (stop: string): StopProps => ({
             'data-row': rowKey,
             'data-stop': stop,
-            tabIndex:
-                currentStop?.rowKey === rowKey &&
-                (typeof stop === 'number' &&
-                typeof currentStop.stop === 'number'
-                    ? cellOf(stop) === cellOf(currentStop.stop)
-                    : stop === currentStop.stop)
-                    ? 0
-                    : -1,
+            tabIndex: isCurrentStop(rowKey, stop) ? 0 : -1,
         });
 
-    // Days that become weeks replace the focused cell, which would drop focus to the page.
+    // Another width or period can replace the focused cell, which would drop focus to the page.
     useLayoutEffect(() => {
         const table = tableRef.current;
 
         if (hasFocusRef.current && !table?.contains(document.activeElement)) {
             table?.querySelector<HTMLElement>('tbody [tabindex="0"]')?.focus();
         }
-    }, [daysPerCell]);
+    });
 
-    const describe = (row: ActivityHeatmapRow, day: number) => {
-        const value = cellsByKey.get(row.key)?.[cellOf(day)] ?? null;
+    const describe = (row: ActivityHeatmapRow, cellIndex: number) => {
+        const value = cellsByKey.get(row.key)?.[cellIndex] ?? null;
 
         return [
             row.label,
-            periodLabels[cellOf(day)],
+            periodLabels[cellIndex],
             value === null ? labels.notMeasured : formatValue(value),
         ].join(', ');
     };
@@ -418,12 +432,7 @@ export function ActivityHeatmap({
 
         return row === undefined || stop === undefined
             ? null
-            : {
-                  rowKey: row,
-                  stop: /^\d+$/.test(stop)
-                      ? Number(stop)
-                      : (stop as HeatmapStop),
-              };
+            : { rowKey: row, stop };
     };
 
     return (
@@ -435,8 +444,16 @@ export function ActivityHeatmap({
                 onKeyDown={moveHeatmapFocus}
                 onFocus={(event) => {
                     hasFocusRef.current = true;
-                    setTabStop(readStop(event));
-                    setReading(readStop(event));
+                    const position = readStop(event);
+                    setReading(position);
+
+                    // A week keeps the date that led to it, so its days bring back the same one.
+                    if (
+                        position &&
+                        !isCurrentStop(position.rowKey, position.stop)
+                    ) {
+                        setTabStop(position);
+                    }
                 }}
                 onBlur={() => {
                     hasFocusRef.current = false;
@@ -536,11 +553,13 @@ export function ActivityHeatmap({
                                     ?.map((value, cellIndex) => (
                                         <td
                                             key={periodLabels[cellIndex]}
-                                            {...stopProps(lastDayOf(cellIndex))}
+                                            {...stopProps(
+                                                days[lastDayOf(cellIndex)]!,
+                                            )}
                                             role="gridcell"
                                             aria-label={describe(
                                                 row,
-                                                lastDayOf(cellIndex),
+                                                cellIndex,
                                             )}
                                             className={cn(
                                                 // Forced colours would erase the steps, which are the data.
@@ -583,8 +602,8 @@ export function ActivityHeatmap({
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
                 {/* The focused cell is already read by its own name. */}
                 <p aria-hidden="true" className="min-w-0 break-words">
-                    {readingRow && typeof reading?.stop === 'number'
-                        ? describe(readingRow, reading.stop)
+                    {readingRow && reading && days.includes(reading.stop)
+                        ? describe(readingRow, cellOfDate(reading.stop))
                         : labels.hint}
                 </p>
                 <HeatmapScale label={labels.scale} stepLimits={stepLimits} />

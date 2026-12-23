@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Enums\ClientTypeDisplayEnum;
 use App\Enums\OffboardingStatusEnum;
+use App\Services\BrainUsageTotalsService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,8 @@ final class RefreshClientTypeGroupsAction
 
     private const int WINDOW_DAYS = 30;
 
+    public function __construct(private readonly BrainUsageTotalsService $totals) {}
+
     public function execute(): void
     {
         $today = CarbonImmutable::now('UTC')->startOfDay();
@@ -33,12 +36,14 @@ final class RefreshClientTypeGroupsAction
                 continue;
             }
 
-            $rows = [];
-            foreach (self::displays($this->peopleByClientType($organisationId, $today->subDays(self::WINDOW_DAYS))) as $clientType => $display) {
-                $rows[] = ['organisation_id' => $organisationId, 'client_type' => $clientType, 'display' => $display->value, 'day' => $today->toDateString()];
-            }
+            DB::transaction(function () use ($organisationId, $today): void {
+                // Before the calls are read: a decision from before a client erasure must not be written after it.
+                $this->totals->shareOrganisation($organisationId);
+                $rows = [];
+                foreach (self::displays($this->peopleByClientType($organisationId, $today->subDays(self::WINDOW_DAYS))) as $clientType => $display) {
+                    $rows[] = ['organisation_id' => $organisationId, 'client_type' => $clientType, 'display' => $display->value, 'day' => $today->toDateString()];
+                }
 
-            DB::transaction(function () use ($organisationId, $rows): void {
                 DB::table('brain_client_type_groups')->where('organisation_id', $organisationId)->delete();
                 DB::table('brain_client_type_groups')->insert($rows);
             }, attempts: 3);

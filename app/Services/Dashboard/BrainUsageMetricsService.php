@@ -193,24 +193,30 @@ final readonly class BrainUsageMetricsService
         }
 
         // Until the first rollup of a day the decision of the day before is stale.
-        $displays = DB::table('brain_client_type_groups')->where('organisation_id', $perimeter->scopeId)->where('day', $period->to)->pluck('display', 'client_type');
-        $calls = DB::table('brain_call_days')->where('organisation_id', $perimeter->scopeId)->whereBetween('day', [$period->from, $period->to])
-            ->whereNotNull('client_type')->groupBy('client_type')->selectRaw('client_type, sum(calls) as calls')->pluck('calls', 'client_type');
-        $small = $displays->filter(static fn (string $display): bool => $display === ClientTypeDisplayEnum::Small->value);
+        $approved = static fn (): Builder => DB::table('brain_client_type_groups as approved')->where('approved.organisation_id', $perimeter->scopeId)->where('approved.day', $period->to);
+        // One statement, so an erasure between two reads cannot pair old approvals with new totals.
+        $calls = DB::table('brain_call_days as totals')
+            ->leftJoinSub($approved(), 'approved', 'approved.client_type', '=', 'totals.client_type')
+            ->where('totals.organisation_id', $perimeter->scopeId)->whereBetween('totals.day', [$period->from, $period->to])
+            ->whereNotNull('totals.client_type')->groupBy('totals.client_type', 'approved.display')
+            ->selectRaw('totals.client_type, approved.display, sum(totals.calls) as calls')
+            ->selectSub($approved()->where('approved.display', ClientTypeDisplayEnum::Small->value)->selectRaw('count(*)'), 'small_labels')
+            ->get();
+        $small = $calls->where('display', ClientTypeDisplayEnum::Small->value);
         // The combination was approved as a whole. With fewer labels in this period it can be one person.
-        if ($small->intersectByKeys($calls)->isNotEmpty() && $small->diffKeys($calls)->isNotEmpty()) {
+        if ($small->isNotEmpty() && $small->count() !== (int) $small->first()->small_labels) {
             return null;
         }
 
         $groups = [];
-        foreach ($calls as $clientType => $count) {
+        foreach ($calls as $row) {
             // A label nobody used in the last 30 days was not checked, so it cannot be shown or hidden safely.
-            $display = $displays[$clientType] ?? ClientTypeDisplayEnum::Hidden->value;
+            $display = $row->display ?? ClientTypeDisplayEnum::Hidden->value;
             if ($display === ClientTypeDisplayEnum::Hidden->value) {
                 return null;
             }
-            $key = $display === ClientTypeDisplayEnum::Own->value ? $clientType : ClientTypeDisplayEnum::Small->value;
-            $groups[$key] = ($groups[$key] ?? 0) + (int) $count;
+            $key = $display === ClientTypeDisplayEnum::Own->value ? $row->client_type : ClientTypeDisplayEnum::Small->value;
+            $groups[$key] = ($groups[$key] ?? 0) + (int) $row->calls;
         }
         arsort($groups);
 
