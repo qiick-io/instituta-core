@@ -32,8 +32,8 @@ const REVIEW_READ_BUDGET_SECONDS = 4.0;
 
 const REVIEW_CONFIRM_BUDGET_SECONDS = 15.0;
 
-/** Proving access to every open proposal of the scope read sixteen rows for each. */
-const REVIEW_CALL_BUDGET_ROWS = 1.5 * REVIEW_OPEN_PROPOSALS;
+/** Proving access to every open proposal of the scope read sixteen rows for each. Counting lessons passes over each once. */
+const REVIEW_CALL_BUDGET_ROWS = 2 * REVIEW_OPEN_PROPOSALS;
 
 /** A page also counts the open proposals for its badge. */
 const REVIEW_PAGE_BUDGET_ROWS = 3 * REVIEW_OPEN_PROPOSALS;

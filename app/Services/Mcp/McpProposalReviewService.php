@@ -56,17 +56,27 @@ final readonly class McpProposalReviewService
         private ReviewEligibilityService $eligibility,
     ) {}
 
-    /** @return array{proposals: int, gaps: int, is_partial: bool} */
+    /**
+     * Lessons are only counted: each needs a full review on its own page.
+     *
+     * @return array{proposals: int, lessons: int, gaps: int, is_partial: bool}
+     */
     public function counts(McpReviewActorData $actor): array
     {
-        $ids = array_values($this->openEntries($actor)->orderByDesc('id')->limit(self::MAX_COUNTED + 1)->pluck('id')->all());
-        $proposals = count($this->access->visibleProposalIds($actor, $ids));
+        $count = function (bool $isLesson) use ($actor): int {
+            $ids = array_values($this->openEntries($actor, $isLesson)->orderByDesc('id')->limit(self::MAX_COUNTED + 1)->pluck('id')->all());
+
+            return count($this->access->visibleProposalIds($actor, $ids));
+        };
+        $proposals = $count(false);
+        $lessons = $count(true);
         $gaps = $this->gaps->countOpen($actor);
 
         return [
             'proposals' => min($proposals, self::MAX_COUNTED),
+            'lessons' => min($lessons, self::MAX_COUNTED),
             'gaps' => min($gaps, self::MAX_COUNTED),
-            'is_partial' => count($ids) > self::MAX_COUNTED || $gaps > self::MAX_COUNTED,
+            'is_partial' => max($proposals, $lessons, $gaps) > self::MAX_COUNTED,
         ];
     }
 
@@ -181,10 +191,10 @@ final readonly class McpProposalReviewService
     }
 
     /** @return Builder<Proposal> */
-    private function openEntries(McpReviewActorData $actor): Builder
+    private function openEntries(McpReviewActorData $actor, bool $isLesson = false): Builder
     {
         return Proposal::query()->visibleIn($actor->keyPerimeter)->open()->reviewEntries()
-            ->whereNotLike('path', AgentLessonService::PATH_PREFIX.'%');
+            ->whereLike('path', AgentLessonService::PATH_PREFIX.'%', not: ! $isLesson);
     }
 
     /**

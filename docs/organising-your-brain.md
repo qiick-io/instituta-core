@@ -140,10 +140,6 @@ Native updates and deletions use the current revision ID from the citation. Dele
 
 An eligible owner key can request native trust, visibility or company-level sharing through `instituta_source_update`. Review the request under **Review → Proposals**. Applying it requires a signed-in reviewer, the dedicated permission and [identity confirmation](identity-confirmation.md). Four-eyes rules also apply to these requests. A more restrictive visibility setting limits earlier revisions as well as future notes.
 
-### Reviewing with your agent
-
-A connected agent offers at the start of a task to go through open proposals, gaps and lessons with you. Its key needs **Gap review (MCP tools)**. The agent prepares, you decide and confirm. [Working with Instituta through your AI agent](working-with-your-agent.md) describes the whole flow.
-
 ### Working through gaps with your agent
 
 Owners can ask their own AI agent what is missing in the brain and let it prepare answers. The agent works over MCP and Instituta needs no AI provider for it.
@@ -159,7 +155,7 @@ Accepting the proposal closes the gaps it answers. After a rejection they stay o
 
 ### Reviewing proposals with your agent
 
-You can review everything from your own AI agent and open Instituta only to confirm. Use the same key as for gaps, with **Review with your agent (MCP tools)** set to Write.
+You can review from your own AI agent and open Instituta only to confirm. A connected agent offers this at the start of a task. [Working with Instituta through your AI agent](working-with-your-agent.md) describes the whole flow. Use the same key as for gaps, with **Review with your agent (MCP tools)** set to Write.
 
 1. Ask the agent what is waiting. It tells you how many proposals and gaps are open and groups the proposals by risk.
 2. Go through them. For each proposal the agent reads you one sentence that Instituta wrote from the actual change, and can show the changed lines.
@@ -175,7 +171,7 @@ Instituta computes the risk from the change, not from what the proposer says:
 
 Risk helps you decide what to read first. It never approves anything, and a low risk does not mean that the text is true.
 
-A high-risk proposal must be confirmed in a list of its own. Two changes to the same document cannot be approved in one list. If anything on the list changes before you confirm, nothing is applied and the agent has to prepare it again. If one entry can no longer be applied, it stays open and the others go through. Agent lessons are not part of these lists: review each one on its own page. If your scope requires a second reviewer, you cannot approve what your own keys proposed.
+A high-risk proposal must be confirmed in a list of its own. Two changes to the same document cannot be approved in one list. If anything on the list changes before you confirm, nothing is applied and the agent has to prepare it again. If one entry can no longer be applied, it stays open and the others go through. Agent lessons are not part of these lists: the agent tells you how many wait, and you review each one on its own page. If your scope requires a second reviewer, you cannot approve what your own keys proposed.
 
 The same summary and risk appear under **Review → Proposals**, where you can filter by risk. If an administrator turned the assistant on, **Explain with AI** on a proposal sends the summary and the changed lines to the AI provider of your instance. The explanation can be wrong and changes nothing.
 

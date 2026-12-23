@@ -155,7 +155,7 @@ it('starts with counts and groups and opens details on demand', function (): voi
     openGap('Who approves discounts?');
 
     $list = gapTool('instituta_reviews');
-    expect($list['counts'])->toBe(['proposals' => 4, 'gaps' => 2, 'is_partial' => false])
+    expect($list['counts'])->toBe(['proposals' => 4, 'lessons' => 0, 'gaps' => 2, 'is_partial' => false])
         ->and(array_map(fn (array $group): array => [$group['risk'], $group['action'], $group['count'], array_column($group['proposals'], 'proposal_id')], $list['groups']))->toBe([
             ['high', 'create', 1, [$rule->id]],
             ['medium', 'create', 2, [$first->id, $second->id]],
@@ -543,12 +543,13 @@ it('hides what the credential or its creator cannot read', function (): void {
     expect($finance->fresh()->status)->toBe(ProposalStatusEnum::Open);
 });
 
-it('never offers agent lessons', function (): void {
+it('counts agent lessons and never offers them', function (): void {
     $lesson = Proposal::factory()->for($this->organisation)->for($this->native)->create([
         'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'action' => ProposalActionEnum::Create, 'path' => 'agent-lessons/x.md', 'area' => 'inbox',
     ]);
 
-    expect(gapTool('instituta_reviews')['counts']['proposals'])->toBe(0)
+    $list = gapTool('instituta_reviews');
+    expect($list['counts'])->toMatchArray(['proposals' => 0, 'lessons' => 1])->and($list['groups'])->toBe([])
         ->and(gapError('instituta_reviews', ['proposal_ids' => [$lesson->id]]))->toStartWith('[not_found]')
         ->and(gapError('instituta_review_prepare', ['decisions' => [['proposal_id' => $lesson->id, 'decision' => 'reject']]]))->toStartWith('[not_found]');
 });
