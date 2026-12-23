@@ -29,6 +29,13 @@ use Illuminate\Support\Facades\Route;
 use Qiick\McpOAuth\McpOAuthAdminRoutes;
 use Qiick\McpOAuth\McpOAuthSettingsRoutes;
 
+// The passkeys package binds the bigint key on its own route.
+app()->booted(static function (): void {
+    $routes = Route::getRoutes();
+    $routes->refreshNameLookups();
+    $routes->getByName('passkey.destroy')?->whereNumber('passkey');
+});
+
 Route::middleware(['auth'])->group(function () {
     Route::redirect('settings', '/settings/profile');
 
@@ -89,14 +96,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('settings/sessions', [BrowserSessionController::class, 'index'])->name('sessions.index');
     Route::delete('settings/sessions/others', [BrowserSessionController::class, 'destroyOthers'])->name('sessions.destroy-others');
-    Route::delete('settings/sessions/{publicId}', [BrowserSessionController::class, 'destroy'])->name('sessions.destroy');
+    Route::delete('settings/sessions/{publicId}', [BrowserSessionController::class, 'destroy'])
+        ->where('publicId', '[0-9a-f]{64}')
+        ->name('sessions.destroy');
 
     // Keep previous personal appearance URLs working through the controller redirect.
     Route::get('settings/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance.edit');
 
     // ProductPolicy limits these to an owner of the product.
-    Route::get('settings/products/{product}/agent-lessons', [AgentLessonSettingsController::class, 'edit'])->name('agent-lessons.edit');
-    Route::put('settings/products/{product}/agent-lessons', [AgentLessonSettingsController::class, 'update'])->name('agent-lessons.update');
+    Route::get('settings/products/{product}/agent-lessons', [AgentLessonSettingsController::class, 'edit'])->whereUuid('product')->name('agent-lessons.edit');
+    Route::put('settings/products/{product}/agent-lessons', [AgentLessonSettingsController::class, 'update'])->whereUuid('product')->name('agent-lessons.update');
 
     // Instance settings require super-admin authority through SettingPolicy.
     Route::middleware('can:update,'.Setting::class)->group(function () {

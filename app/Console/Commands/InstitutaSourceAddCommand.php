@@ -21,6 +21,7 @@ use App\Services\PerimeterScopeColumnsService;
 use App\Services\SourceRegistryService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use ValueError;
 
@@ -53,7 +54,7 @@ class InstitutaSourceAddCommand extends Command
             return self::FAILURE;
         }
 
-        $organisation = Organisation::query()->find($organisationId);
+        $organisation = Str::isUuid($organisationId) ? Organisation::query()->find($organisationId) : null;
         if ($organisation === null) {
             $this->error('Organisation not found.');
 
@@ -71,6 +72,12 @@ class InstitutaSourceAddCommand extends Command
             $scopeType = ScopeTypeEnum::from((string) $this->option('scope-type'));
             $companyId = $this->stringOption('company-id');
             $productId = $this->stringOption('product-id');
+
+            if (($companyId !== null && ! Str::isUuid($companyId)) || ($productId !== null && ! Str::isUuid($productId))) {
+                $this->error('--company-id and --product-id must be UUIDs when supplied.');
+
+                return self::FAILURE;
+            }
 
             if ($provider === SourceProviderEnum::Local && ! $this->canRegisterLocal($organisation, $scopeType, $companyId, $productId)) {
                 $this->error('Set INSTITUTA_API_KEY to an instance super-admin credential for this organisation.');

@@ -8,6 +8,7 @@ use App\Models\Principal;
 use App\Models\VaultVersion;
 use App\Services\ContextFreezeService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Symfony\Component\Console\Attribute\AsCommand;
 
@@ -25,7 +26,8 @@ class InstitutaFreezeCommand extends Command
 
     public function handle(ContextFreezeService $freezes): int
     {
-        $vault = VaultVersion::query()->find($this->argument('vault'));
+        $vaultId = $this->argument('vault');
+        $vault = Str::isUuid($vaultId) ? VaultVersion::query()->find($vaultId) : null;
         if ($vault === null) {
             $this->error('Vault version not found.');
 
@@ -40,7 +42,7 @@ class InstitutaFreezeCommand extends Command
             return self::FAILURE;
         }
 
-        $principal = Principal::query()->find($principalId);
+        $principal = Str::isUuid($principalId) ? Principal::query()->find($principalId) : null;
         if ($principal === null) {
             $this->error('Principal not found.');
 
@@ -49,6 +51,13 @@ class InstitutaFreezeCommand extends Command
 
         $company = $this->option('company');
         $product = $this->option('product');
+
+        if (($company !== null && $company !== '' && ! Str::isUuid($company))
+            || ($product !== null && $product !== '' && ! Str::isUuid($product))) {
+            $this->error('--company and --product must be UUIDs when supplied.');
+
+            return self::FAILURE;
+        }
 
         try {
             $freeze = $freezes->freeze(

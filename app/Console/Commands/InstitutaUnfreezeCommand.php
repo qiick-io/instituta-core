@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Models\ContextFreeze;
 use App\Services\ContextFreezeService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Str;
 use Symfony\Component\Console\Attribute\AsCommand;
 
 #[AsCommand(name: 'instituta:unfreeze')]
@@ -18,7 +19,8 @@ class InstitutaUnfreezeCommand extends Command
 
     public function handle(ContextFreezeService $freezes): int
     {
-        $freeze = ContextFreeze::query()->find($this->argument('freeze'));
+        $freezeId = $this->argument('freeze');
+        $freeze = Str::isUuid($freezeId) ? ContextFreeze::query()->find($freezeId) : null;
         if ($freeze === null) {
             $this->error('Context freeze not found.');
 

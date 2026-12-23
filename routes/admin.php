@@ -24,7 +24,7 @@ use App\Http\Controllers\Admin\UserGroupTrashController;
 use App\Http\Controllers\Admin\UserPasswordResetController;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware(['auth', 'verified'])->group(function (): void {
+Route::middleware(['auth', 'verified'])->whereUuid(['invitation', 'user'])->group(function (): void {
     Route::get('users/assignable-roles', [UserController::class, 'assignableRoles'])
         ->middleware('permission:'.PermissionEnum::CanShowUsers->value)
         ->name('users.assignable-roles');
@@ -125,14 +125,17 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
 
         // View (incl. built-in read-only); RoleFormController / RolePolicy gate writes.
         Route::get('roles/{role}/edit', [RoleFormController::class, 'edit'])
+            ->whereNumber('role')
             ->middleware('permission:'.PermissionEnum::CanShowRoles->value)
             ->name('roles.edit');
 
         Route::put('roles/{role}', [RoleController::class, 'update'])
+            ->whereNumber('role')
             ->middleware('permission:'.PermissionEnum::CanEditRoles->value)
             ->name('roles.update');
 
         Route::delete('roles/{role}', [RoleController::class, 'destroy'])
+            ->whereNumber('role')
             ->middleware('permission:'.PermissionEnum::CanDeleteRoles->value)
             ->name('roles.destroy');
 
@@ -147,6 +150,6 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
 
     Route::redirect('roles', '/settings/roles');
     Route::redirect('roles/create', '/settings/roles/create');
-    Route::redirect('roles/{role}/edit', '/settings/roles/{role}/edit');
+    Route::redirect('roles/{role}/edit', '/settings/roles/{role}/edit')->whereNumber('role');
     Route::redirect('permissions', '/settings/permissions');
 });

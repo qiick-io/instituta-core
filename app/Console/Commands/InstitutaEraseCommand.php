@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\OffboardingRequest;
 use App\Services\ClientErasureService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Symfony\Component\Console\Attribute\AsCommand;
 
@@ -22,7 +23,8 @@ class InstitutaEraseCommand extends Command
 
     public function handle(ClientErasureService $erasure): int
     {
-        $request = OffboardingRequest::query()->find((string) $this->argument('offboarding'));
+        $offboardingId = $this->argument('offboarding');
+        $request = Str::isUuid($offboardingId) ? OffboardingRequest::query()->find($offboardingId) : null;
 
         if (! $request instanceof OffboardingRequest) {
             $this->error('Offboarding request not found.');

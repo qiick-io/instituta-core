@@ -32,6 +32,11 @@ final class SessionBootstrapService
 
     public function forRequest(Request $request): SessionBootstrapData
     {
+        // A routing error can evaluate deferred Inertia props before the session middleware runs.
+        if (! $request->hasSession()) {
+            return new SessionBootstrapData(null, null, [], null);
+        }
+
         $user = $request->user();
         $userId = $user instanceof User ? $user->getAuthIdentifier() : null;
         $sessionFingerprint = $this->sessionFingerprint($request);
@@ -73,10 +78,6 @@ final class SessionBootstrapService
 
     private function sessionFingerprint(Request $request): string
     {
-        if (! $request->hasSession()) {
-            return '';
-        }
-
         return (string) $request->session()->get(SessionPerimeterService::SESSION_SCOPE_TYPE, '')
             .':'
             .(string) $request->session()->get(SessionPerimeterService::SESSION_SCOPE_ID, '');

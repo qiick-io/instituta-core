@@ -95,7 +95,9 @@ Route::middleware('throttle:organisation-invitations')->group(function (): void 
         ->name('invitations.passkey.store');
 });
 
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware(['auth', 'verified'])->whereUuid([
+    'company', 'decisionSet', 'gap', 'gitCredential', 'key', 'offboarding', 'product', 'proposal', 'source',
+])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
     Route::get('dashboard/value', [BrainValueController::class, 'value'])->name('dashboard.value');
     Route::get('dashboard/activity', [BrainValueController::class, 'activity'])->name('dashboard.activity');
@@ -242,9 +244,9 @@ Route::middleware(['auth', 'verified', 'permission:'.PermissionEnum::CanUseAi->v
         Route::middleware(EnsureAiAssistantEnabledMiddleware::class)->group(function (): void {
             Route::post('chat', AiChatController::class)->middleware('throttle:20,1')->name('chat');
             Route::post('drafts', AiDraftController::class)->middleware('throttle:20,1')->name('drafts');
-            Route::post('proposals/{proposal}/explanation', ProposalExplanationController::class)->middleware('throttle:20,1')->name('proposals.explanation');
+            Route::post('proposals/{proposal}/explanation', ProposalExplanationController::class)->whereUuid('proposal')->middleware('throttle:20,1')->name('proposals.explanation');
             Route::get('conversations', [AiConversationController::class, 'index'])->name('conversations.index');
-            Route::get('conversations/{conversation}', [AiConversationController::class, 'show'])->name('conversations.show');
-            Route::delete('conversations/{conversation}', [AiConversationController::class, 'destroy'])->name('conversations.destroy');
+            Route::get('conversations/{conversation}', [AiConversationController::class, 'show'])->whereUuid('conversation')->name('conversations.show');
+            Route::delete('conversations/{conversation}', [AiConversationController::class, 'destroy'])->whereUuid('conversation')->name('conversations.destroy');
         });
     });

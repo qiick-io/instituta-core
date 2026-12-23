@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Models\Source;
 use App\Services\SourceWebhookService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Str;
 use Symfony\Component\Console\Attribute\AsCommand;
 
 /**
@@ -24,7 +25,8 @@ class InstitutaSourceWebhookCommand extends Command
 
     public function handle(SourceWebhookService $webhooks): int
     {
-        $source = Source::query()->syncable()->find((string) $this->argument('source'));
+        $sourceId = $this->argument('source');
+        $source = Str::isUuid($sourceId) ? Source::query()->syncable()->find($sourceId) : null;
 
         if (! $source instanceof Source) {
             $this->error('Source not found.');
