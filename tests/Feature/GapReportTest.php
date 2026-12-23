@@ -11,6 +11,7 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Jobs\NotifyOrganisationUsersJob;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaFeedbackTool;
 use App\Models\Company;
@@ -41,7 +42,7 @@ use Inertia\Testing\AssertableInertia as Assert;
  * Agents report gaps and contradictions; owners turn them into proposals or dismiss them (#229).
  */
 beforeEach(function (): void {
-    Queue::fake();
+    Queue::fake()->except(NotifyOrganisationUsersJob::class);
     Notification::fake();
     $this->withoutVite();
     config(['instituta.mcp.enabled' => true]);

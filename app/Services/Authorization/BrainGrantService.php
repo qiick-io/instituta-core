@@ -10,8 +10,10 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Data\BrainGrantData;
 use App\Models\Principal;
+use App\Models\User;
 use App\Models\UserGroup;
 use DateTimeImmutable;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -132,6 +134,30 @@ final readonly class BrainGrantService
             ->where('effect', 'allow')->whereNull('revoked_at')
             ->where(fn (Builder $window): Builder => $window->whereNull('starts_at')->orWhere('starts_at', '<=', now()))
             ->where(fn (Builder $window): Builder => $window->whereNull('expires_at')->orWhere('expires_at', '>', now()))->exists();
+    }
+
+    /**
+     * Leaves out people who cannot be owners in the organisation. It only narrows a list before the
+     * full check: it ignores validity windows, provenance and the scope of the grant.
+     *
+     * @param  EloquentBuilder<User>  $users
+     */
+    public function whereMayOwn(EloquentBuilder $users, string $organisationId): void
+    {
+        $owners = static fn (): Builder => DB::table('resource_grants')->where('organisation_id', $organisationId)
+            ->where('resource_type', BrainResourceRegistryService::RESOURCE)->where('action_key', RoleEnum::Owner->value)
+            ->where('effect', 'allow')->whereNull('revoked_at');
+
+        // A grant to a role or an audience can reach anyone, so then nobody is left out.
+        if ($owners()->whereNotIn('subject_kind', [GrantSubjectEnum::Principal->value, GrantSubjectEnum::Group->value])->exists()) {
+            return;
+        }
+
+        $users->where(static fn (EloquentBuilder $people): EloquentBuilder => $people
+            ->whereIn('users.id', DB::table('principals')->select('user_id')->where('organisation_id', $organisationId)
+                ->whereNotNull('user_id')->whereIn('id', $owners()->whereNotNull('principal_id')->select('principal_id')))
+            ->orWhereIn('users.id', DB::table('user_group_user')->select('user_id')
+                ->whereIn('user_group_id', $owners()->whereNotNull('user_group_id')->select('user_group_id'))));
     }
 
     private function active(?string $organisationId): Builder

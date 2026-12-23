@@ -5,19 +5,33 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Enums\RoleEnum;
+use App\Jobs\NotifyOrganisationUsersJob;
 use App\Models\ApiKey;
+use App\Models\ContextFreeze;
 use App\Models\GapReport;
 use App\Models\GitCredential;
 use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Notifications\FreezeActivatedNotification;
+use App\Notifications\GapReportedNotification;
+use App\Notifications\ProposalOpenedNotification;
+use App\Notifications\ProposalResolvedNotification;
+use App\Notifications\SyncFailedNotification;
+use App\Notifications\SyncFinishedNotification;
+use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\Notification;
+use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Ramsey\Uuid\Uuid;
 
 /**
  * Fans out a database notification to active users with a principal in an organisation.
@@ -32,6 +46,12 @@ final class NotifyOrganisationUsersService
      */
     public function usersForOrganisation(string $organisationId): Collection
     {
+        return $this->activeUsers($organisationId)->get();
+    }
+
+    /** @return Builder<User> */
+    private function activeUsers(string $organisationId): Builder
+    {
         return User::query()
             ->where('is_active', true)
             ->whereHas(
@@ -40,42 +60,123 @@ final class NotifyOrganisationUsersService
                     $query->where('organisation_id', $organisationId)
                         ->whereNull('deactivated_at');
                 },
-            )
-            ->get();
+            );
     }
 
     /**
-     * Notify the users of the organisation who can read the item a proposal changes (#334): a
+     * Queues the announcement of a proposal to the people who can read the item it changes (#334): a
      * grant there whose areas and folders reach it. The title travels in the notification, so
      * someone limited to other areas must not get it. A proposal without an area takes the area
      * of the item it changes; when none is known, area-limited users are left out.
      */
-    public function notifyAboutProposal(Proposal $proposal, Notification $notification): int
+    public function notifyAboutProposal(Proposal $proposal, ProposalOpenedNotification|ProposalResolvedNotification $notification): void
     {
-        $users = $this->usersForOrganisation($proposal->organisation_id)
-            ->filter(function (User $user) use ($proposal): bool {
-                $principal = $user->principals()->active()->where('organisation_id', $proposal->organisation_id)->where('type', Principal::HUMAN_TYPE)->first();
-                $perimeter = $principal === null ? null : app(BrainRequestScopeService::class)->forScope($principal, $proposal->scope_type, $proposal->scope_id);
-
-                return $perimeter !== null && app(BrainPerimeterActorResolverService::class)->forRecipient($user, fn (): bool => app(BrainPerimeterQueryService::class)
-                    ->canReadProposal($perimeter, $proposal));
-            });
-
-        foreach ($users as $user) {
-            $user->notify($notification);
-        }
-
-        return $users->count();
+        $this->queue($proposal->organisation_id, $notification);
     }
 
-    /** Notify the same owners who can open the report in the review list. */
-    public function notifyAboutGap(GapReport $gap, Notification $notification): void
+    /** Queues the notice for the same owners who can open the report in the review list. */
+    public function notifyAboutGap(GapReport $gap, GapReportedNotification $notification): void
     {
-        foreach ($this->usersForOrganisation($gap->organisation_id) as $user) {
-            if ($this->canReceiveGap($user, $gap)) {
-                $user->notify($notification);
-            }
+        $this->queue($gap->organisation_id, $notification);
+    }
+
+    public function notifyAboutSource(Source $source, SyncFinishedNotification|SyncFailedNotification $notification): void
+    {
+        $this->queue($source->organisation_id, $notification);
+    }
+
+    public function notifyAboutFreeze(ContextFreeze $freeze): void
+    {
+        $this->queue($freeze->organisation_id, new FreezeActivatedNotification($freeze));
+    }
+
+    /**
+     * No request waits for the fan-out.
+     *
+     * shortcut: each member's access takes about 0.1 s to check, so 3,000 members take minutes in the
+     * worker. Check people with the same grants together when an organisation needs it faster.
+     */
+    private function queue(string $organisationId, Notification $notification): void
+    {
+        NotifyOrganisationUsersJob::dispatch($organisationId, $notification)->afterCommit();
+    }
+
+    /**
+     * The next people to check, in id order. {@see deliver()} decides who may receive the event.
+     *
+     * @return list<int>
+     */
+    public function candidateIds(string $organisationId, Notification $notification, int $afterUserId, int $limit): array
+    {
+        $users = $this->activeUsers($organisationId)->where('users.id', '>', $afterUserId);
+
+        if ($notification instanceof GapReportedNotification) {
+            // Only owners can receive a gap report. This leaves out members without checking each one.
+            app(BrainGrantService::class)->whereMayOwn($users, $organisationId);
         }
+
+        return array_values($users->orderBy('users.id')->limit($limit)->pluck('users.id')->all());
+    }
+
+    /**
+     * The people an earlier attempt did not reach, keyed by the id their notification will have.
+     *
+     * @param  list<int>  $userIds
+     * @return array<string, int>
+     */
+    public function withoutDelivered(string $fanOutId, array $userIds): array
+    {
+        $pending = [];
+        foreach ($userIds as $userId) {
+            $pending[Uuid::uuid5($fanOutId, (string) $userId)->toString()] = $userId;
+        }
+
+        return array_diff_key($pending, DatabaseNotification::query()->useWritePdo()->whereKey(array_keys($pending))->pluck('id', 'id')->all());
+    }
+
+    /** Checks one person's access now, not when the batch was read, and stores their notification. */
+    public function deliver(string $organisationId, int $userId, Notification $notification, string $notificationId): void
+    {
+        $user = $this->activeUsers($organisationId)->useWritePdo()->find($userId);
+
+        if ($user === null || ! $this->canReceive($user, $notification)) {
+            return;
+        }
+
+        $notification = clone $notification;
+        $notification->id = $notificationId;
+        $user->notifyNow($notification, ['database']);
+
+        // Live updates keep their own job: a broadcast server that is down must not stop the others.
+        $channels = method_exists($notification, 'via') ? (array) $notification->via($user) : [];
+        if (in_array('broadcast', $channels, true)) {
+            dispatch(new SendQueuedNotifications(new EloquentCollection([$user]), $notification, ['broadcast']));
+        }
+    }
+
+    private function canReceive(User $user, Notification $notification): bool
+    {
+        return match (true) {
+            $notification instanceof ProposalOpenedNotification,
+            $notification instanceof ProposalResolvedNotification => $this->canReceiveProposal($user, $notification->proposal),
+            $notification instanceof GapReportedNotification => $this->canReceiveGap($user, $notification->gapReport),
+            $notification instanceof SyncFinishedNotification,
+            $notification instanceof SyncFailedNotification => $this->canReceiveSource($user, $notification->source),
+            $notification instanceof FreezeActivatedNotification => true,
+            default => false,
+        };
+    }
+
+    private function canReceiveProposal(User $user, Proposal $proposal): bool
+    {
+        $principal = $user->principals()->active()->where('organisation_id', $proposal->organisation_id)
+            ->where('type', Principal::HUMAN_TYPE)->first();
+        $perimeter = $principal === null ? null : app(BrainRequestScopeService::class)->forScope($principal, $proposal->scope_type, $proposal->scope_id);
+
+        return $perimeter !== null && app(BrainPerimeterActorResolverService::class)->forRecipient(
+            $user,
+            fn (): bool => app(BrainPerimeterQueryService::class)->canReadProposal($perimeter, $proposal),
+        );
     }
 
     public function canReceiveGap(User $user, GapReport $gap): bool
@@ -89,11 +190,6 @@ final class NotifyOrganisationUsersService
                 $user,
                 fn (): bool => app(GapReportQueryService::class)->findInPerimeter($perimeter, $gap->id) !== null,
             );
-    }
-
-    public function notifyAboutSource(Source $source, Notification $notification): void
-    {
-        $this->notify($source->organisation_id, $notification, fn (User $user): bool => $this->canReceiveSource($user, $source));
     }
 
     private function canReceiveSource(User $user, Source $source): bool
