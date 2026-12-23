@@ -6,9 +6,11 @@ use App\Actions\DeleteUserAction;
 use App\Actions\EraseActivityAction;
 use App\Actions\EraseActivityBatchAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\PurgeActivityAction;
 use App\Brain\Enums\RoleEnum;
 use App\Enums\ErasureRequestStatusEnum;
 use App\Jobs\EraseActivityJob;
+use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\ErasureRequest;
 use App\Models\Organisation;
@@ -17,7 +19,9 @@ use App\Models\User;
 use App\Services\ActivityErasureBatchService;
 use App\Services\ActivityEventLoggerService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
+use App\Services\PendingErasureMaskService;
 use App\Services\PersonalDataExportService;
+use App\Services\SettingsRepositoryService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -101,6 +105,26 @@ it('finishes the erasure of held entries, including agent rows and names in free
         ->and(ErasureRequest::query()->sole()->only(['status', 'subject', 'resume_after']))->toBe(['status' => ErasureRequestStatusEnum::Completed, 'subject' => null, 'resume_after' => null])
         ->and(erasurePendingAt($this->person))->toBeNull();
     $this->artisan('audit:verify')->assertSuccessful();
+});
+
+it('keeps an entry of a deleted person masked when the purge has only removed its visitor details', function (): void {
+    Queue::fake();
+    useSharedLockStore();
+    app(SettingsRepositoryService::class)->save(['activity_max_rows' => null]);
+    $entry = DB::table('activity_log')->where('event', 'durable');
+    (clone $entry)->update(['retain_until' => now('UTC')->addMonth(), 'created_at' => now('UTC')->subDays(800), 'properties' => json_encode(['ip' => '203.0.113.9'])]);
+    app(DeleteUserAction::class)->execute($this->person);
+    // Waits for the legal hold of another entry, after passing this one while it was held too.
+    app(EraseActivityBatchAction::class)->execute(ErasureRequest::query()->sole()->id);
+    (clone $entry)->update(['retain_until' => null]);
+
+    app(PurgeActivityAction::class)->execute();
+
+    $purged = (clone $entry)->sole();
+    expect($purged->anonymised_at)->not->toBeNull()->and($purged->description)->toContain('Zelda');
+    $shown = Activity::query()->where('event', 'durable')->get();
+    app(PendingErasureMaskService::class)->mask($shown, []);
+    expect($shown->sole()->description)->toBe('erased');
 });
 
 it('closes the request with a proof that names nobody when nothing is under legal hold', function (): void {

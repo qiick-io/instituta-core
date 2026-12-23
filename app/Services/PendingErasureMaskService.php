@@ -151,6 +151,8 @@ final class PendingErasureMaskService
     /**
      * The job has passed this entry. While a request waits for a legal hold it has passed them all,
      * and only the held ones still have their text. Once a hold has ended, nothing is certain again.
+     * Nor is it for old entries: the purge also marks one as anonymised when it only removes the
+     * visitor details.
      */
     private static function isScrubbed(stdClass $entry, ErasureRequest $request): bool
     {
@@ -158,6 +160,7 @@ final class PendingErasureMaskService
 
         return $entry->anonymised_at !== null
             && ($isWaiting || (int) $entry->id <= ($request->steps[ActivityErasureBatchService::STEP]['last_id'] ?? 0))
-            && ($entry->retain_until === null || Carbon::parse($entry->retain_until, 'UTC')->isPast());
+            && ($entry->retain_until === null || Carbon::parse($entry->retain_until, 'UTC')->isPast())
+            && Carbon::parse($entry->created_at, 'UTC')->isAfter(now('UTC')->subDays(config()->integer('audit.security_retention_days')));
     }
 }

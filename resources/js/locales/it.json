@@ -380,7 +380,7 @@
             "title": "Conservazione del registro attività",
             "description": "Per quanto tempo Instituta conserva le voci del registro attività. La pulizia viene eseguita ogni giorno alle 03:00 UTC.",
             "keepLatest": "Ultime voci conservate per registro",
-            "keepLatestHint": "Le voci più recenti di ogni registro restano anche oltre l'età massima. Inserisci 0 per applicare l'età massima a tutte le voci.",
+            "keepLatestHint": "Le voci più recenti di ogni registro restano anche oltre l'età massima. Quando superano sia quell'età sia {{days}} giorni, perdono per sempre l'indirizzo IP, lo user agent e l'identificativo di accesso, salvo un blocco legale. L'operazione non si può annullare. Inserisci 0 per applicare l'età massima a tutte le voci.",
             "maximumAge": "Età massima (giorni)",
             "maximumAgeHint": "Le voci più vecchie vengono eliminate. Almeno {{days}} giorni.",
             "maximumEntries": "Numero massimo di voci",
@@ -392,6 +392,7 @@
             "lastPurge": "Ultima pulizia",
             "lastPurgeNone": "Nessuna pulizia registrata.",
             "lastPurgeSucceeded": "{{date}}. Voci eliminate: {{deleted}}.",
+            "lastPurgeCleared": "Voci che hanno perso per sempre i dati del visitatore: {{cleared}}.",
             "lastPurgeFailed": "{{date}}. La pulizia non è riuscita. Controlla lo stato qui sotto e il log dell'applicazione.",
             "lastPurgeOverLimit": "Il registro supera ancora il numero massimo di voci, perché le voci rimaste sono protette.",
             "readiness": "Stato",
@@ -2548,7 +2549,7 @@
                 "purge": "Le prossime pulizie eliminerebbero ora {{entries}} voci. L’età massima arriva fino al {{date}}.",
                 "purgeAtLeast": "Le prossime pulizie eliminerebbero ora almeno {{entries}} voci. L’età massima arriva fino al {{date}}.",
                 "purgeUnknown": "Non è stato possibile contare in tempo le voci che verrebbero eliminate.",
-                "retentionEffect": "Riguarda l’intera istanza e non si può annullare. Le voci di sicurezza restano per almeno 730 giorni e quelle sotto blocco legale non vengono eliminate."
+                "retentionEffect": "Riguarda l’intera istanza e non si può annullare. Le voci di sicurezza restano per almeno 730 giorni e quelle sotto blocco legale non vengono eliminate. Anche le voci conservate che superano sia l’età massima sia 730 giorni perdono per sempre indirizzo IP, user agent e identificativo di accesso."
             }
         }
     },

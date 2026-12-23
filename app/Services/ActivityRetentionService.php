@@ -5,16 +5,13 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Actions\PurgeActivityAction;
-use App\Exceptions\ActivityPurgeStoppedException;
 use App\Models\Activity;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Facades\Artisan;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
-use Qiick\Audit\Data\RetentionPurgeResultData;
 use RuntimeException;
-use Symfony\Component\Console\Output\BufferedOutput;
 
 /**
  * Activity log retention (Settings → General) over qiick/laravel-audit, which owns the purge, the
@@ -39,10 +36,7 @@ final class ActivityRetentionService
     /** A page waits for the preview, so it stops far earlier than the purge. */
     private const int PREVIEW_SECONDS = 3;
 
-    public function __construct(
-        private readonly SettingsRepositoryService $settings,
-        private readonly ActivityPurgeLimitService $limits,
-    ) {}
+    public function __construct(private readonly SettingsRepositoryService $settings) {}
 
     /** The ranges of the settings page, without converting between types. */
     public static function isValid(string $key, mixed $value): bool
@@ -69,16 +63,16 @@ final class ActivityRetentionService
      */
     public function preview(array $retention): ?array
     {
-        $configured = config()->get(['audit.retention', 'audit.prune.max_seconds_per_run']);
-        config(['audit.prune.max_seconds_per_run' => self::PREVIEW_SECONDS, 'audit.retention' => [
-            'keep_latest' => $retention['activity_keep_latest'],
-            'max_age_days' => $retention['activity_retention_days'],
-            'max_rows' => $retention['activity_max_rows'],
-        ]]);
+        $configured = config()->get(['audit.retention', 'audit.prune']);
+        $this->usePolicy($retention);
+        config(['audit.prune.max_seconds_per_run' => self::PREVIEW_SECONDS, 'audit.prune.statement_timeout_seconds' => self::PREVIEW_SECONDS]);
 
         try {
-            $result = $this->limits->run(static fn (): RetentionPurgeResultData => Audit::prune(isDryRun: true));
-        } catch (ActivityPurgeStoppedException) {
+            $result = Audit::prune(isDryRun: true);
+        } catch (QueryException $failure) {
+            // Normally a count that reached the statement timeout.
+            report($failure);
+
             return null;
         } finally {
             config($configured);
@@ -97,11 +91,21 @@ final class ActivityRetentionService
      */
     public function applyPolicy(): void
     {
-        config(['audit.retention' => [
-            'keep_latest' => $this->settings->activityKeepLatest(),
-            'max_age_days' => $this->settings->activityRetentionDays(),
-            'max_rows' => $this->settings->activityMaxRows(),
-        ]]);
+        $this->usePolicy($this->settings->activityRetention());
+    }
+
+    /**
+     * Key by key: replacing the whole array would drop the other retention settings of config/audit.php.
+     *
+     * @param  array{activity_retention_days: int, activity_keep_latest: int, activity_max_rows: int|null}  $retention
+     */
+    private function usePolicy(array $retention): void
+    {
+        config([
+            'audit.retention.keep_latest' => $retention['activity_keep_latest'],
+            'audit.retention.max_age_days' => $retention['activity_retention_days'],
+            'audit.retention.max_rows' => $retention['activity_max_rows'],
+        ]);
     }
 
     /**
@@ -122,7 +126,7 @@ final class ActivityRetentionService
     /**
      * The last scheduled purge, from the entry PurgeActivityAction wrote; null before the first.
      *
-     * @return array{at: string|null, isSuccessful: bool, deletedRows: int|null, isOverLimit: bool}|null
+     * @return array{at: string|null, isSuccessful: bool, deletedRows: int|null, clearedRows: int|null, isOverLimit: bool}|null
      */
     public function lastPurge(): ?array
     {
@@ -133,28 +137,28 @@ final class ActivityRetentionService
         }
 
         $deletedRows = $activity->properties?->get('deleted_rows');
+        $clearedRows = $activity->properties?->get('cleared_rows');
 
         return [
             'at' => $activity->created_at?->toIso8601String(),
             'isSuccessful' => $activity->properties?->get('is_successful') === true,
             'deletedRows' => is_int($deletedRows) ? $deletedRows : null,
+            'clearedRows' => is_int($clearedRows) ? $clearedRows : null,
             'isOverLimit' => $activity->properties?->get('is_over_limit') === true,
         ];
     }
 
     /**
-     * The result of `audit:check`: whether the purge can run (cache locks, floors, table).
+     * Whether the purge can run (cache locks, floors, table). The page skips the scan of the stored
+     * hashes, which reads the whole log. `audit:check` runs it at every upgrade.
      *
      * @return array{isReady: bool, message: string}
      */
     public function readiness(): array
     {
-        $output = new BufferedOutput;
+        $readiness = Audit::readiness();
 
-        return [
-            'isReady' => Artisan::call('audit:check', [], $output) === 0,
-            'message' => trim($output->fetch()),
-        ];
+        return ['isReady' => $readiness->isReady, 'message' => implode(' ', $readiness->problems)];
     }
 
     /**

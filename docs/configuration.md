@@ -39,7 +39,7 @@ A super-admin sets how long the activity log is kept in **Settings â†’ General â
 
 | Setting | Default | Meaning |
 | ------- | ------- | ------- |
-| Latest entries kept per log | `2000` | The newest entries of each log (sign-ins, settings, brain and so on) are kept even past the maximum age. `0` turns this off |
+| Latest entries kept per log | `2000` | The newest entries of each log (sign-ins, settings, brain and so on) are kept even past the maximum age, but permanently lose their visitor details once older than both that age and 730 days. `0` turns this off |
 | Maximum age (days) | `365` | Older entries are deleted. Accepts 365 to 365,000. `ACTIVITYLOG_CLEAN_AFTER_DAYS` changes the default until the form is saved |
 | Maximum entries (optional) | `25000` | Limit for the whole log, oldest entries first. Empty means no limit. The default does not apply when the maximum age is above 365 days |
 
@@ -47,7 +47,9 @@ Some entries are kept whatever the settings say. General activity is kept for at
 
 **The entry limit is not a hard limit on disk space.** Minimum ages, the latest entries and legal holds take precedence. An instance that writes more than 25,000 entries a year stays above the limit, and the page says so. On MySQL 8.4, 25,000 typical entries take about 90 MB with indexes, or about 3.5 KB each.
 
-The scheduler purges the log daily at 03:00 UTC with the saved settings. One run deletes at most 20,000 entries and stops after about 30 seconds; the next run continues. On MySQL and PostgreSQL, a blocked statement also ends the run: it is recorded as failed, and the next run tries again. Run `php artisan audit:prune` to continue at once. The same section shows the last result and whether the purge can run. Each scheduled run adds one `activity_purged` entry to the log. `php artisan audit:prune --dry-run` previews a purge with the saved settings, and `php artisan audit:check` explains a **Not ready** state.
+**Old entries lose their visitor details for good.** Once an entry that the latest-entries rule keeps is older than the maximum age and 730 days, whichever is longer, the purge removes its IP address, user agent and sign-in identifier (the typed value or its hash). This applies to every log. The entry itself stays, and entries under a legal hold are not touched. Only a database backup taken before that purge can bring the values back. To keep them, set `'retention' => ['context_keys' => []]` in `config/audit.php` before the first purge that reaches such entries, in the same deployment that installs this release.
+
+The scheduler purges the log daily at 03:00 UTC with the saved settings. One run processes at most 20,000 entries and stops after about 30 seconds; the next run continues. Entries it deletes and entries it reads to remove visitor details both count. A run, scheduled or by hand, also ends when it waits 5 seconds for a lock or a query takes 10 seconds (MySQL, MariaDB and PostgreSQL; on MySQL a running `DELETE` or `UPDATE` has no time limit, but a `DELETE` removes at most 1,000 entries and an `UPDATE` changes one). A scheduled run stopped this way fails: it is recorded as failed, and the next run tries again. Run `php artisan audit:prune` to continue at once. The same section shows the last result and whether the purge can run. Each scheduled run adds one `activity_purged` entry to the log. `php artisan audit:prune --dry-run` previews a purge with the saved settings, and `php artisan audit:check` explains a **Not ready** state.
 
 ### Tamper evidence
 
