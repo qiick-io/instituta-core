@@ -16,7 +16,7 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 ## Activity log retention
 
-Run the normal upgrade. The migration adds the `qiick/laravel-audit` columns and indexes to `activity_log` and keeps every row. On MySQL the current release can keep writing meanwhile. If a long transaction holds the table, the migration stops after five seconds instead of blocking writes. Run the upgrade again to continue.
+Run the normal upgrade. The migration adds the `qiick/laravel-audit` columns and indexes to `activity_log` and keeps every row. On MySQL the current release can keep writing meanwhile. On PostgreSQL the indexes are built without blocking writes, but adding one generated column rewrites the table and blocks it for that step. If a long transaction holds the table, the migration stops after five seconds instead of blocking writes. Run the upgrade again to continue.
 
 Check these settings before you deploy. The upgrade checks them again, and `APP_KEY`, before the first migration. If one is wrong, no migration is applied:
 
