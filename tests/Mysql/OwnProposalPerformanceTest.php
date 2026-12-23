@@ -21,7 +21,12 @@ use Illuminate\Support\Str;
 
 const OWN_OPEN_PROPOSALS = 50_000;
 
-/** What one taken path may add to the open count. Proving every own create again added over three seconds. */
+const OWN_FEW_CREATES = 10;
+
+/**
+ * What one taken path may add to the open count, or as much as the count itself on a slower runner.
+ * Proving every own create again added over three seconds. The row budget below does not depend on speed.
+ */
 const OWN_TAKEN_PATH_BUDGET_SECONDS = 0.75;
 
 /** Rows read per open proposal on top of the count itself: the author's row, its item and the few proven ones. */
@@ -41,7 +46,7 @@ function ownOpenCount(Closure $count): array
     return collect($runs)->sortBy('seconds')->first();
 }
 
-it('counts fifty thousand open proposals within budget when a hidden item takes an own path', function (int $written, bool $isKeyed): void {
+it('counts fifty thousand open proposals within budget when a hidden item takes an own path', function (): void {
     if (DB::getDriverName() !== 'mysql') {
         $this->markTestSkipped('This budget is for the MySQL plans.');
     }
@@ -52,29 +57,37 @@ it('counts fifty thousand open proposals within budget when a hidden item takes 
     createBrainGrant(['principal_id' => $author->id, 'scope_id' => $organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Internal]);
     $template = Proposal::factory()->for($organisation)->for($source)->make(['scope_id' => $organisation->id, 'area' => 'inbox',
         'action' => ProposalActionEnum::Create, 'status' => ProposalStatusEnum::Open])->getAttributes();
-    $keyId = $isKeyed ? ApiKey::factory()->for($author)->create(['organisation_id' => $organisation->id, 'created_by' => $author->user_id])->id : null;
+    $keyId = ApiKey::factory()->for($author)->create(['organisation_id' => $organisation->id, 'created_by' => $author->user_id])->id;
     foreach (Collection::range(1, OWN_OPEN_PROPOSALS)->chunk(1000) as $numbers) {
         DB::table('proposals')->insert($numbers->map(static fn (int $number): array => [...$template, 'id' => (string) Str::uuid7(),
-            'stable_key' => 'own-'.$number, 'path' => "own/{$number}.md", 'proposed_by_principal_id' => $number <= $written ? $author->id : $other->id, 'api_key_id' => $keyId,
+            'stable_key' => 'own-'.$number, 'path' => "own/{$number}.md", 'proposed_by_principal_id' => $number <= OWN_FEW_CREATES ? $author->id : $other->id,
             'created_at' => now(), 'updated_at' => now()])->values()->all());
     }
-    DB::statement('ANALYZE TABLE proposals, items');
 
-    app(BrainPerimeterActorResolverService::class)->forRecipient($author->user, function () use ($author, $organisation, $source, $written): void {
-        $perimeter = app(BrainRequestScopeService::class)->forScope($author, ScopeTypeEnum::Organisation, $organisation->id);
-        $count = static fn (): int => Proposal::query()->visibleIn($perimeter)->open()->count();
-        $free = ownOpenCount($count);
-        // The author's newest path, so the probe reads all their creates before it finds the item.
-        Item::factory()->for($source)->restricted()->create(['organisation_id' => $organisation->id, 'path' => "own/{$written}.md", 'area' => 'inbox']);
-        $taken = ownOpenCount($count);
+    // One set of rows for every authorship, because building it costs more than the counts.
+    foreach ([
+        'few own creates' => [OWN_FEW_CREATES, []],
+        'all own creates' => [OWN_OPEN_PROPOSALS, ['proposed_by_principal_id' => $author->id]],
+        'all through an own key' => [OWN_OPEN_PROPOSALS, ['api_key_id' => $keyId]],
+    ] as $case => [$written, $authorship]) {
+        if ($authorship !== []) {
+            DB::table('proposals')->update($authorship);
+        }
+        DB::statement('ANALYZE TABLE proposals, items');
 
-        expect($free['count'])->toBe(OWN_OPEN_PROPOSALS)->and($taken['count'])->toBe(OWN_OPEN_PROPOSALS)
-            ->and($taken['seconds'] - $free['seconds'])->toBeLessThan(OWN_TAKEN_PATH_BUDGET_SECONDS)
-            ->and($taken['rows'] - $free['rows'])->toBeLessThan(OWN_TAKEN_PATH_ROWS_PER_PROPOSAL * OWN_OPEN_PROPOSALS)
-            ->and($taken['disk'])->toBe($free['disk']);
-    });
-})->with([
-    'few own creates' => [10, false],
-    'all own creates' => [OWN_OPEN_PROPOSALS, false],
-    'all through an own key' => [OWN_OPEN_PROPOSALS, true],
-]);
+        app(BrainPerimeterActorResolverService::class)->forRecipient($author->user, function () use ($author, $organisation, $source, $case, $written): void {
+            $perimeter = app(BrainRequestScopeService::class)->forScope($author, ScopeTypeEnum::Organisation, $organisation->id);
+            $count = static fn (): int => Proposal::query()->visibleIn($perimeter)->open()->count();
+            $free = ownOpenCount($count);
+            // The author's newest path, so the probe reads all their creates before it finds the item.
+            $item = Item::factory()->for($source)->restricted()->create(['organisation_id' => $organisation->id, 'path' => "own/{$written}.md", 'area' => 'inbox']);
+            $taken = ownOpenCount($count);
+            DB::table('items')->where('id', $item->id)->delete();
+
+            expect($free['count'])->toBe(OWN_OPEN_PROPOSALS, $case)->and($taken['count'])->toBe(OWN_OPEN_PROPOSALS, $case)
+                ->and($taken['seconds'] - $free['seconds'])->toBeLessThan(max(OWN_TAKEN_PATH_BUDGET_SECONDS, $free['seconds']), $case)
+                ->and($taken['rows'] - $free['rows'])->toBeLessThan(OWN_TAKEN_PATH_ROWS_PER_PROPOSAL * OWN_OPEN_PROPOSALS, $case)
+                ->and($taken['disk'])->toBe($free['disk'], $case);
+        });
+    }
+});

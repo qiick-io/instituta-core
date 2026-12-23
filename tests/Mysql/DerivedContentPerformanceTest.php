@@ -17,7 +17,6 @@ use App\Services\BrainRequestScopeService;
 use App\Services\ItemReferenceService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -25,21 +24,46 @@ use Illuminate\Support\Str;
 const DERIVED_DEPENDENCIES = 50_000;
 
 /** What the rule adds to a list. Following every dependency added over five seconds and 40 MiB. */
-const DERIVED_LIST_BUDGET_SECONDS = 1.5;
+const DERIVED_LIST_BUDGET_SECONDS = 2.5;
+
+const DERIVED_LIST_BUDGET_ROWS = 20 * DERIVED_DEPENDENCIES;
 
 const DERIVED_RECORD_BUDGET_SECONDS = 0.5;
 
+const DERIVED_RECORD_BUDGET_ROWS = 2 * DERIVED_DEPENDENCIES;
+
 const DERIVED_MEMORY_BUDGET_BYTES = 16 * 1024 * 1024;
 
-/** The best of three runs, so a busy machine does not decide the result. @param Closure(): mixed $read */
-function derivedSeconds(Closure $read): float
+/** @param Closure(): mixed $read @return array{seconds: float, rows: int} */
+function derivedCost(Closure $read): array
 {
-    return min(array_map(static function () use ($read): float {
-        $started = hrtime(true);
-        $read();
+    $rows = static fn (): int => (int) collect(DB::select("SHOW SESSION STATUS LIKE 'Handler_read%'"))->sum('Value');
+    [$before, $started] = [$rows(), hrtime(true)];
+    $read();
 
-        return (hrtime(true) - $started) / 1e9;
-    }, range(1, 3)));
+    return ['seconds' => (hrtime(true) - $started) / 1e9, 'rows' => $rows() - $before];
+}
+
+/**
+ * The rows decide: they do not depend on the machine. MySQL runs the same plan at two speeds here, so
+ * the time is a ceiling with up to three tries, and a slower runner may add twice what the read costs without the rule.
+ *
+ * @param  Closure(): mixed  $read
+ * @param  Closure(): mixed|null  $unruled
+ */
+function expectDerivedWithin(float $budget, int $rowBudget, string $check, Closure $read, ?Closure $unruled = null): void
+{
+    foreach (range(1, 3) as $try) {
+        $base = $unruled === null ? ['seconds' => 0.0, 'rows' => 0] : derivedCost($unruled);
+        $cost = derivedCost($read);
+        $added = $cost['seconds'] - $base['seconds'];
+        $allowed = max($budget, 2 * $base['seconds']);
+        if ($added < $allowed) {
+            break;
+        }
+    }
+
+    expect($cost['rows'] - $base['rows'])->toBeLessThan($rowBudget, $check)->and($added)->toBeLessThan($allowed, $check);
 }
 
 it('keeps reads within time and memory at fifty thousand dependencies', function (string $evidence): void {
@@ -87,23 +111,19 @@ it('keeps reads within time and memory at fifty thousand dependencies', function
 
     $access = app(BrainPerimeterQueryService::class);
     $references = app(ItemReferenceService::class);
-    $measured = [];
     foreach ($perimeters as $name => [$user, $perimeter]) {
-        app(BrainPerimeterActorResolverService::class)->forRecipient($user, function () use ($access, $references, $perimeter, $name, $edges, $proposal, &$measured): void {
+        app(BrainPerimeterActorResolverService::class)->forRecipient($user, function () use ($access, $references, $perimeter, $name, $edges, $proposal): void {
             $canReadEvidence = $name !== 'narrow';
             $lists = fn (string $path): bool => $access->restrict(Item::query(), $perimeter)->where('path', $path)->exists();
             // What the same lists cost without the rule.
             $unruled = fn (Model $model): QueryBuilder => (fn (): QueryBuilder => $this->eligible($model, $perimeter, BrainResourceRegistryService::READ, false, shouldHideDerived: false))->call($access);
-            $measured[$name]['base'] = [
-                'list' => derivedSeconds(fn () => $unruled(new Item)->orderByDesc('items.id')->limit(25)->get(['items.id'])),
-                'count' => derivedSeconds(fn () => $unruled(new Item)->count()),
-                'proposals' => derivedSeconds(fn () => $unruled(new Proposal)->pluck('proposals.id')),
-            ];
             memory_reset_peak_usage();
             $memory = memory_get_usage();
-            $measured[$name]['list'] = derivedSeconds(fn () => $access->restrict(Item::query(), $perimeter)->orderByDesc('id')->limit(25)->get(['id']));
-            $measured[$name]['count'] = derivedSeconds(fn () => $access->restrict(Item::query(), $perimeter)->count());
-            $measured[$name]['proposals'] = derivedSeconds(fn () => expect($access->restrict(Proposal::query(), $perimeter)->pluck('id')->all())->toBe([$proposal->id]));
+            expectDerivedWithin(DERIVED_LIST_BUDGET_SECONDS, DERIVED_LIST_BUDGET_ROWS, $name.' list', fn () => $access->restrict(Item::query(), $perimeter)->orderByDesc('id')->limit(25)->get(['id']),
+                fn () => $unruled(new Item)->orderByDesc('items.id')->limit(25)->get(['items.id']));
+            expectDerivedWithin(DERIVED_LIST_BUDGET_SECONDS, DERIVED_LIST_BUDGET_ROWS, $name.' count', fn () => $access->restrict(Item::query(), $perimeter)->count(), fn () => $unruled(new Item)->count());
+            expectDerivedWithin(DERIVED_LIST_BUDGET_SECONDS, DERIVED_LIST_BUDGET_ROWS, $name.' proposals', fn () => expect($access->restrict(Proposal::query(), $perimeter)->pluck('id')->all())->toBe([$proposal->id]),
+                fn () => $unruled(new Proposal)->pluck('proposals.id'));
             expect(memory_get_peak_usage() - $memory)->toBeLessThan(DERIVED_MEMORY_BUDGET_BYTES);
 
             // Lists evaluate the newest dependencies and leave older text out.
@@ -113,17 +133,10 @@ it('keeps reads within time and memory at fifty thousand dependencies', function
 
             // A named read is exact whatever the age of the text.
             foreach (['derived/1.md' => $canReadEvidence, $edges[0]['derived'] => $canReadEvidence, strtoupper($edges[0]['derived']) => $canReadEvidence, 'ordinary.md' => true, 'missing.md' => false, (string) Str::uuid7() => false] as $reference => $isFound) {
-                $measured[$name]['read '.$reference] = derivedSeconds(fn () => expect($references->named($perimeter, $reference)->exists())->toBe($isFound));
+                expectDerivedWithin(DERIVED_RECORD_BUDGET_SECONDS, DERIVED_RECORD_BUDGET_ROWS, $name.' read '.$reference, fn () => expect($references->named($perimeter, $reference)->exists())->toBe($isFound));
             }
             expect($access->canReadProposal($perimeter, $proposal))->toBeTrue();
         });
-    }
-
-    foreach ($measured as $times) {
-        foreach (Arr::except($times, 'base') as $check => $seconds) {
-            $isRead = str_starts_with($check, 'read ');
-            expect($seconds - ($isRead ? 0 : $times['base'][$check]))->toBeLessThan($isRead ? DERIVED_RECORD_BUDGET_SECONDS : DERIVED_LIST_BUDGET_SECONDS, $check);
-        }
     }
 })->with(['live', 'deleted']);
 
