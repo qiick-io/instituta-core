@@ -10,7 +10,7 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 
 | Table and columns                                                                                                                                   | What and why                                                                   | Kept until                                                     |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| `users`: `first_name`, `last_name`, `email`, `username`, `last_login_at`, `last_login_ip`, `locale`, `timezone`, password and two-factor secrets (hashed or encrypted) | The dashboard account and its sign-in                                          | Erasure (anonymised, soft-deleted tombstone)                   |
+| `users`: `first_name`, `last_name`, `email`, `username`, `email_set_at`, `username_set_at`, `last_login_at`, `last_login_ip`, `locale`, `timezone`, password and two-factor secrets (hashed or encrypted) | The dashboard account and its sign-in                                          | Erasure (anonymised, soft-deleted tombstone)                   |
 | `sessions`: `user_id`, `ip_address`, `user_agent`                                                                                                   | Signed-in sessions, listed in Settings → Sessions                              | Session lifetime, or erasure                                   |
 | `password_reset_tokens`: `email`                                                                                                                    | A pending password reset                                                       | 60 minutes, or erasure                                         |
 | `passkeys`                                                                                                                                          | Passkey credentials and their names                                            | Erasure (deleted)                                              |
@@ -128,7 +128,8 @@ Each store has a `basis`, and a row may carry its own that overrides it:
 - **`provided`** is what the person gave (profile fields, passkey names, API key names and
   scopes, proposals, submitted lesson prose, gap reports, freeze reasons, their messages to the assistant). It serves
   **portability** (Art. 20) as well as access.
-- **`observed`** is what Instituta recorded about them (sign-ins, sessions, IP addresses,
+- **`observed`** is what Instituta recorded about them (sign-ins, failed sign-ins since the account got
+  its current email or username, sessions, IP addresses,
   principals, grants, roles, contract calls, audit rows). It serves **access** (Art. 15) only.
 
 A person who belongs to several organisations has one principal in each: the export covers every

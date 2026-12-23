@@ -352,6 +352,8 @@ final class PersonalDataExportService
                 'public_id' => $user->public_id,
                 'is_active' => (bool) $user->getRawOriginal('is_active'),
                 'email_verified_at' => $this->instant($user->getRawOriginal('email_verified_at')),
+                'email_set_at' => $this->instant($user->getRawOriginal('email_set_at')),
+                'username_set_at' => $this->instant($user->getRawOriginal('username_set_at')),
                 'last_login_at' => $this->instant($user->getRawOriginal('last_login_at')),
                 'last_login_ip' => $user->last_login_ip,
                 'two_factor_confirmed_at' => $this->instant($user->getRawOriginal('two_factor_confirmed_at')),
@@ -383,8 +385,6 @@ final class PersonalDataExportService
     private function activityRows(User $user, Collection $principalIds, Collection $apiKeyIds): array
     {
         $userType = $user->getMorphClass();
-        $loginIdentifiers = array_map(mb_strtolower(...), array_filter([$user->email, $user->username], is_string(...)));
-        $identifierHashes = array_merge(...array_map(app(SignInIdentifierService::class)->knownHashes(...), $loginIdentifiers));
 
         $entries = DB::table('activity_log')
             ->where(fn ($query) => $query
@@ -404,18 +404,84 @@ final class PersonalDataExportService
                 'at' => $this->instant($activity->created_at),
             ]);
 
-        $failedSignIns = DB::table('activity_log')->where('event', 'failed')->whereNull('causer_id')->orderBy('created_at')->get(['properties', 'created_at'])
-            ->filter(function (object $activity) use ($loginIdentifiers, $identifierHashes): bool {
-                $properties = json_decode((string) $activity->properties, true);
-                $identifier = $properties['identifier'] ?? null;
+        return [...$entries->all(), ...$this->failedSignIns($user)];
+    }
 
-                // Entries from before the typed value was hashed still hold it.
-                return in_array($properties['identifier_hash'] ?? null, $identifierHashes, true)
-                    || (is_string($identifier) && in_array(mb_strtolower($identifier), $loginIdentifiers, true));
-            })
-            ->map(fn (object $activity): array => ['log_name' => 'auth', 'event' => 'failed', 'at' => $this->instant($activity->created_at)]);
+    /**
+     * Attempts on the person's email and username since each became theirs: earlier ones can belong
+     * to somebody else who used the same value.
+     *
+     * @return list<ExportRow>
+     */
+    private function failedSignIns(User $user): array
+    {
+        $identifiers = [];
 
-        return [...$entries->all(), ...$failedSignIns->values()->all()];
+        foreach (['email', 'username'] as $field) {
+            $value = $user->getAttribute($field);
+            $boundary = $this->identifierBoundary($user, $field);
+
+            if (is_string($value) && $boundary !== null) {
+                $identifiers[] = [
+                    'value' => mb_strtolower($value),
+                    'hashes' => app(SignInIdentifierService::class)->knownHashes($value),
+                    'boundary' => $boundary,
+                ];
+            }
+        }
+
+        if ($identifiers === []) {
+            return [];
+        }
+
+        $rows = [];
+
+        foreach (DB::table('activity_log')->where('log_name', 'auth')->where('event', 'failed')->whereNull('causer_id')
+            ->where('created_at', '>=', min(array_map(static fn (array $identifier): string => $identifier['boundary'][0], $identifiers)))
+            ->select(['id', 'properties', 'created_at'])->lazyById() as $activity) {
+            $properties = json_decode((string) $activity->properties, true);
+            $typed = $properties['identifier'] ?? null;
+
+            // Entries from before the typed value was hashed still hold it.
+            $isTheirs = array_any($identifiers, static fn (array $identifier): bool => [$activity->created_at, (int) $activity->id] > $identifier['boundary']
+                && (in_array($properties['identifier_hash'] ?? null, $identifier['hashes'], true)
+                    || (is_string($typed) && mb_strtolower($typed) === $identifier['value'])));
+
+            if ($isTheirs) {
+                $rows[] = ['log_name' => 'auth', 'event' => 'failed', 'at' => $this->instant($activity->created_at)];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The point after which attempts on the current email or username concern this person: a stored
+     * time and an activity ID, because times have whole seconds. The entry of the change gives the
+     * order within its second. Without it, for example after a purge, that whole second is left out.
+     *
+     * @param  'email'|'username'  $field
+     * @return array{string, int}|null null when it is unknown since when the account has the value
+     */
+    private function identifierBoundary(User $user, string $field): ?array
+    {
+        $setAt = $user->getRawOriginal("{$field}_set_at");
+
+        if (! is_string($setAt)) {
+            return null;
+        }
+
+        $since = max($setAt, (string) $user->getRawOriginal('created_at'));
+
+        $entry = DB::table('activity_log')->whereIn('event', ['created', 'updated'])
+            ->where('subject_type', $user->getMorphClass())->where('subject_id', (string) $user->id)
+            ->whereNotNull("attribute_changes->attributes->{$field}")
+            ->orderByDesc('created_at')->orderByDesc('id')->first(['id', 'created_at']);
+
+        // The entry follows the change, and also covers a change by a release without the column.
+        return $entry !== null && $entry->created_at >= $since
+            ? [(string) $entry->created_at, (int) $entry->id]
+            : [$since, PHP_INT_MAX];
     }
 
     /**
