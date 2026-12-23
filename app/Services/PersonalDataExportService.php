@@ -404,7 +404,10 @@ final class PersonalDataExportService
                 'at' => $this->instant($activity->created_at),
             ]);
 
-        $failedSignIns = DB::table('activity_log')->where('event', 'failed')->whereNull('causer_id')->orderBy('created_at')->get(['properties', 'created_at'])
+        $failedSignIns = DB::table('activity_log')->where('event', 'failed')->whereNull('causer_id')
+            // Earlier attempts can belong to an erased account that had the same email or username.
+            ->where('created_at', '>=', $user->created_at ?? now())
+            ->orderBy('created_at')->get(['properties', 'created_at'])
             ->filter(function (object $activity) use ($loginIdentifiers, $identifierHashes): bool {
                 $properties = json_decode((string) $activity->properties, true);
                 $identifier = $properties['identifier'] ?? null;

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\DeleteUserAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
@@ -298,6 +299,32 @@ it('exports one user from the command and refuses an unknown one', function (): 
     }
 
     expect(Activity::query()->where('event', 'personal_data.exported')->sole()->properties['surface'])->toBe('cli');
+});
+
+it('leaves out failed sign-ins from before the account existed', function (): void {
+    $attempt = static function (): void {
+        event(new Failed('web', null, ['email' => 'export-me@example.test', 'password' => 'typed']));
+        // Entries from before the typed value was hashed.
+        activity()->causedByAnonymous()->useLog('auth')->event('failed')->withProperties(['identifier' => 'export-me'])->log('Failed login attempt');
+    };
+    $this->freezeSecond();
+    $attempt();
+    app(DeleteUserAction::class)->execute(exportSubject($this->organisationA));
+
+    $this->travel(1)->days();
+    $attempt();
+    $this->travel(1)->seconds();
+    $user = exportSubject($this->organisationA);
+    $attempt();
+    $this->travel(1)->hours();
+    $attempt();
+
+    $failedSignIns = collect(app(PersonalDataExportService::class)->export($user, 'cli')['packages']['instituta']['activity_log']['rows'])->where('event', 'failed');
+
+    expect($failedSignIns)->toHaveCount(4)
+        ->and($failedSignIns->pluck('at')->unique()->values()->all())->toBe([
+            $user->created_at?->toRfc3339String(), $user->created_at?->addHour()->toRfc3339String(),
+        ]);
 });
 
 it('fails closed: a store error yields no document and no audit entry', function (): void {
