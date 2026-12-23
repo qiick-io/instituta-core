@@ -1,5 +1,10 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AdminChangeDetails } from '@/components/brain/admin-change-details';
+import type {
+    AdminChangeData,
+    PurgePreviewData,
+} from '@/components/brain/admin-change-details';
 import { ProposalDiffView } from '@/components/brain/proposal-diff-view';
 import type { DiffLine } from '@/components/brain/proposal-diff-view';
 import {
@@ -15,7 +20,13 @@ const MAX_OPEN_DIFF_LINES = 40;
 
 export type ReviewDecisionEntryData = {
     id: string;
-    kind: 'proposal' | 'gap';
+    kind:
+        | 'proposal'
+        | 'gap'
+        | 'invite_user'
+        | 'change_user_roles'
+        | 'change_role_permissions'
+        | 'shorten_retention';
     decision: 'approve' | 'reject' | 'dismiss';
     note: string | null;
     result: 'applied' | 'failed' | 'unticked' | null;
@@ -25,6 +36,8 @@ export type ReviewDecisionEntryData = {
     files: { path: string; is_comparable: boolean; lines: DiffLine[] }[];
     gap: { kind: string; summary: string; question: string | null } | null;
     label: string | null;
+    change: AdminChangeData | null;
+    purge: PurgePreviewData | null;
 };
 
 /** One prepared decision with the server's description of it, its diff and, later, its result. */
@@ -44,6 +57,7 @@ export function ReviewDecisionEntry({
         entry.label ??
         entry.gap?.summary ??
         t(`review.decisions.kind.${entry.kind}`);
+    const isReview = entry.kind === 'proposal' || entry.kind === 'gap';
     const reason = entry.block ?? entry.reason;
 
     return (
@@ -62,19 +76,26 @@ export function ReviewDecisionEntry({
                     htmlFor={onTickedChange ? checkboxId : undefined}
                     className="min-w-0 text-sm font-medium break-words"
                 >
-                    <span className="sr-only">
-                        {t(`review.decisions.decision.${entry.decision}`)}:{' '}
-                    </span>
+                    {isReview ? (
+                        <span className="sr-only">
+                            {t(`review.decisions.decision.${entry.decision}`)}
+                            :{' '}
+                        </span>
+                    ) : null}
                     {title}
                 </label>
-                <Badge
-                    aria-hidden="true"
-                    variant={
-                        entry.decision === 'approve' ? 'default' : 'secondary'
-                    }
-                >
-                    {t(`review.decisions.decision.${entry.decision}`)}
-                </Badge>
+                {isReview ? (
+                    <Badge
+                        aria-hidden="true"
+                        variant={
+                            entry.decision === 'approve'
+                                ? 'default'
+                                : 'secondary'
+                        }
+                    >
+                        {t(`review.decisions.decision.${entry.decision}`)}
+                    </Badge>
+                ) : null}
                 {entry.summary ? (
                     <ProposalRiskBadge risk={entry.summary.risk} />
                 ) : null}
@@ -94,10 +115,19 @@ export function ReviewDecisionEntry({
             {reason ? (
                 <p className="text-sm text-destructive">
                     {t(
-                        `review.decisions.reason.${reason}`,
+                        isReview
+                            ? `review.decisions.reason.${reason}`
+                            : `review.decisions.admin.reason.${reason}`,
                         t('review.decisions.reason.other'),
                     )}
                 </p>
+            ) : null}
+            {entry.change ? (
+                <AdminChangeDetails
+                    kind={entry.kind}
+                    change={entry.change}
+                    purge={entry.purge}
+                />
             ) : null}
             {entry.summary ? <ProposalSummary summary={entry.summary} /> : null}
             {entry.gap?.question ? (

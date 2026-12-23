@@ -12,6 +12,7 @@ use App\Http\Requests\Brain\ConfirmReviewDecisionsRequest;
 use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use App\Services\ReviewDecisionSetService;
+use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -20,10 +21,12 @@ use Inertia\Response;
 /** The page where a person confirms the decisions their agent prepared (#784). The link itself gives no access. */
 final class ReviewDecisionsController extends Controller
 {
-    public function show(Request $request, ReviewDecisionSet $decisionSet, ReviewDecisionSetService $sets): Response
+    public function show(Request $request, ReviewDecisionSet $decisionSet, ReviewDecisionSetService $sets, InstitutaStepUpService $stepUp): Response
     {
         $person = $request->user();
         abort_unless($person instanceof User && $decisionSet->user_id === $person->id, 404);
+        // Staff acting as this person can neither open nor confirm what their agent prepared.
+        abort_unless($stepUp->allowsBrowserSession($request), 403);
 
         return Inertia::render('brain/review-decisions', ['decisionSet' => $sets->page($decisionSet, $person)]);
     }

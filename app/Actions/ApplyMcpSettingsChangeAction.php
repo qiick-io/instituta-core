@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * Changes settings for an owner's agent (#796). Only the keys listed here can change, and activity log
- * retention can only grow: a person shortens it in the web UI, because the next purge deletes entries for good.
+ * retention can only grow: a person confirms a shorter one, because the next purge deletes entries for good.
  *
  * @phpstan-type SettingChange array{key: string, value: mixed, expected_value: mixed, product_id?: string|null}
  * @phpstan-type SettingResult array{key: string, product_id: string|null, previous_value: mixed, value: mixed}
@@ -35,12 +35,7 @@ final readonly class ApplyMcpSettingsChangeAction
 {
     public const string TOOL = 'instituta_settings_update';
 
-    /** Stored together, as the settings page does, so a default never fills a value that nobody chose. */
-    private const array RETENTION_KEYS = [
-        SettingsRepositoryService::ACTIVITY_RETENTION_DAYS, SettingsRepositoryService::ACTIVITY_KEEP_LATEST, SettingsRepositoryService::ACTIVITY_MAX_ROWS,
-    ];
-
-    private const array INSTANCE_KEYS = [...self::RETENTION_KEYS, 'default_language', 'default_appearance', 'theme_preset'];
+    private const array INSTANCE_KEYS = [...ActivityRetentionService::KEYS, 'default_language', 'default_appearance', 'theme_preset'];
 
     public function __construct(
         private McpAdminWriteService $writes,
@@ -173,12 +168,13 @@ final readonly class ApplyMcpSettingsChangeAction
      */
     private function saveInstance(McpReviewActorData $actor, array $current, array $changed): void
     {
-        $retention = array_intersect_key($current, array_flip(self::RETENTION_KEYS));
+        // Stored together, as the settings page does, so a default never fills a value that nobody chose.
+        $retention = array_intersect_key($current, array_flip(ActivityRetentionService::KEYS));
         $values = array_intersect_key($changed, $retention) === [] ? $changed : [...$retention, ...$changed];
 
-        foreach (self::RETENTION_KEYS as $key) {
-            if (array_key_exists($key, $changed) && $this->isShorter($current[$key], $changed[$key])) {
-                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Activity log retention can only be extended here: a longer age, more latest entries or a higher entry limit. Shorter retention deletes entries for good, so a person changes it in Instituta: '.route('instance.edit'));
+        foreach (ActivityRetentionService::KEYS as $key) {
+            if (array_key_exists($key, $changed) && ActivityRetentionService::isShorter($current[$key], $changed[$key])) {
+                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Activity log retention can only be extended here: a longer age, more latest entries or a higher entry limit. Shorter retention deletes entries for good, so prepare it with instituta_admin_prepare for the person to confirm, or give them the page: '.route('instance.edit'));
             }
         }
 
@@ -190,12 +186,6 @@ final readonly class ApplyMcpSettingsChangeAction
             'api_key_id' => $actor->key->id,
             'channel' => 'mcp',
         ]);
-    }
-
-    /** No entry limit (null) keeps more than any limit. */
-    private function isShorter(mixed $current, mixed $wanted): bool
-    {
-        return $wanted !== null && ($current === null || $wanted < $current);
     }
 
     /**
@@ -234,9 +224,7 @@ final readonly class ApplyMcpSettingsChangeAction
     private function isValid(string $key, mixed $value): bool
     {
         return match ($key) {
-            SettingsRepositoryService::ACTIVITY_RETENTION_DAYS => is_int($value) && $value >= SettingsRepositoryService::MIN_ACTIVITY_RETENTION_DAYS && $value <= ActivityRetentionService::MAXIMUM_AGE_DAYS,
-            SettingsRepositoryService::ACTIVITY_KEEP_LATEST => is_int($value) && $value >= 0,
-            SettingsRepositoryService::ACTIVITY_MAX_ROWS => $value === null || (is_int($value) && $value >= 1),
+            SettingsRepositoryService::ACTIVITY_RETENTION_DAYS, SettingsRepositoryService::ACTIVITY_KEEP_LATEST, SettingsRepositoryService::ACTIVITY_MAX_ROWS => ActivityRetentionService::isValid($key, $value),
             'default_language' => is_string($value) && array_key_exists($value, config()->array('i18n.available_locales')),
             'default_appearance' => in_array($value, SettingsRepositoryService::APPEARANCES, true),
             'theme_preset' => in_array($value, ThemePresetEnum::values(), true),

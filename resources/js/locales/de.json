@@ -1215,7 +1215,7 @@
             "reviewResourceLabel": "Prüfung mit deinem Agenten (MCP-Tools)",
             "reviewScopeDescription": "Kein Zugriff verweigert die Prüfwerkzeuge. Lesen listet Lücken und offene Vorschläge dieses Bereichs mit dem geänderten Text. Schreiben speichert auch belegte Entwürfe und bereitet Prüfentscheidungen vor. Es entscheidet nichts: Du bestätigst sie in Instituta. Ein belegter Entwurf braucht zusätzlich Brain-Schreibzugriff.",
             "adminResourceLabel": "Verwaltung (MCP-Tools)",
-            "adminScopeDescription": "Kein Zugriff verweigert die Verwaltungswerkzeuge. Lesen listet Kunden, Produkte, Personen mit ihren Rollen, Einstellungen, Zustand und letzte Aktivitäten der gesamten Organisation. Schreiben legt außerdem Kunden, Produkte und Bereiche an, benennt sie um, ändert einige Einstellungen und verlängert die Aufbewahrung des Aktivitätsprotokolls. Es kann nichts löschen, niemanden einladen, keine Rollen ändern und die Aufbewahrung nicht verkürzen. Beide geben nie Geheimnisse oder E-Mail-Adressen zurück. Verwende für die Verwaltung einen eigenen Schlüssel.",
+            "adminScopeDescription": "Kein Zugriff verweigert die Verwaltungswerkzeuge. Lesen listet Kunden, Produkte, Personen mit ihren Rollen, Einstellungen, Zustand und letzte Aktivitäten der gesamten Organisation. Schreiben legt außerdem Kunden, Produkte und Bereiche an, benennt sie um, ändert einige Einstellungen und verlängert die Aufbewahrung des Aktivitätsprotokolls. Es kann auch Einladungen, Rollenänderungen und eine kürzere Aufbewahrung vorbereiten, die nur du bestätigen kannst. Es kann nichts löschen. Beide geben nie Geheimnisse oder E-Mail-Adressen zurück. Verwende für die Verwaltung einen eigenen Schlüssel.",
             "sourcesResourceLabel": "Quellen (MCP-Tools)",
             "sourcesScopeDescription": "Kein Zugriff verweigert die Quellverwaltungs-Werkzeuge. Lesen listet den Quellstatus im Bereich und kann für Owner nutzbare Verbindungen auflisten. Schreiben kann keine Quellen hinzufügen. Es kann Syncs einreihen, Repository-Sync-Zeitpläne ändern, berechtigtes Repository-Vertrauen senken und geschützte Änderungen beantragen. Schreiben erfordert, dass Schlüssel und Ersteller Owner des gesamten Bereichs sind, ohne Bereichs- oder Ordnergrenzen. Schlüssel verarbeiten nie Geheimnisse; höheres Vertrauen und personenbezogene Daten bestätigt eine Person.",
             "scopeDescriptionGuest": "Kein Zugriff verhindert die Ausstellung dieses Schlüssels, weil mindestens Lesen erforderlich ist. Gastschlüssel können nur Lesen nutzen, um innerhalb des gewählten Bereichs und der Einschränkungen abzufragen. Schreiben ist für Gäste nicht verfügbar.",
@@ -2392,7 +2392,11 @@
             "changesIn": "Änderungen in {{path}}",
             "kind": {
                 "proposal": "Vorschlag",
-                "gap": "Lückenmeldung"
+                "gap": "Lückenmeldung",
+                "invite_user": "Einladung",
+                "change_user_roles": "Rollen einer Person",
+                "change_role_permissions": "Berechtigungen einer Rolle",
+                "shorten_retention": "Kürzeres Aktivitätsprotokoll"
             },
             "decision": {
                 "approve": "Annehmen",
@@ -2437,6 +2441,66 @@
                 "stale_base": "Das Dokument wurde inzwischen geändert.",
                 "other": "Der Eintrag konnte nicht angewendet werden und bleibt offen. Öffne ihn unter Prüfung für Details.",
                 "change_unavailable": "Instituta kann diese Änderung hier nicht vollständig zeigen. Entscheide sie auf der Vorschlagsseite oder im Repository."
+            },
+            "admin": {
+                "title": "Änderungen bestätigen",
+                "description": "Dein Agent hat diese Änderungen vorbereitet. Noch ist nichts geändert. Prüfe, wer Zugriff erhält oder was gelöscht wird, wähle ab, was du nicht möchtest, und bestätige dann einmal mit deinem Passkey oder mit Passwort und Authenticator-Code.",
+                "closedDescription": "Von deinem Agenten vorbereitete Änderungen.",
+                "effect_one": "{{count}} Änderung anwenden",
+                "effect_other": "{{count}} Änderungen anwenden",
+                "notice": {
+                    "confirmed": "Als erledigt markierte Einträge wurden angewendet. Falls eine eingeladene Person keine E-Mail erhält, sende sie auf der Seite Einladungen erneut.",
+                    "expired": "Dieser Link ist abgelaufen und nichts wurde angewendet. Bitte deinen Agenten, die Änderungen erneut vorzubereiten.",
+                    "stale": "Nach der Vorbereitung hat sich etwas geändert, daher wurde nichts angewendet. Bitte deinen Agenten, die Änderungen erneut vorzubereiten.",
+                    "changed": "Unten hat sich etwas geändert, seit dein Agent es vorbereitet hat. Bitte ihn, die Änderungen erneut vorzubereiten.",
+                    "blocked": "Du kannst diese Liste so nicht bestätigen. Die markierten Einträge zeigen, warum.",
+                    "access_lost": "Dir gehört nicht mehr die ganze Organisation, daher kannst du diese Änderungen nicht bestätigen.",
+                    "key_inactive": "Der Schlüssel, der diese Änderungen vorbereitet hat, ist nicht mehr aktiv. Bereite sie mit einem aktiven Schlüssel erneut vor."
+                },
+                "reason": {
+                    "permission": "Du darfst diese Änderung nicht vornehmen.",
+                    "changed": "Hat sich geändert, seit dein Agent es vorbereitet hat.",
+                    "high_risk_alone": "Diese Änderung braucht eine eigene Liste.",
+                    "forbidden": "Du darfst diese Änderung nicht vornehmen.",
+                    "invalid_change": "Diese Änderung ist nicht mehr möglich.",
+                    "own_access": "Deine eigenen Rollen kannst du hier nicht ändern.",
+                    "already_member": "Diese Person ist bereits Mitglied.",
+                    "no_change": "Das ist bereits der Fall.",
+                    "no_role_left": "Eine Person braucht mindestens eine Rolle.",
+                    "not_shorter": "Dieser Wert ist nicht mehr kleiner als der aktuelle."
+                }
+            },
+            "change": {
+                "none": "Keine",
+                "email": "E-Mail-Adresse",
+                "person": "Person",
+                "role": "Rolle",
+                "roles": "Rollen",
+                "permissions": "Berechtigungen",
+                "access": "Zugriff auf",
+                "wholeOrganisation": "Die ganze Organisation",
+                "rolesBefore": "Rollen jetzt",
+                "rolesAfter": "Rollen danach",
+                "groupRoles": "Rollen aus Gruppen (unverändert)",
+                "permissionsBefore": "Berechtigungen jetzt",
+                "permissionsAfter": "Berechtigungen danach",
+                "permissionsAdded": "Hinzugefügte Berechtigungen",
+                "permissionsRemoved": "Entfernte Berechtigungen",
+                "people": "Personen mit dieser Rolle",
+                "newDomain": "Niemand in deiner Organisation nutzt diese E-Mail-Domain. Prüfe die Adresse.",
+                "replacesInvitation": "Ersetzt eine offene Einladung für dieselbe Adresse.",
+                "instanceWideRole": "Alle Organisationen dieser Instanz nutzen diese Rolle.",
+                "fromTo": "{{from}} → {{to}}",
+                "noLimit": "kein Limit",
+                "retention": {
+                    "activity_retention_days": "Höchstalter in Tagen",
+                    "activity_keep_latest": "Neueste Einträge je Protokoll",
+                    "activity_max_rows": "Höchstzahl an Einträgen"
+                },
+                "purge": "Die nächsten Bereinigungen würden jetzt {{entries}} Einträge löschen. Das Höchstalter reicht zurück bis {{date}}.",
+                "purgeAtLeast": "Die nächsten Bereinigungen würden jetzt mindestens {{entries}} Einträge löschen. Das Höchstalter reicht zurück bis {{date}}.",
+                "purgeUnknown": "Die Zahl der zu löschenden Einträge konnte nicht rechtzeitig ermittelt werden.",
+                "retentionEffect": "Das betrifft die ganze Instanz und lässt sich nicht rückgängig machen. Sicherheitseinträge bleiben mindestens 730 Tage, Einträge unter Aufbewahrungspflicht bleiben erhalten."
             }
         }
     },
@@ -2861,7 +2925,7 @@
             "publishScope": "Veröffentlichung von Änderungen an der Wissensbasis zulassen",
             "deleteScope": "Löschanfragen für Wissenseinträge zulassen",
             "adminReadScope": "Lesen von Kunden, Personen, Einstellungen, Zustand und Aktivitäten zulassen",
-            "adminWriteScope": "Anlegen und Umbenennen von Kunden, Produkten und Bereichen sowie Ändern einiger Einstellungen zulassen"
+            "adminWriteScope": "Anlegen und Umbenennen von Kunden, Produkten und Bereichen, Ändern einiger Einstellungen sowie Vorbereiten von Einladungen, Rollenänderungen und kürzerer Aufbewahrung zulassen, die du bestätigst"
         }
     },
     "passwordInput": {

@@ -163,7 +163,7 @@ final readonly class ApiKeyEffectiveAccessService
             $can .= __(' It can read the organisation’s clients, products, members, settings, health and activity log, as far as your own current permissions allow.');
         }
         if ($admin === 'write') {
-            $can .= __(' It can also create and rename clients, products and areas, change some settings and extend activity log retention.');
+            $can .= __(' It can also create and rename clients, products and areas, change some settings and extend activity log retention. It can prepare invitations, role and permission changes and shorter retention, which only you can confirm.');
         }
 
         if ($areas !== []) {

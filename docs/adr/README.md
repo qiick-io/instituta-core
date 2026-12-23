@@ -34,6 +34,7 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0024 | Bound MySQL perimeter work and recover queue polling | 2026-12-17 | Accepted |
 | 0025 | Read administration over MCP                       | 2026-12-23 | Accepted |
 | 0026 | Reversible admin changes over MCP                  | 2026-12-23 | Accepted |
+| 0027 | Confirmed admin changes over MCP                   | 2026-12-23 | Accepted |
 
 ## Fleet decisions implemented here
 

@@ -19,12 +19,15 @@ The agent proposes any other change to the content when you ask for it or agree 
 
 A key with **Administration (MCP tools)** lets the agent look at clients, people, settings and activity. Set to Write, it also creates and renames clients, products and areas and changes some settings when you ask. These changes apply at once. The agent tells you the previous value, and you can undo each one. [What the agent can change](organising-your-brain.md#changing-your-instituta-with-your-agent) lists them.
 
+It can also prepare invitations, role changes and a shorter activity log. For these it gives you a link, and nothing changes until you confirm there. [Inviting people and changing roles with your agent](organising-your-brain.md#inviting-people-and-changing-roles-with-your-agent)
+
 ## What only a person does
 
 - Approve or reject a proposal, a lesson or an answer to a gap.
 - Switch lessons on, choose which events create drafts, and set the daily limit, unless the key has Administration set to Write.
 - Raise how much a source is trusted, add sources and connections, and enter secrets.
-- Delete clients, invite people, change roles, create API keys and shorten the activity log.
+- Confirm invitations, role changes and a shorter activity log.
+- Delete clients or accounts, create API keys and change your own sign-in.
 
 An agent cannot confirm its own work. Approval always happens in a signed-in browser session.
 

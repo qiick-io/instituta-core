@@ -1217,7 +1217,7 @@
             "reviewResourceLabel": "Review with your agent (MCP tools)",
             "reviewScopeDescription": "No access withholds the review tools. Read lists gaps and open proposals of this scope, with the changed text. Write also saves cited drafts and prepares review decisions. It decides nothing: you confirm them in Instituta. A cited draft also needs Brain Write.",
             "adminResourceLabel": "Administration (MCP tools)",
-            "adminScopeDescription": "No access withholds the administration tools. Read lists clients, products, people with their roles, settings, health and recent activity of the whole organisation. Write also creates and renames clients, products and areas, changes some settings and extends activity log retention. It cannot delete anything, invite people, change roles or shorten retention. Neither returns secrets or email addresses. Use a separate key for administration.",
+            "adminScopeDescription": "No access withholds the administration tools. Read lists clients, products, people with their roles, settings, health and recent activity of the whole organisation. Write also creates and renames clients, products and areas, changes some settings and extends activity log retention. It can also prepare invitations, role changes and shorter retention, which only you can confirm. It cannot delete anything. Neither returns secrets or email addresses. Use a separate key for administration.",
             "sourcesResourceLabel": "Sources (MCP tools)",
             "sourcesScopeDescription": "No access withholds the source-management tools. Read lists source status within scope and can list usable connections for owners. Write cannot add sources. It can queue syncs, change repository sync schedules, lower eligible repository trust and request protected changes. Write requires the key and creator to be Owners of the whole scope, without area or folder limits. Keys never handle secrets; trust increases and personal data wait for a person to confirm."
         },
@@ -2392,7 +2392,11 @@
             "changesIn": "Changes in {{path}}",
             "kind": {
                 "proposal": "Proposal",
-                "gap": "Gap report"
+                "gap": "Gap report",
+                "invite_user": "Invitation",
+                "change_user_roles": "Roles of a person",
+                "change_role_permissions": "Permissions of a role",
+                "shorten_retention": "Shorter activity log"
             },
             "decision": {
                 "approve": "Approve",
@@ -2437,6 +2441,66 @@
                 "stale_base": "The document changed in the meantime.",
                 "other": "The entry could not be applied and stays open. Open it under Review for details.",
                 "change_unavailable": "Instituta cannot show this change completely here. Decide it on its proposal page or in the repository."
+            },
+            "admin": {
+                "title": "Confirm changes",
+                "description": "Your agent prepared these changes. Nothing has changed yet. Check who gets access or what is deleted, untick what you do not want, then confirm once with your passkey, or your password and an authenticator code.",
+                "closedDescription": "Changes prepared by your agent.",
+                "effect_one": "Apply {{count}} change",
+                "effect_other": "Apply {{count}} changes",
+                "notice": {
+                    "confirmed": "Entries marked as done were applied. If an invited person gets no email, send it again on the Invitations page.",
+                    "expired": "This link expired and nothing was applied. Ask your agent to prepare the changes again.",
+                    "stale": "Something changed after these changes were prepared, so nothing was applied. Ask your agent to prepare them again.",
+                    "changed": "Something below changed since your agent prepared it. Ask your agent to prepare the changes again.",
+                    "blocked": "You cannot confirm this list as it is. The marked entries say why.",
+                    "access_lost": "You no longer own the whole organisation, so you cannot confirm these changes.",
+                    "key_inactive": "The key that prepared these changes is no longer active. Prepare them again with an active key."
+                },
+                "reason": {
+                    "permission": "You may not make this change.",
+                    "changed": "Changed since your agent prepared it.",
+                    "high_risk_alone": "This change needs a list of its own.",
+                    "forbidden": "You may not make this change.",
+                    "invalid_change": "This change can no longer be made.",
+                    "own_access": "You cannot change your own roles here.",
+                    "already_member": "This person is already a member.",
+                    "no_change": "This is already the case.",
+                    "no_role_left": "A person needs at least one role.",
+                    "not_shorter": "This value is no longer shorter than the current one."
+                }
+            },
+            "change": {
+                "none": "None",
+                "email": "Email address",
+                "person": "Person",
+                "role": "Role",
+                "roles": "Roles",
+                "permissions": "Permissions",
+                "access": "Access to",
+                "wholeOrganisation": "The whole organisation",
+                "rolesBefore": "Roles now",
+                "rolesAfter": "Roles after",
+                "groupRoles": "Roles from groups (unchanged)",
+                "permissionsBefore": "Permissions now",
+                "permissionsAfter": "Permissions after",
+                "permissionsAdded": "Permissions added",
+                "permissionsRemoved": "Permissions removed",
+                "people": "People with this role",
+                "newDomain": "Nobody in your organisation uses this email domain. Check the address.",
+                "replacesInvitation": "This replaces an open invitation for the same address.",
+                "instanceWideRole": "Every organisation on this instance uses this role.",
+                "fromTo": "{{from}} → {{to}}",
+                "noLimit": "no limit",
+                "retention": {
+                    "activity_retention_days": "Maximum age in days",
+                    "activity_keep_latest": "Latest entries kept in each log",
+                    "activity_max_rows": "Entry limit"
+                },
+                "purge": "The next purges would delete {{entries}} entries now. The maximum age reaches back to {{date}}.",
+                "purgeAtLeast": "The next purges would delete at least {{entries}} entries now. The maximum age reaches back to {{date}}.",
+                "purgeUnknown": "The number of entries that would be deleted could not be counted in time.",
+                "retentionEffect": "This affects the whole instance and cannot be undone. Security entries are kept for at least 730 days, and entries under a legal hold stay."
             }
         }
     },
@@ -2861,7 +2925,7 @@
             "publishScope": "Allow publishing brain changes",
             "deleteScope": "Allow requesting deletion of brain items",
             "adminReadScope": "Allow reading clients, people, settings, health and activity",
-            "adminWriteScope": "Allow creating and renaming clients, products and areas, and changing some settings"
+            "adminWriteScope": "Allow creating and renaming clients, products and areas, changing some settings, and preparing invitations, role changes and shorter retention for you to confirm"
         }
     },
     "passwordInput": {
