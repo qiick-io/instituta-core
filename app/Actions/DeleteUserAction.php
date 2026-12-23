@@ -59,7 +59,8 @@ class DeleteUserAction
             app(McpOAuthEraser::class)->erase($databaseKey, $publicId, McpOAuthEraser::ANONYMISE);
             app(AccessEraser::class)->erase($databaseKey, $publicId, AccessEraser::ANONYMISE);
             app(SettingsEraser::class)->erase($databaseKey, $publicId, 'anonymise');
-            $this->anonymiseApiKeys($principalIds, $publicId);
+            // The keys of their agents too: a person names those as well.
+            $this->anonymiseApiKeys($ownedPrincipalIds, $publicId);
             app(AiConversationsEraser::class)->erase($databaseKey, $publicId, AiConversationsEraser::DELETE);
             $this->deletePersonalRows($user, $originalEmail);
             $this->anonymiseUser($user, $publicId);

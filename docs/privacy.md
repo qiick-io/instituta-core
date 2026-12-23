@@ -194,7 +194,8 @@ Entries under a legal hold stay unchanged in the database and show as erased. Th
 each entry after its hold ends.
 
 A request with the error code `snapshot_unreadable` was encrypted with an application key that is no
-longer configured. Its entries cannot be found, so they show their original values. Add that key to `APP_PREVIOUS_KEYS`, then clear `last_error_code` of the request.
+longer configured. Its entries cannot be told apart, so until then the activity of every deleted account and every
+deactivated person or agent shows as erased. A critical log entry reports it. Add that key to `APP_PREVIOUS_KEYS`, then clear `last_error_code` of the request.
 The hourly task continues it.
 Laravel Settings removes the person's own setting rows and clears their author reference from settings other people use.
 Native batch attribution is cleared for the person and their agents. Batch rows stay with their source until source removal or erasure.

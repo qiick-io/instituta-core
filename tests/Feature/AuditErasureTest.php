@@ -21,6 +21,7 @@ use App\Services\PersonalDataExportService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
@@ -219,18 +220,22 @@ it('takes over an erasure that waited for a legal hold in the previous release',
         ->and(ErasureRequest::query()->findOrFail($id)->resume_after)->not->toBeNull();
 });
 
-it('shows a deleted person as erased on every surface until the job has finished', function (): void {
+it('shows a deleted person as erased on every surface until the job has finished', function (bool $isReadable): void {
     Queue::fake();
+    Log::spy();
     $viewer = User::factory()->create(['first_name' => 'Olive', 'last_name' => 'Owner']);
     app(GrantOrganisationAccessAction::class)->execute($viewer, $this->organisation, RoleEnum::Owner);
     activity('brain')->causedBy($this->person)->performedOn($viewer)->event('reviewed')->withProperties(['organisation_id' => $this->organisation->id, 'ip' => '203.0.113.9'])->log('Reviewed by Zelda Quill');
+    $nested = Principal::factory()->create(['user_id' => null, 'type' => 'agent', 'owner_principal_id' => $this->agentKey->owner_principal_id, 'organisation_id' => $this->organisation->id]);
+    $this->nestedKey = ApiKey::factory()->create(['owner_principal_id' => $nested->id, 'organisation_id' => $this->organisation->id, 'created_by' => $this->person->id, 'name' => 'Laptop of Zelda']);
+    activity('brain')->performedOn($this->nestedKey)->event('nested')->withProperties(['organisation_id' => $this->organisation->id])->log('Nested agent of Zelda Quill');
     activity('brain')->causedBy($viewer)->event('mine')->withProperties(['organisation_id' => $this->organisation->id])->log('Written by Olive');
     DB::table('activity_log')->where('event', 'durable')->update([
         'retain_until' => now('UTC')->addMonth(), 'attribute_changes' => json_encode(['attributes' => ['email' => 'zelda.quill@example.com']]),
     ]);
     $this->actingAs($viewer)->withoutVite();
     $export = fn (string $format): string => $this->get(route('activity.export', ['format' => $format]))->assertOk()->streamedContent();
-    $entries = ['legacy prompt', 'durable', 'agent', 'reviewed', 'mine'];
+    $entries = ['legacy prompt', 'durable', 'reviewed', 'nested', 'mine'];
     $latest = function () use ($viewer, $entries): ?array {
         // The card shows the newest entries only, so leave out what the deletion and the exports logged.
         DB::table('activity_log')->whereNotIn('event', $entries)->delete();
@@ -262,6 +267,19 @@ it('shows a deleted person as erased on every surface until the job has finished
     expect(DB::table('activity_log')->where('description', 'like', '%Zelda%')->exists())->toBeTrue();
     $expectMasked();
 
+    if (! $isReadable) {
+        // Nobody can tell whose entries these are, so whatever can be theirs stays hidden.
+        DB::table('erasure_requests')->update(['subject' => 'from another key']);
+        $expectMasked();
+        app(EraseActivityBatchAction::class)->execute(ErasureRequest::query()->sole()->id);
+        Log::shouldHaveReceived('critical')->once();
+        expect(ErasureRequest::query()->sole()->last_error_code)->toBe(EraseActivityBatchAction::SNAPSHOT_UNREADABLE);
+        $this->travel(2)->months();
+        $expectMasked();
+
+        return;
+    }
+
     // The job has passed and waits for a legal hold: the held entry keeps its text, and what is scrubbed shows as stored.
     app(EraseActivityBatchAction::class)->execute(ErasureRequest::query()->sole()->id);
     expect(DB::table('activity_log')->where('event', 'durable')->sole()->description)->toBe('Changed by Zelda Quill');
@@ -274,4 +292,4 @@ it('shows a deleted person as erased on every surface until the job has finished
     app(EraseActivityBatchAction::class)->execute(ErasureRequest::query()->sole()->id);
     $expectMasked();
     expect($surfaces()['page'])->toContain('Changed by erased');
-});
+})->with(['a readable snapshot' => true, 'an unreadable snapshot' => false]);
