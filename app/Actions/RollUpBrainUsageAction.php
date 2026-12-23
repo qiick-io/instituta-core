@@ -16,14 +16,14 @@ use Illuminate\Support\Facades\DB;
  * person, key, session or text.
  *
  * Small client types can point at one person in a small organisation. Whatever displays
- * `client_type` must apply the three-person minimum first.
+ * `client_type` must first apply the groups of `RefreshClientTypeGroupsAction`.
  */
 final class RollUpBrainUsageAction
 {
     /** Bounds the memory and the locks of one transaction. */
     public const int BATCH_SIZE = 500;
 
-    private const array OPERATIONS = [
+    public const array OPERATIONS = [
         'instituta_context' => 'context',
         'instituta_search' => 'search',
         'instituta_get' => 'read',
@@ -31,6 +31,9 @@ final class RollUpBrainUsageAction
         'instituta_get_sections' => 'read',
         'instituta_outline' => 'read',
     ];
+
+    /** The tools of an operation that counts only when it found something. */
+    public const string ANSWERED_OPERATION = 'read';
 
     public function __construct(private readonly BrainUsageTotalsService $totals) {}
 
@@ -92,7 +95,7 @@ final class RollUpBrainUsageAction
             // Calls from before this history have no client type and no sections.
             $hasAnswer = $call->client_type === null ? $call->item_ids !== '[]' : $sections !== null;
             // A request that was still running can record its call after its client was erased.
-            if ($operation === null || ($operation === 'read' && ! $hasAnswer) || $erased->has($companyId ?? $call->company_id ?? '')) {
+            if ($operation === null || ($operation === self::ANSWERED_OPERATION && ! $hasAnswer) || $erased->has($companyId ?? $call->company_id ?? '')) {
                 continue;
             }
 

@@ -30,6 +30,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_22_180000_add_agent_lesson_draft_sources.php',
         '2026_12_22_210000_add_replay_hash_to_proposals.php',
         '2026_12_23_080000_add_identifier_dates_to_users.php',
+        '2026_12_23_090000_add_brain_value_dashboard.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();

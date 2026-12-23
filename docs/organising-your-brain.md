@@ -220,6 +220,19 @@ php artisan instituta:lesson-drafts <product-uuid> user_correction on --daily-li
 
 Issue each participant a separate key in that product with `brain:read` and `brain:write`, the `agent-lessons` path prefix and the narrowest prefixes and visibility needed for the supporting task records. Leave native publish, delete and source-management abilities off.
 
+## Seeing what the brain is worth
+
+The Dashboard has two statistics tabs. Everyone with brain access can open them, and each number covers only what that person may read.
+
+- **Value** shows how often agents call the brain and what context calls return. It also shows lessons by activity. Owners also see gaps, contradictions and review cost. Someone whose access is limited to areas or folders sees no call numbers, because one call can use several areas.
+- **Activity** shows which areas are used on which days. Open an area for its items and an item for its sections. Choose one measure at a time: served, context, search, read or lessons delivered. Below are the most used items and sections, and active items that nobody used in 90 days.
+
+Days are UTC and totals are updated every hour. Days before recording started are shown as missing, not as zero.
+
+The numbers describe the brain, not people. There is no statistic per person. Calls by agent type appear only when at least three people used that type in the last 30 days, and smaller types are combined. A rate appears only from 20 tasks, or 20 decisions for reviews. In a very small organisation a colleague may still guess whose work a number describes.
+
+Repeated mistakes, low relevance and the time a reviewer spends are not measured yet.
+
 ## Related
 
 - [Working with Instituta through your AI agent](working-with-your-agent.md)

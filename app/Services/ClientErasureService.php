@@ -100,7 +100,7 @@ final class ClientErasureService
             $this->inventory->assertExportCovers($request, $company, $items);
 
             $this->deleteContractCalls($company->id, $productIds);
-            $this->eraseUsage($company->id, $productIds);
+            $this->eraseUsage($company->organisation_id, $company->id, $productIds);
             $this->invalidateAgentSessions($company->id, $productIds);
             $revokedKeys = $this->revokeScopedKeys($company->id, $productIds);
             $this->deactivateScopedAgentPrincipals($company->organisation_id, $company->id, $productIds);
@@ -182,14 +182,17 @@ final class ClientErasureService
 
     /**
      * Item totals follow their items. The organisation lock taken above keeps the rollup and lesson
-     * deliveries out until this commits. Detached calls then count for the organisation alone.
+     * deliveries out until this commits. Detached calls then count for the organisation alone. They
+     * lose their client label, because their counted totals are gone and must not approve a label.
      *
      * @param  list<string>  $productIds
      */
-    private function eraseUsage(string $companyId, array $productIds): void
+    private function eraseUsage(string $organisationId, string $companyId, array $productIds): void
     {
-        ContractCall::query()->whereIn('target_product_id', $productIds)->update(['target_product_id' => null]);
+        ContractCall::query()->whereIn('target_product_id', $productIds)->update(['target_product_id' => null, 'client_type' => null]);
         DB::table('brain_call_days')->where('company_id', $companyId)->orWhereIn('product_id', $productIds)->delete();
+        // The next rollup decides again without the erased calls.
+        DB::table('brain_client_type_groups')->where('organisation_id', $organisationId)->delete();
     }
 
     /**
