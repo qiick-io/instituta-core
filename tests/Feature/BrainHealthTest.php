@@ -11,13 +11,17 @@ use App\Enums\SourceProviderEnum;
 use App\Mcp\Resources\InstitutaHealthResource;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Models\ApiKey;
+use App\Models\Item;
+use App\Models\ItemLink;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
@@ -54,7 +58,7 @@ afterEach(function (): void {
 /**
  * @return array{plain: string, key: ApiKey}
  */
-function healthKey(Organisation $organisation, RoleEnum $role): array
+function healthKey(Organisation $organisation, RoleEnum $role, VisibilityEnum $visibility = VisibilityEnum::Restricted): array
 {
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
     createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id, 'role' => $role, 'max_visibility' => VisibilityEnum::Restricted]);
@@ -65,7 +69,7 @@ function healthKey(Organisation $organisation, RoleEnum $role): array
         scopeType: ScopeTypeEnum::Organisation,
         scopeId: $organisation->id,
         role: $role,
-        maxVisibility: VisibilityEnum::Restricted,
+        maxVisibility: $visibility,
     );
 }
 
@@ -99,6 +103,31 @@ it('is for owners only, and never counts another tenant\'s problems', function (
         ->assertOk()
         ->assertJsonPath('issues', [])
         ->assertJsonPath('error_count', 0);
+});
+
+it('gives one answer for a link to a hidden entry and to a missing one', function (): void {
+    $source = Source::factory()->create(['organisation_id' => $this->organisation->id]);
+    $entry = fn (string $path, VisibilityEnum $visibility): Item => Item::factory()->for($source)->create([
+        'organisation_id' => $this->organisation->id, 'path' => $path, 'stable_key' => $path, 'visibility' => $visibility,
+    ]);
+    $page = $entry('notes/open.md', VisibilityEnum::Internal);
+    $targets = ['notes/hidden.md' => $entry('notes/hidden.md', VisibilityEnum::Restricted)->id, 'notes/absent.md' => null, 'notes/seen.md' => $entry('notes/seen.md', VisibilityEnum::Internal)->id];
+    foreach ($targets as $target => $itemId) {
+        ItemLink::factory()->create(['from_item_id' => $page->id, 'to_item_id' => $itemId, 'target' => $target]);
+    }
+    $brokenTargets = function (VisibilityEnum $visibility): array {
+        $issues = $this->getJson('/api/v1/health/brain', ['Authorization' => 'Bearer '.healthKey($this->organisation, RoleEnum::Owner, $visibility)['plain']])->assertOk()->json('issues');
+
+        return array_values(array_map(
+            fn (array $issue): array => [Str::between($issue['message'], '"', '"'), Str::after($issue['message'], '" '), $issue['suggested_fix']],
+            array_filter($issues, fn (array $issue): bool => $issue['path'] === 'notes/open.md'),
+        ));
+    };
+
+    $limited = $brokenTargets(VisibilityEnum::Internal);
+    expect(array_column($limited, 0))->toEqualCanonicalizing(['notes/hidden.md', 'notes/absent.md'])
+        ->and(array_slice($limited[0], 1))->toBe(array_slice($limited[1], 1))
+        ->and(array_column($brokenTargets(VisibilityEnum::Restricted), 0))->toBe(['notes/absent.md']);
 });
 
 it('shows the health on the dashboard to owners only', function (): void {
