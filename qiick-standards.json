@@ -9,7 +9,7 @@
     "uiParity": {
         "divergences": {
             "api-keys/create": {
-                "reason": "Instituta issues Brain keys. The permission picker includes Brain, Sources and Gap review (#753), defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields (including Public / Internal / Restricted radio cards with one-line meanings, #649) and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked. The Key details slot contains the independent issuance Scope selector from ADR 0011 (#671). Organisation-wide scope is labelled All companies (#673). Permission descriptions explain each offered access level (app-ui #475).",
+                "reason": "Instituta issues Brain keys. The permission picker includes Brain, Sources and Review with your agent (#753, #784), defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields (including Public / Internal / Restricted radio cards with one-line meanings, #649) and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked. The Key details slot contains the independent issuance Scope selector from ADR 0011 (#671). Organisation-wide scope is labelled All companies (#673). Permission descriptions explain each offered access level (app-ui #475).",
                 "decision": "https://github.com/qiick-io/instituta-core/issues/677",
                 "review_by": "2027-01-31",
                 "changes": {
@@ -197,7 +197,7 @@
                                 ]
                             },
                             {
-                                "label": "Gap review (MCP tools)",
+                                "label": "Review with your agent (MCP tools)",
                                 "kind": "select",
                                 "hasRequiredMarker": false,
                                 "isRequired": false,
@@ -206,7 +206,7 @@
                                 "placeholder": null,
                                 "descriptions": [
                                     {
-                                        "text": "No access withholds the gap tools. Read lists gap reports in this scope. Write prepares review decisions. A person confirms them. A cited draft also needs Brain Write and always waits for a signed-in reviewer.",
+                                        "text": "No access withholds the review tools. Read lists gaps and open proposals of this scope, with the changed text. Write also saves cited drafts and prepares review decisions. It decides nothing: you confirm them in Instituta. A cited draft also needs Brain Write.",
                                         "key": null
                                     }
                                 ]
@@ -418,7 +418,7 @@
                                 "key": null
                             },
                             {
-                                "text": "No access withholds the gap tools. Read lists gap reports in this scope. Write prepares review decisions. A person confirms them. A cited draft also needs Brain Write and always waits for a signed-in reviewer.",
+                                "text": "No access withholds the review tools. Read lists gaps and open proposals of this scope, with the changed text. Write also saves cited drafts and prepares review decisions. It decides nothing: you confirm them in Instituta. A cited draft also needs Brain Write.",
                                 "key": null
                             },
                             {
@@ -483,7 +483,7 @@
                             "No access prevents issuing this key because at least Read is required. Read queries the Brain over MCP and REST within the selected scope and restrictions. Write also creates proposals within those bounds; native publishing still follows the Publish and Delete grants and the scope’s publishing mode. Some changes still need a signed-in reviewer.",
                             "No access withholds the source-management tools. Read lists source status within scope and can list usable connections for owners. Write cannot add sources. It can queue syncs, change repository sync schedules, lower eligible repository trust and request protected changes. Write requires the key and creator to be Owners of the whole scope, without area or folder limits. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
                             "Highest you can grant: Read.",
-                            "No access withholds the gap tools. Read lists gap reports in this scope. Write prepares review decisions. A person confirms them. A cited draft also needs Brain Write and always waits for a signed-in reviewer.",
+                            "No access withholds the review tools. Read lists gaps and open proposals of this scope, with the changed text. Write also saves cited drafts and prepares review decisions. It decides nothing: you confirm them in Instituta. A cited draft also needs Brain Write.",
                             "Your account cannot grant access to this resource.",
                             "Your account cannot grant access to this resource.",
                             "Limit what this key can see and who it acts as inside the Brain.",
