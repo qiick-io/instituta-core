@@ -9,6 +9,7 @@
         }
     },
     "a11y": {
+        "backTo": "Zurück zu",
         "breadcrumb": "Brotkrümelnavigation",
         "close": "Schließen",
         "opensInNewTab": "öffnet in einem neuen Tab",

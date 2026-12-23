@@ -3,7 +3,7 @@
     "resources/js/components/api-keys/api-key-form.tsx": "Reports native and product-specific validation in the form summary and focuses the first invalid field. Revisit when the shared form handles validation of product slots.",
     "resources/js/components/api-keys/api-key-effective-access.tsx": "Debounces selection changes on the OAuth consent page so the final selection fetches effective access. Drop this override when the registry supports an opt-in preview debounce.",
     "resources/js/components/mcp-oauth/mcp-oauth-consent.tsx": "Shows the client metadata document host and offers separate opt-ins for Instituta’s native publication and deletion scopes.",
-    "resources/js/components/app-sidebar-header.tsx": "Let the action row shrink beside the sidebar and search controls so narrow headers keep their actions reachable.",
+    "resources/js/components/app-sidebar-header.tsx": "Keeps room for the phone back link while the page actions scroll (qiick-io/app-ui#143). Drop when the registry pin includes that change.",
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
     "resources/js/components/admin/filter-bar-menu.tsx": "Disables the drawer close button on the bottom Filters sheet (qiick-io/app-ui#408).",
     "resources/js/components/admin/combobox.tsx": "Optional leading slot on options and the trigger so company scope pickers can show UserAvatar next to the label (#679).",
@@ -11,5 +11,6 @@
     "resources/js/components/step-up-dialog-parts.tsx": "Adopts the one-dialog radio-card step-up choice from merged app-ui #493 while the registry pin stays at aa56c0d. Drop when the pin includes that change.",
     "resources/js/components/step-up-dialog.tsx": "Adopts the one-dialog radio-card step-up choice from merged app-ui #493 while the registry pin stays at aa56c0d. Drop when the pin includes that change.",
     "resources/js/components/layout/card-table-scroll.tsx": "Optional `label` and HTML attributes for distinct scroll landmarks when several tables share a view (matches Excuba #506 / app-ui #476). Drop when the registry pin includes the prop.",
-    "resources/js/components/sidebar-unread-badge.tsx": "Centres the unread count on the nav label and keeps the icon-only badge on the icon corner (qiick-io/app-ui#496). Drop when the standards pin includes that registry change."
+    "resources/js/components/sidebar-unread-badge.tsx": "Centres the unread count on the nav label and keeps the icon-only badge on the icon corner (qiick-io/app-ui#496). Drop when the standards pin includes that registry change.",
+    "resources/js/components/breadcrumbs.tsx": "Below sm the breadcrumb is a single link back to the nearest ancestor on another URL (qiick-io/app-ui#143). Drop when the registry pin includes that change."
 }

@@ -219,7 +219,7 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
             <p
                 className={cn(
                     'truncate text-sm text-muted-foreground',
-                    isCompact ? 'max-w-16 sm:max-w-56' : 'max-w-56',
+                    isCompact ? 'max-sm:sr-only sm:max-w-56' : 'max-w-56',
                 )}
                 aria-label={currentAccessibleName}
                 title={currentAccessibleName}
@@ -245,7 +245,7 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                     aria-label={`${t('brain.scope.label')}: ${currentAccessibleName}`}
                     className={cn(
                         'min-w-0 justify-between gap-2 sm:max-w-72',
-                        isCompact ? 'max-w-16' : 'max-w-56',
+                        !isCompact && 'max-w-56',
                     )}
                     data-test="scope-switcher"
                 >
@@ -257,9 +257,17 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                     />
                     <TruncatingName
                         name={currentPrimaryLabel}
-                        className="flex-1 text-left"
+                        className={cn(
+                            'flex-1 text-left',
+                            isCompact && 'max-sm:hidden',
+                        )}
                     />
-                    <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
+                    <ChevronsUpDown
+                        className={cn(
+                            'size-4 shrink-0 opacity-50',
+                            isCompact && 'max-sm:hidden',
+                        )}
+                    />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-64">

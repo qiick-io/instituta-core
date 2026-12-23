@@ -1,5 +1,6 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import type { InertiaLinkProps } from '@inertiajs/react';
+import { ChevronLeft } from 'lucide-react';
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TruncatedText } from '@/components/admin/truncated-text';
@@ -11,6 +12,7 @@ import {
     BreadcrumbPage,
     BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
+import { cn } from '@/lib/utils';
 
 /**
  * One breadcrumb segment, the starter kit's `BreadcrumbItem` from `@/types`.
@@ -21,8 +23,16 @@ export type BreadcrumbItemType = {
     href: NonNullable<InertiaLinkProps['href']>;
 };
 
+/** The path of a link without origin and query, so a filtered list still counts as the same page. */
+function pathOf(href: BreadcrumbItemType['href']): string {
+    const url = typeof href === 'string' ? href : href.url;
+
+    return url.replace(/^(https?:)?\/\/[^/]+/, '').split('?')[0];
+}
+
 /**
- * Renders a linked breadcrumb trail from the given items.
+ * Renders a linked breadcrumb trail from the given items. Below `sm` only one item shows: a link
+ * back to the nearest ancestor on another URL, or the page title when there is none.
  * @param {{ breadcrumbs: BreadcrumbItemType[] }} props - Component props.
  * @param {BreadcrumbItemType[]} props.breadcrumbs - Ordered trail segments (last item is current page).
  * @returns {JSX.Element}
@@ -33,6 +43,12 @@ export function Breadcrumbs({
     breadcrumbs: BreadcrumbItemType[];
 }) {
     const { t } = useTranslation();
+    const currentPath = pathOf(usePage().url);
+    const backIndex = breadcrumbs.findLastIndex(
+        (item, index) =>
+            index < breadcrumbs.length - 1 && pathOf(item.href) !== currentPath,
+    );
+    const phoneIndex = backIndex === -1 ? breadcrumbs.length - 1 : backIndex;
 
     return (
         <>
@@ -47,7 +63,13 @@ export function Breadcrumbs({
 
                             return (
                                 <Fragment key={index}>
-                                    <BreadcrumbItem className="max-w-[9rem] min-w-0 shrink md:max-w-[12rem]">
+                                    <BreadcrumbItem
+                                        className={cn(
+                                            'min-w-0 shrink sm:max-w-[9rem] md:max-w-[12rem]',
+                                            index !== phoneIndex &&
+                                                'max-sm:hidden',
+                                        )}
+                                    >
                                         {isLast ? (
                                             <BreadcrumbPage className="block max-w-full min-w-0">
                                                 <TruncatedText
@@ -61,8 +83,21 @@ export function Breadcrumbs({
                                             >
                                                 <Link
                                                     href={item.href}
-                                                    className="block max-w-full min-w-0"
+                                                    className="flex min-h-6 max-w-full min-w-0 items-center sm:min-h-0"
                                                 >
+                                                    {index === backIndex && (
+                                                        <>
+                                                            <ChevronLeft
+                                                                aria-hidden="true"
+                                                                className="size-4 shrink-0 sm:hidden"
+                                                            />
+                                                            <span className="sr-only sm:hidden">
+                                                                {t(
+                                                                    'a11y.backTo',
+                                                                )}{' '}
+                                                            </span>
+                                                        </>
+                                                    )}
                                                     <TruncatedText
                                                         text={item.title}
                                                     />
@@ -70,7 +105,9 @@ export function Breadcrumbs({
                                             </BreadcrumbLink>
                                         )}
                                     </BreadcrumbItem>
-                                    {!isLast && <BreadcrumbSeparator />}
+                                    {!isLast && (
+                                        <BreadcrumbSeparator className="max-sm:hidden" />
+                                    )}
                                 </Fragment>
                             );
                         })}
