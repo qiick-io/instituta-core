@@ -19,6 +19,7 @@ use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\BrainWriteGateService;
 use App\Services\CredentialLockService;
+use App\Services\Mcp\McpReviewAccessService;
 use App\Services\McpApiKeyLifetimeService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\PerimeterScopeColumnsService;
@@ -155,6 +156,11 @@ final class CreateApiKeyAction
                     || ! $delegation->canDelegate($createdBy ?? $principal->user, $scopeType, $scopeId, $ability))) {
                     throw new ApiKeyScopeException('The key creator cannot delegate '.$ability->value.' in this scope.');
                 }
+            }
+
+            if (ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::BrainReviewRead)
+                && ! app(McpReviewAccessService::class)->canDelegate($createdBy ?? $principal->user, $scopeType, $scopeId)) {
+                throw new ApiKeyScopeException('Only an owner of this scope can issue a key with a brain-review scope.');
             }
 
             if ($isOwnerEquivalent && ($owner === null || $principal->id !== $owner->id || $role !== RoleEnum::Owner

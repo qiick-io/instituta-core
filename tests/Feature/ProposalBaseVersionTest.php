@@ -285,3 +285,26 @@ it('refuses an update that changes nothing (#219)', function (): void {
         ->assertUnprocessable()
         ->assertJsonPath('message', 'An update needs a body, frontmatter changes, or both.');
 });
+
+it('stops a gap draft when frontmatter alone turned its file into policy', function (string $frontmatter, bool $isGapDraft): void {
+    $colours = brandItem()->sections()->where('anchor', 'brand/colours')->sole();
+    $proposalId = proposeBrand([
+        'section_anchor' => 'brand/colours',
+        'base_section_hash' => hash('sha256', (string) $colours->markdown),
+        'body' => "## Colours\n\nPrimary: `#2563eb`."])->json('id');
+    Proposal::query()->findOrFail($proposalId)->forceFill([
+        'native_routing_reason' => $isGapDraft ? 'gap_draft_requires_review' : null, 'status' => 'accepted', 'materialisation_status' => 'pending',
+    ])->save();
+    // The index still holds the old class: only the repository file knows.
+    File::put($this->sourcePath.'/rules/brand.md', str_replace("area: rules\n", "area: rules\n{$frontmatter}\n", BRAND_FILE)."\n");
+
+    $proposal = app(MaterialiseProposalAction::class)->execute(Proposal::query()->findOrFail($proposalId));
+
+    expect($proposal->materialisation_status)->toBe($isGapDraft ? ProposalMaterialisationStatusEnum::Conflict : ProposalMaterialisationStatusEnum::LocalReview)
+        ->and($proposal->materialised_commit === null)->toBe($isGapDraft);
+})->with([
+    'rule' => ['type: rule', true],
+    'decision' => ['type: Decision', true],
+    'legacy rule' => ['severity: must', true],
+    'ordinary proposal' => ['type: rule', false],
+]);

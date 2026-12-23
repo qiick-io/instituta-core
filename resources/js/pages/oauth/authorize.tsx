@@ -54,7 +54,7 @@ export default function OAuthAuthorize({
 
     const isScopeUnspecified = requestedProductScopes.length === 0;
     const initialOptions = isScopeUnspecified
-        ? options.scopes.filter((option) => option.value.endsWith(':read'))
+        ? options.scopes.filter((option) => option.value === 'brain:read')
         : options.scopes;
     const approval = useForm({
         auth_token: authToken,
@@ -123,6 +123,11 @@ export default function OAuthAuthorize({
                             resource: 'brain',
                             label: t('settingsNavigation.groups.domain'),
                             description: t('brain.keys.oauthScopeDescription'),
+                        },
+                        {
+                            resource: 'brain-review',
+                            label: t('brain.keys.reviewResourceLabel'),
+                            description: t('brain.keys.reviewScopeDescription'),
                         },
                     ]}
                     organisations={options.organisations}

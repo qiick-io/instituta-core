@@ -47,9 +47,8 @@ final readonly class UpdateAgentLessonSuspensionAction
         SuperAdminMutex::assertCommittedIsolation($connection);
         $connection->transaction(function () use ($connection, $perimeter, $proposalId, $reviewer, $isSuspended, $reviewHash, $isRemovingCheck, $note): void {
             SuperAdminMutex::acquire($connection);
-            $proposal = $this->proposals->forDecision($perimeter)->findOrFail($proposalId);
-            $canReview = $this->perimeters->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW)
-                ->whereKey($proposalId)->exists();
+            $proposal = $this->proposals->forDecision($perimeter, [$proposalId])->findOrFail($proposalId);
+            $canReview = $this->perimeters->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW, recordIds: [$proposalId])->exists();
             if (! $canReview || ! AgentLessonService::isReservedPath($proposal->path)
                 || ! $proposal->source()->useWritePdo()->where('provider', SourceProviderEnum::Native)->exists()) {
                 throw new AuthorizationException;

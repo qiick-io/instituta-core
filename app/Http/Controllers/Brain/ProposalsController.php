@@ -100,13 +100,12 @@ final class ProposalsController extends Controller
         $model = $this->proposals->findInPerimeter($perimeter, $proposal);
         $isNative = $model?->source()->where('provider', SourceProviderEnum::Native)->exists() === true;
         $hasReview = $model !== null && (! $isNative
-            || app(BrainPerimeterQueryService::class)->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW)
-                ->whereKey($model->id)->exists());
+            || app(BrainPerimeterQueryService::class)->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW, recordIds: [$model->id])->exists());
         $retryAttempt = $perimeter->role !== RoleEnum::Guest
             && $model?->status === ProposalStatusEnum::Accepted
             && $model->materialisation_status === ProposalMaterialisationStatusEnum::Failed
             && $model->source()->syncable()->exists()
-            && $this->proposals->forDecision($perimeter)->whereKey($model->id)->exists()
+            && $this->proposals->forDecision($perimeter, [$model->id])->exists()
             ? $model->materialisation_attempt
             : null;
 
@@ -114,7 +113,7 @@ final class ProposalsController extends Controller
         $lessons = app(AgentLessonService::class);
         $canReviewLesson = $isLesson && $hasReview
             && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
-            && $this->proposals->forDecision($perimeter)->whereKey($model->id)->exists();
+            && $this->proposals->forDecision($perimeter, [$model->id])->exists();
         $stored = $canReviewLesson
             ? match ($model->action) {
                 ProposalActionEnum::Create => $lessons->forProposal($model),

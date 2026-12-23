@@ -237,6 +237,27 @@ final class PersonalDataExportService
                     ->where('decided_by_user_id', $user->id)->whereNotIn('reported_by_principal_id', $principalIds)
                     ->get(['id', 'organisation_id', 'decided_at as at']), 'gap_reports', 'decided')),
             ]),
+            // What the person's agents recorded for a gap. The gap itself stays with its reporter.
+            'gap_triages' => $this->store(self::PROVIDED, DB::table('gap_triages')->whereIn('principal_id', $principalIds)
+                ->orderBy('created_at')->orderBy('id')->get()
+                ->map(fn (object $triage): array => [
+                    'id' => $triage->id,
+                    'organisation_id' => $triage->organisation_id,
+                    'gap_report_id' => $triage->gap_report_id,
+                    'outcome' => $triage->outcome,
+                    'missing' => $triage->missing,
+                    'could_answer_role' => $triage->could_answer_role,
+                    'proposal_id' => $triage->proposal_id,
+                    'created_at' => $this->instant($triage->created_at),
+                    'updated_at' => $this->instant($triage->updated_at),
+                ])->all()),
+            'proposal_citations' => $this->store(self::PROVIDED, DB::table('proposal_citations')
+                ->join('proposals', 'proposals.id', '=', 'proposal_citations.proposal_id')
+                ->whereIn('proposals.proposed_by_principal_id', $principalIds)
+                ->orderBy('proposal_citations.created_at')->orderBy('proposal_citations.id')->get([
+                    'proposal_citations.id', 'proposal_citations.organisation_id', 'proposal_citations.proposal_id',
+                    'proposal_citations.item_id', 'proposal_citations.anchor', 'proposal_citations.quote',
+                ])->map(fn (object $citation): array => (array) $citation)->all()),
             'context_freezes' => $this->store(self::PROVIDED, DB::table('context_freezes')->whereIn('frozen_by_principal_id', $principalIds)->orderBy('frozen_at')->orderBy('id')->get()
                 ->map(fn (object $freeze): array => [
                     'id' => $freeze->id,

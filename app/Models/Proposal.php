@@ -42,6 +42,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $api_key_id
  * @property string|null $idempotency_key
  * @property string|null $idempotency_fingerprint
+ * @property string|null $replay_hash Keyed hash of an open native create's content, to find its retry.
  * @property array<string, mixed>|null $frontmatter_changes Frontmatter keys to set (null removes) (#219).
  * @property string|null $base_revision_id The native revision the author read.
  * @property string|null $restore_revision_id
@@ -80,6 +81,7 @@ use Illuminate\Support\Carbon;
     'api_key_id',
     'idempotency_key',
     'idempotency_fingerprint',
+    'replay_hash',
     'body',
     'frontmatter_changes',
     'base_revision_id',
@@ -99,7 +101,7 @@ use Illuminate\Support\Carbon;
     'decision_note',
     'materialisation_error',
 ])]
-#[Hidden(['body', 'materialisation_attempt'])]
+#[Hidden(['body', 'replay_hash', 'materialisation_attempt'])]
 class Proposal extends Model
 {
     /** @use HasFactory<ProposalFactory> */
@@ -178,11 +180,12 @@ class Proposal extends Model
      * not show. A proposal without an area counts as being in the area of the item it changes.
      *
      * @param  Builder<static>  $query
+     * @param  list<string>|null  $proposalIds  Known proposals, checked exactly and whatever their age.
      * @return Builder<static>
      */
-    public function scopeVisibleIn(Builder $query, PerimeterData $perimeter): Builder
+    public function scopeVisibleIn(Builder $query, PerimeterData $perimeter, ?array $proposalIds = null): Builder
     {
-        return app(BrainPerimeterQueryService::class)->restrict($query, $perimeter)
+        return app(BrainPerimeterQueryService::class)->restrict($query, $perimeter, recordIds: $proposalIds)
             ->where($query->qualifyColumn('scope_type'), $perimeter->scopeType)
             ->where($query->qualifyColumn('scope_id'), $perimeter->scopeId);
     }

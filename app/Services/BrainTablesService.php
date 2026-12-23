@@ -56,9 +56,7 @@ final class BrainTablesService
     public function show(PerimeterData $perimeter, string $itemId, string $tableKey): ?array
     {
         /** @var Item|null $item */
-        $item = Item::query()
-            ->withinPerimeter($perimeter)
-            ->matchingReference($itemId, $perimeter)
+        $item = app(ItemReferenceService::class)->named($perimeter, $itemId)
             ->first();
 
         if ($item === null) {

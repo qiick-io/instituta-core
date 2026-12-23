@@ -16,6 +16,8 @@ enum ApiKeyScopeEnum: string
     case BrainWrite = 'brain:write';
     case BrainPublish = 'brain-publish:write';
     case BrainDelete = 'brain-delete:write';
+    case BrainReviewRead = 'brain-review:read';
+    case BrainReviewWrite = 'brain-review:write';
     case SourcesRead = 'sources:read';
     case SourcesWrite = 'sources:write';
 

@@ -1,7 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Tests;
 
+use App\Services\AppBuildService;
+use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Laravel\Fortify\Features;
 use Tests\Support\ConfirmsIdentityTrait;
@@ -9,6 +13,18 @@ use Tests\Support\ConfirmsIdentityTrait;
 abstract class TestCase extends BaseTestCase
 {
     use ConfirmsIdentityTrait;
+
+    public function createApplication(): Application
+    {
+        $application = parent::createApplication();
+
+        // Build-stamp tests also write and delete a file in the bootstrap cache.
+        $application->instance(AppBuildService::class, new AppBuildService(
+            dirname($application->getCachedPackagesPath()).'/build.json',
+        ));
+
+        return $application;
+    }
 
     protected function skipUnlessFortifyHas(string $feature, ?string $message = null): void
     {

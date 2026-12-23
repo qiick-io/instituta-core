@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Enums\ProposalStatusEnum;
 use App\Models\ApiKey;
 use App\Models\GapReport;
+use App\Models\GapResolution;
 use App\Models\Proposal;
 use App\Services\CredentialLockService;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +26,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class ForgetIdempotencyKeysAction
 {
+    private const int REPLAY_SWEEP_LIMIT = 1000;
+
     /**
      * @param  list<string>  $apiKeyIds
      */
@@ -37,10 +41,32 @@ final class ForgetIdempotencyKeysAction
                 ->update(['idempotency_key' => null, 'idempotency_fingerprint' => null]);
         }
 
+        Proposal::query()->whereNotNull('replay_hash')
+            ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id'))->update(['replay_hash' => null]);
+        GapResolution::query()->whereIn('api_key_id', $apiKeyIds)->delete();
         DB::table('agent_lesson_submissions')->whereNotNull('idempotency_key')
             ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id'))->delete();
 
         $this->expireBatches($apiKeyIds);
+    }
+
+    /** During a rollout the previous release still revokes keys and decides drafts, and it does not know the replay hash. */
+    public function forgetUnusableReplays(): void
+    {
+        // Read the keys on their own: an update that joined them would lock drafts before keys.
+        $apiKeyIds = ApiKey::query()->revoked()->whereIn('id', Proposal::query()->whereNotNull('replay_hash')->select('api_key_id'))->pluck('id')->all();
+        if ($apiKeyIds !== []) {
+            Proposal::query()->whereIn('api_key_id', $apiKeyIds)->whereNotNull('replay_hash')->update(['replay_hash' => null]);
+        }
+
+        // Only an open draft is replayed, and a decision is final. The index holds the decided rows with a hash
+        // together, so this reads none of the open ones. The rest of a large set follows in the next run.
+        $decided = array_values(array_filter(ProposalStatusEnum::cases(), static fn (ProposalStatusEnum $status): bool => $status !== ProposalStatusEnum::Open));
+        $proposalIds = Proposal::query()->whereIn('status', $decided)->whereNotNull('replay_hash')->limit(self::REPLAY_SWEEP_LIMIT)->pluck('id')->all();
+        if ($proposalIds !== []) {
+            // The base query leaves updated_at alone: nothing changed for a reader.
+            Proposal::query()->whereIn('id', $proposalIds)->toBase()->update(['replay_hash' => null]);
+        }
     }
 
     /**

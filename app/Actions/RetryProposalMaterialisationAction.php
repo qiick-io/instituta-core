@@ -37,7 +37,7 @@ final class RetryProposalMaterialisationAction
         SuperAdminMutex::assertCommittedIsolation($connection);
         $pending = $connection->transaction(function () use ($connection, $perimeter, $proposal, $actor, $failedAttempt): ?Proposal {
             SuperAdminMutex::acquire($connection);
-            $stored = $this->proposals->forDecision($perimeter)->findOrFail($proposal->id);
+            $stored = $this->proposals->forDecision($perimeter, [$proposal->id])->findOrFail($proposal->id);
             if (! $stored->source()->syncable()->exists()) {
                 throw new AuthorizationException;
             }

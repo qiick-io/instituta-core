@@ -34,6 +34,7 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
         private SessionPerimeterService $sessions,
         private PerimeterScopeColumnsService $scopeColumns,
         private BrainWriteGateService $writes,
+        private McpReviewAccessService $reviews,
     ) {}
 
     public function options(Request $request, Authenticatable $user, ClientInfoData $client): ConsentOptionsData
@@ -49,6 +50,8 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
                 new ConsentOptionData(ApiKeyScopeEnum::BrainWrite->value, 'brain:write', $canWrite),
                 new ConsentOptionData(ApiKeyScopeEnum::BrainPublish->value, 'brain-publish:write', $canWrite && $this->canDelegate($user, $perimeter, ApiKeyScopeEnum::BrainPublish), isSensitive: true),
                 new ConsentOptionData(ApiKeyScopeEnum::BrainDelete->value, 'brain-delete:write', $canWrite && $this->canDelegate($user, $perimeter, ApiKeyScopeEnum::BrainDelete), isSensitive: true),
+                new ConsentOptionData(ApiKeyScopeEnum::BrainReviewRead->value, 'brain-review:read', $canGrant && $this->canReview($user, $perimeter)),
+                new ConsentOptionData(ApiKeyScopeEnum::BrainReviewWrite->value, 'brain-review:write', $canGrant && $this->canReview($user, $perimeter)),
             ],
             roles: [],
             resources: $canGrant ? [
@@ -82,7 +85,9 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
             || ! ApiKeyScopeEnum::grants($decision->scopes, ApiKeyScopeEnum::BrainRead)
             // Connected apps get Brain scopes only; source management needs an API key issued by an owner.
             || array_diff($decision->scopes, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value,
-                ApiKeyScopeEnum::BrainPublish->value, ApiKeyScopeEnum::BrainDelete->value]) !== []
+                ApiKeyScopeEnum::BrainPublish->value, ApiKeyScopeEnum::BrainDelete->value,
+                ApiKeyScopeEnum::BrainReviewRead->value, ApiKeyScopeEnum::BrainReviewWrite->value]) !== []
+            || (ApiKeyScopeEnum::grants($decision->scopes, ApiKeyScopeEnum::BrainReviewRead) && ! $this->canReview($user, $perimeter))
             || ! $mayPublish || ! $mayDelete
             || ($hasWrite && ! $this->canWrite($perimeter))) {
             throw new AccessDeniedHttpException('Your current brain scope cannot authorize this connection.');
@@ -124,6 +129,12 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
             $perimeter->areas,
             $perimeter->pathPrefixes,
         );
+    }
+
+    private function canReview(Authenticatable $user, ?PerimeterData $perimeter): bool
+    {
+        return $user instanceof User && $perimeter !== null
+            && $this->reviews->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId);
     }
 
     private function canWrite(?PerimeterData $perimeter): bool
