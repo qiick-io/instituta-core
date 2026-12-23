@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\ContextFreeze;
+use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\User;
 use App\Models\VaultVersion;
@@ -34,6 +35,8 @@ final class ContextFreezeService
         }
 
         return DB::transaction(function () use ($vault, $principal, $reason, $companyId, $productId): ContextFreeze {
+            // The organisation first, as in lesson decisions that check for a freeze under its lock.
+            Organisation::query()->lockForUpdate()->findOrFail($vault->organisation_id, ['id']);
             $vault = VaultVersion::query()->lockForUpdate()->findOrFail($vault->id);
 
             if ($vault->sync_source_id !== null) {

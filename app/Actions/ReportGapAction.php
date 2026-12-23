@@ -116,23 +116,21 @@ final readonly class ReportGapAction
      */
     private function assertLessonCitations(PerimeterData $perimeter, string $organisationId, array $related, array $references): void
     {
-        $itemIds = array_column($related, 'item');
-        $lessons = AgentLesson::query()->useWritePdo()->whereIn('item_id', $itemIds)->get()->keyBy('item_id');
-        if ($lessons->isEmpty()) {
+        if (! array_any($related, static fn (array $entry): bool => AgentLessonService::isReservedPath($entry['path']))) {
             return;
         }
 
-        // An ending holds this row exclusively, so a report never lands on a lesson closed meanwhile.
+        // Endings and withdrawals hold this row exclusively. Lock it before the first plain read,
+        // so the checks below see what they committed.
         Organisation::query()->sharedLock()->findOrFail($organisationId, ['id']);
-        $ended = DB::table('agent_lesson_endings')->whereIn('lesson_id', $lessons->pluck('id'))->sharedLock()->pluck('lesson_id');
+        $itemIds = array_column($related, 'item');
         foreach ($itemIds as $index => $itemId) {
-            $lesson = $lessons->get($itemId);
-            if ($lesson !== null && ($ended->contains($lesson->id) || ! app(AgentLessonEndingService::class)->isEnabled($lesson)
-                || app(AgentLessonCaseService::class)->published($perimeter, $lesson->product_id, $lesson->id) === null)) {
+            if (! $this->isCitable($perimeter, $itemId)) {
                 throw $this->unavailable($references[$index]['item'], $references[$index]['anchor']);
             }
         }
-        if (array_diff($itemIds, $lessons->keys()->all()) === []) {
+        $lessons = AgentLesson::query()->useWritePdo()->whereIn('item_id', $itemIds)->pluck('item_id');
+        if ($lessons->isNotEmpty() && array_diff($itemIds, $lessons->all()) === []) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Name the rule or entry that the lesson concerns in related too.');
         }
     }
@@ -165,12 +163,20 @@ final readonly class ReportGapAction
      */
     private function relatedEntry(PerimeterData $perimeter, string $itemReference, ?string $anchor): array
     {
-        return $this->entryFor(
-            $perimeter,
-            app(ItemReferenceService::class)->named($perimeter, $itemReference)->first(),
-            $itemReference,
-            $anchor,
-        );
+        $item = app(ItemReferenceService::class)->named($perimeter, $itemReference)->first();
+
+        // Refuse a closed lesson here, in turn with missing items, so the order of errors tells nothing.
+        return $this->entryFor($perimeter, $item !== null && $this->isCitable($perimeter, $item->id) ? $item : null, $itemReference, $anchor);
+    }
+
+    /** Any ordinary item, or a published, open and readable lesson of a product with capture on. */
+    private function isCitable(PerimeterData $perimeter, string $itemId): bool
+    {
+        $cases = app(AgentLessonCaseService::class);
+        $lesson = AgentLesson::query()->useWritePdo()->where('item_id', $itemId)->first();
+
+        return $lesson === null ? $cases->hiddenItemIds($perimeter, [$itemId]) === []
+            : app(AgentLessonEndingService::class)->isEnabled($lesson) && $cases->published($perimeter, $lesson->product_id, $lesson->id) !== null;
     }
 
     /**

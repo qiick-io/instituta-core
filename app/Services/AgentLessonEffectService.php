@@ -43,6 +43,23 @@ final readonly class AgentLessonEffectService
      */
     public function forProduct(string $productId): array
     {
+        // One snapshot: pruning and the hourly totals must not change between the reads.
+        return DB::transaction(fn (): array => $this->measure($productId));
+    }
+
+    /**
+     * @return array{
+     *     lessons: list<array{id: string, activity: string, before: array{repeats: int, tasks: int}|null, after: array{repeats: int, tasks: int}, new_mistakes: int, deliveries: int}>,
+     *     pooled: array{before: array{repeats: int, tasks: int}, after: array{repeats: int, tasks: int}, lessons: int},
+     *     delivery: array<string, int>,
+     *     delivered_before: array{before: int, repeats: int, tasks: int},
+     *     states: array<string, int>,
+     *     endings: array{eligible: int, ended: int, waiting: int},
+     *     tasks: array{all: int, with_activity: int}
+     * }
+     */
+    private function measure(string $productId): array
+    {
         $today = CarbonImmutable::now('UTC')->startOfDay();
         $lessons = AgentLesson::query()->where('product_id', $productId)->whereNotNull('native_revision_id')
             ->whereNotNull('approved_at')->orderBy('id')->get();
@@ -67,7 +84,7 @@ final readonly class AgentLessonEffectService
         $pooled = ['before' => ['repeats' => 0, 'tasks' => 0], 'after' => ['repeats' => 0, 'tasks' => 0], 'lessons' => 0];
         $delivery = array_fill_keys(array_column(AgentLessonDeliveryStateEnum::cases(), 'value'), 0);
         $states = ['active' => 0, 'suspended' => 0, 'expired' => 0, ...array_fill_keys(array_column(AgentLessonEndingEnum::cases(), 'value'), 0)];
-        $repeatedTasks = [];
+        $repeatedTasks = ['records' => [], 'sessions' => []];
         $deliveredBefore = ['before' => 0, 'repeats' => 0];
         $endings = ['eligible' => 0, 'ended' => 0, 'waiting' => 0];
         foreach ($lessons as $lesson) {
@@ -107,8 +124,9 @@ final readonly class AgentLessonEffectService
                 $delivery[$repeat->delivery]++;
                 if ($isTotalled($repeat) && $repeat->delivery !== AgentLessonDeliveryStateEnum::Unknown->value) {
                     $deliveredBefore['repeats']++;
-                    // One task can repeat several mistakes, so the sample counts tasks across lessons.
-                    $repeatedTasks[$repeat->agent_session_id ?? $repeat->task_item_id] = true;
+                    // One task can repeat several mistakes, and several workers can share one. Take the smaller count.
+                    $repeatedTasks['records'][$repeat->task_item_id] = true;
+                    $repeatedTasks['sessions'][$repeat->agent_session_id ?? $repeat->task_item_id] = true;
                     $deliveredBefore['before'] += (int) ($repeat->delivery === AgentLessonDeliveryStateEnum::Before->value);
                 }
             }
@@ -122,7 +140,7 @@ final readonly class AgentLessonEffectService
         }
 
         return [
-            'lessons' => $rows, 'pooled' => $pooled, 'delivery' => $delivery, 'delivered_before' => [...$deliveredBefore, 'tasks' => count($repeatedTasks)], 'states' => $states, 'endings' => $endings,
+            'lessons' => $rows, 'pooled' => $pooled, 'delivery' => $delivery, 'delivered_before' => [...$deliveredBefore, 'tasks' => min(array_map(count(...), $repeatedTasks))], 'states' => $states, 'endings' => $endings,
             'tasks' => ['all' => (int) $tasks->sum('total'), 'with_activity' => (int) $tasks->whereNotNull('activity_type')->sum('total')],
         ];
     }
