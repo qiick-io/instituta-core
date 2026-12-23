@@ -19,6 +19,7 @@ import {
     edit as editAiModels,
     update as updateAiModels,
 } from '@/routes/ai-settings/models';
+import { edit as editProfile } from '@/routes/profile';
 
 type AssistantStatus = {
     enabled: boolean;
@@ -45,7 +46,12 @@ export default function AiModelsSettingsPage({
     const descriptionId = useId();
 
     return (
-        <AppLayout breadcrumbs={[{ title, href: editAiModels.url() }]}>
+        <AppLayout
+            breadcrumbs={[
+                { title: t('settingsNavigation.title'), href: editProfile() },
+                { title, href: editAiModels.url() },
+            ]}
+        >
             <SettingsLayout>
                 <Head title={title} />
                 <h1 className="sr-only">{title}</h1>
