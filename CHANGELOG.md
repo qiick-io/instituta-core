@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Client offboarding deletes gap reports.** Erasing a client now also deletes the gap reports of the client and its products, organisation-wide reports that name one of its items, and the results agents recorded for them. Clients erased before this release can still have such reports.
 - **API Keys `1.0.0-rc.5`** fixes GHSA-xv4f-7x24-x8gj. Restart all processes together after the upgrade. [Upgrade instructions](docs/upgrade.md#qiick-package-release-candidates)
 - Deactivating an account or replacing its password revokes its browser sessions and remember-me token. Changing a password from Settings keeps the browser that made the change. Every browser request checks the account's active status. Run `php artisan migrate` before serving the upgraded application.
 
