@@ -312,6 +312,8 @@ it('requires a reviewer decision about removed checks and a reason for removing 
     $this->patch($route, $approval)->assertSessionHasErrors('status');
     $approval['is_lesson_removing_check'] = true;
     $this->patch($route, $approval)->assertSessionHasErrors('status');
+    $this->patch($route, $approval + ['note' => 'The check used password: hunter2-not-real before.'])->assertSessionHasErrors('status');
+    expect(AgentLesson::query()->sole()->approval_reason)->toBeNull();
     $reason = 'The duplicate comparison repeats the verified record check.';
     $this->patch($route, $approval + ['note' => $reason])->assertSessionHasNoErrors();
     expect(AgentLesson::query()->sole()->approval_reason)->toBe($reason);
@@ -560,6 +562,16 @@ it('allows a browser reviewer to suspend and resume a published lesson and audit
     $resumed = DB::table('activity_log')->where('event', 'lesson.recall_resumed')->sole();
     expect((string) $resumed->causer_id)->toBe((string) $this->owner->id)
         ->and($resumed->subject_id)->toBe($lesson->proposal_id);
+});
+
+it('refuses a credential inside the note of a renewed approval', function (): void {
+    $lesson = approveLessonForRecall([]);
+    $recall = route('review.proposals.lesson.update', $lesson->proposal_id);
+    $this->patch($recall, ['is_suspended' => true])->assertSessionHasNoErrors();
+
+    $this->patch($recall, ['is_suspended' => false, 'is_lesson_removing_check' => false, 'lesson_review_hash' => lessonReviewHash(), 'note' => 'The check used password: hunter2-not-real before.'])
+        ->assertSessionHasErrors('lesson_review_hash');
+    expect($lesson->refresh())->suspended_at->not->toBeNull()->approval_reason->toBeNull();
 });
 
 it('requires a new review of the exact suspended revision under four eyes', function (string $mode): void {

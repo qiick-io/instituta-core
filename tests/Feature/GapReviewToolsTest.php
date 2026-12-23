@@ -394,7 +394,10 @@ it('records what is missing without closing the gap and replaces it with a later
     expect(gapError('instituta_gap_resolve', $record(['could_answer_principal_id' => $stranger->id])))->toStartWith('[not_found]')
         ->and(gapError('instituta_gap_resolve', $record(['missing' => "Two\nlines"])))->toStartWith('[validation_failed]')
         ->and(gapError('instituta_gap_resolve', $record(['missing' => "Reversed \u{202E}text"])))->toStartWith('[validation_failed]')
-        ->and(gapError('instituta_gap_resolve', $record(['missing' => 'Use ghp_'.str_repeat('a', 36)])))->toStartWith('[invalid_change]');
+        ->and(gapError('instituta_gap_resolve', $record(['missing' => 'Use ghp_'.str_repeat('a', 36)])))->toStartWith('[invalid_change]')
+        ->and(gapError('instituta_gap_resolve', $record(['missing' => 'The login failed because password: hunter2-not-real was in use.'])))->toStartWith('[invalid_change]')
+        ->and(gapError('instituta_gap_resolve', $record(['could_answer_role' => 'whoever set password: hunter2-not-real'])))->toStartWith('[invalid_change]')
+        ->and(GapTriage::query()->sole()->missing)->toBe('Sources disagree.');
 });
 
 it('replays a keyed call without creating anything new or showing lost content', function (): void {

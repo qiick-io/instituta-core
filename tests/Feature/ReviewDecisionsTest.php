@@ -317,6 +317,27 @@ it('treats data blocks as text and every other fenced block as commands', functi
         ->and($scan->newCommands([['type' => 'same', 'text' => '```'], ['type' => 'added', 'text' => 'ls'], ['type' => 'same', 'text' => '```']]))->toBe(['ls']);
 });
 
+it('refuses a review note with a credential inside a sentence, from an agent or a person', function (string $status): void {
+    $note = 'The login failed because password: hunter2-not-real was in use.';
+    $proposal = openProposal('notes/refund.md');
+
+    expect(gapError('instituta_review_prepare', ['decisions' => [['proposal_id' => $proposal->id, 'decision' => $status === 'accepted' ? 'approve' : 'reject', 'note' => $note]]]))
+        ->toStartWith('[invalid_change]')->not->toContain('hunter2')
+        ->and(ReviewDecisionSet::query()->count())->toBe(0);
+
+    $repository = Proposal::factory()->create([
+        'organisation_id' => $this->organisation->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id,
+        'source_id' => Source::factory()->create(['organisation_id' => $this->organisation->id])->id, 'path' => 'docs/refund.md', 'proposed_by_principal_id' => $this->principal->id,
+    ]);
+    app('request')->attributes->remove('instituta.api_key');
+    gapReviewer($this->owner);
+    foreach ([$proposal, $repository] as $open) {
+        $this->patch(route('review.proposals.update', $open), ['status' => $status, 'note' => $note])->assertSessionHasErrors();
+        expect($open->fresh())->status->toBe(ProposalStatusEnum::Open)->decision_note->toBeNull();
+    }
+    $this->patch(route('review.proposals.update', $repository), ['status' => 'rejected', 'note' => 'The password section is out of date.'])->assertSessionHasNoErrors();
+})->with(['accepted', 'rejected']);
+
 it('confirms a mixed set once and leaves unticked entries open', function (): void {
     $approved = openGapDraft();
     $rejected = openProposal('rejected.md');

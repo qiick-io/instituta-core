@@ -27,6 +27,7 @@ use App\Services\IdempotencyKeyService;
 use App\Services\ItemReferenceService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
+use App\Services\ProposalContentScreeningService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -41,6 +42,7 @@ final readonly class ReportGapAction
         private ActivityEventLoggerService $activity = new ActivityEventLoggerService,
         private PerimeterScopeColumnsService $scopeColumns = new PerimeterScopeColumnsService,
         private NotifyOrganisationUsersService $notifier = new NotifyOrganisationUsersService,
+        private ProposalContentScreeningService $screening = new ProposalContentScreeningService,
     ) {}
 
     /**
@@ -50,7 +52,7 @@ final readonly class ReportGapAction
      *
      * @param  User|null  $actor  The signed-in reporter, when there is no API key.
      *
-     * @throws ContractException When a related item is not in the perimeter, or the perimeter has no organisation.
+     * @throws ContractException When the text quotes a credential, a related item is not in the perimeter, or the perimeter has no organisation.
      */
     public function execute(PerimeterData $perimeter, ?ApiKey $apiKey, ReportGapData $payload, string $surface, ?IdempotencyKeyData $idempotency = null, ?User $actor = null): GapReport
     {
@@ -60,6 +62,8 @@ final readonly class ReportGapAction
             throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'A gap report needs a resolvable organisation scope.');
         }
 
+        // An agent can paste the error it was working on, and every owner of the scope reads the report.
+        $this->screening->assertNoInlineCredentials([$payload->summary, (string) $payload->question, ...array_map(static fn (array $entry): string => (string) $entry['anchor'], $payload->related)]);
         $related = array_map(fn (array $entry): array => $this->relatedEntry($perimeter, $entry['item'], $entry['anchor']), $payload->related);
         $apiKey?->loadMissing('principal.user');
         $causer = $actor ?? $apiKey?->principal?->user;
