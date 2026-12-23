@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Item;
+use App\Services\BrainAreaService;
 use App\Services\BrainGraphService;
 use App\Services\BrainReadingService;
 use App\Services\BrainSourcesService;
@@ -30,6 +31,7 @@ final class ExplorerController extends Controller
         private readonly BrainReadingService $reading,
         private readonly BrainGraphService $graph,
         private readonly BrainSourcesService $sources,
+        private readonly BrainAreaService $areaNames,
     ) {}
 
     public function index(Request $request): Response
@@ -73,6 +75,7 @@ final class ExplorerController extends Controller
             'search' => $search,
             ...$this->sourceProps($request, $perimeter),
             'item' => $this->reading->item($perimeter, $itemModel),
+            'areaNames' => (object) $this->areaNames->names($perimeter, $tree['areas']),
             'neighbourhood' => [
                 'areas' => $tree['areas'],
                 'neighbours' => $this->graph->neighbours($perimeter, $itemModel),

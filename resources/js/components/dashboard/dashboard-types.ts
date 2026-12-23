@@ -1,3 +1,5 @@
+import type { ManageableArea } from '@/components/dashboard/manage-areas-dialog';
+
 /**
  * Props of the dashboard overview, as `DashboardController` sends them. Every number is
  * inside the signed-in user's perimeter.
@@ -12,6 +14,8 @@ export type DashboardContentStats = {
 
 export type DashboardAreaCount = {
     area: string;
+    /** The name an owner gave it. */
+    name: string | null;
     count: number;
 };
 
@@ -74,6 +78,8 @@ export type DashboardHealth = {
 export type DashboardOverviewMetrics = {
     contentStats: DashboardContentStats;
     areaCounts: DashboardAreaCount[];
+    /** Null when the viewer cannot name areas in this scope. */
+    manageableAreas: ManageableArea[] | null;
     sources: DashboardSource[];
     proposals: DashboardProposals;
     apiKeys: DashboardApiKeys;

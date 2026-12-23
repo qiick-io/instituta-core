@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\Activity;
 use App\Models\ApiKey;
+use App\Models\BrainArea;
 use App\Models\Company;
 use App\Models\ContextFreeze;
 use App\Models\ItemRevision;
@@ -325,6 +326,12 @@ final class ActivityEventLoggerService
                 'keys' => $changedKeys,
             ],
         );
+    }
+
+    public function areaSaved(BrainArea $area, User $causer, bool $isNew): void
+    {
+        $event = $isNew ? 'area.created' : 'area.updated';
+        $this->log('tenancy', $event, $event, $area, $causer, ['organisation_id' => $area->organisation_id, 'key' => $area->key]);
     }
 
     public function principalExpired(Principal $principal): void

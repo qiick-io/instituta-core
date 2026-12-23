@@ -49,8 +49,8 @@ final readonly class ApiKeyEffectiveAccessService
             $this->sourcesAccess($scopes, $grant->role),
             isOAuthClient: $isOAuthClient,
             review: $issuer->role === RoleEnum::Owner ? $this->reviewAccess($scopes) : 'none',
-            canReadAdmin: ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::AdminRead) && $issuer->role === RoleEnum::Owner
-                && $issuer->scopeType === ScopeTypeEnum::Organisation && $grant->areas === [] && $grant->pathPrefixes === [],
+            admin: $issuer->role === RoleEnum::Owner && $issuer->scopeType === ScopeTypeEnum::Organisation
+                && $grant->areas === [] && $grant->pathPrefixes === [] ? $this->adminAccess($scopes) : 'none',
         );
     }
 
@@ -75,8 +75,8 @@ final readonly class ApiKeyEffectiveAccessService
             $this->sourcesAccess($key->scopes ?? [], $perimeter->role),
             review: $this->reviews->canDelegate($this->credentials->creator($key), $perimeter->scopeType, $perimeter->scopeId)
                 ? $this->reviewAccess($key->scopes ?? []) : 'none',
-            canReadAdmin: $key->hasScope(ApiKeyScopeEnum::AdminRead) && ! $perimeter->isLimited()
-                && $this->admin->canDelegate($this->credentials->creator($key), $perimeter->scopeType, $perimeter->scopeId),
+            admin: ! $perimeter->isLimited() && $this->admin->canDelegate($this->credentials->creator($key), $perimeter->scopeType, $perimeter->scopeId)
+                ? $this->adminAccess($key->scopes ?? []) : 'none',
         );
     }
 
@@ -109,11 +109,24 @@ final readonly class ApiKeyEffectiveAccessService
     }
 
     /**
+     * @param  list<string>  $scopes
+     * @return 'none'|'read'|'write'
+     */
+    private function adminAccess(array $scopes): string
+    {
+        return match (true) {
+            ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::AdminWrite) => 'write',
+            ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::AdminRead) => 'read',
+            default => 'none',
+        };
+    }
+
+    /**
      * @param  list<string>  $areas
      * @param  list<string>  $paths
      * @return array{can: string, cannot: string}
      */
-    private function describe(bool $canRead, bool $canPropose, array $areas = [], array $paths = [], string $sources = 'none', bool $isOAuthClient = false, string $review = 'none', bool $canReadAdmin = false): array
+    private function describe(bool $canRead, bool $canPropose, array $areas = [], array $paths = [], string $sources = 'none', bool $isOAuthClient = false, string $review = 'none', string $admin = 'none'): array
     {
         if (! $canRead) {
             return [
@@ -146,8 +159,11 @@ final readonly class ApiKeyEffectiveAccessService
             default => '',
         };
 
-        if ($canReadAdmin) {
+        if ($admin !== 'none') {
             $can .= __(' It can read the organisation’s clients, products, members, settings, health and activity log, as far as your own current permissions allow.');
+        }
+        if ($admin === 'write') {
+            $can .= __(' It can also create and rename clients, products and areas, change some settings and extend activity log retention.');
         }
 
         if ($areas !== []) {

@@ -84,6 +84,7 @@ class UserGroupController extends Controller
             'brainScopes' => app(GroupBrainScopesService::class)->optionsFor($actor),
             // The areas that access can be limited to (#334).
             'brainAreas' => app(GroupBrainScopesService::class)->areasFor($actor),
+            'areaNames' => (object) app(GroupBrainScopesService::class)->areaNamesFor($actor),
         ]);
     }
 

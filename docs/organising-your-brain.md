@@ -161,7 +161,7 @@ Accepting the proposal closes the gaps it answers. After a rejection they stay o
 
 Owners can ask their own AI agent how Instituta is set up and whether it runs well, without opening the web UI.
 
-1. In **Settings → API keys**, create a key for the whole organisation and set **Administration (MCP tools)** to Read. Only an owner of the whole organisation sees this permission. When you connect an app instead, tick the administration permission on the consent page. It is never selected for you.
+1. In **Settings → API keys**, create a key for the whole organisation and set **Administration (MCP tools)** to Read, or to Write if the agent should also [make small changes](#changing-your-instituta-with-your-agent). Only an owner of the whole organisation sees this permission. When you connect an app instead, tick the administration permission on the consent page. It is never selected for you.
 2. Use a separate key or connection for this. An agent that reads web pages, tickets or email does not need it.
 3. Ask, for example:
     - "Which clients and products do we have?"
@@ -169,11 +169,33 @@ Owners can ask their own AI agent how Instituta is set up and whether it runs we
     - "Is lesson recall on for the support product?"
     - "Is everything healthy, and what changed this week?"
 
-The agent sees what you can see in the web UI at that moment. People and roles need the permission to show them, and instance settings need a super-admin. It cannot change anything. Ask it for the page, and make the change there.
+The agent sees what you can see in the web UI at that moment. People and roles need the permission to show them, and instance settings need a super-admin. With Read it cannot change anything. Ask it for the page, and make the change there.
 
 Secrets, email addresses and the details of an activity entry are never returned. Open the Activity page to see what exactly changed. A connected app, or a key limited to Internal or Public, lists only sign-ins and changes to clients, products, people, roles, keys and settings. For the rest, use a key with **Restricted** visibility. Every question is in the activity log too, with the key that asked.
 
 Any agent that can read the brain can also answer "Is our brain used?" with the number of calls and tasks. The numbers never name a person.
+
+### Changing your Instituta with your agent
+
+With **Administration (MCP tools)** set to Write, you can ask for small changes. They apply at once, and the agent tells you the previous value so that you can undo them.
+
+- "Add the client Harbor Coffee with a product called Online shop."
+- "Rename the area Notes to Meeting notes."
+- "Turn on lesson recall for the support product."
+- "Keep the activity log for three years."
+
+| The agent can | Only you can, in the web UI |
+| --- | --- |
+| Create and rename clients, products and areas | Delete, export or move them, change a slug or a logo |
+| Change the lesson settings of a product | Change who reviews and publishes |
+| As a super-admin: change the default language, appearance and theme, and keep the activity log longer | Shorten the activity log, and change every other instance setting |
+| | Invite people, change roles, create keys and enter secrets |
+
+A rename changes the name that people see. The slug or area key stays, because notes, key limits and rules refer to it.
+
+The agent works with your rights at that moment, and every change and refused attempt is in the activity log with the key. Use a separate key with a short expiry. A text that the agent reads could try to give it orders. That is why the list on the left has only changes that you can undo.
+
+You can name areas without an agent too. Open the **Dashboard**, select the whole organisation and choose **Manage areas** under **Content by area**. A new area is offered at once when you limit a key or a group to areas.
 
 ### Reviewing agent lessons
 

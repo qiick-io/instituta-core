@@ -6,7 +6,6 @@ namespace App\Mcp\Tools\Http;
 
 use App\Actions\ProposeBrainChangeAction;
 use App\Actions\ResolveGapAction;
-use App\Data\IdempotencyKeyData;
 use App\Data\McpReviewActorData;
 use App\Data\ProposeBrainChangeData;
 use App\Data\ResolveGapData;
@@ -21,7 +20,6 @@ use App\Mcp\Concerns\RunsReviewToolTrait;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\BrainWriteGateService;
 use App\Services\GapGroupingService;
-use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpActingCredentialService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
@@ -187,19 +185,5 @@ class InstitutaGapResolveTool extends Tool
             'could_answer_principal_id' => ['nullable', 'string', 'uuid'],
             'could_answer_role' => ['nullable', 'string', 'max:'.self::MAX_ROLE_CHARACTERS, self::ONE_LINE],
         ];
-    }
-
-    /** @param array<string, mixed> $arguments */
-    private function idempotency(#[\SensitiveParameter] array $arguments): ?IdempotencyKeyData
-    {
-        $header = trim((string) request()->header(IdempotencyKeyService::HEADER));
-        if ($header === '') {
-            return null;
-        }
-
-        $key = app(IdempotencyKeyService::class)->canonicalKey($header)
-            ?? throw new ContractException(ContractErrorCodeEnum::IdempotencyKeyInvalid, 'The Idempotency-Key must be a UUID.');
-
-        return new IdempotencyKeyData($key, hash_hmac('sha256', json_encode($arguments, JSON_THROW_ON_ERROR), config()->string('app.key')));
     }
 }

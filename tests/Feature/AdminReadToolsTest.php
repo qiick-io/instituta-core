@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\RevokeApiKeyAction;
 use App\Brain\Enums\RoleEnum;
@@ -41,8 +40,6 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Testing\TestResponse;
-use Laravel\Mcp\Enums\ProtocolVersion;
 use Qiick\McpOAuth\Data\ClientInfoData;
 use Qiick\McpOAuth\Data\ConsentDecisionData;
 use Qiick\Settings\Contracts\SettingsContract;
@@ -50,7 +47,8 @@ use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRef;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Yaml\Yaml;
-use Tests\Support\McpOutputSchemaAssertions;
+
+require_once __DIR__.'/../Support/admin-tools.php';
 
 /** Owners read their organisation's admin state, and everyone their brain's usage, from an agent (#789). */
 beforeEach(function (): void {
@@ -67,87 +65,6 @@ beforeEach(function (): void {
     $this->product = Product::factory()->for($this->client)->create(['name' => 'Online shop', 'slug' => 'online-shop']);
     $this->plain = adminKey();
 });
-
-/** @param list<string> $scopes @param array<string, mixed> $overrides */
-function adminKey(?User $creator = null, array $scopes = ['brain:read', 'admin:read'], array $overrides = []): string
-{
-    $creator ??= test()->owner;
-
-    return app(CreateApiKeyAction::class)->execute(...[
-        'principal' => $creator->principals()->where('organisation_id', test()->organisation->id)->firstOrFail(),
-        'name' => 'admin agent',
-        'scopeType' => ScopeTypeEnum::Organisation,
-        'scopeId' => test()->organisation->id,
-        // Connected apps hold a guest role, so the creator's ownership is what counts.
-        'role' => RoleEnum::Guest,
-        'maxVisibility' => VisibilityEnum::Internal,
-        'scopes' => $scopes,
-        'createdBy' => $creator,
-        ...$overrides,
-    ])['plain'];
-}
-
-/** A key whose stored scopes were widened after it was issued, as no form allows. */
-function forcedAdminKey(User $creator, array $overrides = []): string
-{
-    $plain = adminKey($creator, ['brain:read'], $overrides);
-    ApiKey::query()->latest('id')->firstOrFail()->forceFill(['scopes' => ['brain:read', 'admin:read']])->save();
-
-    return $plain;
-}
-
-/** @param array<string, mixed> $parameters */
-function adminMcp(string $method, array $parameters = [], ?string $key = null): TestResponse
-{
-    return test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters], [
-        'Authorization' => 'Bearer '.($key ?? test()->plain),
-        'Accept' => 'application/json, text/event-stream',
-        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
-    ])->assertOk();
-}
-
-/** @param array<string, mixed> $arguments @return array<string, mixed> */
-function adminTool(array $arguments, ?string $key = null, string $tool = 'instituta_admin'): array
-{
-    $response = adminMcp('tools/call', ['name' => $tool, 'arguments' => $arguments], $key);
-    expect($response->json('result.isError'))->toBeFalse((string) $response->json('result.content.0.text'));
-    McpOutputSchemaAssertions::fromDiscovery(adminMcp('tools/list', key: $key))->assertOutput($tool, $response);
-
-    return $response->json('result.structuredContent');
-}
-
-/** @param array<string, mixed> $arguments */
-function adminError(array $arguments, ?string $key = null, string $tool = 'instituta_admin'): string
-{
-    $response = adminMcp('tools/call', ['name' => $tool, 'arguments' => $arguments], $key);
-    expect($response->json('result.isError'))->toBeTrue();
-
-    return (string) $response->json('result.content.0.text');
-}
-
-/** @return list<string> */
-function adminToolNames(?string $key = null): array
-{
-    return array_column(adminMcp('tools/list', key: $key)->json('result.tools'), 'name');
-}
-
-/** A person with one grant in the organisation. @param array<string, mixed> $grant */
-function adminPerson(array $grant): User
-{
-    $person = User::factory()->create();
-    $principal = Principal::factory()->create(['organisation_id' => test()->organisation->id, 'user_id' => $person->id]);
-    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => test()->organisation->id, ...$grant]);
-
-    return $person;
-}
-
-/** A key made by a super-admin who also owns the organisation. A super-admin holds no other application role. */
-function superAdminKey(): string
-{
-    $person = adminPerson(['role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
-
-    return adminKey(grantInstanceSuperAdmin($person), overrides: ['role' => RoleEnum::Owner, 'maxVisibility' => VisibilityEnum::Restricted]);
-}
 
 /** @param array<string, mixed> $values */
 function usageDay(string $day, array $values): void
@@ -328,7 +245,7 @@ it('shows instance settings to a super-admin only and product settings to the ow
 
     expect(adminError(['view' => 'settings']))->toStartWith('[forbidden]')->toContain('super-admin');
     $product = collect(adminTool(['view' => 'settings', 'product_id' => $this->product->id])['settings'])->keyBy('key');
-    expect($product[AgentLessonService::RECALL_ENABLED])->toMatchArray(['value' => true, 'scope' => 'product', 'change_via' => 'web', 'page_url' => route('agent-lessons.edit', $this->product)])
+    expect($product[AgentLessonService::RECALL_ENABLED])->toMatchArray(['value' => true, 'scope' => 'product', 'change_via' => 'mcp', 'page_url' => route('agent-lessons.edit', $this->product)])
         ->and($product[AgentLessonService::CAPTURE_ENABLED]['value'])->toBeFalse()
         ->and($product[AgentLessonService::DAILY_DRAFT_LIMIT]['value'])->toBe(3)
         ->and($product)->toHaveCount(3 + count(AgentLessonSignalEnum::cases()))
@@ -699,7 +616,7 @@ it('offers admin:read in the key form and on the consent page to whole-organisat
     $this->getJson(route('api-keys.effective-access', [...$form, 'scopes' => ['brain:read', 'admin:read']]))->assertOk()
         ->assertJsonPath('can', fn (string $summary): bool => str_contains($summary, 'activity log'));
     $this->post(route('api-keys.store'), [...$form, 'name' => 'Admin reader', 'admin_access' => 'read', 'expires_at' => now()->addDay()->toIso8601String()])->assertSessionHasNoErrors();
-    $this->post(route('api-keys.store'), [...$form, 'name' => 'Too much', 'admin_access' => 'write', 'expires_at' => now()->addDay()->toIso8601String()])->assertSessionHasErrors('admin_access');
+    $this->post(route('api-keys.store'), [...$form, 'name' => 'Too much', 'admin_access' => 'all', 'expires_at' => now()->addDay()->toIso8601String()])->assertSessionHasErrors('admin_access');
     expect(ApiKey::query()->where('name', 'Admin reader')->sole()->scopes)->toEqualCanonicalizing(['brain:read', 'admin:read']);
 
     $consent = function (User $person): array {

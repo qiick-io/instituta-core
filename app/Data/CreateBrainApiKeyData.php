@@ -36,7 +36,7 @@ readonly class CreateBrainApiKeyData
         public bool $canPublish = false,
         public bool $canDelete = false,
         public ?ApiKeyScopeEnum $reviewScope = null,
-        public bool $canReadAdmin = false,
+        public ?ApiKeyScopeEnum $adminScope = null,
     ) {}
 
     /**
@@ -87,7 +87,11 @@ readonly class CreateBrainApiKeyData
                 'write' => ApiKeyScopeEnum::BrainReviewWrite,
                 default => null,
             },
-            canReadAdmin: ($validated['admin_access'] ?? null) === 'read',
+            adminScope: match ($validated['admin_access'] ?? null) {
+                'read' => ApiKeyScopeEnum::AdminRead,
+                'write' => ApiKeyScopeEnum::AdminWrite,
+                default => null,
+            },
         );
     }
 

@@ -176,7 +176,7 @@ it('confirms consent and returns a code the loopback client exchanges for a toke
     ])->assertOk()->assertJsonPath('token_type', 'Bearer')->assertJsonPath('scope', 'mcp:use');
 })->with(['password-only owner' => false, 'TOTP owner' => true]);
 
-it('grants admin:read only when the owner ticks it, without needing write access', function (bool $isTicked): void {
+it('grants an admin scope only when the owner ticks it, without needing write access', function (?string $ticked): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $owner = User::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
@@ -185,18 +185,22 @@ it('grants admin:read only when the owner ticks it, without needing write access
 
     $page = visit($authorize)->waitForText('This client can read the brain and report gaps.')
         ->assertNotChecked('input[id$="-admin:read"]')
+        ->assertNotChecked('input[id$="-admin:write"]')
         ->assertSeeIn('button[id$="-brain"]', 'Read');
 
-    if ($isTicked) {
-        $page->check('input[id$="-admin:read"]')
+    if ($ticked !== null) {
+        $page->check('input[id$="-'.$ticked.'"]')
             ->waitForText('It can read the organisation’s clients, products, members, settings, health and activity log');
+    }
+    if ($ticked === 'admin:write') {
+        $page->waitForText('It can also create and rename clients, products and areas');
     }
 
     confirmBrowserIdentity($page->click('button[type="submit"]')->waitForText('Confirm it’s you'));
     $page->waitForText('Loopback callback');
 
-    expect(ApiKey::query()->sole()->scopes)->toEqualCanonicalizing($isTicked ? ['brain:read', 'admin:read'] : ['brain:read']);
-})->with(['left alone' => false, 'ticked' => true]);
+    expect(ApiKey::query()->sole()->scopes)->toEqualCanonicalizing(array_values(array_filter(['brain:read', $ticked])));
+})->with(['left alone' => null, 'admin:read', 'admin:write']);
 
 it('offers a passkey owner confirmation without a password-only option', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);

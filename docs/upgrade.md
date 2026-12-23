@@ -42,6 +42,10 @@ Run the normal upgrade. It adds columns to `contract_calls` and creates the dail
 
 **Brain calls are now deleted after 13 months.** They were kept for the organisation's lifetime before. Session replay and the personal data export no longer show older calls. Export them before upgrading if you must keep them longer. A call is deleted only after the daily totals include it. Daily totals are kept for 25 months. The scheduler runs `instituta:roll-up-brain-stats` every hour and `instituta:prune-brain-stats` every day. Use `php artisan instituta:prune-brain-stats --dry-run` to see what a prune would delete.
 
+## Admin changes over MCP
+
+Run `php artisan migrate`. It adds `brain_areas`, which holds the display names of areas, and `mcp_admin_changes`, which holds retry records. No existing key or connected app receives `admin:write`. Create a new key, or connect the app again, and choose it there.
+
 ## Brain value dashboard
 
 Run `php artisan migrate`. It adds `brain_client_type_groups` and one index each on `brain_item_days`, `proposals` and `gap_reports`. The **Value** and **Activity** tabs of the Dashboard read the daily totals, so they need the scheduler. They show data from the day recording started. Items count as never used only after 90 measured days.

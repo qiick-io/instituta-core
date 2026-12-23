@@ -24,6 +24,7 @@
     " It can list sources and connections, change their schedule and default visibility and start syncs, as far as your own current permissions allow. Adding sources, trust increases and personal data wait for a person in Instituta.": " Er kann Quellen und Verbindungen auflisten, ihren Zeitplan und ihre Standardsichtbarkeit ändern und Syncs starten, soweit deine aktuellen Berechtigungen es erlauben. Neue Quellen, höheres Vertrauen und personenbezogene Daten erledigt eine Person in Instituta.",
     " It can list gap reports and save cited drafts or notes about them. A person confirms every draft.": " Er kann Lückenmeldungen auflisten und dazu belegte Entwürfe oder Notizen speichern. Eine Person bestätigt jeden Entwurf.",
     " It can read the organisation’s clients, products, members, settings, health and activity log, as far as your own current permissions allow.": " Er kann Kunden, Produkte, Mitglieder, Einstellungen, Zustand und Aktivitätsprotokoll der Organisation lesen, soweit deine aktuellen Berechtigungen es erlauben.",
+    " It can also create and rename clients, products and areas, change some settings and extend activity log retention.": " Er kann auch Kunden, Produkte und Bereiche anlegen und umbenennen, einige Einstellungen ändern und die Aufbewahrung des Aktivitätsprotokolls verlängern.",
     " It can list gap reports.": " Er kann Lückenmeldungen auflisten.",
     "This request was replaced, already answered or is no longer valid. Review the source again.": "Diese Anfrage wurde ersetzt, bereits beantwortet oder ist nicht mehr gültig. Prüfe die Quelle erneut.",
     "Client export ready (:count item).|Client export ready (:count items).": "Kundenexport bereit (:count Eintrag).|Kundenexport bereit (:count Einträge).",
@@ -32,5 +33,9 @@
     "The confirmation was invalid.": "Die Bestätigung war ungültig.",
     "Browser sessions were revoked. Connected app revocation is incomplete.": "Browser-Sitzungen wurden widerrufen. Der Widerruf verbundener Apps ist noch offen.",
     "Two-factor settings changed. Connected app revocation is incomplete.": "Die Zwei-Faktor-Einstellungen wurden geändert. Der Widerruf verbundener Apps ist noch offen.",
-    "Contradiction reported.": "Widerspruch gemeldet."
+    "Contradiction reported.": "Widerspruch gemeldet.",
+    "An area with this key already exists.": "Ein Bereich mit diesem Schlüssel existiert bereits.",
+    "This area no longer exists.": "Dieser Bereich existiert nicht mehr.",
+    "Area created.": "Bereich angelegt.",
+    "Area renamed.": "Bereich umbenannt."
 }

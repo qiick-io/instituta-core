@@ -31,7 +31,7 @@ final readonly class UpdateAgentLessonSettingsAction
             // One writer at a time, so the audited old values are the ones this change replaced.
             Product::query()->lockForUpdate()->findOrFail($product->id);
             $organisationId = Company::query()->findOrFail($product->company_id)->organisation_id;
-            $stored = $this->current->values($organisationId, $product->id);
+            $stored = $this->current->values($organisationId, $product->id, shouldLock: true);
             $changes = [];
             foreach ($values as $key => $value) {
                 $previous = $stored[$key] ?? ($key === AgentLessonService::DAILY_DRAFT_LIMIT ? AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT : false);

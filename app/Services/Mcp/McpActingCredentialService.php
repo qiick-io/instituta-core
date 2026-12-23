@@ -67,18 +67,18 @@ final readonly class McpActingCredentialService
         return $key;
     }
 
-    /** @throws ContractException When the limiter admits no more calls this minute. */
-    public function hitLimit(string $limiterKey, int $maximumPerMinute, string $refusal): void
+    /** @throws ContractException When the limiter admits no more calls in this window. */
+    public function hitLimit(string $limiterKey, int $maximum, string $refusal, int $decaySeconds = self::RATE_LIMIT_DECAY_SECONDS): void
     {
         try {
             // The check and the hit run under one shared lock, so no cache store can interleave
             // concurrent reservations or reset a window another call already counted in.
-            $isAdmitted = Cache::lock($limiterKey.':reservation', self::RATE_LIMIT_LOCK_SECONDS)->block(self::RATE_LIMIT_LOCK_WAIT_SECONDS, static function () use ($limiterKey, $maximumPerMinute): bool {
-                if (RateLimiter::tooManyAttempts($limiterKey, $maximumPerMinute)) {
+            $isAdmitted = Cache::lock($limiterKey.':reservation', self::RATE_LIMIT_LOCK_SECONDS)->block(self::RATE_LIMIT_LOCK_WAIT_SECONDS, static function () use ($limiterKey, $maximum, $decaySeconds): bool {
+                if (RateLimiter::tooManyAttempts($limiterKey, $maximum)) {
                     return false;
                 }
 
-                RateLimiter::hit($limiterKey, self::RATE_LIMIT_DECAY_SECONDS);
+                RateLimiter::hit($limiterKey, $decaySeconds);
 
                 return true;
             });

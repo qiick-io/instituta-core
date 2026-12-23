@@ -11,6 +11,7 @@ use App\Http\Controllers\Ai\AiPageController;
 use App\Http\Controllers\Ai\AiStatusController;
 use App\Http\Controllers\Auth\AcceptInvitationController;
 use App\Http\Controllers\Auth\SetupController;
+use App\Http\Controllers\Brain\BrainAreasController;
 use App\Http\Controllers\Brain\BrainAssetController;
 use App\Http\Controllers\Brain\ClientCompanyFormController;
 use App\Http\Controllers\Brain\ClientEraseController;
@@ -184,6 +185,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('settings/integrations/git-credentials/{gitCredential}', [GitCredentialsController::class, 'update'])->name('integrations.git-credentials.update');
         Route::delete('settings/integrations/git-credentials/{gitCredential}', [GitCredentialsController::class, 'destroy'])->name('integrations.git-credentials.destroy');
     });
+
+    Route::post('areas', [BrainAreasController::class, 'store'])->name('areas.store');
+    Route::put('areas', [BrainAreasController::class, 'update'])->name('areas.update');
 
     Route::get('clients', [ClientsController::class, 'index'])->name('clients.index');
     Route::get('clients/create', [ClientCompanyFormController::class, 'create'])->name('clients.create');

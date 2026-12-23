@@ -13,7 +13,7 @@ Everything is scoped by the caller's **perimeter**. Nothing accepts a scope wide
 | REST | `/api/v1/…` | Bearer API keys |
 | Artisan reader | `php artisan instituta:read --path=<repo> …` | Local folder; no key |
 
-The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. `brain-review:read` and `brain-review:write` add the MCP [gap tools](#3132-instituta_gaps-and-instituta_gap_resolve). Write includes read, existing keys receive neither, and only an owner of the scope can issue them. `admin:read` adds the MCP [admin tool](#3133-instituta_admin). Existing keys do not receive it, and only an owner of the whole organisation without area or folder limits can issue it, for a key without such limits. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Credential submissions that affect governing native content or increase document trust wait for signed-in review in both Direct modes. Git-backed writes go through the repository review and materialisation flow.
+The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. `brain-review:read` and `brain-review:write` add the MCP [gap tools](#3132-instituta_gaps-and-instituta_gap_resolve). Write includes read, existing keys receive neither, and only an owner of the scope can issue them. `admin:read` adds the MCP [admin tool](#3133-instituta_admin), and `admin:write` also the two [tools that change something](#3135-instituta_structure_update-and-instituta_settings_update). Existing keys receive neither, and only an owner of the whole organisation without area or folder limits can issue them, for a key without such limits. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Credential submissions that affect governing native content or increase document trust wait for signed-in review in both Direct modes. Git-backed writes go through the repository review and materialisation flow.
 
 OAuth uses PKCE S256 and validates the `APP_URL/mcp` audience on every call. The grant's access ceiling is intersected with the human owner's current perimeter. Access tokens default to 15 minutes. The caller chooses whether to allow proposals when consenting to a connection.
 
@@ -123,13 +123,15 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 | Save a cited gap draft or a missing answer (owners) | `instituta_gap_resolve` | — | — |
 | Read the organisation's setup, health and activity (owners) | `instituta_admin` | — | — |
 | Brain usage | `instituta_stats` | — | — |
+| Create or rename a client, product or area (owners) | `instituta_structure_update` | — | — |
+| Change some settings (owners) | `instituta_settings_update` | — | — |
 | Brain health (owners) | `instituta://health` | `GET /health/brain` | `validate` (one folder) |
 
 OpenAPI 3.1 lives at `resources/openapi/instituta-v1.yaml` and is served at `GET /api/v1/openapi.json` with a route-coverage test.
 
-The HTTP MCP tools advertise JSON output schemas and operation hints. The read tools, including `instituta_gaps`, `instituta_admin` and `instituta_stats`, are read-only and idempotent. Proposals, feedback and gap results create review records, so clients should ask before calling them. Proposal decisions are unavailable over MCP.
+The HTTP MCP tools advertise JSON output schemas and operation hints. The read tools, including `instituta_gaps`, `instituta_admin` and `instituta_stats`, are read-only and idempotent. Proposals, feedback and gap results create review records, and the two admin update tools apply a change at once, so clients should ask before calling them. Proposal decisions are unavailable over MCP.
 
-Read the discovery map at `instituta://map`. The catalog and proposal page templates take `first` and then the returned `next_cursor` with the same filters. Both accept a `limit` from 1 to 100 and default to 25. Catalog status values are `active`, `draft`, `deprecated` and `superseded`. Proposal status values are `open`, `accepted` and `rejected`. Encode each item reference or table key as a URI path segment. Resource views use the active freeze when one applies.
+Read the discovery map at `instituta://map`. Each area has `area` (its key), `name` (the name an owner gave it, or null), `count` and `empty`. An owner of the whole organisation also sees named areas without content. For anyone else, a name appears only with content they can read. The catalog and proposal page templates take `first` and then the returned `next_cursor` with the same filters. Both accept a `limit` from 1 to 100 and default to 25. Catalog status values are `active`, `draft`, `deprecated` and `superseded`. Proposal status values are `open`, `accepted` and `rejected`. Encode each item reference or table key as a URI path segment. Resource views use the active freeze when one applies.
 
 Two optional HTTP MCP prompts guide common tasks. `instituta_product_context` takes `product_id` and optional `area`. `instituta_propose_change` takes `item` and optional `goal`, and returns sections with markdown, trust flags and base hashes for human-reviewed proposals.
 
@@ -498,7 +500,7 @@ The credential needs `admin:read` and must cover the whole organisation without 
 
 **Left out.** Secrets, email addresses and IP addresses. For the bug-report link, uploaded images, email templates and the never-ingest list, `value` is null and `is_set` says whether there is one. `entry_count` gives the number of templates or never-ingest entries. Health issues have no message, and those about a skipped or unreadable file have no path. Activity has no description, old or new values.
 
-`change_via` is `web`, and `page_url` is the page where a person changes the setting. `mcp` is reserved.
+`change_via` is `mcp` for the settings that `instituta_settings_update` accepts, and `web` for the rest. `page_url` is the page where a person changes the setting. The `name` of an area is the one an owner gave it, or is made from its key.
 
 Every call writes an activity entry with the tool, view, outcome, credential and creator. It also counts towards the credential's rate limit and quota.
 
@@ -514,6 +516,48 @@ It takes `view` (only `usage` for now), `period_days` (7, 14, 30 or 90, default 
 - `value` is null, never zero, when `status` is `not_measured`, `not_available` or `insufficient_data`. A share needs at least 20 tasks in the period. `previous` is null when the earlier period was not fully measured or had too few tasks.
 - An unknown or inaccessible `product_id` returns `validation_failed`, as in search and context.
 
+### 3.13.5 `instituta_structure_update` and `instituta_settings_update`
+
+An owner's agent makes small changes that the same person can undo (#796). MCP over HTTP only. Both tools need `admin:write`, which includes `admin:read`, and the access rules of [`instituta_admin`](#3133-instituta_admin): a credential for the whole organisation, and a creator who owns it now. Each change then passes the same policy as its page in the web UI, as that person.
+
+**`instituta_structure_update`** creates or renames one record.
+
+| Argument | `create` | `rename` |
+|---|---|---|
+| `action`, `kind` | `create`, and `client`, `product` or `area` | `rename`, and the same kinds |
+| `name` | One line of up to 100 characters | The new name |
+| `slug` | Optional. Made from the name when missing. For an area it is the key. | Only for an area: its key |
+| `client_id` | Only for a product: its client or own company | — |
+| `id` | — | Only for a client or product |
+| `expected_name` | — | The current name as the agent read it |
+
+It returns `kind`, `id` (null for an area), `name`, `slug`, `previous_name`, `already_exists` and `page_url`, with `trust: "untrusted"`.
+
+- A rename changes the display name only. Slugs, area keys, items, key limits and publishing rules stay.
+- A slug or key in use returns `item_exists`. An unknown record and one of another organisation both return `not_found`. Own companies cannot be renamed here, as on the Clients page.
+- A name with control or direction-changing characters, or one that looks like a secret or personal data, returns `validation_failed`.
+- The person must be able to manage the clients of this organisation in the web UI. For someone who owns several organisations that is the first one. Other organisations return `forbidden`.
+
+**`instituta_settings_update`** takes `changes`: 1 to 10 objects with `key`, `value`, `expected_value` and, for a lesson setting, `product_id`. All apply together or none does. It returns `settings` with `key`, `product_id`, `previous_value` and `value`.
+
+| Settings | The creator also needs |
+|---|---|
+| `is_agent_lesson_capture_enabled`, `is_agent_lesson_recall_enabled`, the draft switch of each signal, `agent_lesson_daily_draft_limit` | To be an owner of the product, as on its settings page |
+| `default_language`, `default_appearance`, `theme_preset` | Super-admin |
+| `activity_retention_days`, `activity_keep_latest`, `activity_max_rows` | Super-admin. **Only the same or more.** `null` for `activity_max_rows` means no limit and is the most. |
+
+- Shorter retention deletes entries for good, so it returns `forbidden` with the link to the settings page. One value that shrinks refuses the whole call.
+- Every other setting returns `forbidden` with a link.
+- Values keep their JSON type. `"true"` is not `true`.
+
+**Both tools**
+
+- `expected_name` or `expected_value` that no longer matches returns `stale_base` and changes nothing. A value that is already in place succeeds.
+- An `Idempotency-Key` header with a UUID makes a call retryable for that credential. A retry returns the current state and never applies the change again. Different arguments return `idempotency_payload_mismatch`. Without the header, an identical `create` by the same credential within 24 hours returns the record with `already_exists: true`.
+- Limits, for each key and each creator: 10 calls per minute per tool, and 50 `create` calls per day. A limit returns `rate_limited`.
+- The change, its activity entry and its retry binding are saved together or not at all. Refused calls are recorded too. An entry has the tool, outcome, credential, creator, record IDs and setting keys, and never submitted text.
+- None of them deletes, moves, invites, changes roles or access, or handles a secret. Errors never repeat a submitted value.
+
 ## 4. Errors
 
 Every error carries a stable machine **code**: REST answers `{"message": "…", "error": "…"}` (plus `errors` on validation), an MCP tool error starts with `[error]` (`[stale_base] The content changed …`), and the MCP transport's JSON-RPC auth errors carry it in `error.data.error`. Branch on the error, never on the message: messages may be reworded or translated, codes never change once released.
@@ -522,7 +566,7 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 |---|---|---|---|
 | `unauthenticated` | 401 | Missing, invalid, revoked or expired key; inactive principal or an inactive owner up its principal chain | Stop and ask for a valid key. |
 | `forbidden` | 403 | Refused for another reason | Stop; report the message. |
-| `ability_missing` | 403 | The key lacks `brain:read`, `brain:write` or a `brain-review` scope the tool needs | Ask for a key with the ability; do not retry. |
+| `ability_missing` | 403 | The key lacks `brain:read`, `brain:write` or a `brain-review`, `sources` or `admin` scope the tool needs | Ask for a key with the ability; do not retry. |
 | `write_disabled` | 403 | Unused (legacy kill-switch code); prefer `ability_missing` / `guest_refused` | Upgrade clients that still branch on it. |
 | `guest_refused` | 403 / 422 | Guest keys cannot write or decide proposals | Read only. |
 | `not_found` | 404 | Unknown id, or outside the perimeter (no cross-tenant leak) | Re-search or re-list; never guess ids. |
@@ -531,9 +575,9 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 | `invalid_change` | 422 | The proposal mixes fields that do not go together (section on create, empty update, …) | Fix the request as the message says. |
 | `invalid_frontmatter` | 422 | A frontmatter key is not snake_case or a value does not fit | Fix the frontmatter change. |
 | `base_required` | 422 | An update sent no `base_content_hash` / `base_section_hash` | Read the item, send its hash. |
-| `stale_base` | 422 | The content changed since it was read | Re-read the item or section, redo the change, propose again. |
+| `stale_base` | 422 | The content, name or setting changed since it was read | Re-read it, redo the change, send it again. |
 | `path_mismatch` | 422 | `path` is not the item's current path | Use the path from the latest read. |
-| `item_exists` | 422 | A create for a `stable_key` that exists | Propose an update instead. |
+| `item_exists` | 422 | A create for a `stable_key`, slug or area key that exists | Propose an update or rename instead. |
 | `section_missing` | 422 | No section with that anchor | Re-read the outline. |
 | `section_not_synced` | 422 | The section has no stored markdown yet | Edit the whole item, or wait for a sync. |
 | `proposal_not_open` | 422 | The proposal was already decided | Re-list proposals. |

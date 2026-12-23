@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Mcp;
 
+use App\Actions\ApplyMcpSettingsChangeAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\BrainGrantData;
@@ -69,7 +70,7 @@ final readonly class McpAdminReadService
      * key. A credential with a limit reads these only, so a new event stays hidden until it is listed.
      */
     private const array STRUCTURAL_EVENTS = [
-        'client.created', 'client.updated', 'product.created', 'product.updated',
+        'client.created', 'client.updated', 'product.created', 'product.updated', 'area.created', 'area.updated',
         'export.completed', 'offboarding.exported', 'offboarding.erased',
         'organisation_invitation_created', 'organisation_invitation_resent', 'organisation_invitation_revoked', 'organisation_invitation_accepted',
         'groups_synced', 'members_synced', 'roles_synced', 'permissions_synced', 'brain_access_synced',
@@ -165,9 +166,9 @@ final readonly class McpAdminReadService
                 // Areas belong to the organisation, so only the first page carries them.
                 'areas' => $cursor !== null ? [] : array_map(static fn (array $area): array => [
                     'key' => $area['area'],
-                    'name' => Str::headline($area['area']),
+                    'name' => $area['name'] ?? Str::headline($area['area']),
                     'item_count' => $area['count'],
-                ], $this->readNarrowest($actor, static fn (PerimeterData $perimeter): array => app(BrainMapService::class)->areas($perimeter))),
+                ], $this->readNarrowest($actor, static fn (PerimeterData $perimeter): array => app(BrainMapService::class)->areas($perimeter, isForOwner: true))),
             ],
             'next_cursor' => $nextCursor,
         ];
@@ -416,7 +417,7 @@ final readonly class McpAdminReadService
      * @param  Closure(PerimeterData): TResult  $read
      * @return TResult
      */
-    private function readNarrowest(McpReviewActorData $actor, Closure $read): mixed
+    public function readNarrowest(McpReviewActorData $actor, Closure $read): mixed
     {
         $personLevel = $actor->personPerimeter->maxVisibility;
         $keyLevel = $actor->keyPerimeter->maxVisibility;
@@ -501,7 +502,8 @@ final readonly class McpAdminReadService
             'value' => $value,
             'is_set' => $isSet,
             'entry_count' => $entryCount,
-            'change_via' => 'web',
+            // The person's own rights and, for retention, the direction still decide.
+            'change_via' => in_array($key, ApplyMcpSettingsChangeAction::keys(), true) ? 'mcp' : 'web',
             'page_url' => $pageUrl,
         ];
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
 use App\Data\BrainCallUsageData;
+use App\Models\BrainArea;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
@@ -96,3 +97,26 @@ it('fits a phone in dark mode without scrolling sideways', function (string $rou
     'value' => ['dashboard.value', 'Review cost'],
     'activity' => ['dashboard.activity', 'Never used in 90 days'],
 ]);
+
+it('lets an owner create and rename an area', function (): void {
+    $this->actingAs(valueDashboardOwner());
+
+    $page = visit(route('dashboard', absolute: false))
+        ->click('Manage areas')
+        ->fill('#manage_area_name', 'Recipes')
+        // The dialog fades in, and axe would measure its half-transparent colours.
+        ->wait(0.5)
+        ->assertNoAccessibilityIssues()
+        ->click('Create area')
+        ->waitForText('Area created.')
+        ->click('Manage areas')
+        ->click('#manage_area_key')
+        ->click(Selector::getByRoleSelector('option', ['name' => 'Rules', 'exact' => true]))
+        ->assertSee('The key stays rules.')
+        ->fill('#manage_area_name', 'House rules')
+        ->click('Rename area')
+        ->waitForText('Area renamed.');
+
+    $page->assertSee('House rules')->assertNoJavaScriptErrors();
+    expect(BrainArea::query()->orderBy('key')->pluck('name', 'key')->all())->toBe(['recipes' => 'Recipes', 'rules' => 'House rules']);
+});

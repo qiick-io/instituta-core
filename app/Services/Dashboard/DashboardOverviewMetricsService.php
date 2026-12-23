@@ -55,7 +55,7 @@ final class DashboardOverviewMetricsService
      *
      * @return array{
      *     contentStats: array{items_count: int, sections_count: int, links_count: int, areas_covered: int, areas_total: int},
-     *     areaCounts: list<array{area: string, count: int}>,
+     *     areaCounts: list<array{area: string, name: string|null, count: int}>,
      *     sources: list<array{id: string, name: string, provider: string, sync_status: string, last_synced_at: string|null, items_count: int}>,
      *     proposals: array{open_count: int, recent: list<array{id: string, title: string|null, action: string, area: string|null, created_at: string|null}>},
      *     apiKeys: array{active_count: int, expiring_soon_count: int}|null,
@@ -98,7 +98,7 @@ final class DashboardOverviewMetricsService
     /**
      * Areas that hold content, largest first (the empty ones are the map's gaps).
      *
-     * @return list<array{area: string, count: int}>
+     * @return list<array{area: string, name: string|null, count: int}>
      */
     public function areaCounts(PerimeterData $perimeter): array
     {
@@ -108,7 +108,7 @@ final class DashboardOverviewMetricsService
         ));
         usort($areas, fn (array $left, array $right): int => $right['count'] <=> $left['count']);
 
-        return array_map(fn (array $area): array => ['area' => $area['area'], 'count' => $area['count']], $areas);
+        return array_map(fn (array $area): array => ['area' => $area['area'], 'name' => $area['name'], 'count' => $area['count']], $areas);
     }
 
     /**
@@ -223,7 +223,7 @@ final class DashboardOverviewMetricsService
         return $rows;
     }
 
-    /** @return list<array{area: string, count: int, empty: bool}> */
+    /** @return list<array{area: string, name: string|null, count: int, empty: bool}> */
     private function areas(PerimeterData $perimeter): array
     {
         return $this->map->areasFromCounts($perimeter, $this->authorisedItems($perimeter)->countBy('area'));

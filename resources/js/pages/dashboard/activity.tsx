@@ -30,6 +30,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { useAreaLabel } from '@/hooks/use-area-label';
 import { formatNumber } from '@/lib/format';
 import { activity as activityRoute } from '@/routes/dashboard';
 import { show as explorerShow } from '@/routes/explorer';
@@ -112,12 +113,6 @@ export default function DashboardActivity(props: ActivityProps) {
     );
 }
 
-function useAreaName() {
-    const { t } = useTranslation();
-
-    return (area: string) => t(`brain.areas.${area}`, { defaultValue: area });
-}
-
 function ItemLink({ id, title }: { id: string; title: string }) {
     return (
         <Link
@@ -138,7 +133,7 @@ function UsedParts({
     measure: ActivityMeasure;
 }) {
     const { t } = useTranslation();
-    const areaName = useAreaName();
+    const areaName = useAreaLabel();
     const title = t('dashboard.brainActivity.heatmapTitle');
     const measuredSince =
         activity.measured_since === null
@@ -343,7 +338,7 @@ function itemRow(item: ActivityItem, dayCount: number, firstMeasured: number) {
 
 function UnusedParts({ unused }: { unused: UnusedItems }) {
     const { t } = useTranslation();
-    const areaName = useAreaName();
+    const areaName = useAreaLabel();
     const title = t('dashboard.brainActivity.unusedTitle');
 
     return (

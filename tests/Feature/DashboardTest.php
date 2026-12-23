@@ -105,7 +105,7 @@ it('shows an owner the content, sources, proposals, keys and activity of their o
                 ->where('contentStats.items_count', 3)
                 ->where('contentStats.sections_count', 3)
                 ->where('contentStats.areas_covered', 1)
-                ->where('areaCounts', [['area' => 'rules', 'count' => 3]])
+                ->where('areaCounts', [['area' => 'rules', 'name' => null, 'count' => 3]])
                 ->has('sources', 1)
                 ->where('sources.0.id', $acmeSource->id)
                 ->where('sources.0.items_count', 3)
@@ -176,7 +176,7 @@ it('counts a large brain without binding every item to one statement', function 
             ->loadDeferredProps('overview', fn (Assert $deferred) => $deferred
                 ->where('contentStats.items_count', 1001)
                 ->where('contentStats.sections_count', 1)
-                ->where('areaCounts', [['area' => 'rules', 'count' => 1001]])
+                ->where('areaCounts', [['area' => 'rules', 'name' => null, 'count' => 1001]])
                 ->where('sources.0.items_count', 1001)));
 
     expect($largestBindingCount)->toBeLessThanOrEqual(BrainMapService::ITEM_ID_BATCH_SIZE);

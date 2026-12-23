@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Brain;
 
 use App\Http\Controllers\Controller;
+use App\Services\BrainAreaService;
 use App\Services\BrainGraphService;
 use App\Services\BrainSourcesService;
 use App\Services\SessionPerimeterService;
@@ -25,6 +26,7 @@ final class GraphController extends Controller
         private readonly SessionPerimeterService $sessions,
         private readonly BrainGraphService $graph,
         private readonly BrainSourcesService $sources,
+        private readonly BrainAreaService $areaNames,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -50,6 +52,8 @@ final class GraphController extends Controller
             ),
             'nodes' => fn (): array => $readGraph()['nodes'],
             'edges' => fn (): array => $readGraph()['edges'],
+            'areaNames' => fn (): object => (object) ($perimeter === null ? []
+                : $this->areaNames->names($perimeter, array_values(array_unique(array_column($readGraph()['nodes'], 'area'))))),
             'hasPerimeter' => $perimeter !== null,
             'hasSources' => $this->sources->hasSources($perimeter),
             'sourceCreation' => fn (): ?array => $this->sources->creationOptions($perimeter),

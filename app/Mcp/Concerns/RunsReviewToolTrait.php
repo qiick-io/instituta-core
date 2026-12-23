@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Mcp\Concerns;
 
+use App\Data\IdempotencyKeyData;
 use App\Data\McpReviewActorData;
 use App\Enums\ApiKeyScopeEnum;
+use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
+use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpReviewAccessService;
 use Closure;
 use Laravel\Mcp\Request;
@@ -105,5 +108,19 @@ trait RunsReviewToolTrait
                 'channel' => 'mcp',
             ]);
         $this->hasAudited = $outcome === 'ok';
+    }
+
+    /** @param array<string, mixed> $arguments */
+    protected function idempotency(#[\SensitiveParameter] array $arguments): ?IdempotencyKeyData
+    {
+        $header = trim((string) request()->header(IdempotencyKeyService::HEADER));
+        if ($header === '') {
+            return null;
+        }
+
+        $key = app(IdempotencyKeyService::class)->canonicalKey($header)
+            ?? throw new ContractException(ContractErrorCodeEnum::IdempotencyKeyInvalid, 'The Idempotency-Key must be a UUID.');
+
+        return new IdempotencyKeyData($key, hash_hmac('sha256', json_encode($arguments, JSON_THROW_ON_ERROR), config()->string('app.key')));
     }
 }

@@ -48,6 +48,8 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     /** The in-app assistant: off until an administrator turns it on, so no provider is called before. */
     public const string AI_ASSISTANT_ENABLED = 'is_ai_assistant_enabled';
 
+    public const string ACTIVITY_RETENTION_DAYS = 'activity_retention_days';
+
     /** Newest activity entries kept in each log, even past the maximum age. */
     public const string ACTIVITY_KEEP_LATEST = 'activity_keep_latest';
 
@@ -178,7 +180,21 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             return $this->values;
         }
 
-        $stored = $this->instanceAppQuery()->pluck('value', 'key')->all();
+        return $this->values = $this->withDefaults($this->instanceAppQuery()->pluck('value', 'key')->all());
+    }
+
+    /** Reads the values again under lock, so a change can depend on them until its transaction ends. */
+    public function reloadForUpdate(): void
+    {
+        $this->values = $this->withDefaults($this->instanceAppQuery()->useWritePdo()->lockForUpdate()->pluck('value', 'key')->all());
+    }
+
+    /**
+     * @param  array<string, mixed>  $stored
+     * @return array<string, mixed>
+     */
+    private function withDefaults(array $stored): array
+    {
         $values = array_merge($this->defaults(), $stored);
 
         // An instance that already chose a longer history must not lose it to the default entry limit.
@@ -186,7 +202,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             $values[self::ACTIVITY_MAX_ROWS] = null;
         }
 
-        return $this->values = $values;
+        return $values;
     }
 
     /**
