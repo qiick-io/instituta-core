@@ -37,8 +37,11 @@ export function InvitationCreateForm({
     products: ScopeOption[];
 }) {
     const { t } = useTranslation();
+    // Never a role with more rights by default: without Reader the person has to choose.
     const [selectedRoles, setSelectedRoles] = useState<string[]>(
-        roles[0] ? [roles[0].name] : [],
+        roles
+            .filter((role) => role.name === 'reader')
+            .map((role) => role.name),
     );
     const [scopeKind, setScopeKind] = useState<
         'organisation' | 'company' | 'product'
@@ -134,7 +137,8 @@ export function InvitationCreateForm({
                                 setProductId('');
                             }}
                         >
-                            <SelectTrigger>
+                            <SelectTrigger
+ aria-label={t('invitations.scope')}>
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -162,7 +166,8 @@ export function InvitationCreateForm({
                                 value={companyId}
                                 onValueChange={setCompanyId}
                             >
-                                <SelectTrigger>
+                                <SelectTrigger
+ aria-label={t('invitations.company')}>
                                     <SelectValue
                                         placeholder={t('invitations.company')}
                                     />
@@ -193,7 +198,8 @@ export function InvitationCreateForm({
                                 value={productId}
                                 onValueChange={setProductId}
                             >
-                                <SelectTrigger>
+                                <SelectTrigger
+ aria-label={t('invitations.product')}>
                                     <SelectValue
                                         placeholder={t('invitations.product')}
                                     />

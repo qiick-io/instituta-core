@@ -29,6 +29,7 @@ final class IndexActivityLogRequest extends FormRequest
     {
         return [
             'search' => ['nullable', 'string', 'max:255'],
+            ...array_fill_keys(['event', 'log_name', 'date_from', 'date_to', 'subject_type', 'subject_id'], ['nullable', 'string']),
             'page' => ['nullable', 'integer', 'min:1'],
         ];
     }

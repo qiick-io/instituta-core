@@ -74,12 +74,26 @@ final class EvalAssessmentService
             }
         }
 
+        if (isset($case['required_rule_paths'])) {
+            $rules = $payload['rules'] ?? null;
+            if (! is_array($rules) || array_diff($case['required_rule_paths'], array_column(array_column($rules, 'citation'), 'path')) !== []) {
+                $failures[] = 'missing_governing_rule';
+            }
+        }
+
         if (isset($case['omitted_rule_paths'])) {
             $omitted = $payload['omitted'] ?? [];
             $omittedRules = is_array($omitted) ? array_filter($omitted, static fn (mixed $row): bool => is_array($row) && ($row['kind'] ?? null) === 'rule') : [];
             if (array_column($omittedRules, 'path') !== $case['omitted_rule_paths']
                 || array_filter($omittedRules, static fn (array $row): bool => ! Str::isUuid($row['item'] ?? null) || ($row['reason'] ?? null) !== 'budget') !== []) {
                 $failures[] = 'unexpected_omitted_rules';
+            }
+        }
+
+        foreach ($case['evidence_sections'] ?? [] as $reference) {
+            $index = array_search($reference, $ranked, true);
+            if ($index === false || ($rows[$index]['authority'] ?? null) !== 'evidence') {
+                $failures[] = 'unexpected_section_authority';
             }
         }
 

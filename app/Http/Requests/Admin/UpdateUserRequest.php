@@ -31,8 +31,8 @@ class UpdateUserRequest extends StoreUserRequest
     public function rules(): array
     {
         return [
-            'first_name' => ['required', 'string', 'max:255'],
-            'last_name' => ['nullable', 'string', 'max:255'],
+            'first_name' => ['required', ...User::NAME_RULES],
+            'last_name' => ['nullable', ...User::NAME_RULES],
             'username' => self::usernameRules($this->target()->id),
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique(User::class)->ignore($this->target())],
             'password' => ['nullable', 'string', $this->passwordRule()],

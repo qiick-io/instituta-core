@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ProposalActionEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\Source;
@@ -23,6 +24,7 @@ final readonly class ProposalDestinationService
         private BrainPerimeterQueryService $perimeters,
         private GitSourceSyncService $git,
         private ResolveGitAuthService $auth,
+        private PerimeterScopeColumnsService $scopeColumns,
     ) {}
 
     public function forCreate(PerimeterData $perimeter, ProposeBrainChangeData $payload, string $organisationId, ?string $companyId, ?string $productId): Source
@@ -61,6 +63,20 @@ final readonly class ProposalDestinationService
             ->where('selection_key', hash('sha256', SourceProviderEnum::Native->value))->value('id');
 
         return $this->checked($sources, $nativeId, $perimeter, $payload);
+    }
+
+    /** Whether a create at this path would reach the native store of the scope, at the visibility it would get. */
+    public function allowsNativeCreate(PerimeterData $perimeter, string $path): bool
+    {
+        [$organisationId, $companyId, $productId] = $this->scopeColumns->columnsFor($perimeter);
+        $source = Source::query()->useWritePdo()->where('organisation_id', $organisationId)
+            ->where('company_id', $companyId)->where('product_id', $productId)->where('scope_type', $perimeter->scopeType)
+            ->where('provider', SourceProviderEnum::Native)->where('selection_key', hash('sha256', SourceProviderEnum::Native->value))
+            ->where('ingest_state', 'active')->where('content_state', 'visible')->first();
+
+        return $source !== null && $this->allowsCreate($perimeter, new ProposeBrainChangeData(
+            action: ProposalActionEnum::Create, stableKey: '', title: '', path: $path, area: null, body: null, sourceId: null, target: 'native',
+        ), $source);
     }
 
     /** @param Builder<Source> $sources */

@@ -15,6 +15,7 @@ use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemSection;
+use App\Models\Principal;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
@@ -28,6 +29,8 @@ use App\Policies\SettingPolicy;
 use App\Policies\UserGroupPolicy;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ActivityRetentionService;
+use App\Services\ApiKeyAuthorizerService;
+use App\Services\ApiKeyRepositoryService;
 use App\Services\AuditActorResolverService;
 use App\Services\Authorization\AccessSupportService;
 use App\Services\Authorization\BrainAuthorizationMemoService;
@@ -86,8 +89,13 @@ use Qiick\Access\Contracts\TeamContextContract;
 use Qiick\Access\Contracts\TwoFactorPolicyContract;
 use Qiick\Access\Contracts\TwoFactorResponderContract;
 use Qiick\Access\Laravel\SpatieTeamContext;
+use Qiick\Access\Principals\Principal as AccessPrincipal;
 use Qiick\Access\Resources\ResourceRegistryService;
 use Qiick\AiConversations\Contracts\ConversationPolicyContract;
+use Qiick\ApiKeys\ApiKeyAuthenticationService;
+use Qiick\ApiKeys\Contracts\ApiKeyRepositoryContract;
+use Qiick\ApiKeys\Contracts\KeyAuthorizerContract;
+use Qiick\ApiKeys\Contracts\ScopeVocabularyContract;
 use Qiick\Audit\Contracts\AuditActorResolverContract;
 use Qiick\Settings\Contracts\SettingsChangeRecorderContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
@@ -127,6 +135,14 @@ class AppServiceProvider extends ServiceProvider
         $this->app->alias(BrainGrantGovernanceService::class, ResourceGrantGovernanceContract::class);
         $this->app->alias(BrainGrantGovernanceService::class, ResourceRoleDelegationContract::class);
         $this->app->singleton(ResourceRegistryService::class, fn (): ResourceRegistryService => $this->app->make(BrainResourceRegistryService::class)->registry());
+
+        $this->app->bind(ApiKeyRepositoryContract::class, ApiKeyRepositoryService::class);
+        $this->app->scoped(ApiKeyAuthorizerService::class);
+        $this->app->alias(ApiKeyAuthorizerService::class, KeyAuthorizerContract::class);
+        $this->app->alias(ApiKeyAuthorizerService::class, ScopeVocabularyContract::class);
+        // Zero turns the default limit off.
+        $this->app->when(ApiKeyAuthenticationService::class)->needs('$defaultRateLimitPerMinute')
+            ->give(static fn (): int => max(0, (int) config('api.default_rate_limit_per_minute', 60)));
 
         foreach ([ActiveUsersContract::class, AuthorizationResponderContract::class, RoleCatalogContract::class, TwoFactorPolicyContract::class, TwoFactorResponderContract::class] as $contract) {
             $this->app->alias(AccessSupportService::class, $contract);
@@ -261,6 +277,11 @@ class AppServiceProvider extends ServiceProvider
 
     protected function registerAuthActivityListeners(): void
     {
+        // The access package creates a member's principal through its own model, with the full name.
+        AccessPrincipal::creating(static function (AccessPrincipal $principal): void {
+            $principal->name = mb_substr($principal->name, 0, Principal::NAME_MAX_LENGTH);
+        });
+
         Event::listen(Login::class, function (Login $event): void {
             if (! $event->user instanceof User) {
                 return;
@@ -269,6 +290,10 @@ class AppServiceProvider extends ServiceProvider
             if ($event->guard === 'web' && app(Request::class)->hasSession()) {
                 app(Request::class)->session()->put(EnsureActiveBrowserSessionMiddleware::VERSION, $event->user->browser_session_version);
             }
+
+            // Without model events: a sign-in is not a change of the account.
+            User::query()->whereKey($event->user->id)->toBase()
+                ->update(['last_login_at' => now(), 'last_login_ip' => app(Request::class)->ip()]);
 
             activity()
                 ->causedBy($event->user)

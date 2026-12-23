@@ -25,6 +25,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AgentLessonService;
+use App\Services\AgentLessonTaskRecordService;
 use App\Services\NativeProposalIntakeService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalContentScreeningService;
@@ -51,6 +52,7 @@ final readonly class PublishNativeProposalAction
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The source is being moved. Re-read its scope and retry after the move finishes.');
         }
 
+        $this->screening->assertNoInlineCredentials([(string) $note]);
         $lessons = app(AgentLessonService::class);
         $lesson = $lessons->forPublication($proposal, $source, $directActor === null ? $reviewerId : null, $lessonReviewHash, $reviewerPerimeter);
         $isCreate = $proposal->action === ProposalActionEnum::Create;
@@ -186,6 +188,10 @@ final readonly class PublishNativeProposalAction
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The native revision is no longer available for restore.');
         }
         $this->screening->assertSafe([$body, $title, $proposal->path, $proposal->area, $proposal->stable_key]);
+        if (AgentLessonTaskRecordService::isTaskRecordPath($proposal->path)) {
+            // The whole text, so a section edit, a restore or a draft from an earlier version cannot carry one in.
+            $this->screening->assertNoInlineCredentials([$body, $title, (string) $proposal->area]);
+        }
 
         return $body;
     }

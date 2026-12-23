@@ -291,7 +291,8 @@ it('resolves every reference to one task record and refuses records outside the 
     $refusals = array_map(fn (string $reference) => submitDraft(['takeaway' => 'Another takeaway.', 'occurrence_ref' => $reference])
         ->assertJsonPath('result.isError', true)->json('result.content.0.text'), $hidden);
     // Missing and inaccessible records are indistinguishable.
-    expect(array_unique($refusals))->toBe(['[not_found] occurrence_ref is not a task record in your perimeter.']);
+    expect(array_unique($refusals))->toHaveCount(1)
+        ->and($refusals[0])->toStartWith('[not_found] occurrence_ref is not a task record in your perimeter.');
     $this->assertDatabaseCount('proposals', 1);
 });
 

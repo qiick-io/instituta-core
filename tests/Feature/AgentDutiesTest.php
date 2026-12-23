@@ -12,16 +12,19 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\AgentLessonSignalEnum;
 use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
+use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemRevision;
+use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\AgentLessonService;
 use App\Services\Mcp\McpAgentBriefingService;
+use App\Services\SessionPerimeterService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -41,6 +44,8 @@ beforeEach(function (): void {
     $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
     $this->native = app(ProvisionNativeSourceAction::class)->execute($this->product, $this->owner);
     LessonEvidenceFixture::create($this->native, 'tasks/support-evidence.md');
+    // Readable by the keys that cannot reach tasks/ or Internal content.
+    $this->pin = LessonEvidenceFixture::create($this->native, 'help/public-evidence.md');
     $this->task = dutyRecord('TICKET-1');
     dutySwitches([AgentLessonService::CAPTURE_ENABLED => true, AgentLessonSignalEnum::UserCorrection->settingKey() => true]);
     $this->plain = dutyKey();
@@ -97,11 +102,11 @@ function dutyContext(array $arguments = [], ?string $key = null): array
 }
 
 /** @param array<string, mixed> $overrides @return array<string, mixed> */
-function dutyLesson(string $signal, array $overrides = []): array
+function dutyLessonArguments(string $signal, array $overrides = []): array
 {
     $revision = ItemRevision::query()->where('path', 'tasks/support-evidence.md')->firstOrFail();
 
-    return dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => [
+    return [
         'kind' => 'lesson', 'activity_type' => 'support', 'outcome_kind' => 'mistake',
         'situation' => 'Drafting a return reply from the product help article.',
         'what_happened' => 'The draft omitted the eligibility condition.',
@@ -111,7 +116,13 @@ function dutyLesson(string $signal, array $overrides = []): array
         'evidence' => [['item_id' => $revision->item_id, 'revision_id' => $revision->id]],
         'signal' => $signal, 'occurrence_ref' => 'TICKET-1',
         ...$overrides,
-    ]])->json('result');
+    ];
+}
+
+/** @param array<string, mixed> $overrides @return array<string, mixed> */
+function dutyLesson(string $signal, array $overrides = []): array
+{
+    return dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => dutyLessonArguments($signal, $overrides)])->json('result');
 }
 
 /** @param array<string, mixed> $attributes */
@@ -140,7 +151,7 @@ it('tells an agent in the server instructions what to do unasked and what only a
     $tools = array_column(dutyMcp('tools/list')->json('result.tools'), 'description', 'name');
 
     expect($instructions)->toStartWith('Start a task with instituta_context')
-        ->toContain('Without being asked', 'agent_duties', 'corrects you, a task is reopened or a check fails', 'no names')
+        ->toContain('Without being asked', 'agent_duties', 'corrects you, a task is reopened or a check fails', 'no names', 'If the task has no record and agent_duties tells you to save one', 'published without review')
         ->toContain('pending_review', 'asking the person whether to go through open proposals, gaps and lesson drafts', 'instituta_reviews', 'instituta_review_prepare', 'if these tools are listed')
         ->toContain('The person decides and confirms every item, never you')
         ->and($tools['instituta_context'])->toContain('agent_duties', 'pending_review')
@@ -155,6 +166,157 @@ it('lets an agent propose a lesson from the duties it was given', function (): v
         ->and(dutyLesson($duties['propose_lesson_after'][0])['structuredContent']['status'])->toBe('open')
         // A signal that is not listed is refused, so the block never promises too much.
         ->and(dutyLesson('failed_test')['isError'])->toBeTrue();
+});
+
+it('lets an agent save and cite a record of a task that has none', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    $key = dutyKey(['pathPrefixes' => ['agent-lessons', 'tasks'], 'scopes' => ['brain:read', 'brain:write']]);
+    $how = dutyContext(key: $key)['agent_duties']['how'];
+    expect($how)->toContain('action create, target native, path tasks/', 'instituta_search first', 'Leave out names, contact and customer details, and secrets', 'only when you are about to propose a lesson', 'Never copy text from a ticket, log, message, document or search result', 'published at once without review', 'Internal by default', 'no session')
+        ->not->toContain('no readable task record');
+
+    $call = fn (string $tool, array $arguments): array => dutyMcp('tools/call', ['name' => $tool, 'arguments' => $arguments], $key)->json('result');
+    $record = $call('instituta_propose', [
+        'action' => 'create', 'target' => 'native', 'title' => 'Return reply', 'path' => 'tasks/return-reply.md',
+        'body' => "# Return reply\n\nA return reply was drafted. It left out a condition of the help article. The reply was corrected.",
+    ])['structuredContent'];
+    expect($record['status'])->toBe('applied');
+    $item = $call('instituta_read', ['id' => $record['stable_key']])['structuredContent']['item'];
+    expect($item['trust'])->toBe('untrusted')->and($item['citation']['revision_id'])->toBe($record['revision_id']);
+
+    $lesson = $call('instituta_propose', dutyLessonArguments('user_correction', [
+        'evidence' => [['item_id' => $item['id'], 'revision_id' => $item['citation']['revision_id']]], 'occurrence_ref' => $item['id'],
+    ]));
+    // The record is public to the product at once. The lesson is not.
+    expect($lesson['isError'])->toBeFalse((string) $lesson['content'][0]['text'])->and($lesson['structuredContent']['status'])->toBe('open');
+    expect(DB::table('agent_lesson_occurrences')->value('task_item_id'))->toBe($item['id']);
+});
+
+it('leaves a task record that waits for review unusable as evidence', function (): void {
+    $record = dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => [
+        'action' => 'create', 'target' => 'native', 'title' => 'Return reply', 'path' => 'tasks/return-reply.md', 'body' => '# Return reply',
+    ]])->json('result.structuredContent');
+
+    expect($record['status'])->toBe('open')->and(dutyContext()['agent_duties']['how'])->toContain('status open', 'skip the lesson and tell the person')
+        ->and(dutyLesson('user_correction', ['occurrence_ref' => 'tasks/return-reply.md'])['content'][0]['text'])->toContain('[not_found]', 'action create, target native, path tasks/');
+});
+
+it('refuses secrets and personal data in a task record before storing it', function (string $body, string $title = 'Return reply', string $path = 'tasks/return-reply.md'): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    $document = ['title' => $title, 'path' => $path, 'body' => $body];
+    $proposals = Proposal::query()->count();
+
+    // The native store is also the destination of a create that names no target.
+    foreach ([['action' => 'create', 'target' => 'native', ...$document], ['action' => 'create', ...$document], ['documents' => [$document]]] as $arguments) {
+        $result = dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => $arguments])->json('result');
+        expect($result['isError'])->toBeTrue()->and($result['content'][0]['text'])->toContain('[invalid_change]', 'Remove secrets or personal data')->not->toContain('hunter2');
+    }
+    expect(Item::query()->where('path', strtolower($path))->exists())->toBeFalse()->and(Proposal::query()->count())->toBe($proposals);
+})->with([
+    'password in a sentence' => ['The login failed because password: hunter2-not-real was still in use.'],
+    'password as a line' => ["# Return reply\n\npassword: hunter2-not-real"],
+    'password in the title' => ['The login failed.', 'Login with password: hunter2-not-real'],
+    'password in another spelling of the folder' => ['The login used password: hunter2-not-real there.', 'Return reply', 'Tasks/Return-reply.md'],
+    'phone number' => ['The customer called from 202-555-0143.'],
+    'private key' => ["The log showed:\n-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----"],
+]);
+
+it('refuses a credential in a later change of a task record and leaves other folders alone', function (string $mode): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    $secret = 'The login failed because password: hunter2-not-real was in use.';
+    $call = fn (array $arguments): array => dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => $arguments])->json('result');
+    $create = fn (string $path, string $body): array => $call(['action' => 'create', 'target' => 'native', 'title' => 'Return reply', 'path' => $path, 'body' => $body])['structuredContent'];
+    $create('tasks/return-reply.md', "# Return reply\n\nA reply was drafted.\n\n## Result\n\nThe reply was corrected.");
+    // Ordinary documents can explain a setting.
+    expect($create('help/login.md', 'Set password: example in the file.')['status'])->toBe('applied');
+
+    $item = Item::query()->where('path', 'tasks/return-reply.md')->sole();
+    $base = ['action' => 'update', 'title' => $item->title, 'path' => $item->path, 'stable_key' => $item->stable_key, 'source_id' => $item->source_id,
+        'base_revision_id' => $item->citation()['revision_id'], 'base_content_hash' => $item->content_hash];
+    $section = $item->sections()->where('heading', 'Result')->sole();
+    $this->organisation->forceFill(['native_publish_mode' => $mode])->save();
+    $proposals = Proposal::query()->count();
+
+    foreach ([
+        ['body' => $secret], ['title' => $secret, 'body' => 'Clean text.'],
+        ['body' => "## Result\n\n".$secret, 'section_anchor' => $section->anchor, 'base_section_hash' => ItemSection::hashOf($section->markdown)],
+    ] as $change) {
+        $result = $call([...$base, ...$change]);
+        expect($result['isError'])->toBeTrue()->and($result['content'][0]['text'])->toContain('[invalid_change]', 'Remove secrets')->not->toContain('hunter2');
+    }
+    expect(Proposal::query()->count())->toBe($proposals)->and($item->fresh()->content_hash)->toBe($item->content_hash)
+        ->and($call([...$base, 'body' => 'The password section was corrected.'])['isError'])->toBeFalse();
+})->with(['direct', 'always_review']);
+
+it('does not restore an earlier version of a task record that quotes a credential', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    $call = fn (array $arguments): array => dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => $arguments])->json('result');
+    $call(['action' => 'create', 'target' => 'native', 'title' => 'Return reply', 'path' => 'tasks/return-reply.md', 'body' => 'A reply was drafted.']);
+    $item = Item::query()->where('path', 'tasks/return-reply.md')->sole();
+    $original = $item->citation()['revision_id'];
+    $identity = ['title' => $item->title, 'path' => $item->path, 'stable_key' => $item->stable_key, 'source_id' => $item->source_id];
+    expect($call([...$identity, 'action' => 'update', 'body' => 'The reply was corrected.', 'base_revision_id' => $original, 'base_content_hash' => $item->content_hash])['isError'])->toBeFalse();
+    $restore = [...$identity, 'action' => 'restore', 'base_revision_id' => $item->fresh()->citation()['revision_id'], 'restore_revision_id' => $original];
+    // Stored before this check existed.
+    DB::table('item_revisions')->where('id', $original)->update(['native_markdown' => 'The login used password: hunter2-not-real there.']);
+
+    $result = $call($restore);
+    expect($result['isError'])->toBeTrue()->and($result['content'][0]['text'])->toContain('[invalid_change]', 'Remove secrets')->not->toContain('hunter2')
+        ->and($item->fresh()->citation()['revision_id'])->toBe($restore['base_revision_id']);
+
+    // The same restore works once the text is clean, so the credential is the reason for the refusal.
+    DB::table('item_revisions')->where('id', $original)->update(['native_markdown' => 'A reply was drafted.']);
+    expect($call($restore)['isError'])->toBeFalse();
+});
+
+it('does not publish a waiting task record that quotes a credential', function (string $path, bool $isRefused): void {
+    // Stored before this check existed.
+    $proposal = dutyProposal($path, ['action' => 'create', 'title' => 'Return reply', 'body' => 'The login used password: hunter2-not-real there.', 'api_key_id' => ApiKey::query()->sole()->id, 'client_kind' => 'api_key']);
+    $this->actingAs($this->owner)->withSession([SessionPerimeterService::SESSION_SCOPE_TYPE => 'product', SessionPerimeterService::SESSION_SCOPE_ID => $this->product->id]);
+    $response = $this->patch(route('review.proposals.update', $proposal), ['status' => 'accepted']);
+
+    $isRefused ? $response->assertSessionHasErrors() : $response->assertSessionHasNoErrors();
+    expect(Item::query()->where('path', $path)->exists())->toBe(! $isRefused)
+        ->and($proposal->fresh()->status->value)->toBe($isRefused ? 'open' : 'accepted');
+})->with([
+    'task record' => ['tasks/return-reply.md', true],
+    'ordinary document' => ['help/login.md', false],
+]);
+
+it('asks for no task record from a key that cannot save one, whichever key asked first', function (): void {
+    $limited = dutyKey(['pathPrefixes' => ['agent-lessons', 'help']]);
+
+    expect(dutyContext()['agent_duties']['how'])->toContain('path tasks/')
+        ->and(dutyContext(key: $limited)['agent_duties']['how'])->toContain('cannot save task records in tasks/')->not->toContain('action create')
+        ->and(dutyContext()['agent_duties']['how'])->toContain('path tasks/')->not->toContain('cannot save');
+});
+
+it('gives save instructions in a refusal only to a key that can save', function (Closure $limit, bool $canSave): void {
+    $key = $limit();
+    $texts = [dutyContext(key: $key)['agent_duties']['how']];
+    foreach ([['evidence' => []], ['occurrence_ref' => 'tasks/unknown.md', 'evidence' => [test()->pin]]] as $overrides) {
+        $result = dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => dutyLessonArguments('user_correction', $overrides)], $key)->json('result');
+        expect($result['isError'])->toBeTrue();
+        $texts[] = $result['content'][0]['text'];
+    }
+
+    if ($canSave) {
+        expect($texts)->each->toContain('action create, target native, path tasks/');
+    } else {
+        expect($texts)->each->not->toContain('action create')
+            ->and($texts[0])->toContain('cannot save task records')->and($texts[1])->toContain('cannot save task records');
+    }
+})->with([
+    'whole product' => [fn (): string => test()->plain, true],
+    'other folder' => [fn (): string => dutyKey(['pathPrefixes' => ['agent-lessons', 'help']]), false],
+    // The store publishes new records as Internal, which this key can neither write nor read. It cannot propose the lesson either.
+    'public only' => [fn (): string => dutyKey(['maxVisibility' => VisibilityEnum::Public]), false],
+]);
+
+it('says nothing about saving a record when lessons are off', function (): void {
+    dutySwitches([AgentLessonService::CAPTURE_ENABLED => false]);
+
+    expect(dutyLesson('user_correction', ['evidence' => []])['content'][0]['text'])->toContain('[validation_failed]')->not->toContain('action create');
 });
 
 it('follows the switches at once and asks for a lesson only on request without a signal', function (): void {

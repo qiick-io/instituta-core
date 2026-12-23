@@ -38,6 +38,7 @@ use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\Authorization\PermissionsTeamContextService;
 use App\Services\InitialSuperAdminPasswordService;
+use App\Services\SourcePathService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Database\Seeder;
@@ -94,6 +95,9 @@ final class DemoAgencySeeder extends Seeder
         SourceSyncService $sync,
         ProvisionNativeSourceAction $nativeSource,
     ): void {
+        // Fails before anything is stored when the demo files are outside INSTITUTA_LOCAL_SOURCE_ROOT.
+        app(SourcePathService::class)->root(database_path('demo/northwind-handbook'));
+
         Artisan::call('instituta:sync-permissions');
         $this->call(RoleSeeder::class);
 

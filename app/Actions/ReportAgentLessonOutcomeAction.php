@@ -42,7 +42,7 @@ final readonly class ReportAgentLessonOutcomeAction
         if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->credentialId !== $key->id || $organisationId === null
             || $key->scope_type !== ScopeTypeEnum::Product || $key->scope_id !== $perimeter->scopeId
             || ! $this->lessons->isEnabled($organisationId, $perimeter->scopeId, AgentLessonService::CAPTURE_ENABLED)) {
-            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Lessons require the exact opted-in product scope.');
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, $this->lessons->captureProblem($perimeter) ?? AgentLessonService::CAPTURE_OFF);
         }
         $this->snapshots->select($perimeter, $key, $report->session, null);
 

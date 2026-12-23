@@ -36,7 +36,7 @@ Turn inheritance **off** to isolate the product's own perimeter from its parents
 
 A rule or decision without a product selector is a fleet default. It applies to every product that can read it within the existing perimeter. Put organisation-wide policy in an organisation source. A company source keeps its own access limits and sharing settings.
 
-Put a product exception in that product's source, or set `product` to its slug or UUID in the frontmatter of an accessible parent note. Use the same `resolution_key` for the default and the exception. When both policies are visible and applicable, an active authoritative product exception appears first. The fleet default appears as overridden for that product and still applies elsewhere. A query without a product selection can see both, with their policy scopes labelled.
+Put a product exception in that product's source, or set `product` to its slug or UUID in the frontmatter of an accessible parent note. Use the same `resolution_key` for the default and the exception. When both policies are visible and applicable, an active authoritative product exception appears first. The fleet default appears as overridden for that product and still applies elsewhere. A query without a product selection can see both, with their policy scopes labelled. When an agent describes a task with `instituta_context` and names one product, that product's exception applies as if it were selected.
 
 Visibility, source trust and credential grants still determine what can be read and used as a rule. Selecting an isolated product with an organisation or company credential can include fleet policy that the credential already covers. A product-only credential follows the configured inheritance boundary.
 
@@ -248,7 +248,7 @@ Agents can draft lessons from user corrections, reopened tasks, failed checks or
 
 A connected agent learns this from the first context answer of a task, so you do not have to tell it when to draft. These are ordinary drafts. Nobody receives them before a reviewer approves them.
 
-The agent must cite a task record it can read, such as a short ticket summary stored in Instituta, and supply one to three readable evidence pins at fixed revisions. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there.
+The agent must cite a task record it can read, such as a short ticket summary stored in Instituta, and supply one to three readable evidence pins at fixed revisions. If the task has no record, the agent saves a short neutral one under `tasks` and cites it. In a **Direct** scope that record is published without review. The lesson itself always waits for you. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there. A new record then waits for you too, and the agent skips the lesson for that task.
 
 One key issuer can open 3 automatic drafts a day in a product. Change it under **Automatic drafts per day**, from 1 to 20.
 

@@ -76,6 +76,14 @@ it('issues the fleet token format and stores SHA-256 of the full token', functio
         ->and($key->credential_kind)->toBe(CredentialKindEnum::ApiKey->value);
 });
 
+it('rejects a malformed CLI principal ID before looking it up', function (): void {
+    $this->expectsDatabaseQueryCount(0);
+
+    $this->artisan('instituta:key:create', ['principal' => 'invalid-id'])
+        ->expectsOutput('Principal not found.')
+        ->assertFailed();
+});
+
 it('defaults CLI keys within the configured maximum and rejects later expiry', function (int $maximum, int $defaultDays): void {
     $this->freezeSecond();
     config(['instituta.mcp.api_key_max_lifetime_days' => $maximum]);
@@ -283,7 +291,7 @@ it('refuses an address outside the IP allowlist', function (): void {
     $issued['key']->forceFill(['ip_allowlist' => ['203.0.113.10']])->save();
 
     $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$issued['plain']])
-        ->assertForbidden();
+        ->assertUnauthorized();
 
     $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
         ->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$issued['plain']])
@@ -301,7 +309,7 @@ it('refuses every secret of a key from outside its IP allowlist the same way, wh
     $wrongSecret = $key->key_prefix.str_repeat('x', 32);
     $outsideAnswers = [];
     $refuseOutside = function (string $plain) use ($headers, &$outsideAnswers): void {
-        $outsideAnswers[] = $this->getJson('/api/v1/scopes', $headers($plain))->assertForbidden()->json();
+        $outsideAnswers[] = $this->getJson('/api/v1/scopes', $headers($plain))->assertUnauthorized()->assertJsonPath('message', 'The API key is not valid.')->json();
     };
 
     // The previous secret in its grace, after it, once a second rotation replaced it and once a
@@ -318,7 +326,7 @@ it('refuses every secret of a key from outside its IP allowlist the same way, wh
     $refuseOutside($secondPlain);
 
     expect(array_unique(array_map('json_encode', $outsideAnswers)))->toHaveCount(1)
-        // Every refusal counts as a failed attempt, as a 401 would.
+        // Every refusal counts as a failed attempt.
         ->and(RateLimiter::attempts((string) app(FailedAttemptLimiterService::class)->bucketKey('127.0.0.1')))->toBe(6);
 
     $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])

@@ -9,6 +9,7 @@ use App\Contracts\SearchIndexContract;
 use App\Data\ProductPolicyRankingData;
 use App\Models\Item;
 use App\Models\ItemSection;
+use Illuminate\Support\Collection;
 
 /**
  * Turns raw section matches from a search driver into contract hits (#216): one hit per matching
@@ -36,8 +37,20 @@ final class SearchHitHydratorService
      */
     public function hydrate(PerimeterData $perimeter, array $matches, int $limit, ?ProductPolicyRankingData $policyRanking = null, ?int $wordCount = null): array
     {
+        return $this->hydratePools($perimeter, [$matches], $limit, $policyRanking, $wordCount)[0];
+    }
+
+    /**
+     * Hydrate rankings of the same search with one read of their items and sections.
+     *
+     * @param  non-empty-list<list<array{section_id: string, item_id: string, snippet: string, score: float, keyword_matches?: int}>>  $pools  each best first
+     * @return non-empty-list<list<SearchHit>>
+     */
+    public function hydratePools(PerimeterData $perimeter, array $pools, int $limit, ?ProductPolicyRankingData $policyRanking = null, ?int $wordCount = null): array
+    {
+        $matches = array_merge(...$pools);
         if ($matches === []) {
-            return [];
+            return array_map(static fn (): array => [], $pools);
         }
 
         $trust = app(SourceTrustService::class);
@@ -55,8 +68,23 @@ final class SearchHitHydratorService
             ->get()
             ->keyBy('id');
 
-        $hits = [];
         $effectiveAt = now();
+
+        return array_map(fn (array $pool): array => $this->bestHits(
+            $this->poolHits($pool, $items, $sections, $effectiveAt, $policyRanking, $wordCount), $limit,
+        ), $pools);
+    }
+
+    /**
+     * @param  list<array{section_id: string, item_id: string, snippet: string, score: float, keyword_matches?: int}>  $matches
+     * @param  Collection<array-key, Item>  $items
+     * @param  Collection<array-key, ItemSection>  $sections
+     * @return list<SearchHit>
+     */
+    private function poolHits(array $matches, Collection $items, Collection $sections, \DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking, ?int $wordCount): array
+    {
+        $trust = app(SourceTrustService::class);
+        $hits = [];
         foreach ($matches as $match) {
             /** @var Item|null $item */
             $item = $items->get($match['item_id']);
@@ -79,13 +107,13 @@ final class SearchHitHydratorService
             $hits[] = $hit;
         }
 
-        return $this->bestHits($hits, $limit);
+        return $hits;
     }
 
     /** @return SearchHit */
     public function hit(Item $item, ItemSection $section, string $trust, string $snippet, float $score, \DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking = null): array
     {
-        $metadata = SectionRetrievalService::metadata($item, $section, $trust, $effectiveAt, $policyRanking?->productId);
+        $metadata = SectionRetrievalService::metadata($item, $section, $trust, $effectiveAt, $policyRanking?->productFor($item));
         $isOverridden = isset($policyRanking?->overriddenItems[$item->id]);
         if ($isOverridden) {
             $metadata['authority'] = 'evidence';

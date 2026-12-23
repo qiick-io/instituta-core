@@ -199,6 +199,14 @@ it('creates lists and revokes keys via artisan', function (): void {
     expect($principal->apiKeys()->whereNotNull('revoked_at')->count())->toBe(1);
 });
 
+it('rejects a malformed key ID without querying the database', function (): void {
+    $this->expectsDatabaseQueryCount(0);
+
+    $this->artisan('instituta:key:revoke', ['key' => 'invalid-key-id'])
+        ->expectsOutput('API key not found.')
+        ->assertFailed();
+});
+
 it('refuses brain:write ability on issue for guest principals', function (): void {
     $org = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);

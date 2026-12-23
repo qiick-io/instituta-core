@@ -76,6 +76,9 @@ final class UpdateProposalStatusAction
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Status must be accepted or rejected.');
         }
 
+        // Every decision stores its note, also for a repository proposal.
+        app(ProposalContentScreeningService::class)->assertNoInlineCredentials([(string) $payload->note]);
+
         $connection = $proposal->getConnection();
         SuperAdminMutex::assertCommittedIsolation($connection);
         $proposal = $connection->transaction(function () use ($connection, $perimeter, $proposal, $payload, $actor): Proposal {

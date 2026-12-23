@@ -222,7 +222,7 @@ it('P12 IP allowlist ignores X-Forwarded-For without a trusted proxy', function 
 
     $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])
         ->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$key['plain'], 'X-Forwarded-For' => '203.0.113.10'])
-        ->assertForbidden();
+        ->assertUnauthorized();
 });
 
 it('P13 on Laravel Cloud a spoofed leftmost X-Forwarded-For entry does not pass the allowlist', function (): void {
@@ -235,7 +235,7 @@ it('P13 on Laravel Cloud a spoofed leftmost X-Forwarded-For entry does not pass 
         // Attacker 198.51.100.7 sends XFF: 203.0.113.10; the Cloud edge appends the real client.
         $this->withServerVariables(['REMOTE_ADDR' => '10.1.2.3'])
             ->getJson('/api/v1/scopes', $headers + ['X-Forwarded-For' => '203.0.113.10, 198.51.100.7'])
-            ->assertForbidden();
+            ->assertUnauthorized();
 
         // Real allowed client behind the edge.
         $this->withServerVariables(['REMOTE_ADDR' => '10.1.2.3'])

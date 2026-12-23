@@ -19,6 +19,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class PgsqlFullTextSearchDriver implements SearchIndexContract
 {
+    use SearchesRulesSeparatelyTrait;
+
     public function __construct(
         private readonly SearchHitHydratorService $hits = new SearchHitHydratorService,
     ) {}
@@ -83,5 +85,16 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
             ]);
 
         return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit, $policyRanking, $wordCount);
+    }
+
+    public function searchWithRules(
+        PerimeterData $perimeter,
+        string $query,
+        Builder $allowedItems,
+        Builder $allowedRules,
+        int $limit = 20,
+        ?ProductPolicyRankingData $policyRanking = null,
+    ): array {
+        return $this->searchSeparately($perimeter, $query, $allowedItems, $allowedRules, $limit, $policyRanking);
     }
 }

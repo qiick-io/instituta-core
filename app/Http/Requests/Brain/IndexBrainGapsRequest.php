@@ -24,6 +24,7 @@ final class IndexBrainGapsRequest extends FormRequest
     {
         return [
             'status' => ['nullable', 'string', 'max:32'],
+            'search' => ['nullable', 'string'],
         ];
     }
 

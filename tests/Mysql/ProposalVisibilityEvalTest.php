@@ -15,6 +15,8 @@ use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\BrainRequestScopeService;
 use App\Services\ProposalQueryService;
+use Illuminate\Pagination\Cursor;
+use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -128,5 +130,22 @@ it('reads one ordered page of proposals without sorting the rest or loading bodi
             // The grant lookup sorts a handful of rows. The proposals add none.
             ->and($sortedRows() - $sortedBefore)->toBeLessThan(25)
             ->and(json_encode(DB::select('EXPLAIN '.$listQueries->first())))->toContain('proposals_review_page_index');
+
+        // A deep page starts at its position instead of reading every page before it.
+        $position = new Cursor(['created_at' => $rows[274]['created_at']->toIso8601String(), 'id' => $rows[274]['id']]);
+        CursorPaginator::currentCursorResolver(static fn (): Cursor => $position);
+        $readRows = fn (): int => (int) collect(DB::select("SHOW SESSION STATUS LIKE 'Handler_read%'"))->sum('Value');
+        try {
+            $before = $readRows();
+            $deepIds = array_column($service->listForUi($perimeter, ProposalStatusEnum::Open)->items(), 'id');
+            $deepRows = $readRows() - $before;
+        } finally {
+            CursorPaginator::currentCursorResolver(static fn (): ?Cursor => null);
+        }
+        $before = $readRows();
+        $service->listForUi($perimeter, ProposalStatusEnum::Open);
+
+        expect($deepIds)->toBe(array_column(array_slice($rows, 275, 25), 'id'))
+            ->and($deepRows)->toBeLessThanOrEqual((int) (1.5 * ($readRows() - $before)));
     });
 });

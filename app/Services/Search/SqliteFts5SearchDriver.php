@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class SqliteFts5SearchDriver implements SearchIndexContract
 {
+    use SearchesRulesSeparatelyTrait;
+
     /** Normalize the complementary scores before comparing sections in the authorized pool. */
     private const float COVERAGE_SHARE = 0.65;
 
@@ -199,5 +201,16 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
 
         // Adjacent query words can be separated by a few words in a relevant passage.
         return '(NEAR("'.$words[0].'"* "'.$words[1].'"*, 4))';
+    }
+
+    public function searchWithRules(
+        PerimeterData $perimeter,
+        string $query,
+        Builder $allowedItems,
+        Builder $allowedRules,
+        int $limit = 20,
+        ?ProductPolicyRankingData $policyRanking = null,
+    ): array {
+        return $this->searchSeparately($perimeter, $query, $allowedItems, $allowedRules, $limit, $policyRanking);
     }
 }

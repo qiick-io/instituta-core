@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Symfony\Component\Console\Command\Command;
 
+afterEach(fn () => migrateAgainAfterwards());
+
 function runMysqlKeywordUpgrade(): string
 {
     useSharedLockStore();

@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
+afterEach(fn () => migrateAgainAfterwards());
+
 const REPLAY_UPGRADE_DRAFTS = 2_000;
 
 /** A draft is read once by the page of IDs, once with its text and once by its update, which checks the key again. */

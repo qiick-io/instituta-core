@@ -6,6 +6,7 @@ namespace App\Mcp\Resources;
 
 use App\Enums\ContractErrorCodeEnum;
 use App\Mcp\Support\HttpBrainContext;
+use App\Services\Mcp\McpCredentialGuidanceService;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
@@ -40,7 +41,7 @@ class InstitutaResolvedProductResource extends Resource implements HasUriTemplat
         );
 
         return $resolved === null
-            ? Response::error(ContractErrorCodeEnum::NotFound->mcpText('Product not found.'))
+            ? Response::error(ContractErrorCodeEnum::NotFound->mcpText('Product not found. '.app(McpCredentialGuidanceService::class)->productSelector($this->brain->perimeter())))
             : $this->brain->resourceJson($resolved);
     }
 }

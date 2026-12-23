@@ -107,6 +107,10 @@ $application = Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (HttpExceptionInterface $exception, Request $request) {
             return RenderHttpErrorResponse::render($exception, $request);
         });
+
+        $exceptions->render(function (Throwable $exception, Request $request) {
+            return RenderHttpErrorResponse::renderUnexpected($exception, $request);
+        });
     })->create();
 
 $application->singleton(ExceptionHandler::class, DatabaseRedactingExceptionHandler::class);

@@ -48,6 +48,8 @@ final readonly class AgentLessonService
 
     public const int DEFAULT_DAILY_DRAFT_LIMIT = 3;
 
+    public const string CAPTURE_OFF = 'Lesson proposals are off for this product. A product owner can turn on "Let agents propose lessons" in Settings → Agent lessons. Until then skip the lesson and tell the person.';
+
     public function __construct(
         private ProposalContentScreeningService $screening,
         private AgentLessonEvidenceService $evidence,
@@ -65,11 +67,45 @@ final readonly class AgentLessonService
 
     public function assertCaptureScope(PerimeterData $perimeter, Source $source, AgentLessonData $data): void
     {
-        if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->scopeId !== $data->productId) {
-            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Lessons require the exact opted-in product scope.');
+        $this->assertProductCredential($perimeter);
+        if ($perimeter->scopeId !== $data->productId) {
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'This connection proposes lessons only for its own product. Send scope.product_id '.$perimeter->scopeId.'.');
         }
 
         $this->assertPilot($source, $data->productId);
+    }
+
+    /** Checked before the payload, so an agent does not look for evidence it could never submit. */
+    public function assertProductCredential(PerimeterData $perimeter): void
+    {
+        $problem = $this->credentialProblem($perimeter);
+        if ($problem !== null) {
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, $problem);
+        }
+    }
+
+    /** Why a credential that may propose cannot propose a lesson, or null when it can. */
+    public function captureProblem(PerimeterData $perimeter): ?string
+    {
+        $problem = $this->credentialProblem($perimeter);
+        if ($problem !== null) {
+            return $problem;
+        }
+
+        $organisationId = (string) app(PerimeterScopeColumnsService::class)->columnsFor($perimeter)[0];
+
+        return $this->isEnabled($organisationId, $perimeter->scopeId, self::CAPTURE_ENABLED) ? null : self::CAPTURE_OFF;
+    }
+
+    private function credentialProblem(PerimeterData $perimeter): ?string
+    {
+        return match (true) {
+            $perimeter->scopeType !== ScopeTypeEnum::Product => 'Lessons need a connection scoped to exactly one product, and this one covers '
+                .($perimeter->scopeType === ScopeTypeEnum::Company ? 'a client' : 'the organisation')
+                .'. Ask the person for an API key for the product with Brain Write, or to select the product in Instituta and connect the app again. Until then skip the lesson and tell the person.',
+            ! $perimeter->allowsLocation(null, self::PATH_PREFIX) => 'This connection is limited to folders or areas that exclude lessons. Ask the person for a key whose folders include agent-lessons and the task records.',
+            default => null,
+        };
     }
 
     /** Match a removal to the precise published lesson, never a draft or an unrelated item. */
@@ -224,6 +260,7 @@ final readonly class AgentLessonService
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'State whether the lesson removes a check or step. Explain any removal in the decision note.');
         }
         $this->screening->assertSafe([$note]);
+        $this->screening->assertNoInlineCredentials([(string) $note]);
 
         $data = AgentLessonData::fromInput(['kind' => 'lesson', ...$this->reviewFields($review)]);
         if ($data->productId !== $lesson->product_id || $data->situation !== $lesson->situation
@@ -364,7 +401,7 @@ final readonly class AgentLessonService
         if ($source->provider !== SourceProviderEnum::Native || $source->product_id !== $productId
             || $source->scope_type !== ScopeTypeEnum::Product || $source->scope_rewrite_id !== null
             || ! $this->isEnabled($source->organisation_id, $productId, self::CAPTURE_ENABLED)) {
-            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Lessons require the exact opted-in product scope.');
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, self::CAPTURE_OFF);
         }
     }
 }

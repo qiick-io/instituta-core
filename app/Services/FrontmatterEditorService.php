@@ -38,7 +38,8 @@ final class FrontmatterEditorService
 
         foreach ($changes as $key => $value) {
             if (preg_match('/\A[a-z][a-z0-9_]*\z/', (string) $key) !== 1) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidFrontmatter, "frontmatter key \"{$key}\" must be snake_case.");
+                // Do not repeat the key: any text can stand there, also a secret.
+                throw new ContractException(ContractErrorCodeEnum::InvalidFrontmatter, 'Every frontmatter key must be snake_case.');
             }
 
             if ($value === null) {

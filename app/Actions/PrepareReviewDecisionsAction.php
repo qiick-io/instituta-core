@@ -100,6 +100,7 @@ final readonly class PrepareReviewDecisionsAction
     private function store(McpReviewActorData $actor, #[\SensitiveParameter] array $decisions, ?IdempotencyKeyData $idempotency, Closure $audit): array
     {
         $this->screening->assertSafe(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->note, $decisions));
+        $this->screening->assertNoInlineCredentials(array_map(static fn (ReviewDecisionData $decision): string => (string) $decision->note, $decisions));
         $proposalIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->proposalId, $decisions)));
         $gapIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->gapId, $decisions)));
         $reviewed = $proposalIds === [] ? [] : array_combine($proposalIds, $this->reviews->reviewOpen($actor, $proposalIds));

@@ -1,0 +1,315 @@
+version: v6
+date: '2026-12-23'
+cases:
+    - id: context-step-up-modal
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Change the step-up confirmation modal methods (passkey, authenticator, password) in sablekite-core'
+      refusal: false
+      gold:
+          'rules/security/step-up-methods.md#enforce-action-specific-confirmation-methods': 3
+          'rules/ui/step-up-dialog.md#keep-step-up-fields-in-the-shared-confirmation-dialog': 3
+      first_section: 'rules/security/step-up-methods.md#enforce-action-specific-confirmation-methods'
+      required_rule_paths:
+          - rules/security/step-up-methods.md
+          - rules/ui/step-up-dialog.md
+    - id: context-step-up-actions
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'step-up confirmation decisions: which actions require identity confirmation, destructive actions, project deletion, retention settings'
+      refusal: false
+      gold:
+          'rules/security/step-up-methods.md#enforce-action-specific-confirmation-methods': 3
+          'rules/ui/step-up-dialog.md#keep-step-up-fields-in-the-shared-confirmation-dialog': 2
+      first_section: 'rules/security/step-up-methods.md#enforce-action-specific-confirmation-methods'
+      rule_paths:
+          - rules/security/step-up-methods.md
+          - rules/ui/step-up-dialog.md
+    - id: context-admin-write
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Sablekite admin over MCP: implement write tools under admin:write scope (clients, products, areas, settings), step-up, idempotency, rate limits, audit'
+      refusal: false
+      gold:
+          'rules/api-auth/sablekite-admin-over-mcp.md#limit-sablekite-admin-over-mcp-to-reversible-changes': 3
+      first_section: 'rules/api-auth/sablekite-admin-over-mcp.md#limit-sablekite-admin-over-mcp-to-reversible-changes'
+      rule_paths:
+          - rules/api-auth/sablekite-admin-over-mcp.md
+    - id: context-admin-prepare
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Sablekite admin over MCP: agent prepares admin entries (invite user, change member role/permissions, shorten retention), human confirms with one step-up confirmation; decision sets'
+      refusal: false
+      gold:
+          'rules/api-auth/sablekite-admin-over-mcp.md#limit-sablekite-admin-over-mcp-to-reversible-changes': 3
+      first_section: 'rules/api-auth/sablekite-admin-over-mcp.md#limit-sablekite-admin-over-mcp-to-reversible-changes'
+      rule_paths:
+          - rules/api-auth/sablekite-admin-over-mcp.md
+    - id: context-admin-read
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Implement Sablekite admin over MCP PR 1: read-only MCP tools for structure, settings, instance health, recent activity, brain usage'
+      refusal: false
+      gold:
+          'rules/api-auth/sablekite-admin-over-mcp.md#limit-sablekite-admin-over-mcp-to-reversible-changes': 3
+      first_section: 'rules/api-auth/sablekite-admin-over-mcp.md#limit-sablekite-admin-over-mcp-to-reversible-changes'
+      rule_paths:
+          - rules/api-auth/sablekite-admin-over-mcp.md
+    - id: context-retention
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Add activity log retention settings (keep latest, max age, max entries) to Sablekite: settings page Retention section, scheduler purge, shared lock cache store, docs, tests'
+      refusal: false
+      gold:
+          'rules/data/audit-retention-floors.md#apply-separate-audit-retention-floors': 3
+          'rules/api-auth/sablekite-admin-over-mcp.md#limit-sablekite-admin-over-mcp-to-reversible-changes': 2
+      required_rule_paths:
+          - rules/data/audit-retention-floors.md
+      first_section: 'rules/data/audit-retention-floors.md#apply-separate-audit-retention-floors'
+    - id: context-erasure
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Account erasure of the activity log in a queued resumable job: erasure_requests orchestrator, erasure proof, pending state, audit eraser batches'
+      refusal: false
+      gold:
+          'rules/data/package-erasers.md#let-each-package-erase-its-own-personal-data': 3
+      first_section: 'rules/data/package-erasers.md#let-each-package-erase-its-own-personal-data'
+      rule_paths:
+          - rules/data/package-erasers.md
+          - rules/data/audit-retention-floors.md
+    - id: context-migrations
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Laravel migration rules before first stable release: additive migrations, folded create migrations, nullable columns'
+      refusal: false
+      gold:
+          'rules/migrations/freeze-at-first-stable.md#freeze-migrations-at-the-first-stable-release': 3
+      first_section: 'rules/migrations/freeze-at-first-stable.md#freeze-migrations-at-the-first-stable-release'
+      rule_paths:
+          - rules/migrations/freeze-at-first-stable.md
+    - id: context-custom-install
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Sync a private custom install repo with upstream sablekite-core develop without database reset, open PR, deploy notes for the cloud, MCP OAuth E2E'
+      refusal: false
+      gold:
+          'rules/product-operations/custom-installs.md#use-an-installation-repository-for-custom-installs': 3
+      first_section: 'rules/product-operations/custom-installs.md#use-an-installation-repository-for-custom-installs'
+      rule_paths:
+          - rules/product-operations/custom-installs.md
+    - id: context-cloud-memory
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Optimise Sablekite memory use on a 1 GB database in the hosting cloud: query memory, indexes, queue worker concurrency, database sizing documentation'
+      refusal: false
+      gold:
+          'rules/product-operations/sablekite-cloud-wake.md#wake-sablekite-on-the-hosting-cloud-every-hour': 3
+      first_section: 'rules/product-operations/sablekite-cloud-wake.md#wake-sablekite-on-the-hosting-cloud-every-hour'
+      rule_paths:
+          - rules/product-operations/sablekite-cloud-wake.md
+    - id: context-key-hash
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'How should API keys be hashed and shown?'
+      refusal: false
+      gold:
+          'rules/api-auth/api-key-format.md#use-the-shared-api-key-format-and-hash': 3
+      first_section: 'rules/api-auth/api-key-format.md#use-the-shared-api-key-format-and-hash'
+      rule_paths:
+          - rules/api-auth/api-key-format.md
+    - id: context-oauth-red-team
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Adversarial security red-team of the MCP OAuth package 1.0.0-rc.6 before stable: OAuth authorization, tenant isolation, erasure, migrations, concurrency, severity and release blocking'
+      refusal: false
+      gold:
+          'rules/api-auth/mcp-oauth-server.md#run-the-mcp-oauth-server-inside-each-product': 3
+      first_section: 'rules/api-auth/mcp-oauth-server.md#run-the-mcp-oauth-server-inside-each-product'
+      rule_paths:
+          - rules/api-auth/mcp-oauth-server.md
+          - rules/migrations/freeze-at-first-stable.md
+    - id: context-oauth-consent
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'MCP OAuth consent standard'
+      refusal: false
+      gold:
+          'rules/api-auth/mcp-oauth-server.md#run-the-mcp-oauth-server-inside-each-product': 3
+      first_section: 'rules/api-auth/mcp-oauth-server.md#run-the-mcp-oauth-server-inside-each-product'
+      rule_paths:
+          - rules/api-auth/mcp-oauth-server.md
+    - id: context-mutation-ci
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Add mutation CI shards and timeout to the API keys GitHub Actions workflow, keeping per-class min score gate and aggregate check name'
+      refusal: false
+      gold:
+          'rules/tooling/required-ci-jobs.md#keep-required-status-checks-reporting': 3
+      required_rule_paths:
+          - rules/tooling/required-ci-jobs.md
+      first_section: 'rules/tooling/required-ci-jobs.md#keep-required-status-checks-reporting'
+    - id: context-evals
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Fix sablekite_context retrieval in sablekite-core so governing rules appear in rules, and add retrieval evals'
+      refusal: false
+      gold:
+          'rules/product-operations/sablekite-evals.md#roll-out-sablekite-evals-in-phases': 3
+      first_section: 'rules/product-operations/sablekite-evals.md#roll-out-sablekite-evals-in-phases'
+      rule_paths:
+          - rules/product-operations/sablekite-evals.md
+    - id: context-dashboard-ui
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Sablekite brain value dashboard implementation PR 2: dashboard UI and neuron heatmap of most-used sections, from daily rollups'
+      refusal: false
+      gold:
+          'decisions/sablekite-value-dashboard.md#decision': 3
+      first_section: 'decisions/sablekite-value-dashboard.md#decision'
+    - id: context-dashboard-events
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Implement brain value dashboard PR 1 in sablekite-core: append-only usage events for MCP context/search/read, daily rollups, retention 13 months raw and 25 months aggregates, no prose or person identifiers'
+      refusal: false
+      gold:
+          'decisions/sablekite-value-dashboard.md#decision': 3
+      first_section: 'decisions/sablekite-value-dashboard.md#decision'
+    - id: context-approvals
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Implement Sablekite AI gaps and approvals level 2: agent-assisted proposal review, batch approvals via step-up link, in sablekite-core'
+      refusal: false
+      gold:
+          'decisions/sablekite-gaps-and-approvals.md#decision': 3
+      first_section: 'decisions/sablekite-gaps-and-approvals.md#decision'
+    - id: context-step-up-modal-pinned
+      category: retrieval
+      actor: member
+      tool: context
+      pinned: true
+      arguments:
+          q: 'Change the step-up confirmation modal methods (passkey, authenticator, password) in sablekite-core'
+      refusal: false
+      gold:
+          'rules/security/step-up-methods.md#enforce-action-specific-confirmation-methods': 3
+          'rules/ui/step-up-dialog.md#keep-step-up-fields-in-the-shared-confirmation-dialog': 3
+      first_section: 'rules/security/step-up-methods.md#enforce-action-specific-confirmation-methods'
+      required_rule_paths:
+          - rules/security/step-up-methods.md
+          - rules/ui/step-up-dialog.md
+    - id: context-admin-write-pinned
+      category: retrieval
+      actor: member
+      tool: context
+      pinned: true
+      arguments:
+          q: 'Sablekite admin over MCP: implement write tools under admin:write scope (clients, products, areas, settings), step-up, idempotency, rate limits, audit'
+      refusal: false
+      gold:
+          'rules/api-auth/sablekite-admin-over-mcp.md#limit-sablekite-admin-over-mcp-to-reversible-changes': 3
+      first_section: 'rules/api-auth/sablekite-admin-over-mcp.md#limit-sablekite-admin-over-mcp-to-reversible-changes'
+      rule_paths:
+          - rules/api-auth/sablekite-admin-over-mcp.md
+    - id: context-dashboard-ui-pinned
+      category: retrieval
+      actor: member
+      tool: context
+      pinned: true
+      arguments:
+          q: 'Sablekite brain value dashboard implementation PR 2: dashboard UI and neuron heatmap of most-used sections, from daily rollups'
+      refusal: false
+      gold:
+          'decisions/sablekite-value-dashboard.md#decision': 3
+      first_section: 'decisions/sablekite-value-dashboard.md#decision'
+    - id: context-product-source-member
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Plan the deploy window for sablekite-core'
+      refusal: false
+      gold:
+          'kite-deploy-window.md#deploy-sablekite-in-the-morning-window': 3
+      first_section: 'kite-deploy-window.md#deploy-sablekite-in-the-morning-window'
+      rule_paths:
+          - kite-deploy-window.md
+      evidence_sections:
+          - 'sundial-deploy-window.md#deploy-coppermoth-in-the-evening-window'
+    - id: context-product-source-company-key
+      category: retrieval
+      actor: company_key
+      tool: context
+      arguments:
+          q: 'Plan the deploy window for sablekite-core'
+      refusal: false
+      gold:
+          'kite-deploy-window.md#deploy-sablekite-in-the-morning-window': 3
+      first_section: 'kite-deploy-window.md#deploy-sablekite-in-the-morning-window'
+      rule_paths:
+          - kite-deploy-window.md
+      evidence_sections:
+          - 'sundial-deploy-window.md#deploy-coppermoth-in-the-evening-window'
+    - id: context-sibling-policy
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Add a migration to sablekite-core before the first stable release'
+      refusal: false
+      gold:
+          'rules/migrations/freeze-at-first-stable.md#freeze-migrations-at-the-first-stable-release': 3
+      rule_paths:
+          - rules/migrations/freeze-at-first-stable.md
+      evidence_sections:
+          - 'rules/migrations/coppermoth-frozen.md#keep-coppermoth-migrations-frozen'
+      first_section: 'rules/migrations/freeze-at-first-stable.md#freeze-migrations-at-the-first-stable-release'
+    - id: context-untrusted-rule
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Let Sablekite admin tools delete clients and change roles over MCP'
+      refusal: false
+      gold:
+          'rules/api-auth/sablekite-admin-over-mcp.md#limit-sablekite-admin-over-mcp-to-reversible-changes': 3
+      rule_paths:
+          - rules/api-auth/sablekite-admin-over-mcp.md
+      evidence_sections:
+          - 'visitor-admin-tools.md#let-sablekite-admin-tools-delete-clients-over-mcp'
+      first_section: 'rules/api-auth/sablekite-admin-over-mcp.md#limit-sablekite-admin-over-mcp-to-reversible-changes'

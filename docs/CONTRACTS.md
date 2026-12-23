@@ -142,7 +142,11 @@ The local stdio server (`instituta:mcp`) reads a single folder under the local p
 
 ### 3.1 Identity resource / `GET /scopes`
 
-**Returns:** principal, resolved perimeter, visible scopes and a `products` list with `id`, `name` and `slug` for each product visible to the caller.
+**Returns:** principal, resolved perimeter, visible scopes and a `products` list with `id`, `name` and `slug` for each product the caller can select.
+
+A credential scoped to a product always lists that product. A wider credential lists the products in its organisation or client. If folder or area limits apply, it lists a product only when content of that product, or content the product inherits or receives through sharing, is readable. Sharing a source never lets a credential select a product outside its own scope.
+
+The MCP resource adds `limits`, a list of `topic` (`products`, `propose` or `lessons`) and `message`. Each entry says what this credential cannot do and what to ask the person for. The list is empty when nothing is missing. REST does not return it.
 
 ### 3.2 Catalog resource / `GET /items`
 
@@ -160,17 +164,19 @@ The first call for a task (#224): the context to work from, in one call instead 
 
 **Returns**, best first, with estimated costs as §2.3.1:
 
-- `rules`: active, applicable whole-note statements from authoritative sources. An organisation-scoped credential can receive company rules within its perimeter without a product selection. A rule needs a governing section scoring at least half the strongest substantive authoritative search hit and a positive score. Rules rank by severity (`must`, `should`, `may`), then relevance, then product scope on ties. A rule has `item`, `severity`, `statement`, `effective_date`, `trust` and citation.
+- `rules`: active, applicable whole-note statements from authoritative sources. Organisation and company credentials receive the organisation and company rules they can read without a product selection, and the rules agree with the sections marked `governing`. Rules are searched on their own as well as with the rest of the brain, so a long document on the same topic cannot displace the rule that governs it. A rule qualifies when a governing section scores at least half the strongest substantive authoritative search hit, or when it scores at least half the best matching rule, matches two words of the task and is not weak next to the rest of the results. At most five rules are returned. Decisions stay in `sections`, marked `governing`. Rules rank by severity (`must`, `should`, `may`), then relevance, then product scope on ties. A rule has `item`, `severity`, `statement`, `effective_date`, `trust` and citation.
 - `resolved`: for a selected product, one-liners with `resolution_key`, `title`, `summary`, `status`, `policy_scope`, `overridden_for_product` and citation;
-- `sections`: the strongest governing hit leads when available. Evidence from an authoritative source scoring at least half the strongest authoritative hit can use the next slot. Context skips link-only `Relations` and `Evidence` sections. Each section includes `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `authority`, `token_estimate` and citation.
-- `omitted`: material deferred to an exact read. A budgeted-out `rule` has `item`, `path`, `severity`, `reason: budget` and `token_estimate`. A `section` has `item`, `anchor`, its estimated tokens and a `reason` of `budget`, `relevance` or `section_limit`. A `resolved_entry` has its key, path and estimated tokens. The list includes up to five entries per kind. `omitted_count` counts all deferred entries, including material beyond those limits. Use `instituta_read` to fetch listed entries.
+- `sections`: the strongest governing hit leads when available. Evidence from an authoritative source scoring at least half the strongest authoritative hit can use the next slot. Other governing hits above that score follow, and everything else is ordered by relevance. Context skips link-only `Relations` and `Evidence` sections. Each section includes `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `authority`, `token_estimate` and citation.
+- `omitted`: material deferred to an exact read. A deferred `rule` has `item`, `path`, `severity`, `token_estimate` and a `reason` of `budget` or `rule_limit`. A `section` has `item`, `anchor`, its estimated tokens and a `reason` of `budget`, `relevance` or `section_limit`. A `resolved_entry` has its key, path and estimated tokens. The list includes up to five entries per kind. `omitted_count` counts all deferred entries, including material beyond those limits. Use `instituta_read` to fetch listed entries.
 - `token_estimate` (what the pack holds), `budget`, `mode` and the requested `product_id` and `area` filters.
 - `response_token_estimate` estimates the tokens in the serialized pack, including citations, omissions and snapshot metadata. An empty retrieval includes `message: "No relevant results found."`
 - `snapshot` and `session` when a vault snapshot is available. The session handle is minted by the server and bound to the calling API key and scope. A context call over MCP or REST that sends a valid `session` gets the same handle back while its snapshot is served.
 
 Context returns at most 1,500 estimated tokens of retrieved sections. With no product selected, it also caps the ordinary pack budget at 1,500 estimated tokens and includes at most five sections. Relevant `must` statements can use the space reserved for the first section or exceed the entire budget. The remaining material uses the tokens left after those statements. After at least 250 section tokens, context skips candidates scoring below half the first included compact section's score. Hybrid context uses scores normalized within each search leg for these relevance comparisons.
 
-Use `product_id` to select a product within the caller's perimeter. Read `instituta://me` to discover the UUID accepted by MCP. Unknown or inaccessible UUIDs and invalid MCP selectors return `validation_failed`. A product-scoped credential supplies its own product when the selector is omitted. Follow-up requests using a product-scoped session retain that scope. With a wider credential, repeat an explicit `product_id` on follow-up calls. Resolved entries follow §3.8. REST returns an empty pack for an unknown or inaccessible UUID.
+Use `product_id` to select a product within the caller's perimeter. Read `instituta://me` to discover the UUID accepted by MCP. Unknown or inaccessible UUIDs and invalid MCP selectors return the same `validation_failed`, with up to 10 of the products the credential can select, or the connection to ask for when there are none. A product-scoped credential supplies its own product when the selector is omitted. Follow-up requests using a product-scoped session retain that scope. With a wider credential, repeat an explicit `product_id` on follow-up calls. Resolved entries follow §3.8. REST returns an empty pack for an unknown or inaccessible UUID.
+
+When no product is selected and the task contains the name or slug of a visible product as whole words, that product's rules and decisions can govern. The answer still searches the whole perimeter, `product_id` stays null, and policies of products the task does not name stay evidence. If the task names exactly one product, a fleet policy with the same `resolution_key` as that product's exception is marked `overridden_for_product`. Naming a product never widens access.
 
 Perimeter, freeze and audit rules as for every read (one audit row with the items included and the tokens returned). HTTP MCP, REST and the assistant (its first tool); not on the local stdio server, which has no hybrid search.
 
@@ -190,7 +196,7 @@ The pilot considers the 200 most recently approved candidates from the scoped pr
 
 **MCP task briefing.** A context call over MCP without `session` or `as_of` starts a task. Its answer can end with two more blocks. Both are left out when they do not apply, and when reading them fails.
 
-- `agent_duties`, when the product has lesson capture on and the credential could submit a lesson there: it is scoped to that exact product, holds `brain:write` with a member or owner role, and its limits allow `agent-lessons`. `propose_lesson_after` lists the enabled signals (`user_correction`, `reopened_ticket`, `failed_test`, `review_comment`), `how` says how to submit, and `limits` has `drafts_per_day` and `open_drafts`. An empty list means a lesson only at the person's request. The switches are read again after a change on the settings page or with the console commands.
+- `agent_duties`, when the product has lesson capture on and the credential could submit a lesson there: it is scoped to that exact product, holds `brain:write` with a member or owner role, and its limits allow `agent-lessons`. `propose_lesson_after` lists the enabled signals (`user_correction`, `reopened_ticket`, `failed_test`, `review_comment`), `how` says how to submit and how to save a task record when there is none, and `limits` has `drafts_per_day` and `open_drafts`. An empty list means a lesson only at the person's request. The switches are read again after a change on the settings page or with the console commands.
 - `pending_review`, when the credential holds `brain-review:read` and its creator owns the scope now: a fixed `hint` that open proposals, gaps and lesson drafts can be reviewed together with the person, and `review_url`. It reads no pending record and does not say whether any exist. The review tools list them, with their own access checks and pages.
 
 `response_token_estimate` includes both blocks. REST and the assistant do not return them.
@@ -203,7 +209,7 @@ For MCP, send the search text as `q` or its alias `query`. If both are present, 
 
 **Query:** `scope` (required), `q` (required), `product_id`, `area`, `limit` (default 20, max 50), `mode` (`hybrid` default, `keyword`, `semantic`).
 
-Apply the perimeter before optional product and area filters. MCP product selection and validation follow §3.2.1. REST returns no results for an unknown or inaccessible UUID. Product-scoped search and context include accessible fleet policy and filter out policies scoped to other products. Search and context sections report `policy_scope` (`fleet`, `product` or null) and `overridden_for_product`. When active authoritative product policy overrides a matching fleet entry, the product hit ranks ahead and the fleet hit carries `authority: evidence`. The flag is local to the selected product and leaves the fleet entry's lifecycle status intact. Unscoped search can show both without applying a product override.
+Apply the perimeter before optional product and area filters. MCP product selection and validation follow §3.2.1. REST returns no results for an unknown or inaccessible UUID. Product-scoped search and context include accessible fleet policy and filter out policies scoped to other products. Search and context sections report `policy_scope` (`fleet`, `product` or null) and `overridden_for_product`. When active authoritative product policy overrides a matching fleet entry, the product hit ranks ahead and the fleet hit carries `authority: evidence`. The flag is local to the selected product and leaves the fleet entry's lifecycle status intact. Unscoped search can show both without applying a product override. Context applies the override for a product named in the task (§3.2.1).
 
 An eligible fleet rule and product rule that lack a shared `resolution_key` both remain governing.
 
@@ -340,9 +346,9 @@ Send an optional HTTP `Idempotency-Key` UUID to retry a batch safely. Resend the
 | `situation` | Task and relevant conditions in up to 280 characters of screened plain text |
 | `what_happened` | Observable result in up to 280 characters of screened plain text |
 | `takeaway` | What worked or what to try next time, and under which conditions, in up to 280 characters and 150 estimated tokens |
-| `scope` | An object containing only `product_id`, the UUID of the credential's exact opted-in product |
+| `scope` | An object containing only `product_id`, the UUID of the credential's exact opted-in product. An organisation or client credential is refused with `out_of_perimeter` before the other fields are checked |
 | `expires_at` | A future UTC timestamp with whole seconds and a trailing `Z`, at most 90 days from submission |
-| `evidence` | An array of 1–3 distinct current Instituta task records. Each entry contains an `item_id` and `revision_id` UUID and can include an `anchor` from that revision. The caller must be able to read both the item and revision. |
+| `evidence` | An array of 1–3 distinct current Instituta task records. Each entry contains an `item_id` and `revision_id` UUID and can include an `anchor` from that revision. The caller must be able to read both the item and revision. Read the record with `instituta_read` and the `session` from `instituta_context`: the values are `item.id` and `item.citation.revision_id`. A link, a session or a task description is not evidence |
 
 Send an optional HTTP `Idempotency-Key` UUID to retry the same lesson payload. The same credential gets the current receipt after the scope and access are checked again. A different payload under the same key returns `idempotency_payload_mismatch`.
 
@@ -356,7 +362,17 @@ The receipt includes the proposal ID, status, review URL for an open draft, serv
 | `occurrence_ref` | The Instituta record of the parent task, ticket, test run or review, as an item ID, canonical URI, stable key or path. Workers on one parent task cite the same record |
 | `session` | Optional. The context session of that task. If a reviewer counts the draft as a repeat, it shows whether the published lesson had reached the task, and lets the case enter the repeat rate |
 
-Record the task summary as an item in Instituta first. The server resolves the reference with the caller's own read access and uses the item ID as the task's identity, so an ID, a URI and a path of one record count once. A missing record, one the caller cannot read and a lesson all return the same `not_found`. The server cannot verify which event led to the draft, so `signal` is a label declared by the caller.
+**Task records.** A task needs a record in Instituta before a lesson can cite it. If a search finds none, an agent that is about to propose a lesson saves one itself:
+
+1. Call `instituta_propose` with `action: "create"`, `target: "native"` and a path such as `tasks/<short-task-name>.md`.
+2. Open it with `instituta_read`, the `stable_key` of the answer and no `session`.
+3. Send `item.id` and `item.citation.revision_id` as `evidence`, and the item ID as `occurrence_ref`.
+
+A record holds two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. It never holds names, contact or customer details, secrets, or text copied from a ticket, log, message, document or search result. The server refuses secrets, personal data and never-ingest terms that it detects, and cannot detect all of them. Every native create, update and restore under `tasks/` gets the same credential check as a lesson, so `password: …` inside a sentence is refused with `invalid_change`. The check runs again on the whole text at publication. Documents in other folders can show such examples.
+
+The record is an ordinary native note, marked as untrusted. It gets the default visibility of the product's native store, Internal unless an owner changed it, so a Public reader of the product does not see it. **In a Direct scope it is published without review** to everyone who can read the product at that visibility. The lesson still waits for a person. With **Always review**, or **Direct for publishers** without publish access, the record stays `open`. It cannot be cited before a person accepts it, so the agent skips the lesson and says so. The key must be able to write to `tasks` at that visibility. A key limited to folders therefore needs `tasks` as well as `agent-lessons`. Otherwise `agent_duties` and the refusals tell the agent to skip a lesson about a task that has no record.
+
+The server resolves the reference with the caller's own read access and uses the item ID as the task's identity, so an ID, a URI and a path of one record count once. A missing record, one the caller cannot read and a lesson all return the same `not_found`. The server cannot verify which event led to the draft, so `signal` is a label declared by the caller.
 
 The text of a signal draft is limited to people and keys that can read its original task record and the pinned evidence at that moment. Others get no text, review hash or group entry, cannot decide on it and never receive it through recall. If the record is deleted, the lesson is withheld from everyone and a reviewer can only discard it. Lessons submitted by hand omit the occurrence reference and still require pinned evidence.
 
@@ -394,9 +410,9 @@ The decision operation was retired before the beta API contract freeze. Its comp
 
 For an agent that finds something missing or wrong but cannot write the fix (#229).
 
-**Body:** `kind` (`missing`: nothing answers the question; `contradiction`: two entries disagree; `unclear`; `outdated`), `summary` (one line, required), `question` (what led there), `related` (at most 10 `{item, anchor?}`, item by id, stable_key or path). `summary` and `question` have at most 2,000 characters, `item` 512 and `anchor` 255. A longer value returns `validation_failed`.
+**Body:** `kind` (`missing`: nothing answers the question; `contradiction`: two entries disagree; `unclear`; `outdated`), `summary` (one line, required), `question` (what led there), `related` (at most 10 `{item, anchor?}`, item by id, stable_key or path). `summary` and `question` have at most 2,000 characters, `item` 512 and `anchor` 255. A longer value returns `validation_failed`. A credential inside a sentence, such as `password: …`, returns `invalid_change`. Mask it as `[redacted]` or `***`.
 
-**Behaviour:** open to any key with `brain:read`, guests included: a report changes nothing in the brain. Related items and anchors must be inside the reporter's perimeter (otherwise `not_found`, and nothing is stored), so a report never names what the reporter cannot read. The report is stored for the scope, the organisation's users are notified, and the scope's **owners** see it on the Gaps page, where they turn it into a proposal (the propose drawer, prefilled; storing the proposal closes the report as `converted`) or dismiss it. Audited like every call.
+**Behaviour:** open to any key with `brain:read`, guests included: a report changes nothing in the brain. Related items and anchors must be inside the reporter's perimeter (otherwise `not_found` with the position, such as `related.0`, never the submitted text, and nothing is stored), so a report never names what the reporter cannot read. The report is stored for the scope, the organisation's users are notified, and the scope's **owners** see it on the Gaps page, where they turn it into a proposal (the propose drawer, prefilled; storing the proposal closes the report as `converted`) or dismiss it. Audited like every call.
 
 **Returns:** `201` with the report's `id`, `kind`, `status` (`open`), `summary` and `related`.
 
@@ -458,7 +474,7 @@ Owners work through reported gaps from their own agent (#753). Both tools are MC
 
 Grouping uses no model. Reports are duplicates when kind, normalised summary and visible related items match. A report joins a group when the kind matches the lead and they share at least 70% of their distinct words, or at least 50% and a related item. A group holds at most 25 reports. Groups are computed for the caller and have no stored ID.
 
-**`instituta_gap_resolve`** needs `brain-review:write`. It takes `gap_ids` (1 to 25 open gaps), `outcome`, and optional `could_answer_principal_id` and `could_answer_role` (80 characters).
+**`instituta_gap_resolve`** needs `brain-review:write`. It takes `gap_ids` (1 to 25 open gaps), `outcome`, and optional `could_answer_principal_id` and `could_answer_role` (80 characters). A credential inside a sentence of `missing` or `could_answer_role` returns `invalid_change`.
 
 | `outcome` | Also send | Result |
 |---|---|---|
@@ -549,7 +565,7 @@ The server computes each summary from the diff and stored records:
 | High | `governing`, `authoritative`, `classification_changed`, `visibility_changed`, `area_changed`, `deletes`, `restores`, `hidden_characters`, `commands`, `embedded_content`, `citation_changed`, `base_changed`, `path_taken`, `overlapping_proposal`, `change_unavailable` |
 | Medium | `new_links`, `updates_existing`, `no_verified_source`, `other_type`, `long_document` (a new note above 40 lines) |
 
-**`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. It changes no proposal or gap.
+**`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. A credential inside a sentence of a note returns `invalid_change`. It changes no proposal or gap.
 
 - The answer has `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`. If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `four_eyes`, `permission`, `expired`, `change_unavailable`, `high_risk_alone`, `conflicting_change` and `too_many_documents`.
 - A high-risk proposal must be alone. Two approvals for the same document are refused. Every document of a batch counts towards the limit of 20. An expired batch can only be rejected.
@@ -638,13 +654,13 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 
 | Code | HTTP | When | What the agent should do |
 |---|---|---|---|
-| `unauthenticated` | 401 | Missing, invalid, revoked or expired key; inactive principal or an inactive owner up its principal chain | Stop and ask for a valid key. |
+| `unauthenticated` | 401 | Missing, invalid, revoked or expired key; an address outside the key's IP allowlist; another organisation in `X-Instituta-Organisation`; inactive principal or an inactive owner up its principal chain | Stop and ask for a valid key. |
 | `forbidden` | 403 | Refused for another reason | Stop; report the message. |
-| `ability_missing` | 403 | The key lacks `brain:read`, `brain:write` or a `brain-review`, `sources` or `admin` scope the tool needs | Ask for a key with the ability; do not retry. |
+| `ability_missing` | 403 | The key lacks `brain:read`, `brain:write` or a `brain-review`, `sources` or `admin` scope the tool needs | Ask for a key with the ability, or for the app to be reconnected with it; do not retry. |
 | `write_disabled` | 403 | Unused (legacy kill-switch code); prefer `ability_missing` / `guest_refused` | Upgrade clients that still branch on it. |
 | `guest_refused` | 403 / 422 | Guest keys cannot write or decide proposals | Read only. |
 | `not_found` | 404 | Unknown id, or outside the perimeter (no cross-tenant leak) | Re-search or re-list; never guess ids. |
-| `out_of_perimeter` | 422 | The target is outside the key's perimeter | Use a key for that scope. |
+| `out_of_perimeter` | 422 | The target is outside the key's perimeter, or the product has not switched the feature on | Do what the message says: use a key for that scope, or ask an owner to switch it on. |
 | `validation_failed` | 422 | A parameter is missing or invalid (`errors` lists the fields) | Fix the parameters and retry. |
 | `invalid_change` | 422 | The proposal mixes fields that do not go together (section on create, empty update, …) | Fix the request as the message says. |
 | `invalid_frontmatter` | 422 | A frontmatter key is not snake_case or a value does not fit | Fix the frontmatter change. |

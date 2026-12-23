@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. [0028](0028-rank-rules-on-their-own-in-context.md) changes how rules qualify.
 
 ## Date
 
