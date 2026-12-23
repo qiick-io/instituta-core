@@ -126,17 +126,18 @@ class InstitutaGapResolveTool extends Tool
             }
 
             $change = $arguments['change'] ?? null;
+            // MySQL matches an upper case UUID, but the stored result would no longer match its gap.
             $payload = new ResolveGapData(
-                $arguments['gap_ids'],
+                array_map(strtolower(...), $arguments['gap_ids']),
                 $outcome,
                 $change === null ? null : ProposeBrainChangeData::fromInput([
                     ...$change,
                     // Without a source, the destination is the native store, never a repository.
                     ...($change['action'] === ProposalActionEnum::Create->value && ($change['source_id'] ?? null) === null ? ['target' => 'native'] : []),
                 ]),
-                $arguments['citations'] ?? [],
+                array_map(static fn (array $citation): array => [...$citation, 'item_id' => strtolower($citation['item_id'])], $arguments['citations'] ?? []),
                 $arguments['missing'] ?? null,
-                $arguments['could_answer_principal_id'] ?? null,
+                isset($arguments['could_answer_principal_id']) ? strtolower($arguments['could_answer_principal_id']) : null,
                 $arguments['could_answer_role'] ?? null,
             );
 
