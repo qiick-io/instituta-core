@@ -202,6 +202,8 @@ jobs:
           tests/Browser/DashboardKpiTilesBrowserTest.php
           tests/Browser/McpOAuthConsentBrowserTest.php
           tests/Browser/ExplorerReadingBrowserTest.php
+          tests/Browser/ExplorerTreeBrowserTest.php
+          tests/Browser/GraphBrowserTest.php
           tests/Browser/PasskeysSecurityBrowserTest.php
           tests/Browser/IdentityRecoveryBrowserTest.php
           tests/Browser/UserGroupBrowserTest.php

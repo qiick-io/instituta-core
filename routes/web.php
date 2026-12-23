@@ -22,6 +22,7 @@ use App\Http\Controllers\Brain\ClientsController;
 use App\Http\Controllers\Brain\ExplorerController;
 use App\Http\Controllers\Brain\GapsController;
 use App\Http\Controllers\Brain\GraphController;
+use App\Http\Controllers\Brain\GraphExpandController;
 use App\Http\Controllers\Brain\GraphPreviewController;
 use App\Http\Controllers\Brain\LegacyBrainRedirectController;
 use App\Http\Controllers\Brain\MoveSourceController;
@@ -111,6 +112,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // The brain as files (#253) and as a graph.
     Route::redirect('map', 'explorer')->name('map');
     Route::get('explorer', [ExplorerController::class, 'index'])->name('explorer.index');
+    Route::get('explorer/children', [ExplorerController::class, 'children'])->name('explorer.children');
+    Route::get('explorer/files', [ExplorerController::class, 'files'])->name('explorer.files');
     Route::get('explorer/{item}', [ExplorerController::class, 'show'])
         ->where('item', '.*')
         ->name('explorer.show');
@@ -118,6 +121,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('graph/preview/{item}', GraphPreviewController::class)
         ->where('item', '.*')
         ->name('graph.preview');
+    Route::get('graph/expand/{item}', GraphExpandController::class)
+        ->where('item', '.*')
+        ->name('graph.expand');
     Route::get('brain-assets/{item}', BrainAssetController::class)->name('brain.assets.show');
     Route::get('resolved', ResolvedController::class)->name('resolved');
     Route::get('tables', [TablesController::class, 'index'])->name('tables.index');

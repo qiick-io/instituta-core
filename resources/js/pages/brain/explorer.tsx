@@ -13,6 +13,7 @@ import { BrainFileTree } from '@/components/brain/brain-file-tree';
 import type {
     BrainFileNode,
     BrainTreeNode,
+    OpenFolder,
 } from '@/components/brain/brain-file-tree';
 import { ItemReader } from '@/components/brain/item-reader';
 import type { Item, Section } from '@/components/brain/item-reader';
@@ -26,8 +27,6 @@ import {
     type ProposeChangeTarget,
 } from '@/components/brain/propose-change-drawer';
 import type { SourceCreationOptions } from '@/components/brain/source-form-drawer';
-import { AdjacentPageLinks } from '@/components/layout/adjacent-page-links';
-import type { AdjacentPages } from '@/components/layout/adjacent-page-links';
 import { PageLayout } from '@/components/layout/page-layout';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
@@ -44,13 +43,14 @@ import {
     show as explorerShow,
 } from '@/routes/explorer';
 
-const EXPLORER_CONTENT_PROPS = ['nodes', 'total', 'pagination', 'search'];
+const EXPLORER_CONTENT_PROPS = ['nodes', 'total', 'nextCursor', 'search'];
 
 type Props = {
     nodes: BrainTreeNode[];
     total: number;
-    pagination: AdjacentPages;
+    nextCursor: string | null;
     search: string;
+    openFolders: OpenFolder[];
     item: Item | null;
     /** Linked neighbours for the open item; null on the index. */
     neighbourhood: Neighbourhood | null;
@@ -61,15 +61,6 @@ type Props = {
     /** False for guests: they read but never propose. */
     canPropose: boolean;
 };
-
-/**
- * Every file under the tree, for the search box: matching files list flat with their path.
- */
-function flattenFiles(nodes: BrainTreeNode[]): BrainFileNode[] {
-    return nodes.flatMap((node) =>
-        node.kind === 'file' ? [node] : flattenFiles(node.children),
-    );
-}
 
 /**
  * The brain as files (#253): the repositories' folders and files on the left (the shadcn
@@ -105,8 +96,9 @@ function summaryIsNew(item: Item): boolean {
 export default function BrainExplorer({
     nodes,
     total,
-    pagination,
+    nextCursor,
     search: appliedSearch,
+    openFolders,
     item,
     neighbourhood,
     hasPerimeter,
@@ -132,7 +124,9 @@ export default function BrainExplorer({
             : []),
     ];
 
-    const matchingFiles = flattenFiles(nodes);
+    const matchingFiles = nodes.filter(
+        (node): node is BrainFileNode => node.kind === 'file',
+    );
 
     // Sections synced before #198 have no stored markdown: they cannot be edited from here.
     const isEditable =
@@ -305,10 +299,24 @@ export default function BrainExplorer({
                                         nodes={nodes}
                                         activeFileId={item?.id ?? null}
                                         label={t('brain.explorer.treeLabel')}
+                                        openFolders={openFolders}
                                     />
                                 )}
                             </ScrollArea>
-                            <AdjacentPageLinks pagination={pagination} />
+                            {appliedSearch !== '' && nextCursor !== null ? (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() =>
+                                        visit({
+                                            search: appliedSearch,
+                                            cursor: nextCursor,
+                                        })
+                                    }
+                                >
+                                    {t('brain.explorer.loadMore')}
+                                </Button>
+                            ) : null}
                         </aside>
 
                         <section
