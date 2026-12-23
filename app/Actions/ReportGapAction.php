@@ -120,12 +120,18 @@ final readonly class ReportGapAction
             return;
         }
 
-        // Endings and withdrawals hold this row exclusively. Lock it before the first plain read,
-        // so the checks below see what they committed.
+        // Endings and withdrawals hold this row exclusively. The locking reads after it see what they
+        // committed, even when an earlier read of this transaction fixed an older snapshot.
         Organisation::query()->sharedLock()->findOrFail($organisationId, ['id']);
         $itemIds = array_column($related, 'item');
-        foreach ($itemIds as $index => $itemId) {
-            if (! $this->isCitable($perimeter, $itemId)) {
+        $live = Item::query()->useWritePdo()->whereIn('id', $itemIds)->orderBy('id')->sharedLock()->pluck('id');
+        $open = AgentLesson::query()->useWritePdo()->whereIn('item_id', $itemIds)->orderBy('id')->sharedLock()->pluck('item_id', 'id');
+        $ended = DB::table('agent_lesson_endings')->whereIn('lesson_id', $open->keys())->sharedLock()->pluck('lesson_id');
+        $open = $open->except($ended->all());
+        foreach ($related as $index => ['item' => $itemId, 'path' => $path]) {
+            $isClosed = AgentLessonService::isReservedPath($path) && ! $open->contains($itemId)
+                && AgentLesson::query()->useWritePdo()->where('item_id', $itemId)->exists();
+            if (! $live->contains($itemId) || $isClosed || ! $this->isCitable($perimeter, $itemId)) {
                 throw $this->unavailable($references[$index]['item'], $references[$index]['anchor']);
             }
         }

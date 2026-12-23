@@ -35,7 +35,8 @@ final class ContextFreezeService
         }
 
         return DB::transaction(function () use ($vault, $principal, $reason, $companyId, $productId): ContextFreeze {
-            // The organisation first, as in lesson decisions that check for a freeze under its lock.
+            // The global order: the principal, the organisation, then the rows. Proposals and lesson decisions keep it too.
+            app(CredentialLockService::class)->share($principal->id, null);
             Organisation::query()->lockForUpdate()->findOrFail($vault->organisation_id, ['id']);
             $vault = VaultVersion::query()->lockForUpdate()->findOrFail($vault->id);
 

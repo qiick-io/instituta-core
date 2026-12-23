@@ -44,7 +44,14 @@ final readonly class AgentLessonEffectService
     public function forProduct(string $productId): array
     {
         // One snapshot: pruning and the hourly totals must not change between the reads.
-        return DB::transaction(fn (): array => $this->measure($productId));
+        return DB::transaction(function () use ($productId): array {
+            // PostgreSQL takes a new snapshot per statement by default.
+            if (DB::connection()->getDriverName() === 'pgsql' && DB::transactionLevel() === 1) {
+                DB::statement('set transaction isolation level repeatable read');
+            }
+
+            return $this->measure($productId);
+        });
     }
 
     /**
