@@ -471,7 +471,8 @@ final readonly class NativePublishingPolicyService
         return $proposal->api_key_id === null && $proposal->getRawOriginal('client_kind') === 'web';
     }
 
-    private function binding(ApiKey $key): ?GrantBindingData
+    /** The live grant behind a connected app's key, to evaluate the key outside its own request. */
+    public function binding(ApiKey $key): ?GrantBindingData
     {
         if ($key->oauth_client_id === null) {
             return null;

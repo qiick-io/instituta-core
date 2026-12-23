@@ -78,7 +78,8 @@ it('avoids building the overlap perimeter when there is no other open proposal f
         $queries = collect(DB::connection()->getQueryLog())->pluck('query')
             ->filter(fn (string $sql): bool => str_contains($sql, 'from `proposals`'))->values();
         expect($queries)->toHaveCount(1)
-            ->and($queries->first())->toStartWith('select exists(select * from `proposals`');
+            // One indexed read of the item's own proposals, without the access views.
+            ->and($queries->first())->toStartWith('select `id` from `proposals` where')->not->toContain('brain_');
     } finally {
         DB::connection()->disableQueryLog();
         DB::connection()->flushQueryLog();
