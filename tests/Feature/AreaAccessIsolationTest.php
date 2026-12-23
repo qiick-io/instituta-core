@@ -263,7 +263,7 @@ it('counts only the allowed areas on the dashboard and the area map', function (
         ->loadDeferredProps('overview', fn ($deferred) => $deferred
             ->where('contentStats.items_count', 1)
             ->where('sources.0.items_count', 1)
-            ->where('areaCounts', [['area' => 'rules', 'count' => 1]])));
+            ->where('areaCounts', [['area' => 'rules', 'name' => null, 'count' => 1]])));
 
     $perimeter = app(BrainRequestScopeService::class)->fromApiKey($this->developerKey['key']->fresh('principal'));
     expect(array_column(app(BrainMapService::class)->areas($perimeter), 'area'))->toBe(['rules', 'decisions', 'design-system']);

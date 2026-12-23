@@ -9,12 +9,15 @@ import {
     FieldSet,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { useAreaLabel, type AreaNames } from '@/hooks/use-area-label';
 
 export type AreaLimitsFieldsProps = {
     /** Prefix for element ids, unique on the page (`group_brain`, `api_key`). */
     idPrefix: string;
     /** Areas that can be chosen. */
     areaOptions: string[];
+    /** Names of those areas. Without them the page's `areaNames` prop is used. */
+    areaNames?: AreaNames;
     /** Chosen areas; none chosen means every area. */
     areas: string[];
     onAreasChange: (areas: string[]) => void;
@@ -35,6 +38,7 @@ export type AreaLimitsFieldsProps = {
 export function AreaLimitsFields({
     idPrefix,
     areaOptions,
+    areaNames,
     areas,
     onAreasChange,
     pathPrefix,
@@ -44,6 +48,7 @@ export function AreaLimitsFields({
     pathPrefixError,
 }: AreaLimitsFieldsProps) {
     const { t } = useTranslation();
+    const areaLabel = useAreaLabel(areaNames);
 
     const toggleArea = (area: string, isChecked: boolean): void => {
         onAreasChange(
@@ -78,9 +83,7 @@ export function AreaLimitsFields({
                                     htmlFor={`${idPrefix}_area_${area}`}
                                     className="font-normal"
                                 >
-                                    {t(`brain.areas.${area}`, {
-                                        defaultValue: area,
-                                    })}
+                                    {areaLabel(area)}
                                 </FieldLabel>
                             </Field>
                         ))}

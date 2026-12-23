@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { FieldHelp } from '@/components/ui/field-help';
 import { scopeOptions } from '@/routes/api-keys';
+import type { AreaNames } from '@/hooks/use-area-label';
 import type { InstitutaScopeOption } from '@/types/instituta';
 
 export type ApiKeyCreationScope = Pick<
@@ -19,6 +20,7 @@ export type ApiKeyCreationScope = Pick<
 
 type ScopeOptions = {
     areaOptions: string[];
+    areaNames: AreaNames;
     canIssueWriteKey: boolean;
     canIssuePublishKey: boolean;
     canIssueDeleteKey: boolean;

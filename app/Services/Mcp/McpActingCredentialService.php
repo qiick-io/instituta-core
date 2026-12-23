@@ -53,11 +53,16 @@ final readonly class McpActingCredentialService
      * (CredentialLockService). Judged on the locked rows: a key revoked or an owner deactivated
      * meanwhile writes nothing. Call it first in the write transaction.
      *
+     * On InnoDB the first plain read fixes what the whole transaction sees. Pass a chain read before the
+     * transaction when it must also see what the call it waited for has written.
+     *
+     * @param  list<string>|null  $ownerChain  A chain that changed meanwhile is refused.
+     *
      * @throws ContractException
      */
-    public function lock(ApiKey $actingKey): ApiKey
+    public function lock(ApiKey $actingKey, ?array $ownerChain = null): ApiKey
     {
-        $locked = $this->locks->lock($this->locks->ownerChain($actingKey->owner_principal_id), [$actingKey->id]);
+        $locked = $this->locks->lock($ownerChain ?? $this->ownerChain($actingKey), [$actingKey->id]);
         $key = $locked['keys']->get($actingKey->id);
 
         if ($key === null || $key->revoked_at !== null || $key->expires_at?->isPast() || ! $this->locks->isChainActive($key->owner_principal_id, $locked['principals'])) {
@@ -67,18 +72,24 @@ final readonly class McpActingCredentialService
         return $key;
     }
 
-    /** @throws ContractException When the limiter admits no more calls this minute. */
-    public function hitLimit(string $limiterKey, int $maximumPerMinute, string $refusal): void
+    /** @return list<string> */
+    public function ownerChain(ApiKey $key): array
+    {
+        return $this->locks->ownerChain($key->owner_principal_id);
+    }
+
+    /** @throws ContractException When the limiter admits no more calls in this window. */
+    public function hitLimit(string $limiterKey, int $maximum, string $refusal, int $decaySeconds = self::RATE_LIMIT_DECAY_SECONDS): void
     {
         try {
             // The check and the hit run under one shared lock, so no cache store can interleave
             // concurrent reservations or reset a window another call already counted in.
-            $isAdmitted = Cache::lock($limiterKey.':reservation', self::RATE_LIMIT_LOCK_SECONDS)->block(self::RATE_LIMIT_LOCK_WAIT_SECONDS, static function () use ($limiterKey, $maximumPerMinute): bool {
-                if (RateLimiter::tooManyAttempts($limiterKey, $maximumPerMinute)) {
+            $isAdmitted = Cache::lock($limiterKey.':reservation', self::RATE_LIMIT_LOCK_SECONDS)->block(self::RATE_LIMIT_LOCK_WAIT_SECONDS, static function () use ($limiterKey, $maximum, $decaySeconds): bool {
+                if (RateLimiter::tooManyAttempts($limiterKey, $maximum)) {
                     return false;
                 }
 
-                RateLimiter::hit($limiterKey, self::RATE_LIMIT_DECAY_SECONDS);
+                RateLimiter::hit($limiterKey, $decaySeconds);
 
                 return true;
             });

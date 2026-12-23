@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { AreaLimitsFields } from '@/components/brain/area-limits-fields';
+import type { AreaNames } from '@/hooks/use-area-label';
 import { ChoiceCards } from '@/components/choice-cards';
 import {
     Field,
@@ -36,6 +37,7 @@ type BrainAccessFieldsProps = {
     values: BrainAccessFormValues;
     errors: Partial<Record<string, string>>;
     areaOptions: string[];
+    areaNames?: AreaNames;
     isProcessing: boolean;
     onFieldChange: (
         field: keyof BrainAccessFormValues,
@@ -51,6 +53,7 @@ export function BrainAccessFields({
     values,
     errors,
     areaOptions,
+    areaNames,
     isProcessing,
     onFieldChange,
     onClearErrors,
@@ -192,6 +195,7 @@ export function BrainAccessFields({
             <AreaLimitsFields
                 idPrefix="api_key"
                 areaOptions={areaOptions}
+                areaNames={areaNames}
                 areas={values.areas}
                 onAreasChange={(areas) => onFieldChange('areas', areas)}
                 pathPrefix={values.path_prefix}

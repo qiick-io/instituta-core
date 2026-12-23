@@ -317,13 +317,14 @@ export function McpOAuthConsent({
         (option) => option.isSensitive,
     );
     const hasBrainWrite = scopes.includes('brain:write');
-    // Publishing and deletion extend Brain Write. Reading the administration does not.
+    // Publishing and deletion extend Brain Write. Administration does not.
     const isAvailable = (option: { value: string }, hasWrite: boolean) =>
-        hasWrite || option.value === 'admin:read';
+        hasWrite || option.value.startsWith('admin:');
     const sensitiveScopeLabels: Record<string, string> = {
         'brain-publish:write': t('mcpOAuth.consent.publishScope'),
         'brain-delete:write': t('mcpOAuth.consent.deleteScope'),
         'admin:read': t('mcpOAuth.consent.adminReadScope'),
+        'admin:write': t('mcpOAuth.consent.adminWriteScope'),
     };
     const isOrganisationMissing = organisations.length > 1 && !organisation;
     const canApprove =

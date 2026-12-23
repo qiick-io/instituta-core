@@ -38,7 +38,7 @@ it('groups area names by the column collation across a brain larger than one ID 
     app(BrainPerimeterActorResolverService::class)->forRecipient($principal->user, function () use ($perimeter): void {
         $metrics = app(DashboardOverviewMetricsService::class);
 
-        expect($metrics->areaCounts($perimeter))->toBe([['area' => 'rules', 'count' => 1001]])
+        expect($metrics->areaCounts($perimeter))->toBe([['area' => 'rules', 'name' => null, 'count' => 1001]])
             ->and($metrics->contentStats($perimeter))->toMatchArray(['items_count' => 1001, 'areas_covered' => 1]);
     });
 });
@@ -66,7 +66,7 @@ it('describes one set of items when another is added while the dashboard loads',
         $metrics = app(DashboardOverviewMetricsService::class);
 
         expect($metrics->contentStats($perimeter))->toMatchArray(['items_count' => 1, 'areas_covered' => 1])
-            ->and($metrics->areaCounts($perimeter))->toBe([['area' => 'rules', 'count' => 1]])
+            ->and($metrics->areaCounts($perimeter))->toBe([['area' => 'rules', 'name' => null, 'count' => 1]])
             ->and($metrics->sources($perimeter)[0]['items_count'])->toBe(1)
             ->and($didAddItem)->toBeTrue();
     });

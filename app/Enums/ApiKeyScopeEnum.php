@@ -21,6 +21,7 @@ enum ApiKeyScopeEnum: string
     case SourcesRead = 'sources:read';
     case SourcesWrite = 'sources:write';
     case AdminRead = 'admin:read';
+    case AdminWrite = 'admin:write';
 
     /**
      * @return list<string>

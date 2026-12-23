@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Concerns;
 
-use Illuminate\Support\Str;
+use App\Services\SlugSuggestionService;
 
 /**
  * Fills an omitted create-form slug from the name with Laravel `Str::slug`,
@@ -14,11 +14,6 @@ use Illuminate\Support\Str;
  */
 trait DerivesSlugFromNameTrait
 {
-    /**
-     * Maximum slug length after derivation (matches the create-form ceiling).
-     */
-    private const DERIVED_SLUG_MAX_LENGTH = 64;
-
     protected function prepareForValidation(): void
     {
         if ($this->exists('slug')) {
@@ -31,14 +26,8 @@ trait DerivesSlugFromNameTrait
             return;
         }
 
-        $suggestion = Str::slug($name);
-
-        if (strlen($suggestion) > self::DERIVED_SLUG_MAX_LENGTH) {
-            $suggestion = rtrim(substr($suggestion, 0, self::DERIVED_SLUG_MAX_LENGTH), '-');
-        }
-
         $this->merge([
-            'slug' => $suggestion,
+            'slug' => SlugSuggestionService::forName($name),
         ]);
     }
 }

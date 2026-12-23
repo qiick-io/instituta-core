@@ -13,13 +13,18 @@ Nobody has to explain this to the agent. Instituta sends short instructions when
 | You correct it, a task is reopened, a check fails, or a reviewer asks for a change | Proposes one short lesson with `instituta_propose`, if that event is switched on for the product | Nothing until a person approves the lesson |
 | It starts a task with a key that can review | Offers to go through open proposals, gaps and lessons with you | Nothing |
 
-The agent proposes any other change when you ask for it or agree to it. In a scope set to **Direct**, an ordinary note proposed with `instituta_propose` is published at once. Rules, decisions and lessons always wait for a person. Choose **Always review** to make every change wait. See [Reviewing changes](organising-your-brain.md#reviewing-changes).
+The agent proposes any other change to the content when you ask for it or agree to it. In a scope set to **Direct**, an ordinary note proposed with `instituta_propose` is published at once. Rules, decisions and lessons always wait for a person. Choose **Always review** to make every change wait. See [Reviewing changes](organising-your-brain.md#reviewing-changes).
+
+## What it can set up for you
+
+A key with **Administration (MCP tools)** lets the agent look at clients, people, settings and activity. Set to Write, it also creates and renames clients, products and areas and changes some settings when you ask. These changes apply at once. The agent tells you the previous value, and you can undo each one. [What the agent can change](organising-your-brain.md#changing-your-instituta-with-your-agent) lists them.
 
 ## What only a person does
 
 - Approve or reject a proposal, a lesson or an answer to a gap.
-- Switch lessons on, choose which events create drafts, and set the daily limit.
+- Switch lessons on, choose which events create drafts, and set the daily limit, unless the key has Administration set to Write.
 - Raise how much a source is trusted, add sources and connections, and enter secrets.
+- Delete clients, invite people, change roles, create API keys and shorten the activity log.
 
 An agent cannot confirm its own work. Approval always happens in a signed-in browser session.
 

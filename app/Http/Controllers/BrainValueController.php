@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Brain\Data\PerimeterData;
 use App\Http\Requests\BrainStatsRequest;
+use App\Services\BrainAreaService;
 use App\Services\Dashboard\BrainActivityMetricsService;
 use App\Services\Dashboard\BrainReviewMetricsService;
 use App\Services\Dashboard\BrainUsageMetricsService;
@@ -24,6 +25,7 @@ final class BrainValueController extends Controller
         private readonly BrainUsageMetricsService $usage,
         private readonly BrainActivityMetricsService $activity,
         private readonly BrainReviewMetricsService $reviews,
+        private readonly BrainAreaService $areaNames,
     ) {}
 
     public function value(BrainStatsRequest $request): Response
@@ -66,6 +68,7 @@ final class BrainValueController extends Controller
             ...$this->filters($request, $perimeter),
             'measure' => $measure->value,
             'activity' => Inertia::defer(fn (): array => $this->activity->activity($perimeter, $visibleItems(), $period, $productId, $measure), 'activity'),
+            'areaNames' => Inertia::defer(fn (): object => (object) $this->areaNames->names($perimeter, array_values(array_unique(array_column($visibleItems(), 'area')))), 'activity'),
             'unused' => Inertia::defer(fn (): array => $this->activity->unused($perimeter, $visibleItems(), $productId), 'activity'),
         ]);
     }

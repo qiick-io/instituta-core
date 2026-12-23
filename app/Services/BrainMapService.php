@@ -34,10 +34,15 @@ final class BrainMapService
         'notes',
     ];
 
+    public function __construct(
+        private readonly BrainAreaService $areaNames,
+    ) {}
+
     /**
-     * @return list<array{area: string, count: int, empty: bool}>
+     * @param  bool  $isForOwner  The reader stands for an owner of the whole organisation, whatever role this perimeter has.
+     * @return list<array{area: string, name: string|null, count: int, empty: bool}>
      */
-    public function areas(PerimeterData $perimeter): array
+    public function areas(PerimeterData $perimeter, bool $isForOwner = false): array
     {
         return $this->areasFromCounts(
             $perimeter,
@@ -46,17 +51,23 @@ final class BrainMapService
                 ->select('area', DB::raw('count(*) as aggregate'))
                 ->groupBy('area')
                 ->pluck('aggregate', 'area'),
+            $isForOwner,
         );
     }
 
     /**
-     * Every known area with its count, then the unknown ones that hold items.
+     * Every known area with its count, then the unknown ones that hold items. An owner of the whole
+     * organisation also gets the created areas without content.
      *
      * @param  Collection<array-key, mixed>  $counts
-     * @return list<array{area: string, count: int, empty: bool}>
+     * @return list<array{area: string, name: string|null, count: int, empty: bool}>
      */
-    public function areasFromCounts(PerimeterData $perimeter, Collection $counts): array
+    public function areasFromCounts(PerimeterData $perimeter, Collection $counts, bool $isForOwner = false): array
     {
+        $isForOwner = $isForOwner || $this->areaNames->canSeeAll($perimeter);
+        $names = $isForOwner
+            ? $this->areaNames->all($perimeter->scopeId)
+            : $this->areaNames->names($perimeter, array_values(array_map(strval(...), $counts->keys()->all())));
         $rows = [];
         foreach (self::AREAS as $area) {
             // Under an area limit (#334) the map shows the allowed areas only, never a gap elsewhere.
@@ -67,20 +78,23 @@ final class BrainMapService
             $count = (int) ($counts[$area] ?? 0);
             $rows[] = [
                 'area' => $area,
+                'name' => $names[$area] ?? null,
                 'count' => $count,
                 'empty' => $count === 0,
             ];
         }
 
         // Unknown areas still show so nothing is hidden.
-        foreach ($counts as $area => $aggregate) {
+        $createdAreas = $isForOwner ? array_fill_keys(array_keys($names), 0) : [];
+        foreach ($counts->all() + $createdAreas as $area => $aggregate) {
             if (in_array($area, self::AREAS, true)) {
                 continue;
             }
             $rows[] = [
                 'area' => (string) $area,
+                'name' => $names[$area] ?? null,
                 'count' => (int) $aggregate,
-                'empty' => false,
+                'empty' => (int) $aggregate === 0,
             ];
         }
 
@@ -89,12 +103,13 @@ final class BrainMapService
 
     /**
      * The areas an access limit can name in an organisation (#334): the canonical ones, then any
-     * other area its items use, alphabetically.
+     * other area its items use, alphabetically, then the created ones without content.
      *
      * @param  Builder<Item>  $items
+     * @param  string|null  $ownerOrganisationId  The organisation the reader owns as a whole.
      * @return list<string>
      */
-    public function areasOf(Builder $items): array
+    public function areasOf(Builder $items, ?string $ownerOrganisationId = null): array
     {
         /** @var list<string> $usedAreas */
         $usedAreas = $items
@@ -103,6 +118,13 @@ final class BrainMapService
             ->pluck('area')
             ->all();
 
-        return array_values(array_unique([...self::AREAS, ...$usedAreas]));
+        return array_values(array_unique([...self::AREAS, ...$usedAreas, ...$this->createdAreas($ownerOrganisationId)]));
+    }
+
+    /** @return list<string> */
+    public function createdAreas(?string $ownerOrganisationId): array
+    {
+        // PHP turns a numeric key into an integer.
+        return $ownerOrganisationId === null ? [] : array_map(strval(...), array_keys($this->areaNames->all($ownerOrganisationId)));
     }
 }

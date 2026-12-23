@@ -8,6 +8,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\AgentLessonSettingsData;
 use App\Enums\AgentLessonSignalEnum;
 use App\Models\Setting;
+use Illuminate\Database\Eloquent\Builder;
 
 /** Reads every lesson switch of a product in one query, from the primary. */
 final readonly class AgentLessonSettingsService
@@ -30,11 +31,12 @@ final readonly class AgentLessonSettingsService
     }
 
     /** @return array<string, mixed> Stored values by setting key, without defaults. */
-    public function values(string $organisationId, string $productId): array
+    public function values(string $organisationId, string $productId, bool $shouldLock = false): array
     {
         return Setting::query()->useWritePdo()
             ->where('scope', ScopeTypeEnum::Product->value)->where('scope_id', $productId)
             ->where('organisation_id', $organisationId)->where('group', AgentLessonService::GROUP)
+            ->when($shouldLock, static fn (Builder $query) => $query->lockForUpdate())
             ->get(['key', 'value'])->mapWithKeys(static fn (Setting $setting): array => [$setting->key => $setting->value])->all();
     }
 }

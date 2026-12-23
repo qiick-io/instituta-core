@@ -68,6 +68,7 @@ export default function Dashboard(props: DashboardProps) {
                         data={[
                             'contentStats',
                             'areaCounts',
+                            'manageableAreas',
                             'sources',
                             'proposals',
                             'apiKeys',
@@ -80,6 +81,7 @@ export default function Dashboard(props: DashboardProps) {
                             addSourceAction={addSource.action}
                             contentStats={props.contentStats!}
                             areaCounts={props.areaCounts!}
+                            manageableAreas={props.manageableAreas ?? null}
                             sources={props.sources!}
                             proposals={props.proposals!}
                             apiKeys={props.apiKeys ?? null}

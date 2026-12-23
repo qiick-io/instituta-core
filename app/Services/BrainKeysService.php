@@ -136,13 +136,15 @@ final class BrainKeysService
         return $options;
     }
 
-    /** @return array{areaOptions: list<string>, canIssueWriteKey: bool, canIssuePublishKey: bool, canIssueDeleteKey: bool, canIssueReviewKey: bool, canIssueAdminKey: bool} */
+    /** @return array{areaOptions: list<string>, areaNames: object, canIssueWriteKey: bool, canIssuePublishKey: bool, canIssueDeleteKey: bool, canIssueReviewKey: bool, canIssueAdminKey: bool} */
     public function creationOptions(User $user, PerimeterData $perimeter): array
     {
         $publishing = app(NativePublishingPolicyService::class);
+        $areas = $this->areaOptionsFor($perimeter);
 
         return [
-            'areaOptions' => $this->areaOptionsFor($perimeter),
+            'areaOptions' => $areas,
+            'areaNames' => (object) app(BrainAreaService::class)->names($perimeter, $areas),
             'canIssueWriteKey' => app(BrainWriteGateService::class)->perimeterMayPropose($perimeter),
             'canIssuePublishKey' => $publishing->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId, ApiKeyScopeEnum::BrainPublish),
             'canIssueDeleteKey' => $publishing->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId, ApiKeyScopeEnum::BrainDelete),
@@ -163,7 +165,10 @@ final class BrainKeysService
             return $perimeter->areas;
         }
 
-        return array_values(Item::query()->withinPerimeter($perimeter)->distinct()->orderBy('area')->get(['area'])
-            ->map(static fn (Item $item): string => $item->area)->all());
+        $used = Item::query()->withinPerimeter($perimeter)->distinct()->orderBy('area')->get(['area'])
+            ->map(static fn (Item $item): string => $item->area)->all();
+        $created = app(BrainAreaService::class)->canSeeAll($perimeter) ? app(BrainMapService::class)->createdAreas($perimeter->scopeId) : [];
+
+        return array_values(array_unique([...$used, ...$created]));
     }
 }

@@ -33,7 +33,15 @@ final class GroupBrainScopesService
 
         $perimeter = $organisationId === null ? null : $this->clients->ownerPerimeter($user, $organisationId);
 
-        return $perimeter === null ? [] : $this->map->areasOf(Item::query()->withinPerimeter($perimeter));
+        return $perimeter === null ? [] : $this->map->areasOf(Item::query()->withinPerimeter($perimeter), $organisationId);
+    }
+
+    /** @return array<string, string> The names given to those areas, by key. */
+    public function areaNamesFor(User $user): array
+    {
+        $organisationId = $this->clients->ownerOrganisationIdFor($user);
+
+        return $organisationId === null ? [] : app(BrainAreaService::class)->all($organisationId);
     }
 
     /**

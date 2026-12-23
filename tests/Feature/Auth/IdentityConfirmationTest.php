@@ -40,6 +40,8 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'ai-settings.models.update', 'ai.chat', 'ai.conversations.destroy', 'ai.drafts',
     // Explains an open proposal and stores nothing.
     'ai.proposals.explanation', 'appearance.update',
+    // Names of areas, like those of clients and products: no access or content changes.
+    'areas.store', 'areas.update',
     'clients.products.store', 'clients.products.update',
     'clients.store', 'clients.update',
     'agent-lessons.update',

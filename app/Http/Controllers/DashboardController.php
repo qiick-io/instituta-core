@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Models\BrainArea;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\BrainHealthService;
 use App\Services\BrainSourcesService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
+use App\Services\GroupBrainScopesService;
 use App\Services\InstanceHealthService;
 use App\Services\SessionBootstrapService;
 use Illuminate\Http\Request;
@@ -35,6 +38,7 @@ final class DashboardController extends Controller
         private readonly BrainSourcesService $sources,
         private readonly InstanceHealthService $instanceHealth,
         private readonly EffectivePermissionResolverService $permissions,
+        private readonly GroupBrainScopesService $scopes,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -60,6 +64,9 @@ final class DashboardController extends Controller
             'firstSync' => fn () => $this->sources->firstSync($perimeter, $request->session()->get(BrainSourcesService::FIRST_SYNC_SOURCE_SESSION_KEY)),
             'contentStats' => Inertia::defer(fn (): array => $this->metrics->contentStats($perimeter), 'overview'),
             'areaCounts' => Inertia::defer(fn (): array => $this->metrics->areaCounts($perimeter), 'overview'),
+            // Null hides the form: areas are managed where the whole organisation is selected.
+            'manageableAreas' => Inertia::defer(fn (): ?array => $perimeter->scopeType === ScopeTypeEnum::Organisation
+                && Gate::allows('manage', [BrainArea::class, $perimeter->scopeId]) ? ['organisation_id' => $perimeter->scopeId, 'areas' => $this->manageableAreas($user)] : null, 'overview'),
             'sources' => Inertia::defer(fn (): array => $this->metrics->sources($perimeter), 'overview'),
             'proposals' => Inertia::defer(fn (): array => $this->metrics->openProposals($perimeter), 'overview'),
             'apiKeys' => Inertia::defer(fn (): ?array => $this->metrics->apiKeys($user, now()), 'overview'),
@@ -70,5 +77,13 @@ final class DashboardController extends Controller
                 'overview',
             ),
         ]);
+    }
+
+    /** @return list<array{key: string, name: string|null}> */
+    private function manageableAreas(User $user): array
+    {
+        $names = $this->scopes->areaNamesFor($user);
+
+        return array_map(static fn (string $area): array => ['key' => $area, 'name' => $names[$area] ?? null], $this->scopes->areasFor($user));
     }
 }

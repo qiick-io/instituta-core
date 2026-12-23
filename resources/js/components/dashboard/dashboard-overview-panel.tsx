@@ -12,6 +12,7 @@ import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { FirstSourceEmptyState } from '@/components/brain/add-source';
 import { KpiTile } from '@/components/charts/kpi-tile';
 import { CardTableScroll } from '@/components/layout/card-table-scroll';
+import { ManageAreasDialog } from '@/components/dashboard/manage-areas-dialog';
 import type {
     DashboardActivityEvent,
     DashboardOverviewMetrics,
@@ -49,6 +50,7 @@ import proposalRoutes from '@/routes/review/proposals';
 export function DashboardOverviewPanel({
     contentStats,
     areaCounts,
+    manageableAreas,
     sources,
     proposals,
     apiKeys,
@@ -150,6 +152,11 @@ export function DashboardOverviewPanel({
                     className="xl:col-span-4"
                     title={t('dashboard.areasTitle')}
                     description={t('dashboard.areasDescription')}
+                    footer={
+                        manageableAreas !== null ? (
+                            <ManageAreasDialog {...manageableAreas} />
+                        ) : undefined
+                    }
                 >
                     <Table>
                         <TableHeader>
@@ -170,9 +177,10 @@ export function DashboardOverviewPanel({
                                             })}
                                             className="block truncate font-medium hover:underline"
                                         >
-                                            {t(`brain.areas.${row.area}`, {
-                                                defaultValue: row.area,
-                                            })}
+                                            {row.name ??
+                                                t(`brain.areas.${row.area}`, {
+                                                    defaultValue: row.area,
+                                                })}
                                         </Link>
                                     </TableCell>
                                     <TableCell className="text-right tabular-nums">

@@ -136,12 +136,12 @@ function permissionResources(
                       resource: 'admin',
                       label: t('brain.keys.adminResourceLabel'),
                       description: t('brain.keys.adminScopeDescription'),
-                      availableActions: ['read'] as const,
+                      availableActions: ['read', 'write'] as const,
                       // The server refuses the scope on a key limited to areas or a folder.
                       disabledActions:
                           values.areas.length > 0 ||
                           values.path_prefix.trim() !== ''
-                              ? (['read'] as const)
+                              ? (['read', 'write'] as const)
                               : [],
                   },
               ]
@@ -449,6 +449,7 @@ export function ApiKeyCreateDialog({
                                             areaOptions={
                                                 options?.areaOptions ?? []
                                             }
+                                            areaNames={options?.areaNames}
                                             isProcessing={form.processing}
                                             onFieldChange={(field, value) => {
                                                 form.setData(

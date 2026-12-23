@@ -25,8 +25,8 @@ use Laravel\Mcp\Server\Resource;
 class InstitutaBrainMapResource extends Resource
 {
     public function __construct(
+        private readonly BrainMapService $map,
         private readonly HttpBrainContext $brain = new HttpBrainContext,
-        private readonly BrainMapService $map = new BrainMapService,
     ) {}
 
     public function handle(Request $request): Response

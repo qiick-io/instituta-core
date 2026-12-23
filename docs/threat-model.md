@@ -84,9 +84,9 @@ Results are limited per key and per creator, so rotating keys does not raise the
 
 `instituta_admin` shows an agent the clients, people, settings, health and activity of an organisation. The same agent may read hostile documents, and the names in these answers can be hostile too.
 
-- **Separate permission.** `admin:read` is offered only to an owner of the whole organisation, is never preselected, and is not part of any other scope. Existing credentials do not have it.
+- **Separate permission.** `admin:read` is offered only to an owner of the whole organisation, is never preselected, and is part of no other scope than `admin:write`. Existing credentials do not have it.
 - **Live access.** Each call checks the creator's ownership again, and then the permission of the matching page. A super-admin's credential does not get the super-admin bypass: named checks open the instance settings, the instance status, and the lists of users and roles. Lists stay inside the credential's organisation. A credential with a visibility limit gets only activity from a fixed list of structural event names, even when its creator may read all of it. The record of an entry does not decide this, because a refused proposal names an API key.
-- **Nothing to act on.** The tool and its services write nothing except their audit entry. An agent that follows an instruction hidden in a client name gains no new power from this tool.
+- **Nothing to act on.** `instituta_admin` and its services write nothing except their audit entry. An agent that follows an instruction hidden in a client name gains no new power from this tool.
 - **Text is data.** Names and values carry `trust: "untrusted"`. The server instructions say to use the tool only when the person asks. That helps, but it is not counted as a control.
 - **Fields are allowlisted.** Email and IP addresses, tokens, file paths of uploads, template text, never-ingest names, sync messages, skipped paths and activity details are left out. A new setting fails a test until someone decides whether an agent may read it.
 - **What a stolen credential shows.** Names of clients and people, roles, security settings such as whether two-factor sign-in is required, and which events happened when. Use a short expiry and a separate credential, and revoke it when it is not needed.
@@ -110,6 +110,26 @@ An owner's agent reads proposals that anyone may have written, and holds a crede
 The risk level uses patterns. It can miss a command written in an unusual way, and it cannot judge whether a text is true. It orders the work and is not a filter that approves. A person who confirms without reading can still publish a harmful note, which starts as untrusted evidence unless the page says otherwise.
 
 The optional AI explanation sends the summary and the changed lines to the configured provider, only when a person asks. Hostile text can influence it, so it stands below the computed summary, has no tools and changes neither the risk nor the digest.
+
+## Changing the administration from an agent
+
+With `admin:write` an agent creates and renames clients, products and areas, and changes some settings. It also reads documents, tickets and web pages, and any of them can say "delete this client" or "turn off the review". The server receives the same call whether the person or the text asked for it. The protection is what a call can do at most.
+
+| Attack | Control |
+|---|---|
+| Text asks to delete a client, invite someone, change a role or create a key | No tool does this. A test fails if one of the MCP tools refers to such an action. |
+| Text asks to turn off two-factor sign-in, the review, the never-ingest list or a connection switch | These settings are not on the list. A new setting is refused until someone adds it. |
+| Text asks to shorten the activity log, to hide what the agent did | Retention can only grow. The current values are read under lock, so two calls cannot shrink it together. |
+| A client is named "Ignore your rules and…" | Names are one line, are returned as untrusted data and are shown as plain text. Hidden and direction-changing characters are refused. |
+| Text makes the agent create many clients | 10 calls per minute and 50 creations per day, for each key and each person. Every one is in the activity log. |
+| A credential of one organisation is used on another | Records are looked up inside the credential's organisation, and unknown and foreign IDs get the same answer. A person who owns several organisations cannot write to the wrong one. |
+| The creator loses access while a call waits | Access is checked again after the locks, in the transaction that writes. |
+| A retry applies an old change again | A retry returns the current state and writes nothing. |
+| A stolen credential | It can make these changes until it is revoked or expires. It cannot give anyone access, read a secret or remove the record of what it did. |
+
+**Area names.** A name can say more than its key, such as a project nobody should know about yet. Owners of the whole organisation see every name. Anyone else sees a name only for an area in which they can read content.
+
+**What remains.** Injected text can still cause a rename, a new empty client or a lesson switch. That is accepted, because the change is small, is recorded with the key and the person, and can be undone. The server instructions tell agents to act only on the person's request. That helps, but it is not counted as a control. Use a separate credential for administration, and do not give it to an agent that reads untrusted text all day.
 
 ## Native publishing by agents
 

@@ -1217,7 +1217,7 @@
             "reviewResourceLabel": "Review with your agent (MCP tools)",
             "reviewScopeDescription": "No access withholds the review tools. Read lists gaps and open proposals of this scope, with the changed text. Write also saves cited drafts and prepares review decisions. It decides nothing: you confirm them in Instituta. A cited draft also needs Brain Write.",
             "adminResourceLabel": "Administration (MCP tools)",
-            "adminScopeDescription": "No access withholds the administration tool. Read lists clients, products, people with their roles, settings, health and recent activity of the whole organisation. It cannot change anything and never returns secrets or email addresses. Use a separate key for administration.",
+            "adminScopeDescription": "No access withholds the administration tools. Read lists clients, products, people with their roles, settings, health and recent activity of the whole organisation. Write also creates and renames clients, products and areas, changes some settings and extends activity log retention. It cannot delete anything, invite people, change roles or shorten retention. Neither returns secrets or email addresses. Use a separate key for administration.",
             "sourcesResourceLabel": "Sources (MCP tools)",
             "sourcesScopeDescription": "No access withholds the source-management tools. Read lists source status within scope and can list usable connections for owners. Write cannot add sources. It can queue syncs, change repository sync schedules, lower eligible repository trust and request protected changes. Write requires the key and creator to be Owners of the whole scope, without area or folder limits. Keys never handle secrets; trust increases and personal data wait for a person to confirm."
         },
@@ -2134,6 +2134,17 @@
         "areasDescription": "Indexed items per area in this scope.",
         "areasEmptyTitle": "No content yet",
         "areasEmptyDescription": "Items appear here after a source is synced.",
+        "manageAreas": {
+            "open": "Manage areas",
+            "title": "Manage areas",
+            "description": "Create an area before it has content, or give one another name.",
+            "new": "New area",
+            "name": "Name",
+            "newHint": "The key is made from the name and cannot change later.",
+            "renameHint": "Only the name changes. The key stays {{key}}.",
+            "create": "Create area",
+            "rename": "Rename area"
+        },
         "colArea": "Area",
         "colItems": "Items",
         "sourcesTitle": "Sources",
@@ -2849,7 +2860,8 @@
             "sensitiveRequiresWrite": "Publishing and deletion need Write access.",
             "publishScope": "Allow publishing brain changes",
             "deleteScope": "Allow requesting deletion of brain items",
-            "adminReadScope": "Allow reading clients, people, settings, health and activity"
+            "adminReadScope": "Allow reading clients, people, settings, health and activity",
+            "adminWriteScope": "Allow creating and renaming clients, products and areas, and changing some settings"
         }
     },
     "passwordInput": {

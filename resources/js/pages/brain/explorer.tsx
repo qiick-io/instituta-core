@@ -36,6 +36,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { useAreaLabel } from '@/hooks/use-area-label';
 import AppLayout from '@/layouts/app-layout';
 import { markdownToPlainText } from '@/lib/markdown-plain-text';
 import { cn } from '@/lib/utils';
@@ -116,6 +117,7 @@ export default function BrainExplorer({
     canPropose,
 }: Props) {
     const { t } = useTranslation();
+    const areaLabel = useAreaLabel();
     const addSource = useAddSource(sourceCreation, 'explorer');
     const [search, setSearch] = useState(appliedSearch);
     const visit = useFilterBarVisit({ only: EXPLORER_CONTENT_PROPS });
@@ -338,13 +340,7 @@ export default function BrainExplorer({
                                                         {item.type}
                                                     </Badge>
                                                     <Badge variant="outline">
-                                                        {t(
-                                                            `brain.areas.${item.area}`,
-                                                            {
-                                                                defaultValue:
-                                                                    item.area,
-                                                            },
-                                                        )}
+                                                        {areaLabel(item.area)}
                                                     </Badge>
                                                     <span>
                                                         {t(

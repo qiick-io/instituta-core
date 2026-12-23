@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { useAreaLabel } from '@/hooks/use-area-label';
 import { index as explorerIndex } from '@/routes/explorer';
 import type {
     BrainGraphEdgeInput,
@@ -1225,6 +1226,7 @@ export function BrainGraphCanvas({
     fitRequest,
 }: Props) {
     const { t } = useTranslation();
+    const areaLabel = useAreaLabel();
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [hasPinned, setHasPinned] = useState(false);
@@ -2080,9 +2082,7 @@ export function BrainGraphCanvas({
             ? ''
             : t('brain.graph.selectedAnnouncement', {
                   title: selectedNode.title,
-                  area: t(`brain.areas.${selectedNode.area}`, {
-                      defaultValue: selectedNode.area,
-                  }),
+                  area: areaLabel(selectedNode.area),
                   count: selectedNode.degree,
               });
 

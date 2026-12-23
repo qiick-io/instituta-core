@@ -39,6 +39,8 @@ final class FilterableActivityEventsService
             'client.updated',
             'product.created',
             'product.updated',
+            'area.created',
+            'area.updated',
             'offboarding.exported',
             'offboarding.erased',
             'personal_data.exported',

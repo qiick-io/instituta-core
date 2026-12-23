@@ -25,6 +25,7 @@ import type { SourceCreationOptions } from '@/components/brain/source-form-drawe
 import { PageLayout } from '@/components/layout/page-layout';
 import { Spinner } from '@/components/ui/spinner';
 import { useBrainLayout } from '@/hooks/use-brain-layout';
+import { useAreaLabel } from '@/hooks/use-area-label';
 import AppLayout from '@/layouts/app-layout';
 import {
     type BrainGraphEdgeInput,
@@ -85,6 +86,7 @@ export default function BrainGraph({
     view,
 }: Props) {
     const { t } = useTranslation();
+    const areaLabel = useAreaLabel();
     const addSource = useAddSource(sourceCreation, 'graph');
     const searchFromUrl =
         typeof window === 'undefined'
@@ -178,16 +180,9 @@ export default function BrainGraph({
             .sort((first, second) => second.degree - first.degree);
     }, [edges, placedNodes, selectedId, hiddenAreas]);
 
-    const areaLabel = (area: string): string =>
-        t(`brain.areas.${area}`, { defaultValue: area });
     const areaLabels = useMemo(
-        () =>
-            grouped
-                ? areas.map((area) =>
-                      t(`brain.areas.${area}`, { defaultValue: area }),
-                  )
-                : null,
-        [grouped, areas, t],
+        () => (grouped ? areas.map(areaLabel) : null),
+        [grouped, areas, areaLabel],
     );
 
     const select = useCallback((id: string | null): void => {
@@ -292,11 +287,11 @@ export default function BrainGraph({
 
                 return {
                     value: area,
-                    label: t(`brain.areas.${area}`, { defaultValue: area }),
+                    label: areaLabel(area),
                     icon: AreaDot,
                 };
             }),
-        [areas, t],
+        [areas, areaLabel],
     );
     const visibleAreas = areas.filter((area) => !hiddenAreas.includes(area));
     const hasGaps = nodes.some((node) => node.open_gaps > 0);
