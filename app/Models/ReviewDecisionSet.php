@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Enums\ReviewDecisionPurposeEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -24,6 +25,7 @@ use Illuminate\Support\Carbon;
  * @property string $scope_id
  * @property string|null $api_key_id
  * @property int $user_id
+ * @property ReviewDecisionPurposeEnum $purpose
  * @property ReviewDecisionSetStateEnum $state
  * @property int $entries_count
  * @property string|null $idempotency_key
@@ -40,11 +42,15 @@ final class ReviewDecisionSet extends Model
 
     private const int RETENTION_DAYS = 30;
 
+    /** @var array<string, mixed> */
+    protected $attributes = ['purpose' => ReviewDecisionPurposeEnum::Review->value];
+
     /** @return array<string, string> */
     protected function casts(): array
     {
         return [
             'scope_type' => ScopeTypeEnum::class,
+            'purpose' => ReviewDecisionPurposeEnum::class,
             'state' => ReviewDecisionSetStateEnum::class,
             'expires_at' => 'datetime',
             'confirmed_at' => 'datetime',

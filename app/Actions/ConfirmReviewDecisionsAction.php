@@ -12,6 +12,7 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\ReviewBlockEnum;
 use App\Enums\ReviewDecisionEnum;
+use App\Enums\ReviewDecisionPurposeEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\ReviewEntryResultEnum;
 use App\Exceptions\ContractException;
@@ -24,10 +25,12 @@ use App\Models\ReviewDecisionEntry;
 use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AdminChangeService;
 use App\Services\Authorization\BrainAuthorizationMemoService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\CredentialLockService;
+use App\Services\Mcp\McpAdminAccessService;
 use App\Services\Mcp\McpGapReviewService;
 use App\Services\Mcp\McpReviewAccessService;
 use App\Services\NativePublishingPolicyService;
@@ -39,8 +42,8 @@ use InvalidArgumentException;
 use Qiick\Access\SuperAdminMutex;
 
 /**
- * Applies a decision set after the person who created its key confirmed it (#784). Every entry
- * goes through the same action as a decision on its own page.
+ * Applies a decision set after the person who created its key confirmed it (#784, #812). Every entry
+ * goes through the same action as a decision, an invitation, a role or a setting on its own page.
  *
  * All of it is one transaction with the identity proof. A refused entry rolls back alone and stays
  * open. An interruption applies nothing, keeps the proof and leaves the set waiting.
@@ -59,6 +62,9 @@ final readonly class ConfirmReviewDecisionsAction
         private UpdateProposalStatusAction $decideProposal,
         private DecideGapReportAction $decideGap,
         private ActivityEventLoggerService $activity,
+        private McpAdminAccessService $adminAccess,
+        private AdminChangeService $changes,
+        private ApplyAdminChangeAction $applyChange,
     ) {}
 
     /**
@@ -92,6 +98,9 @@ final readonly class ConfirmReviewDecisionsAction
 
             $key = $keys[$locked->api_key_id ?? ''] ?? throw $this->inactiveKey();
             $actor = $this->actor($locked, $key, $person);
+            if ($locked->purpose === ReviewDecisionPurposeEnum::Admin) {
+                $this->changes->assertCurrentSnapshot($locked->organisation_id, $person, array_values($locked->entries()->get()->all()));
+            }
             $live = $this->sets->live($locked, $actor->personPerimeter, $person);
             $ticked = array_values(array_filter($live, static fn (array $candidate): bool => in_array($candidate['entry']->id, $tickedEntryIds, true)));
             if ($ticked === [] || count($ticked) !== count($tickedEntryIds)) {
@@ -100,6 +109,7 @@ final readonly class ConfirmReviewDecisionsAction
 
             if ($this->isStale($locked, $actor, $live, $ticked)) {
                 $locked->forceFill(['state' => ReviewDecisionSetStateEnum::Stale])->save();
+                $this->forgetChanges($locked);
                 $this->record($locked, $person, []);
 
                 return $locked;
@@ -108,7 +118,7 @@ final readonly class ConfirmReviewDecisionsAction
             $applied = [];
             foreach ($live as ['entry' => $entry]) {
                 $isTicked = in_array($entry->id, $tickedEntryIds, true);
-                $entry->forceFill($isTicked ? $this->apply($actor, $entry) : ['result' => ReviewEntryResultEnum::Unticked])->save();
+                $entry->forceFill($isTicked ? $this->apply($actor, $entry, $locked->api_key_id) : ['result' => ReviewEntryResultEnum::Unticked])->save();
                 if ($entry->result === ReviewEntryResultEnum::Applied) {
                     $applied[] = $entry;
                 }
@@ -118,6 +128,7 @@ final readonly class ConfirmReviewDecisionsAction
 
             $locked->forceFill(['state' => ReviewDecisionSetStateEnum::Confirmed, 'confirmed_at' => now()])->save();
             $this->record($locked, $person, $applied);
+            $this->forgetChanges($locked);
 
             return $locked;
         });
@@ -151,7 +162,9 @@ final readonly class ConfirmReviewDecisionsAction
             throw $this->inactiveKey();
         }
 
-        $actor = $this->access->actor($key, $perimeter, ApiKeyScopeEnum::BrainReviewWrite);
+        $actor = $set->purpose === ReviewDecisionPurposeEnum::Admin
+            ? $this->adminAccess->actor($key, $perimeter, ApiKeyScopeEnum::AdminWrite)
+            : $this->access->actor($key, $perimeter, ApiKeyScopeEnum::BrainReviewWrite);
         if ($actor->person->id !== $person->id || $perimeter->scopeType !== $set->scope_type || $perimeter->scopeId !== $set->scope_id) {
             throw $this->inactiveKey();
         }
@@ -183,7 +196,8 @@ final readonly class ConfirmReviewDecisionsAction
 
         $isStale = count($live) !== $set->entries_count;
         foreach ($live as ['entry' => $entry, 'block' => $block]) {
-            $isReadable = in_array($entry->proposal_id ?? $entry->gap_report_id, $readable, true);
+            // Everything an admin change depends on is in its digest.
+            $isReadable = $entry->kind !== null || in_array($entry->proposal_id ?? $entry->gap_report_id, $readable, true);
             $reason = $isReadable ? $block : ReviewBlockEnum::Changed;
             $isTicked = in_array($entry->id, array_map(static fn (array $candidate): string => $candidate['entry']->id, $ticked), true);
             if ($reason !== null && ($isTicked || $reason === ReviewBlockEnum::Changed)) {
@@ -201,12 +215,14 @@ final readonly class ConfirmReviewDecisionsAction
      *
      * @return array{result: ReviewEntryResultEnum, reason: string|null}
      */
-    private function apply(McpReviewActorData $actor, ReviewDecisionEntry $entry): array
+    private function apply(McpReviewActorData $actor, ReviewDecisionEntry $entry, ?string $preparedBy): array
     {
         try {
-            DB::transaction(fn () => $entry->gap_report_id === null
-                ? $this->decide($actor->personPerimeter, $entry, $actor->person)
-                : $this->decideGap->execute(GapReport::query()->lockForUpdate()->findOrFail($entry->gap_report_id), $actor->person));
+            DB::transaction(fn () => match (true) {
+                $entry->kind !== null => $this->applyChange->execute($entry, $actor->person, $preparedBy),
+                $entry->gap_report_id === null => $this->decide($actor->personPerimeter, $entry, $actor->person),
+                default => $this->decideGap->execute(GapReport::query()->lockForUpdate()->findOrFail($entry->gap_report_id), $actor->person),
+            });
         } catch (InvalidArgumentException $exception) {
             return ['result' => ReviewEntryResultEnum::Failed, 'reason' => ContractException::codeOf($exception)->value];
         }
@@ -222,6 +238,12 @@ final readonly class ConfirmReviewDecisionsAction
         ), $person);
     }
 
+    /** The address of an invitation is not needed once the set is decided. */
+    private function forgetChanges(ReviewDecisionSet $set): void
+    {
+        $set->entries()->whereNotNull('payload')->reorder()->update(['payload' => null]);
+    }
+
     /**
      * The decision belongs to the person. The entry links the key that prepared it.
      *
@@ -229,7 +251,9 @@ final readonly class ConfirmReviewDecisionsAction
      */
     private function record(ReviewDecisionSet $set, User $person, array $applied): void
     {
-        $this->activity->logDurably('brain', 'review.decisions_confirmed', 'review.decisions_confirmed', $person, [
+        $isAdmin = $set->purpose === ReviewDecisionPurposeEnum::Admin;
+        $event = $isAdmin ? 'admin.changes_confirmed' : 'review.decisions_confirmed';
+        $this->activity->logDurably('brain', $event, $event, $person, [
             'organisation_id' => $set->organisation_id,
             'scope_type' => $set->scope_type->value,
             'scope_id' => $set->scope_id,
@@ -237,6 +261,12 @@ final readonly class ConfirmReviewDecisionsAction
             // The credential of this request is the browser session. This key only prepared the list.
             'prepared_by' => $set->api_key_id,
             'outcome' => $set->state->value,
+            ...($isAdmin ? [
+                'kind' => $set->entries()->value('kind'),
+                'applied_count' => count($applied),
+                'user_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->payload['user_id'] ?? null, $applied))),
+                'role_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?int => $entry->payload['role_id'] ?? null, $applied))),
+            ] : []),
             'proposal_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->proposal_id, $applied))),
             'gap_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->gap_report_id, $applied))),
         ]);

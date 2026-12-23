@@ -4,7 +4,7 @@ Instituta asks you to confirm your identity when you open **Settings → Securit
 
 Creating a client export, erasing a client, deleting a source and updating instance mail settings require confirmation for that action. Erasing a client also asks you to type its name. Downloading a client export requires a confirmation from the last five minutes.
 
-Confirming the decisions your agent prepared asks once for the whole list.
+Confirming the decisions or changes your agent prepared asks once for the whole list. A password alone is not enough, also for invitations and roles, which accept it on their own pages.
 
 Adding a private repository asks once: confirming the first check of its token also covers the rest of that flow.
 
@@ -22,7 +22,7 @@ Some actions accept fewer methods:
 | Raise a source to **Background**, move it, allow personal data, apply such a request from an agent | Password | Passkey, or password and authenticator code together |
 | Raise a source to **Rules to follow**, or apply an agent's request for it | Not available: set up a passkey or an authenticator app first | Passkey, or password and authenticator code together |
 | Remove a passkey, turn off the authenticator app, show or replace recovery codes | Not applicable | Passkey, or password and authenticator code together |
-| Approve an app, revoke another person's app or browser sessions, confirm decisions prepared by your agent | Not available: set up a passkey or an authenticator app first | Passkey, or password and authenticator code together |
+| Approve an app, revoke another person's app or browser sessions, confirm decisions or changes prepared by your agent | Not available: set up a passkey or an authenticator app first | Passkey, or password and authenticator code together |
 | Everything else in the list above | Password | Passkey, authenticator code or password |
 
 You cannot remove your only passkey while the account has no password. Add another passkey or set a password first.

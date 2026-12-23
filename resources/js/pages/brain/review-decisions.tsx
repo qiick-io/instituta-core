@@ -16,6 +16,7 @@ import { confirm, show } from '@/routes/review/decisions';
 type Props = {
     decisionSet: {
         id: string;
+        purpose: 'review' | 'admin';
         state: 'waiting' | 'confirmed' | 'expired' | 'stale';
         scope: string | null;
         key_name: string | null;
@@ -28,7 +29,7 @@ type Props = {
 const DECISIONS = ['approve', 'reject', 'dismiss'] as const;
 
 /**
- * Where a person confirms, once, the decisions their agent prepared. Everything here comes from
+ * Where a person confirms, once, the decisions or admin changes their agent prepared. Everything here comes from
  * the server's own reading of each change. The agent's words appear only as its note.
  */
 export default function ReviewDecisions({ decisionSet }: Props) {
@@ -39,7 +40,10 @@ export default function ReviewDecisions({ decisionSet }: Props) {
     const [isProcessing, setIsProcessing] = useState(false);
     const [error, setError] = useState<string>();
     const ticked = entries.filter((entry) => !untickedIds.includes(entry.id));
-    const effect = new Intl.ListFormat(i18n.language).format(
+    const isAdmin = decisionSet.purpose === 'admin';
+    // Admin changes say what they do, so they need their own words.
+    const words = isAdmin ? 'review.decisions.admin' : 'review.decisions';
+    const reviewEffect = new Intl.ListFormat(i18n.language).format(
         DECISIONS.map((decision) => ({
             decision,
             count: ticked.filter((entry) => entry.decision === decision).length,
@@ -49,6 +53,9 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                 t(`review.decisions.effect.${decision}`, { count }),
             ),
     );
+    const effect = isAdmin
+        ? t('review.decisions.admin.effect', { count: ticked.length })
+        : reviewEffect;
     const expiryTime = new Intl.DateTimeFormat(appLocale(), {
         hour: '2-digit',
         minute: '2-digit',
@@ -73,7 +80,7 @@ export default function ReviewDecisions({ decisionSet }: Props) {
             breadcrumbs={[
                 { title: t('review.title'), href: reviewIndex.url() },
                 {
-                    title: t('review.decisions.title'),
+                    title: t(`${words}.title`),
                     href: show.url(decisionSet.id),
                 },
             ]}
@@ -91,12 +98,12 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                 ) : undefined
             }
         >
-            <Head title={t('review.decisions.title')} />
+            <Head title={t(`${words}.title`)} />
             <PageLayout
                 description={t(
                     canConfirm
-                        ? 'review.decisions.description'
-                        : 'review.decisions.closedDescription',
+                        ? `${words}.description`
+                        : `${words}.closedDescription`,
                 )}
                 subheader={
                     <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -132,7 +139,10 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                             }
                         >
                             <AlertDescription>
-                                {t(`review.decisions.notice.${notice}`)}
+                                {t(
+                                    `${words}.notice.${notice}`,
+                                    t(`review.decisions.notice.${notice}`),
+                                )}
                             </AlertDescription>
                         </Alert>
                     ) : null}

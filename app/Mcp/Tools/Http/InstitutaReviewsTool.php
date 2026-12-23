@@ -10,6 +10,7 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalRiskEnum;
 use App\Enums\ReviewDecisionEnum;
+use App\Enums\ReviewDecisionPurposeEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\ReviewEntryResultEnum;
 use App\Exceptions\ContractException;
@@ -228,7 +229,8 @@ class InstitutaReviewsTool extends Tool
     {
         $missing = new ContractException(ContractErrorCodeEnum::NotFound, 'No readable decision set with this ID was prepared with this key.');
         // Only the key that prepared a set reads it back: another key can have a narrower view.
-        $set = ReviewDecisionSet::query()->useWritePdo()->where('api_key_id', $actor->key->id)->where('user_id', $actor->person->id)->find(strtolower($setId))
+        $set = ReviewDecisionSet::query()->useWritePdo()->where('api_key_id', $actor->key->id)->where('user_id', $actor->person->id)
+            ->where('purpose', ReviewDecisionPurposeEnum::Review)->find(strtolower($setId))
             ?? throw $missing;
 
         return $this->sets->result($set, $actor) ?? throw $missing;

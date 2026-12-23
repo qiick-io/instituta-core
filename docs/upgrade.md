@@ -46,6 +46,8 @@ Run the normal upgrade. It adds columns to `contract_calls` and creates the dail
 
 Run `php artisan migrate`. It adds `brain_areas`, which holds the display names of areas, and `mcp_admin_changes`, which holds retry records. No existing key or connected app receives `admin:write`. Create a new key, or connect the app again, and choose it there.
 
+The migration also extends the decision set tables for [changes that a person confirms](CONTRACTS.md#3137-instituta_admin_prepare). Keep the scheduler running: every minute it deletes the details of prepared changes that expired. A key with `admin:write` can prepare invitations, role changes and shorter retention, and only its creator can confirm them.
+
 ## Brain value dashboard
 
 Run `php artisan migrate`. It adds `brain_client_type_groups` and one index each on `brain_item_days`, `proposals` and `gap_reports`. The **Value** and **Activity** tabs of the Dashboard read the daily totals, so they need the scheduler. They show data from the day recording started. Items count as never used only after 90 measured days.

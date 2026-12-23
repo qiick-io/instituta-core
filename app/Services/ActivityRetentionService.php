@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Actions\PurgeActivityAction;
+use App\Exceptions\ActivityPurgeStoppedException;
 use App\Models\Activity;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
+use Qiick\Audit\Data\RetentionPurgeResultData;
 use RuntimeException;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -29,7 +31,65 @@ final class ActivityRetentionService
     /** Measured on MySQL 8.4 with 50,000 rows, rounded up. */
     private const int SEAL_BYTES_PER_ROW = 2_800;
 
-    public function __construct(private readonly SettingsRepositoryService $settings) {}
+    /** The three values that decide together what the next purge deletes. */
+    public const array KEYS = [
+        SettingsRepositoryService::ACTIVITY_RETENTION_DAYS, SettingsRepositoryService::ACTIVITY_KEEP_LATEST, SettingsRepositoryService::ACTIVITY_MAX_ROWS,
+    ];
+
+    /** A page waits for the preview, so it stops far earlier than the purge. */
+    private const int PREVIEW_SECONDS = 3;
+
+    public function __construct(
+        private readonly SettingsRepositoryService $settings,
+        private readonly ActivityPurgeLimitService $limits,
+    ) {}
+
+    /** The ranges of the settings page, without converting between types. */
+    public static function isValid(string $key, mixed $value): bool
+    {
+        return match ($key) {
+            SettingsRepositoryService::ACTIVITY_RETENTION_DAYS => is_int($value) && $value >= SettingsRepositoryService::MIN_ACTIVITY_RETENTION_DAYS && $value <= self::MAXIMUM_AGE_DAYS,
+            SettingsRepositoryService::ACTIVITY_KEEP_LATEST => is_int($value) && $value >= 0,
+            SettingsRepositoryService::ACTIVITY_MAX_ROWS => $value === null || (is_int($value) && $value >= 1),
+            default => false,
+        };
+    }
+
+    /** No entry limit (null) keeps more than any limit. */
+    public static function isShorter(mixed $current, mixed $wanted): bool
+    {
+        return $wanted !== null && ($current === null || $wanted < $current);
+    }
+
+    /**
+     * What the next purges would delete under these values, counted without deleting.
+     *
+     * @param  array{activity_retention_days: int, activity_keep_latest: int, activity_max_rows: int|null}  $retention
+     * @return array{entries: int, is_at_least: bool, before: string}|null Null when it could not be counted in time.
+     */
+    public function preview(array $retention): ?array
+    {
+        $configured = config()->get(['audit.retention', 'audit.prune.max_seconds_per_run']);
+        config(['audit.prune.max_seconds_per_run' => self::PREVIEW_SECONDS, 'audit.retention' => [
+            'keep_latest' => $retention['activity_keep_latest'],
+            'max_age_days' => $retention['activity_retention_days'],
+            'max_rows' => $retention['activity_max_rows'],
+        ]]);
+
+        try {
+            $result = $this->limits->run(static fn (): RetentionPurgeResultData => Audit::prune(isDryRun: true));
+        } catch (ActivityPurgeStoppedException) {
+            return null;
+        } finally {
+            config($configured);
+        }
+
+        return [
+            'entries' => $result->generalRows + $result->securityRows,
+            'is_at_least' => $result->hasRemainingWork,
+            'before' => now('UTC')->subDays($retention['activity_retention_days'])->toIso8601String(),
+        ];
+    }
 
     /**
      * Puts the saved policy in the config the package reads. The maximum age never goes on

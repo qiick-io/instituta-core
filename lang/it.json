@@ -23,7 +23,7 @@
     " It never handles connection secrets.": " Non gestisce mai i segreti delle connessioni.",
     " It can list sources and connections, change their schedule and default visibility and start syncs, as far as your own current permissions allow. Adding sources, trust increases and personal data wait for a person in Instituta.": " Può elencare fonti e connessioni, modificarne la pianificazione e la visibilità predefinita e avviare sincronizzazioni, nei limiti dei tuoi permessi attuali. Nuove fonti, aumenti di fiducia e dati personali restano a una persona in Instituta.",
     " It can read the organisation’s clients, products, members, settings, health and activity log, as far as your own current permissions allow.": " Può leggere clienti, prodotti, membri, impostazioni, stato e registro attività dell’organizzazione, nei limiti dei tuoi permessi attuali.",
-    " It can also create and rename clients, products and areas, change some settings and extend activity log retention.": " Può anche creare e rinominare clienti, prodotti e aree, modificare alcune impostazioni e prolungare la conservazione del registro attività.",
+    " It can also create and rename clients, products and areas, change some settings and extend activity log retention. It can prepare invitations, role and permission changes and shorter retention, which only you can confirm.": " Può anche creare e rinominare clienti, prodotti e aree, modificare alcune impostazioni e prolungare la conservazione del registro attività. Può anche preparare inviti, modifiche di ruoli e permessi e una conservazione più breve, che solo tu puoi confermare.",
     "This request was replaced, already answered or is no longer valid. Review the source again.": "Questa richiesta è stata sostituita, ha già una risposta o non è più valida. Controlla di nuovo la fonte.",
     "Client export ready (:count item).|Client export ready (:count items).": "Esportazione del cliente pronta (:count elemento).|Esportazione del cliente pronta (:count elementi).",
     "Client erased (:count item removed).|Client erased (:count items removed).": "Cliente cancellato (:count elemento rimosso).|Cliente cancellato (:count elementi rimossi).",
@@ -76,5 +76,10 @@
     "An area with this key already exists.": "Esiste già un’area con questa chiave.",
     "This area no longer exists.": "Questa area non esiste più.",
     "Area created.": "Area creata.",
-    "Area renamed.": "Area rinominata."
+    "Area renamed.": "Area rinominata.",
+    "Invites one person to the whole organisation with the roles: :roles.": "Invita una persona nell’intera organizzazione con i ruoli: :roles.",
+    "Invites one person to :scope with the roles: :roles.": "Invita una persona in :scope con i ruoli: :roles.",
+    "Changes the roles of :name from “:before” to “:after”.": "Cambia i ruoli di :name da “:before” a “:after”.",
+    "Changes the permissions of the role “:role”. Adds: :added. Removes: :removed.": "Cambia i permessi del ruolo “:role”. Aggiunge: :added. Rimuove: :removed.",
+    "Shortens the activity log and deletes older entries for good: :changes.": "Accorcia il registro attività ed elimina definitivamente le voci più vecchie: :changes."
 }

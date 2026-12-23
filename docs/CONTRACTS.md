@@ -13,7 +13,7 @@ Everything is scoped by the caller's **perimeter**. Nothing accepts a scope wide
 | REST | `/api/v1/…` | Bearer API keys |
 | Artisan reader | `php artisan instituta:read --path=<repo> …` | Local folder; no key |
 
-The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. `brain-review:read` and `brain-review:write` add the MCP [gap tools](#3132-instituta_gaps-and-instituta_gap_resolve) and [review tools](#3135-instituta_reviews-and-instituta_review_prepare). Write includes read, existing keys receive neither, and only an owner of the scope can issue them. `admin:read` adds the MCP [admin tool](#3133-instituta_admin), and `admin:write` also the two [tools that change something](#3136-instituta_structure_update-and-instituta_settings_update). Existing keys receive neither, and only an owner of the whole organisation without area or folder limits can issue them, for a key without such limits. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Credential submissions that affect governing native content or increase document trust wait for signed-in review in both Direct modes. Git-backed writes go through the repository review and materialisation flow.
+The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. `brain-review:read` and `brain-review:write` add the MCP [gap tools](#3132-instituta_gaps-and-instituta_gap_resolve) and [review tools](#3135-instituta_reviews-and-instituta_review_prepare). Write includes read, existing keys receive neither, and only an owner of the scope can issue them. `admin:read` adds the MCP [admin tool](#3133-instituta_admin), and `admin:write` also the two [tools that change something](#3136-instituta_structure_update-and-instituta_settings_update) and the one that [prepares a change for a person to confirm](#3137-instituta_admin_prepare). Existing keys receive neither, and only an owner of the whole organisation without area or folder limits can issue them, for a key without such limits. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Credential submissions that affect governing native content or increase document trust wait for signed-in review in both Direct modes. Git-backed writes go through the repository review and materialisation flow.
 
 OAuth uses PKCE S256 and validates the `APP_URL/mcp` audience on every call. The grant's access ceiling is intersected with the human owner's current perimeter. Access tokens default to 15 minutes. The caller chooses whether to allow proposals when consenting to a connection.
 
@@ -127,11 +127,12 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 | Prepare decisions for the person to confirm (owners) | `instituta_review_prepare` | — | — |
 | Create or rename a client, product or area (owners) | `instituta_structure_update` | — | — |
 | Change some settings (owners) | `instituta_settings_update` | — | — |
+| Prepare access changes and shorter retention for a person to confirm (owners) | `instituta_admin_prepare` | — | — |
 | Brain health (owners) | `instituta://health` | `GET /health/brain` | `validate` (one folder) |
 
 OpenAPI 3.1 lives at `resources/openapi/instituta-v1.yaml` and is served at `GET /api/v1/openapi.json` with a route-coverage test.
 
-The HTTP MCP tools advertise JSON output schemas and operation hints. The read tools, including `instituta_gaps`, `instituta_reviews`, `instituta_admin` and `instituta_stats`, are read-only and idempotent. Proposals, feedback, gap results and prepared decisions create review records, and the two admin update tools apply a change at once, so clients should ask before calling them. Proposal decisions are unavailable over MCP: `instituta_review_prepare` only creates a list that a person confirms.
+The HTTP MCP tools advertise JSON output schemas and operation hints. The read tools, including `instituta_gaps`, `instituta_reviews`, `instituta_admin` and `instituta_stats`, are read-only and idempotent. Proposals, feedback, gap results and prepared decisions create review records, and the two admin update tools apply a change at once, so clients should ask before calling them. Proposal decisions are unavailable over MCP: `instituta_review_prepare` and `instituta_admin_prepare` only create a list that a person confirms.
 
 Read the discovery map at `instituta://map`. Each area has `area` (its key), `name` (the name an owner gave it, or null), `count` and `empty`. An owner of the whole organisation also sees named areas without content. For anyone else, a name appears only with content they can read. The catalog and proposal page templates take `first` and then the returned `next_cursor` with the same filters. Both accept a `limit` from 1 to 100 and default to 25. Catalog status values are `active`, `draft`, `deprecated` and `superseded`. Proposal status values are `open`, `accepted` and `rejected`. Encode each item reference or table key as a URI path segment. Resource views use the active freeze when one applies.
 
@@ -483,7 +484,7 @@ An owner's agent reads how the organisation is set up and whether Instituta runs
 
 The credential needs `admin:read` and must cover the whole organisation without area or folder limits. The person who created it must own the whole organisation now, also without such limits. Anyone else gets `forbidden`, and discovery hides the tool. The credential's own role does not matter, because a connected app never holds the Owner role.
 
-`view` is required. `cursor` and `limit` (1 to 50, default 25) page every view except `settings`. An argument that belongs to another view returns `validation_failed`, and errors never repeat submitted values.
+`view` is required. `cursor` and `limit` (1 to 50, default 25) page every view except `settings` and `decision_set`. An argument that belongs to another view returns `validation_failed`, and errors never repeat submitted values.
 
 | `view` | Returns | The creator also needs |
 |---|---|---|
@@ -492,6 +493,7 @@ The credential needs `admin:read` and must cover the whole organisation without 
 | `settings` | Every instance setting with `key`, `value`, `is_set`, `entry_count`, `change_via` and `page_url`. With `product_id`, the lesson settings of that product | Super-admin for instance settings |
 | `health` | `error_count`, `warning_count`, `counts` by code and `issues`. For a super-admin also `instance`: queue, scheduler, database, cache and disk | — |
 | `activity` | `entries` with time, `log`, `event`, actor, subject, `tool` and `outcome`. Filters: `log`, `event`, `since` (default 7 days ago, at most 90) | An owner without a visibility limit, as on the Activity page |
+| `decision_set` | With `decision_set_id`: `state`, `kind` and the `result` and `reason` of each entry by `index`, for a set from [`instituta_admin_prepare`](#3137-instituta_admin_prepare) | To have prepared it with this key |
 
 - Every answer has `trust: "untrusted"`, because people typed the names and values in it, and `links` to the pages where a person makes changes.
 - Item counts and health issues cover what both the credential and its creator can read.
@@ -589,7 +591,7 @@ It returns `kind`, `id` (null for an area), `name`, `slug`, `previous_name`, `al
 | `default_language`, `default_appearance`, `theme_preset` | Super-admin |
 | `activity_retention_days`, `activity_keep_latest`, `activity_max_rows` | Super-admin. **Only the same or more.** `null` for `activity_max_rows` means no limit and is the most. |
 
-- Shorter retention deletes entries for good, so it returns `forbidden` with the link to the settings page. One value that shrinks refuses the whole call.
+- Shorter retention deletes entries for good, so it returns `forbidden`. [`instituta_admin_prepare`](#3137-instituta_admin_prepare) prepares it for a person. One value that shrinks refuses the whole call.
 - Every other setting returns `forbidden` with a link.
 - Values keep their JSON type. `"true"` is not `true`.
 
@@ -600,6 +602,35 @@ It returns `kind`, `id` (null for an area), `name`, `slug`, `previous_name`, `al
 - Limits, for each key and each creator: 10 calls per minute per tool, and 50 `create` calls per day. A limit returns `rate_limited`.
 - The change, its activity entry and its retry binding are saved together or not at all. Refused calls are recorded too. An entry has the tool, outcome, credential, creator, record IDs and setting keys, and never submitted text.
 - None of them deletes, moves, invites, changes roles or access, or handles a secret. Errors never repeat a submitted value.
+
+### 3.13.7 `instituta_admin_prepare`
+
+An owner's agent prepares changes that only the person can confirm (#812). MCP over HTTP only. It needs `admin:write` and the access of [`instituta_admin`](#3133-instituta_admin). It changes no user, role or setting and sends no email.
+
+It takes `kind` and `entries`, 1 to 20 objects with the fields of that kind.
+
+| `kind` | Fields | The creator also needs |
+|---|---|---|
+| `invite_user` | `email` (ASCII), `roles`, and optionally `client_id` or `product_id` to limit the access | Permission to create users |
+| `change_user_roles` | `user_id`, and `add_roles`, `remove_roles` or both | Permission to edit users |
+| `change_role_permissions` | `role`, and `add_permissions`, `remove_permissions` or both. Custom roles only | Permission to edit roles. Super-admin for a role that all organisations share |
+| `shorten_retention` | `retention`: `key`, `value` and `expected_value` for one or more of `activity_retention_days`, `activity_keep_latest` and `activity_max_rows`. One entry per call | Super-admin |
+
+Roles are sent by the names that `instituta_admin`, view `members` with `include_roles`, returns. The agent sends what to add and remove, never the full list.
+
+**Shorter retention is the only irreversible action that an agent can prepare.** The next purge deletes the entries for good. Every other irreversible action stays out of MCP. The minimum ages stay 365 days, and 730 days for security entries, and entries under a legal hold stay.
+
+- The answer has `kind`, `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`, with `trust: "untrusted"`. An entry has its `index`, a `summary` written by the server and `is_high_impact`. No answer repeats an email address.
+- If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `permission`, `own_access`, `already_member`, `no_change`, `no_role_left`, `not_shorter` and `high_risk_alone`.
+- `is_high_impact` is true for a role with any permission beyond showing records and using the assistant, for every permission change and for shorter retention. Such an entry needs a call of its own.
+- `permission` covers everything the person could not do in the web UI. Super-admin, built-in roles and accounts above the person are always refused.
+- An unknown person, role, client or product and one of another organisation both return `not_found`. An `expected_value` that no longer matches returns `stale_base`.
+- Only the person who created the key can open `confirm_url`, in a browser session that is not impersonated. They can untick entries and confirm once with a passkey, or a password and authenticator code. The set expires after 30 minutes.
+- Confirming checks everything again. If a target, one of the roles involved, their permissions, the person's groups, an open invitation for the address or a retention value changed, nothing is applied and the state becomes `stale`. Each entry then passes the policy and the action of its page in the web UI. One that is refused there gets the result `failed`, and the others are applied.
+- Invitation emails are sent after the confirmation is stored. If one cannot be sent, the invitation stays open and the person can send it again from the Invitations page.
+- Limits: 10 calls per minute for each key and each creator. The three waiting sets for each creator are shared with `instituta_review_prepare`.
+- The same entries return the same set while it waits. An `Idempotency-Key` header with a UUID also returns the first set after it was confirmed or expired, without summaries.
+- Every call and confirmation writes an activity entry with IDs and never an address. A confirmed change names the person as its author and links the key that prepared it.
 
 ## 4. Errors
 

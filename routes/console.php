@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\EraseActivityAction;
+use App\Actions\ForgetAdminChangeDetailsAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\PurgeActivityAction;
 use App\Actions\WithdrawUnsupportedGapDraftsAction;
@@ -29,6 +30,7 @@ Schedule::command('instituta:notify-expiring-git-credentials')->daily()->onOneSe
 Schedule::command('instituta:sync-due')->everyMinute()->withoutOverlapping();
 Schedule::call(fn () => app(ForgetIdempotencyKeysAction::class)->expireBatches())->everyMinute();
 Schedule::call(fn () => app(ForgetIdempotencyKeysAction::class)->forgetUnusableReplays())->everyMinute();
+Schedule::call(fn () => app(ForgetAdminChangeDetailsAction::class)->execute())->everyMinute();
 // Removals withdraw drafts right after they commit. This catches one that was interrupted.
 Schedule::call(fn () => app(WithdrawUnsupportedGapDraftsAction::class)->execute())->everyMinute();
 Schedule::call(fn () => InstanceHealthService::recordSchedulerHeartbeat())->everyMinute()->name('instance-health:scheduler-heartbeat');

@@ -271,11 +271,13 @@ final class PersonalDataExportService
                 ->map(fn (object $set): array => [
                     'id' => $set->id,
                     'organisation_id' => $set->organisation_id,
+                    'purpose' => $set->purpose,
                     'state' => $set->state,
                     'expires_at' => $this->instant($set->expires_at),
                     'confirmed_at' => $this->instant($set->confirmed_at),
+                    // The kind of an admin change only: its details can name someone else and live for 30 minutes.
                     'entries' => DB::table('review_decision_entries')->where('review_decision_set_id', $set->id)->orderBy('position')
-                        ->get(['proposal_id', 'gap_report_id', 'decision', 'note', 'result'])->map(fn (object $entry): array => (array) $entry)->all(),
+                        ->get(['proposal_id', 'gap_report_id', 'kind', 'decision', 'note', 'result'])->map(fn (object $entry): array => (array) $entry)->all(),
                 ])->all()),
             'context_freezes' => $this->store(self::PROVIDED, DB::table('context_freezes')->whereIn('frozen_by_principal_id', $principalIds)->orderBy('frozen_at')->orderBy('id')->get()
                 ->map(fn (object $freeze): array => [
