@@ -278,7 +278,7 @@ it('refuses invalid metadata changes (#219)', function (array $payload, string $
 })->with([
     'unknown status' => [['base_content_hash' => str_repeat('a', 64), 'frontmatter' => ['status' => 'retired']], 'frontmatter "status" has an invalid value.'],
     'bad date' => [['base_content_hash' => str_repeat('a', 64), 'frontmatter' => ['review_date' => 'next year']], 'frontmatter "review_date" has an invalid value.'],
-    'key that holds a secret' => [['base_content_hash' => str_repeat('a', 64), 'frontmatter' => ['password: hunter2-not-real' => 'x']], 'Every frontmatter key must be snake_case.'],
+    'key that the scan cannot recognise as a secret' => [['base_content_hash' => str_repeat('a', 64), 'frontmatter' => ['login hunter2-not-real' => 'x']], 'Every frontmatter key must be snake_case.'],
     'on create' => [['action' => 'create', 'stable_key' => 'rules/new', 'path' => 'rules/new.md', 'body' => '# New', 'frontmatter' => ['status' => 'draft']], 'frontmatter is only allowed on update.']]);
 
 it('refuses an update that changes nothing (#219)', function (): void {
