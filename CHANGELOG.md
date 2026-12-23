@@ -9,7 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Agents know what to do** (#785). The MCP instructions tell a connected agent when to report a gap, propose a lesson and offer a review. The first `instituta_context` answer of a task adds the lesson duties of the product and, for a key with **Gap review**, how many proposals, lesson drafts and gaps are open. An owner of the product sets the lesson switches under **Settings → Agent lessons**. Every change is in the activity log, including changes from `instituta:lesson-recall` and `instituta:lesson-drafts`. [User guide](docs/working-with-your-agent.md)
 - **Gap review over MCP** (#753). An owner's agent lists open gaps grouped by similarity with `instituta_gaps`, and saves a cited draft or one line on what is missing with `instituta_gap_resolve`. Drafts always wait for a signed-in reviewer, cannot change rules or decisions, and show their checked quotes on the proposal page. New key permissions `brain-review:read` and `brain-review:write`, for scope owners only. Run `php artisan migrate`. [User guide](docs/organising-your-brain.md#working-through-gaps-with-your-agent)
 
 ### Changed
@@ -46,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Agents know what to do** (#785). The MCP instructions tell a connected agent when to report a gap, propose a lesson and offer a review. The first `instituta_context` answer of a task adds the lesson duties of the product and, for a key with **Gap review**, how many proposals, lessons and gaps are open. An owner of the product sets the lesson switches under **Settings → Agent lessons**. Every change is in the activity log, including changes from `instituta:lesson-recall` and `instituta:lesson-drafts`. [User guide](docs/working-with-your-agent.md)
 - **Activity log retention settings.** **Settings → General → Activity log retention** sets the newest entries kept in each log, the maximum age and an optional entry limit. It also shows the minimum ages, the last purge and whether the purge can run. The daily `audit:prune` replaces `instituta:prune-activity`: at least 365 days for general activity and 730 days for security activity, and legal holds are respected. Entries are now sealed in a tamper-evident chain that `audit:verify` checks, and account erasure keeps it verifiable. Failed sign-ins store a keyed hash instead of the typed email or username. `CACHE_STORE` must be `database` or `redis`. Run the normal upgrade, which extends `activity_log` and keeps its rows. One purge deletes at most 20,000 entries and the next run continues. [Upgrade instructions](docs/upgrade.md#activity-log-retention)
 - **Brain usage history.** Context, search and read calls record the sections returned, the kind of result, measured low relevance, the context session and a fixed client label, without text or client names. Hourly rollups keep daily totals without people for 25 months. Brain calls are now deleted after 13 months. No page shows the totals yet. See the [upgrade guide](docs/upgrade.md#brain-usage-history).
 

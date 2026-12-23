@@ -1719,9 +1719,9 @@
                 "updated": "Produkt geändert"
             },
             "lesson": {
+                "settings_updated": "Einstellungen für Lernhinweise geändert",
                 "recall_suspended": "Abruf des Lernhinweises ausgesetzt",
-                "recall_resumed": "Abruf des Lernhinweises fortgesetzt",
-                "settings_updated": "Einstellungen für Lernhinweise geändert"
+                "recall_resumed": "Abruf des Lernhinweises fortgesetzt"
             },
             "proposal": {
                 "accepted": "Vorschlag angenommen",

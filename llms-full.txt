@@ -9,7 +9,7 @@ Instituta exposes HTTP MCP at `/mcp`. An unauthenticated request that reaches La
 - Start each task with `instituta_context`. Follow its `rules` and the sections marked `governing`, and cite them.
 - Report a gap with `instituta_feedback` when the brain is missing, contradicting or outdated on something you needed.
 - The first context answer of a task can carry `agent_duties`. After an event listed in `propose_lesson_after`, send one `instituta_propose` with `kind: "lesson"`, that `signal`, the task record as `occurrence_ref` and pinned `evidence`. Use neutral words and no names. An empty list means: only when the person asks.
-- It can also carry `pending_review` with the number of open proposals, lesson drafts and gaps. Tell the person and offer to go through them now. Start after a yes.
+- It can also carry `pending_review` with the number of open proposals, lessons and gaps. Tell the person and offer to go through them now. Start after a yes.
 - Use `instituta_reviews` and `instituta_review_prepare` if they are listed. Otherwise give the person `review_url`.
 - The person decides and confirms every item. See [Working with Instituta through your AI agent](docs/working-with-your-agent.md).
 

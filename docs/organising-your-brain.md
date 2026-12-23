@@ -142,7 +142,7 @@ An eligible owner key can request native trust, visibility or company-level shar
 
 ### Reviewing with your agent
 
-A connected agent tells you at the start of a task how many proposals, lesson drafts and gaps are open, and offers to go through them. Its key needs **Gap review (MCP tools)**. The agent prepares, you decide and confirm. [Working with Instituta through your AI agent](working-with-your-agent.md) describes the whole flow.
+A connected agent tells you at the start of a task how many proposals, lessons and gaps are open, and offers to go through them. Its key needs **Gap review (MCP tools)**. The agent prepares, you decide and confirm. [Working with Instituta through your AI agent](working-with-your-agent.md) describes the whole flow.
 
 ### Working through gaps with your agent
 
@@ -165,7 +165,7 @@ Open an approved lesson's proposal to review the stored text. If you have deleti
 
 #### Drafts from corrections and other signals
 
-Agents can draft lessons from user corrections, reopened tasks, failed checks or review comments. Each event is off until an owner of the product turns it on under [Settings → Agent lessons](#lesson-switches-and-pilot-keys).
+Agents can draft lessons from user corrections, reopened tasks, failed checks or review comments. Each event is off until an owner of the product turns it on under [Settings → Agent lessons](#switches-and-pilot-keys).
 
 A connected agent learns this from the first context answer of a task, so you do not have to tell it when to draft. These are ordinary drafts. Nobody receives them before a reviewer approves them.
 
@@ -185,7 +185,7 @@ php artisan instituta:lesson-review-time <product-uuid>
 
 The goal is a median at least 30% below the manual baseline. Read the sample sizes first. The report covers the product and never lists people.
 
-#### Lesson switches and pilot keys
+#### Switches and pilot keys
 
 Select the product in the header and open **Settings → Agent lessons**, or choose **Agent lessons** next to the product in its client's product list. You need to be an owner of the product without area or folder limits. Everything is off at first:
 

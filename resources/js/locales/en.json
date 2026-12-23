@@ -1719,9 +1719,9 @@
                 "updated": "Product updated"
             },
             "lesson": {
+                "settings_updated": "Lesson settings changed",
                 "recall_suspended": "Lesson recall suspended",
-                "recall_resumed": "Lesson recall resumed",
-                "settings_updated": "Lesson settings changed"
+                "recall_resumed": "Lesson recall resumed"
             },
             "proposal": {
                 "accepted": "Proposal accepted",

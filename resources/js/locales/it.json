@@ -1751,9 +1751,9 @@
                 "updated": "Prodotto modificato"
             },
             "lesson": {
+                "settings_updated": "Impostazioni delle lezioni modificate",
                 "recall_suspended": "Richiamo della lezione sospeso",
-                "recall_resumed": "Richiamo della lezione ripreso",
-                "settings_updated": "Impostazioni delle lezioni modificate"
+                "recall_resumed": "Richiamo della lezione ripreso"
             },
             "proposal": {
                 "accepted": "Proposta accettata",

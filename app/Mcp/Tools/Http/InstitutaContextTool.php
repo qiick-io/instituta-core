@@ -117,10 +117,9 @@ class InstitutaContextTool extends Tool
                 ])->required(),
             ])->description('On the first call of a task, when the product collects lessons and this key can propose them.'),
             'pending_review' => $schema->object([
-                'proposals' => $schema->integer()->required(),
-                'lesson_drafts' => $schema->integer()->required(),
-                'gaps' => $schema->integer()->required(),
-                'counts_up_to' => $schema->integer()->description('A count at this value means this many or more.')->required(),
+                'proposals' => $schema->string()->description('An exact number up to 20, then "20+".')->required(),
+                'lessons' => $schema->string()->description('Lesson drafts and lesson removals, counted the same way.')->required(),
+                'gaps' => $schema->string()->description('Counted the same way.')->required(),
                 'review_url' => $schema->string()->required(),
                 'hint' => $schema->string()->required(),
             ])->description('On the first call of a task, when this key can review and something is open.'),

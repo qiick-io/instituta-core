@@ -43,13 +43,11 @@ final class ProposalQueryService
     ) {}
 
     /**
-     * @param  list<string>|null  $proposalIds  Only these. Each row keeps its own indexed proof, as in a list.
      * @return Collection<int, Proposal>
      */
-    public function modelsInPerimeter(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, int $limit = 100, ?array $proposalIds = null): Collection
+    public function modelsInPerimeter(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, int $limit = 100): Collection
     {
         return $this->baseQuery($perimeter, $status)
-            ->when($proposalIds !== null, fn ($query) => $query->whereKey($proposalIds))
             ->orderByDesc('created_at')
             ->lazy($limit + 1)
             ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))

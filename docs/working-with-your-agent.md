@@ -11,7 +11,7 @@ Nobody has to explain this to the agent. Instituta sends short instructions when
 | It starts a task | Calls `instituta_context` and follows the rules it returns, with their source | Nothing |
 | The brain has no answer, a wrong one, or two that disagree | Reports a gap with `instituta_feedback` | Nothing. Owners see the report. |
 | You correct it, a task is reopened, a check fails, or a reviewer asks for a change | Proposes one short lesson with `instituta_propose`, if that event is switched on for the product | Nothing until a person approves the lesson |
-| Something waits for your review | Tells you how many proposals, gaps and lesson drafts are open, and offers to go through them | Nothing |
+| Something waits for your review | Tells you how many proposals, gaps and lessons are open, and offers to go through them | Nothing |
 
 The agent proposes any other change when you ask for it or agree to it. In a scope set to **Direct**, an ordinary note proposed with `instituta_propose` is published at once. Rules, decisions and lessons always wait for a person. Choose **Always review** to make every change wait. See [Reviewing changes](organising-your-brain.md#reviewing-changes).
 
@@ -25,7 +25,7 @@ An agent cannot confirm its own work. Approval always happens in a signed-in bro
 
 ## How a review through the agent works
 
-1. The agent says what is waiting, for example "2 proposals and 1 gap". It sees counts only, for records that both the key and the person who created it can read.
+1. The agent says what is waiting, for example "2 proposals and 1 gap". It sees counts only, up to "20+", for records that both the key and the person who created it can read.
 2. You say yes. The agent opens the gaps with `instituta_gaps`, and can prepare answers that quote your sources.
 3. For proposals and lessons, the agent uses `instituta_reviews` and `instituta_review_prepare` when your version of Instituta offers them ([#784](https://github.com/qiick-io/instituta-core/issues/784)). Otherwise it gives you the link to **Review → Proposals**.
 4. You check the change itself and confirm in Instituta. The text an agent writes about a change is not evidence. The change and its quoted sources are.
@@ -52,7 +52,7 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **How many drafts can an agent create?** 3 automatic drafts a day for each person who issued keys, unless you change it, with at most 5 open at a time. The whole organisation is limited to 20 a day.
 
-**The agent never mentions pending reviews.** Its key needs **Gap review (MCP tools)**, the creator of the key must still own the scope, and something must be open. Counts can be one minute old.
+**The agent never mentions pending reviews.** Its key needs **Gap review (MCP tools)**, the creator of the key must still own the scope, and something must be open. The counts are also left out when the database is too slow to answer in time, or when most of the open records are hidden from the key or its creator.
 
 **The agent does not propose lessons.** Check that the key belongs to the product itself, has Brain Write, and may use the `agent-lessons` folder, and that the event is switched on.
 

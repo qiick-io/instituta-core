@@ -81,12 +81,6 @@ final readonly class McpGapReviewService
         ];
     }
 
-    /** Among the newest open reports the key sees, how many its creator sees too. One bounded read. */
-    public function countOpen(McpReviewActorData $actor, int $limit): int
-    {
-        return $this->visibleToPerson($actor, $this->gapReports->newestOpen($actor->keyPerimeter, $limit))->count();
-    }
-
     /**
      * The newest reports both the key and its creator may see, and one more than the limit when
      * older ones exist. The cap applies after both perimeters, so a report the creator cannot
@@ -156,6 +150,18 @@ final readonly class McpGapReviewService
         $gapReports = $this->visibleToPerson($actor, $this->gapReports->findManyInPerimeter($actor->keyPerimeter, $gapIds));
 
         return $gapReports->count() === count($gapIds) ? $gapReports : throw $this->notFound();
+    }
+
+    /**
+     * The open gaps among these that both may see.
+     *
+     * @param  list<string>  $gapIds
+     * @return list<string>
+     */
+    public function visibleIds(McpReviewActorData $actor, array $gapIds): array
+    {
+        return $gapIds === [] ? [] : array_values($this->visibleToPerson($actor, $this->gapReports->findManyInPerimeter($actor->keyPerimeter, $gapIds))
+            ->where('status', GapReportStatusEnum::Open)->map(static fn (GapReport $gapReport): string => $gapReport->id)->all());
     }
 
     private function notFound(): ContractException
