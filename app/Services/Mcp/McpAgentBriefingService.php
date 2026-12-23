@@ -24,7 +24,7 @@ final readonly class McpAgentBriefingService
 {
     private const int DUTIES_CACHE_SECONDS = 300;
 
-    private const string LESSON_DUTY = 'After one of these events, finish the correction, then send instituta_propose once with kind "lesson", that signal, the task record as occurrence_ref and one to three pinned records you read as evidence. Describe the process in neutral words, without names, customer details or secrets. Skip the lesson if there is no readable task record or a limit is reached. A person reviews every lesson.';
+    private const string LESSON_DUTY = 'After one of these events, finish the correction, then send instituta_propose once with kind "lesson", that signal, the task record as occurrence_ref and one to three records you read as evidence, each with item.id and item.citation.revision_id from instituta_read with your session. Describe the process in neutral words, without names, customer details or secrets. Skip the lesson if there is no readable task record or a limit is reached. A person reviews every lesson.';
 
     private const string LESSON_ON_REQUEST = 'Propose a lesson with instituta_propose and kind "lesson" only when the person asks for one. Leave signal out. A person reviews every lesson.';
 

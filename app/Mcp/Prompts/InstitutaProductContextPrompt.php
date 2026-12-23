@@ -7,6 +7,7 @@ namespace App\Mcp\Prompts;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Mcp\Support\HttpBrainContext;
+use App\Services\Mcp\McpCredentialGuidanceService;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
@@ -47,7 +48,7 @@ class InstitutaProductContextPrompt extends Prompt
         );
 
         if ($resolved === null) {
-            return Response::error(ContractErrorCodeEnum::NotFound->mcpText('Product not found.'));
+            return Response::error(ContractErrorCodeEnum::NotFound->mcpText('Product not found. '.app(McpCredentialGuidanceService::class)->productSelector($this->brain->perimeter())));
         }
 
         $entries = $resolved['entries'];

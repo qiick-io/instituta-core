@@ -23,6 +23,10 @@ final readonly class AgentLessonData
 
     public const int MAX_CHARACTERS = 280;
 
+    public const string EVIDENCE_HELP = 'Pin one to three Instituta records of the task, each {item_id, revision_id}. A link, a session or a description is not accepted. Open the record with instituta_read and the session from instituta_context: item_id is item.id and revision_id is item.citation.revision_id. If the record changed after the session began, call instituta_context without session first.';
+
+    private const string RECORD_HELP = 'If the task has no record yet, its short neutral summary can be saved first with instituta_propose, action create, target native. Use the revision_id of that answer and the item.id from instituta_read of its stable_key. If that waits for review, skip the lesson.';
+
     private const int MAX_TOKENS = 150;
 
     private const int MAX_DAYS = 90;
@@ -145,8 +149,18 @@ final readonly class AgentLessonData
         ];
         $validator = Validator::make($input, $rules);
         $allowed = array_filter(array_keys($rules), static fn (string $field): bool => ! str_contains($field, '.'));
-        if (array_diff(array_keys($input), $allowed) !== [] || $validator->fails()) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send kind: lesson and the supported lesson fields, including one to three pinned evidence records.');
+        if (array_diff(array_keys($input), $allowed) !== []) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'A lesson accepts only these fields: '.implode(', ', [...$allowed, 'signal', 'occurrence_ref', 'session']).'.');
+        }
+        if ($validator->fails()) {
+            // Only rules and field names reach the message, never the submitted text.
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, $validator->errors()->first().match (strtok($validator->errors()->keys()[0], '.')) {
+                'evidence' => ' '.self::EVIDENCE_HELP.' '.self::RECORD_HELP,
+                'activity_type' => ' Use one of: '.implode(', ', self::ACTIVITIES).'.',
+                'outcome_kind' => ' Use one of: '.implode(', ', self::OUTCOMES).'.',
+                'expires_at' => ' Use UTC with whole seconds and a trailing Z, at most '.self::MAX_DAYS.' days ahead.',
+                default => '',
+            });
         }
 
         /** @var array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string}>} $fields */

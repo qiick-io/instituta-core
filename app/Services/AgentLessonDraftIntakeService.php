@@ -37,7 +37,7 @@ final readonly class AgentLessonDraftIntakeService
     public function assertEnabled(Source $source, AgentLessonData $lesson, AgentLessonSignalData $signal): void
     {
         if (! $this->lessons->isEnabled($source->organisation_id, $lesson->productId, $signal->signal->settingKey())) {
-            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Lesson drafts from this signal are off for the product.');
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Lesson drafts from this signal are off for the product. A product owner can turn the event on in Settings → Agent lessons. Skip the lesson. Send it without signal and occurrence_ref only if the person asks for it.');
         }
     }
 
@@ -49,7 +49,7 @@ final readonly class AgentLessonDraftIntakeService
     {
         $task = app(ItemReferenceService::class)->named($perimeter, $reference)->first();
         if ($task === null || AgentLessonService::isReservedPath($task->path)) {
-            throw new ContractException(ContractErrorCodeEnum::NotFound, 'occurrence_ref is not a task record in your perimeter.');
+            throw new ContractException(ContractErrorCodeEnum::NotFound, 'occurrence_ref is not a task record in your perimeter. Send the item ID, URI, stable key or path of an Instituta record you can read. A pull request, ticket or CI link is not one.');
         }
 
         return $task->id;

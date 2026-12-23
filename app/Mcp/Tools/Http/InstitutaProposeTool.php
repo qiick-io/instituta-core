@@ -87,7 +87,7 @@ class InstitutaProposeTool extends Tool
                 'item_id' => $schema->string()->format('uuid')->required(),
                 'revision_id' => $schema->string()->format('uuid')->required(),
                 'anchor' => $schema->string()->description('Optional section in the pinned revision.'),
-            ]))->description('Lesson only. Pin one to three distinct, readable Instituta task records.'),
+            ]))->description('Lesson only. '.AgentLessonData::EVIDENCE_HELP),
             'signal' => $schema->string()->enum(AgentLessonSignalEnum::class)->description('Lesson only. Send it with occurrence_ref when the draft comes from one of these events. The product must have that source enabled.')->nullable(),
             'occurrence_ref' => $schema->string()->description('Lesson only, required with signal. Item ID, URI, stable key or path of the Instituta record of the parent task, ticket, test run or review. You must be able to read it. Reports about one record count once.')->nullable(),
             'session' => $schema->string()->description('Lesson only, optional with signal. The instituta_context session of the task. It lets a reviewer see whether a published lesson had reached that task.')->nullable(),
@@ -181,6 +181,7 @@ class InstitutaProposeTool extends Tool
     private function lesson(Request $request): Response|ResponseFactory
     {
         try {
+            app(AgentLessonService::class)->assertProductCredential($this->brain->perimeter());
             $input = $request->all();
             $lesson = AgentLessonData::fromInput(Arr::except($input, ['signal', 'occurrence_ref', 'session']));
             $signal = isset($input['signal']) || isset($input['occurrence_ref']) || isset($input['session'])

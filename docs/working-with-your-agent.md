@@ -62,7 +62,9 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **The agent never offers a review.** Its key needs **Review with your agent (MCP tools)**, and the creator of the key must still own the scope.
 
-**The agent does not propose lessons.** Check that the key belongs to the product itself, has Brain Write, and may use the `agent-lessons` folder, and that the event is switched on.
+**The agent does not propose lessons.** Check that the key belongs to the product itself, has Brain Write, and may use the `agent-lessons` folder, and that the event is switched on. An app you connected follows the scope that was selected in the header when you approved it: select the product, then connect the app again. You can also ask the agent to read `instituta://me`. Its `limits` say what is missing.
+
+**The agent cannot select a product.** An agent can select only products inside the scope of its key: all of them for the organisation, those of one client, or a single product. Sharing a source gives other clients its content, not access to the products of its client. Create a key, or connect the app again, with the organisation or the right client selected.
 
 **Do all agents behave the same way?** No. Instituta tells every agent the same thing, but a smaller model may skip a step. You can always ask "what is waiting for my review?" or "propose a lesson from this".
 

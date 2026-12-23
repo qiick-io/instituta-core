@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainPerimeterViewsService;
 use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\Authorization\SharedSourceReadService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Arr;
@@ -41,6 +42,11 @@ final class BrainResolvedService
     /** @return Builder<Product> */
     public function visibleProducts(PerimeterData $perimeter): Builder
     {
+        if ($perimeter->scopeType === ScopeTypeEnum::Product) {
+            // The credential is bound to this product, also when a folder or area limit hides the product record.
+            return Product::query()->useWritePdo()->whereKey($perimeter->scopeId);
+        }
+
         $authorizedProducts = app(BrainPerimeterQueryService::class)->restrict(Product::query(), $perimeter)->select('products.id');
         $itemCandidates = app(BrainResourceRegistryService::class)->candidateTable('items');
         $itemProductScope = app(BrainPerimeterViewsService::class)->productScopeSql($itemCandidates);
@@ -50,16 +56,24 @@ final class BrainResolvedService
                 ->on('item_products.record_key', '=', 'item_records.record_key')
                 ->on('item_products.organisation_id', '=', 'item_records.organisation_id'))
             ->select('item_products.product_id');
+        // A limit hides the product records, but readable content that another client shares still reaches
+        // every product that inherits. Two sharing clients are enough: each product has one that is not its own.
+        $sharingCompanies = $perimeter->isLimited()
+            ? Item::query()->withinPerimeter($perimeter)->whereIn('items.source_id', app(SharedSourceReadService::class)
+                ->sourcesFor(app(PerimeterScopeColumnsService::class)->columnsFor($perimeter)[0], null)->select('id'))
+                ->distinct()->limit(2)->pluck('items.company_id')
+            : collect();
 
         // An authorised inherited item may make its own subtree usable, but cannot select a different client's product.
         $products = Product::query()->useWritePdo()->where(fn (Builder $products) => $products
-            ->whereIn('products.id', $authorizedProducts)->orWhereIn('products.id', $inheritingProducts));
+            ->whereIn('products.id', $authorizedProducts)->orWhereIn('products.id', $inheritingProducts)
+            ->when($sharingCompanies->isNotEmpty(), fn (Builder $usable) => $usable->orWhere(fn (Builder $recipients) => $recipients
+                ->where('products.inherits_from_parent', true)
+                ->when($sharingCompanies->count() === 1, fn (Builder $others) => $others->where('products.company_id', '!=', $sharingCompanies->first())))));
 
-        return match ($perimeter->scopeType) {
-            ScopeTypeEnum::Organisation => $products->whereRelation('company', 'organisation_id', $perimeter->scopeId),
-            ScopeTypeEnum::Company => $products->where('products.company_id', $perimeter->scopeId),
-            ScopeTypeEnum::Product => $products->whereKey($perimeter->scopeId),
-        };
+        return $perimeter->scopeType === ScopeTypeEnum::Organisation
+            ? $products->whereRelation('company', 'organisation_id', $perimeter->scopeId)
+            : $products->where('products.company_id', $perimeter->scopeId);
     }
 
     /**

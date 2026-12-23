@@ -10,8 +10,10 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\ApiKey;
+use App\Models\Company;
 use App\Models\Item;
 use App\Models\Organisation;
+use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\StepUp\InstitutaStepUpService;
@@ -438,6 +440,15 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         ->and($credential->credential_kind)->toBe(CredentialKindEnum::OauthGrant->value)
         ->and($credential->metadata['oauth_sensitive_scopes'])->toBe(['brain-delete:write']);
     expect(DB::table('oauth_access_tokens')->where('api_key_id', $credential->id)->value('audience'))->toBe($resource);
+
+    // An app connection learns its products and limits from the same identity as an API key.
+    $product = Product::factory()->for(Company::factory()->for($organisation))->create();
+    $identity = json_decode($this->postJson('/mcp', mcpOAuthCall('resources/read', ['uri' => 'instituta://me']), $tokenHeaders)
+        ->assertOk()->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($identity['products'], 'id'))->toBe([$product->id])
+        ->and(array_column($identity['limits'], 'topic'))->toBe(['lessons']);
+    $this->postJson('/mcp', mcpOAuthCall('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'rule', 'product_id' => $product->id]]), $tokenHeaders)
+        ->assertOk()->assertJsonPath('result.isError', false);
 
     $map = function () use ($tokenHeaders): array {
         $contents = $this->postJson('/mcp', mcpOAuthCall('resources/read', ['uri' => 'instituta://map']), $tokenHeaders)

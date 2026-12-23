@@ -142,7 +142,11 @@ The local stdio server (`instituta:mcp`) reads a single folder under the local p
 
 ### 3.1 Identity resource / `GET /scopes`
 
-**Returns:** principal, resolved perimeter, visible scopes and a `products` list with `id`, `name` and `slug` for each product visible to the caller.
+**Returns:** principal, resolved perimeter, visible scopes and a `products` list with `id`, `name` and `slug` for each product the caller can select.
+
+A credential scoped to a product always lists that product. A wider credential lists the products in its organisation or client. If folder or area limits apply, it lists a product only when content of that product, or content the product inherits or receives through sharing, is readable. Sharing a source never lets a credential select a product outside its own scope.
+
+The MCP resource adds `limits`, a list of `topic` (`products`, `propose` or `lessons`) and `message`. Each entry says what this credential cannot do and what to ask the person for. The list is empty when nothing is missing. REST does not return it.
 
 ### 3.2 Catalog resource / `GET /items`
 
@@ -170,7 +174,7 @@ The first call for a task (#224): the context to work from, in one call instead 
 
 Context returns at most 1,500 estimated tokens of retrieved sections. With no product selected, it also caps the ordinary pack budget at 1,500 estimated tokens and includes at most five sections. Relevant `must` statements can use the space reserved for the first section or exceed the entire budget. The remaining material uses the tokens left after those statements. After at least 250 section tokens, context skips candidates scoring below half the first included compact section's score. Hybrid context uses scores normalized within each search leg for these relevance comparisons.
 
-Use `product_id` to select a product within the caller's perimeter. Read `instituta://me` to discover the UUID accepted by MCP. Unknown or inaccessible UUIDs and invalid MCP selectors return `validation_failed`. A product-scoped credential supplies its own product when the selector is omitted. Follow-up requests using a product-scoped session retain that scope. With a wider credential, repeat an explicit `product_id` on follow-up calls. Resolved entries follow §3.8. REST returns an empty pack for an unknown or inaccessible UUID.
+Use `product_id` to select a product within the caller's perimeter. Read `instituta://me` to discover the UUID accepted by MCP. Unknown or inaccessible UUIDs and invalid MCP selectors return the same `validation_failed`, with up to 10 of the products the credential can select, or the connection to ask for when there are none. A product-scoped credential supplies its own product when the selector is omitted. Follow-up requests using a product-scoped session retain that scope. With a wider credential, repeat an explicit `product_id` on follow-up calls. Resolved entries follow §3.8. REST returns an empty pack for an unknown or inaccessible UUID.
 
 Perimeter, freeze and audit rules as for every read (one audit row with the items included and the tokens returned). HTTP MCP, REST and the assistant (its first tool); not on the local stdio server, which has no hybrid search.
 
@@ -340,9 +344,9 @@ Send an optional HTTP `Idempotency-Key` UUID to retry a batch safely. Resend the
 | `situation` | Task and relevant conditions in up to 280 characters of screened plain text |
 | `what_happened` | Observable result in up to 280 characters of screened plain text |
 | `takeaway` | What worked or what to try next time, and under which conditions, in up to 280 characters and 150 estimated tokens |
-| `scope` | An object containing only `product_id`, the UUID of the credential's exact opted-in product |
+| `scope` | An object containing only `product_id`, the UUID of the credential's exact opted-in product. An organisation or client credential is refused with `out_of_perimeter` before the other fields are checked |
 | `expires_at` | A future UTC timestamp with whole seconds and a trailing `Z`, at most 90 days from submission |
-| `evidence` | An array of 1–3 distinct current Instituta task records. Each entry contains an `item_id` and `revision_id` UUID and can include an `anchor` from that revision. The caller must be able to read both the item and revision. |
+| `evidence` | An array of 1–3 distinct current Instituta task records. Each entry contains an `item_id` and `revision_id` UUID and can include an `anchor` from that revision. The caller must be able to read both the item and revision. Read the record with `instituta_read` and the `session` from `instituta_context`: the values are `item.id` and `item.citation.revision_id`. A link, a session or a task description is not evidence |
 
 Send an optional HTTP `Idempotency-Key` UUID to retry the same lesson payload. The same credential gets the current receipt after the scope and access are checked again. A different payload under the same key returns `idempotency_payload_mismatch`.
 
@@ -356,7 +360,7 @@ The receipt includes the proposal ID, status, review URL for an open draft, serv
 | `occurrence_ref` | The Instituta record of the parent task, ticket, test run or review, as an item ID, canonical URI, stable key or path. Workers on one parent task cite the same record |
 | `session` | Optional. The context session of that task. If a reviewer counts the draft as a repeat, it shows whether the published lesson had reached the task, and lets the case enter the repeat rate |
 
-Record the task summary as an item in Instituta first. The server resolves the reference with the caller's own read access and uses the item ID as the task's identity, so an ID, a URI and a path of one record count once. A missing record, one the caller cannot read and a lesson all return the same `not_found`. The server cannot verify which event led to the draft, so `signal` is a label declared by the caller.
+Record the task summary as an item in Instituta first, for example with `instituta_propose`, `action: "create"` and `target: "native"`. When it is published directly, the answer contains its `revision_id`, and `instituta_read` with its `stable_key` returns `item.id`. The server resolves the reference with the caller's own read access and uses the item ID as the task's identity, so an ID, a URI and a path of one record count once. A missing record, one the caller cannot read and a lesson all return the same `not_found`. The server cannot verify which event led to the draft, so `signal` is a label declared by the caller.
 
 The text of a signal draft is limited to people and keys that can read its original task record and the pinned evidence at that moment. Others get no text, review hash or group entry, cannot decide on it and never receive it through recall. If the record is deleted, the lesson is withheld from everyone and a reviewer can only discard it. Lessons submitted by hand omit the occurrence reference and still require pinned evidence.
 
@@ -640,11 +644,11 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 |---|---|---|---|
 | `unauthenticated` | 401 | Missing, invalid, revoked or expired key; inactive principal or an inactive owner up its principal chain | Stop and ask for a valid key. |
 | `forbidden` | 403 | Refused for another reason | Stop; report the message. |
-| `ability_missing` | 403 | The key lacks `brain:read`, `brain:write` or a `brain-review`, `sources` or `admin` scope the tool needs | Ask for a key with the ability; do not retry. |
+| `ability_missing` | 403 | The key lacks `brain:read`, `brain:write` or a `brain-review`, `sources` or `admin` scope the tool needs | Ask for a key with the ability, or for the app to be reconnected with it; do not retry. |
 | `write_disabled` | 403 | Unused (legacy kill-switch code); prefer `ability_missing` / `guest_refused` | Upgrade clients that still branch on it. |
 | `guest_refused` | 403 / 422 | Guest keys cannot write or decide proposals | Read only. |
 | `not_found` | 404 | Unknown id, or outside the perimeter (no cross-tenant leak) | Re-search or re-list; never guess ids. |
-| `out_of_perimeter` | 422 | The target is outside the key's perimeter | Use a key for that scope. |
+| `out_of_perimeter` | 422 | The target is outside the key's perimeter, or the product has not switched the feature on | Do what the message says: use a key for that scope, or ask an owner to switch it on. |
 | `validation_failed` | 422 | A parameter is missing or invalid (`errors` lists the fields) | Fix the parameters and retry. |
 | `invalid_change` | 422 | The proposal mixes fields that do not go together (section on create, empty update, …) | Fix the request as the message says. |
 | `invalid_frontmatter` | 422 | A frontmatter key is not snake_case or a value does not fit | Fix the frontmatter change. |

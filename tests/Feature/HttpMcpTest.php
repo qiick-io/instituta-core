@@ -93,7 +93,7 @@ it('discovers and validates product selectors without disclosing inaccessible pr
         foreach ([$other->id, (string) Str::uuid(), $seed['product']->slug] as $selector) {
             mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $selector]])
                 ->assertOk()->assertJsonPath('result.isError', true)
-                ->assertJsonPath('result.content.0.text', '[validation_failed] Use a visible product UUID from instituta://me.');
+                ->assertJsonPath('result.content.0.text', '[validation_failed] Use a visible product UUID from instituta://me, not a name or slug. This connection sees 1: '.$seed['product']->slug.' '.$seed['product']->id.'. If yours is missing, leave product_id out, or ask the person for a connection that covers the client of that product.');
         }
     }
 });

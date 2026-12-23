@@ -168,7 +168,7 @@ final class ProposeBrainChangeAction
                 $lesson->assertLiveExpiry();
                 $lessons->screen($lesson);
                 if (! $hasReadableEvidence) {
-                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Pin one to three current task records available in your perimeter.');
+                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A pinned record is missing, outdated or not readable with this connection. '.AgentLessonData::EVIDENCE_HELP);
                 }
                 if ($signal !== null) {
                     if ($signal->session !== null) {

@@ -39,6 +39,7 @@ use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\SharedSourceReadService;
+use App\Services\Mcp\McpCredentialGuidanceService;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -86,8 +87,6 @@ final class IndexedContractService
     private const string NO_RELEVANT_RESULTS = 'No relevant results found.';
 
     private const string LOW_RELEVANCE = 'Low relevance. Each result matches at most one query word.';
-
-    private const string INVALID_PRODUCT_SELECTOR = 'Use a visible product UUID from instituta://me.';
 
     /** Keep compact supporting clauses before applying the relevance cutoff. */
     private const int CONTEXT_MIN_SECTION_TOKENS = 250;
@@ -251,7 +250,7 @@ final class IndexedContractService
         return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $mode, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $area, $limit, $mode, $productId, $shouldValidateProduct): array {
             $visibleProduct = $productId === null ? null : $this->visibleProduct($perimeter, $productId);
             if ($shouldValidateProduct && $visibleProduct === null) {
-                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, self::INVALID_PRODUCT_SELECTOR);
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, app(McpCredentialGuidanceService::class)->productSelector($perimeter));
             }
 
             $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct);
@@ -2052,11 +2051,6 @@ final class IndexedContractService
             return null;
         }
 
-        if ($perimeter->scopeType === ScopeTypeEnum::Product && $perimeter->scopeId === $productId) {
-            // A path-limited key can read shared items even when it cannot read the product record.
-            return Product::query()->useWritePdo()->with('company')->find($productId);
-        }
-
         return app(BrainResolvedService::class)->visibleProducts($perimeter)->with('company')->find($productId);
     }
 
@@ -2068,7 +2062,7 @@ final class IndexedContractService
         }
 
         return $this->visibleProduct($perimeter, $selector)->id ?? throw new ContractException(
-            ContractErrorCodeEnum::ValidationFailed, self::INVALID_PRODUCT_SELECTOR,
+            ContractErrorCodeEnum::ValidationFailed, app(McpCredentialGuidanceService::class)->productSelector($perimeter),
         );
     }
 
