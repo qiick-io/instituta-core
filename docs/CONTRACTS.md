@@ -652,7 +652,7 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 
 | Code | HTTP | When | What the agent should do |
 |---|---|---|---|
-| `unauthenticated` | 401 | Missing, invalid, revoked or expired key; inactive principal or an inactive owner up its principal chain | Stop and ask for a valid key. |
+| `unauthenticated` | 401 | Missing, invalid, revoked or expired key; an address outside the key's IP allowlist; another organisation in `X-Instituta-Organisation`; inactive principal or an inactive owner up its principal chain | Stop and ask for a valid key. |
 | `forbidden` | 403 | Refused for another reason | Stop; report the message. |
 | `ability_missing` | 403 | The key lacks `brain:read`, `brain:write` or a `brain-review`, `sources` or `admin` scope the tool needs | Ask for a key with the ability, or for the app to be reconnected with it; do not retry. |
 | `write_disabled` | 403 | Unused (legacy kill-switch code); prefer `ability_missing` / `guest_refused` | Upgrade clients that still branch on it. |
