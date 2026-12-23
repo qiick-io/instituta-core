@@ -15,6 +15,7 @@ use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -42,6 +43,14 @@ function proposalsUiSeed(RoleEnum $role = RoleEnum::Owner): array
     ]);
 
     return compact('user', 'org', 'principal');
+}
+
+/** @return array{ids: list<string>, previous: string|null, next: string|null} */
+function proposalPage(string $url): array
+{
+    $props = test()->get($url)->assertOk()->viewData('page')['props'];
+
+    return ['ids' => array_column($props['proposals'], 'id'), ...$props['pagination']];
 }
 
 it('lists open proposals in the session perimeter', function (): void {
@@ -88,8 +97,8 @@ it('paginates visible proposals and searches beyond the first page', function ()
 
     $this->actingAs($seed['user'])->get(route('review.proposals.index'))
         ->assertInertia(fn (Assert $page) => $page->has('proposals', 25)->where('pagination.next', fn (?string $url): bool => $url !== null));
-    $this->get(route('review.proposals.index', ['page' => 2]))
-        ->assertInertia(fn (Assert $page) => $page->has('proposals', 1)->where('proposals.0.title', 'Original proposal'));
+    $this->get(proposalPage(route('review.proposals.index'))['next'])
+        ->assertInertia(fn (Assert $page) => $page->has('proposals', 1)->where('proposals.0.title', 'Original proposal')->where('pagination.next', null));
     $this->get(route('review.proposals.index', ['search' => 'Original']))
         ->assertInertia(fn (Assert $page) => $page->has('proposals', 1)->where('proposals.0.title', 'Original proposal'));
 });
@@ -313,10 +322,44 @@ it('keeps proposals beyond the original 100-entry limit reachable', function ():
         'status' => ProposalStatusEnum::Open,
     ]);
 
-    $this->actingAs($seed['user'])
-        ->get(route('review.proposals.index', ['page' => 5]))
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('brain/proposals')
-            ->has('proposals', 5));
+    $this->actingAs($seed['user']);
+    $first = proposalPage(route('review.proposals.index'));
+    $pages = [$first];
+    while (($next = end($pages)['next']) !== null && count($pages) < 10) {
+        $pages[] = proposalPage($next);
+    }
+    $ids = array_merge(...array_column($pages, 'ids'));
+
+    expect(array_map(count(...), array_column($pages, 'ids')))->toBe([25, 25, 25, 25, 5])
+        ->and(array_unique($ids))->toHaveCount(105);
+
+    // Back to the first page over the same rows, although all of them were created in one second.
+    $page = end($pages);
+    foreach (array_reverse(array_slice($pages, 0, 4)) as $expected) {
+        $page = proposalPage($page['previous']);
+        expect($page['ids'])->toBe($expected['ids']);
+    }
+    expect($page['previous'])->toBeNull();
+});
+
+it('opens the first page for a damaged position and for a page whose entries are all decided', function (): void {
+    $seed = proposalsUiSeed();
+    Proposal::factory()->count(26)->create([
+        'organisation_id' => $seed['org']->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $seed['org']->id,
+        'proposed_by_principal_id' => $seed['principal']->id,
+        'status' => ProposalStatusEnum::Open,
+    ]);
+    $this->actingAs($seed['user']);
+    $first = proposalPage(route('review.proposals.index'));
+    $last = proposalPage($first['next']);
+    $encode = static fn (array $position): string => (new Cursor($position))->encode();
+
+    foreach (['x', $encode([]), $encode(['created_at' => 'soon', 'id' => $first['ids'][0]]), $encode(['created_at' => [1], 'id' => ['x']]), ['x']] as $cursor) {
+        expect(proposalPage(route('review.proposals.index', ['cursor' => $cursor]))['ids'])->toBe($first['ids']);
+    }
+
+    Proposal::query()->whereKey($last['ids'])->update(['status' => ProposalStatusEnum::Rejected]);
+    expect(proposalPage($first['next'])['ids'])->toBe($first['ids']);
 });

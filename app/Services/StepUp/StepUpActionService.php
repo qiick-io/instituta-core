@@ -18,6 +18,7 @@ use App\Services\SessionPerimeterService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Session\DatabaseSessionHandler;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -69,9 +70,7 @@ final class StepUpActionService
 
     public const string REUSABLE = 'recent';
 
-    private const string CONTEXTS = 'identity_confirmation.contexts';
-
-    private const int REMEMBERED_CONTEXTS = 10;
+    private const string CONTEXT = 'identity_confirmation.context.';
 
     public function __construct(
         private readonly StepUpAuthorizationService $authorization,
@@ -150,22 +149,29 @@ final class StepUpActionService
         };
     }
 
+    /**
+     * Kept outside the session: a request that started earlier writes its old copy of the session
+     * back when it ends, which would drop the context. Encrypted, because it can hold a name.
+     */
     public function remember(Request $request, User $user, StepUpActionData $action): string
     {
         $reference = bin2hex(random_bytes(24));
-        $contexts = $request->session()->get(self::CONTEXTS, []);
-        $contexts[$reference] = [
+        Cache::put($this->contextKey($request, $user, $reference), Crypt::encrypt([
             'purpose' => $action->purpose,
             'fingerprint' => $action->fingerprint,
             'requirement' => $action->requirement->name,
             'typed_name' => $action->typedName,
-            'user' => $user->id,
             'expires' => now()->getTimestamp() + StepUpService::FRESHNESS,
             'pending' => $this->pendingConsentDigest($request),
-        ];
-        $request->session()->put(self::CONTEXTS, array_slice($contexts, -self::REMEMBERED_CONTEXTS, preserve_keys: true));
+        ]), StepUpService::FRESHNESS);
 
         return $reference;
+    }
+
+    /** Only the browser session and account that were challenged can find the context. */
+    private function contextKey(Request $request, User $user, string $reference): string
+    {
+        return self::CONTEXT.hash_hmac('sha256', implode('|', [$user->id, $request->session()->getId(), $reference]), Crypt::getKey());
     }
 
     /** The browser's opaque reference resolves to the action the server challenged, while it is still allowed. */
@@ -175,8 +181,9 @@ final class StepUpActionService
             return null;
         }
 
-        $entry = $request->session()->get(self::CONTEXTS.'.'.$reference);
-        if (! is_array($entry) || $entry['user'] !== $user->id || $entry['expires'] <= now()->getTimestamp()
+        $stored = Cache::get($this->contextKey($request, $user, $reference));
+        $entry = is_string($stored) ? Crypt::decrypt($stored) : null;
+        if (! is_array($entry) || $entry['expires'] <= now()->getTimestamp()
             || ! $this->authorization->allowsPurpose($entry['purpose'], $user)
             || ($entry['purpose'] === 'passport.authorizations.approve' && $entry['pending'] !== $this->pendingConsentDigest($request))) {
             return null;

@@ -19,8 +19,12 @@ use App\Models\ProposalCitation;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\Cursor;
+use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 /**
  * Single proposal query path for API, MCP and the human review UI.
@@ -36,6 +40,8 @@ final class ProposalQueryService
         'materialisation_status', 'remote_branch', 'remote_pr_url', 'materialised_commit', 'materialisation_error',
         'created_at', 'updated_at',
     ];
+
+    private const int UI_PAGE_SIZE = 25;
 
     /** Open proposals for one item that are named as competing. More would not change a decision. */
     private const int MAX_RIVALS = 50;
@@ -113,9 +119,9 @@ final class ProposalQueryService
      * Human UI list (no contract_calls audit; no body).
      *
      * @param  list<string>|null  $entryIds  Only these entries, for a filter the database cannot apply.
-     * @return Paginator<int, array<string, mixed>>
+     * @return CursorPaginator<int, array<string, mixed>>
      */
-    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = '', ?array $entryIds = null): Paginator
+    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = '', ?array $entryIds = null): CursorPaginator
     {
         $query = $this->baseQuery($perimeter, $status)->when($entryIds !== null, static fn (Builder $entries) => $entries->whereKey($entryIds ?? []));
         if ($search !== '') {
@@ -124,18 +130,54 @@ final class ProposalQueryService
                 ->orWhereLike('path', $pattern)->orWhereLike('stable_key', $pattern));
         }
 
-        $perPage = 25;
-        $page = min(Paginator::resolveCurrentPage(), intdiv(PHP_INT_MAX, $perPage));
+        $cursor = $this->usableCursor(CursorPaginator::resolveCurrentCursor());
+        $rows = $this->rowsBeside($perimeter, clone $query, $cursor);
+        if ($cursor !== null && $rows === []) {
+            // Everything on this page has been decided since. The newest entries are more use than an empty list.
+            $cursor = null;
+            $rows = $this->rowsBeside($perimeter, $query, null);
+        }
+
+        return (new CursorPaginator($rows, self::UI_PAGE_SIZE, $cursor, [
+            'path' => Paginator::resolveCurrentPath(), 'parameters' => ['created_at', 'id'],
+        ]))->withQueryString();
+    }
+
+    /**
+     * One page of entries and one more, read from the cursor on, so a deep page costs as much as the first.
+     *
+     * @param  Builder<Proposal>  $query
+     * @return list<array<string, mixed>>
+     */
+    private function rowsBeside(PerimeterData $perimeter, Builder $query, ?Cursor $cursor): array
+    {
+        $isForward = $cursor === null || $cursor->pointsToNextItems();
+        if ($cursor !== null) {
+            $createdAt = Carbon::parse((string) $cursor->parameter('created_at'))->setTimezone(config()->string('app.timezone'));
+            $beyond = $isForward ? '<' : '>';
+            // The first condition repeats the second as one range that the ordered index can start from.
+            $query->where('proposals.created_at', $beyond.'=', $createdAt)->where(static fn (Builder $position): Builder => $position
+                ->where('proposals.created_at', $beyond, $createdAt)->orWhere('proposals.id', $beyond, $cursor->parameter('id')));
+        }
+
+        $direction = $isForward ? 'desc' : 'asc';
+
         // A batch contributes a row only after checking all of its entries against the perimeter.
         // The lazy collection reads one row past the page, so a chunk of that size runs one query.
-        $rows = $query->latest()->orderByDesc('id')->lazy($perPage + 2)
+        return array_values($query->orderBy('created_at', $direction)->orderBy('id', $direction)->lazy(self::UI_PAGE_SIZE + 2)
             ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
-            ->skip(($page - 1) * $perPage)
-            ->take($perPage + 1)
+            ->take(self::UI_PAGE_SIZE + 1)
             ->map(fn (Proposal $proposal): array => $this->toUiRow($perimeter, $proposal, includeBody: false))
-            ->values()->collect();
+            ->all());
+    }
 
-        return (new Paginator($rows, $perPage, $page, ['path' => Paginator::resolveCurrentPath()]))->withQueryString();
+    /** The cursor comes from the address bar, so a damaged one opens the first page. */
+    private function usableCursor(?Cursor $cursor): ?Cursor
+    {
+        $position = $cursor?->toArray() ?? [];
+
+        return Str::isUuid($position['id'] ?? null) && is_string($position['created_at'] ?? null)
+            && Carbon::canBeCreatedFromFormat($position['created_at'], DATE_ATOM) ? $cursor : null;
     }
 
     /**

@@ -52,3 +52,13 @@ it('renders the unavailable invitation state at 390px', function (): void {
         ->assertNoJavaScriptErrors()
         ->screenshot(fullPage: true, filename: 'invitation-unavailable-light-390');
 });
+
+it('starts a new invitation with the reader role only', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value));
+
+    $page = visit(route('invitations.index', absolute: false));
+
+    $page->assertSee('admin')->assertNoJavaScriptErrors();
+    expect($page->script('Array.from(document.querySelectorAll("input[name=\'roles[]\']"), (input) => input.value)'))->toBe(['reader']);
+});
