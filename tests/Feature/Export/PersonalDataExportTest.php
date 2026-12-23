@@ -18,6 +18,7 @@ use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Notifications\GapReportedNotification;
+use App\Services\ActivityRetentionService;
 use App\Services\PersonalDataExportService;
 use App\Services\SettingsRepositoryService;
 use Database\Seeders\PermissionSeeder;
@@ -357,6 +358,83 @@ it('leaves out failed sign-ins from before the account got its current email or 
     $user->update(['first_name' => 'Renamed']);
 
     expect($failedSignIns($user))->toBe([$sinceEmail, $sinceUsername, $sinceUsername]);
+});
+
+/** One failed sign-in on `freed@example.test`, hashed, and one on `freed-name` as older releases stored it. */
+function failOnFreedIdentifiers(): void
+{
+    event(new Failed('web', null, ['email' => 'freed@example.test', 'password' => 'typed']));
+    activity()->causedByAnonymous()->useLog('auth')->event('failed')->withProperties(['identifier' => 'freed-name'])->log('Failed login attempt');
+}
+
+function exportedFailures(User $user): int
+{
+    return collect(app(PersonalDataExportService::class)->export($user->refresh(), 'cli')['packages']['instituta']['activity_log']['rows'])->where('event', 'failed')->count();
+}
+
+it('tells attempts in the second of the change apart by their order, and leaves them out once that is unknown', function (bool $isNewAccount): void {
+    $this->freezeSecond();
+    $user = $isNewAccount ? null : exportSubject($this->organisationA);
+    failOnFreedIdentifiers();
+    $user === null
+        ? $user = User::factory()->create(['email' => 'freed@example.test', 'username' => 'freed-name'])
+        : $user->update(['email' => 'freed@example.test', 'username' => 'freed-name']);
+    failOnFreedIdentifiers();
+
+    expect(exportedFailures($user))->toBe(2);
+
+    // What the purge does after a year. Failed sign-ins stay for two.
+    DB::table('activity_log')->whereIn('event', ['created', 'updated'])->delete();
+    expect(exportedFailures($user))->toBe(0);
+
+    $this->travel(1)->seconds();
+    failOnFreedIdentifiers();
+    expect(exportedFailures($user))->toBe(2);
+})->with(['new account' => true, 'changed account' => false]);
+
+it('leaves out attempts from before a change whose activity entry was purged', function (): void {
+    useSharedLockStore();
+    app(SettingsRepositoryService::class)->save(['activity_keep_latest' => 0, 'activity_max_rows' => null]);
+    app(ActivityRetentionService::class)->applyPolicy();
+    $user = exportSubject($this->organisationA);
+    $this->travel(1)->days();
+    failOnFreedIdentifiers();
+    $this->travel(1)->days();
+    $user->update(['email' => 'freed@example.test', 'username' => 'freed-name']);
+    $this->travel(1)->days();
+    failOnFreedIdentifiers();
+
+    $this->travel(400)->days();
+    $this->artisan('audit:prune')->assertSuccessful();
+
+    expect(DB::table('activity_log')->whereIn('event', ['created', 'updated'])->count())->toBe(0)
+        ->and(DB::table('activity_log')->where('event', 'failed')->count())->toBe(4)
+        ->and(exportedFailures($user))->toBe(2);
+});
+
+it('dates the email and username of existing accounts no earlier than their history proves', function (): void {
+    $this->freezeSecond();
+    $migration = require database_path('migrations/2026_12_23_080000_add_identifier_dates_to_users.php');
+    $dates = static fn (User $user): array => array_values((array) DB::table('users')->where('id', $user->id)->first(['email_set_at', 'username_set_at']));
+    $old = User::factory()->create(['username' => 'old-account']);
+    $changed = User::factory()->create(['username' => 'changed-account']);
+    $withoutUsername = User::factory()->create(['username' => null]);
+    $this->travel(500)->days();
+    $changed->update(['email' => 'freed@example.test']);
+    $changedAt = now('UTC')->toDateTimeString();
+    $recent = User::factory()->create(['username' => 'recent-account']);
+    $this->travel(10)->days();
+    DB::table('activity_log')->where('subject_id', (string) $old->id)->orWhere('subject_id', (string) $recent->id)->delete();
+    DB::table('users')->update(['email_set_at' => null, 'username_set_at' => null]);
+    expect(exportedFailures($changed))->toBe(0);
+
+    $migration->up();
+
+    $keptSince = now('UTC')->subDays(365)->toDateTimeString();
+    expect($dates($old))->toBe([$keptSince, $keptSince])
+        ->and($dates($changed))->toBe([$changedAt, $changed->created_at?->toDateTimeString()])
+        ->and($dates($recent))->toBe([$changedAt, $changedAt])
+        ->and($dates($withoutUsername))->toBe([$withoutUsername->created_at?->toDateTimeString(), null]);
 });
 
 it('fails closed: a store error yields no document and no audit entry', function (): void {

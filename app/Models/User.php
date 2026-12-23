@@ -47,6 +47,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $username
  * @property string $email
  * @property Carbon|null $email_verified_at
+ * @property Carbon|null $email_set_at
+ * @property Carbon|null $username_set_at
  * @property string|null $password
  * @property string $locale
  * @property string $timezone
@@ -76,7 +78,7 @@ use Spatie\Activitylog\Support\LogOptions;
     'last_login_at',
     'last_login_ip',
 ])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'browser_session_version'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'browser_session_version', 'email_set_at', 'username_set_at'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -90,10 +92,20 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     protected $appends = ['name'];
 
     /**
-     * Pending invitations this user issued die with the account (R3 / R4).
+     * Records when the email and username became this account's. Pending invitations this user issued
+     * die with the account (R3 / R4).
      */
     protected static function booted(): void
     {
+        // Saved with the value itself: somebody else may have used the same email or username before.
+        static::saving(function (User $user): void {
+            foreach (['email', 'username'] as $field) {
+                if (! $user->exists || $user->isDirty($field)) {
+                    $user->setAttribute("{$field}_set_at", $user->getAttribute($field) === null ? null : now());
+                }
+            }
+        });
+
         static::updated(function (User $user): void {
             if ($user->wasChanged('is_active') && $user->is_active === false) {
                 app(RevokePendingOrganisationInvitationsForInviterAction::class)->execute($user);
@@ -120,6 +132,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         'last_login_at' => null,
         'last_login_ip' => null,
         'email_verified_at' => null,
+        'email_set_at' => null,
+        'username_set_at' => null,
         'two_factor_secret' => null,
         'two_factor_recovery_codes' => null,
         'two_factor_confirmed_at' => null,
@@ -155,6 +169,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'is_active' => 'boolean',
             'notification_sound_enabled' => 'boolean',
             'email_verified_at' => 'datetime',
+            'email_set_at' => 'datetime',
+            'username_set_at' => 'datetime',
             'password' => 'hashed',
             // two_factor_* are encrypted by Fortify before persist (not an Eloquent cast; casting would double-encrypt).
             'two_factor_confirmed_at' => 'datetime',
@@ -203,7 +219,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function getActivitylogOptions(): LogOptions
     {
         return $this->applicationActivityLogOptions()
-            ->logExcept(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'browser_session_version']);
+            ->logExcept(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'browser_session_version', 'email_set_at', 'username_set_at']);
     }
 
     /**

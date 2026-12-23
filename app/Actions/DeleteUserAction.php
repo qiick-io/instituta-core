@@ -111,6 +111,8 @@ class DeleteUserAction
             'email' => 'deleted+'.$publicId.'@example.invalid',
             'username' => 'deleted_'.substr(str_replace('-', '', $publicId), 0, 24),
             'email_verified_at' => null,
+            'email_set_at' => null,
+            'username_set_at' => null,
             'last_login_ip' => null,
             'remember_token' => null,
             'two_factor_secret' => null,
