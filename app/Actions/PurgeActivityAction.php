@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
-use App\Models\Activity;
 use App\Services\ActivityRetentionService;
 use Illuminate\Support\Facades\Log;
 use Qiick\Audit\Audit;
 use Qiick\Audit\Data\RetentionPurgeResultData;
-use Qiick\Audit\Services\RetentionStatementLimitService;
 use Throwable;
 
 /**
@@ -53,12 +51,7 @@ final class PurgeActivityAction
         ];
 
         try {
-            /** @var array{lock_timeout_seconds: int|null, statement_timeout_seconds: int|null} $limits */
-            $limits = config()->array('audit.prune');
-            $activity = new Activity;
-            // No deadline: one entry is written, however long the purge took.
-            $statementLimits = new RetentionStatementLimitService($activity->getConnection(), $activity->getTable(), INF, $limits['lock_timeout_seconds'], $limits['statement_timeout_seconds']);
-            $statementLimits->run(static fn () => activity()->useLog('default')->event(self::EVENT)->withProperties($outcome)->log('Activity log purged'));
+            Audit::withStatementLimits(static fn () => activity()->useLog('default')->event(self::EVENT)->withProperties($outcome)->log('Activity log purged'));
         } catch (Throwable $exception) {
             rescue(static fn () => Log::error('The outcome of the activity purge could not be recorded.', [...$outcome, 'exception' => $exception]), report: false);
         }
