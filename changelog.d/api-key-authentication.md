@@ -7,5 +7,5 @@
 
 - Existing API keys keep working: the stored hashes are unchanged and there is no migration.
 - A request from outside a key's IP allowlist now gets `401 unauthenticated` instead of `403 forbidden`. When the cache store that counts attempts is down, API and MCP requests get `503 request_failed`.
-- An allowlist with an entry that is not a valid address or CIDR refuses every address. The form has never accepted such an entry.
+- An allowlist refuses every address when it holds an entry that is not a valid address or CIDR, or an IPv4-mapped CIDR of `/96` or shorter such as `::ffff:0:0/96`. The form has never accepted such an entry.
 - SQLite connections now open write transactions with `IMMEDIATE` and wait up to 5 seconds for a lock.

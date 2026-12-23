@@ -106,6 +106,13 @@ it('matches a stored allowlist against the client address', function (string $cl
     'mapped /120, ipv4 client outside' => ['198.51.100.7', ['::ffff:203.0.113.0/120'], false],
     'mapped entry, other ipv4 client' => ['203.0.113.6', ['::ffff:203.0.113.5'], false],
     'mapped client, ipv4 entry' => ['::ffff:203.0.113.5', ['203.0.113.5'], true],
+    // The whole mapped block must not become IPv4 /0, also next to a matching entry.
+    'mapped /96, ipv4 client' => ['203.0.113.5', ['::ffff:0:0/96'], false],
+    'mapped /96 with an address, ipv4 client' => ['203.0.113.5', ['::ffff:203.0.113.5/96'], false],
+    'mapped /96, mapped client' => ['::ffff:203.0.113.5', ['::ffff:0:0/96'], false],
+    'mapped /96 beside a match' => ['203.0.113.5', ['203.0.113.5', '::ffff:0:0/96'], false],
+    'mapped /97, ipv4 client in that half' => ['10.0.0.1', ['::ffff:0:0/97'], true],
+    'native ipv6 /96' => ['2001:db8::1', ['2001:db8::/96'], true],
     'mapped /80, ipv4 client' => ['203.0.113.5', ['::ffff:0:0/80'], false],
     'ipv4-compatible entry, ipv4 client' => ['203.0.113.5', ['::203.0.113.5'], false],
     'plain ipv4 cidr' => ['203.0.113.5', ['203.0.113.0/24'], true],
