@@ -394,7 +394,7 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/EmbeddingsTest.php tests/Feature/RedTeam453Test.php
 
-      - name: Pest source sync and scope moves on MySQL
+      - name: Pest source sync, scope moves and account erasure on MySQL
         env:
           DB_CONNECTION: mysql
           DB_HOST: 127.0.0.1
@@ -402,7 +402,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/SourceSyncTest.php tests/Feature/Brain/MoveSourceTest.php
+        run: php artisan test --compact tests/Feature/SourceSyncTest.php tests/Feature/Brain/MoveSourceTest.php tests/Feature/AuditErasureTest.php
 
       - name: Pest package schema checks on MySQL
         env:
@@ -422,7 +422,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Feature/GapReportTest.php tests/Feature/GapReviewToolsTest.php tests/Feature/AdminReadToolsTest.php tests/Feature/BrainUsageHistoryTest.php tests/Feature/BrainValueDashboardTest.php tests/Feature/AuditErasureTest.php tests/Mysql
+        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Feature/GapReportTest.php tests/Feature/GapReviewToolsTest.php tests/Feature/AdminReadToolsTest.php tests/Feature/BrainUsageHistoryTest.php tests/Feature/BrainValueDashboardTest.php tests/Mysql
 
       - name: Agent lesson trust eval on MySQL
         env:
