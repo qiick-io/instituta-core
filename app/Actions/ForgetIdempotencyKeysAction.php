@@ -9,6 +9,7 @@ use App\Models\ApiKey;
 use App\Models\GapReport;
 use App\Models\GapResolution;
 use App\Models\Proposal;
+use App\Models\ReviewDecisionSet;
 use App\Services\CredentialLockService;
 use Illuminate\Support\Facades\DB;
 
@@ -44,6 +45,7 @@ final class ForgetIdempotencyKeysAction
         Proposal::query()->whereNotNull('replay_hash')
             ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id'))->update(['replay_hash' => null]);
         GapResolution::query()->whereIn('api_key_id', $apiKeyIds)->delete();
+        ReviewDecisionSet::query()->whereIn('api_key_id', $apiKeyIds)->update(['idempotency_key' => null, 'idempotency_fingerprint' => null]);
         DB::table('agent_lesson_submissions')->whereNotNull('idempotency_key')
             ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id'))->delete();
 

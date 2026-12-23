@@ -140,15 +140,11 @@ Native updates and deletions use the current revision ID from the citation. Dele
 
 An eligible owner key can request native trust, visibility or company-level sharing through `instituta_source_update`. Review the request under **Review → Proposals**. Applying it requires a signed-in reviewer, the dedicated permission and [identity confirmation](identity-confirmation.md). Four-eyes rules also apply to these requests. A more restrictive visibility setting limits earlier revisions as well as future notes.
 
-### Reviewing with your agent
-
-A connected agent offers at the start of a task to go through open proposals, gaps and lessons with you. Its key needs **Gap review (MCP tools)**. The agent prepares, you decide and confirm. [Working with Instituta through your AI agent](working-with-your-agent.md) describes the whole flow.
-
 ### Working through gaps with your agent
 
 Owners can ask their own AI agent what is missing in the brain and let it prepare answers. The agent works over MCP and Instituta needs no AI provider for it.
 
-1. In **Settings → API keys**, create a key and set **Gap review (MCP tools)** to Read or Write. Only an owner of the scope sees this permission. Add Brain Write if the agent should save drafts. When you connect an app instead, choose the same permission on the consent page.
+1. In **Settings → API keys**, create a key and set **Review with your agent (MCP tools)** to Read or Write. Only an owner of the scope sees this permission. Add Brain Write if the agent should save drafts. When you connect an app instead, choose the same permission on the consent page.
 2. Ask the agent what is missing. It lists similar reports as one topic with the number of reports.
 3. Ask it to resolve a topic. It searches your sources and saves a draft that quotes them, or records in one line what no source says and who could answer.
 4. Open the link it gives you. The proposal shows the change and every quoted source, and marks a source that changed since. Check that the quotes support the text, then accept or reject.
@@ -174,6 +170,27 @@ The agent sees what you can see in the web UI at that moment. People and roles n
 Secrets, email addresses and the details of an activity entry are never returned. Open the Activity page to see what exactly changed. A connected app, or a key limited to Internal or Public, lists only sign-ins and changes to clients, products, people, roles, keys and settings. For the rest, use a key with **Restricted** visibility. Every question is in the activity log too, with the key that asked.
 
 Any agent that can read the brain can also answer "Is our brain used?" with the number of calls and tasks. The numbers never name a person.
+### Reviewing proposals with your agent
+
+You can review from your own AI agent and open Instituta only to confirm. A connected agent offers this at the start of a task. [Working with Instituta through your AI agent](working-with-your-agent.md) describes the whole flow. Use the same key as for gaps, with **Review with your agent (MCP tools)** set to Write.
+
+1. Ask the agent what is waiting. It tells you how many proposals and gaps are open and groups the proposals by risk.
+2. Go through them. For each proposal the agent reads you one sentence that Instituta wrote from the actual change, and can show the changed lines.
+3. Say what you want, for example "approve the first three, reject the last one". The agent prepares the list and gives you a link.
+4. Open the link while you are signed in. Check the list, untick what you do not want and confirm once with your passkey, or your password and an authenticator code. The link works for 30 minutes and only for you.
+5. The agent reads the results and tells you what was applied.
+
+Instituta computes the risk from the change, not from what the proposer says:
+
+- **High:** rules, decisions and authoritative content, changes to who can see or follow a document, deletions and restores, commands, images and other embedded content, hidden characters, a source or document that changed in the meantime, and changes that compete with another open proposal.
+- **Medium:** other changes to an existing document, new documents without a checked source, and new links.
+- **Low:** a short new note with checked sources and no links.
+
+Risk helps you decide what to read first. It never approves anything, and a low risk does not mean that the text is true.
+
+A high-risk proposal must be confirmed in a list of its own. Two changes to the same document cannot be approved in one list. If anything on the list changes before you confirm, nothing is applied and the agent has to prepare it again. If one entry can no longer be applied, it stays open and the others go through. Agent lessons are not part of these lists: the agent tells you how many wait, and you review each one on its own page. If your scope requires a second reviewer, you cannot approve what your own keys proposed.
+
+The same summary and risk appear under **Review → Proposals**, where you can filter by risk. If an administrator turned the assistant on, **Explain with AI** on a proposal sends the summary and the changed lines to the AI provider of your instance. The explanation can be wrong and changes nothing.
 
 ### Reviewing agent lessons
 

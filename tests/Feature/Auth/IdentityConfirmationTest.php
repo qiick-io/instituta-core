@@ -37,7 +37,9 @@ it('requires identity confirmation for client exports, erasure and source deleti
 
 /** Authenticated browser writes that deliberately run without identity confirmation. */
 const UNCONFIRMED_BROWSER_WRITES = [
-    'ai-settings.models.update', 'ai.chat', 'ai.conversations.destroy', 'ai.drafts', 'appearance.update',
+    'ai-settings.models.update', 'ai.chat', 'ai.conversations.destroy', 'ai.drafts',
+    // Explains an open proposal and stores nothing.
+    'ai.proposals.explanation', 'appearance.update',
     'clients.products.store', 'clients.products.update',
     'clients.store', 'clients.update',
     'agent-lessons.update',

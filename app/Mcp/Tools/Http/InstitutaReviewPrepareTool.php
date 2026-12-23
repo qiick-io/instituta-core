@@ -1,0 +1,152 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Mcp\Tools\Http;
+
+use App\Actions\PrepareReviewDecisionsAction;
+use App\Data\McpReviewActorData;
+use App\Data\ReviewDecisionData;
+use App\Enums\ApiKeyScopeEnum;
+use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ProposalRiskEnum;
+use App\Enums\ReviewBlockEnum;
+use App\Enums\ReviewDecisionEnum;
+use App\Enums\ReviewDecisionSetStateEnum;
+use App\Exceptions\ContractException;
+use App\Mcp\Concerns\RunsReviewToolTrait;
+use App\Mcp\Support\HttpBrainContext;
+use App\Services\Mcp\McpActingCredentialService;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Validation\Rule;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\ResponseFactory;
+use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Attributes\Name;
+use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+
+/** Collects a person's choices into one set they confirm in Instituta with their second factor (#784). */
+#[Name('instituta_review_prepare')]
+#[Description('Turn the choices a person just made into one decision set. Call it only after the person told you what to approve, reject or dismiss. It decides nothing: give them confirm_url, where they check the same list and confirm it once with a passkey, or their password and an authenticator code, within 30 minutes. Then read the results with instituta_reviews and decision_set_id. If any entry is refused, no set is created and refused says why: tell the person and prepare the rest again if they agree. A high-risk proposal needs a set of its own. A set cannot be edited, and a new choice creates a new set. Needs brain-review:write, and the person who created the key must own the scope. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
+#[IsReadOnly(false)]
+#[IsDestructive(false)]
+#[IsIdempotent]
+#[IsOpenWorld(false)]
+class InstitutaReviewPrepareTool extends Tool
+{
+    use RunsReviewToolTrait;
+
+    private const int CALLS_PER_MINUTE = 10;
+
+    private const int MAX_NOTE_CHARACTERS = 500;
+
+    /** Visible text with ordinary line breaks: no control or direction-changing characters. */
+    private const string VISIBLE_TEXT = 'regex:/\A(?:[^\p{C}\p{Zl}\p{Zp}]|[\n\t])+\z/u';
+
+    public function __construct(
+        private readonly PrepareReviewDecisionsAction $prepare,
+        private readonly McpActingCredentialService $credentials,
+    ) {}
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'decisions' => $schema->array()->items($schema->object([
+                'proposal_id' => $schema->string()->format('uuid')->description('An open proposal from instituta_reviews. Send this or gap_id.'),
+                'gap_id' => $schema->string()->format('uuid')->description('An open gap from instituta_gaps, only to dismiss it.'),
+                'decision' => $schema->string()->enum(ReviewDecisionEnum::class)->description('approve or reject for a proposal, dismiss for a gap.')->required(),
+                'note' => $schema->string()->max(self::MAX_NOTE_CHARACTERS)->description('Optional reason. The person sees it as prepared by the agent, and it is stored with the decision.'),
+            ])->withoutAdditionalProperties())->min(1)->max(PrepareReviewDecisionsAction::MAX_ENTRIES)
+                ->description('What the person chose, in the order to apply it.')->required(),
+        ];
+    }
+
+    public function outputSchema(JsonSchema $schema): array
+    {
+        $identifiers = [
+            'proposal_id' => $schema->string()->nullable()->required(),
+            'gap_id' => $schema->string()->nullable()->required(),
+        ];
+
+        return [
+            'decision_set_id' => $schema->string()->nullable()->description('Null when an entry was refused.')->required(),
+            'state' => $schema->string()->enum([...array_column(ReviewDecisionSetStateEnum::cases(), 'value'), null])->nullable()->description('waiting for a new set. A retry returns the current state.')->required(),
+            'confirm_url' => $schema->string()->nullable()->description('Give this link to the person. Only they can open it.')->required(),
+            'expires_at' => $schema->string()->nullable()->required(),
+            'entries' => $schema->array()->items($schema->object([
+                ...$identifiers,
+                'decision' => $schema->string()->enum(ReviewDecisionEnum::class)->required(),
+                'summary' => $schema->string()->nullable()->description('Written by the server. Null on a retry.')->required(),
+                'risk' => $schema->string()->enum([...array_column(ProposalRiskEnum::cases(), 'value'), null])->nullable()->required(),
+                'risk_reasons' => $schema->array()->items($schema->string())->required(),
+                'trust' => $schema->string()->enum(['untrusted'])->required(),
+            ]))->required(),
+            'refused' => $schema->array()->items($schema->object([
+                ...$identifiers,
+                'reason' => $schema->string()->enum(ReviewBlockEnum::class)->required(),
+            ]))->required(),
+        ];
+    }
+
+    public function handle(Request $request, HttpBrainContext $brain): Response|ResponseFactory
+    {
+        return $this->runReviewTool($request, function (McpReviewActorData $actor, array $arguments) use ($brain): array {
+            // Both limits, so neither another person's key nor a rotated one raises them.
+            foreach (['key:'.$actor->key->id, 'creator:'.$actor->person->id] as $subject) {
+                $this->credentials->hitLimit('mcp-review-prepare:'.$subject, self::CALLS_PER_MINUTE, 'Too many decision sets.');
+            }
+
+            /** @var non-empty-list<ReviewDecisionData> $decisions Validated by argumentRules(). */
+            $decisions = array_map(ReviewDecisionData::fromInput(...), $arguments['decisions']);
+            $this->assertChoices($decisions);
+
+            return $this->prepare->execute($actor, $decisions, $this->idempotency($arguments), fn (array $result) => $this->auditCall(
+                $brain, $result['decision_set_id'] === null ? 'refused' : 'ok',
+                array_values(array_filter(array_column($result['entries'], 'gap_id'))),
+                reviewed: ['proposal_ids' => array_values(array_filter(array_column($result['entries'], 'proposal_id'))), 'decision_set_id' => $result['decision_set_id']],
+            ));
+        });
+    }
+
+    /** @param list<ReviewDecisionData> $decisions */
+    private function assertChoices(array $decisions): void
+    {
+        $ids = array_map(static fn (ReviewDecisionData $decision): string => (string) ($decision->proposalId ?? $decision->gapId), $decisions);
+        if (count(array_unique($ids)) !== count($ids)) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send each proposal or gap once.');
+        }
+
+        foreach ($decisions as $decision) {
+            if (($decision->gapId !== null) !== ($decision->decision === ReviewDecisionEnum::Dismiss)) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Approve or reject a proposal, and dismiss a gap.');
+            }
+        }
+    }
+
+    protected function requiredScope(): ApiKeyScopeEnum
+    {
+        return ApiKeyScopeEnum::BrainReviewWrite;
+    }
+
+    protected function auditEvent(): string
+    {
+        return 'review.mcp_call';
+    }
+
+    protected function argumentRules(): array
+    {
+        return [
+            'decisions' => ['required', 'array', 'list', 'min:1', 'max:'.PrepareReviewDecisionsAction::MAX_ENTRIES],
+            'decisions.*' => ['required', 'array:proposal_id,gap_id,decision,note'],
+            'decisions.*.proposal_id' => ['required_without:decisions.*.gap_id', 'prohibits:decisions.*.gap_id', 'nullable', 'string', 'uuid'],
+            'decisions.*.gap_id' => ['required_without:decisions.*.proposal_id', 'nullable', 'string', 'uuid'],
+            'decisions.*.decision' => ['required', 'string', Rule::enum(ReviewDecisionEnum::class)],
+            'decisions.*.note' => ['nullable', 'string', 'max:'.self::MAX_NOTE_CHARACTERS, self::VISIBLE_TEXT],
+        ];
+    }
+}

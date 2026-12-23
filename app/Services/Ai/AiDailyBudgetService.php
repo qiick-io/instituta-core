@@ -15,13 +15,15 @@ use Laravel\Ai\Models\ConversationMessage;
  *
  * "Today" starts at midnight in the app timezone. Prompts are today's `ai_prompt` activity rows
  * (chat and drafts). Tokens are the input + output tokens of today's assistant messages plus the
- * usage recorded on draft prompts, which keep no conversation.
+ * usage recorded on draft and explanation prompts, which keep no conversation.
  */
 final class AiDailyBudgetService
 {
     public const string SURFACE_CHAT = 'chat';
 
     public const string SURFACE_DRAFT = 'draft';
+
+    public const string SURFACE_EXPLANATION = 'explanation';
 
     public function promptLimit(): int
     {
@@ -89,7 +91,7 @@ final class AiDailyBudgetService
             ->sum(fn (mixed $usage): int => $this->totalTokens($usage));
 
         $draftTokens = $this->todaysPrompts($user)
-            ->where('properties->surface', self::SURFACE_DRAFT)
+            ->whereIn('properties->surface', [self::SURFACE_DRAFT, self::SURFACE_EXPLANATION])
             ->pluck('properties')
             ->sum(fn (mixed $properties): int => $this->totalTokens(data_get($properties, 'usage')));
 
