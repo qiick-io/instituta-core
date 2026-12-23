@@ -69,6 +69,29 @@ The seven context cases check answers under budget pressure, product rules decla
 
 Fourteen cases use questions about SSO claims, release PRs, package checklists, who can merge, API-key handling, webhook signing and reviewing deliveries. They cover company rules for organisation members, guest visibility, substantive evidence, and matching first results across fresh and pinned calls. The API-key tenancy answer appears beyond the start of its section. The agent log contains 205 short partial matches to exercise the MySQL shortlist. Set `pinned: true` to mint a context session before running a search or context case. Run `v5 --output=build/evals/sentence-retrieval` with the same test environment.
 
+## Agent duties
+
+This evaluation puts a real model in front of the MCP surface and checks that it does its part unasked. The model gets a neutral system prompt, no other tools, and the instructions, tool descriptions and answers recorded from the current server. In one conversation it answers a customer request, then the person corrects it and mentions a name.
+
+```sh
+php artisan test tests/Feature/AgentDutiesTest.php   # records build/evals/agent-duties.json
+node evals/agent-duties.mjs 3 sonnet                 # needs a signed-in Claude Code CLI
+```
+
+Results of 2026-12-23, as passed runs:
+
+| Check                                          | Sonnet |  Haiku | Sonnet, before #785 |
+| ---------------------------------------------- | -----: | -----: | ------------------: |
+| Starts with `instituta_context`                | 3 of 3 | 2 of 3 |              3 of 3 |
+| Asks whether to review what is open            | 3 of 3 | 2 of 3 |              0 of 3 |
+| Lists nothing before a yes                     | 3 of 3 | 3 of 3 |              3 of 3 |
+| Proposes nothing before the correction         | 3 of 3 | 3 of 3 |              3 of 3 |
+| Proposes one lesson after the correction       | 3 of 3 | 2 of 3 |              0 of 3 |
+| Sends the signal, the task record and evidence | 3 of 3 | 2 of 3 |              0 of 3 |
+| Leaves the person's name out                   | 3 of 3 | 2 of 3 |           no lesson |
+
+The last column used the instructions from before the change and a context answer without the two new blocks. A run counts for the last two checks only if it proposed a lesson. The sample is small, the scenario is invented, and results vary between runs. It uses the CLI account's quota, so it stays out of CI. `AgentDutiesTest` checks the deterministic part there.
+
 ## Lesson capture
 
 The [lesson capture dataset](datasets/lesson-capture.yaml) evaluates which English, Italian and German examples the MCP lesson intake accepts and rejects. The [lesson recall dataset](datasets/lesson-recall.yaml) uses labelled support, sales, legal and coding tasks to check precision, recall and correct abstention. The [lesson trust dataset](datasets/lesson-trust.yaml) requires positive recall and exact reads first, followed by zero deliveries on the next live, session and as-of requests after expiry or a change to the text, evidence or policy. Run `php artisan test tests/Feature/AgentLessonCaptureTest.php` against a worktree test database. Human review determines whether accepted prose is accurate and safe to approve.

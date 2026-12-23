@@ -1,5 +1,5 @@
 import type { ElementType } from 'react';
-import { Database } from 'lucide-react';
+import { Database, Lightbulb } from 'lucide-react';
 import { usePage } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
 import { settingsNavigationIcons } from '@/components/settings-navigation';
@@ -7,6 +7,7 @@ import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import navigation from '@/layouts/settings/settings-navigation.json';
+import { edit as editAgentLessons } from '@/routes/agent-lessons';
 import { edit as editAiModels } from '@/routes/ai-settings/models';
 import { edit as editAiTools } from '@/routes/ai-settings/tools';
 import { index as apiKeysIndex } from '@/routes/api-keys';
@@ -46,7 +47,8 @@ export function useSettingsNavLinks(): Record<
 } {
     const { can, auth } = useCan();
     const { isCurrentUrl } = useCurrentUrl();
-    const { instanceSettings } = usePage().props;
+    const { instanceSettings, instituta } = usePage().props;
+    const perimeter = instituta?.perimeter;
 
     const link = (href: string, icon: ElementType): SettingsLink => ({
         href,
@@ -101,6 +103,14 @@ export function useSettingsNavLinks(): Record<
             ? link(permissions.index.url(), settingsNavigationIcons.permissions)
             : undefined,
         repositories: link(repositoriesIndex.url(), Database),
+        // The switches belong to one product: the one selected in the header.
+        'agent-lessons':
+            perimeter?.scope_type === 'product' &&
+            perimeter.role === 'owner' &&
+            perimeter.areas.length === 0 &&
+            perimeter.path_prefixes.length === 0
+                ? link(editAgentLessons.url(perimeter.scope_id), Lightbulb)
+                : undefined,
         'report-a-bug': {
             href:
                 instanceSettings?.reportBugUrl?.trim() ||
