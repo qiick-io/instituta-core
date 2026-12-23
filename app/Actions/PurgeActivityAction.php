@@ -41,7 +41,7 @@ final class PurgeActivityAction
 
     /**
      * Has its own short limits, because what blocked the purge can block this entry too. A failure
-     * goes to the application log and never replaces the outcome of the purge.
+     * goes to the application log and, even if that fails too, never replaces the error of the purge.
      */
     private function record(?RetentionPurgeResultData $result): void
     {
@@ -56,7 +56,7 @@ final class PurgeActivityAction
         try {
             $this->limits->run(static fn () => activity()->useLog('default')->event(self::EVENT)->withProperties($outcome)->log('Activity log purged'));
         } catch (Throwable $exception) {
-            Log::error('The outcome of the activity purge could not be recorded.', [...$outcome, 'exception' => $exception]);
+            rescue(static fn () => Log::error('The outcome of the activity purge could not be recorded.', [...$outcome, 'exception' => $exception]), report: false);
         }
     }
 }

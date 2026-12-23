@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\PurgeActivityAction;
 use App\Exceptions\ActivityPurgeStoppedException;
+use App\Models\Activity;
 use App\Services\ActivityPurgeLimitService;
 use App\Services\ActivityRetentionService;
 use App\Services\SettingsRepositoryService;
@@ -49,6 +50,8 @@ function expiredActivity(): int
 /** Read past Laravel, so that the look itself does not change the limits. */
 function databaseTimeLimits(): array
 {
+    DB::connection()->reconnectIfMissingConnection();
+
     return DB::connection()->getPdo()->query(DB::getDriverName() === 'pgsql'
         ? "select current_setting('statement_timeout') as statement_limit, current_setting('lock_timeout') as row_lock"
         : 'select @@session.max_execution_time as statement_limit, @@session.innodb_lock_wait_timeout as row_lock, @@session.lock_wait_timeout as metadata_lock',
@@ -179,4 +182,55 @@ it('leaves no limit active when setting them fails halfway', function (): void {
     expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(RuntimeException::class, 'failed halfway')
         ->and(databaseTimeLimits())->toBe($before)
         ->and(DB::table('cache_locks')->count())->toBe(0);
+});
+
+/** Every log entry fails, because the file it should go to is a directory. */
+function breakApplicationLog(): void
+{
+    config(['logging.default' => 'broken', 'logging.channels.broken' => ['driver' => 'single', 'path' => storage_path()]]);
+    expect(static fn () => Log::error('probe'))->toThrow(UnexpectedValueException::class);
+}
+
+it('keeps the error of the purge when neither its outcome nor a log entry can be written', function (): void {
+    expiredActivity();
+    breakApplicationLog();
+    Activity::creating(static fn (): never => throw new RuntimeException('no outcome entry'));
+    config(['cache.default' => 'array']);
+
+    expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(InvalidArgumentException::class, 'CACHE_STORE');
+});
+
+it('drops a connection whose limits cannot be restored, even when that cannot be reported', function (): void {
+    if (DB::getDriverName() === 'sqlite') {
+        $this->markTestSkipped('SQLite has no session limits.');
+    }
+
+    $id = expiredActivity();
+    $before = databaseTimeLimits();
+    $sessionBefore = DB::connection()->getPdo();
+    breakApplicationLog();
+    $failedRestores = 0;
+    DB::listen(function (QueryExecuted $query) use (&$failedRestores): void {
+        // Any value other than a limit is the original one.
+        if (str_starts_with($query->sql, 'set session ') && preg_match("/= '?(5|5s|10s|10000)'?$/", $query->sql) !== 1) {
+            $failedRestores++;
+
+            throw new RuntimeException('restore failed');
+        }
+    });
+
+    // The release of the purge lock comes after the first failed restore.
+    app(PurgeActivityAction::class)->execute();
+
+    expect($failedRestores)->toBeGreaterThan(0)
+        ->and(DB::connection()->getPdo())->not->toBe($sessionBefore)
+        ->and(databaseTimeLimits())->toBe($before)
+        ->and(DB::table('cache_locks')->count())->toBe(0)
+        ->and(DB::table('activity_log')->where('id', $id)->exists())->toBeFalse()
+        ->and(fn () => app(ActivityPurgeLimitService::class)->run(static function (): never {
+            DB::table('activity_log')->count();
+
+            throw new LogicException('original');
+        }))->toThrow(LogicException::class, 'original')
+        ->and(databaseTimeLimits())->toBe($before);
 });
