@@ -18,10 +18,10 @@ Commands in order, and what success looks like after each one (fleet convention 
 
 ### Activity log cutover
 
-The first deploy that brings `qiick/laravel-audit` needs the previous release out of the way, because its purge and its account erasure do not know legal holds or sealed entries. Later deploys do not need these steps.
+The first deploy that brings `qiick/laravel-audit` needs the previous release out of the way, because its purge and its account erasure do not know legal holds or sealed entries. The same applies to the first deploy that adds `email_set_at` and `username_set_at` to `users`, because a release without them does not update these dates. Later deploys do not need these steps.
 
 1. Stop the scheduler of the previous release, then its queue workers. Wait for running jobs to finish. On Laravel Cloud, turn off the scheduler and the background processes of the environment.
-2. Ask administrators not to delete accounts until step 4.
+2. Ask administrators not to delete accounts, and everyone not to change an email or username, until step 4.
 3. Deploy and run `php artisan instituta:upgrade --force --no-interaction`. If it reports `Lock wait timeout exceeded`, a transaction still holds the activity log: run it again.
 4. Switch web traffic, and check that no process of the previous release is left.
 5. Start the queue workers, then the scheduler. Sealing starts within the hour. Afterwards `php artisan audit:verify` must succeed.
@@ -88,6 +88,7 @@ Turn **Browser Integrity Check** off for the Instituta environment. If Laravel C
 - **Activity log:** these limits apply when you go back to a build from before `qiick/laravel-audit`, from the moment the new release has run, even if nothing is sealed yet. Nothing in the previous build enforces them.
   - Stop the scheduler and the queue workers before you switch, and **keep the scheduler stopped** while the previous build runs. Its daily `instituta:prune-activity` ignores legal holds and deletes the proofs of account erasures. Syncs and reminders stop with it, so keep the rollback short.
   - **Do not delete accounts**, neither from Users nor from Profile. The previous build edits entries under legal hold and sealed entries.
+  - **Do not change emails or usernames.** The previous build does not update the date of the change. Once the activity entry of the change is purged, that person's data export can list failed sign-ins of an earlier holder.
   - New entries are safe: the database puts them in the right chain.
   - When you return, run the upgrade, start the scheduler last and run `php artisan audit:verify`. A break on an account deleted meanwhile is permanent, so note it in the incident record.
 - **Code and data** (a migration damaged data, or the release contracted a column): put the app in maintenance mode (`php artisan down`), restore the backup taken in step 1 ([backup](../backup.md)), put the previous release back, `php artisan up`.

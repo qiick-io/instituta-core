@@ -476,7 +476,7 @@ final class PersonalDataExportService
             ->whereNotNull("attribute_changes->attributes->{$field}")
             ->orderByDesc('created_at')->orderByDesc('id')->first(['id', 'created_at']);
 
-        // The entry is written right after the change. It also covers a change by a release without the column.
+        // The later of the two. The entry follows the change, and also covers a change by a release without the column.
         return $entry !== null && $entry->created_at >= $setAt
             ? [(string) $entry->created_at, (int) $entry->id]
             : [$setAt, PHP_INT_MAX];

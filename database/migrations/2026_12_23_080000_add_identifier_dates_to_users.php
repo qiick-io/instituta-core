@@ -7,12 +7,13 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-/** Since when each account has its email and username, so an export leaves out what concerns an earlier holder. */
+/**
+ * Since when each account has its email and username, so an export leaves out what concerns an
+ * earlier holder. Older activity cannot prove that date, because the entry of the last change may
+ * have been purged, so every existing account starts at this migration.
+ */
 return new class extends Migration
 {
-    /** General activity is kept at least this long, so a more recent change always has its entry. */
-    private const int ACTIVITY_KEPT_DAYS = 365;
-
     public function up(): void
     {
         foreach (['email', 'username'] as $field) {
@@ -20,35 +21,49 @@ return new class extends Migration
             if (! Schema::hasColumn('users', "{$field}_set_at")) {
                 Schema::table('users', static fn (Blueprint $table) => $table->dateTime("{$field}_set_at")->nullable()->instant());
             }
+        }
 
-            $this->backfill($field);
+        $this->dateAccountsOfThePreviousRelease();
+
+        foreach (['email', 'username'] as $field) {
+            DB::table('users')->whereNull('deleted_at')->whereNotNull($field)->whereNull("{$field}_set_at")
+                ->update(["{$field}_set_at" => now('UTC')]);
         }
     }
 
     public function down(): void
     {
+        if (DB::getDriverName() === 'sqlite') {
+            DB::statement('drop trigger if exists users_fill_identifier_dates');
+        }
+
         foreach (['email_set_at', 'username_set_at'] as $column) {
             Schema::table('users', static fn (Blueprint $table) => $table->dropColumn($column));
         }
     }
 
-    /**
-     * The last entry that set the value gives its date. Without one, an older change may have been
-     * purged: it was before the kept period, so the start of that period is the earliest safe date.
-     */
-    private function backfill(string $field): void
+    /** The default is UTC like every stored date, whatever the time zone of the session. */
+    private function dateAccountsOfThePreviousRelease(): void
     {
-        $keptSince = now('UTC')->subDays(self::ACTIVITY_KEPT_DAYS)->format('Y-m-d H:i:s');
+        if (DB::getDriverName() === 'sqlite') {
+            // SQLite cannot add such a default without rebuilding the table.
+            DB::unprepared(<<<'SQL'
+                create trigger if not exists users_fill_identifier_dates after insert on users
+                when new.email_set_at is null
+                begin
+                    update users set email_set_at = current_timestamp,
+                        username_set_at = case when new.username is null then null else current_timestamp end
+                    where id = new.id;
+                end
+                SQL);
 
-        foreach (DB::table('users')->whereNull('deleted_at')->whereNotNull($field)->whereNull("{$field}_set_at")->select(['id', 'created_at'])->lazyById() as $user) {
-            $setAt = DB::table('activity_log')->whereIn('event', ['created', 'updated'])
-                // Rows hold the class name: the application has no morph map.
-                ->where('subject_type', 'App\Models\User')->where('subject_id', (string) $user->id)
-                ->whereNotNull("attribute_changes->attributes->{$field}")
-                ->max('created_at');
+            return;
+        }
 
-            DB::table('users')->where('id', $user->id)->whereNull("{$field}_set_at")
-                ->update(["{$field}_set_at" => max((string) $user->created_at, $setAt ?? $keptSince)]);
+        $utcNow = DB::getDriverName() === 'pgsql' ? "(now() at time zone 'utc')" : '(utc_timestamp())';
+
+        foreach (['email_set_at', 'username_set_at'] as $column) {
+            DB::statement("alter table users alter column {$column} set default {$utcNow}");
         }
     }
 };

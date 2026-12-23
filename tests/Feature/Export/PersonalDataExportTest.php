@@ -412,29 +412,47 @@ it('leaves out attempts from before a change whose activity entry was purged', f
         ->and(exportedFailures($user))->toBe(2);
 });
 
-it('dates the email and username of existing accounts no earlier than their history proves', function (): void {
+it('starts existing accounts at the migration, whatever their activity says', function (): void {
     $this->freezeSecond();
-    $migration = require database_path('migrations/2026_12_23_080000_add_identifier_dates_to_users.php');
-    $dates = static fn (User $user): array => array_values((array) DB::table('users')->where('id', $user->id)->first(['email_set_at', 'username_set_at']));
-    $old = User::factory()->create(['username' => 'old-account']);
-    $changed = User::factory()->create(['username' => 'changed-account']);
+    $user = exportSubject($this->organisationA);
     $withoutUsername = User::factory()->create(['username' => null]);
-    $this->travel(500)->days();
-    $changed->update(['email' => 'freed@example.test']);
-    $changedAt = now('UTC')->toDateTimeString();
-    $recent = User::factory()->create(['username' => 'recent-account']);
-    $this->travel(10)->days();
-    DB::table('activity_log')->where('subject_id', (string) $old->id)->orWhere('subject_id', (string) $recent->id)->delete();
+    // An old entry can outlive the entry of the last change, for example under legal hold.
+    $user->update(['email' => 'freed@example.test', 'username' => 'freed-name']);
+    DB::table('activity_log')->update(['retain_until' => now('UTC')->addYears(5)]);
+    $this->travel(1)->days();
+    failOnFreedIdentifiers();
     DB::table('users')->update(['email_set_at' => null, 'username_set_at' => null]);
-    expect(exportedFailures($changed))->toBe(0);
+    expect(exportedFailures($user))->toBe(0);
 
-    $migration->up();
+    (require database_path('migrations/2026_12_23_080000_add_identifier_dates_to_users.php'))->up();
 
-    $keptSince = now('UTC')->subDays(365)->toDateTimeString();
-    expect($dates($old))->toBe([$keptSince, $keptSince])
-        ->and($dates($changed))->toBe([$changedAt, $changed->created_at?->toDateTimeString()])
-        ->and($dates($recent))->toBe([$changedAt, $changedAt])
-        ->and($dates($withoutUsername))->toBe([$withoutUsername->created_at?->toDateTimeString(), null]);
+    expect($user->refresh()->email_set_at?->equalTo(now()))->toBeTrue()
+        ->and($user->username_set_at?->equalTo(now()))->toBeTrue()
+        ->and($withoutUsername->refresh()->username_set_at)->toBeNull()
+        ->and(exportedFailures($user))->toBe(0);
+    $this->travel(1)->seconds();
+    failOnFreedIdentifiers();
+    expect(exportedFailures($user))->toBe(2);
+});
+
+it('dates accounts the previous release creates, and follows its changes while their entry exists', function (): void {
+    $columns = array_diff_key((array) DB::table('users')->find(User::factory()->create()->id), array_flip(['id', 'email_set_at', 'username_set_at']));
+    $id = DB::table('users')->insertGetId([...$columns, 'public_id' => (string) Str::uuid7(), 'email' => 'previous@example.test', 'username' => 'previous-release']);
+    $user = User::query()->findOrFail($id);
+
+    // The database clock, in UTC.
+    expect(abs($user->email_set_at?->diffInSeconds(now()) ?? 999))->toBeLessThan(10)
+        ->and(abs($user->username_set_at?->diffInSeconds(now()) ?? 999))->toBeLessThan(10);
+
+    $dates = $user->only(['email_set_at', 'username_set_at']);
+    $this->travel(1)->days();
+    failOnFreedIdentifiers();
+    $this->travel(1)->days();
+    $user->update(['email' => 'freed@example.test', 'username' => 'freed-name']);
+    DB::table('users')->where('id', $id)->update($dates);
+    failOnFreedIdentifiers();
+
+    expect(exportedFailures($user))->toBe(2);
 });
 
 it('fails closed: a store error yields no document and no audit entry', function (): void {
