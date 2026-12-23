@@ -265,6 +265,18 @@ final class PersonalDataExportService
                     'proposal_citations.id', 'proposal_citations.organisation_id', 'proposal_citations.proposal_id',
                     'proposal_citations.item_id', 'proposal_citations.anchor', 'proposal_citations.quote',
                 ])->map(fn (object $citation): array => (array) $citation)->all()),
+            // The choices an agent prepared for the person, with their notes and what became of them.
+            'review_decision_sets' => $this->store(self::PROVIDED, DB::table('review_decision_sets')->where('user_id', $user->id)
+                ->orderBy('created_at')->orderBy('id')->get()
+                ->map(fn (object $set): array => [
+                    'id' => $set->id,
+                    'organisation_id' => $set->organisation_id,
+                    'state' => $set->state,
+                    'expires_at' => $this->instant($set->expires_at),
+                    'confirmed_at' => $this->instant($set->confirmed_at),
+                    'entries' => DB::table('review_decision_entries')->where('review_decision_set_id', $set->id)->orderBy('position')
+                        ->get(['proposal_id', 'gap_report_id', 'decision', 'note', 'result'])->map(fn (object $entry): array => (array) $entry)->all(),
+                ])->all()),
             'context_freezes' => $this->store(self::PROVIDED, DB::table('context_freezes')->whereIn('frozen_by_principal_id', $principalIds)->orderBy('frozen_at')->orderBy('id')->get()
                 ->map(fn (object $freeze): array => [
                     'id' => $freeze->id,

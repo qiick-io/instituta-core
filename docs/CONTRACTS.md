@@ -13,7 +13,7 @@ Everything is scoped by the caller's **perimeter**. Nothing accepts a scope wide
 | REST | `/api/v1/…` | Bearer API keys |
 | Artisan reader | `php artisan instituta:read --path=<repo> …` | Local folder; no key |
 
-The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. `brain-review:read` and `brain-review:write` add the MCP [gap tools](#3132-instituta_gaps-and-instituta_gap_resolve). Write includes read, existing keys receive neither, and only an owner of the scope can issue them. `admin:read` adds the MCP [admin tool](#3133-instituta_admin). Existing keys do not receive it, and only an owner of the whole organisation without area or folder limits can issue it, for a key without such limits. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Credential submissions that affect governing native content or increase document trust wait for signed-in review in both Direct modes. Git-backed writes go through the repository review and materialisation flow.
+The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. `brain-review:read` and `brain-review:write` add the MCP [gap tools](#3132-instituta_gaps-and-instituta_gap_resolve) and [review tools](#3135-instituta_reviews-and-instituta_review_prepare). Write includes read, existing keys receive neither, and only an owner of the scope can issue them. `admin:read` adds the MCP [admin tool](#3133-instituta_admin). Existing keys do not receive it, and only an owner of the whole organisation without area or folder limits can issue it, for a key without such limits. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Credential submissions that affect governing native content or increase document trust wait for signed-in review in both Direct modes. Git-backed writes go through the repository review and materialisation flow.
 
 OAuth uses PKCE S256 and validates the `APP_URL/mcp` audience on every call. The grant's access ceiling is intersected with the human owner's current perimeter. Access tokens default to 15 minutes. The caller chooses whether to allow proposals when consenting to a connection.
 
@@ -123,11 +123,13 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 | Save a cited gap draft or a missing answer (owners) | `instituta_gap_resolve` | — | — |
 | Read the organisation's setup, health and activity (owners) | `instituta_admin` | — | — |
 | Brain usage | `instituta_stats` | — | — |
+| Read what waits for review (owners) | `instituta_reviews` | — | — |
+| Prepare decisions for the person to confirm (owners) | `instituta_review_prepare` | — | — |
 | Brain health (owners) | `instituta://health` | `GET /health/brain` | `validate` (one folder) |
 
 OpenAPI 3.1 lives at `resources/openapi/instituta-v1.yaml` and is served at `GET /api/v1/openapi.json` with a route-coverage test.
 
-The HTTP MCP tools advertise JSON output schemas and operation hints. The read tools, including `instituta_gaps`, `instituta_admin` and `instituta_stats`, are read-only and idempotent. Proposals, feedback and gap results create review records, so clients should ask before calling them. Proposal decisions are unavailable over MCP.
+The HTTP MCP tools advertise JSON output schemas and operation hints. The read tools, including `instituta_gaps`, `instituta_reviews`, `instituta_admin` and `instituta_stats`, are read-only and idempotent. Proposals, feedback, gap results and prepared decisions create review records, so clients should ask before calling them. Proposal decisions are unavailable over MCP: `instituta_review_prepare` only creates a list that a person confirms.
 
 Read the discovery map at `instituta://map`. The catalog and proposal page templates take `first` and then the returned `next_cursor` with the same filters. Both accept a `limit` from 1 to 100 and default to 25. Catalog status values are `active`, `draft`, `deprecated` and `superseded`. Proposal status values are `open`, `accepted` and `rejected`. Encode each item reference or table key as a URI path segment. Resource views use the active freeze when one applies.
 
@@ -308,7 +310,7 @@ Requires `brain:write` on a key whose principal role may propose (owner or membe
 - One-section `update`: `section_anchor` plus `base_section_hash` (or `base_content_hash`); `body` is the section's new markdown, heading line included. Only that section is replaced; frontmatter and the other sections stay as they are, even if they changed meanwhile.
 - A missing or stale base is refused when the proposal is opened (422 / tool error: re-read and propose again). Before writing, materialisation checks the file (or the section) again; if it changed, the proposal ends with materialisation status `conflict` and nothing is written.
 
-**Returns:** proposal summary (id, status, action, stable_key, title, path, area, section_anchor, base_content_hash, scope, timestamps) plus `overlapping_open_proposals`: the ids of other open proposals that change the same item (whole file) or the same section. **Never returns `body`.**
+**Returns:** proposal summary (id, status, action, stable_key, title, path, area, section_anchor, base_content_hash, scope, timestamps) plus `overlapping_open_proposals`: the ids of other open proposals that change the same item (whole file) or the same section. **Never returns `body`.** Only [`instituta_reviews`](#3135-instituta_reviews-and-instituta_review_prepare) returns changed text over MCP. `overlapping_open_proposals` names at most 50.
 
 Native submission returns `applied` with `revision_id` after publication, or `open` with `review_url` when review is needed. Native updates and deletes require `source_id` and the current `base_revision_id` in addition to the item or section hash. A native restore names the current and earlier revision IDs and follows the same review rules. In publisher mode, early publication with a credential requires `brain-publish:write` and live publisher access on its creator. A credential needs `brain-delete:write` to request deletion, and a signed-in person with review and delete access applies it.
 
@@ -381,7 +383,7 @@ Requires `brain:write` on a key whose principal role may propose (owner or membe
 
 ### 3.12 Proposal decisions
 
-Signed-in people with review access decide open proposals in the web UI. The former REST decision route, `PATCH /proposals/{id}`, returns `403 forbidden` to an authenticated key before looking up the proposal. MCP has no decision tool.
+Signed-in people with review access decide open proposals in the web UI. The former REST decision route, `PATCH /proposals/{id}`, returns `403 forbidden` to an authenticated key before looking up the proposal. MCP has no decision tool. An owner's agent can prepare decisions that the person confirms on `/review/decisions/{id}`, see [§3.13.5](#3135-instituta_reviews-and-instituta_review_prepare).
 
 The decision operation was retired before the beta API contract freeze. Its compatibility response carries no `Deprecation` or `Sunset` date. The v1 API remains available.
 
@@ -513,6 +515,46 @@ It takes `view` (only `usage` for now), `period_days` (7, 14, 30 or 90, default 
 - They cover the products and visibility levels that the credential can read. Calls from before the usage history have no recorded level, so only a credential that reads Restricted content counts them. A credential limited to areas or folders gets `not_available`, because one call can mix areas.
 - `value` is null, never zero, when `status` is `not_measured`, `not_available` or `insufficient_data`. A share needs at least 20 tasks in the period. `previous` is null when the earlier period was not fully measured or had too few tasks.
 - An unknown or inaccessible `product_id` returns `validation_failed`, as in search and context.
+### 3.13.5 `instituta_reviews` and `instituta_review_prepare`
+
+Owners review open proposals from their own agent (#784). Both tools are MCP only and follow the rules of [§3.13.2](#3132-instituta_gaps-and-instituta_gap_resolve): the credential needs the scope, its creator must currently own the scope, and a record is visible only when both can read it. An unknown, decided or hidden ID refuses the whole call with `not_found`. Agent lessons are counted and never listed, because each needs a full review on its own page.
+
+**`instituta_reviews`** needs `brain-review:read` and has three forms.
+
+| Send | Get |
+|---|---|
+| Nothing, or `risk`, `source_id`, `cursor` and `limit` (1 to 50, default 25) | `counts` of open `proposals`, `lessons` and `gaps` on the first page (`is_partial` when a count stopped at 500), `groups` by risk, action and source with one sentence for each proposal, and `next_cursor` |
+| `proposal_ids` (1 to 20), and `include_diff` with exactly one ID | `proposals` with the full summary, and `diff` with up to 400 `lines` and `truncated` |
+| `decision_set_id` | `decision_set` with its `state` and the `result` and `reason` of each entry. Only the key that prepared the set can read it, and an entry it or its creator can no longer read is left out |
+
+Start with the counts and groups and open details on demand. Risk is computed on read. A `risk` filter looks at 100 proposals per call, so a page can be empty while `next_cursor` continues. Counts, pages and cursors depend only on entries that the key and its creator can read completely: one hidden document hides its batch. `next_cursor` is opaque and works only for the same key and filters.
+
+The server computes each summary from the diff and stored records:
+
+- `summary` is one sentence from a fixed template. It names the current title and never the proposed one.
+- `what_changes` has the line counts, headings, changed `fields` (the proposed title is one of them) and the first three changed lines. `from_sources` lists the checked quotes. `effect` is `publishes_in_instituta` or `opens_repository_change`. `audience` and `authority` show the state before and after. `added_links` and `added_commands` have a `total` and up to 10 `items`.
+- `risk` is `high`, `medium` or `low`, with fixed codes in `risk_reasons`. The highest one wins, and what the server cannot classify is high.
+- `digest` changes with the exact change, its base, the current item, the source policy or the cited sections.
+- `can_decide` and `blocked_reason` (`four_eyes`, `permission`, `expired`, `change_unavailable`) apply to the person who created the key. `batchable` is false for a high risk. `change_unavailable` means that the complete change cannot be shown here, so it is decided on its proposal page or in the repository. With `permission`, the summary and the diff contain no changed text.
+- A document batch is one entry with the highest risk of its `documents`.
+- Hidden characters are written as `\u{202E}`. In a diff, a `skipped` line holds the number of unchanged lines left out, and a `file` line names the document of a batch.
+
+| Risk | Reasons |
+|---|---|
+| High | `governing`, `authoritative`, `classification_changed`, `visibility_changed`, `area_changed`, `deletes`, `restores`, `hidden_characters`, `commands`, `embedded_content`, `citation_changed`, `base_changed`, `path_taken`, `overlapping_proposal`, `change_unavailable` |
+| Medium | `new_links`, `updates_existing`, `no_verified_source`, `other_type`, `long_document` (a new note above 40 lines) |
+
+**`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. It changes no proposal or gap.
+
+- The answer has `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`. If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `four_eyes`, `permission`, `expired`, `change_unavailable`, `high_risk_alone`, `conflicting_change` and `too_many_documents`.
+- A high-risk proposal must be alone. Two approvals for the same document are refused. Every document of a batch counts towards the limit of 20. An expired batch can only be rejected.
+- Only the person who created the key can open `confirm_url`. They can untick entries and confirm once with a passkey, or a password and authenticator code. The set expires after 30 minutes and cannot be edited.
+- Confirming checks everything again for the key and for the person, including every document of a batch. If any entry changed, or a ticked entry is no longer allowed, nothing is applied and the state becomes `stale`. Otherwise entries are applied in order. A refused entry gets the result `failed` with an error code and stays open, and the others are applied. An unticked entry gets `unticked`. An interruption applies nothing and leaves the set waiting.
+- Approving a repository proposal opens the change in its repository, where the pull request is the review.
+- Limits: 10 calls per minute for each key and each creator, and three waiting sets for each creator, shared by all their keys. A limit returns `rate_limited`.
+- An `Idempotency-Key` header with a UUID makes a call retryable for that credential. A retry returns the first set in its current state, without summaries. Different arguments return `idempotency_payload_mismatch`.
+
+Stored text is returned with `trust: "untrusted"`. Every call and confirmation writes an activity entry with record IDs and never text.
 
 ## 4. Errors
 

@@ -19,7 +19,6 @@ use App\Models\ProposalCitation;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\MySqlConnection;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 
@@ -37,6 +36,9 @@ final class ProposalQueryService
         'materialisation_status', 'remote_branch', 'remote_pr_url', 'materialised_commit', 'materialisation_error',
         'created_at', 'updated_at',
     ];
+
+    /** Open proposals for one item that are named as competing. More would not change a decision. */
+    private const int MAX_RIVALS = 50;
 
     public function __construct(
         private readonly ContractAuditService $audit = new ContractAuditService,
@@ -110,11 +112,12 @@ final class ProposalQueryService
     /**
      * Human UI list (no contract_calls audit; no body).
      *
+     * @param  list<string>|null  $entryIds  Only these entries, for a filter the database cannot apply.
      * @return Paginator<int, array<string, mixed>>
      */
-    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = ''): Paginator
+    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = '', ?array $entryIds = null): Paginator
     {
-        $query = $this->baseQuery($perimeter, $status);
+        $query = $this->baseQuery($perimeter, $status)->when($entryIds !== null, static fn (Builder $entries) => $entries->whereKey($entryIds ?? []));
         if ($search !== '') {
             $pattern = '%'.$search.'%';
             $query->where(fn (Builder $matches) => $matches->whereLike('title', $pattern)
@@ -351,28 +354,41 @@ final class ProposalQueryService
      */
     public function overlappingOpenProposalIds(PerimeterData $perimeter, Proposal $proposal): array
     {
-        $matches = Proposal::query()
-            ->where('organisation_id', $proposal->organisation_id)
-            ->where('source_id', $proposal->source_id)
-            ->where('stable_key', $proposal->stable_key)
-            ->where('status', ProposalStatusEnum::Open)
-            ->whereKeyNot($proposal->id)
-            ->when($proposal->section_anchor !== null, fn ($query) => $query->where(function ($inner) use ($proposal): void {
-                $inner->whereNull('section_anchor')->orWhere('section_anchor', $proposal->section_anchor);
-            }));
+        return $this->overlapping($perimeter, new Collection([$proposal]))[$proposal->id];
+    }
 
-        // MySQL otherwise materializes the proposal perimeter even for a new path with no rivals.
-        if ($matches->getConnection() instanceof MySqlConnection && ! $matches->getQuery()->useWritePdo()->exists()) {
-            return [];
-        }
+    /**
+     * The other open proposals for the same item, or for the same section, that the perimeter may
+     * read. One access check covers all of them, however many proposals compete.
+     *
+     * @param  Collection<int, Proposal>  $proposals
+     * @return array<string, list<string>> By proposal ID, oldest first.
+     */
+    public function overlapping(PerimeterData $perimeter, Collection $proposals): array
+    {
+        $rivals = $proposals->unique(self::changedPlace(...))->mapWithKeys(static fn (Proposal $proposal): array => [
+            self::changedPlace($proposal) => array_values(Proposal::query()->useWritePdo()
+                ->where('organisation_id', $proposal->organisation_id)
+                ->where('source_id', $proposal->source_id)
+                ->where('stable_key', $proposal->stable_key)
+                ->where('status', ProposalStatusEnum::Open)
+                ->when($proposal->section_anchor !== null, fn ($query) => $query->where(function ($inner) use ($proposal): void {
+                    $inner->whereNull('section_anchor')->orWhere('section_anchor', $proposal->section_anchor);
+                }))
+                ->orderByDesc('id')->limit(self::MAX_RIVALS)->pluck('id')->all()),
+        ]);
+        // A proposal competes only when its place has another one, so most need no access check.
+        $contested = array_values(array_unique(array_merge(...array_values($rivals->filter(static fn (array $ids): bool => count($ids) > 1)->all()))));
+        $visible = $contested === [] ? [] : Proposal::query()->visibleIn($perimeter, $contested)->orderBy('created_at')->orderBy('id')->pluck('id')->all();
 
-        /** @var list<string> $ids */
-        $ids = $matches->visibleIn($perimeter)
-            ->orderBy('created_at')
-            ->pluck('id')
-            ->all();
+        return $proposals->mapWithKeys(static fn (Proposal $proposal): array => [
+            $proposal->id => array_values(array_diff(array_intersect($visible, $rivals->get(self::changedPlace($proposal)) ?? []), [$proposal->id])),
+        ])->all();
+    }
 
-        return $ids;
+    private static function changedPlace(Proposal $proposal): string
+    {
+        return $proposal->source_id.'|'.$proposal->stable_key.'|'.$proposal->section_anchor;
     }
 
     /**
