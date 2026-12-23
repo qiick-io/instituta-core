@@ -165,11 +165,13 @@ class UpgradeCommand extends Command
         // Also the previous keys: pending erasures are encrypted with APP_KEY, even beside a dedicated audit key.
         Crypt::encryptString('preflight');
 
-        // The table is checked last, and the migrations may still have to complete it. audit:check covers it afterwards.
-        $problem = Audit::readiness()->problems[0] ?? null;
+        // The migrations may still have to complete the table. audit:check covers it afterwards.
+        $readiness = Audit::readiness();
 
-        if ($problem !== null && ! str_starts_with($problem, 'The activity_log table ')) {
-            throw new RuntimeException($problem);
+        foreach ($readiness->codes as $index => $code) {
+            if (! $code->isSchemaProblem()) {
+                throw new RuntimeException($readiness->problems[$index]);
+            }
         }
 
         if (Schema::hasTable('activity_log')) {

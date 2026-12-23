@@ -370,7 +370,7 @@
             "title": "Activity log retention",
             "description": "How long Instituta keeps activity log entries. The purge runs daily at 03:00 UTC.",
             "keepLatest": "Latest entries kept per log",
-            "keepLatestHint": "The newest entries of each log stay even past the maximum age. Enter 0 to apply the maximum age to every entry.",
+            "keepLatestHint": "The newest entries of each log stay even past the maximum age. Once older than both that age and {{days}} days, they permanently lose the IP address, user agent and sign-in identifier, unless under a legal hold. This cannot be undone. Enter 0 to apply the maximum age to every entry.",
             "maximumAge": "Maximum age (days)",
             "maximumAgeHint": "Older entries are deleted. At least {{days}} days.",
             "maximumEntries": "Maximum entries",
@@ -382,6 +382,7 @@
             "lastPurge": "Last purge",
             "lastPurgeNone": "No purge recorded yet.",
             "lastPurgeSucceeded": "{{date}}. Entries deleted: {{deleted}}.",
+            "lastPurgeCleared": "Entries that permanently lost their visitor details: {{cleared}}.",
             "lastPurgeFailed": "{{date}}. The purge failed. Check the readiness below and the application log.",
             "lastPurgeOverLimit": "The log is still above the maximum entries, because the remaining entries are protected.",
             "readiness": "Readiness",
@@ -2500,7 +2501,7 @@
                 "purge": "The next purges would delete {{entries}} entries now. The maximum age reaches back to {{date}}.",
                 "purgeAtLeast": "The next purges would delete at least {{entries}} entries now. The maximum age reaches back to {{date}}.",
                 "purgeUnknown": "The number of entries that would be deleted could not be counted in time.",
-                "retentionEffect": "This affects the whole instance and cannot be undone. Security entries are kept for at least 730 days, and entries under a legal hold stay."
+                "retentionEffect": "This affects the whole instance and cannot be undone. Security entries are kept for at least 730 days, and entries under a legal hold stay. Kept entries older than both the maximum age and 730 days also lose their IP address, user agent and sign-in identifier for good."
             }
         }
     },

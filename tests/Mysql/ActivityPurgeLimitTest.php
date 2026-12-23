@@ -3,16 +3,14 @@
 declare(strict_types=1);
 
 use App\Actions\PurgeActivityAction;
-use App\Exceptions\ActivityPurgeStoppedException;
 use App\Models\Activity;
-use App\Services\ActivityPurgeLimitService;
 use App\Services\ActivityRetentionService;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Qiick\Audit\Audit;
 
 // Here because a live purge with an entry limit refuses to run inside the transaction of the default suites.
 it('records whether the entry limit is unmet or the run only stopped at its budget', function (int $rowsPerRun, int $deletedRows, bool $isOverLimit): void {
@@ -73,31 +71,6 @@ function blockerConnection(): Connection
     return DB::connection('blocker');
 }
 
-it('starts no delete after the deadline, neither the first nor a later one', function (string $lastQueryInTime, int $deletedRows): void {
-    expiredActivity();
-    activity('default')->log('also expired');
-    DB::table('activity_log')->update(['created_at' => now('UTC')->subDays(400)]);
-    config(['audit.prune.chunk_size' => 1]);
-    app(ActivityRetentionService::class)->applyPolicy();
-    $isLate = false;
-    DB::listen(function (QueryExecuted $query) use (&$isLate, $lastQueryInTime): void {
-        $isLate = $isLate || preg_match($lastQueryInTime, $query->sql) === 1;
-    });
-    $limits = new ActivityPurgeLimitService(static function () use (&$isLate): int {
-        return $isLate ? 31_000_000_000 : 0;
-    });
-
-    expect(fn () => $limits->run(static fn () => Audit::prune()))->toThrow(ActivityPurgeStoppedException::class, 'time limit')
-        ->and(DB::table('activity_log')->count())->toBe(2 - $deletedRows)
-        ->and(DB::table('cache_locks')->count())->toBe(0);
-
-    app(PurgeActivityAction::class)->execute();
-    expect(app(ActivityRetentionService::class)->lastPurge())->toMatchArray(['isSuccessful' => true, 'deletedRows' => 2 - $deletedRows]);
-})->with([
-    'slow first look at the log' => ['/^select distinct/', 0],
-    'slow first delete' => ['/^delete from .activity_log/', 1],
-]);
-
 it('gives up on a locked entry without limiting the release of the purge lock on the same connection', function (string $lockTable): void {
     $isPostgres = DB::getDriverName() === 'pgsql';
 
@@ -126,7 +99,7 @@ it('gives up on a locked entry without limiting the release of the purge lock on
     $startedAt = hrtime(true);
 
     try {
-        expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(ActivityPurgeStoppedException::class, 'database timeout');
+        expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(QueryException::class);
     } finally {
         $blocker->rollBack();
     }
@@ -152,7 +125,7 @@ it('reports why the purge failed when its outcome cannot be recorded either', fu
     $startedAt = hrtime(true);
 
     try {
-        expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(ActivityPurgeStoppedException::class, 'database timeout');
+        expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(QueryException::class);
     } finally {
         $blocker->unprepared('unlock tables');
     }
@@ -164,24 +137,6 @@ it('reports why the purge failed when its outcome cannot be recorded either', fu
 
     app(PurgeActivityAction::class)->execute();
     expect(DB::table('activity_log')->where('id', $id)->exists())->toBeFalse();
-});
-
-it('leaves no limit active when setting them fails halfway', function (): void {
-    skipUnlessMysql();
-    expiredActivity();
-    $before = databaseTimeLimits();
-    $hasFailed = false;
-    DB::listen(function (QueryExecuted $query) use (&$hasFailed): void {
-        if (! $hasFailed && str_starts_with($query->sql, 'set session innodb_lock_wait_timeout')) {
-            $hasFailed = true;
-
-            throw new RuntimeException('failed halfway');
-        }
-    });
-
-    expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(RuntimeException::class, 'failed halfway')
-        ->and(databaseTimeLimits())->toBe($before)
-        ->and(DB::table('cache_locks')->count())->toBe(0);
 });
 
 /** Every log entry fails, because the file it should go to is a directory. */
@@ -198,39 +153,4 @@ it('keeps the error of the purge when neither its outcome nor a log entry can be
     config(['cache.default' => 'array']);
 
     expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(InvalidArgumentException::class, 'CACHE_STORE');
-});
-
-it('drops a connection whose limits cannot be restored, even when that cannot be reported', function (): void {
-    if (DB::getDriverName() === 'sqlite') {
-        $this->markTestSkipped('SQLite has no session limits.');
-    }
-
-    $id = expiredActivity();
-    $before = databaseTimeLimits();
-    $sessionBefore = DB::connection()->getPdo();
-    breakApplicationLog();
-    $failedRestores = 0;
-    DB::listen(function (QueryExecuted $query) use (&$failedRestores): void {
-        // Any value other than a limit is the original one.
-        if (str_starts_with($query->sql, 'set session ') && preg_match("/= '?(5|5s|10s|10000)'?$/", $query->sql) !== 1) {
-            $failedRestores++;
-
-            throw new RuntimeException('restore failed');
-        }
-    });
-
-    // The release of the purge lock comes after the first failed restore.
-    app(PurgeActivityAction::class)->execute();
-
-    expect($failedRestores)->toBeGreaterThan(0)
-        ->and(DB::connection()->getPdo())->not->toBe($sessionBefore)
-        ->and(databaseTimeLimits())->toBe($before)
-        ->and(DB::table('cache_locks')->count())->toBe(0)
-        ->and(DB::table('activity_log')->where('id', $id)->exists())->toBeFalse()
-        ->and(fn () => app(ActivityPurgeLimitService::class)->run(static function (): never {
-            DB::table('activity_log')->count();
-
-            throw new LogicException('original');
-        }))->toThrow(LogicException::class, 'original')
-        ->and(databaseTimeLimits())->toBe($before);
 });

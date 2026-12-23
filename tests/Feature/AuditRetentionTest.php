@@ -10,6 +10,7 @@ use App\Services\SettingsRepositoryService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\WithConsoleEvents;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
@@ -58,6 +59,49 @@ it('gives the package the saved limits without raising its minimum ages', functi
         ->and(Audit::retentionPolicy(null))->toMatchObject(['maxAgeDays' => 500])
         ->and(Audit::retentionPolicy('a log without entries'))->toMatchObject(['maxAgeDays' => 500])
         ->and(Audit::retentionPolicy('auth'))->toMatchObject(['minimumAgeDays' => 730, 'maxAgeDays' => 730]);
+});
+
+it('keeps the other retention settings of the package when it applies the saved policy', function (): void {
+    config(['audit.retention' => ['context_keys' => []]]);
+
+    app(ActivityRetentionService::class)->applyPolicy();
+
+    expect(config('audit.retention'))->toMatchArray(['context_keys' => [], 'keep_latest' => 2000]);
+});
+
+it('removes the visitor details from kept entries past the longer of the maximum age and 730 days', function (int $maximumAge, int $youngerAge, int $olderAge): void {
+    app(SettingsRepositoryService::class)->save(['activity_retention_days' => $maximumAge, 'activity_max_rows' => null]);
+    $details = ['ip' => '192.0.2.1', 'user_agent' => 'Browser', 'identifier_hash' => 'pseudonym', 'reason' => 'kept'];
+    foreach (['default', 'auth'] as $logName) {
+        loggedActivity($logName, $youngerAge);
+        loggedActivity($logName, $olderAge);
+        loggedActivity($logName, $olderAge + 1);
+        DB::table('activity_log')->where('description', $logName.'-'.($olderAge + 1))->update(['retain_until' => now('UTC')->addYear()]);
+    }
+    DB::table('activity_log')->update(['properties' => json_encode($details)]);
+
+    app(PurgeActivityAction::class)->execute();
+
+    $properties = static fn (string $description): array => json_decode((string) DB::table('activity_log')->where('description', $description)->value('properties'), true);
+    foreach (['default', 'auth'] as $logName) {
+        // toEqual: MySQL does not keep the key order of a JSON object.
+        expect($properties("{$logName}-{$youngerAge}"))->toEqual($details)
+            ->and($properties($logName.'-'.($olderAge + 1)))->toEqual($details)
+            ->and($properties("{$logName}-{$olderAge}"))->toBe(['reason' => 'kept']);
+    }
+    expect(app(ActivityRetentionService::class)->lastPurge())->toMatchArray(['deletedRows' => 0, 'clearedRows' => 2]);
+})->with(['the 730 days' => [365, 700, 760], 'a longer maximum age' => [1000, 900, 1100]]);
+
+it('gives no preview when the count fails, and restores the configuration', function (): void {
+    $configured = config('audit');
+    DB::connection()->beforeExecuting(static function (string $query): void {
+        if (str_starts_with($query, 'select distinct')) {
+            throw new QueryException('purge', $query, [], new PDOException('statement timeout'));
+        }
+    });
+
+    expect(app(ActivityRetentionService::class)->preview(['activity_retention_days' => 400, 'activity_keep_latest' => 0, 'activity_max_rows' => null]))->toBeNull()
+        ->and(config('audit'))->toBe($configured);
 });
 
 it('keeps older entries without a log name until the saved age, in the chain of their organisation', function (?string $logName): void {

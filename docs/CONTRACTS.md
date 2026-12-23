@@ -618,7 +618,7 @@ It takes `kind` and `entries`, 1 to 20 objects with the fields of that kind.
 
 Roles are sent by the names that `instituta_admin`, view `members` with `include_roles`, returns. The agent sends what to add and remove, never the full list.
 
-**Shorter retention is the only irreversible action that an agent can prepare.** The next purge deletes the entries for good. Every other irreversible action stays out of MCP. The minimum ages stay 365 days, and 730 days for security entries, and entries under a legal hold stay.
+**Shorter retention is the only irreversible action that an agent can prepare.** The next purge deletes the entries for good, and entries it keeps past the longer of the maximum age and 730 days lose their IP address, user agent and sign-in identifier. Every other irreversible action stays out of MCP. The minimum ages stay 365 days, and 730 days for security entries, and entries under a legal hold stay.
 
 - The answer has `kind`, `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`, with `trust: "untrusted"`. An entry has its `index`, a `summary` written by the server and `is_high_impact`. No answer repeats an email address.
 - If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `permission`, `own_access`, `already_member`, `no_change`, `no_role_left`, `not_shorter` and `high_risk_alone`.

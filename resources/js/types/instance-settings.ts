@@ -43,9 +43,11 @@ export type ActivityRetention = {
         at: string | null;
         isSuccessful: boolean;
         deletedRows: number | null;
+        /** Kept entries whose visitor details the purge removed; null in results from before audit rc.8. */
+        clearedRows: number | null;
         isOverLimit: boolean;
     } | null;
 };
 
-/** The result of `audit:check`. */
+/** The checks of `audit:check --quick`. */
 export type ActivityRetentionReadiness = { isReady: boolean; message: string };
