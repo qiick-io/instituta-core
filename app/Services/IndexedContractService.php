@@ -1691,6 +1691,11 @@ final class IndexedContractService
         }
     }
 
+    public function isFrozen(PerimeterData $perimeter): bool
+    {
+        return $this->activeFreeze($perimeter) !== null;
+    }
+
     private function findItem(PerimeterData $perimeter, string $id, VaultReadData $read, bool $shouldIncludeLessonShells = false): ?Item
     {
         $item = $read->usesLiveIndex()

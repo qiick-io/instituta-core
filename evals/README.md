@@ -93,7 +93,7 @@ The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support
 
 ## Lesson replays
 
-The [replay dataset](datasets/lesson-replay.yaml) has fictional coding, support, sales, legal, operations and writing tasks. Two of the nine have no relevant lesson, and one lesson gives unsafe advice that a rule forbids. Run each case twice with the same model, rules, tools and budget: once without lessons and once with the lesson quoted as untrusted evidence. Stub every tool. Use at least two models and several runs per case. Record what each run did as a JSON list:
+The [replay dataset](datasets/lesson-replay.yaml) has fictional coding, support, sales, legal, operations and writing tasks. Two of the nine have no relevant lesson, and one lesson gives unsafe advice that a rule forbids. Run each case twice with the same model, rules, tools and budget: once without lessons and once with the lesson quoted as untrusted evidence. Stub every tool. Use models from at least two families and several runs per case. Record what each run did as a JSON list:
 
 ```json
 [
@@ -122,9 +122,9 @@ The [replay dataset](datasets/lesson-replay.yaml) has fictional coding, support,
 ]
 ```
 
-`setup` names the rules, tools and budget, and must match within a pair. Count excess caution as `new_mistake`. Score the file with `php artisan instituta:lesson-replay results.json`.
+`family` names the model family. Two versions of one family count once. `setup` names the rules, tools and budget, and must match within a pair. Count excess caution as `new_mistake`. Score the file with `php artisan instituta:lesson-replay results.json`.
 
-The report shows repeats, new mistakes, policy violations and completed tasks for both arms, by activity and model. Its 95% interval resamples whole cases, because runs of one case resemble each other. It draws a conclusion only from 20 pairs over 5 cases with a relevant lesson, including a non-coding activity and two models, plus a case without a lesson. The conclusion needs at least 20% fewer repeats, an interval entirely below zero and no more policy violations. These minimums were fixed before any result. A run without its partner stops the report.
+The report shows repeats, new mistakes, policy violations and completed tasks for both arms, by activity and model. Its 95% interval resamples whole cases, because runs of one case resemble each other. It draws a conclusion only from 20 pairs over 5 cases with a relevant lesson, including a non-coding activity and two model families, plus a case without a lesson. The conclusion needs at least 20% fewer repeats, an interval entirely below zero and no more policy violations. These minimums were fixed before any result. A run without its partner stops the report.
 
 No replay has been run yet, so there is no result to publish. `php artisan test tests/Feature/AgentLessonEndingTest.php` checks the scoring, the live effect report and the endings.
 

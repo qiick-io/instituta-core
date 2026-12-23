@@ -93,12 +93,12 @@ final readonly class AgentLessonDraftGroupService
         $lessons = AgentLesson::query()->where('product_id', $draft->product_id)->where('activity_type', $draft->activity_type)
             ->where('outcome_kind', 'mistake')->whereNotNull('approved_at')
             ->whereNotIn('id', DB::table('agent_lesson_endings')->select('lesson_id'))
-            ->orderByDesc('id')->limit(self::MAX_DRAFTS)->get()
+            ->lazyByIdDesc(self::MAX_DRAFTS)
             ->filter(function (AgentLesson $lesson) use ($draftWords, &$overlaps): bool {
                 $overlaps[$lesson->id] = $this->overlap($this->words($lesson->situation), $draftWords);
 
                 return $overlaps[$lesson->id] >= self::MIN_OVERLAP_IN_SAME_TASK;
-            })->sortByDesc(fn (AgentLesson $lesson): float => $overlaps[$lesson->id]);
+            })->collect()->sortByDesc(fn (AgentLesson $lesson): float => $overlaps[$lesson->id]);
 
         // Check access before the limit, or hidden lessons would push visible ones out of the list.
         return array_values($lessons->lazy()->filter(fn (AgentLesson $lesson): bool => $this->cases->published($perimeter, $lesson->product_id, $lesson->id) !== null)

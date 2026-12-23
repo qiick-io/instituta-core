@@ -7,8 +7,10 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Models\GapReport;
 use App\Models\Item;
+use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -147,7 +149,7 @@ final class GapReportQueryService
     private function visibilityQuery(PerimeterData $perimeter, Builder $query): Builder
     {
         $allowedReports = app(BrainPerimeterQueryService::class)->restrict(GapReport::query(), $perimeter)->select('id');
-        $allowedItems = Item::query()->withinPerimeter($perimeter)->select('id');
+        $allowedItems = $this->referencableItems($perimeter);
         $driver = $query->getModel()->getConnection()->getDriverName();
 
         $visibleReference = $this->visibleReference($allowedItems, $driver);
@@ -168,6 +170,19 @@ final class GapReportQueryService
                     })
                     ->orWhereExists($visibleReference);
             });
+    }
+
+    /**
+     * Items whose visibility alone shows a report. A lesson's shell never does: its text and
+     * evidence have narrower readers, and a report always names another entry beside it.
+     *
+     * @return Builder<Item>
+     */
+    private function referencableItems(PerimeterData $perimeter): Builder
+    {
+        return Item::query()->withinPerimeter($perimeter)->select('id')
+            ->where(fn (Builder $items) => $items->where('items.path', 'not like', AgentLessonService::PATH_PREFIX.'%')
+                ->orWhereNotIn('items.source_id', Source::query()->where('provider', SourceProviderEnum::Native->value)->select('id')));
     }
 
     /** @param Builder<Item> $items */
@@ -208,7 +223,7 @@ final class GapReportQueryService
         if ($search !== '') {
             $pattern = '%'.$search.'%';
             $related = $this->visibleReference(
-                Item::query()->withinPerimeter($perimeter)->select('id')->whereLike('items.path', $pattern),
+                $this->referencableItems($perimeter)->whereLike('items.path', $pattern),
                 $query->getModel()->getConnection()->getDriverName(),
             );
             $query->where(fn (Builder $matches) => $matches->whereLike('summary', $pattern)

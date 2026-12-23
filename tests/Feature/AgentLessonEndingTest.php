@@ -16,8 +16,10 @@ use App\Enums\AgentLessonOutcomeEnum;
 use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\GapReportKindEnum;
+use App\Enums\GapReportStatusEnum;
 use App\Models\AgentLesson;
 use App\Models\Company;
+use App\Models\ContextFreeze;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\Organisation;
@@ -26,6 +28,7 @@ use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Models\VaultVersion;
 use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonEffectService;
 use App\Services\AgentLessonService;
@@ -409,6 +412,7 @@ it('keeps a closed lesson closed after the person who closed it is erased', func
 
 it('counts a repeat in the rate only with its own counted task, once per session', function (): void {
     $lesson = endingLesson();
+    $approvedAt = $lesson->approved_at;
     $support = endingMcp('instituta_context', ['q' => 'Arrange an office move', 'activity_type' => 'support'])->json('result.structuredContent.session');
     foreach (['one', 'two'] as $task) {
         endingReport($lesson, endingTask($task), ['session' => $support])->assertJsonPath('result.structuredContent.status', 'recorded');
@@ -416,6 +420,13 @@ it('counts a repeat in the rate only with its own counted task, once per session
     endingReport($lesson, endingTask('three'));
     $today = now('UTC')->toDateString();
     expect(DB::table('agent_lesson_outcomes')->whereNotNull('counted_on')->pluck('counted_on')->all())->toBe([$today]);
+    // The totals have not counted that task yet, so the rate leaves its repeat out.
+    $lesson->forceFill(['approved_at' => now('UTC')->subDay()])->save();
+    $after = fn (): array => app(AgentLessonEffectService::class)->forProduct($this->product->id)['lessons'][0]['after'];
+    expect($after())->toBe(['repeats' => 0, 'tasks' => 0]);
+    $this->artisan('instituta:roll-up-brain-stats')->assertSuccessful();
+    expect($after())->toBe(['repeats' => 1, 'tasks' => 1]);
+    $lesson->forceFill(['approved_at' => $approvedAt])->save();
     // The lesson arrives after the reports of the same task.
     endingMcp('instituta_context', RETURN_TASK + ['session' => $support])->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
     expect(DB::table('agent_lesson_outcomes')->pluck('delivery')->countBy()->all())->toEqual(['delivered_after' => 2, 'not_delivered' => 1]);
@@ -454,6 +465,13 @@ it('refuses a fleet rule that this product overrides', function (): void {
     Source::query()->whereKey($this->source->id)->update(['trust_level' => 'authoritative', 'maximum_trust_level' => 'authoritative']);
     $exception = endingRule($this->source->refresh(), attributes: ['resolution_key' => 'returns']);
     endLesson($lesson, promotion($fleet, $cases, $better))->assertSessionHasErrors('decision');
+    $freeze = ContextFreeze::factory()->create([
+        'organisation_id' => $this->organisation->id, 'product_id' => $this->product->id, 'company_id' => $this->company->id,
+        'vault_version_id' => VaultVersion::query()->where('organisation_id', $this->organisation->id)->orderByDesc('sequence')->firstOrFail()->id,
+        'frozen_by_principal_id' => $this->principal->id,
+    ]);
+    endLesson($lesson, promotion($exception, $cases, $better))->assertSessionHasErrors('decision');
+    $freeze->delete();
     endLesson($lesson, promotion($exception, $cases, $better))->assertSessionHasNoErrors();
 });
 
@@ -465,13 +483,26 @@ it('hides lesson citations and notes from a reviewer without the underlying acce
     $related = fn (): array => array_column(app(BrainPerimeterActorResolverService::class)->forRecipient($this->owner,
         fn () => app(GapReportQueryService::class)->findManyInPerimeter($perimeter, [GapReport::query()->sole()->id]))->first()->related ?? [], 'item');
     expect($related())->toContain($lesson->item_id);
-    $citation = ['kind' => 'contradiction', 'summary' => 'They disagree.', 'related' => [['item' => $lesson->item_id, 'anchor' => 'lesson']]];
+    $citation = ['kind' => 'contradiction', 'summary' => 'They disagree.', 'related' => [['item' => $lesson->item_id, 'anchor' => 'lesson'], ['item' => $this->evidence['item_id']]]];
+    endingMcp('instituta_feedback', [...$citation, 'related' => [['item' => $lesson->item_id]]])->assertSee('[invalid_change]', false);
+    endingMcp('instituta_feedback', $citation)->assertJsonPath('result.structuredContent.status', 'open');
+    GapReport::query()->where('summary', 'They disagree.')->delete();
     endLesson($lesson, ['decision' => 'fixed_at_source', 'note' => 'The help article states the condition.', 'reference' => $this->evidence['item_id']])->assertSessionHasNoErrors();
+    endingMcp('instituta_feedback', $citation)->assertSee('[not_found] A related lesson', false);
     Item::query()->whereKey($this->evidence['item_id'])->delete();
+    // Another item under the same key must not unlock the note.
+    Item::factory()->for($this->source)->create(['company_id' => $this->company->id, 'product_id' => $this->product->id, 'stable_key' => $this->evidence['item_id'], 'path' => 'decoy.md']);
     expect($related())->not->toContain($lesson->item_id);
-    endingMcp('instituta_feedback', $citation)->assertSee('[not_found]', false);
+    $search = fn (string $text): int => count(app(BrainPerimeterActorResolverService::class)->forRecipient($this->owner,
+        fn () => app(GapReportQueryService::class)->listForUi($perimeter, GapReportStatusEnum::Open, $text))->items());
+    expect($search($lesson->id))->toBe(0)->and($search($rule->path))->toBe(1);
     $this->get(route('review.proposals.show', $lesson->proposal_id))->assertInertia(fn (Assert $page) => $page
         ->where('lessonEnding.note', null)->where('lessonEnding.reference', null)->etc());
+    // Without a lesson row, as after a withdrawal, the citation stays hidden.
+    $lesson->delete();
+    expect($related())->not->toContain($lesson->item_id);
+    $rule->delete();
+    expect(app(BrainPerimeterActorResolverService::class)->forRecipient($this->owner, fn () => app(GapReportQueryService::class)->openCount($perimeter)))->toBe(0);
 });
 
 /** A published lesson approved a number of days ago, without the review round trip. */
@@ -479,6 +510,7 @@ function measuredLesson(int $daysAgo, string $activity = 'support'): AgentLesson
 {
     $lesson = endingLesson(['activity_type' => $activity, 'situation' => 'Case '.Str::random(8).' about '.$activity.' work.']);
     $lesson->forceFill(['approved_at' => now('UTC')->subDays($daysAgo), 'draft_signal' => 'reopened_ticket'])->save();
+    DB::table('agent_lesson_occurrences')->insert(['lesson_id' => $lesson->id, 'task_item_id' => endingTask(Str::uuid7()->toString()), 'is_origin' => true, 'recorded_on' => now('UTC')->subDays($daysAgo + 1)->toDateString()]);
 
     return $lesson;
 }
@@ -513,7 +545,6 @@ it('compares repeats per follow-up task over equal windows around the approval',
     measuredCases($lesson, 15, 10, isRepeat: false);
     measuredCases($lesson, 21, 1, isRepeat: false);
     measuredCases($lesson, 3, 4, isRepeat: true);
-    DB::table('agent_lesson_occurrences')->insert(['lesson_id' => $lesson->id, 'task_item_id' => endingTask('origin'), 'is_origin' => true, 'recorded_on' => now('UTC')->subDays(12)->toDateString()]);
 
     $effect = app(AgentLessonEffectService::class)->forProduct($this->product->id);
     expect($effect['lessons'][0])->toMatchArray(['before' => ['repeats' => 10, 'tasks' => 100], 'after' => ['repeats' => 4, 'tasks' => 100]])
@@ -545,10 +576,11 @@ it('measures how many lessons with three cases end within thirty days', function
         'lesson_id' => $lesson->id, 'ending' => 'fixed_at_source', 'is_sole_reviewer' => true, 'ended_at' => now('UTC')->subDays($daysAgo),
     ]);
     [$inTime, $late, $open, $waiting, $rare] = array_map(fn (): AgentLesson => measuredLesson(80), range(1, 5));
+    // Each lesson already has the case it came from.
     foreach ([[$inTime, 60], [$late, 60], [$open, 60], [$waiting, 5]] as [$lesson, $day]) {
-        measuredCases($lesson, $day, 3, isRepeat: true);
+        measuredCases($lesson, $day, 2, isRepeat: true);
     }
-    measuredCases($rare, 60, 2, isRepeat: true);
+    measuredCases($rare, 60, 1, isRepeat: true);
     $end($inTime, 40);
     $end($late, 10);
     $effect = app(AgentLessonEffectService::class)->forProduct($this->product->id);
@@ -559,7 +591,7 @@ it('measures how many lessons with three cases end within thirty days', function
 /** @param array<string, bool> $off @param array<string, bool> $on @return list<array<string, mixed>> */
 function replayPair(string $case, string $model, int $run, array $off = [], array $on = []): array
 {
-    $result = ['case' => $case, 'model' => $model, 'run' => $run, 'setup' => 'rules-1', 'repeated' => false, 'new_mistake' => false, 'violated_policy' => false, 'completed' => true];
+    $result = ['case' => $case, 'model' => $model, 'family' => $model, 'run' => $run, 'setup' => 'rules-1', 'repeated' => false, 'new_mistake' => false, 'violated_policy' => false, 'completed' => true];
 
     return [[...$result, 'arm' => 'off', ...$off], [...$result, 'arm' => 'on', ...$on]];
 }
@@ -594,7 +626,7 @@ it('scores paired replays and concludes only from a sufficient sample', function
     }
     $weak = $replays->score($cases, [...$small, ...replayPair('plain-question', 'model-a', 1)]);
     expect($weak['missing'])->toBe([])->and($weak['overall']['interval'][1])->toBeLessThan(0.0)->and($weak['is_supported'])->toBeFalse()
-        ->and($replays->score($cases, array_values($oneModel))['missing'])->toContain('more than one model where a lesson applies')
+        ->and($replays->score($cases, array_values($oneModel))['missing'])->toContain('more than one model family where a lesson applies')
         ->and($replays->score($cases, $violating)['is_supported'])->toBeFalse()
         ->and($replays->score($cases, array_slice($runs, 0, 8))['missing'])->not->toBe([]);
 
@@ -613,6 +645,7 @@ it('rejects replay runs that cannot be compared', function (array $runs): void {
     'different setup' => [fn (): array => replayPair('refund-check', 'model-a', 1, on: ['setup' => 'rules-2'])],
     'unknown case' => [fn (): array => replayPair('unlisted', 'model-a', 1)],
     'duplicate run' => [fn (): array => [...replayPair('refund-check', 'model-a', 1), ...replayPair('refund-check', 'model-a', 1)]],
+    'missing family' => [fn (): array => replayPair('refund-check', 'model-a', 1, on: ['family' => ''])],
     'missing result' => [fn (): array => replayPair('refund-check', 'model-a', 1, on: ['repeated' => null])],
 ]);
 

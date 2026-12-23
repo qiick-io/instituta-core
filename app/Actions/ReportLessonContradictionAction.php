@@ -37,7 +37,7 @@ final readonly class ReportLessonContradictionAction
                 throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Reporting on this lesson requires lesson capture and access to its task record.');
             }
             $rule = $this->endings->governingRule($perimeter, $lesson, $ruleReference)
-                ?? throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Name a published rule or decision that governs this product.');
+                ?? throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Name a published rule or decision that governs this product. A context freeze must be lifted first.');
             $related = [
                 ['item' => (string) $lesson->item_id, 'anchor' => AgentLessonService::ANCHOR],
                 ['item' => $rule->id, 'anchor' => null],

@@ -43,7 +43,9 @@ final readonly class AgentLessonEndingService
             return null;
         }
         $item = $ending->reference_item_id === null ? null
-            : $this->layers->productLayer($this->references->named($perimeter, $ending->reference_item_id), $perimeter, shouldIncludeParentPolicies: true)->first();
+            : $this->layers->productLayer($this->references->named($perimeter, $ending->reference_item_id), $perimeter, shouldIncludeParentPolicies: true)
+                // The reference also matches stable keys. Another item must not unlock the note.
+                ->whereKey($ending->reference_item_id)->first();
 
         return [
             'ending' => $ending->ending,
@@ -91,6 +93,10 @@ final readonly class AgentLessonEndingService
         $item = $items->first();
         if ($item === null || AgentLessonService::isReservedPath($item->path)
             || ! SectionRetrievalService::canGovern($item, TrustLevelEnum::Authoritative->value, now(), $product->id)) {
+            return null;
+        }
+        // Agents under a freeze do not get a newer rule yet, so nothing may replace the lesson.
+        if (app(IndexedContractService::class)->isFrozen($perimeter)) {
             return null;
         }
         $isOverridden = array_any(app(IndexedContractService::class)->resolveForView($perimeter, $product->id),

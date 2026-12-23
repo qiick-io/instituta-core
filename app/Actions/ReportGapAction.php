@@ -10,6 +10,7 @@ use App\Data\ReportGapData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Exceptions\ContractException;
+use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\GapReport;
 use App\Models\Item;
@@ -17,6 +18,7 @@ use App\Models\User;
 use App\Notifications\GapReportedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AgentLessonCaseService;
+use App\Services\AgentLessonEndingService;
 use App\Services\AgentLessonService;
 use App\Services\ContractAuditService;
 use App\Services\CredentialLockService;
@@ -58,6 +60,7 @@ final readonly class ReportGapAction
         }
 
         $related = array_map(fn (array $entry): array => $this->relatedEntry($perimeter, $entry['item'], $entry['anchor']), $payload->related);
+        $this->assertLessonCitations($perimeter, array_column($related, 'item'));
         $apiKey?->loadMissing('principal.user');
         $causer = $actor ?? $apiKey?->principal?->user;
 
@@ -100,6 +103,25 @@ final readonly class ReportGapAction
         rescue(fn () => $this->notifier->notifyAboutGap($gapReport, new GapReportedNotification($gapReport)));
 
         return $gapReport;
+    }
+
+    /**
+     * A new report can cite a published, open lesson, next to the rule or entry it is about.
+     *
+     * @param  list<string>  $itemIds
+     */
+    private function assertLessonCitations(PerimeterData $perimeter, array $itemIds): void
+    {
+        $lessons = AgentLesson::query()->useWritePdo()->whereIn('item_id', $itemIds)->get();
+        foreach ($lessons as $lesson) {
+            if (app(AgentLessonCaseService::class)->published($perimeter, $lesson->product_id, $lesson->id) === null
+                || ! app(AgentLessonEndingService::class)->isEnabled($lesson)) {
+                throw new ContractException(ContractErrorCodeEnum::NotFound, 'A related lesson is not a published lesson in your perimeter.');
+            }
+        }
+        if ($lessons->isNotEmpty() && $lessons->count() === count(array_unique($itemIds))) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Name the rule or entry that the lesson concerns in related too.');
+        }
     }
 
     /**

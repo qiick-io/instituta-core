@@ -47,10 +47,10 @@ final class InstitutaLessonEffectCommand extends Command
             ['Lesson not delivered (recall)', $effect['delivery']['not_delivered']],
             ['Unknown', $effect['delivery']['unknown']],
         ]);
-        $known = array_sum($effect['delivery']) - $effect['delivery']['unknown'];
+        ['before' => $first, 'tasks' => $known] = $effect['delivered_before'];
         $this->line($known < AgentLessonEffectService::MIN_TASKS
             ? 'Share delivered before the repeat: insufficient data.'
-            : sprintf('Share delivered before the repeat: %.0f%% of %d.', $effect['delivery']['delivered_before'] / $known * 100, $known));
+            : sprintf('Share delivered before the repeat: %.0f%% of %d tasks.', $first / $known * 100, $known));
         $this->table(['State', 'Lessons'], array_map(static fn (string $state, int $total): array => [str_replace('_', ' ', $state), $total], array_keys($effect['states']), $effect['states']));
         ['eligible' => $eligible, 'ended' => $ended, 'waiting' => $waiting] = $effect['endings'];
         $this->line('Lessons with three or more cases that ended as a rule or a fix within '.AgentLessonEffectService::ENDING_DAYS." days: {$ended} of {$eligible}. Still inside that time: {$waiting}.");

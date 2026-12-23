@@ -10,11 +10,13 @@ use App\Enums\AgentLessonOutcomeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\AgentLesson;
 use App\Models\Item;
 use App\Models\Principal;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -54,9 +56,14 @@ final readonly class AgentLessonCaseService
      */
     public function hiddenItemIds(PerimeterData $perimeter, array $itemIds): array
     {
-        return array_values(AgentLesson::query()->useWritePdo()->whereIn('item_id', $itemIds)->get()
-            ->reject(fn (AgentLesson $lesson): bool => $this->lessons->isReadable($perimeter, $lesson) && $this->lessons->hasReadableEvidence($lesson, $perimeter))
-            ->map(fn (AgentLesson $lesson): string => (string) $lesson->item_id)->all());
+        // Start from the shells: a withdrawn or quarantined lesson has no row left to check.
+        $shells = Item::query()->useWritePdo()->whereIn('id', $itemIds)->where('path', 'like', AgentLessonService::PATH_PREFIX.'%')
+            ->whereIn('source_id', Source::query()->where('provider', SourceProviderEnum::Native->value)->select('id'))->pluck('id');
+        $visible = $shells->isEmpty() ? collect() : AgentLesson::query()->useWritePdo()->whereIn('item_id', $shells)->get()
+            ->filter(fn (AgentLesson $lesson): bool => $this->lessons->isReadable($perimeter, $lesson) && $this->lessons->hasReadableEvidence($lesson, $perimeter))
+            ->pluck('item_id');
+
+        return array_values($shells->diff($visible)->all());
     }
 
     /** A keyed hash of the operator that differs per lesson. */
@@ -90,7 +97,7 @@ final readonly class AgentLessonCaseService
             return null;
         }
         foreach (['agent_lesson_occurrences', 'agent_lesson_outcomes'] as $table) {
-            if (DB::table($table)->useWritePdo()->where('lesson_id', $lessonId)->where('agent_session_id', $session)->whereNotNull('counted_on')->exists()) {
+            if (DB::table($table)->useWritePdo()->where('lesson_id', $lessonId)->where('agent_session_id', $session)->whereNotNull('counted_on')->sharedLock()->exists()) {
                 return null;
             }
         }
@@ -104,7 +111,7 @@ final readonly class AgentLessonCaseService
     public function record(string $lessonId, string $taskItemId, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId, ?string $session, ?string $day = null): bool
     {
         if ($outcome === AgentLessonOutcomeEnum::Repeated
-            && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId)->exists()) {
+            && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId)->sharedLock()->exists()) {
             return false;
         }
 
@@ -126,6 +133,9 @@ final readonly class AgentLessonCaseService
         }
 
         $userIds = $this->operators($draft->organisation_id);
+        // Sessions before cases, as the pruning of expired sessions locks them.
+        DB::table('agent_sessions')->whereIn('id', DB::table('agent_lesson_occurrences')->where('lesson_id', $draft->id)->whereNotNull('agent_session_id')->pluck('agent_session_id'))
+            ->orderBy('id')->sharedLock()->get(['id']);
         foreach (DB::table('agent_lesson_occurrences')->where('lesson_id', $draft->id)->lockForUpdate()->get() as $case) {
             // A lesson delivered in the task that drafted it again leaves the order of events open.
             $isKnownMiss = $case->agent_session_id !== null && ! $this->wasDelivered($lesson->id, $case->agent_session_id);
@@ -141,7 +151,7 @@ final readonly class AgentLessonCaseService
 
     public function wasDelivered(string $lessonId, string $session): bool
     {
-        return DB::table('agent_lesson_deliveries')->useWritePdo()->where('lesson_id', $lessonId)->where('agent_session_id', $session)->exists();
+        return DB::table('agent_lesson_deliveries')->useWritePdo()->where('lesson_id', $lessonId)->where('agent_session_id', $session)->sharedLock()->exists();
     }
 
     /**

@@ -203,7 +203,7 @@ The report divides repeated mistakes by all tasks of the same activity, over equ
 - New mistakes that followed a lesson.
 - How lessons ended, and the share with three or more cases that ended as a rule or a fix within 30 days.
 
-Lessons submitted by hand have no baseline, because nothing counted their cases before approval. The periods compare different tasks, and a change in reporting changes the rate. For stronger evidence, use the [paired replays](../evals/README.md#lesson-replays). No report has a breakdown by person.
+Lessons submitted by hand or drafted before this version have no baseline, because nothing counted their cases before approval. For other lessons, cases before approval are counted only from the first draft on, so the earlier rate can be too low. The periods compare different tasks, and a change in reporting changes the rate. For stronger evidence, use the [paired replays](../evals/README.md#lesson-replays). No report has a breakdown by person.
 
 #### Closing a lesson
 
@@ -215,7 +215,7 @@ A lesson is temporary. It should end as a rule, as a fix, or by expiring. Open t
 | **The cause is fixed** | A script, form or help article was corrected | A note on what was fixed, and the corrected entry if it is in Instituta |
 | **It contradicts a rule** | The rule and the lesson disagree | The rule. This opens a contradiction under **Gaps** and leaves the lesson as it is |
 
-Write and publish the rule yourself first, in the normal workflow. Instituta never turns lesson text into a rule. The rule must govern the lesson's product. A company or fleet rule from a Git source counts too, unless this product overrides it. A rule with a later effective date or further conditions does not count yet. Open each case and the better result before you confirm.
+Write and publish the rule yourself first, in the normal workflow. Instituta never turns lesson text into a rule. The rule must govern the lesson's product. A company or fleet rule from a Git source counts too, unless this product overrides it. A rule with a later effective date or further conditions does not count yet, and neither does any rule while the context is frozen. Open each case and the better result before you confirm.
 
 If another reviewer is eligible, the cases must come from at least two operators. An operator is the person who issued the reporting key, so several keys of one person count once. As the only eligible reviewer you can close the lesson with cases from one operator, and the record says so.
 

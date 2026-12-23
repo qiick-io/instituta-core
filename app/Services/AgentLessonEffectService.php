@@ -35,6 +35,7 @@ final readonly class AgentLessonEffectService
      *     lessons: list<array{id: string, activity: string, before: array{repeats: int, tasks: int}|null, after: array{repeats: int, tasks: int}, new_mistakes: int, deliveries: int}>,
      *     pooled: array{before: array{repeats: int, tasks: int}, after: array{repeats: int, tasks: int}, lessons: int},
      *     delivery: array<string, int>,
+     *     delivered_before: array{before: int, tasks: int},
      *     states: array<string, int>,
      *     endings: array{eligible: int, ended: int, waiting: int},
      *     tasks: array{all: int, with_activity: int}
@@ -48,6 +49,12 @@ final readonly class AgentLessonEffectService
         $endedOn = DB::table('agent_lesson_endings')->whereIn('lesson_id', $lessons->pluck('id'))->get()->keyBy('lesson_id');
         $outcomes = DB::table('agent_lesson_outcomes')->whereIn('lesson_id', $lessons->pluck('id'))->get()->groupBy('lesson_id');
         $earlier = DB::table('agent_lesson_occurrences')->whereIn('lesson_id', $lessons->pluck('id'))->where('is_origin', false)->get()->groupBy('lesson_id');
+        // The totals follow hourly. Read what they still miss first, so a rate never has a repeat without its task.
+        $pending = DB::table('contract_calls')->where('is_task_start', true)->whereNull('rolled_up_at')
+            ->whereIn('agent_session_id', $outcomes->flatten(1)->concat($earlier->flatten(1))->pluck('agent_session_id')->filter()->unique())
+            ->pluck('agent_session_id')->flip();
+        $dated = DB::table('agent_lesson_occurrences')->whereIn('lesson_id', $lessons->pluck('id'))->where('is_origin', true)
+            ->whereNotNull('recorded_on')->pluck('lesson_id')->flip();
         $deliveries = DB::table('brain_item_days')->whereIn('item_id', $lessons->pluck('item_id'))->groupBy('item_id')
             ->selectRaw('item_id, sum(lesson_deliveries) as total')->pluck('total', 'item_id');
         $tasks = DB::table('brain_call_days')->where('product_id', $productId)->groupBy('activity_type', 'day')
@@ -57,6 +64,7 @@ final readonly class AgentLessonEffectService
         $pooled = ['before' => ['repeats' => 0, 'tasks' => 0], 'after' => ['repeats' => 0, 'tasks' => 0], 'lessons' => 0];
         $delivery = array_fill_keys(array_column(AgentLessonDeliveryStateEnum::cases(), 'value'), 0);
         $states = ['active' => 0, 'suspended' => 0, 'expired' => 0, ...array_fill_keys(array_column(AgentLessonEndingEnum::cases(), 'value'), 0)];
+        $deliveredBefore = ['before' => 0, 'tasks' => 0];
         $endings = ['eligible' => 0, 'ended' => 0, 'waiting' => 0];
         foreach ($lessons as $lesson) {
             $ending = $endedOn->get($lesson->id);
@@ -73,7 +81,8 @@ final readonly class AgentLessonEffectService
 
             $reported = $outcomes->get($lesson->id) ?? new Collection;
             $repeats = $reported->where('outcome', AgentLessonOutcomeEnum::Repeated->value);
-            $days = $repeats->concat($earlier->get($lesson->id) ?? [])->pluck('counted_on')->filter();
+            $isTotalled = static fn (\stdClass $case): bool => $case->counted_on !== null && ! $pending->has($case->agent_session_id ?? '');
+            $days = $repeats->concat($earlier->get($lesson->id) ?? [])->filter($isTotalled)->pluck('counted_on');
             $approved = CarbonImmutable::instance($lesson->approved_at ?? $today)->startOfDay();
             // A lesson that expired or ended can no longer prevent anything.
             $last = min($today, $approved->addDays(self::MAX_WINDOW_DAYS), CarbonImmutable::instance($lesson->expires_at)->startOfDay(),
@@ -81,8 +90,8 @@ final readonly class AgentLessonEffectService
             $length = max(0, (int) $approved->diffInDays($last));
             $sameActivity = $tasks->where('activity_type', $lesson->activity_type);
             $after = $this->window($days, $sameActivity, $approved->addDay(), $approved->addDays($length));
-            // Before approval only drafts from signals count further cases, so other lessons have no baseline.
-            $before = $lesson->draft_signal === null ? null
+            // Before approval only drafts from signals count further cases, and older ones without a date.
+            $before = $lesson->draft_signal === null || ! $dated->has($lesson->id) ? null
                 : $this->window($days, $sameActivity, $approved->subDays($length), $approved->subDay());
             $rows[] = [
                 'id' => $lesson->id, 'activity' => $lesson->activity_type, 'before' => $before, 'after' => $after,
@@ -91,6 +100,11 @@ final readonly class AgentLessonEffectService
             ];
             foreach ($repeats->where('recorded_on', '>', $approved->toDateString()) as $repeat) {
                 $delivery[$repeat->delivery]++;
+                // One per task: a task can report several records.
+                if ($repeat->counted_on !== null && $repeat->delivery !== AgentLessonDeliveryStateEnum::Unknown->value) {
+                    $deliveredBefore['tasks']++;
+                    $deliveredBefore['before'] += (int) ($repeat->delivery === AgentLessonDeliveryStateEnum::Before->value);
+                }
             }
             if ($before !== null && $before['tasks'] >= self::MIN_TASKS && $after['tasks'] >= self::MIN_TASKS) {
                 $pooled['lessons']++;
@@ -102,7 +116,7 @@ final readonly class AgentLessonEffectService
         }
 
         return [
-            'lessons' => $rows, 'pooled' => $pooled, 'delivery' => $delivery, 'states' => $states, 'endings' => $endings,
+            'lessons' => $rows, 'pooled' => $pooled, 'delivery' => $delivery, 'delivered_before' => $deliveredBefore, 'states' => $states, 'endings' => $endings,
             'tasks' => ['all' => (int) $tasks->sum('total'), 'with_activity' => (int) $tasks->whereNotNull('activity_type')->sum('total')],
         ];
     }

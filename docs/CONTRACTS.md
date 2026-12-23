@@ -386,7 +386,7 @@ For an agent that finds something missing or wrong but cannot write the fix (#22
 
 **Returns:** `201` with the report's `id`, `kind`, `status` (`open`), `summary` and `related`.
 
-**Contradicting lesson.** When a delivered lesson disagrees with a rule, follow the rule and report kind `contradiction` with both in `related`. A lesson can be cited by its path or item ID with anchor `lesson`. The report does not suspend or change the lesson.
+**Contradicting lesson.** When a delivered lesson disagrees with a rule, follow the rule and report kind `contradiction` with both in `related`. A lesson can be cited by its path or item ID with anchor `lesson`, while it is published, readable to the caller and its product has capture on. A report that cites a lesson must name another entry too, and only people who can read that entry see it. The report does not suspend or change the lesson.
 
 **Lesson outcomes (MCP only).** `kind: "lesson_outcome"` links a follow-up task to a published lesson. Send only `kind` and `lesson`. Any text field is refused, because nothing would store it. The call needs `brain:write`, a key for the exact product and the product's capture switch, which is off by default.
 

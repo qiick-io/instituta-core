@@ -79,7 +79,7 @@ final readonly class EndAgentLessonAction
     private function promotion(PerimeterData $perimeter, AgentLesson $lesson, EndAgentLessonData $decision, bool $isSoleReviewer): array
     {
         $rule = $this->endings->governingRule($perimeter, $lesson, (string) $decision->reference)
-            ?? throw $this->invalid('Name a published rule or decision that governs this product. Write it in the normal workflow first.');
+            ?? throw $this->invalid('Name a published rule or decision that governs this product. Write it in the normal workflow first, and lift any context freeze.');
 
         $cases = $this->cases->rows($lesson->id, isLocking: true);
         $chosen = $cases->whereIn('task_item_id', $decision->caseItemIds);

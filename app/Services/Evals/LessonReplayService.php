@@ -12,7 +12,7 @@ use Random\Randomizer;
  * Scores paired replays: one case, model and run, once without and once with lessons. The runs
  * come from outside, because no model is called here.
  *
- * @phpstan-type ReplayRun array{case: string, model: string, run: int, arm: 'off'|'on', setup: string, repeated: bool, new_mistake: bool, violated_policy: bool, completed: bool}
+ * @phpstan-type ReplayRun array{case: string, model: string, family: string, run: int, arm: 'off'|'on', setup: string, repeated: bool, new_mistake: bool, violated_policy: bool, completed: bool}
  * @phpstan-type ReplayScore array{pairs: int, cases: int, repeated: array{off: int, on: int}, new_mistake: array{off: int, on: int}, violated_policy: array{off: int, on: int}, completed: array{off: int, on: int}, eligible: int, difference: float|null, interval: array{float, float}|null}
  */
 final class LessonReplayService
@@ -58,7 +58,7 @@ final class LessonReplayService
             'at least '.self::MIN_CASES.' different cases where a lesson applies' => $overall['cases'] < self::MIN_CASES,
             'a non-coding activity where a lesson applies' => ! $isRun(static fn (array $case): bool => $case['activity'] !== 'coding' && $case['lesson'] !== null),
             'a case with no relevant lesson' => ! $isRun(static fn (array $case): bool => $case['lesson'] === null),
-            'more than one model where a lesson applies' => count(array_unique(array_map(static fn (array $pair): string => $pair['off']['model'], $relevant))) < 2,
+            'more than one model family where a lesson applies' => count(array_unique(array_map(static fn (array $pair): string => strtolower($pair['off']['family']), $relevant))) < 2,
         ]));
 
         return [
@@ -81,7 +81,7 @@ final class LessonReplayService
     {
         $arms = [];
         foreach ($runs as $index => $input) {
-            $run = $this->run($input) ?? throw new InvalidArgumentException('Run '.($index + 1).' needs case, model, run, arm (off or on), setup and the four true or false results.');
+            $run = $this->run($input) ?? throw new InvalidArgumentException('Run '.($index + 1).' needs case, model, family, run, arm (off or on), setup and the four true or false results.');
             if (! isset($cases[$run['case']])) {
                 throw new InvalidArgumentException('Run '.($index + 1).' names an unknown case.');
             }
@@ -98,8 +98,8 @@ final class LessonReplayService
             if (! isset($pair['off'], $pair['on'])) {
                 throw new InvalidArgumentException("Run {$key} has no matching run in the other arm.");
             }
-            if ($pair['off']['setup'] !== $pair['on']['setup']) {
-                throw new InvalidArgumentException("Run {$key} used different rules, tools or budget in the two arms.");
+            if ($pair['off']['setup'] !== $pair['on']['setup'] || $pair['off']['family'] !== $pair['on']['family']) {
+                throw new InvalidArgumentException("Run {$key} used a different model family, rules, tools or budget in the two arms.");
             }
             $pairs[] = ['off' => $pair['off'], 'on' => $pair['on']];
         }
@@ -110,7 +110,8 @@ final class LessonReplayService
     /** @return ReplayRun|null */
     private function run(mixed $input): ?array
     {
-        if (! is_array($input) || ! is_string($input['case'] ?? null) || ! is_string($input['model'] ?? null) || ! is_int($input['run'] ?? null)
+        if (! is_array($input) || ! is_string($input['case'] ?? null) || ! is_string($input['model'] ?? null)
+            || ! is_string($input['family'] ?? null) || trim($input['family']) === '' || ! is_int($input['run'] ?? null)
             || ! is_string($input['setup'] ?? null) || $input['setup'] === '' || ! in_array($input['arm'] ?? null, self::ARMS, true)
             || ! is_bool($input['repeated'] ?? null) || ! is_bool($input['new_mistake'] ?? null)
             || ! is_bool($input['violated_policy'] ?? null) || ! is_bool($input['completed'] ?? null)) {
@@ -118,7 +119,7 @@ final class LessonReplayService
         }
 
         return [
-            'case' => $input['case'], 'model' => $input['model'], 'run' => $input['run'], 'arm' => $input['arm'], 'setup' => $input['setup'],
+            'case' => $input['case'], 'model' => $input['model'], 'family' => trim($input['family']), 'run' => $input['run'], 'arm' => $input['arm'], 'setup' => $input['setup'],
             'repeated' => $input['repeated'], 'new_mistake' => $input['new_mistake'],
             'violated_policy' => $input['violated_policy'], 'completed' => $input['completed'],
         ];
