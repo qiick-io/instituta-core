@@ -125,6 +125,11 @@ return new class extends Migration
 
         $this->addIndex('activity_log_chain_position_unique', static fn (Blueprint $table) => $table->unique(['chain_partition', 'chain_position'], 'activity_log_chain_position_unique'));
 
+        // Laravel attaches a concurrently built unique index as a constraint in a second statement. A run stopped in between leaves only the index.
+        if ($connection->getDriverName() === 'pgsql' && $connection->scalar("select exists (select from pg_constraint where conrelid = 'activity_log'::regclass and conname = 'activity_log_chain_position_unique')", useReadPdo: false) === false) {
+            DB::statement('alter table activity_log add constraint activity_log_chain_position_unique unique using index activity_log_chain_position_unique');
+        }
+
         // The new composite indexes start with the same column.
         foreach (['activity_log_organisation_id_index', 'activity_log_log_name_index'] as $name) {
             if (Schema::hasIndex(self::TABLE, $name)) {

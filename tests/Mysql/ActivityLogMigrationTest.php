@@ -19,6 +19,9 @@ it('completes the activity log after a stopped upgrade, online where the databas
         // What a stopped concurrent build leaves behind.
         DB::statement("update pg_index set indisvalid = false where indexrelid = 'activity_log_request_id_index'::regclass");
         DB::statement('drop trigger activity_log_fill_chain_key on activity_log');
+        // Stopped after the unique index was built, before it became a constraint.
+        DB::statement('alter table activity_log drop constraint activity_log_chain_position_unique');
+        DB::statement('create unique index concurrently activity_log_chain_position_unique on activity_log (chain_partition, chain_position)');
     } elseif (DB::connection() instanceof MySqlConnection) {
         DB::statement('alter table activity_log alter column chain_key drop default');
     }
@@ -44,6 +47,7 @@ it('completes the activity log after a stopped upgrade, online where the databas
 
     if ($isPostgres) {
         expect($builds)->each->toContain('concurrently')
-            ->and(DB::scalar("select count(*) from pg_index where indrelid = 'activity_log'::regclass and not indisvalid"))->toBe(0);
+            ->and(DB::scalar("select count(*) from pg_index where indrelid = 'activity_log'::regclass and not indisvalid"))->toBe(0)
+            ->and(DB::scalar("select contype from pg_constraint where conrelid = 'activity_log'::regclass and conname = 'activity_log_chain_position_unique'"))->toBe('u');
     }
 });
