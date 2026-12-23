@@ -21,6 +21,9 @@ use Illuminate\Validation\ValidationException;
  * Create (or replace) a pending invitation and email the single-use accept link.
  *
  * Side effects: sends {@see OrganisationInvitationNotification} synchronously; activity log.
+ * With `$shouldSendAfterCommit` the email waits for the caller's transaction, so a rolled back or
+ * retried one never mails a dead link and no lock waits for the mail server. A failed email is
+ * reported and the invitation stays open, to be sent again from the invitations page.
  * The plain token never leaves this action except inside the notification URL, and is never
  * persisted in a queue payload.
  */
@@ -36,10 +39,11 @@ final class InviteOrganisationMemberAction
         User $invitedBy,
         ?Company $company = null,
         ?Product $product = null,
+        bool $shouldSendAfterCommit = false,
     ): OrganisationInvitation {
         $normalizedEmail = Str::lower(trim($email));
 
-        return DB::transaction(function () use ($organisation, $normalizedEmail, $roles, $invitedBy, $company, $product): OrganisationInvitation {
+        return DB::transaction(function () use ($organisation, $normalizedEmail, $roles, $invitedBy, $company, $product, $shouldSendAfterCommit): OrganisationInvitation {
             $this->assertScopeBelongsToOrganisation($organisation, $company, $product);
 
             // Former members (deactivated principals) may be invited back (R8).
@@ -77,12 +81,18 @@ final class InviteOrganisationMemberAction
 
             $acceptUrl = route('invitations.accept', ['token' => $plainToken]);
 
-            Notification::route('mail', $normalizedEmail)
+            $send = static fn () => Notification::route('mail', $normalizedEmail)
                 ->notify(new OrganisationInvitationNotification(
                     $organisation,
                     $acceptUrl,
                     $invitedBy->locale,
                 ));
+
+            if ($shouldSendAfterCommit) {
+                DB::afterCommit(static fn () => rescue($send));
+            } else {
+                $send();
+            }
 
             activity()
                 ->performedOn($organisation)

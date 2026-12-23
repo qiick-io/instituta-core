@@ -20,6 +20,7 @@ final class EraseUserInvitationsAction
 
         $invitations = OrganisationInvitation::query()->whereIn('public_id', $acceptedIds);
         if ($originalEmail !== null) {
+            app(ForgetAdminChangeDetailsAction::class)->forgetEmail($originalEmail);
             $invitations->orWhere('email', $originalEmail);
         }
 

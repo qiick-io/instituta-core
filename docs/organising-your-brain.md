@@ -205,14 +205,36 @@ With **Administration (MCP tools)** set to Write, you can ask for small changes.
 | --- | --- |
 | Create and rename clients, products and areas | Delete, export or move them, change a slug or a logo |
 | Change the lesson settings of a product | Change who reviews and publishes |
-| As a super-admin: change the default language, appearance and theme, and keep the activity log longer | Shorten the activity log, and change every other instance setting |
-| | Invite people, change roles, create keys and enter secrets |
+| As a super-admin: change the default language, appearance and theme, and keep the activity log longer | Change every other instance setting |
+| [Prepare](#inviting-people-and-changing-roles-with-your-agent) invitations, role changes and a shorter activity log | Confirm them |
+| | Delete accounts, create roles, manage groups, create keys and enter secrets |
 
 A rename changes the name that people see. The slug or area key stays, because notes, key limits and rules refer to it.
 
-The agent works with your rights at that moment, and every change and refused attempt is in the activity log with the key. Use a separate key with a short expiry. A text that the agent reads could try to give it orders. That is why the list on the left has only changes that you can undo.
+The agent works with your rights at that moment, and every change and refused attempt is in the activity log with the key. Use a separate key with a short expiry. A text that the agent reads could try to give it orders. That is why it can change only what you can undo, and everything else waits for you.
 
 You can name areas without an agent too. Open the **Dashboard**, select the whole organisation and choose **Manage areas** under **Content by area**. A new area is offered at once when you limit a key or a group to areas.
+
+### Inviting people and changing roles with your agent
+
+With the same key you can ask your agent to prepare changes that need your confirmation:
+
+- "Invite nina@example.com and tom@example.com as readers for the client Harbor Coffee."
+- "Give Mara the role Editor and remove Reader."
+- "Let the role Editor use the assistant."
+- "Keep the activity log for only 400 days." This needs a super-admin.
+
+1. The agent prepares the list and gives you a link. Nothing has changed yet and no email was sent.
+2. Open the link while you are signed in. It works for 30 minutes and only for you.
+3. Check what Instituta shows: the full email address, the roles and permissions before and after, and for the activity log how many entries would be deleted. A notice tells you when nobody in your organisation uses the domain of an address.
+4. Untick what you do not want and confirm once with your passkey, or your password and an authenticator code. A password alone is not enough.
+5. The agent reads the results and tells you what was applied.
+
+A list has one kind of change. An invitation or role that can manage people, roles, sources or settings needs a list of its own, and so does every permission change and a shorter activity log. If anything changes before you confirm, for example what a role allows, nothing is applied and the agent has to prepare it again.
+
+The agent can prepare only what you could do yourself in the web UI. It never prepares super-admin access or a change to your own roles. **Shortening the activity log cannot be undone.** It is the only such change that an agent can prepare.
+
+If an invited person gets no email, open **Settings → Invitations** and send it again.
 
 ### Reviewing agent lessons
 

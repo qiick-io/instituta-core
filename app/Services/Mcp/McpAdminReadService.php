@@ -12,6 +12,7 @@ use App\Data\McpReviewActorData;
 use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\PermissionEnum;
+use App\Enums\ReviewDecisionPurposeEnum;
 use App\Enums\RoleEnum;
 use App\Exceptions\ContractException;
 use App\Models\Activity;
@@ -21,6 +22,7 @@ use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\ReviewDecisionSet;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
@@ -33,6 +35,7 @@ use App\Services\Authorization\RoleGrantService;
 use App\Services\BrainHealthService;
 use App\Services\BrainMapService;
 use App\Services\InstanceHealthService;
+use App\Services\ReviewDecisionSetService;
 use App\Services\SettingsRepositoryService;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -74,7 +77,7 @@ final readonly class McpAdminReadService
         'export.completed', 'offboarding.exported', 'offboarding.erased',
         'organisation_invitation_created', 'organisation_invitation_resent', 'organisation_invitation_revoked', 'organisation_invitation_accepted',
         'groups_synced', 'members_synced', 'roles_synced', 'permissions_synced', 'brain_access_synced',
-        'principal.deactivated', 'principal.expired',
+        'principal.deactivated', 'principal.expired', 'admin.changes_confirmed',
         'settings.updated', 'settings_updated', 'two_factor.enabled', 'two_factor.disabled', 'login', 'logout',
     ];
 
@@ -387,6 +390,22 @@ final readonly class McpAdminReadService
             ],
             'next_cursor' => $rows->count() > $limit ? $rows->get($limit - 1)?->public_id : null,
         ];
+    }
+
+    /**
+     * What became of a set that instituta_admin_prepare made. Only the key that prepared it reads it back.
+     *
+     * @return array{decision_set: array<string, mixed>, next_cursor: null}
+     *
+     * @throws ContractException
+     */
+    public function decisionSet(McpReviewActorData $actor, string $setId): array
+    {
+        $set = ReviewDecisionSet::query()->useWritePdo()->where('api_key_id', $actor->key->id)->where('user_id', $actor->person->id)
+            ->where('purpose', ReviewDecisionPurposeEnum::Admin)->find(Str::lower($setId))
+            ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'No decision set with this ID was prepared with this key.');
+
+        return ['decision_set' => app(ReviewDecisionSetService::class)->changeResult($set), 'next_cursor' => null];
     }
 
     /**

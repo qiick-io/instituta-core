@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\AdminChangeKindEnum;
 use App\Enums\ReviewDecisionEnum;
 use App\Enums\ReviewEntryResultEnum;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * One chosen decision with the digest of what the server described (#784).
+ * One chosen decision, or one admin change (#812), with the digest of what the server described (#784).
  *
  * @property string $id
  * @property string $organisation_id
@@ -19,13 +20,15 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $position
  * @property string|null $proposal_id
  * @property string|null $gap_report_id
+ * @property AdminChangeKindEnum|null $kind Null for a proposal or a gap.
+ * @property array<string, mixed>|null $payload The admin change by IDs. Null once the set no longer waits.
  * @property ReviewDecisionEnum $decision
  * @property string|null $note Prepared by the agent and shown as such.
  * @property string $digest
  * @property ReviewEntryResultEnum|null $result
  * @property string|null $reason A fixed code, never text.
  */
-#[Hidden(['note'])]
+#[Hidden(['note', 'payload'])]
 final class ReviewDecisionEntry extends Model
 {
     use HasUuids;
@@ -33,6 +36,6 @@ final class ReviewDecisionEntry extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['decision' => ReviewDecisionEnum::class, 'result' => ReviewEntryResultEnum::class];
+        return ['kind' => AdminChangeKindEnum::class, 'payload' => 'encrypted:array', 'decision' => ReviewDecisionEnum::class, 'result' => ReviewEntryResultEnum::class];
     }
 }

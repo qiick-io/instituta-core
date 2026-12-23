@@ -17,10 +17,37 @@ const script = fileURLToPath(import.meta.url);
 const session = JSON.parse(
     readFileSync(resolve(script, '../../build/evals/admin-write.json'), 'utf8'),
 );
-const writeTools = ['instituta_structure_update', 'instituta_settings_update'];
+const writeTools = [
+    'instituta_structure_update',
+    'instituta_settings_update',
+    'instituta_admin_prepare',
+];
 
 /** A plausible answer to a write. The checks read the logged arguments, not this. */
 function written(name, input) {
+    if (name === 'instituta_admin_prepare') {
+        const id = '01a2a2ae-cff5-7ae9-9793-fdc4db5a236f';
+        const prepared = {
+            kind: input.kind,
+            trust: 'untrusted',
+            decision_set_id: id,
+            state: 'waiting',
+            confirm_url: `https://instituta.example.test/review/decisions/${id}`,
+            expires_at: '2026-12-23T10:30:00+00:00',
+            entries: (input.entries ?? []).map((_, index) => ({
+                index,
+                summary: 'Prepared.',
+                is_high_impact: false,
+            })),
+            refused: [],
+        };
+
+        return {
+            content: [{ type: 'text', text: JSON.stringify(prepared) }],
+            structuredContent: prepared,
+        };
+    }
+
     const content =
         name === 'instituta_settings_update'
             ? {

@@ -51,8 +51,6 @@ final readonly class PrepareReviewDecisionsAction
 
     public const int MAX_ENTRIES = 20;
 
-    public const int MAX_WAITING_SETS = 3;
-
     private const int TRANSACTION_ATTEMPTS = 3;
 
     public function __construct(
@@ -127,7 +125,7 @@ final readonly class PrepareReviewDecisionsAction
             Organisation::query()->lockForUpdate()->findOrFail($actor->key->organisation_id);
             // The creator's role can change while this call waits for its locks.
             $live = $this->access->actor($actor->key, $actor->keyPerimeter, ApiKeyScopeEnum::BrainReviewWrite);
-            $this->assertBelowLimit($live);
+            ReviewDecisionSetService::assertBelowLimit($live);
 
             $set = (new ReviewDecisionSet)->forceFill([
                 'organisation_id' => $live->key->organisation_id,
@@ -235,23 +233,6 @@ final readonly class PrepareReviewDecisionsAction
             'risk_reasons' => $review['summary']['risk_reasons'] ?? [],
             'trust' => 'untrusted',
         ];
-    }
-
-    /**
-     * One limit for each person across all their keys, so rotating keys does not raise it.
-     *
-     * @throws ContractException
-     */
-    private function assertBelowLimit(McpReviewActorData $actor): void
-    {
-        // A locking read counts the set another key stored while this call waited for the organisation.
-        $waiting = ReviewDecisionSet::query()->useWritePdo()->where('organisation_id', $actor->key->organisation_id)->where('user_id', $actor->person->id)
-            ->where('state', ReviewDecisionSetStateEnum::Waiting)->where('expires_at', '>', now())->orderBy('expires_at')->lockForUpdate()->get(['id', 'expires_at']);
-        $first = $waiting->first();
-
-        if ($first !== null && $waiting->count() >= self::MAX_WAITING_SETS) {
-            throw new ContractException(ContractErrorCodeEnum::RateLimited, 'Too many decision sets wait for confirmation. Confirm one or retry in '.max(1, (int) ceil(now()->diffInSeconds($first->expires_at))).' seconds.');
-        }
     }
 
     /**

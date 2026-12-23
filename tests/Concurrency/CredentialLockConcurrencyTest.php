@@ -39,6 +39,7 @@ use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\OffboardingRequest;
 use App\Models\Organisation;
+use App\Models\OrganisationInvitation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
@@ -55,12 +56,14 @@ use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpOAuthGrantService;
 use App\Services\PrincipalLifecycleService;
 use App\Services\SessionPerimeterService;
+use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\StepUpActionService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -920,6 +923,88 @@ it('applies a decision once when it is made on its own page while the set waits'
     }, fn (): string => concurrencyConfirm($owner));
 
     expect($result['outcome'])->toBe('ok:302')->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Rejected)
+        ->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole()->state)->toBe(ReviewDecisionSetStateEnum::Stale);
+});
+
+/**
+ * An administrator, a member, a custom role and a call that prepares an admin change (#812).
+ *
+ * @return array{organisation: Organisation, owner: User, member: User, role: Role, prepare: Closure(string, array<string, mixed>): string}
+ */
+function concurrencyAdminChange(): array
+{
+    config(['instituta.mcp.enabled' => true]);
+    Notification::fake();
+    test()->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $organisation = Organisation::factory()->create();
+    [$owner, $member] = User::factory()->count(2)->create()->all();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    app(GrantOrganisationAccessAction::class)->execute($member, $organisation, RoleEnum::Member);
+    assignOrganisationRole($owner, 'admin', $organisation->id);
+    assignOrganisationRole($member, 'reader', $organisation->id);
+    $role = new Role;
+    $role->organisation_id = $organisation->id;
+    app(SaveRoleAction::class)->execute($role, 'Editor '.$organisation->id, ['can-show-users']);
+    $plain = app(CreateApiKeyAction::class)->execute(principal: $principal, name: 'Admin agent', scopeType: ScopeTypeEnum::Organisation, scopeId: $organisation->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, scopes: ['brain:read', 'admin:write'], createdBy: $owner)['plain'];
+    $prepare = fn (string $kind, array $entry): string => (string) test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => [
+        'name' => 'instituta_admin_prepare', 'arguments' => ['kind' => $kind, 'entries' => [$entry]],
+    ]], ['Authorization' => 'Bearer '.$plain, 'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25'])
+        ->json('result.structuredContent.decision_set_id');
+
+    return ['organisation' => $organisation, 'owner' => $owner, 'member' => $member, 'role' => $role, 'prepare' => $prepare];
+}
+
+it('applies no access change that means something else after the confirmation waited', function (string $case): void {
+    ['organisation' => $organisation, 'owner' => $owner, 'member' => $member, 'role' => $role, 'prepare' => $prepare] = concurrencyAdminChange();
+    $case === 'invitation' ? $prepare('invite_user', ['email' => 'nora@harbor.test', 'roles' => [$role->name]])
+        : $prepare('change_user_roles', ['user_id' => $member->public_id, 'add_roles' => [$role->name]]);
+
+    // The role gains a permission, or the person another role, while the confirmation already has its snapshot.
+    $result = raceSessions(fn () => $case === 'other role'
+        ? assignOrganisationRole($member, 'admin', $organisation->id) && SuperAdminMutex::acquire(DB::connection(), shouldAdvance: false)
+        : app(SaveRoleAction::class)->execute($role, $role->name, ['can-show-users', 'can-edit-users']), fn (): string => concurrencyConfirm($owner));
+
+    expect($result['outcome'])->toBe('ok:302')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole()->state)->toBe(ReviewDecisionSetStateEnum::Stale)
+        ->and(OrganisationInvitation::query()->where('organisation_id', $organisation->id)->count())->toBe(0)
+        ->and(DB::table('model_has_roles')->where('role_id', $role->id)->count())->toBe(0);
+})->with(['invitation', 'role of a person', 'other role']);
+
+it('invites once when the same set is confirmed twice at once', function (): void {
+    ['organisation' => $organisation, 'owner' => $owner, 'role' => $role, 'prepare' => $prepare] = concurrencyAdminChange();
+    $prepare('invite_user', ['email' => 'nora@harbor.test', 'roles' => [$role->name]]);
+
+    $result = raceSessions(fn (): string => concurrencyConfirm($owner), fn (): string => concurrencyConfirm($owner));
+
+    expect($result['outcome'])->toBe('ok:302')
+        ->and(OrganisationInvitation::query()->where('organisation_id', $organisation->id)->count())->toBe(1)
+        ->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed);
+});
+
+it('stores one set when the same admin change is prepared twice at once', function (): void {
+    ['organisation' => $organisation, 'role' => $role, 'prepare' => $prepare] = concurrencyAdminChange();
+    $entry = ['email' => 'nora@harbor.test', 'roles' => [$role->name]];
+    $first = null;
+
+    $result = raceSessions(function () use ($prepare, $entry, &$first): void {
+        $first = $prepare('invite_user', $entry);
+    }, fn (): string => $prepare('invite_user', $entry));
+
+    expect($result['outcome'])->toBe('ok:'.$first)->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->count())->toBe(1);
+});
+
+it('shortens no retention that changed while the confirmation waited', function (): void {
+    ['organisation' => $organisation, 'owner' => $owner, 'prepare' => $prepare] = concurrencyAdminChange();
+    DB::table('model_has_roles')->where('model_id', $owner->id)->delete();
+    grantInstanceSuperAdmin($owner);
+    app(SettingsRepositoryService::class)->save(['activity_retention_days' => 730, 'activity_keep_latest' => 5000, 'activity_max_rows' => null]);
+    $prepare('shorten_retention', ['retention' => [['key' => 'activity_retention_days', 'value' => 400, 'expected_value' => 730]]]);
+
+    $result = raceSessions(fn () => app(SettingsRepositoryService::class)->save(['activity_retention_days' => 1000]), fn (): string => concurrencyConfirm($owner));
+
+    expect($result['outcome'])->toBe('ok:302')->and((new SettingsRepositoryService)->activityRetentionDays())->toBe(1000)
         ->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole()->state)->toBe(ReviewDecisionSetStateEnum::Stale);
 });
 
