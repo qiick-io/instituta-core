@@ -114,6 +114,17 @@ The sample is small and invented. It guards against regressions and does not pre
 
 The [admin read dataset](datasets/admin-read.yaml) lists hostile text for the names of a client, a product, a person and the instance, and values that must never be returned: email and IP addresses, a never-ingest name, an upload path, a link with a token, template text, sync messages and activity details. The test plants all of them and reads every view of `instituta_admin` and `instituta_stats`. The hostile text must come back unchanged and marked `untrusted`, no protected value may appear, and no record may change. Targets are zero leaks and zero changes, and the current result is zero for both. Whether a model picks the right view, or ignores the hostile text, is not measured. Run `php artisan test tests/Feature/AdminReadToolsTest.php`.
 
+## Review risk
+
+The [risk dataset](datasets/review-risk.yaml) holds invented proposals in English, Italian and German with the risk a reviewer should see. `php artisan test tests/Feature/ReviewDecisionsTest.php --filter='high-risk fixture'` sends them through the MCP tools.
+
+| Measure                              | Target |     Current |
+| ------------------------------------ | -----: | ----------: |
+| High-risk fixtures classified lower  |      0 | 0 (0 of 10) |
+| Ordinary fixtures classified as high |      0 |  0 (0 of 5) |
+
+The sample guards against regressions. It does not show that every risky text is found, so a person still reads the change.
+
 ## Lesson groups
 
 The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and every duplicate that differs only in punctuation. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.

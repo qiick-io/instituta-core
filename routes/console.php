@@ -6,6 +6,7 @@ use App\Actions\EraseActivityAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\PurgeActivityAction;
 use App\Actions\WithdrawUnsupportedGapDraftsAction;
+use App\Models\ReviewDecisionSet;
 use App\Services\InstanceHealthService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -20,6 +21,7 @@ Schedule::call(fn () => app(PurgeActivityAction::class)->execute())->dailyAt('03
 Schedule::call(fn () => app(EraseActivityAction::class)->resume())->daily()->name('activity:resume-held-erasures')->onOneServer();
 Schedule::command('instituta:prune-client-exports')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-notifications')->daily();
+Schedule::command('model:prune', ['--model' => [ReviewDecisionSet::class]])->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:roll-up-brain-stats')->hourly()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-brain-stats')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:notify-expiring-keys')->daily();

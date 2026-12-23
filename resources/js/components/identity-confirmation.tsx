@@ -63,6 +63,8 @@ export function IdentityConfirmation() {
             case 'sessions.destroy-others':
             case 'users.sessions.destroy':
                 return t('stepUp.revokeSessionsDescription');
+            case 'review.decisions.confirm':
+                return t('stepUp.confirmDecisionsDescription');
             default:
                 return t('stepUp.continueDescription');
         }

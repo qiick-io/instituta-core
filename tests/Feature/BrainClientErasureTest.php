@@ -9,11 +9,16 @@ use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\GapReportKindEnum;
+use App\Enums\GapReportStatusEnum;
+use App\Enums\GapTriageOutcomeEnum;
 use App\Enums\OffboardingStatusEnum;
 use App\Models\AgentSession;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContractCall;
+use App\Models\GapReport;
+use App\Models\GapTriage;
 use App\Models\Item;
 use App\Models\OffboardingRequest;
 use App\Models\Organisation;
@@ -254,6 +259,39 @@ it('erases client A content and keys without touching client B or own company', 
 
     expect(Item::query()->where('title', 'B only')->exists())->toBeFalse()
         ->and(Item::query()->where('title', 'Own only')->exists())->toBeTrue();
+});
+
+it('erases the gap reports about the client and keeps the others', function (): void {
+    Storage::fake('local');
+    ['org' => $org, 'user' => $user] = clientErasureOwnerContext();
+    $principal = $user->principals()->sole();
+    $client = Company::factory()->for($org)->client()->create();
+    $product = Product::factory()->for($client)->create();
+    $entry = function (string $title, array $scope) use ($org): array {
+        $item = Item::factory()->for(Source::factory()->create(['organisation_id' => $org->id, ...$scope]))->create(['organisation_id' => $org->id, 'title' => $title, ...$scope]);
+
+        return ['item' => $item->id, 'stable_key' => $item->stable_key, 'path' => $item->path, 'title' => $title, 'anchor' => null];
+    };
+    $clientEntry = $entry('Client contract', ['company_id' => $client->id, 'product_id' => $product->id]);
+    $ownEntry = $entry('House rule', []);
+    $report = fn (string $summary, array $attributes = []): GapReport => GapReport::query()->create([
+        'organisation_id' => $org->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $org->id, 'kind' => GapReportKindEnum::Contradiction,
+        'status' => GapReportStatusEnum::Open, 'summary' => $summary, 'reported_by_principal_id' => $principal->id, ...$attributes,
+    ]);
+    $ofCompany = $report('The client has no notice period', ['scope_type' => ScopeTypeEnum::Company, 'scope_id' => $client->id, 'company_id' => $client->id]);
+    $report('The shop has no refund rule', ['scope_type' => ScopeTypeEnum::Product, 'scope_id' => $product->id, 'company_id' => $client->id, 'product_id' => $product->id]);
+    $report('The contract contradicts the house rule', ['related' => [$ownEntry, $clientEntry]]);
+    $kept = [$report('The house rule is unclear', ['related' => [$ownEntry]])->id, $report('No rule on holidays')->id];
+    (new GapTriage)->forceFill([
+        'organisation_id' => $org->id, 'gap_report_id' => $ofCompany->id, 'outcome' => GapTriageOutcomeEnum::Unanswered, 'missing' => 'The client never said.', 'principal_id' => $principal->id,
+    ])->save();
+
+    $this->actingAs($user);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $org->id);
+    app(ClientErasureService::class)->erase(app(ClientExportService::class)->export($client, $perimeter)['request'], $user);
+
+    expect(GapReport::query()->pluck('id')->all())->toEqualCanonicalizing($kept);
+    $this->assertDatabaseEmpty('gap_triages');
 });
 
 it('forbids erase outside owner perimeter and before export', function (): void {
