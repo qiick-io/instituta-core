@@ -10,6 +10,7 @@ How to use these docs: decide fit with use-cases.md; shape organisation → comp
 
 - [Is Instituta right for me?](use-cases.md): What it does, who it is for, what it is not
 - [Organising your brain](organising-your-brain.md): Hierarchy, inheritance, shared sources, examples, when to use a separate installation, how to place a source
+- [Working with Instituta through your AI agent](working-with-your-agent.md): What the agent does by itself, what a person approves, and how review through the agent works
 
 ## Product contracts
 

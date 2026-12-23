@@ -43,6 +43,7 @@ Do not pick Instituta if you mainly need:
 
 ## Related
 
+- [Working with Instituta through your AI agent](working-with-your-agent.md)
 - [Organising your brain](organising-your-brain.md)
 - [Specification](SPEC.md)
 - [Installation](installation.md)
