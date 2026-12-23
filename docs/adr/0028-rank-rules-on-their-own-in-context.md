@@ -19,7 +19,7 @@ Agents reported that `instituta_context` returned no rules for tasks a rule clea
 
 Search the eligible rules a second time on their own, by keyword, and keep those that score at least half the best rule and match two words of the task. Drop them when they score below 30% of the second-best item of the whole search. The runner-up is used because a single section can repeat the task almost word for word. Rules that qualified before still qualify. Return at most five, ordered by severity and relevance, and list the others in `omitted`.
 
-Treat a visible product whose name or slug appears in the task as named. Its own policies can then govern. If the task names one product, its exceptions override the fleet defaults on the same `resolution_key`. The item query stays unscoped, so access does not change and `product_id` stays null.
+Treat a visible product whose name or slug appears in the task as named. Its own policies can then govern. If the task names one product, its exceptions override the fleet defaults on the same `resolution_key` in the same company or in the organisation. Organisation and company credentials follow the same rule, so `rules` and the sections marked `governing` agree. The item query stays unscoped, so access does not change and `product_id` stays null.
 
 After the leading governing section and the strongest evidence, only governing sections that score at least half the best hit stay ahead of evidence.
 

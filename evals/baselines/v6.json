@@ -1,17 +1,17 @@
 {
     "dataset": "v6",
     "case_counts": {
-        "retrieval": 21
+        "retrieval": 25
     },
     "retrieval": {
         "context": {
-            "mrr": 0.97619,
-            "recall@1": 0.444444,
-            "ndcg@1": 0.952381,
-            "recall@5": 0.793651,
-            "ndcg@5": 0.83243,
-            "recall@10": 0.793651,
-            "ndcg@10": 0.83243
+            "mrr": 1,
+            "recall@1": 0.92,
+            "ndcg@1": 1,
+            "recall@5": 1,
+            "ndcg@5": 0.985708,
+            "recall@10": 1,
+            "ndcg@10": 0.985708
         }
     }
 }

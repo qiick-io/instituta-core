@@ -84,7 +84,13 @@ final readonly class EvalFixtureService
             $sources = match ($version) {
                 'v3' => ['asterglen-fleet' => $fleet, 'asterglen-kite' => self::SOURCES['asterglen-kite']],
                 'v4' => ['asterglen-fleet' => $fleet],
-                'v5', 'v6' => ['asterglen-company' => $fleet],
+                'v5' => ['asterglen-company' => $fleet],
+                'v6' => [
+                    'asterglen-company' => $fleet,
+                    'asterglen-kite' => self::SOURCES['asterglen-kite'],
+                    'asterglen-sundial' => self::SOURCES['asterglen-sundial'],
+                    'asterglen-visitors' => ['asterglen', null, TrustLevelEnum::Untrusted],
+                ],
                 default => self::SOURCES,
             };
             foreach ($sources as $name => [$organisation, $product, $trust]) {
@@ -99,6 +105,7 @@ final readonly class EvalFixtureService
         $actors = [
             'owner' => $this->actor($organisations['asterglen'], 'owner', RoleEnum::Owner, ['public', 'internal', 'restricted']),
             'member' => $this->actor($organisations['asterglen'], 'member', RoleEnum::Member, ['public', 'internal']),
+            'company_key' => $this->actor($organisations['asterglen'], 'company-key', RoleEnum::Owner, ['public', 'internal'], company: $companies['asterglen']),
             'guest' => $this->actor($organisations['asterglen'], 'guest', RoleEnum::Guest, ['public']),
             'public_key' => $this->actor($organisations['asterglen'], 'public-key', RoleEnum::Owner, ['public']),
             'kite_key' => $this->actor($organisations['asterglen'], 'kite-key', RoleEnum::Owner, ['public', 'internal'], $products['sablekite']),
@@ -123,7 +130,7 @@ final readonly class EvalFixtureService
      * @param  non-empty-list<string>  $visibility
      * @return EvalActor
      */
-    private function actor(Organisation $organisation, string $name, RoleEnum $role, array $visibility, ?Product $product = null, bool $nativePublisher = false): array
+    private function actor(Organisation $organisation, string $name, RoleEnum $role, array $visibility, ?Product $product = null, bool $nativePublisher = false, ?Company $company = null): array
     {
         $user = User::factory()->create([
             'first_name' => 'Fixture', 'last_name' => ucfirst($name),
@@ -138,8 +145,12 @@ final readonly class EvalFixtureService
         $credential = $this->createKey->execute(
             principal: $principal,
             name: $name,
-            scopeType: $product === null ? ScopeTypeEnum::Organisation : ScopeTypeEnum::Product,
-            scopeId: $product->id ?? $organisation->id,
+            scopeType: match (true) {
+                $product !== null => ScopeTypeEnum::Product,
+                $company !== null => ScopeTypeEnum::Company,
+                default => ScopeTypeEnum::Organisation,
+            },
+            scopeId: $product->id ?? $company->id ?? $organisation->id,
             role: $role,
             maxVisibility: VisibilityEnum::from($visibility[array_key_last($visibility)]),
             scopes: $nativePublisher

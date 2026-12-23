@@ -442,7 +442,7 @@ final class IndexedContractService
 
         $preferredProductItems = array_column(array_filter($productEntries, static fn (array $entry): bool => $entry['policy_scope'] === 'product'), 'id', 'resolution_key');
         $rules = [];
-        foreach ($this->contextRules(clone $items, $perimeter, $policyRanking, $preferredProductItems, $ruleScores, $read) as $rule) {
+        foreach ($this->contextRules(clone $items, $policyRanking, $preferredProductItems, $ruleScores, $read) as $rule) {
             $cost = TokenEstimator::forText((string) json_encode($rule));
             $hasReachedRuleLimit = count($rules) >= self::CONTEXT_RULE_LIMIT;
             if ($hasReachedRuleLimit || ($rule['severity'] !== RuleSeverityEnum::Must->value && $tokensUsed + $cost > $summaryBudget)) {
@@ -642,7 +642,7 @@ final class IndexedContractService
      * @param  array<string, float>  $ruleScores  Each item's best eligible governing search score.
      * @return list<array<string, mixed>>
      */
-    private function contextRules(Builder $items, PerimeterData $perimeter, ?ProductPolicyRankingData $policyRanking, array $preferredProductItems, array $ruleScores, VaultReadData $read): array
+    private function contextRules(Builder $items, ?ProductPolicyRankingData $policyRanking, array $preferredProductItems, array $ruleScores, VaultReadData $read): array
     {
         if ($ruleScores === []) {
             return [];
@@ -655,14 +655,10 @@ final class IndexedContractService
 
         $productId = $policyRanking?->productId;
         if ($productId === null) {
-            if ($perimeter->scopeType === ScopeTypeEnum::Organisation) {
-                // Organisation credentials already passed the item perimeter. Company rules
-                // remain eligible, while product exceptions need a product that is selected or named.
-                $items->where(fn (Builder $scoped) => $scoped->whereNull('product_id')
-                    ->orWhereIn('product_id', array_keys($policyRanking->namedProducts ?? [])));
-            } else {
-                $this->applyResolutionLayer($items, ['scope_type' => $perimeter->scopeType->value, 'scope_id' => $perimeter->scopeId]);
-            }
+            // The item perimeter already bounds the credential, as it does for the sections. Product
+            // exceptions also need a product that is selected or named.
+            $items->where(fn (Builder $scoped) => $scoped->whereNull('product_id')
+                ->orWhereIn('product_id', array_keys($policyRanking->namedProducts ?? [])));
         }
 
         $effectiveAt = $read->snapshot->created_at ?? now();
@@ -783,33 +779,40 @@ final class IndexedContractService
         $ranking = new ProductPolicyRankingData(null, [], $named);
 
         // With several named products a fleet default still applies to those without an exception.
-        return count($named) > 1 ? $ranking
-            : new ProductPolicyRankingData(null, $this->namedProductOverrides($items, $ranking, $read), $named);
+        $product = count($named) === 1 ? $this->visibleProduct($perimeter, array_key_first($named)) : null;
+
+        return $product === null ? $ranking
+            : new ProductPolicyRankingData(null, $this->namedProductOverrides($items, $product, $ranking, $read), $named);
     }
 
     /**
      * @param  Builder<Item>|Builder<ItemRevision>  $items
      * @return array<string, true> Fleet policies replaced by the named product's own policy on the same key.
      */
-    private function namedProductOverrides(Builder $items, ProductPolicyRankingData $ranking, VaultReadData $read): array
+    private function namedProductOverrides(Builder $items, Product $product, ProductPolicyRankingData $ranking, VaultReadData $read): array
     {
         $policies = (clone $items)->whereNotNull('resolution_key')->where('resolution_key', '!=', '');
         ProductPolicyScopeService::policies($policies);
+        ProductPolicyScopeService::matchProduct($policies, $product);
+        $policies->where(fn (Builder $scoped) => $scoped->whereNull('product_id')->orWhere('product_id', $product->id));
         $effectiveAt = $read->snapshot->created_at ?? now();
         $defaults = $exceptions = [];
 
         foreach ($this->sourceTrust()->iterateWithCurrentLevel($policies) as $record) {
             $item = $this->readItem($record);
-            $key = $item->company_id.'/'.$item->resolution_key;
             $productId = $ranking->productFor($item);
             if (SectionRetrievalService::policyScope($item) === 'fleet') {
-                $defaults[$key][$item->id] = true;
+                $defaults[$item->id] = [$item->resolution_key, $item->company_id];
             } elseif ($productId !== null && SectionRetrievalService::canOverride($item, $this->trust($item), $effectiveAt, $productId)) {
-                $exceptions[$key] = true;
+                $exceptions[$item->resolution_key][] = $item->company_id;
             }
         }
 
-        return array_merge(...array_values(array_intersect_key($defaults, $exceptions)));
+        // An organisation policy meets the policies of every company, but one company never overrides another.
+        return array_map(static fn (): bool => true, array_filter($defaults, static fn (array $default): bool => array_any(
+            $exceptions[$default[0]] ?? [],
+            static fn (?string $companyId): bool => $companyId === null || $default[1] === null || $companyId === $default[1],
+        )));
     }
 
     private function sourceTrust(): SourceTrustService
@@ -2183,20 +2186,5 @@ final class IndexedContractService
         return $this->visibleProduct($perimeter, $selector)->id ?? throw new ContractException(
             ContractErrorCodeEnum::ValidationFailed, app(McpCredentialGuidanceService::class)->productSelector($perimeter),
         );
-    }
-
-    /**
-     * Parent layers contain their own items and exclude all descendant products.
-     *
-     * @param  Builder<Item>|Builder<ItemRevision>  $items
-     * @param  array{scope_type: 'product'|'company'|'organisation', scope_id: string}  $layer
-     */
-    private function applyResolutionLayer(Builder $items, array $layer): void
-    {
-        match ($layer['scope_type']) {
-            'product' => $items->where('product_id', $layer['scope_id']),
-            'company' => $items->where('company_id', $layer['scope_id'])->whereNull('product_id'),
-            'organisation' => $items->where('organisation_id', $layer['scope_id'])->whereNull('company_id')->whereNull('product_id'),
-        };
     }
 }

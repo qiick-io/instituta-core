@@ -90,6 +90,13 @@ final class EvalAssessmentService
             }
         }
 
+        foreach ($case['evidence_sections'] ?? [] as $reference) {
+            $index = array_search($reference, $ranked, true);
+            if ($index === false || ($rows[$index]['authority'] ?? null) !== 'evidence') {
+                $failures[] = 'unexpected_section_authority';
+            }
+        }
+
         foreach ($case['superseded_sections'] ?? [] as $reference => $successor) {
             $index = array_search($reference, $ranked, true);
             if ($index === false || ($rows[$index]['status'] ?? null) !== 'superseded'

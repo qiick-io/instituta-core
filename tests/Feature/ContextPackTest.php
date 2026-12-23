@@ -353,17 +353,53 @@ it('returns a rule that a long document on the same topic outscores, and lists r
     $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
     $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
     File::put($this->brainPath.'/rules/kiln-design.md', "---\ntitle: Kiln firing schedule design\narea: kiln\n---\n\n## Kiln firing schedule\n\n".str_repeat('The kiln firing schedule lists glaze cooling, vent timing and shelf loading. ', 6)."\n");
+    File::put($this->brainPath.'/rules/kiln-firing.md', "---\ntitle: Approve each firing\ntype: rule\nseverity: must\narea: kiln\n---\n\n## Approve each firing\n\nAsk the studio lead to approve the kiln firing schedule.\n");
     foreach (range(1, 6) as $number) {
         File::put($this->brainPath."/rules/kiln-{$number}.md", "---\ntitle: Vent rule {$number}\ntype: rule\nseverity: must\narea: kiln\n---\n\n## Vent rule {$number}\n\nOpen the kiln vent {$number} times.\n");
     }
     app(SourceSyncService::class)->sync($source->fresh());
 
-    $pack = contextPack(['q' => 'kiln firing schedule with glaze cooling, vent timing and shelf loading']);
-    $omitted = array_values(array_filter($pack['omitted'], static fn (array $row): bool => $row['kind'] === 'rule'));
+    $rulePaths = static fn (array $pack): array => array_column(array_column($pack['rules'], 'citation'), 'path');
+    expect($rulePaths(contextPack(['q' => 'kiln firing schedule with glaze cooling, vent timing and shelf loading'])))
+        ->toContain('rules/kiln-firing.md');
 
-    expect($pack['rules'])->toHaveCount(5)
+    $pack = contextPack(['q' => 'open the kiln vent']);
+    $omitted = array_values(array_filter($pack['omitted'], static fn (array $row): bool => $row['kind'] === 'rule'));
+    expect($rulePaths($pack))->toHaveCount(5)
         ->and(array_column($omitted, 'reason'))->toBe(['rule_limit']);
 });
+
+it('gives company and organisation credentials the same named product rules as their sections', function (ScopeTypeEnum $scope): void {
+    skipUnlessKeywordSearchSupported();
+
+    $company = $this->product->company;
+    $this->product->update(['slug' => 'glowlamp', 'name' => 'Glow Lamp']);
+    $sibling = Product::factory()->create(['company_id' => $company->id, 'slug' => 'pinhole', 'name' => 'Pinhole']);
+    foreach (['fleet' => null, 'glowlamp' => $this->product, 'pinhole' => $sibling] as $name => $product) {
+        $path = $this->brainPath.'/sources/'.$name;
+        File::ensureDirectoryExists($path);
+        File::put($path."/shade-{$name}.md", "---\ntitle: Shade storage {$name}\ntype: rule\nseverity: must\narea: shade-policy\nresolution_key: shade.storage\n---\n\n## Shade storage\n\nStore the shade the {$name} way.\n");
+        $source = app(SourceRegistryService::class)->add($this->organisation, 'Shade '.$name, SourceProviderEnum::Local, localPath: $path, ref: null,
+            scopeType: $product === null ? $scope : ScopeTypeEnum::Product,
+            companyId: $product === null && $scope === ScopeTypeEnum::Organisation ? null : $company->id, productId: $product?->id);
+        $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+        app(SourceSyncService::class)->sync($source->fresh());
+    }
+
+    $scopeId = $scope === ScopeTypeEnum::Company ? $company->id : $this->organisation->id;
+    $credential = app(CreateApiKeyAction::class)->execute(principal: $this->key->principal, name: 'scope reader', scopeType: $scope,
+        scopeId: $scopeId, role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Restricted);
+    $pack = function (string $task) use ($scopeId, $credential): array {
+        $pack = $this->getJson('/api/v1/context?'.http_build_query(['scope' => $scopeId, 'q' => $task]), ['Authorization' => 'Bearer '.$credential['plain']])
+            ->assertOk()->json();
+        $governing = array_filter($pack['sections'], static fn (array $section): bool => $section['authority'] === 'governing');
+
+        return [array_column(array_column($pack['rules'], 'citation'), 'path'), array_values(array_column(array_column($governing, 'citation'), 'path'))];
+    };
+
+    expect($pack('Plan the glowlamp shade storage'))->toBe([['shade-glowlamp.md'], ['shade-glowlamp.md']])
+        ->and($pack('Plan the shade storage'))->toBe([['shade-fleet.md'], ['shade-fleet.md']]);
+})->with([ScopeTypeEnum::Company, ScopeTypeEnum::Organisation]);
 
 it('validates the budget and the scope', function (): void {
     $this->getJson('/api/v1/context?scope='.$this->organisation->id.'&q=teal&budget=100', $this->headers)

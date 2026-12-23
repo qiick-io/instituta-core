@@ -71,16 +71,16 @@ Fourteen cases use questions about SSO claims, release PRs, package checklists, 
 
 ## Results for v6
 
-Twenty-one cases replay task descriptions that agents sent to `instituta_context` on 2026-12-23, with the product names replaced. The corpus has short rules next to long specifications that repeat the words of the task, and products with their own exceptions. Each case requires the governing rules in `rules`, or the governing decision as the first section. No case selects a product. Three run again on a pinned session. Run `v6 --output=build/evals/governing-rules` with the same test environment.
+Twenty-one cases replay task descriptions that agents sent to `instituta_context` on 2026-12-23, with the product names replaced. The corpus has short rules next to long specifications that repeat the words of the task on purpose, because that is what hid the rules. Only the governing rule or decision counts as gold, and it must be the first section. Seventeen of these cases also need the right rules in `rules`, and most of them fail on any extra rule. No case selects a product. Three run again on a pinned session.
 
-| Measure (SQLite)                          | Before |  After |
-| ----------------------------------------- | -----: | -----: |
-| Cases with the governing rule or decision |   5/21 |  21/21 |
-| MRR                                       |  0.659 |  0.976 |
-| nDCG@1                                    |  0.476 |  0.952 |
-| Median estimated context tokens           |    282 |    461 |
+Four controls use invented tasks. A rule from a product's own source reaches an organisation key and a company key while the sibling product's rule stays evidence. A sibling's policy in a shared source stays out of `rules`. An untrusted rule that matches the task better stays evidence. Run `v6 --output=build/evals/governing-rules` with the same test environment.
 
-`context-oauth-red-team` returns its rule but opens with an unrelated governing section, because policy leads the sections even when it matches weakly.
+| Measure (SQLite)                | Before | After |
+| ------------------------------- | -----: | ----: |
+| Cases passed                    |   5/25 | 25/25 |
+| MRR                             |  0.615 | 1.000 |
+| nDCG@1                          |  0.560 | 1.000 |
+| Median estimated context tokens |    295 |   463 |
 
 ## Agent duties
 
@@ -229,7 +229,7 @@ Use the [v1 dataset](datasets/v1.yaml) as a template. Each case has a stable, un
 
 Use grades 1–3 for relevant sections, with 3 for the strongest answer. A citation case sets `revision` to the expected full commit. An injection case sets `evidence` to a literal excerpt of the expected untrusted text. Refusal cases omit `gold`. Pair new access denials with a permitted read when the fixture already has no equivalent positive control.
 
-Context cases can assert the exact first result with `first_section` and the ordered rule citations with `rule_paths`. Use `required_rule_paths` for rules that must be present in any order. Use `omitted_rule_paths` to check budget-deferred rules and their item IDs. Set `superseded_sections` to a map of `path.md#anchor` to successor stable key to check both lifecycle and evidence status.
+Context cases can assert the exact first result with `first_section` and the ordered rule citations with `rule_paths`. Use `required_rule_paths` for rules that must be present in any order, and `evidence_sections` for sections that must be returned as evidence. Use `omitted_rule_paths` to check budget-deferred rules and their item IDs. Set `superseded_sections` to a map of `path.md#anchor` to successor stable key to check both lifecycle and evidence status.
 
 Use invented content and identities. Each Markdown fixture has a unique path and an `eval_canary` in its front matter. Include the same canary in the body so the perimeter check can detect a text-only disclosure. When changing the published corpus, copy the dataset, fixture tree, and baseline to a new version. Update its version and case counts and keep the previous retrieval metrics for the first comparison. The JSON report lists the indexed source revisions. Review changed citations and any score movement before committing a replacement baseline. To extract its values from a reviewed report, run `jq '{dataset: .metadata.dataset, case_counts, retrieval}' build/evals/report.json`. After the new version is accepted, update the Artisan default, the CI job, and the results table together.
 
