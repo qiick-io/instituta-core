@@ -383,8 +383,6 @@ final class PersonalDataExportService
     private function activityRows(User $user, Collection $principalIds, Collection $apiKeyIds): array
     {
         $userType = $user->getMorphClass();
-        $loginIdentifiers = array_map(mb_strtolower(...), array_filter([$user->email, $user->username], is_string(...)));
-        $identifierHashes = array_merge(...array_map(app(SignInIdentifierService::class)->knownHashes(...), $loginIdentifiers));
 
         $entries = DB::table('activity_log')
             ->where(fn ($query) => $query
@@ -404,21 +402,64 @@ final class PersonalDataExportService
                 'at' => $this->instant($activity->created_at),
             ]);
 
-        $failedSignIns = DB::table('activity_log')->where('event', 'failed')->whereNull('causer_id')
-            // Earlier attempts can belong to an erased account that had the same email or username.
+        return [...$entries->all(), ...$this->failedSignIns($user)];
+    }
+
+    /**
+     * Attempts on the person's email and username since each became theirs: earlier ones can belong
+     * to somebody else who used the same value.
+     *
+     * @return list<ExportRow>
+     */
+    private function failedSignIns(User $user): array
+    {
+        $identifiers = [];
+
+        foreach (['email', 'username'] as $field) {
+            $value = $user->getAttribute($field);
+
+            if (is_string($value)) {
+                $identifiers[] = [
+                    'value' => mb_strtolower($value),
+                    'hashes' => app(SignInIdentifierService::class)->knownHashes($value),
+                    'since' => $this->identifierHeldSince($user, $field),
+                ];
+            }
+        }
+
+        return array_values(DB::table('activity_log')->where('event', 'failed')->whereNull('causer_id')
             ->where('created_at', '>=', $user->created_at ?? now())
             ->orderBy('created_at')->get(['properties', 'created_at'])
-            ->filter(function (object $activity) use ($loginIdentifiers, $identifierHashes): bool {
+            ->filter(static function (object $activity) use ($identifiers): bool {
                 $properties = json_decode((string) $activity->properties, true);
-                $identifier = $properties['identifier'] ?? null;
+                $typed = $properties['identifier'] ?? null;
 
                 // Entries from before the typed value was hashed still hold it.
-                return in_array($properties['identifier_hash'] ?? null, $identifierHashes, true)
-                    || (is_string($identifier) && in_array(mb_strtolower($identifier), $loginIdentifiers, true));
+                return array_any($identifiers, static fn (array $identifier): bool => $activity->created_at >= $identifier['since']
+                    && (in_array($properties['identifier_hash'] ?? null, $identifier['hashes'], true)
+                        || (is_string($typed) && mb_strtolower($typed) === $identifier['value'])));
             })
-            ->map(fn (object $activity): array => ['log_name' => 'auth', 'event' => 'failed', 'at' => $this->instant($activity->created_at)]);
+            ->map(fn (object $activity): array => ['log_name' => 'auth', 'event' => 'failed', 'at' => $this->instant($activity->created_at)])
+            ->all());
+    }
 
-        return [...$entries->all(), ...$failedSignIns->values()->all()];
+    /**
+     * When the account got its current email or username, as the database stores it.
+     *
+     * shortcut: a change is known only while its activity entry exists, at least 365 days. Keep the
+     * date on the user if failed sign-ins, kept for 730 days, must be cut off for longer.
+     *
+     * @param  'email'|'username'  $field
+     */
+    private function identifierHeldSince(User $user, string $field): string
+    {
+        $createdAt = ($user->created_at ?? now())->format('Y-m-d H:i:s');
+        $changedAt = DB::table('activity_log')->where('event', 'updated')
+            ->where('subject_type', $user->getMorphClass())->where('subject_id', (string) $user->id)
+            ->whereNotNull("attribute_changes->attributes->{$field}")
+            ->max('created_at');
+
+        return is_string($changedAt) ? max($createdAt, $changedAt) : $createdAt;
     }
 
     /**

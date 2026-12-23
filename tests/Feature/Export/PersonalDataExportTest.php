@@ -327,6 +327,38 @@ it('leaves out failed sign-ins from before the account existed', function (): vo
         ]);
 });
 
+it('leaves out failed sign-ins from before the account got its current email or username', function (): void {
+    $attempt = static function (): void {
+        event(new Failed('web', null, ['email' => 'freed@example.test', 'password' => 'typed']));
+        activity()->causedByAnonymous()->useLog('auth')->event('failed')->withProperties(['identifier' => 'freed-name'])->log('Failed login attempt');
+    };
+    $failedSignIns = static fn (User $user): array => collect(app(PersonalDataExportService::class)->export($user->refresh(), 'cli')['packages']['instituta']['activity_log']['rows'])
+        ->where('event', 'failed')->pluck('at')->all();
+    $this->freezeSecond();
+    $user = exportSubject($this->organisationA);
+    $this->travel(1)->hours();
+    $attempt();
+
+    // The username follows later, so the attempts on it stay out for longer.
+    $this->travel(1)->hours();
+    $user->update(['email' => 'freed@example.test']);
+    $this->travel(1)->hours();
+    $attempt();
+    $sinceEmail = now('UTC')->toRfc3339String();
+    expect($failedSignIns($user))->toBe([$sinceEmail]);
+
+    $this->travel(1)->hours();
+    $user->update(['username' => 'freed-name']);
+    // Another change of the account does not move the date.
+    $this->travel(1)->hours();
+    $attempt();
+    $sinceUsername = now('UTC')->toRfc3339String();
+    $this->travel(1)->hours();
+    $user->update(['first_name' => 'Renamed']);
+
+    expect($failedSignIns($user))->toBe([$sinceEmail, $sinceUsername, $sinceUsername]);
+});
+
 it('fails closed: a store error yields no document and no audit entry', function (): void {
     $user = exportSubject($this->organisationA);
     $operatorCredential = exportOperatorCredential($this->organisationA);
