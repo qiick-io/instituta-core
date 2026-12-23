@@ -134,6 +134,34 @@ it('binds a password-only proof to one email change and leaves other profile edi
     $this->patchJson($url, profileDraft('third@example.test'), $headers)->assertStatus(423);
 });
 
+it('confirms although a request that started earlier writes its old session back', function (): void {
+    $this->signInForConfirmation(User::factory()->create());
+    $this->get(route('profile.edit'))->assertOk();
+    $olderSession = session()->all();
+    $context = $this->patchJson(route('profile.update'), profileDraft('new@example.test'))->assertStatus(423)->json('context');
+
+    session()->flush();
+    session()->put($olderSession);
+    session()->save();
+
+    expect($this->identityProof($context))->toHaveKey('proof');
+});
+
+it('gives a pending confirmation to no other account or browser', function (bool $isSameAccount): void {
+    $user = User::factory()->create();
+    $this->signInForConfirmation($user);
+    $context = $this->patchJson(route('profile.update'), profileDraft('new@example.test'))->assertStatus(423)->json('context');
+
+    if ($isSameAccount) {
+        session()->migrate();
+        $this->withCookie(config('session.cookie'), session()->getId());
+    } else {
+        $this->signInForConfirmation(User::factory()->create());
+    }
+
+    $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password'])->assertForbidden();
+})->with(['another account' => false, 'another browser of the account' => true]);
+
 it('requires the typed account name and a matching proof to delete a password-only account', function (): void {
     $user = User::factory()->create();
     $this->signInForConfirmation($user);
