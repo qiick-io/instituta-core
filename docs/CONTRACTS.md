@@ -468,6 +468,7 @@ The credential needs `admin:read` and must cover the whole organisation without 
 - Every answer has `trust: "untrusted"`, because people typed the names and values in it, and `links` to the pages where a person makes changes.
 - Item counts and health issues cover what both the credential and its creator can read.
 - Areas and open invitations are on the first page only. `has_more_products` is true when a page of companies holds more than 1,000 products. Repeat it with a smaller `limit`.
+- `activity` applies the credential's own visibility limit too. Below Restricted, which includes every connected app, `is_partial` is true and only entries about clients, products, the organisation, people, invitations, groups, roles, principals and API keys are listed. Entries about content, sources or proposals, and entries without a record such as MCP calls, need a Restricted API key.
 - Super-admins see only the organisation of the credential.
 - An unknown product and one of another organisation both return `not_found`. An unknown cursor returns `validation_failed`.
 
@@ -485,7 +486,7 @@ It takes `view` (only `usage` for now), `period_days` (7, 14, 30 or 90, default 
 
 - Metrics: `context_calls`, `search_calls`, `read_calls`, `tasks`, `governing_context_share` and `empty_context_share`.
 - The numbers come from daily totals that hold no person, key or client name. They update every hour. Calls of this tool do not count.
-- They cover the products and visibility levels that the credential can read. A credential limited to areas or folders gets `not_available`, because one call can mix areas.
+- They cover the products and visibility levels that the credential can read. Calls from before the usage history have no recorded level, so only a credential that reads Restricted content counts them. A credential limited to areas or folders gets `not_available`, because one call can mix areas.
 - `value` is null, never zero, when `status` is `not_measured`, `not_available` or `insufficient_data`. A share needs at least 20 tasks in the period. `previous` is null when the earlier period was not fully measured or had too few tasks.
 - An unknown or inaccessible `product_id` returns `validation_failed`, as in search and context.
 

@@ -66,13 +66,13 @@ Results are limited per key and per creator, so rotating keys does not raise the
 `instituta_admin` shows an agent the clients, people, settings, health and activity of an organisation. The same agent may read hostile documents, and the names in these answers can be hostile too.
 
 - **Separate permission.** `admin:read` is offered only to an owner of the whole organisation, is never preselected, and is not part of any other scope. Existing credentials do not have it.
-- **Live access.** Each call checks the creator's ownership again, and then the permission of the matching page. A super-admin's credential does not get the super-admin bypass: named checks open the instance settings, the instance status, and the lists of users and roles. Lists stay inside the credential's organisation.
+- **Live access.** Each call checks the creator's ownership again, and then the permission of the matching page. A super-admin's credential does not get the super-admin bypass: named checks open the instance settings, the instance status, and the lists of users and roles. Lists stay inside the credential's organisation. A credential with a visibility limit gets no activity about content, sources or proposals, even when its creator may read all of it.
 - **Nothing to act on.** The tool and its services write nothing except their audit entry. An agent that follows an instruction hidden in a client name gains no new power from this tool.
 - **Text is data.** Names and values carry `trust: "untrusted"`. The server instructions say to use the tool only when the person asks. That helps, but it is not counted as a control.
 - **Fields are allowlisted.** Email and IP addresses, tokens, file paths of uploads, template text, never-ingest names, sync messages, skipped paths and activity details are left out. A new setting fails a test until someone decides whether an agent may read it.
 - **What a stolen credential shows.** Names of clients and people, roles, security settings such as whether two-factor sign-in is required, and which events happened when. Use a short expiry and a separate credential, and revoke it when it is not needed.
 
-`instituta_stats` needs only `brain:read`. It reads daily totals without people and applies the caller's products and visibility levels. In a very small organisation, or for a product with one person, a number can still say how much a colleague works with the brain.
+`instituta_stats` needs only `brain:read`. It reads daily totals without people and applies the caller's products and visibility levels. A call whose level was never recorded counts only for callers without a visibility limit. In a very small organisation, or for a product with one person, a number can still say how much a colleague works with the brain.
 
 ## Native publishing by agents
 

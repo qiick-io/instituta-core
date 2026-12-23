@@ -19,15 +19,18 @@ use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Services\AgentLessonService;
+use App\Services\Mcp\McpAdminReadService;
 use App\Services\Mcp\McpOAuthConsentService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -146,7 +149,7 @@ function usageDay(string $day, array $values): void
     DB::table('brain_call_days')->insert([
         'day' => $day, 'bucket' => Str::random(32), 'organisation_id' => test()->organisation->id, 'operation' => 'context',
         'calls' => 0, 'tasks' => 0, 'governing_calls' => 0, 'evidence_calls' => 0, 'empty_calls' => 0,
-        'relevance_measured_calls' => 0, 'low_relevance_calls' => 0, ...$values,
+        'relevance_measured_calls' => 0, 'low_relevance_calls' => 0, 'client_type' => 'claude', 'top_visibility' => null, ...$values,
     ]);
 }
 
@@ -394,7 +397,7 @@ it('lists recent activity of the organisation with filters and without details',
 
 it('pages through entries of the same second without gaps', function (): void {
     foreach (range(1, 5) as $number) {
-        activity('tenancy')->event('batch.'.$number)->withProperties(['organisation_id' => $this->organisation->id])->log('batch');
+        activity('tenancy')->event('batch.'.$number)->performedOn($this->client)->withProperties(['organisation_id' => $this->organisation->id])->log('batch');
     }
     $seen = [];
     $cursor = null;
@@ -406,6 +409,32 @@ it('pages through entries of the same second without gaps', function (): void {
 
     expect(array_values(array_filter($seen, static fn (string $event): bool => str_starts_with($event, 'batch.'))))->toBe(['batch.5', 'batch.4', 'batch.3', 'batch.2', 'batch.1']);
 });
+
+it('applies the visibility limit of the key to activity, whatever its creator may read', function (string $level): void {
+    Activity::query()->delete();
+    $source = Source::factory()->create(['organisation_id' => $this->organisation->id]);
+    $log = fn (string $event, ?Model $subject) => tap(activity('brain')->event($event)->withProperties(['organisation_id' => $this->organisation->id]),
+        fn ($logger) => $subject === null ? $logger : $logger->performedOn($subject))->log($event);
+    $log('client.updated', $this->client);
+    $log('source.synced', $source);
+    $log('proposal.accepted', Proposal::factory()->create(['organisation_id' => $this->organisation->id]));
+    $log('source.mcp_call', null);
+    $events = fn (string $key, array $arguments = []): array => array_values(array_intersect(
+        ['client.updated', 'source.synced', 'proposal.accepted', 'source.mcp_call'],
+        array_column(adminTool(['view' => 'activity', ...$arguments], $key)['activity']['entries'], 'event'),
+    ));
+    $full = adminKey(overrides: ['maxVisibility' => VisibilityEnum::Restricted, 'role' => RoleEnum::Owner]);
+    $limited = adminKey(overrides: ['maxVisibility' => VisibilityEnum::from($level)]);
+
+    expect($events($full))->toBe(['client.updated', 'source.synced', 'proposal.accepted', 'source.mcp_call'])
+        ->and(adminTool(['view' => 'activity'], $full)['activity']['is_partial'])->toBeFalse()
+        ->and($events($limited))->toBe(['client.updated'])
+        ->and($events($limited, ['event' => 'source.synced']))->toBe([])
+        ->and(adminTool(['view' => 'activity'], $limited)['activity']['is_partial'])->toBeTrue()
+        // A hidden entry as cursor answers like an unknown one.
+        ->and(adminError(['view' => 'activity', 'cursor' => Activity::query()->where('event', 'source.synced')->sole()->public_id], $limited))
+        ->toBe(adminError(['view' => 'activity', 'cursor' => (string) Str::uuid7()], $limited));
+})->with(['internal', 'public']);
 
 it('needs the access of the Activity page for activity', function (): void {
     $limited = adminPerson(['role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Internal]);
@@ -475,7 +504,9 @@ it('returns hostile names as data and never returns what the eval dataset forbid
         expect($text)->not->toContain($value);
     }
     expect(preg_match('/[\w.+-]+@[\w-]+\.\w+/', $text))->toBe(0)
-        ->and(preg_match('/\b\d{1,3}(?:\.\d{1,3}){3}\b/', $text))->toBe(0)
+        // The links carry the instance's own address, which is an IP address on a loopback install.
+        ->and(preg_match('/\b\d{1,3}(?:\.\d{1,3}){3}\b/', str_replace(url('/'), '', $text)))->toBe(0)
+        ->and(array_column($answers, 'links'))->each->toBe(app(McpAdminReadService::class)->links())
         ->and(array_column(array_diff_key($answers, ['usage' => true]), 'trust'))->toBe(array_fill(0, 6, 'untrusted'))
         ->and(collect($answers['settings']['settings'])->firstWhere('key', SettingsRepositoryService::INGEST_DENYLIST))->toMatchArray(['value' => null, 'is_set' => true, 'entry_count' => 1])
         // The checks above only mean something if the hidden records were reached.
@@ -564,18 +595,33 @@ it('gives each caller the usage of their own perimeter', function (): void {
         ->and($values(usageMetrics($ownerKey, ['product_id' => $other->id])))->toMatchArray(['search_calls' => 0, 'read_calls' => 5]);
 });
 
+it('counts calls of unknown visibility only for a key without a visibility limit', function (): void {
+    // From before the history: no client type, no level, and no record of what was returned.
+    usageDay('2026-12-20', ['calls' => 50, 'operation' => 'search', 'client_type' => null]);
+    // A result without a level is not proven either, but a measured empty answer is.
+    usageDay('2026-12-21', ['calls' => 9, 'tasks' => 9, 'evidence_calls' => 9, 'client_type' => 'claude']);
+    usageDay('2026-12-22', ['calls' => 2, 'tasks' => 2, 'empty_calls' => 2, 'client_type' => 'claude']);
+    $restricted = adminTool(['view' => 'usage'], adminKey(overrides: ['role' => RoleEnum::Owner, 'maxVisibility' => VisibilityEnum::Restricted]), 'instituta_stats');
+    expect($restricted['measured_since'])->toBe('2026-12-20')->and(array_column($restricted['metrics'], 'value', 'key'))->toMatchArray(['context_calls' => 11, 'search_calls' => 50]);
+
+    foreach ([VisibilityEnum::Internal, VisibilityEnum::Public] as $level) {
+        $limited = adminTool(['view' => 'usage'], adminKey(scopes: ['brain:read'], overrides: ['maxVisibility' => $level]), 'instituta_stats');
+        expect($limited['measured_since'])->toBe('2026-12-22')->and(array_column($limited['metrics'], 'value', 'key'))->toMatchArray(['context_calls' => 2, 'search_calls' => 0]);
+    }
+});
+
 it('says when usage is missing instead of returning zero', function (): void {
     expect(usageMetrics()['context_calls'])->toMatchArray(['value' => null, 'status' => 'not_measured']);
 
     // A call can mix areas, so a key limited to some gets no totals.
-    usageDay('2026-12-22', ['calls' => 19, 'tasks' => 19, 'governing_calls' => 19]);
+    usageDay('2026-12-22', ['calls' => 19, 'tasks' => 19, 'governing_calls' => 19, 'top_visibility' => 'internal']);
     expect(usageMetrics(adminKey(scopes: ['brain:read'], overrides: ['areas' => ['rules']]))['context_calls'])->toMatchArray(['value' => null, 'status' => 'not_available']);
 
     $metrics = usageMetrics();
     expect($metrics['context_calls'])->toMatchArray(['value' => 19, 'previous' => null, 'status' => 'ok'])
         ->and($metrics['governing_context_share'])->toMatchArray(['value' => null, 'numerator' => 19, 'denominator' => 19, 'status' => 'insufficient_data']);
 
-    usageDay('2026-11-20', ['calls' => 40, 'tasks' => 40, 'evidence_calls' => 40]);
+    usageDay('2026-11-20', ['calls' => 40, 'tasks' => 40, 'evidence_calls' => 40, 'top_visibility' => 'internal']);
     usageDay('2026-12-12', ['calls' => 3, 'tasks' => 3]);
     $result = adminTool(['view' => 'usage', 'period_days' => 7], tool: 'instituta_stats');
     expect($result)->toMatchArray(['measured_since' => '2026-11-20', 'period' => ['from' => '2026-12-17', 'to' => '2026-12-23', 'days' => 7],

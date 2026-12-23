@@ -83,7 +83,13 @@ final readonly class BrainUsageService
         }
 
         $calls = DB::table('brain_call_days')->where('organisation_id', $organisationId)
-            ->where(static fn (Builder $seen): Builder => $seen->whereNull('top_visibility')->orWhereIn('top_visibility', array_column($levels, 'value')));
+            ->when(! in_array(VisibilityEnum::Restricted, $levels, true), static fn (Builder $seen): Builder => $seen->where(
+                static fn (Builder $proven): Builder => $proven->whereIn('top_visibility', array_column($levels, 'value'))
+                    // Without a level, only a measured call that returned nothing is safe to count. Calls from
+                    // before the history have no client type, and what they returned is unknown.
+                    ->orWhere(static fn (Builder $empty): Builder => $empty->whereNull('top_visibility')->whereNotNull('client_type')
+                        ->where('governing_calls', 0)->where('evidence_calls', 0)),
+            ));
 
         if ($productId !== null || $scopeProductId !== null) {
             return $calls->where('product_id', $productId ?? $scopeProductId);

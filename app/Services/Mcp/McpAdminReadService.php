@@ -14,7 +14,9 @@ use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Exceptions\ContractException;
 use App\Models\Activity;
+use App\Models\ApiKey;
 use App\Models\Company;
+use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
 use App\Models\Principal;
 use App\Models\Product;
@@ -60,6 +62,15 @@ final readonly class McpAdminReadService
     private const int MAX_PRODUCTS = 1000;
 
     private const int MAX_ROLES = 100;
+
+    /**
+     * Records that carry no brain content. Entries about anything else, or about no record, can concern
+     * content above a credential's visibility limit, so only a credential without that limit reads them.
+     */
+    private const array CONTENT_FREE_SUBJECTS = [
+        Organisation::class, Company::class, Product::class, User::class, UserGroup::class, Role::class, Principal::class, ApiKey::class,
+        OrganisationInvitation::class,
+    ];
 
     /** Event, log, tool and outcome names are codes. Anything else in those fields is not returned. */
     private const string CODE_PATTERN = '/\A[A-Za-z0-9_.:-]{1,64}\z/';
@@ -307,7 +318,10 @@ final readonly class McpAdminReadService
 
         $organisationId = $actor->personPerimeter->scopeId;
         $since ??= CarbonImmutable::now('UTC')->subDays(self::DEFAULT_ACTIVITY_DAYS);
-        $entries = static fn (): Builder => Activity::query()->forOrganisation($organisationId);
+        // The credential's own limit, from its live grants. A connected app never reads above Internal.
+        $isPartial = ! $this->perimeters->allowsUnrestrictedScope($actor->keyPerimeter, BrainResourceRegistryService::READ);
+        $entries = static fn (): Builder => Activity::query()->forOrganisation($organisationId)
+            ->when($isPartial, static fn (Builder $query) => $query->whereIn('subject_type', self::contentFreeSubjectTypes()));
         $last = $cursor === null ? null : $entries()->where('public_id', $cursor)->toBase()->first(['id', 'created_at']);
 
         if ($cursor !== null && $last === null) {
@@ -341,6 +355,7 @@ final readonly class McpAdminReadService
         return [
             'activity' => [
                 'since' => $since->utc()->toIso8601String(),
+                'is_partial' => $isPartial,
                 'entries' => array_values($page->map(static fn (\stdClass $entry): array => [
                     'id' => $entry->public_id,
                     'at' => CarbonImmutable::parse($entry->created_at, 'UTC')->toIso8601String(),
@@ -515,6 +530,12 @@ final readonly class McpAdminReadService
     private function invalidCursor(): ContractException
     {
         return new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for cursor. Send next_cursor of the previous page with the same view.');
+    }
+
+    /** @return list<string> */
+    private static function contentFreeSubjectTypes(): array
+    {
+        return array_map(static fn (string $model): string => (new $model)->getMorphClass(), self::CONTENT_FREE_SUBJECTS);
     }
 
     private static function code(mixed $value): ?string
