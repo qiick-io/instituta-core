@@ -92,6 +92,24 @@ Results are limited per key and per creator, so rotating keys does not raise the
 - **What a stolen credential shows.** Names of clients and people, roles, security settings such as whether two-factor sign-in is required, and which events happened when. Use a short expiry and a separate credential, and revoke it when it is not needed.
 
 `instituta_stats` needs only `brain:read`. It reads daily totals without people and applies the caller's products and visibility levels. A call whose level was never recorded counts only for callers without a visibility limit. In a very small organisation, or for a product with one person, a number can still say how much a colleague works with the brain.
+## Reviews prepared by agents
+
+An owner's agent reads proposals that anyone may have written, and holds a credential that can prepare decisions. The server cannot tell a person's yes in a chat from a call the agent made alone. It therefore assumes that the agent may describe a change falsely or prepare decisions nobody asked for.
+
+- **An agent never decides.** `instituta_review_prepare` stores a list and changes no proposal or gap. Only the person who created the key can open and confirm it, in a browser session. API keys, OAuth tokens and agent requests are refused, and the link contains only an ID. Anyone else gets the same answer as for an unknown ID.
+- **One strong confirmation.** The proof is single-use and bound to the stored set and the submitted entries. A password alone is refused, also for accounts without a second factor. The proof and every decision commit together.
+- **The server describes the change.** The summary, the risk and the page come from the diff and stored records. The proposed title appears only as changed text, and the agent's note is labelled as such. Hidden and direction-changing characters are written out. Links are shown as text and nothing in a proposal loads.
+- **What was shown is what is applied.** Each entry keeps a digest of the exact change, its base, the current item, the source policy and the cited sections. A difference in any entry stops the whole set, also when that entry is not ticked.
+- **Checks run again.** Confirming locks and checks the preparing key, its owners, the person's role, the access of both, four-eyes and expiry, for every document of a batch. Each decision then goes through the same action as on the proposal page. Turning four-eyes on after the preparation stops the set.
+- **No decision without the complete change.** An entry whose change or metadata cannot be shown completely is refused when it is prepared and when it is confirmed.
+- **Hidden entries leave no trace.** Counts, pages and results use only entries that the key and its creator can read completely. The cursor is encrypted, names no hidden entry and is bound to the key and its filters.
+- **High risk stays single.** Such an entry needs a set of its own. The person can see a competing proposal that a narrower key cannot. The page then marks the entry and refuses the set, and the key learns nothing.
+- **Wider reading.** A key with `brain-review:read` can read the changed text of open proposals that both the key and its creator may read, and only where the creator may review. Proposals about personal data and agent lessons stay out.
+- **Limits.** 10 calls per minute and three waiting sets for each person, shared by all their keys, and 20 documents in a set.
+
+The risk level uses patterns. It can miss a command written in an unusual way, and it cannot judge whether a text is true. It orders the work and is not a filter that approves. A person who confirms without reading can still publish a harmful note, which starts as untrusted evidence unless the page says otherwise.
+
+The optional AI explanation sends the summary and the changed lines to the configured provider, only when a person asks. Hostile text can influence it, so it stands below the computed summary, has no tools and changes neither the risk nor the digest.
 
 ## Changing the administration from an agent
 

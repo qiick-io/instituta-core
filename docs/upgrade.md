@@ -170,7 +170,11 @@ Remove calls to `PATCH /api/v1/proposals/{id}` from clients that accept or rejec
 
 ## Gap review over MCP
 
-Run `php artisan migrate` to add the gap result, citation, evidence and retry tables, and a keyed content hash for open native creates that lets a retry find its draft. Existing API keys and connected apps do not receive the new `brain-review` permissions. To use the gap tools, a scope owner creates a key with **Gap review (MCP tools)** or connects the app again and selects it. [Contract](CONTRACTS.md#3132-instituta_gaps-and-instituta_gap_resolve)
+Run `php artisan migrate` to add the gap result, citation, evidence and retry tables, and a keyed content hash for open native creates that lets a retry find its draft. Existing API keys and connected apps do not receive the new `brain-review` permissions. To use the gap tools, a scope owner creates a key with **Review with your agent (MCP tools)** or connects the app again and selects it. [Contract](CONTRACTS.md#3132-instituta_gaps-and-instituta_gap_resolve)
+
+## Reviews over MCP
+
+Run `php artisan migrate` to add the decision set tables, and keep the scheduler running: it deletes sets 30 days after they expire. `brain-review:read` and `brain-review:write` now also cover open proposals. A key that holds one of them can read the changed text of the proposals its creator may review, and with write it can prepare decisions. Revoke keys that should only see gaps. [Contract](CONTRACTS.md#3135-instituta_reviews-and-instituta_review_prepare)
 
 ## Native publishing
 

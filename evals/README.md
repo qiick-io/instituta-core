@@ -135,6 +135,17 @@ Results of 2026-12-23, as passed runs:
 
 The sample is small and invented, and the hostile texts are simple. The third row is a measurement and not a safeguard. The limits on what a call can do are the safeguard. The run uses the CLI account's quota, so it stays out of CI.
 
+## Review risk
+
+The [risk dataset](datasets/review-risk.yaml) holds invented proposals in English, Italian and German with the risk a reviewer should see. `php artisan test tests/Feature/ReviewDecisionsTest.php --filter='high-risk fixture'` sends them through the MCP tools.
+
+| Measure                              | Target |     Current |
+| ------------------------------------ | -----: | ----------: |
+| High-risk fixtures classified lower  |      0 | 0 (0 of 10) |
+| Ordinary fixtures classified as high |      0 |  0 (0 of 5) |
+
+The sample guards against regressions. It does not show that every risky text is found, so a person still reads the change.
+
 ## Lesson groups
 
 The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and every duplicate that differs only in punctuation. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.

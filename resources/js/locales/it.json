@@ -1233,8 +1233,8 @@
             "resourceLabel": "Client AI (server MCP) e API REST",
             "brainAccess": "Accesso al Brain",
             "brainAccessDescription": "Limita cosa può vedere questa chiave e per chi agisce nel Brain.",
-            "reviewResourceLabel": "Revisione delle lacune (strumenti MCP)",
-            "reviewScopeDescription": "Nessun accesso nega gli strumenti per le lacune. Lettura elenca le segnalazioni di questo ambito. Scrittura prepara le decisioni di revisione. Una persona le conferma. Una bozza con citazioni richiede anche Scrittura sul Brain e attende sempre un revisore connesso.",
+            "reviewResourceLabel": "Revisione con il tuo agente (strumenti MCP)",
+            "reviewScopeDescription": "Nessun accesso nega gli strumenti di revisione. Lettura elenca lacune e proposte aperte di questo ambito, con il testo modificato. Scrittura salva anche bozze con citazioni e prepara le decisioni di revisione. Non decide nulla: le confermi tu in Instituta. Una bozza con citazioni richiede anche Scrittura sul Brain.",
             "adminResourceLabel": "Amministrazione (strumenti MCP)",
             "adminScopeDescription": "Nessun accesso nega gli strumenti di amministrazione. Lettura elenca clienti, prodotti, persone con i loro ruoli, impostazioni, stato e attività recente dell’intera organizzazione. Scrittura inoltre crea e rinomina clienti, prodotti e aree, modifica alcune impostazioni e prolunga la conservazione del registro attività. Non può eliminare nulla, invitare persone, cambiare ruoli o accorciare la conservazione. Nessuno dei due restituisce segreti o indirizzi email. Usa una chiave separata per l’amministrazione.",
             "sourcesResourceLabel": "Fonti (strumenti MCP)",
@@ -1546,7 +1546,70 @@
                 "service": "Servizio"
             },
             "frontmatterHeading": "Modifiche ai metadati",
-            "frontmatterRemoved": "rimosso"
+            "frontmatterRemoved": "rimosso",
+            "risk": {
+                "label": "Rischio",
+                "all": "Tutti i rischi",
+                "high": "Rischio alto",
+                "medium": "Rischio medio",
+                "low": "Rischio basso",
+                "partial": "Il filtro per rischio controlla le 100 proposte aperte più recenti. Quelle precedenti non sono mostrate."
+            },
+            "effect": {
+                "publishes_in_instituta": "Pubblica in Instituta",
+                "opens_repository_change": "Apre una modifica nel repository"
+            },
+            "summary": {
+                "title": "Riepilogo calcolato",
+                "effect": "Se approvi",
+                "visibility": "Visibilità",
+                "visibilityLevel": {
+                    "public": "Pubblica",
+                    "internal": "Interna",
+                    "restricted": "Riservata"
+                },
+                "authority": "Come lo usano gli agenti",
+                "governing": "Regola o decisione da seguire",
+                "trust": {
+                    "authoritative": "Autorevole",
+                    "untrusted": "Solo come riscontro"
+                },
+                "reasons": "Perché questo rischio",
+                "links": "Nuovi link",
+                "commands": "Nuovi comandi",
+                "more_one": "e un altro",
+                "more_other": "e altri {{count}}",
+                "more_many": "e altri {{count}}",
+                "fromTo": "{{before}} → {{after}}"
+            },
+            "riskReason": {
+                "governing": "Modifica una regola o decisione che gli agenti seguono",
+                "authoritative": "Modifica un contenuto autorevole",
+                "classification_changed": "Modifica tipo, stato, gravità o affidabilità",
+                "visibility_changed": "Modifica chi può vederlo",
+                "area_changed": "Lo sposta in un’altra area",
+                "deletes": "Elimina un documento",
+                "restores": "Ripristina una versione precedente",
+                "hidden_characters": "Contiene caratteri nascosti, resi visibili nelle modifiche",
+                "commands": "Aggiunge comandi",
+                "embedded_content": "Aggiunge immagini o contenuti incorporati",
+                "citation_changed": "Una fonte citata è cambiata dopo il salvataggio della bozza",
+                "base_changed": "Il documento è cambiato dopo la stesura della proposta",
+                "path_taken": "Un altro documento usa già questo percorso",
+                "overlapping_proposal": "Un’altra proposta aperta modifica lo stesso contenuto",
+                "change_unavailable": "La modifica è troppo grande o incompleta per un confronto riga per riga",
+                "new_links": "Aggiunge link",
+                "updates_existing": "Modifica un documento esistente",
+                "no_verified_source": "Non ha una fonte verificata",
+                "other_type": "Non è una nota ordinaria",
+                "long_document": "È un documento lungo"
+            },
+            "explanation": {
+                "title": "Spiegazione AI",
+                "hint": "Invia il riepilogo e le righe modificate al provider AI di questa istanza. La risposta può essere errata e non cambia il rischio né la tua decisione.",
+                "action": "Spiega con l’AI",
+                "loading": "Sto spiegando…"
+            }
         },
         "graph": {
             "title": "Grafo nello scope",
@@ -2360,7 +2423,69 @@
             "gaps": "Lacune"
         },
         "proposalsDescription": "Modifiche inviate da agenti e persone. Le modifiche all’archivio nativo seguono la regola di pubblicazione dell’ambito. Le proposte per il repository richiedono una revisione sul web prima della creazione di un commit o di una pull request.",
-        "gapsDescription": "Ciò che gli agenti hanno trovato mancante, contraddittorio, poco chiaro o superato nel cervello. Trasforma una lacuna in proposta, oppure archiviala."
+        "gapsDescription": "Ciò che gli agenti hanno trovato mancante, contraddittorio, poco chiaro o superato nel cervello. Trasforma una lacuna in proposta, oppure archiviala.",
+        "decisions": {
+            "title": "Conferma le decisioni",
+            "description": "Il tuo agente ha preparato queste decisioni in base alle tue scelte. Controlla ogni modifica come la descrive Instituta, togli la spunta a ciò che non vuoi e conferma una sola volta con la passkey, oppure con password e codice di autenticazione.",
+            "closedDescription": "Decisioni preparate dal tuo agente.",
+            "preparedWith": "Preparate con la chiave {{key}}",
+            "expiresAt": "Conferma entro le {{time}}",
+            "nothingSelected": "Nessuna selezione",
+            "agentNote": "Nota preparata dall’agente",
+            "showChanges": "Mostra le modifiche in {{path}}",
+            "changesIn": "Modifiche in {{path}}",
+            "kind": {
+                "proposal": "Proposta",
+                "gap": "Segnalazione di lacuna"
+            },
+            "decision": {
+                "approve": "Approva",
+                "reject": "Rifiuta",
+                "dismiss": "Archivia"
+            },
+            "effect": {
+                "approve_one": "Approva {{count}}",
+                "approve_other": "Approva {{count}}",
+                "approve_many": "Approva {{count}}",
+                "reject_one": "Rifiuta {{count}}",
+                "reject_other": "Rifiuta {{count}}",
+                "reject_many": "Rifiuta {{count}}",
+                "dismiss_one": "Archivia {{count}}",
+                "dismiss_other": "Archivia {{count}}",
+                "dismiss_many": "Archivia {{count}}"
+            },
+            "result": {
+                "applied": "Eseguita",
+                "failed": "Non applicata",
+                "unticked": "Lasciata aperta"
+            },
+            "state": {
+                "waiting": "In attesa di te",
+                "confirmed": "Confermata",
+                "expired": "Scaduta",
+                "stale": "Superata"
+            },
+            "notice": {
+                "confirmed": "Le tue decisioni sono state applicate. Le voci non applicate o lasciate aperte attendono ancora la revisione.",
+                "expired": "Questo link è scaduto e nulla è stato applicato. Chiedi al tuo agente di preparare di nuovo le decisioni.",
+                "stale": "Qualcosa è cambiato dopo la preparazione di queste decisioni, quindi nulla è stato applicato. Chiedi al tuo agente di prepararle di nuovo.",
+                "changed": "Una modifica qui sotto non è più quella che hai scelto. Controlla le voci segnalate e chiedi al tuo agente di preparare di nuovo le decisioni.",
+                "blocked": "Non puoi confermare questo elenco così com’è. Le voci segnalate spiegano il motivo. Chiedi al tuo agente di preparare di nuovo le altre.",
+                "access_lost": "Non sei più owner di questo ambito, quindi non puoi confermare queste decisioni.",
+                "key_inactive": "La chiave che ha preparato queste decisioni non è più attiva. Preparale di nuovo con una chiave attiva."
+            },
+            "reason": {
+                "changed": "Modificata, decisa o rimossa dopo la tua scelta.",
+                "four_eyes": "È stata proposta con una tua chiave. Deve decidere un’altra persona.",
+                "permission": "Non puoi decidere questa proposta.",
+                "expired": "Questo gruppo di documenti è scaduto. Può solo essere rifiutato.",
+                "high_risk_alone": "Rischio alto. Va decisa da sola, in un elenco a parte.",
+                "forbidden": "La modifica non può più essere applicata con gli accessi attuali, per esempio perché la chiave che l’ha proposta è stata revocata.",
+                "stale_base": "Il documento è cambiato nel frattempo.",
+                "other": "La voce non è stata applicata e resta aperta. Aprila in Revisione per i dettagli.",
+                "change_unavailable": "Instituta non può mostrare qui la modifica completa. Decidila nella pagina della proposta o nel repository."
+            }
+        }
     },
     "groups": {
         "confirm": {
@@ -2868,7 +2993,8 @@
             "setupKey": "Chiave di configurazione"
         },
         "passkeyName": "Nome della passkey",
-        "deleteAccountDescription": "Conferma per eliminare definitivamente il tuo account. L’operazione non può essere annullata."
+        "deleteAccountDescription": "Conferma per eliminare definitivamente il tuo account. L’operazione non può essere annullata.",
+        "confirmDecisionsDescription": "Conferma una volta per applicare le decisioni selezionate."
     },
     "managePasskeys": {
         "title": "Passkey",

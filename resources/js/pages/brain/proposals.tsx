@@ -22,6 +22,8 @@ import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import proposalRoutes from '@/routes/review/proposals';
 import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
+import { ProposalRiskBadge } from '@/components/brain/proposal-summary';
+import type { ProposalRisk } from '@/components/brain/proposal-summary';
 import { ReviewTabs } from '@/components/brain/review-tabs';
 import { index as reviewIndex } from '@/routes/review';
 
@@ -41,6 +43,10 @@ type Props = {
     pagination: AdjacentPages;
     proposals: ProposalRow[];
     similarLessonCounts: Record<string, number>;
+    /** By proposal ID, for open proposals. */
+    risks: Record<string, ProposalRisk>;
+    riskFilter: ProposalRisk | null;
+    isRiskPartial: boolean;
     hasPerimeter: boolean;
     statusFilter: string;
     canDecide: boolean;
@@ -55,6 +61,9 @@ type Props = {
 export default function BrainProposals({
     proposals,
     similarLessonCounts,
+    risks,
+    riskFilter,
+    isRiskPartial,
     pagination,
     hasPerimeter,
     statusFilter,
@@ -91,12 +100,26 @@ export default function BrainProposals({
                 label: t(`brain.proposals.status.${status}`),
             })),
         },
+        ...(statusFilter === 'open'
+            ? [
+                  {
+                      key: 'risk',
+                      label: t('brain.proposals.risk.label'),
+                      type: 'select' as const,
+                      defaultValue: 'all',
+                      options: ['all', 'high', 'medium', 'low'].map((risk) => ({
+                          value: risk,
+                          label: t(`brain.proposals.risk.${risk}`),
+                      })),
+                  },
+              ]
+            : []),
     ];
 
     const applyFilterValues = (next: FilterValues): void => {
         const params = filterValuesToParams(statusFilters, next);
 
-        visit({ status: params.status ?? null });
+        visit({ status: params.status ?? null, risk: params.risk ?? null });
     };
 
     const onDebouncedSearch = useCallback(
@@ -110,11 +133,12 @@ export default function BrainProposals({
 
     const clearFilters = (): void => {
         setSearch('');
-        visit({ search: null, status: null });
+        visit({ search: null, status: null, risk: null });
     };
 
     // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
-    const hasActiveFilters = search.trim() !== '' || statusFilter !== 'open';
+    const hasActiveFilters =
+        search.trim() !== '' || statusFilter !== 'open' || riskFilter !== null;
     const isListEmpty = proposals.length === 0;
     // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
     const isFirstUse = proposals.length === 0 && !hasActiveFilters;
@@ -164,6 +188,16 @@ export default function BrainProposals({
             ),
         },
         {
+            id: 'risk',
+            header: t('brain.proposals.risk.label'),
+            cell: ({ row }) =>
+                risks[row.original.id] ? (
+                    <ProposalRiskBadge risk={risks[row.original.id]} />
+                ) : (
+                    '—'
+                ),
+        },
+        {
             id: 'path',
             header: t('brain.proposals.colPath'),
             meta: { cellClassName: 'max-w-[14rem] font-mono text-xs' },
@@ -193,7 +227,10 @@ export default function BrainProposals({
                                 'brain.proposals.searchPlaceholder',
                             )}
                             filters={statusFilters}
-                            values={{ status: statusFilter }}
+                            values={{
+                                status: statusFilter,
+                                risk: riskFilter ?? 'all',
+                            }}
                             onValuesChange={applyFilterValues}
                             // Clear all: every filter back to its default and the search emptied in ONE visit.
                             onClearAll={() => {
@@ -222,6 +259,11 @@ export default function BrainProposals({
                         scopeId={publishingScopeId}
                     />
                 )}
+                {isRiskPartial ? (
+                    <p className="mb-3 text-sm text-muted-foreground">
+                        {t('brain.proposals.risk.partial')}
+                    </p>
+                ) : null}
                 {!hasPerimeter ? (
                     <p className="text-sm text-muted-foreground">
                         {t('brain.scope.none')}

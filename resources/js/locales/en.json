@@ -1214,8 +1214,8 @@
             "resourceLabel": "AI clients (MCP server) and REST API",
             "brainAccess": "Brain access",
             "brainAccessDescription": "Limit what this key can see and who it acts as inside the Brain.",
-            "reviewResourceLabel": "Gap review (MCP tools)",
-            "reviewScopeDescription": "No access withholds the gap tools. Read lists gap reports in this scope. Write prepares review decisions. A person confirms them. A cited draft also needs Brain Write and always waits for a signed-in reviewer.",
+            "reviewResourceLabel": "Review with your agent (MCP tools)",
+            "reviewScopeDescription": "No access withholds the review tools. Read lists gaps and open proposals of this scope, with the changed text. Write also saves cited drafts and prepares review decisions. It decides nothing: you confirm them in Instituta. A cited draft also needs Brain Write.",
             "adminResourceLabel": "Administration (MCP tools)",
             "adminScopeDescription": "No access withholds the administration tools. Read lists clients, products, people with their roles, settings, health and recent activity of the whole organisation. Write also creates and renames clients, products and areas, changes some settings and extends activity log retention. It cannot delete anything, invite people, change roles or shorten retention. Neither returns secrets or email addresses. Use a separate key for administration.",
             "sourcesResourceLabel": "Sources (MCP tools)",
@@ -1519,7 +1519,69 @@
                 "service": "Service"
             },
             "frontmatterHeading": "Metadata changes",
-            "frontmatterRemoved": "removed"
+            "frontmatterRemoved": "removed",
+            "risk": {
+                "label": "Risk",
+                "all": "All risks",
+                "high": "High risk",
+                "medium": "Medium risk",
+                "low": "Low risk",
+                "partial": "The risk filter checks the 100 newest open proposals. Older ones are not shown."
+            },
+            "effect": {
+                "publishes_in_instituta": "Publishes in Instituta",
+                "opens_repository_change": "Opens a change in the repository"
+            },
+            "summary": {
+                "title": "Computed summary",
+                "effect": "If you approve",
+                "visibility": "Visibility",
+                "visibilityLevel": {
+                    "public": "Public",
+                    "internal": "Internal",
+                    "restricted": "Restricted"
+                },
+                "authority": "How agents use it",
+                "governing": "Rule or decision to follow",
+                "trust": {
+                    "authoritative": "Authoritative",
+                    "untrusted": "Evidence only"
+                },
+                "reasons": "Why this risk",
+                "links": "New links",
+                "commands": "New commands",
+                "more_one": "and {{count}} more",
+                "more_other": "and {{count}} more",
+                "fromTo": "{{before}} → {{after}}"
+            },
+            "riskReason": {
+                "governing": "Changes a rule or decision that agents follow",
+                "authoritative": "Changes authoritative content",
+                "classification_changed": "Changes the type, status, severity or trust",
+                "visibility_changed": "Changes who can see it",
+                "area_changed": "Moves it to another area",
+                "deletes": "Deletes a document",
+                "restores": "Restores an earlier version",
+                "hidden_characters": "Contains hidden characters, written out in the changes",
+                "commands": "Adds commands",
+                "embedded_content": "Adds images or embedded content",
+                "citation_changed": "A cited source changed since the draft was saved",
+                "base_changed": "The document changed since the proposal was written",
+                "path_taken": "Another document already uses this path",
+                "overlapping_proposal": "Another open proposal changes the same content",
+                "change_unavailable": "The change is too large or incomplete to compare line by line",
+                "new_links": "Adds links",
+                "updates_existing": "Changes an existing document",
+                "no_verified_source": "Has no verified source",
+                "other_type": "Is not an ordinary note",
+                "long_document": "Is a long document"
+            },
+            "explanation": {
+                "title": "AI explanation",
+                "hint": "Sends the summary and the changed lines to the AI provider of this instance. The answer can be wrong and does not change the risk or your decision.",
+                "action": "Explain with AI",
+                "loading": "Explaining…"
+            }
         },
         "graph": {
             "title": "Scoped graph",
@@ -2317,7 +2379,66 @@
             "gaps": "Gaps"
         },
         "proposalsDescription": "Changes submitted by agents and people. Native changes follow the scope’s publishing rule. Repository proposals require web review before a commit or pull request is created.",
-        "gapsDescription": "What agents found missing, contradictory, unclear or outdated in the brain. Turn a gap into a proposal, or dismiss it."
+        "gapsDescription": "What agents found missing, contradictory, unclear or outdated in the brain. Turn a gap into a proposal, or dismiss it.",
+        "decisions": {
+            "title": "Confirm decisions",
+            "description": "Your agent prepared these decisions from what you chose. Check each change as Instituta describes it, untick what you do not want, then confirm once with your passkey, or your password and an authenticator code.",
+            "closedDescription": "Decisions prepared by your agent.",
+            "preparedWith": "Prepared with the key {{key}}",
+            "expiresAt": "Confirm before {{time}}",
+            "nothingSelected": "Nothing selected",
+            "agentNote": "Note prepared by the agent",
+            "showChanges": "Show changes in {{path}}",
+            "changesIn": "Changes in {{path}}",
+            "kind": {
+                "proposal": "Proposal",
+                "gap": "Gap report"
+            },
+            "decision": {
+                "approve": "Approve",
+                "reject": "Reject",
+                "dismiss": "Dismiss"
+            },
+            "effect": {
+                "approve_one": "Approve {{count}}",
+                "approve_other": "Approve {{count}}",
+                "reject_one": "Reject {{count}}",
+                "reject_other": "Reject {{count}}",
+                "dismiss_one": "Dismiss {{count}}",
+                "dismiss_other": "Dismiss {{count}}"
+            },
+            "result": {
+                "applied": "Done",
+                "failed": "Not applied",
+                "unticked": "Left open"
+            },
+            "state": {
+                "waiting": "Waiting for you",
+                "confirmed": "Confirmed",
+                "expired": "Expired",
+                "stale": "Outdated"
+            },
+            "notice": {
+                "confirmed": "Your decisions were applied. Entries marked as not applied or left open still wait for review.",
+                "expired": "This link expired and nothing was applied. Ask your agent to prepare the decisions again.",
+                "stale": "Something changed after these decisions were prepared, so nothing was applied. Ask your agent to prepare them again.",
+                "changed": "A change below is no longer the one you chose. Check the marked entries, then ask your agent to prepare the decisions again.",
+                "blocked": "You cannot confirm this list as it is. The marked entries say why. Ask your agent to prepare the others again.",
+                "access_lost": "You are no longer an owner of this scope, so you cannot confirm these decisions.",
+                "key_inactive": "The key that prepared these decisions is no longer active. Prepare them again with an active key."
+            },
+            "reason": {
+                "changed": "Changed, decided or removed since you chose it.",
+                "four_eyes": "Your own key proposed this. Another person must decide it.",
+                "permission": "You may not decide this proposal.",
+                "expired": "This document batch expired. It can only be rejected.",
+                "high_risk_alone": "High risk. Decide it alone, in a set of its own.",
+                "forbidden": "The change can no longer be applied with the current access, for example because the proposing key was revoked.",
+                "stale_base": "The document changed in the meantime.",
+                "other": "The entry could not be applied and stays open. Open it under Review for details.",
+                "change_unavailable": "Instituta cannot show this change completely here. Decide it on its proposal page or in the repository."
+            }
+        }
     },
     "groups": {
         "confirm": {
@@ -2817,7 +2938,8 @@
             "setupKey": "Setup key"
         },
         "passkeyName": "Passkey name",
-        "deleteAccountDescription": "Confirm to permanently delete your account. This cannot be undone."
+        "deleteAccountDescription": "Confirm to permanently delete your account. This cannot be undone.",
+        "confirmDecisionsDescription": "Confirm once to apply the selected decisions."
     },
     "managePasskeys": {
         "title": "Passkeys",

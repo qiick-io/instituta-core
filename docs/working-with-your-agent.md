@@ -32,7 +32,7 @@ An agent cannot confirm its own work. Approval always happens in a signed-in bro
 
 1. The agent offers to go through what is open. It does not know yet whether anything is.
 2. You say yes. The agent lists the gaps with `instituta_gaps`, and can prepare answers that quote your sources.
-3. For proposals and lessons, the agent uses `instituta_reviews` and `instituta_review_prepare` when your version of Instituta offers them ([#784](https://github.com/qiick-io/instituta-core/issues/784)). Otherwise it gives you the link to **Review → Proposals**.
+3. For proposals, the agent reads you a summary that Instituta computed from each change, collects your choices and gives you one link. You confirm the whole list once with your passkey, or your password and an authenticator code. For lessons it gives you the link to **Review → Proposals**. [Reviewing proposals with your agent](organising-your-brain.md#reviewing-proposals-with-your-agent)
 4. You check the change itself and confirm in Instituta. The text an agent writes about a change is not evidence. The change and its quoted sources are.
 
 ## Set it up
@@ -40,7 +40,7 @@ An agent cannot confirm its own work. Approval always happens in a signed-in bro
 1. In **Settings → API keys**, create a key for the product, or connect your app and choose the permissions on the consent page.
    - **Brain Read** is enough to read and to report gaps.
    - Add **Brain Write** to let the agent propose changes and lessons.
-   - Add **Gap review (MCP tools)** to let it review with you. Only an owner of the scope can give this permission.
+   - Add **Review with your agent (MCP tools)** to let it review with you. Only an owner of the scope can give this permission.
 2. Select the product in the header and open **Settings → Agent lessons**. Turn on **Let agents propose lessons** and the events that should create a draft. You need to be an owner of the product.
 3. Keep short task records in the brain, such as ticket summaries. A lesson has to cite one that the agent can read. If the key is limited to folders, include `agent-lessons` and the folder of those records.
 4. Ask your agent for something. It starts with the brain.
@@ -57,7 +57,7 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **How many drafts can an agent create?** 3 automatic drafts a day for each person who issued keys, unless you change it, with at most 5 open at a time. The whole organisation is limited to 20 a day.
 
-**The agent never offers a review.** Its key needs **Gap review (MCP tools)**, and the creator of the key must still own the scope.
+**The agent never offers a review.** Its key needs **Review with your agent (MCP tools)**, and the creator of the key must still own the scope.
 
 **The agent does not propose lessons.** Check that the key belongs to the product itself, has Brain Write, and may use the `agent-lessons` folder, and that the event is switched on.
 

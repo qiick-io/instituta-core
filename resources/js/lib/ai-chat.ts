@@ -376,3 +376,18 @@ export async function draftProposalMarkdown(
 
     return ((await response.json()) as { markdown: string }).markdown;
 }
+
+/** Plain text about an open proposal from the instance's provider. It is not stored. */
+export async function explainProposal(proposalId: string): Promise<string> {
+    const response = await fetch(`/ai/proposals/${proposalId}/explanation`, {
+        method: 'POST',
+        headers: requestHeaders(),
+        credentials: 'same-origin',
+    });
+
+    if (!response.ok) {
+        throw new Error(await errorMessage(response));
+    }
+
+    return ((await response.json()) as { explanation: string }).explanation;
+}

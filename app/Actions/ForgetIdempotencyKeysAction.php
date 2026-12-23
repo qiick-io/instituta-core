@@ -10,6 +10,7 @@ use App\Models\GapReport;
 use App\Models\GapResolution;
 use App\Models\McpAdminChange;
 use App\Models\Proposal;
+use App\Models\ReviewDecisionSet;
 use App\Services\CredentialLockService;
 use Illuminate\Support\Facades\DB;
 
@@ -46,6 +47,7 @@ final class ForgetIdempotencyKeysAction
             ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id'))->update(['replay_hash' => null]);
         GapResolution::query()->whereIn('api_key_id', $apiKeyIds)->delete();
         McpAdminChange::query()->whereIn('api_key_id', $apiKeyIds)->delete();
+        ReviewDecisionSet::query()->whereIn('api_key_id', $apiKeyIds)->update(['idempotency_key' => null, 'idempotency_fingerprint' => null]);
         DB::table('agent_lesson_submissions')->whereNotNull('idempotency_key')
             ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id'))->delete();
 

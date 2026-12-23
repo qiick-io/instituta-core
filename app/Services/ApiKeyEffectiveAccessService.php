@@ -154,8 +154,8 @@ final readonly class ApiKeyEffectiveAccessService
         };
 
         $can .= match ($review) {
-            'write' => __(' It can list gap reports and save cited drafts or notes about them. A person confirms every draft.'),
-            'read' => __(' It can list gap reports.'),
+            'write' => __(' It can list gaps and open proposals with their changed text, save cited drafts and prepare review decisions. A person confirms every decision.'),
+            'read' => __(' It can list gaps and open proposals with their changed text.'),
             default => '',
         };
 
