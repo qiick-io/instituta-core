@@ -9,6 +9,7 @@ import {
     type TemplatesMap,
 } from '@/components/settings/mail-templates-editor';
 import AppLayout from '@/layouts/app-layout';
+import { edit as editProfile } from '@/routes/profile';
 import SettingsLayout from '@/layouts/settings/layout';
 import type { BreadcrumbItem } from '@/types';
 
@@ -37,6 +38,7 @@ export default function MailSettingsPage({
     const { t } = useTranslation();
 
     const breadcrumbs: BreadcrumbItem[] = [
+        { title: t('settingsNavigation.title'), href: editProfile() },
         {
             title: t('settings.mail.breadcrumb'),
             href: MAIL_HREF,

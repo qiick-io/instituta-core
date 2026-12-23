@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\ReconcileNativeSourcesAction;
+use App\Actions\RefreshClientTypeGroupsAction;
 use App\Actions\RollUpBrainUsageAction;
 use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
@@ -188,6 +189,8 @@ it('erases client A content and keys without touching client B or own company', 
         'client_type' => 'claude', 'target_product_id' => $productA->id, 'sections' => [$itemA->id => ['a'], $itemB->id => ['b']],
     ]);
     app(RollUpBrainUsageAction::class)->execute();
+    app(RefreshClientTypeGroupsAction::class)->execute();
+    $this->assertDatabaseCount('brain_client_type_groups', 1);
     $this->assertDatabaseHas('brain_call_days', ['product_id' => $productA->id, 'company_id' => $clientA->id]);
 
     $this->actingAs($user);
@@ -207,7 +210,10 @@ it('erases client A content and keys without touching client B or own company', 
     $this->assertDatabaseMissing('brain_call_days', ['company_id' => $clientA->id]);
     $this->assertDatabaseMissing('brain_item_days', ['item_id' => $itemA->id]);
     $this->assertDatabaseHas('brain_item_days', ['item_id' => $itemB->id]);
-    expect($wideCall->refresh()->target_product_id)->toBeNull();
+    // Its totals are gone, so it must not approve a client label either.
+    expect($wideCall->refresh()->target_product_id)->toBeNull()
+        ->and($wideCall->client_type)->toBeNull();
+    $this->assertDatabaseEmpty('brain_client_type_groups');
     // A later run cannot bring the erased totals back, even for calls it had not counted yet.
     app(RollUpBrainUsageAction::class)->execute();
     $this->assertDatabaseMissing('brain_call_days', ['product_id' => $productA->id]);

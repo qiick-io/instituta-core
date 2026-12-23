@@ -201,12 +201,14 @@ jobs:
           tests/Browser/AgentLessonEndingBrowserTest.php
           tests/Browser/AgentLessonSuspensionBrowserTest.php
           tests/Browser/DashboardKpiTilesBrowserTest.php
+          tests/Browser/BrainValueDashboardBrowserTest.php
           tests/Browser/McpOAuthConsentBrowserTest.php
           tests/Browser/ExplorerReadingBrowserTest.php
           tests/Browser/PasskeysSecurityBrowserTest.php
           tests/Browser/IdentityRecoveryBrowserTest.php
           tests/Browser/UserGroupBrowserTest.php
           tests/Browser/SidebarBadgeBrowserTest.php
+          tests/Browser/AgentLessonSettingsBrowserTest.php
 
       - name: Rendered UI parity (API key create drawer, #577 for the other surfaces)
         if: matrix.php == '8.4'
@@ -327,7 +329,7 @@ jobs:
   mysql-search:
     name: MySQL 8.4 search
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       mysql:
         image: mirror.gcr.io/library/mysql:8.4
@@ -419,7 +421,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Feature/GapReportTest.php tests/Feature/GapReviewToolsTest.php tests/Feature/BrainUsageHistoryTest.php tests/Mysql
+        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Feature/GapReportTest.php tests/Feature/GapReviewToolsTest.php tests/Feature/BrainUsageHistoryTest.php tests/Feature/BrainValueDashboardTest.php tests/Mysql
 
       - name: Agent lesson trust eval on MySQL
         env:

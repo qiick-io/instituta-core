@@ -42,6 +42,10 @@ Run the normal upgrade. It adds columns to `contract_calls` and creates the dail
 
 **Brain calls are now deleted after 13 months.** They were kept for the organisation's lifetime before. Session replay and the personal data export no longer show older calls. Export them before upgrading if you must keep them longer. A call is deleted only after the daily totals include it. Daily totals are kept for 25 months. The scheduler runs `instituta:roll-up-brain-stats` every hour and `instituta:prune-brain-stats` every day. Use `php artisan instituta:prune-brain-stats --dry-run` to see what a prune would delete.
 
+## Brain value dashboard
+
+Run `php artisan migrate`. It adds `brain_client_type_groups` and one index each on `brain_item_days`, `proposals` and `gap_reports`. The **Value** and **Activity** tabs of the Dashboard read the daily totals, so they need the scheduler. They show data from the day recording started. Items count as never used only after 90 measured days.
+
 ## Agent lesson recall
 
 Run the normal upgrade, then run `php artisan instituta:backfill-account-erasure` to remove lesson records linked to accounts already erased. Reviewers can read retained older lessons in **Review → Proposals**. An approval from before pinned evidence was required is ineligible for recall. Submit a fresh draft with current task records to replace it. Product recall defaults to off. Use `php artisan instituta:lesson-recall <product-uuid> on` for an opted-in product or `off` to stop recall. For an activity-scoped pilot key, set `--lesson-activity` when issuing a product credential through `instituta:key:create`.

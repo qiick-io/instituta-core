@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\RefreshClientTypeGroupsAction;
 use App\Actions\RollUpBrainUsageAction;
 use Illuminate\Console\Command;
 
@@ -14,9 +15,10 @@ final class InstitutaRollUpBrainStatsCommand extends Command
 
     protected $description = 'Add new brain calls to the daily usage totals';
 
-    public function handle(RollUpBrainUsageAction $rollUp): int
+    public function handle(RollUpBrainUsageAction $rollUp, RefreshClientTypeGroupsAction $groups): int
     {
         $this->info("Rolled up {$rollUp->execute()} calls.");
+        $groups->execute();
 
         return self::SUCCESS;
     }

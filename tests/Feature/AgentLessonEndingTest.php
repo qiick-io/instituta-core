@@ -11,6 +11,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\StatsPeriodData;
 use App\Enums\AgentLessonDeliveryStateEnum;
 use App\Enums\AgentLessonOutcomeEnum;
 use App\Enums\AgentLessonSignalEnum;
@@ -34,6 +35,7 @@ use App\Services\AgentLessonEffectService;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
+use App\Services\Dashboard\BrainReviewMetricsService;
 use App\Services\Evals\LessonReplayService;
 use App\Services\GapReportQueryService;
 use App\Services\PersonalDataExportService;
@@ -355,6 +357,9 @@ it('closes a lesson fixed at the source even when its evidence was corrected', f
     endLesson($lesson, ['decision' => 'fixed_at_source', 'note' => 'The help article states the condition.', 'reference' => $this->evidence['item_id']])
         ->assertSessionHasNoErrors();
     $this->assertDatabaseHas('agent_lesson_endings', ['lesson_id' => $lesson->id, 'ending' => 'fixed_at_source', 'reference_item_id' => $this->evidence['item_id']]);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($this->principal, ScopeTypeEnum::Product, $this->product->id);
+    $states = app(BrainPerimeterActorResolverService::class)->forRecipient($this->owner, fn () => app(BrainReviewMetricsService::class)->lessons($perimeter, new StatsPeriodData(7), null));
+    expect($states[0])->toMatchArray(['active' => 0, 'expired' => 0, 'suspended' => 0]);
     $this->assertDatabaseHas('activity_log', ['event' => 'lesson.fixed_at_source', 'subject_id' => $lesson->proposal_id]);
 
     $export = app(PersonalDataExportService::class)->export($this->owner, 'profile')['packages']['instituta']['agent_lesson_endings']['rows'];

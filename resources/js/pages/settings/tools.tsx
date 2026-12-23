@@ -6,6 +6,7 @@ import Heading from '@/components/heading';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { edit as editAiTools } from '@/routes/ai-settings/tools';
+import { edit as editProfile } from '@/routes/profile';
 
 /**
  * AI → Tools: write-tool and approval controls are not configurable yet.
@@ -15,7 +16,12 @@ export default function AiToolsSettingsPage() {
     const title = t('settingsNavigation.items.tools');
 
     return (
-        <AppLayout breadcrumbs={[{ title, href: editAiTools.url() }]}>
+        <AppLayout
+            breadcrumbs={[
+                { title: t('settingsNavigation.title'), href: editProfile() },
+                { title, href: editAiTools.url() },
+            ]}
+        >
             <SettingsLayout>
                 <Head title={title} />
                 <h1 className="sr-only">{title}</h1>
