@@ -531,6 +531,8 @@ it('hides groups and counts from other products and organisations', function ():
 });
 
 it('measures review minutes without a lesson, reviewer or time of day', function (): void {
+    // The clock runs until the first travel, so a second could pass inside the first review.
+    $this->freezeSecond();
     $manual = submittedDraft(MANUAL + ['situation' => 'Preparing a renewal offer for a customer.']);
     $first = submittedDraft();
     $second = submittedDraft(['takeaway' => 'Leave the condition to the linked article.']);
