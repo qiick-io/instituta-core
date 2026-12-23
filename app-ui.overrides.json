@@ -12,5 +12,6 @@
     "resources/js/components/step-up-dialog.tsx": "Adopts the one-dialog radio-card step-up choice from merged app-ui #493 while the registry pin stays at aa56c0d. Drop when the pin includes that change.",
     "resources/js/components/layout/card-table-scroll.tsx": "Optional `label` and HTML attributes for distinct scroll landmarks when several tables share a view (matches Excuba #506 / app-ui #476). Drop when the registry pin includes the prop.",
     "resources/js/components/sidebar-unread-badge.tsx": "Centres the unread count on the nav label and keeps the icon-only badge on the icon corner (qiick-io/app-ui#496). Drop when the standards pin includes that registry change.",
-    "resources/js/components/breadcrumbs.tsx": "Below sm the breadcrumb is a single link back to the nearest ancestor on another URL (qiick-io/app-ui#143). Drop when the registry pin includes that change."
+    "resources/js/components/breadcrumbs.tsx": "Below sm the breadcrumb is a single link back to the nearest ancestor on another URL (qiick-io/app-ui#143). Drop when the registry pin includes that change.",
+    "resources/js/components/settings-form-actions.tsx": "Shows the saved message without a fade, which axe fails for low contrast while it runs (qiick-io/app-ui#504). Drop when the registry pin includes that change."
 }

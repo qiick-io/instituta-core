@@ -118,7 +118,8 @@ final class BrainHealthService
     }
 
     /**
-     * Links to brain files the index cannot resolve. External URLs and links to non-markdown
+     * Links to brain files that resolve to no item the reader can open. A hidden target counts as
+     * missing, so the check never tells that it exists. External URLs and links to non-markdown
      * files (images, PDFs) are not checked.
      *
      * @param  Collection<int, Item>  $items
@@ -129,8 +130,8 @@ final class BrainHealthService
         $itemsById = $items->keyBy('id');
 
         return array_values($itemsById->keys()->chunk(BrainMapService::ITEM_ID_BATCH_SIZE)
-            ->flatMap(static fn (Collection $ids): Collection => ItemLink::query()->whereIn('from_item_id', $ids)->whereNull('to_item_id')->get())
-            ->filter(static fn (ItemLink $link): bool => self::isInternalTarget($link->target))
+            ->flatMap(static fn (Collection $ids): Collection => ItemLink::query()->whereIn('from_item_id', $ids)->get(['from_item_id', 'to_item_id', 'target'])
+                ->filter(static fn (ItemLink $link): bool => ! $itemsById->has($link->to_item_id ?? '') && self::isInternalTarget($link->target)))
             ->map(function (ItemLink $link) use ($itemsById): array {
                 /** @var Item $item */
                 $item = $itemsById->get($link->from_item_id);
@@ -140,8 +141,8 @@ final class BrainHealthService
                     'warning',
                     $item,
                     $item->path,
-                    'Link to "'.$link->target.'" points to no file in the brain.',
-                    'Correct the link to an existing path, or create the missing entry.',
+                    'Link to "'.$link->target.'" points to no entry you can open.',
+                    'Correct the link to an existing path, or create the missing entry. An entry outside your access counts as missing.',
                 );
             })
             ->all());
