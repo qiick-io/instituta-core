@@ -391,7 +391,7 @@ The decision operation was retired before the beta API contract freeze. Its comp
 
 For an agent that finds something missing or wrong but cannot write the fix (#229).
 
-**Body:** `kind` (`missing`: nothing answers the question; `contradiction`: two entries disagree; `unclear`; `outdated`), `summary` (one line, required), `question` (what led there), `related` (at most 10 `{item, anchor?}`, item by id, stable_key or path).
+**Body:** `kind` (`missing`: nothing answers the question; `contradiction`: two entries disagree; `unclear`; `outdated`), `summary` (one line, required), `question` (what led there), `related` (at most 10 `{item, anchor?}`, item by id, stable_key or path). `summary` and `question` have at most 2,000 characters, `item` 512 and `anchor` 255. A longer value returns `validation_failed`.
 
 **Behaviour:** open to any key with `brain:read`, guests included: a report changes nothing in the brain. Related items and anchors must be inside the reporter's perimeter (otherwise `not_found`, and nothing is stored), so a report never names what the reporter cannot read. The report is stored for the scope, the organisation's users are notified, and the scope's **owners** see it on the Gaps page, where they turn it into a proposal (the propose drawer, prefilled; storing the proposal closes the report as `converted`) or dismiss it. Audited like every call.
 
