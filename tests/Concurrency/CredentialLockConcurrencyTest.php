@@ -8,6 +8,7 @@ use App\Actions\DeleteUserAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
+use App\Actions\RefreshClientTypeGroupsAction;
 use App\Actions\RevokeApiKeyAction;
 use App\Actions\RollUpBrainUsageAction;
 use App\Actions\RotateApiKeyAction;
@@ -395,6 +396,61 @@ it('leaves no usage totals of a client when its offboarding waited on the rollup
     expect($result['outcome'])->toBe('ok:'.$fixture['product']->id)
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
         ->and(DB::table('brain_call_days')->count())->toBe(0);
+});
+
+/** Three people used one label for the client only, so its erasure takes the approval away. */
+function concurrencyApprovedClientType(): OffboardingRequest
+{
+    $fixture = concurrencyClientWithSource();
+    $source = $fixture['source'];
+    $product = Product::factory()->create(['company_id' => $source->company_id]);
+    foreach (range(1, 3) as $person) {
+        ContractCall::factory()->create([
+            'principal_id' => Principal::factory()->create(['organisation_id' => $source->organisation_id, 'user_id' => User::factory()])->id,
+            'organisation_id' => $source->organisation_id, 'scope_id' => $source->organisation_id, 'target_product_id' => $product->id,
+            'tool_or_endpoint' => 'instituta_context', 'client_type' => 'claude', 'sections' => [],
+        ]);
+    }
+    app(RollUpBrainUsageAction::class)->execute();
+
+    return $fixture['request'];
+}
+
+it('restores no client label approval when the refresh waited on an offboarding', function (): void {
+    $request = concurrencyApprovedClientType();
+    app(RefreshClientTypeGroupsAction::class)->execute();
+    expect(DB::table('brain_client_type_groups')->pluck('display', 'client_type')->all())->toBe(['claude' => 'own']);
+    DB::table('brain_client_type_groups')->delete();
+
+    $result = raceSessions(
+        fn () => app(ClientErasureService::class)->erase($request),
+        function (): string {
+            app(RefreshClientTypeGroupsAction::class)->execute();
+
+            return 'refreshed';
+        },
+    );
+
+    expect($result['outcome'])->toBe('ok:refreshed')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(DB::table('brain_client_type_groups')->count())->toBe(0);
+});
+
+it('removes a client label approval when the offboarding waited on the refresh', function (): void {
+    $request = concurrencyApprovedClientType();
+
+    $result = raceSessions(
+        fn () => app(RefreshClientTypeGroupsAction::class)->execute(),
+        function () use ($request): string {
+            app(ClientErasureService::class)->erase($request);
+
+            return 'erased';
+        },
+    );
+
+    expect($result['outcome'])->toBe('ok:erased')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(DB::table('brain_client_type_groups')->count())->toBe(0);
 });
 
 /**

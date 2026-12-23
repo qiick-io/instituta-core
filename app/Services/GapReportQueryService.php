@@ -9,11 +9,14 @@ use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Models\GapReport;
 use App\Models\Item;
+use App\Models\Proposal;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Collection as SupportCollection;
 
 /**
  * Gap reports of the perimeter's own scope (#229), for the owners' Gaps page, within its area
@@ -79,13 +82,39 @@ final class GapReportQueryService
         }
 
         if ($productId !== null && $productId !== $perimeter->scopeId) {
-            $query->whereExists($this->visibleReference(
-                Item::query()->withinPerimeter($perimeter)->select('id')->where('items.product_id', $productId),
-                $query->getModel()->getConnection()->getDriverName(),
-            ));
+            $this->whereNamesProduct($query, $perimeter, $productId);
         }
 
         return $this->filterVisibleRelated($perimeter, $query->latest()->orderByDesc('id')->limit($limit)->get());
+    }
+
+    /**
+     * Kinds and dates of the reports still open, and of those created, decided or fixed since a
+     * moment, for the owners' statistics. Never their text or reporter.
+     *
+     * @return SupportCollection<int, \stdClass>
+     */
+    public function datesSince(PerimeterData $perimeter, CarbonImmutable $since, ?string $productId = null): SupportCollection
+    {
+        $query = $this->visibilityQuery($perimeter, GapReport::query()->where(static fn (Builder $relevant) => $relevant
+            ->where('status', GapReportStatusEnum::Open)->orWhere('created_at', '>=', $since)->orWhere('decided_at', '>=', $since)
+            // A fix can go live long after its gap became a proposal.
+            ->orWhereIn('proposal_id', Proposal::query()->select('id')->where('merged_at', '>=', $since)->orWhere('decided_at', '>=', $since))));
+
+        if ($productId !== null && $productId !== $perimeter->scopeId) {
+            $this->whereNamesProduct($query, $perimeter, $productId);
+        }
+
+        return $query->toBase()->get(['kind', 'status', 'created_at', 'decided_at', 'proposal_id']);
+    }
+
+    /** @param Builder<GapReport> $query */
+    private function whereNamesProduct(Builder $query, PerimeterData $perimeter, string $productId): void
+    {
+        $query->whereExists($this->visibleReference(
+            Item::query()->withinPerimeter($perimeter)->select('id')->where('items.product_id', $productId),
+            $query->getModel()->getConnection()->getDriverName(),
+        ));
     }
 
     /**

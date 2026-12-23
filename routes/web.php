@@ -41,6 +41,7 @@ use App\Http\Controllers\Brain\SourceSyncController;
 use App\Http\Controllers\Brain\SourceTrustController;
 use App\Http\Controllers\Brain\TablesController;
 use App\Http\Controllers\Brain\UpdateAgentLessonSuspensionController;
+use App\Http\Controllers\BrainValueController;
 use App\Http\Controllers\BrandingController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GlobalSearchController;
@@ -92,6 +93,8 @@ Route::middleware('throttle:organisation-invitations')->group(function (): void 
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
+    Route::get('dashboard/value', [BrainValueController::class, 'value'])->name('dashboard.value');
+    Route::get('dashboard/activity', [BrainValueController::class, 'activity'])->name('dashboard.activity');
 
     Route::get('notifications', [NotificationController::class, 'index'])
         ->name('notifications.index');
