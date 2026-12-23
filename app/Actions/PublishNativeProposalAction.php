@@ -116,6 +116,7 @@ final readonly class PublishNativeProposalAction
         if ($isDelete) {
             $lesson?->delete();
             $item->delete();
+            WithdrawUnsupportedGapDraftsAction::afterRemoval();
         } elseif ($lesson !== null && $reviewerId !== null && $reviewedPolicy !== null) {
             $lesson->forceFill(['item_id' => $item->id, 'native_revision_id' => $revision->id]);
             $lessons->recordApproval($lesson, $reviewerId, $reviewedPolicy, $note);
@@ -147,6 +148,7 @@ final readonly class PublishNativeProposalAction
             'materialised_at' => now(),
             'item_revision_id' => $revision->id,
             'body' => null,
+            'replay_hash' => null,
         ])->save();
 
         if ($directActor !== null) {

@@ -101,6 +101,9 @@ final class CreateBrainApiKeyAction
             if ($data->sourcesScope !== null) {
                 $scopes[] = $data->sourcesScope->value;
             }
+            if ($data->reviewScope !== null) {
+                $scopes[] = $data->reviewScope->value;
+            }
             if ($data->canPublish) {
                 $scopes[] = ApiKeyScopeEnum::BrainPublish->value;
             }

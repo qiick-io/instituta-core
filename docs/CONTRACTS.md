@@ -13,7 +13,7 @@ Everything is scoped by the caller's **perimeter**. Nothing accepts a scope wide
 | REST | `/api/v1/…` | Bearer API keys |
 | Artisan reader | `php artisan instituta:read --path=<repo> …` | Local folder; no key |
 
-The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Credential submissions that affect governing native content or increase document trust wait for signed-in review in both Direct modes. Git-backed writes go through the repository review and materialisation flow.
+The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. `brain-review:read` and `brain-review:write` add the MCP [gap tools](#3132-instituta_gaps-and-instituta_gap_resolve). Write includes read, existing keys receive neither, and only an owner of the scope can issue them. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Credential submissions that affect governing native content or increase document trust wait for signed-in review in both Direct modes. Git-backed writes go through the repository review and materialisation flow.
 
 OAuth uses PKCE S256 and validates the `APP_URL/mcp` audience on every call. The grant's access ceiling is intersected with the human owner's current perimeter. Access tokens default to 15 minutes. The caller chooses whether to allow proposals when consenting to a connection.
 
@@ -119,11 +119,13 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 | Propose write | `instituta_propose` | `POST /proposals` | — |
 | List proposals | `instituta://proposals/page/{cursor}{?status,limit}` | `GET /proposals` | — |
 | Report a gap | `instituta_feedback` | `POST /gaps` | — |
+| List and open gaps (owners) | `instituta_gaps` | — | — |
+| Save a cited gap draft or a missing answer (owners) | `instituta_gap_resolve` | — | — |
 | Brain health (owners) | `instituta://health` | `GET /health/brain` | `validate` (one folder) |
 
 OpenAPI 3.1 lives at `resources/openapi/instituta-v1.yaml` and is served at `GET /api/v1/openapi.json` with a route-coverage test.
 
-The six HTTP MCP tools advertise JSON output schemas and operation hints. The four read tools are read-only and idempotent. Proposals and feedback create review records, so clients should ask before calling either. Proposal decisions are unavailable over MCP.
+The HTTP MCP tools advertise JSON output schemas and operation hints. The read tools, including `instituta_gaps`, are read-only and idempotent. Proposals, feedback and gap results create review records, so clients should ask before calling them. Proposal decisions are unavailable over MCP.
 
 Read the discovery map at `instituta://map`. The catalog and proposal page templates take `first` and then the returned `next_cursor` with the same filters. Both accept a `limit` from 1 to 100 and default to 25. Catalog status values are `active`, `draft`, `deprecated` and `superseded`. Proposal status values are `open`, `accepted` and `rejected`. Encode each item reference or table key as a URI path segment. Resource views use the active freeze when one applies.
 
@@ -413,6 +415,38 @@ What the last syncs left wrong in the perimeter (#231), for **owner** keys (othe
 
 The web dashboard shows the same list and counts to owners.
 
+### 3.13.2 `instituta_gaps` and `instituta_gap_resolve`
+
+Owners work through reported gaps from their own agent (#753). Both tools are MCP only. The credential needs the scope and the person who created it must currently own the credential's scope. Anyone else gets `forbidden`, and discovery hides the tools. A record is visible only when the credential and its creator can both read it. An unknown, closed or hidden gap ID refuses the whole call with `not_found`. Unknown arguments return `validation_failed`, and errors never repeat submitted values.
+
+**`instituta_gaps`** needs `brain-review:read`. It takes either filters (`kind`, `product_id`, `cursor`, `limit` from 1 to 25, default 10) or `gap_ids` (1 to 25).
+
+- `groups` holds each group's `lead_gap_id` (the oldest report), `gap_ids`, `kind`, `reports`, `reporters`, `first_reported_at`, `last_reported_at`, the lead's `summary`, `duplicate_gap_ids`, `maybe_related_gap_ids` (reserved, empty for now), `triage` (the last recorded result) and `draft_proposal_id`. The most reported group comes first. Counts order the list and are not evidence.
+- `next_cursor` continues with the same filters. `has_older_reports` is true when only the 500 newest reports were grouped.
+- With `gap_ids`, `gaps` adds each summary, question and visible related item, and `answer_candidates` adds up to five sections from keyword search with their `section_hash` and citation.
+
+Grouping uses no model. Reports are duplicates when kind, normalised summary and visible related items match. A report joins a group when the kind matches the lead and they share at least 70% of their distinct words, or at least 50% and a related item. A group holds at most 25 reports. Groups are computed for the caller and have no stored ID.
+
+**`instituta_gap_resolve`** needs `brain-review:write`. It takes `gap_ids` (1 to 25 open gaps), `outcome`, and optional `could_answer_principal_id` and `could_answer_role` (80 characters).
+
+| `outcome` | Also send | Result |
+|---|---|---|
+| `draft` (also needs `brain:write`) | `change`: `action` (`create` or `update`), `path`, `title`, `body`, and for an update `source_id` with the same base values as `instituta_propose`. `citations`: 1 to 10 of `item_id`, `anchor`, `section_hash` and `quote` (300 characters). | `proposal_id`, `status`, `review_url` and `routing_reason: "gap_draft_requires_review"` |
+| `unanswered` | `missing`: one line of up to 280 characters | A note for the owners. A later result replaces it. |
+
+- A draft always waits for a signed-in reviewer, in every publishing mode and with `brain-publish:write`. The gaps convert in the transaction that accepts it. A rejection leaves them open.
+- A new document goes to the native store as an untrusted note. Rules and decisions cannot be targets, and `change` accepts no type, trust, severity, visibility, area or frontmatter.
+- Each quote must appear word for word in a current section that the caller can read. The draft's own target and agent lessons are not enough as the only evidence. A stale section returns `stale_base`.
+- A draft is refused when a cited item has a narrower audience than its target: a narrower visibility or scope, or an area or folder outside the limits of a person, agent or group whose grant reaches the target.
+- A draft, its proposal and the item it publishes stay readable only for callers who can read every cited item. Other callers, including narrower API keys, get the same answer as for an unknown item or proposal. This applies to every read surface and to later versions of the item. Listings, results and retries do not reveal a hidden draft. A draft can draw on at most 100 items, including the sources of the items it cites. Lists and searches evaluate the newest 5,000 source records of the organisation and leave out derived text with older ones, which stays readable by exact ID, key or path.
+- When a cited item is removed, a waiting draft is withdrawn: its status becomes `rejected`, its text is deleted and the gaps stay open.
+- Acceptance and repository materialisation check again that the target is not a rule or a decision.
+- One open draft per gap. Another call returns `invalid_change` with the existing proposal ID. A draft the caller cannot read does not count: the gap then behaves exactly like one without a draft, and both drafts wait for review.
+- Limits: 10 calls per minute for each key and each creator, and 20 open gap drafts per creator, shared by all their keys, and 100 per organisation, which counts only drafts the caller can read. A limit returns `rate_limited`.
+- An `Idempotency-Key` header with a UUID makes a call retryable for that credential. The same arguments return the current state of the first result. Different arguments return `idempotency_payload_mismatch`.
+
+All stored text is returned with `trust: "untrusted"`. Every call writes an activity entry with the tool, outcome, credential, creator and record IDs, and never text.
+
 ## 4. Errors
 
 Every error carries a stable machine **code**: REST answers `{"message": "…", "error": "…"}` (plus `errors` on validation), an MCP tool error starts with `[error]` (`[stale_base] The content changed …`), and the MCP transport's JSON-RPC auth errors carry it in `error.data.error`. Branch on the error, never on the message: messages may be reworded or translated, codes never change once released.
@@ -421,7 +455,7 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 |---|---|---|---|
 | `unauthenticated` | 401 | Missing, invalid, revoked or expired key; inactive principal or an inactive owner up its principal chain | Stop and ask for a valid key. |
 | `forbidden` | 403 | Refused for another reason | Stop; report the message. |
-| `ability_missing` | 403 | The key lacks `brain:read` or `brain:write` | Ask for a key with the ability; do not retry. |
+| `ability_missing` | 403 | The key lacks `brain:read`, `brain:write` or a `brain-review` scope the tool needs | Ask for a key with the ability; do not retry. |
 | `write_disabled` | 403 | Unused (legacy kill-switch code); prefer `ability_missing` / `guest_refused` | Upgrade clients that still branch on it. |
 | `guest_refused` | 403 / 422 | Guest keys cannot write or decide proposals | Read only. |
 | `not_found` | 404 | Unknown id, or outside the perimeter (no cross-tenant leak) | Re-search or re-list; never guess ids. |

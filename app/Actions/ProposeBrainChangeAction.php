@@ -60,6 +60,14 @@ use Qiick\Access\SuperAdminMutex;
  */
 final class ProposeBrainChangeAction
 {
+    /** A draft made from a gap: it never publishes directly and never replays an ordinary proposal. */
+    public const string GAP_DRAFT_SURFACE = 'mcp-gap-draft';
+
+    public const string GAP_DRAFT_REQUIRES_REVIEW = 'gap_draft_requires_review';
+
+    /** Matching drafts authorised by one query while the publication lock is held. */
+    public const int REPLAY_CHUNK = 25;
+
     public function __construct(
         private readonly ContractAuditService $audit = new ContractAuditService,
         private readonly ActivityEventLoggerService $activity = new ActivityEventLoggerService,
@@ -201,15 +209,19 @@ final class ProposeBrainChangeAction
             $base = $item === null ? null : $this->resolveBase($payload, $item);
             $this->assertHasContent($payload);
 
+            $hasHiddenOccupant = false;
             if ($isNative && ! $isRestore) {
                 $existing = app(NativeProposalIntakeService::class)->validate($payload, $source, $item);
+                // A queued draft for a path that a hidden item holds is stored, and replayed, like any
+                // other: only the reviewer learns of the conflict.
+                $hasHiddenOccupant = $existing !== null && ! app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, recordIds: [$existing->id])->exists();
                 if ($isCreate && $surface === 'mcp' && ! $shouldDeferNativePublication && $lockedKey !== null) {
-                    $replay = $this->replayNativeCreate($perimeter, $lockedKey, $payload, $source, $existing, $publishing);
+                    $replay = $this->replayNativeCreate($perimeter, $lockedKey, $payload, $source, $hasHiddenOccupant ? null : $existing, $publishing);
                     if ($replay !== null) {
                         return $replay;
                     }
                 }
-                if ($existing !== null) {
+                if ($existing !== null && ! $hasHiddenOccupant) {
                     throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The proposal conflicts with the current destination.');
                 }
                 $this->assertNativeArea($perimeter, $payload, $item);
@@ -246,6 +258,7 @@ final class ProposeBrainChangeAction
                 'base_section_hash' => $base['base_section_hash'] ?? null,
                 'idempotency_key' => $binding?->key,
                 'idempotency_fingerprint' => $binding?->fingerprint,
+                'replay_hash' => $isNative && $isCreate && $lesson === null && $apiKey !== null ? $payload->replayHash() : null,
             ]);
 
             if ($lesson !== null) {
@@ -267,15 +280,24 @@ final class ProposeBrainChangeAction
             // One commit with the proposal and its Idempotency-Key, so a failure leaves nothing a retry could duplicate (#379).
             $this->recordOpened($proposal, $perimeter, $apiKey, $payload, $surface, $actor, $organisationId);
 
+            if ($surface === self::GAP_DRAFT_SURFACE) {
+                $proposal->forceFill(['native_routing_reason' => self::GAP_DRAFT_REQUIRES_REVIEW])->save();
+            }
+
             if ($isNative) {
-                $current = $publishing->currentItem($proposal, $source);
+                $current = $publishing->currentItem($proposal, $source, isOccupantIgnored: $hasHiddenOccupant);
                 if ($isRestore) {
                     $restored = $publishing->restoreTarget($proposal, $source, $current);
                     $proposal->forceFill(['area' => $restored['target']->getRawOriginal('area')])->save();
                 }
                 $author = $publishing->author($proposal, $source, $current, $lockedKey);
-                $reason = $publishing->routingReason($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter']);
+                $reason = $surface === self::GAP_DRAFT_SURFACE ? self::GAP_DRAFT_REQUIRES_REVIEW
+                    : $publishing->routingReason($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter']);
                 $proposal->forceFill(['native_routing_reason' => $reason])->save();
+                if ($hasHiddenOccupant && $publishing->isDirectReason($reason)) {
+                    // Paths are unique, so an immediate publication cannot succeed or be postponed unnoticed.
+                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The proposal conflicts with the current destination.');
+                }
                 if (! $shouldDeferNativePublication && $publishing->isDirectReason($reason)) {
                     app(PublishNativeProposalAction::class)->execute($proposal, $source, $current, directActor: $lockedKey ?? $author['person']);
                 }
@@ -342,13 +364,22 @@ final class ProposeBrainChangeAction
         ?Item $item,
         NativePublishingPolicyService $publishing,
     ): ?Proposal {
-        $candidates = Proposal::query()->visibleIn($perimeter)
+        $candidates = Proposal::query()->useWritePdo()
             ->where('api_key_id', $key->id)->where('proposed_by_principal_id', $perimeter->principalId)
-            ->where('source_id', $source->id)->where('action', ProposalActionEnum::Create)->whereNull('batch_id')
-            ->where('title', $payload->title)->where('path', $payload->pathFor(true))->where('area', $payload->areaFor(true));
+            ->where('source_id', $source->id)->where('action', ProposalActionEnum::Create)->whereNull('batch_id');
 
         if ($item === null) {
-            $candidates->where('status', ProposalStatusEnum::Open)->where('body', $payload->body);
+            // The hash finds the same content by index, so no draft is loaded to compare it under the lock.
+            $candidates->where('replay_hash', $payload->replayHash())->where('status', ProposalStatusEnum::Open);
+            $proposal = null;
+            // Every match is authorised before one is chosen, so a hidden one never stands in for a readable one.
+            foreach ($candidates->select('id')->lazyById(self::REPLAY_CHUNK)->chunk(self::REPLAY_CHUNK) as $matches) {
+                $ids = array_values($matches->map(static fn (Proposal $match): string => $match->id)->all());
+                $proposal = Proposal::query()->useWritePdo()->visibleIn($perimeter, $ids)->orderBy('proposals.id')->first();
+                if ($proposal !== null) {
+                    break;
+                }
+            }
         } else {
             // Publication clears the draft body. Compare the canonical Markdown from the live create revision.
             $revision = app(BrainPerimeterQueryService::class)->restrict(ItemRevision::query(), $perimeter)
@@ -359,19 +390,17 @@ final class ProposeBrainChangeAction
                 return null;
             }
 
-            $candidates->whereKey($revision->getRawOriginal('proposal_id'))->where('item_revision_id', $revision->id)
-                ->where('materialisation_status', ProposalMaterialisationStatusEnum::Applied);
+            $published = $candidates->whereKey($revision->getRawOriginal('proposal_id'))->where('item_revision_id', $revision->id)
+                ->where('materialisation_status', ProposalMaterialisationStatusEnum::Applied)->first();
+            $isSame = $published !== null && $published->title === $payload->title && $published->path === $payload->pathFor(true)
+                && $published->area === $payload->areaFor(true) && $published->frontmatter_changes == $payload->nativeMetadata();
+            $proposal = $isSame ? Proposal::query()->useWritePdo()->visibleIn($perimeter, [$published->id])->first() : null;
         }
-
-        // SQL collations may consider different titles, areas or text equal.
-        $proposal = $candidates->lazyById()->first(fn (Proposal $candidate): bool => $candidate->title === $payload->title
-            && $candidate->path === $payload->pathFor(true) && $candidate->area === $payload->areaFor(true)
-            && $candidate->frontmatter_changes == $payload->nativeMetadata() && ($item !== null || $candidate->body === $payload->body));
         if ($proposal === null) {
             return null;
         }
 
-        $current = $publishing->currentItem($proposal, $source, isReplayingCreate: $item !== null);
+        $current = $publishing->currentItem($proposal, $source, isReplayingCreate: $item !== null, isOccupantIgnored: $item === null);
         $publishing->author($proposal, $source, $current, $key);
         $this->audit->record('instituta_propose', $perimeter, $key, [$proposal->id]);
 
@@ -426,6 +455,7 @@ final class ProposeBrainChangeAction
         $this->audit->record(
             toolOrEndpoint: match ($surface) {
                 'mcp' => 'instituta_propose',
+                self::GAP_DRAFT_SURFACE => ResolveGapAction::TOOL,
                 'web' => 'POST /review/proposals',
                 default => 'POST /proposals',
             },

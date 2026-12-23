@@ -1,0 +1,205 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Mcp\Tools\Http;
+
+use App\Actions\ProposeBrainChangeAction;
+use App\Actions\ResolveGapAction;
+use App\Data\IdempotencyKeyData;
+use App\Data\McpReviewActorData;
+use App\Data\ProposeBrainChangeData;
+use App\Data\ResolveGapData;
+use App\Enums\ApiKeyScopeEnum;
+use App\Enums\ContractErrorCodeEnum;
+use App\Enums\GapTriageOutcomeEnum;
+use App\Enums\ProposalActionEnum;
+use App\Enums\ProposalStatusEnum;
+use App\Exceptions\ContractException;
+use App\Http\Requests\Api\ProposeBrainChangeRequest;
+use App\Mcp\Concerns\RunsReviewToolTrait;
+use App\Mcp\Support\HttpBrainContext;
+use App\Services\BrainWriteGateService;
+use App\Services\GapGroupingService;
+use App\Services\IdempotencyKeyService;
+use App\Services\Mcp\McpActingCredentialService;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Arr;
+use Illuminate\Validation\Rule;
+use InvalidArgumentException;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\ResponseFactory;
+use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Attributes\Name;
+use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+
+/** Saves a cited draft for review, or what is missing, for gaps the agent worked on (#753). */
+#[Name('instituta_gap_resolve')]
+#[Description('Record what you found for up to 25 open gaps on one topic. outcome draft saves a change with 1 to 10 citations: every fact must come from a cited section, and each quote is checked word for word. The draft always waits for a signed-in reviewer and is never published by this tool. It cannot change rules, decisions, trust or frontmatter. outcome unanswered saves one line on what is missing and who could answer. Use it when no source answers or sources disagree. The gaps stay open. Needs brain-review:write, plus brain:write for a draft, and the person who created the key must own the scope. Ask the person before calling it. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
+#[IsReadOnly(false)]
+#[IsDestructive(false)]
+#[IsIdempotent(false)]
+#[IsOpenWorld(false)]
+class InstitutaGapResolveTool extends Tool
+{
+    use RunsReviewToolTrait;
+
+    private const int CALLS_PER_MINUTE = 10;
+
+    private const int MAX_CITATIONS = 10;
+
+    private const int MAX_QUOTE_CHARACTERS = 300;
+
+    private const int MAX_MISSING_CHARACTERS = 280;
+
+    private const int MAX_ROLE_CHARACTERS = 80;
+
+    /** One visible line: no line breaks, control or direction-changing characters. */
+    private const string ONE_LINE = 'regex:/\A[^\p{C}\p{Zl}\p{Zp}]+\z/u';
+
+    /** Type, trust, severity, visibility and frontmatter are deliberately not offered. */
+    private const array CHANGE_FIELDS = ['action', 'source_id', 'path', 'title', 'body', 'section_anchor', 'base_content_hash', 'base_section_hash', 'base_revision_id'];
+
+    public function __construct(
+        private readonly ResolveGapAction $resolve,
+        private readonly McpActingCredentialService $credentials,
+        private readonly BrainWriteGateService $writeGate = new BrainWriteGateService,
+    ) {}
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'gap_ids' => $schema->array()->items($schema->string()->format('uuid'))->min(1)->max(GapGroupingService::MAX_GROUP_SIZE)
+                ->description('Open gaps from instituta_gaps. You may combine groups about the same topic.')->required(),
+            'outcome' => $schema->string()->enum(GapTriageOutcomeEnum::class)->required(),
+            'change' => $schema->object([
+                'action' => $schema->string()->enum(['create', 'update'])->required(),
+                'source_id' => $schema->string()->format('uuid')->description('Required for an update. Omit it for a create, which goes to the native store.'),
+                'path' => $schema->string()->description('Relative Markdown path. For an update, the current path of the item.')->required(),
+                'title' => $schema->string()->required(),
+                'body' => $schema->string()->description('Markdown without frontmatter: the whole text, or with section_anchor that section including its heading line.')->required(),
+                'section_anchor' => $schema->string()->description('Edit only this section (update only).'),
+                'base_content_hash' => $schema->string()->description('origin.content_hash of the item you read, for a whole-file update.'),
+                'base_section_hash' => $schema->string()->description('section_hash of the section you read, for a section edit.'),
+                'base_revision_id' => $schema->string()->format('uuid')->description('Revision UUID, required for a native update.'),
+            ])->withoutAdditionalProperties()->description('Only with outcome draft.'),
+            'citations' => $schema->array()->items($schema->object([
+                'item_id' => $schema->string()->format('uuid')->required(),
+                'anchor' => $schema->string()->required(),
+                'section_hash' => $schema->string()->description('section_hash of the section you read.')->required(),
+                'quote' => $schema->string()->max(self::MAX_QUOTE_CHARACTERS)->description('Exact text from the section Markdown.')->required(),
+            ])->withoutAdditionalProperties())->min(1)->max(self::MAX_CITATIONS)->description('Only with outcome draft.'),
+            'missing' => $schema->string()->max(self::MAX_MISSING_CHARACTERS)->description('Only with outcome unanswered: one line on what no source says.'),
+            'could_answer_principal_id' => $schema->string()->format('uuid')->description('Optional person with access to the scope. Nobody is contacted.'),
+            'could_answer_role' => $schema->string()->max(self::MAX_ROLE_CHARACTERS)->description('Optional role, for example "sales lead".'),
+        ];
+    }
+
+    public function outputSchema(JsonSchema $schema): array
+    {
+        return [
+            'outcome' => $schema->string()->enum(GapTriageOutcomeEnum::class)->required(),
+            'gap_ids' => $schema->array()->items($schema->string())->required(),
+            'proposal_id' => $schema->string()->description('Only for a draft.'),
+            'status' => $schema->string()->enum(ProposalStatusEnum::class)->description('open for a new draft. A retry returns the current status.'),
+            'review_url' => $schema->string()->description('Give this link to a reviewer.'),
+            'routing_reason' => $schema->string()->enum([ProposeBrainChangeAction::GAP_DRAFT_REQUIRES_REVIEW]),
+        ];
+    }
+
+    public function handle(Request $request, HttpBrainContext $brain): Response|ResponseFactory
+    {
+        return $this->runReviewTool($request, function (McpReviewActorData $actor, array $arguments) use ($brain): array {
+            /** @var array{gap_ids: non-empty-list<string>, outcome: string, change?: array<string, string|null>|null, citations?: list<array{item_id: string, anchor: string, section_hash: string, quote: string}>, missing?: string, could_answer_principal_id?: string|null, could_answer_role?: string|null} $arguments Validated by argumentRules(). */
+            $outcome = GapTriageOutcomeEnum::from($arguments['outcome']);
+            $refusal = $outcome === GapTriageOutcomeEnum::Draft ? $this->writeGate->refusal($actor->key, $actor->keyPerimeter, 'mcp') : null;
+            if ($refusal !== null) {
+                throw $refusal;
+            }
+
+            // Both limits, so neither another person's key nor a rotated one raises them.
+            foreach (['key:'.$actor->key->id, 'creator:'.$actor->person->id] as $subject) {
+                $this->credentials->hitLimit('mcp-gap-resolve:'.$subject, self::CALLS_PER_MINUTE, 'Too many gap results.');
+            }
+
+            $change = $arguments['change'] ?? null;
+            $payload = new ResolveGapData(
+                $arguments['gap_ids'],
+                $outcome,
+                $change === null ? null : ProposeBrainChangeData::fromInput([
+                    ...$change,
+                    // Without a source, the destination is the native store, never a repository.
+                    ...($change['action'] === ProposalActionEnum::Create->value && ($change['source_id'] ?? null) === null ? ['target' => 'native'] : []),
+                ]),
+                $arguments['citations'] ?? [],
+                $arguments['missing'] ?? null,
+                $arguments['could_answer_principal_id'] ?? null,
+                $arguments['could_answer_role'] ?? null,
+            );
+
+            try {
+                return $this->resolve->execute($actor, $payload, $this->idempotency($arguments),
+                    fn (array $result) => $this->auditCall($brain, 'ok', $result['gap_ids'], $result['proposal_id'] ?? null));
+            } catch (ContractException $exception) {
+                throw $exception;
+            } catch (InvalidArgumentException) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The change is not valid. Re-read the item and try again.');
+            }
+        });
+    }
+
+    protected function requiredScope(): ApiKeyScopeEnum
+    {
+        return ApiKeyScopeEnum::BrainReviewWrite;
+    }
+
+    protected function argumentRules(): array
+    {
+        $isDraft = 'outcome,'.GapTriageOutcomeEnum::Draft->value;
+        $isUnanswered = 'outcome,'.GapTriageOutcomeEnum::Unanswered->value;
+        $change = Arr::only((new ProposeBrainChangeRequest)->rules(), self::CHANGE_FIELDS);
+
+        return [
+            'gap_ids' => ['required', 'array', 'list', 'min:1', 'max:'.GapGroupingService::MAX_GROUP_SIZE],
+            'gap_ids.*' => ['required', 'string', 'uuid', 'distinct:ignore_case'],
+            'outcome' => ['required', 'string', Rule::enum(GapTriageOutcomeEnum::class)],
+            'change' => ['required_if:'.$isDraft, 'prohibited_unless:'.$isDraft, 'array:'.implode(',', self::CHANGE_FIELDS)],
+            ...Arr::prependKeysWith([
+                ...$change,
+                'action' => ['required_with:change', 'string', Rule::in([ProposalActionEnum::Create->value, ProposalActionEnum::Update->value])],
+                'source_id' => ['required_if:change.action,update', 'nullable', 'string', 'uuid'],
+                'title' => ['required_with:change', 'string', 'max:255'],
+                'path' => ['required_with:change', 'string', 'max:512'],
+                'body' => ['required_with:change', 'string'],
+            ], 'change.'),
+            'citations' => ['required_if:'.$isDraft, 'prohibited_unless:'.$isDraft, 'array', 'list', 'min:1', 'max:'.self::MAX_CITATIONS],
+            'citations.*' => ['required', 'array:item_id,anchor,section_hash,quote'],
+            'citations.*.item_id' => ['required', 'string', 'uuid'],
+            'citations.*.anchor' => ['required', 'string', 'max:255'],
+            'citations.*.section_hash' => ['required', 'string', 'size:64'],
+            'citations.*.quote' => ['required', 'string', 'max:'.self::MAX_QUOTE_CHARACTERS],
+            'missing' => ['required_if:'.$isUnanswered, 'prohibited_unless:'.$isUnanswered, 'string', 'max:'.self::MAX_MISSING_CHARACTERS, self::ONE_LINE],
+            'could_answer_principal_id' => ['nullable', 'string', 'uuid'],
+            'could_answer_role' => ['nullable', 'string', 'max:'.self::MAX_ROLE_CHARACTERS, self::ONE_LINE],
+        ];
+    }
+
+    /** @param array<string, mixed> $arguments */
+    private function idempotency(#[\SensitiveParameter] array $arguments): ?IdempotencyKeyData
+    {
+        $header = trim((string) request()->header(IdempotencyKeyService::HEADER));
+        if ($header === '') {
+            return null;
+        }
+
+        $key = app(IdempotencyKeyService::class)->canonicalKey($header)
+            ?? throw new ContractException(ContractErrorCodeEnum::IdempotencyKeyInvalid, 'The Idempotency-Key must be a UUID.');
+
+        return new IdempotencyKeyData($key, hash_hmac('sha256', json_encode($arguments, JSON_THROW_ON_ERROR), config()->string('app.key')));
+    }
+}

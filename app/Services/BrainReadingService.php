@@ -132,7 +132,7 @@ final class BrainReadingService
      */
     public function find(PerimeterData $perimeter, string $id): ?Item
     {
-        return Item::firstMatchingReference(Item::query()->withinPerimeter($perimeter), $id, $perimeter);
+        return app(ItemReferenceService::class)->named($perimeter, $id)->first();
     }
 
     /**

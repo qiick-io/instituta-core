@@ -67,6 +67,19 @@ final readonly class BrainGrantService
             ->where('subject_kind', 'group')->where('user_group_id', $group->id));
     }
 
+    /**
+     * Every live grant of people, agents and groups. A credential ceiling only narrows its owner's
+     * grants, so it is not an audience of its own.
+     *
+     * @return Collection<int, BrainGrantData>
+     */
+    public function audienceIn(string $organisationId): Collection
+    {
+        return $this->display($this->active($organisationId)
+            ->whereNotExists(static fn (Builder $ceilings): Builder => $ceilings->selectRaw('1')->from('api_keys')
+                ->whereColumn('api_keys.ceiling_principal_id', 'grants.principal_id')));
+    }
+
     /** @return Collection<int, BrainGrantData> */
     public function covering(Principal $principal, ScopeTypeEnum $scopeType, string $scopeId): Collection
     {

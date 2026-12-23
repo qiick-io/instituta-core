@@ -7,24 +7,14 @@ namespace App\Models\Concerns;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Support\IndexStringService;
 use App\Models\ItemAlias;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\ItemReferenceService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 
 /** Reference resolution shared by live items and immutable revisions. */
 trait MatchesItemReferenceTrait
 {
-    /**
-     * An authorized exact UUID wins without sorting every path that could name it.
-     * Keep the normal lookup as a fallback for documents named after a UUID.
-     *
-     * @param  Builder<static>  $query
-     */
-    public static function firstMatchingReference(Builder $query, string $reference, PerimeterData $perimeter): ?static
-    {
-        return (Str::isUuid($reference) ? (clone $query)->find($reference) : null)
-            ?? $query->matchingReference($reference, $perimeter)->first();
-    }
-
     /**
      * The items a reference names (an id, a stable key or a path), best match first, so `first()`
      * is the item the reference means (#328).
@@ -55,7 +45,7 @@ trait MatchesItemReferenceTrait
         // Alias paths are not UUIDs. Skipping them on id lookups avoids nesting a second and third
         // full perimeter evaluation inside the item query (SQLite parser stack overflow with the
         // credential-aware grant SQL from laravel-access #141).
-        $aliases = ($perimeter === null || $isUuid) ? null : ItemAlias::query()->withinPerimeter($perimeter)
+        $aliases = ($perimeter === null || $isUuid) ? null : app(BrainPerimeterQueryService::class)->restrict(ItemAlias::query(), $perimeter, recordIds: app(ItemReferenceService::class)->aliasIds($perimeter, $reference))
             ->join('vault_versions as alias_vault', 'alias_vault.id', '=', 'item_aliases.vault_version_id')
             ->whereColumn('item_aliases.item_id', $qualifiedIdentity)->whereIn('path', [$reference, $storedPath])
             ->when($maximumSequence !== null, fn (Builder $historical) => $historical->where('alias_vault.sequence', '<=', $maximumSequence));

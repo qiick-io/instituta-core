@@ -7,10 +7,13 @@ use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\ProvisionNativeSourceAction;
+use App\Actions\RevokeApiKeyAction;
 use App\Actions\RollUpBrainUsageAction;
 use App\Actions\RotateApiKeyAction;
 use App\Actions\SaveRoleAction;
 use App\Actions\SyncPermissionsAction;
+use App\Actions\WithdrawUnsupportedGapDraftsAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -18,14 +21,21 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\OffboardingStatusEnum;
 use App\Enums\PermissionEnum;
+use App\Enums\ProposalActionEnum;
+use App\Enums\ProposalStatusEnum;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
+use App\Enums\SourceProviderEnum;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContractCall;
+use App\Models\GapReport;
+use App\Models\Item;
+use App\Models\ItemSection;
 use App\Models\OffboardingRequest;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Proposal;
 use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
@@ -35,12 +45,14 @@ use App\Services\ClientErasureService;
 use App\Services\ClientExportService;
 use App\Services\Mcp\McpOAuthGrantService;
 use App\Services\PrincipalLifecycleService;
+use App\Services\SessionPerimeterService;
 use App\Services\StepUp\StepUpActionService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
@@ -642,3 +654,126 @@ it('lets a role-only change and a group change that names the same role wait for
     expect($result['outcome'])->toStartWith('ok:')
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS);
 });
+
+/** An open gap, a source that answers it, and a call that saves a draft at the given path. @return array{Organisation, Item, Closure(string): string} */
+function concurrencyGapDraft(): array
+{
+    config(['instituta.mcp.enabled' => true]);
+    Queue::fake();
+    $organisation = Organisation::factory()->create();
+    $owner = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $native = app(ProvisionNativeSourceAction::class)->execute($organisation, $owner);
+    $item = Item::factory()->for($native)->create(['organisation_id' => $organisation->id]);
+    $section = ItemSection::factory()->for($item)->create(['markdown' => 'Refunds take 30 days.']);
+    $gapReport = GapReport::query()->create([
+        'organisation_id' => $organisation->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id,
+        'kind' => 'missing', 'status' => 'open', 'summary' => 'Refund period', 'reported_by_principal_id' => $principal->id,
+    ]);
+    $plain = app(CreateApiKeyAction::class)->execute(
+        principal: $principal, name: 'gap agent', scopeType: ScopeTypeEnum::Organisation, scopeId: $organisation->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, scopes: ['brain:read', 'brain:write', 'brain-review:write'], createdBy: $owner,
+    )['plain'];
+    $draft = fn (string $path): string => (string) test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => [
+        'name' => 'instituta_gap_resolve',
+        'arguments' => [
+            'gap_ids' => [$gapReport->id], 'outcome' => 'draft',
+            'change' => ['action' => 'create', 'title' => 'Refunds', 'path' => $path, 'body' => 'Refunds take 30 days.'],
+            'citations' => [['item_id' => $item->id, 'anchor' => $section->anchor, 'section_hash' => ItemSection::hashOf($section->markdown), 'quote' => '30 days']],
+        ],
+    ]], ['Authorization' => 'Bearer '.$plain, 'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25'])
+        ->json('result.content.0.text');
+
+    return [$organisation, $item, $draft];
+}
+
+it('saves one draft when two calls answer the same gap at once', function (): void {
+    [$organisation, , $draft] = concurrencyGapDraft();
+    $first = '';
+    $result = raceSessions(function () use ($draft, &$first): void {
+        $first = $draft('first.md');
+    }, fn (): string => $draft('second.md'));
+
+    expect($first)->toContain('gap_draft_requires_review')
+        ->and($result['outcome'])->toStartWith('ok:[invalid_change]')
+        ->and(Proposal::query()->where('organisation_id', $organisation->id)->count())->toBe(1);
+});
+
+it('decides a repository gap draft without a deadlock against a gap result', function (): void {
+    Queue::fake();
+    $organisation = Organisation::factory()->create();
+    $owner = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $source = Source::factory()->for($organisation)->create();
+    $proposal = Proposal::factory()->create(['organisation_id' => $organisation->id, 'scope_id' => $organisation->id, 'source_id' => $source->id]);
+    $this->actingAs($owner)->withSession([
+        SessionPerimeterService::SESSION_SCOPE_TYPE => 'organisation', SessionPerimeterService::SESSION_SCOPE_ID => $organisation->id,
+    ]);
+
+    // A gap result takes the organisation, then reads the draft of the gap. The decision must wait before it holds the draft.
+    $result = raceSessions(
+        fn () => Organisation::query()->lockForUpdate()->findOrFail($organisation->id),
+        fn (): string => (string) $this->patch(route('review.proposals.update', $proposal), ['status' => 'rejected'])->getStatusCode(),
+        fn () => Proposal::query()->sharedLock()->findOrFail($proposal->id),
+    );
+
+    expect($result['outcome'])->toBe('ok:302')->and($proposal->fresh()?->status->value)->toBe('rejected');
+});
+
+it('withdraws a draft whose source is removed while it is being saved', function (): void {
+    [$organisation, $item, $draft] = concurrencyGapDraft();
+    $saved = '';
+
+    // The citation holds the source row, so the removal waits and then finds the committed draft.
+    $result = raceSessions(function () use ($draft, &$saved): void {
+        $saved = $draft('first.md');
+    }, function () use ($item): string {
+        return (string) DB::transaction(function () use ($item): int {
+            Item::query()->whereKey($item->id)->lockForUpdate()->get();
+            WithdrawUnsupportedGapDraftsAction::afterRemoval();
+
+            return Item::query()->whereKey($item->id)->delete();
+        });
+    });
+
+    $proposal = Proposal::query()->where('organisation_id', $organisation->id)->sole();
+    expect($saved)->toContain('gap_draft_requires_review')->and($result['outcome'])->toBe('ok:1')
+        ->and($proposal->status->value)->toBe('rejected')->and($proposal->body)->toBeNull();
+});
+
+it('refuses a draft that waited on the removal of its source', function (): void {
+    [$organisation, $item, $draft] = concurrencyGapDraft();
+
+    $result = raceSessions(
+        function () use ($organisation, $item): void {
+            Organisation::query()->lockForUpdate()->findOrFail($organisation->id);
+            Item::query()->whereKey($item->id)->delete();
+        },
+        fn (): string => $draft('first.md'),
+    );
+
+    expect($result['outcome'])->toStartWith('ok:[')->and(Proposal::query()->where('organisation_id', $organisation->id)->exists())->toBeFalse();
+});
+
+it('lets a revocation win over the replay hash upgrade, whichever starts first', function (bool $isUpgradeFirst): void {
+    ['key' => $key, 'organisation' => $organisation] = concurrencyAgentWithKey();
+    $source = Source::factory()->for($organisation)->create(['provider' => SourceProviderEnum::Native]);
+    $proposal = Proposal::factory()->for($organisation)->for($source)->create(['scope_id' => $organisation->id, 'api_key_id' => $key->id,
+        'action' => ProposalActionEnum::Create, 'status' => ProposalStatusEnum::Open]);
+    $hash = fn (): ?string => DB::table('proposals')->where('id', $proposal->id)->value('replay_hash');
+    $held = null;
+    $upgrade = function () use ($hash, &$held): void {
+        (require database_path('migrations/2026_12_22_210000_add_replay_hash_to_proposals.php'))->up();
+        $held = $hash();
+    };
+    $revoke = function () use ($key): void {
+        app(RevokeApiKeyAction::class)->execute($key);
+    };
+
+    $result = $isUpgradeFirst ? raceSessions($upgrade, $revoke) : raceSessions($revoke, $upgrade);
+
+    // The upgrade did write a hash when it came first. The revocation waited for it, then cleared it.
+    expect($result['outcome'])->toBe('ok:')->and($held !== null)->toBe($isUpgradeFirst)
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and($hash())->toBeNull()->and($key->fresh()?->revoked_at)->not->toBeNull();
+})->with(['upgrade first' => true, 'revocation first' => false]);

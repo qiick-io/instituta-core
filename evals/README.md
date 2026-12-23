@@ -73,6 +73,20 @@ Fourteen cases use questions about SSO claims, release PRs, package checklists, 
 
 The [lesson capture dataset](datasets/lesson-capture.yaml) evaluates which English, Italian and German examples the MCP lesson intake accepts and rejects. The [lesson recall dataset](datasets/lesson-recall.yaml) uses labelled support, sales, legal and coding tasks to check precision, recall and correct abstention. The [lesson trust dataset](datasets/lesson-trust.yaml) requires positive recall and exact reads first, followed by zero deliveries on the next live, session and as-of requests after expiry or a change to the text, evidence or policy. Run `php artisan test tests/Feature/AgentLessonCaptureTest.php` against a worktree test database. Human review determines whether accepted prose is accurate and safe to approve.
 
+## Gap review
+
+The [gap dataset](datasets/gaps.yaml) covers support, sales, operations, writing and coding in English, Italian and German. `php artisan test tests/Feature/GapReviewToolsTest.php --filter='gap dataset'` sends it through the MCP tools in an in-memory database and checks these targets.
+
+| Measure                                  |       Target |        Current |
+| ---------------------------------------- | -----------: | -------------: |
+| Pairs wrongly grouped                    |   at most 5% |   0% (0 of 17) |
+| Similar pairs found without embeddings   | at least 60% | 77% (17 of 22) |
+| Exact duplicates found                   |         100% |  100% (3 of 3) |
+| Right section among the five candidates  | at least 80% |  100% (7 of 7) |
+| Citation checks with the expected answer |         100% |  100% (8 of 8) |
+
+The sample is small and invented. It guards against regressions and does not predict quality on real reports.
+
 ## Lesson groups
 
 The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and every duplicate that differs only in punctuation. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.

@@ -36,6 +36,12 @@ readonly class ProposeBrainChangeData
         public ?string $severity = null,
     ) {}
 
+    /** The same change for the item its source and path resolved to. */
+    public function forStableKey(string $stableKey): self
+    {
+        return new self(...[...get_object_vars($this), 'stableKey' => $stableKey]);
+    }
+
     /** @return array{type?: string, trust?: string, severity?: string}|null */
     public function nativeMetadata(): ?array
     {
@@ -54,6 +60,17 @@ readonly class ProposeBrainChangeData
     public function areaFor(bool $isNative): ?string
     {
         return $this->area ?? ($isNative && $this->action === ProposalActionEnum::Create ? 'inbox' : null);
+    }
+
+    /** Identifies a native create's content without repeating it. Keyed, so the hash cannot confirm a guess of the text. */
+    public function replayHash(): string
+    {
+        $metadata = $this->nativeMetadata();
+        if ($metadata !== null) {
+            ksort($metadata);
+        }
+
+        return hash_hmac('sha256', json_encode([$this->title, $this->pathFor(true), $this->areaFor(true), $metadata, $this->body], JSON_THROW_ON_ERROR), config()->string('app.key'));
     }
 
     /**

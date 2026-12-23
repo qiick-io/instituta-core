@@ -19,6 +19,7 @@ use App\Services\ActivityEventLoggerService;
 use App\Services\ContractAuditService;
 use App\Services\CredentialLockService;
 use App\Services\IdempotencyKeyService;
+use App\Services\ItemReferenceService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
 use Illuminate\Support\Facades\DB;
@@ -125,7 +126,7 @@ final readonly class ReportGapAction
     private function relatedEntry(PerimeterData $perimeter, string $itemReference, ?string $anchor): array
     {
         return $this->entryFor(
-            Item::query()->withinPerimeter($perimeter)->matchingReference($itemReference, $perimeter)->first(),
+            app(ItemReferenceService::class)->named($perimeter, $itemReference)->first(),
             $itemReference,
             $anchor,
         );
