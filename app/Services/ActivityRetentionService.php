@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Actions\RecordActivityPurgeAction;
+use App\Actions\PurgeActivityAction;
 use App\Models\Activity;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Artisan;
@@ -32,27 +32,15 @@ final class ActivityRetentionService
     public function __construct(private readonly SettingsRepositoryService $settings) {}
 
     /**
-     * Puts the saved policy in the config the package reads. The maximum age goes on each log that
-     * has rows, never on `audit.retention_days`: raising that floor would leave the entry limit
-     * nothing to delete.
+     * Puts the saved policy in the config the package reads. The maximum age never goes on
+     * `audit.retention_days`: raising that floor would leave the entry limit nothing to delete.
      */
     public function applyPolicy(): void
     {
-        $maximumAgeDays = $this->settings->activityRetentionDays();
-        $logs = [];
-
-        foreach (Activity::query()->toBase()->distinct()->pluck('log_name') as $logName) {
-            $logName = strtolower(trim((string) $logName));
-
-            if ($logName !== '') {
-                $logs[$logName] = ['max_age_days' => max($maximumAgeDays, Audit::retentionPolicy($logName)->minimumAgeDays)];
-            }
-        }
-
         config(['audit.retention' => [
             'keep_latest' => $this->settings->activityKeepLatest(),
+            'max_age_days' => $this->settings->activityRetentionDays(),
             'max_rows' => $this->settings->activityMaxRows(),
-            'logs' => $logs,
         ]]);
     }
 
@@ -72,13 +60,13 @@ final class ActivityRetentionService
     }
 
     /**
-     * The last scheduled purge, from the entry RecordActivityPurgeAction wrote; null before the first.
+     * The last scheduled purge, from the entry PurgeActivityAction wrote; null before the first.
      *
      * @return array{at: string|null, isSuccessful: bool, deletedRows: int|null, isOverLimit: bool}|null
      */
     public function lastPurge(): ?array
     {
-        $activity = Activity::query()->where('event', RecordActivityPurgeAction::EVENT)->latest('created_at')->latest('id')->first();
+        $activity = Activity::query()->where('event', PurgeActivityAction::EVENT)->latest('created_at')->latest('id')->first();
 
         if (! $activity instanceof Activity) {
             return null;

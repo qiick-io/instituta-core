@@ -15,9 +15,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
-use Qiick\Audit\Services\ActivityHashService;
-use Qiick\Audit\Services\RetentionPurgeService;
+use Qiick\Audit\Audit;
 use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Throwable;
@@ -43,8 +41,6 @@ class UpgradeCommand extends Command
     protected $description = 'Run post-fetch upgrade steps (migrate, permissions sync, queue restart). Never use create-project to update.';
 
     private const int SCHEMA_DRIFT_EXIT_CODE = 3;
-
-    private const int PREFLIGHT_LOCK_SECONDS = 10;
 
     private const array PACKAGE_CHECKS = [
         'access:check' => 'Access',
@@ -164,19 +160,16 @@ class UpgradeCommand extends Command
         return self::SUCCESS;
     }
 
-    /**
-     * shortcut: uses two internal classes of laravel-audit, because audit:check also needs the
-     * migrated table. Replace them when a release has a public check without it (rc.7).
-     */
     private function assertAuditEnvironment(): void
     {
         // Also the previous keys: pending erasures are encrypted with APP_KEY, even beside a dedicated audit key.
         Crypt::encryptString('preflight');
-        ActivityHashService::fromConfig(config());
-        $lock = RetentionPurgeService::retentionLock('instituta:upgrade-preflight:'.Str::uuid(), self::PREFLIGHT_LOCK_SECONDS);
 
-        if (! $lock->get() || ! $lock->release()) {
-            throw new RuntimeException('The cache store (CACHE_STORE) could not take and release a lock.');
+        // The table is checked last, and the migrations may still have to complete it. audit:check covers it afterwards.
+        $problem = Audit::readiness()->problems[0] ?? null;
+
+        if ($problem !== null && ! str_starts_with($problem, 'The activity_log table ')) {
+            throw new RuntimeException($problem);
         }
 
         if (Schema::hasTable('activity_log')) {

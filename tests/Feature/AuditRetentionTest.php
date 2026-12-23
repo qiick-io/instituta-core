@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Actions\RecordActivityPurgeAction;
+use App\Actions\PurgeActivityAction;
 use App\Models\Activity;
 use App\Models\User;
 use App\Services\ActivityRetentionService;
@@ -52,12 +52,11 @@ it('gives the package the saved limits without raising its minimum ages', functi
     app(SettingsRepositoryService::class)->save([
         'activity_retention_days' => 500, 'activity_keep_latest' => 20, 'activity_max_rows' => 300,
     ]);
-    loggedActivity('default', 1);
-    loggedActivity('auth', 1);
-
     app(ActivityRetentionService::class)->applyPolicy();
 
     expect(Audit::retentionPolicy('default'))->toMatchObject(['keepLatest' => 20, 'minimumAgeDays' => 365, 'maxAgeDays' => 500, 'totalMaxRows' => 300])
+        ->and(Audit::retentionPolicy(null))->toMatchObject(['maxAgeDays' => 500])
+        ->and(Audit::retentionPolicy('a log without entries'))->toMatchObject(['maxAgeDays' => 500])
         ->and(Audit::retentionPolicy('auth'))->toMatchObject(['minimumAgeDays' => 730, 'maxAgeDays' => 730]);
 });
 
@@ -154,20 +153,22 @@ it('schedules one daily purge and shows its result with the limits and the readi
         ->missing('activityRetentionReadiness')
         ->loadDeferredProps(fn (AssertableInertia $deferred) => $deferred->where('activityRetentionReadiness.isReady', true)));
 
-    app(RecordActivityPurgeAction::class)->execute(true, 'Purged 3 general rows and 1 security rows. The activity table remains above its cap by 2 rows (cap 1).');
+    $purge = collect(app(Schedule::class)->events())->sole(fn ($event): bool => $event->description === 'activity:purge');
+    expect($purge->expression)->toBe('0 3 * * *')->and($purge->timezone)->toBe('UTC')
+        ->and($purge->onOneServer)->toBeTrue()->and($purge->withoutOverlapping)->toBeTrue();
+
+    // A live purge with an entry limit refuses to run inside the test transaction (tests/Mysql covers it).
+    app(SettingsRepositoryService::class)->save(['activity_keep_latest' => 0, 'activity_max_rows' => null]);
+    loggedActivity('default', 400);
+    loggedActivity('auth', 731);
+    $purge->run(app());
     $this->get(route('instance.edit'))->assertInertia(fn (AssertableInertia $page) => $page
         ->where('activityRetention.lastPurge.isSuccessful', true)
-        ->where('activityRetention.lastPurge.deletedRows', 4)
-        ->where('activityRetention.lastPurge.isOverLimit', true));
+        ->where('activityRetention.lastPurge.deletedRows', 2)
+        ->where('activityRetention.lastPurge.isOverLimit', false));
 
-    $purge = collect(app(Schedule::class)->events())->sole(fn ($event): bool => str_contains((string) $event->command, 'audit:prune'));
-    expect($purge->expression)->toBe('0 3 * * *')->and($purge->onOneServer)->toBeTrue()->and($purge->withoutOverlapping)->toBeTrue();
-
-    // A local scheduler may have left the output of a real run at the default path.
-    $purge->output = '/dev/null';
-    $purge->exitCode = 1;
-    $purge->callAfterCallbacks(app());
     config(['cache.default' => 'array']);
+    expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(InvalidArgumentException::class, 'CACHE_STORE');
 
     $this->get(route('instance.edit'))->assertInertia(fn (AssertableInertia $page) => $page
         ->where('activityRetention.lastPurge.isSuccessful', false)

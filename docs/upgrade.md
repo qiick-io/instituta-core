@@ -26,7 +26,7 @@ Check these settings before you deploy. The upgrade checks them again, and `APP_
 
 The saved maximum age is kept. The newest 2,000 entries of each log now stay even past that age. The `security`, `access` and `api-keys` logs are kept for at least 730 days, as `auth` already was. A default limit of 25,000 entries applies unless your maximum age is above 365 days. [Retention settings](configuration.md#activity-log-retention)
 
-The scheduler now runs `audit:prune` at 03:00 UTC. `instituta:prune-activity` is gone, so replace it in any external cron.
+The scheduler now purges the log at 03:00 UTC. `instituta:prune-activity` is gone, so use `audit:prune` in any external cron.
 
 **Switching over.** Use the [drained deploy](runbooks/deploy.md#activity-log-cutover): stop the scheduler and the queue workers, upgrade, then start the new release. Entries the previous release still writes meanwhile join the chain of their organisation.
 

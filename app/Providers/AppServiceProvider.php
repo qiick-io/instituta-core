@@ -246,7 +246,7 @@ class AppServiceProvider extends ServiceProvider
         // the setup link. The settings pages log the changed keys instead.
         $this->app->bind(SettingsChangeRecorderContract::class, NullSettingsChangeRecorder::class);
 
-        // Scheduled or by hand, a purge deletes activity with the policy of Settings → General.
+        // A purge by hand deletes activity with the policy of Settings → General.
         Event::listen(CommandStarting::class, static function (CommandStarting $event): void {
             // Scheduled or by hand: a seal rewrites the whole unsealed backlog.
             if ($event->command === 'audit:seal') {
