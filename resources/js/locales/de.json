@@ -542,6 +542,36 @@
             "phpVersion": "PHP",
             "laravelVersion": "Laravel"
         },
+        "agentLessons": {
+            "title": "Agenten-Lernhinweise in {{product}}",
+            "description": "Agenten können kurze Lernhinweise aus ihrer Arbeit vorschlagen. Eine Person prüft jeden Hinweis, bevor andere Agenten ihn sehen. Jede Änderung hier wird im Aktivitätsprotokoll festgehalten.",
+            "capture": "Agenten dürfen Lernhinweise vorschlagen",
+            "captureHint": "Mit diesem Produkt verbundene Agenten können Lernhinweise zur Prüfung einreichen.",
+            "recall": "Agenten freigegebene Lernhinweise zeigen",
+            "recallHint": "Agenten erhalten einen passenden freigegebenen Hinweis als Zitat, unterhalb Ihrer Regeln.",
+            "draftsTitle": "Automatische Entwürfe",
+            "draftsDescription": "Wählen Sie, wann ein Agent ungefragt einen Lernhinweis vorschlägt. Das Vorschlagen von Lernhinweisen muss ebenfalls eingeschaltet sein.",
+            "signals": {
+                "user_correction": {
+                    "label": "Nach einer Korrektur",
+                    "hint": "Eine Person korrigiert die Antwort oder Arbeit des Agenten."
+                },
+                "reopened_ticket": {
+                    "label": "Nach einer wieder geöffneten Aufgabe",
+                    "hint": "Eine geschlossene Aufgabe oder ein geschlossenes Ticket wird wieder geöffnet."
+                },
+                "failed_test": {
+                    "label": "Nach einer fehlgeschlagenen Prüfung",
+                    "hint": "Ein Test oder eine andere Prüfung der Arbeit des Agenten schlägt fehl."
+                },
+                "review_comment": {
+                    "label": "Nach einem Prüfkommentar",
+                    "hint": "Eine prüfende Person verlangt eine Änderung."
+                }
+            },
+            "dailyLimit": "Automatische Entwürfe pro Tag",
+            "dailyLimitHint": "Für jede Person, die Schlüssel ausgestellt hat, in diesem Produkt. Von 1 bis {{maximum}}."
+        },
         "aiModels": {
             "description": "Für den Assistenten konfigurierte Anbieter und Modelle.",
             "disabledTitle": "Assistent ist aus",
@@ -1255,7 +1285,8 @@
             "cancel": "Abbrechen",
             "searchPlaceholder": "Produkte suchen…",
             "requiredHint": "Mit * markierte Felder sind Pflicht.",
-            "resolvedRules": "Geltende Regeln"
+            "resolvedRules": "Geltende Regeln",
+            "agentLessons": "Agenten-Lernhinweise"
         },
         "sessionReplay": {
             "title": "Agent-Aufrufe",
@@ -1689,6 +1720,7 @@
                 "updated": "Produkt geändert"
             },
             "lesson": {
+                "settings_updated": "Einstellungen für Lernhinweise geändert",
                 "recall_suspended": "Abruf des Lernhinweises ausgesetzt",
                 "recall_resumed": "Abruf des Lernhinweises fortgesetzt"
             },
@@ -2192,6 +2224,7 @@
             "appearance": "Darstellung",
             "roles": "Rollen",
             "permissions": "Berechtigungen",
+            "agent-lessons": "Agenten-Lernhinweise",
             "repositories": "Quellen",
             "api-keys": "API-Schlüssel",
             "report-a-bug": "Bug melden",

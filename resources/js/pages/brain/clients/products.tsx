@@ -1,6 +1,12 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowRightLeft, ListChecks, Package, Plus } from 'lucide-react';
+import {
+    ArrowRightLeft,
+    Lightbulb,
+    ListChecks,
+    Package,
+    Plus,
+} from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TruncatedText } from '@/components/admin/truncated-text';
@@ -26,6 +32,7 @@ import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
 import { UserAvatar } from '@/components/admin/user-avatar';
 import { resolved } from '@/routes';
+import { edit as editAgentLessons } from '@/routes/agent-lessons';
 
 type ClientSummary = {
     id: string;
@@ -243,6 +250,16 @@ export default function BrainClientProducts({ client, products }: Props) {
                             })}
                         >
                             <ListChecks className="size-3.5" />
+                        </Link>
+                    </HeaderIconButton>
+                    <HeaderIconButton
+                        variant="outline"
+                        size="icon-sm"
+                        label={t('brain.products.agentLessons')}
+                        asChild
+                    >
+                        <Link href={editAgentLessons.url(row.original.id)}>
+                            <Lightbulb className="size-3.5" />
                         </Link>
                     </HeaderIconButton>
                     <HeaderIconButton

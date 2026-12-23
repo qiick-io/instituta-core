@@ -90,7 +90,7 @@ it('places API keys under Account in the settings navigation manifest', function
             'performance',
             'integrations',
         ])
-        ->and(collect($domainItems)->pluck('id')->all())->toBe(['repositories'])
+        ->and(collect($domainItems)->pluck('id')->all())->toBe(['repositories', 'agent-lessons'])
         ->and(collect($accessItems)->pluck('id')->all())->toBe(['roles', 'permissions'])
         ->and(collect($aiItems)->pluck('label')->all())->toBe(['Models', 'Tools']);
 });
