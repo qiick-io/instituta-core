@@ -65,6 +65,7 @@ export default function Profile({
     const { t } = useTranslation();
     const layoutProps = {
         breadcrumbs: [
+            { title: t('settingsNavigation.title'), href: edit() },
             {
                 title: t('settingsNavigation.items.profile'),
                 href: edit(),

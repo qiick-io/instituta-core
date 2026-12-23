@@ -102,7 +102,12 @@ export default function BrainClientProducts({ client, products }: Props) {
                 href: clientsRoutes.index.url(),
             },
             {
-                title: t('brain.products.title', { client: client.name }),
+                // The client has no page of its own: its products page is where its list row leads too.
+                title: client.name,
+                href: clientsRoutes.products.index.url(client.id),
+            },
+            {
+                title: t('brain.clients.colProducts'),
                 href: clientsRoutes.products.index.url(client.id),
             },
         ],

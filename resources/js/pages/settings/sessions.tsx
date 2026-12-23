@@ -19,6 +19,7 @@ import {
 } from '@/routes/sessions';
 import type { BrowserSession } from '@/types';
 import AppLayout from '@/layouts/app-layout';
+import { edit as editProfile } from '@/routes/profile';
 import SettingsLayout from '@/layouts/settings/layout';
 
 /**
@@ -31,6 +32,7 @@ export default function Sessions({ sessions }: { sessions: BrowserSession[] }) {
     const title = t('settingsNavigation.items.sessions');
     const layoutProps = {
         breadcrumbs: [
+            { title: t('settingsNavigation.title'), href: editProfile() },
             {
                 title,
                 href: sessionsIndex(),
