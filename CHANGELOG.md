@@ -30,7 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Gap reports over MCP** have the length limits of `POST /gaps`: 2,000 characters for the question, 512 for a related item and 255 for its anchor. Longer reports are refused with `validation_failed`.
 - **Usage over MCP, client export downloads and published lessons.** `instituta_stats`, the download of a finished client export, the review page of a published lesson in an organisation with a second reviewer, and the console commands that register a local source or export a person's data failed with an error. They work again.
 - **Breadcrumbs follow the page hierarchy.** A client's products page reads Clients > client name > Products, and every settings page starts at a linked Settings crumb.
 - **Personal data export.** It lists failed sign-ins only since the account got its current email address or username, so a person who takes over a freed one no longer sees earlier attempts on it. Existing accounts start at this upgrade: their exports no longer list their own older failed sign-ins either.
