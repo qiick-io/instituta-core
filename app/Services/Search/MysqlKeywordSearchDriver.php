@@ -26,6 +26,8 @@ use PDOException;
  */
 final class MysqlKeywordSearchDriver implements SearchIndexContract
 {
+    use SearchesRulesSeparatelyTrait;
+
     private const int SNIPPET_LENGTH = 160;
 
     private const int CANDIDATE_LIMIT = 200;
@@ -75,7 +77,11 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         // InnoDB full-text sees committed rows only. A nested read can run inside an
         // existing write transaction and must continue to see its uncommitted changes.
         if (app(MysqlKeywordIndexService::class)->canSearchLive()) {
-            return $this->searchIndexed($perimeter, $allowedItems, $terms, $wordCount, $limit, $area, $policyRanking);
+            if ($area !== null && $area !== '') {
+                $allowedItems = (clone $allowedItems)->where('items.area', $area);
+            }
+
+            return $this->searchIndexed($perimeter, $allowedItems, null, $terms, $wordCount, $limit, $policyRanking)['hits'];
         }
 
         // Existing databases use the compatible path until their index has been populated.
@@ -114,28 +120,49 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit, $policyRanking, $wordCount);
     }
 
+    public function searchWithRules(
+        PerimeterData $perimeter,
+        string $query,
+        Builder $allowedItems,
+        Builder $allowedRules,
+        int $limit = 20,
+        ?ProductPolicyRankingData $policyRanking = null,
+    ): array {
+        $words = SearchQueryData::terms($query, isUnderscorePartOfWord: true);
+        if ($words === [] || ! app(MysqlKeywordIndexService::class)->canSearchLive()) {
+            return $this->searchSeparately($perimeter, $query, $allowedItems, $allowedRules, $limit, $policyRanking);
+        }
+
+        return $this->searchIndexed(
+            $perimeter, $allowedItems, $allowedRules, [...$words, ...SearchQueryData::phrases($query, isUnderscorePartOfWord: true)],
+            count($words), max(1, min(50, $limit)), $policyRanking,
+        );
+    }
+
     /**
      * The native score depends on the entire full-text table. Use MATCH only for membership
-     * and calculate word frequencies within the authorized shortlist corpus.
+     * and calculate word frequencies within the authorized shortlist corpus. The rules get
+     * their own shortlist and ranking, and share one read of the section bodies with all items.
      *
      * @param  non-empty-list<string>  $terms
-     * @return list<SearchHit>
+     * @return array{hits: list<SearchHit>, rules: list<SearchHit>}
      */
-    private function searchIndexed(PerimeterData $perimeter, Builder $allowedItems, array $terms, int $wordCount, int $limit, ?string $area, ?ProductPolicyRankingData $policyRanking): array
+    private function searchIndexed(PerimeterData $perimeter, Builder $allowedItems, ?Builder $allowedRules, array $terms, int $wordCount, int $limit, ?ProductPolicyRankingData $policyRanking): array
     {
         [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
         if ($organisationId === null) {
-            return [];
+            return ['hits' => [], 'rules' => []];
         }
 
-        if ($area !== null && $area !== '') {
-            $allowedItems = (clone $allowedItems)->where('items.area', $area);
-        }
-
-        $sectionIds = $this->relevanceShortlist($organisationId, array_slice($terms, 0, $wordCount), $allowedItems);
+        $words = array_slice($terms, 0, $wordCount);
+        $shortlists = [
+            'hits' => $this->relevanceShortlist($organisationId, $words, $allowedItems),
+            'rules' => $allowedRules === null ? [] : $this->ruleShortlist($organisationId, $words, $allowedRules),
+        ];
+        $sectionIds = array_values(array_unique(array_merge(...array_values($shortlists))));
 
         if ($sectionIds === []) {
-            return [];
+            return ['hits' => [], 'rules' => []];
         }
 
         $rows = DB::table('item_sections')->useWritePdo()
@@ -147,7 +174,6 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             ->get();
         $largeSectionIds = $rows->whereNull('short_body')->pluck('section_id')->all();
         $largeMatches = $this->largeSectionMatches($largeSectionIds, $terms);
-        $completeGroups = $this->completeGroupFrequencies($rows->countBy('item_id')->all());
         $candidates = [];
 
         foreach ($rows as $row) {
@@ -155,7 +181,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
                 ? ($largeMatches[(string) $row->section_id] ?? [])
                 : MysqlKeywordLexemesService::matches($terms, (string) $row->title, (string) $row->heading, (string) $row->short_body);
 
-            $candidates[] = [
+            $candidates[(string) $row->section_id] = [
                 'section_id' => (string) $row->section_id,
                 'item_id' => (string) $row->item_id,
                 'snippet' => mb_substr(trim((string) $row->snippet_prefix), 0, self::SNIPPET_LENGTH),
@@ -164,9 +190,44 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             ];
         }
 
-        $matches = app(MysqlKeywordRankingService::class)->rank($terms, $wordCount, $candidates, $completeGroups);
+        $rank = function (array $shortlist) use ($candidates, $terms, $wordCount, $limit): array {
+            $pool = array_values(array_intersect_key($candidates, array_fill_keys($shortlist, true)));
+            $completeGroups = $pool === [] ? [] : $this->completeGroupFrequencies(array_count_values(array_column($pool, 'item_id')));
 
-        return $this->hits->hydrate($perimeter, array_slice($matches, 0, $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2), $limit, $policyRanking, $wordCount);
+            return array_slice(app(MysqlKeywordRankingService::class)->rank($terms, $wordCount, $pool, $completeGroups),
+                0, $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2);
+        };
+        [$hits, $rules] = $this->hits->hydratePools(
+            $perimeter, [$rank($shortlists['hits']), $rank($shortlists['rules'])], $limit, $policyRanking, $wordCount,
+        );
+
+        return ['hits' => $hits, 'rules' => $rules];
+    }
+
+    /**
+     * A perimeter holds few rules, so their IDs and one bounded query replace the probes of the whole
+     * brain. Joining the perimeter to the full-text query instead takes several times longer.
+     *
+     * @param  list<string>  $words
+     * @return list<string>
+     */
+    private function ruleShortlist(string $organisationId, array $words, Builder $allowedRules): array
+    {
+        $ruleIds = (clone $allowedRules)->distinct()->limit(self::ITEM_FILTER_LIMIT + 1)->pluck('id');
+        if ($ruleIds->count() > self::ITEM_FILTER_LIMIT) {
+            return $this->relevanceShortlist($organisationId, $words, $allowedRules);
+        }
+
+        $wordQueries = MysqlKeywordLexemesService::partialQueries($organisationId, $words);
+        $isMatch = 'MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)';
+
+        return array_values(DB::table('mysql_keyword_sections')->useWritePdo()
+            ->whereIn('mysql_keyword_sections.item_id', $ruleIds->all())
+            ->whereRaw($isMatch, [implode(' ', $wordQueries)])
+            ->orderByRaw(implode(' + ', array_fill(0, count($wordQueries), "($isMatch > 0)")).' DESC', $wordQueries)
+            ->orderBy('mysql_keyword_sections.tokens')->orderBy('mysql_keyword_sections.section_id')
+            ->limit(self::CANDIDATE_LIMIT)->pluck('mysql_keyword_sections.section_id')
+            ->map(static fn (mixed $sectionId): string => (string) $sectionId)->all());
     }
 
     /**

@@ -4,9 +4,31 @@ declare(strict_types=1);
 
 namespace App\Data;
 
-/** The selected product and fleet entries it overrides within this read's perimeter and snapshot. */
+use App\Models\Item;
+use App\Services\SectionRetrievalService;
+
+/** The products a read applies policies for, and the fleet entries they override within its perimeter and snapshot. */
 final readonly class ProductPolicyRankingData
 {
-    /** @param  array<string, true>  $overriddenItems */
-    public function __construct(public string $productId, public array $overriddenItems) {}
+    /**
+     * @param  string|null  $productId  The selected product. The item query already matches its selectors.
+     * @param  array<string, true>  $overriddenItems
+     * @param  array<string, string>  $namedProducts  Slugs by ID of the products a task names without selecting one.
+     */
+    public function __construct(public ?string $productId, public array $overriddenItems, public array $namedProducts = []) {}
+
+    /** A named product leaves the item query unscoped, so every product selector of the item must match it. */
+    public function productFor(Item $item): ?string
+    {
+        if ($this->productId !== null) {
+            return $this->productId;
+        }
+
+        $declared = SectionRetrievalService::declaredProduct($item);
+        $products = $item->applies_to['products'] ?? [];
+
+        return array_find_key($this->namedProducts, static fn (string $slug, string $id): bool => in_array($item->product_id, [null, $id], true)
+            && in_array($declared, [null, $slug, $id], true)
+            && ($products === [] || in_array($id, $products, true)));
+    }
 }

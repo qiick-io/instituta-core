@@ -53,6 +53,7 @@ jobs:
           php artisan instituta:evals v3 --output=build/evals/product-scope --no-interaction
           php artisan instituta:evals v4 --output=build/evals/context-ranking --no-interaction
           php artisan instituta:evals v5 --output=build/evals/sentence-retrieval --no-interaction
+          php artisan instituta:evals v6 --output=build/evals/governing-rules --no-interaction
 
       - name: Publish job summary
         if: always() && hashFiles('build/evals/report.md') != ''
@@ -69,6 +70,9 @@ jobs:
           fi
           if [ -f build/evals/sentence-retrieval/report.md ]; then
             cat build/evals/sentence-retrieval/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f build/evals/governing-rules/report.md ]; then
+            cat build/evals/governing-rules/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload reports

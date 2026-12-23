@@ -15,6 +15,8 @@ use RuntimeException;
  */
 final class UnsupportedSearchDriver implements SearchIndexContract
 {
+    use SearchesRulesSeparatelyTrait;
+
     public function search(
         PerimeterData $perimeter,
         string $query,
@@ -26,5 +28,16 @@ final class UnsupportedSearchDriver implements SearchIndexContract
         unset($perimeter, $query, $allowedItems, $area, $limit);
 
         throw new RuntimeException('search driver not supported');
+    }
+
+    public function searchWithRules(
+        PerimeterData $perimeter,
+        string $query,
+        Builder $allowedItems,
+        Builder $allowedRules,
+        int $limit = 20,
+        ?ProductPolicyRankingData $policyRanking = null,
+    ): array {
+        return $this->searchSeparately($perimeter, $query, $allowedItems, $allowedRules, $limit, $policyRanking);
     }
 }

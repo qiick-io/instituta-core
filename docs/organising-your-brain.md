@@ -36,7 +36,7 @@ Turn inheritance **off** to isolate the product's own perimeter from its parents
 
 A rule or decision without a product selector is a fleet default. It applies to every product that can read it within the existing perimeter. Put organisation-wide policy in an organisation source. A company source keeps its own access limits and sharing settings.
 
-Put a product exception in that product's source, or set `product` to its slug or UUID in the frontmatter of an accessible parent note. Use the same `resolution_key` for the default and the exception. When both policies are visible and applicable, an active authoritative product exception appears first. The fleet default appears as overridden for that product and still applies elsewhere. A query without a product selection can see both, with their policy scopes labelled.
+Put a product exception in that product's source, or set `product` to its slug or UUID in the frontmatter of an accessible parent note. Use the same `resolution_key` for the default and the exception. When both policies are visible and applicable, an active authoritative product exception appears first. The fleet default appears as overridden for that product and still applies elsewhere. A query without a product selection can see both, with their policy scopes labelled. When an agent describes a task with `instituta_context` and names one product, that product's exception applies as if it were selected.
 
 Visibility, source trust and credential grants still determine what can be read and used as a rule. Selecting an isolated product with an organisation or company credential can include fleet policy that the credential already covers. A product-only credential follows the configured inheritance boundary.
 

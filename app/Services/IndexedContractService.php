@@ -80,7 +80,16 @@ final class IndexedContractService
 
     private const float CONTEXT_MIN_RELEVANCE_RATIO = 0.50;
 
+    /**
+     * Rules are ranked among themselves, where words are rarer or more common than in the whole
+     * brain, so this only keeps out rules that share incidental words with the task.
+     */
+    private const float CONTEXT_RULE_FLOOR_RATIO = 0.30;
+
     private const int CONTEXT_UNSCOPED_SECTION_LIMIT = 5;
+
+    /** Leave room for sections. The rules past the limit are listed as omitted. */
+    private const int CONTEXT_RULE_LIMIT = 5;
 
     private const int CONTEXT_OMITTED_PER_KIND_LIMIT = 5;
 
@@ -381,37 +390,46 @@ final class IndexedContractService
         $productEntries = $visibleProduct !== null
             ? ($this->resolvedEntries($perimeter, $visibleProduct->id, $area, false, $read, visibleProduct: $visibleProduct) ?? [])
             : [];
-        $policyRanking = $productId === null ? null : $this->policyRanking($productId, $productEntries);
-        ['mode' => $modeUsed, 'results' => $hits] = $this->searchFor(
-            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking,
+        $policyRanking = $productId === null
+            ? $this->namedProductRanking($perimeter, $q, $items, $read)
+            : $this->policyRanking($productId, $productEntries);
+        $ruleItems = clone $items;
+        $this->onlyRules($ruleItems);
+        ['mode' => $modeUsed, 'results' => $hits, 'rules' => $ruleHits] = $this->searchFor(
+            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking, $ruleItems,
         );
         $hits = array_values(array_filter($hits, static fn (array $hit): bool => ! ($hit['_navigation'] ?? false)));
         $searchMessage = $this->searchMessage($modeUsed, $hits);
         $hasRelevantRules = ($searchMessage['message'] ?? null) !== self::LOW_RELEVANCE;
         $authoritativeHits = array_filter($hits, static fn (array $hit): bool => $hit['trust'] === TrustLevelEnum::Authoritative->value);
         $bestScore = max([0.0, ...array_values(array_map(static fn (array $hit): float => $hit['_relevance'] ?? $hit['score'], $authoritativeHits))]);
-        $minimumRuleScore = $bestScore * self::CONTEXT_MIN_RELEVANCE_RATIO;
+        $minimumScore = $bestScore * self::CONTEXT_MIN_RELEVANCE_RATIO;
         $ruleScores = [];
         foreach ($hits as $hit) {
             $score = $hit['_relevance'] ?? $hit['score'];
-            if ($hasRelevantRules && $hit['authority'] === 'governing' && $score > 0.0 && $score >= $minimumRuleScore) {
-                $ruleScores[$hit['id']] = max($ruleScores[$hit['id']] ?? 0.0, $score);
+            if ($hasRelevantRules && $hit['authority'] === 'governing' && $score > 0.0 && $score >= $minimumScore) {
+                $ruleScores[$hit['id']] = max($ruleScores[$hit['id']] ?? 0.0, $score / $bestScore);
             }
         }
 
-        // Lead with policy when available, while allowing strong authoritative evidence to compete for
-        // the next slot before less relevant governing sections exhaust the pack.
-        $governing = array_values(array_filter($hits, static fn (array $hit): bool => $hit['authority'] === 'governing'));
-        $hits = array_values(array_filter($hits, static fn (array $hit): bool => $hit['authority'] !== 'governing'));
+        foreach ($this->ruleScores($ruleHits, $authoritativeHits) as $itemId => $score) {
+            $ruleScores[$itemId] = max($ruleScores[$itemId] ?? 0.0, $score);
+        }
+
+        // Lead with policy when available. The strongest authoritative evidence takes the next slot, then
+        // policy that matches the task well. Weaker policy competes with everything else on relevance.
+        $isStrong = static fn (array $hit): bool => ($hit['_relevance'] ?? $hit['score']) >= $minimumScore;
+        $governing = array_filter($hits, static fn (array $hit): bool => $hit['authority'] === 'governing');
         if ($governing !== []) {
-            $strongEvidence = array_find_key($hits, static fn (array $hit): bool => $hit['trust'] === TrustLevelEnum::Authoritative->value
-                && ($hit['_relevance'] ?? $hit['score']) >= $minimumRuleScore);
+            $leading = array_slice($governing, 0, 1, preserve_keys: true);
+            $strongEvidence = array_find_key($hits, static fn (array $hit): bool => $hit['authority'] !== 'governing'
+                && $hit['trust'] === TrustLevelEnum::Authoritative->value && $isStrong($hit));
             if ($strongEvidence !== null) {
-                array_splice($governing, 1, 0, [$hits[$strongEvidence]]);
-                unset($hits[$strongEvidence]);
+                $leading[$strongEvidence] = $hits[$strongEvidence];
             }
 
-            $hits = [...$governing, ...$hits];
+            // The union keeps the first position of each hit.
+            $hits = array_values($leading + array_filter($governing, $isStrong) + $hits);
         }
 
         $retrievalBudget = $productId === null ? min($budget, self::CONTEXT_RETRIEVAL_MAX_TOKENS) : $budget;
@@ -426,13 +444,14 @@ final class IndexedContractService
 
         $preferredProductItems = array_column(array_filter($productEntries, static fn (array $entry): bool => $entry['policy_scope'] === 'product'), 'id', 'resolution_key');
         $rules = [];
-        foreach ($this->contextRules(clone $items, $perimeter, $policyRanking, $preferredProductItems, $ruleScores, $read) as $rule) {
+        foreach ($this->contextRules(clone $items, $policyRanking, $preferredProductItems, $ruleScores, $read) as $rule) {
             $cost = TokenEstimator::forText((string) json_encode($rule));
-            if ($rule['severity'] !== RuleSeverityEnum::Must->value && $tokensUsed + $cost > $summaryBudget) {
+            $hasReachedRuleLimit = count($rules) >= self::CONTEXT_RULE_LIMIT;
+            if ($hasReachedRuleLimit || ($rule['severity'] !== RuleSeverityEnum::Must->value && $tokensUsed + $cost > $summaryBudget)) {
                 $defer([
                     'kind' => 'rule', 'item' => $rule['item'], 'path' => $rule['citation']['path'],
                     'severity' => $rule['severity'], 'trust' => $rule['trust'], 'policy_scope' => $rule['policy_scope'],
-                    'reason' => 'budget', 'token_estimate' => $cost,
+                    'reason' => $hasReachedRuleLimit ? 'rule_limit' : 'budget', 'token_estimate' => $cost,
                 ]);
 
                 continue;
@@ -625,26 +644,23 @@ final class IndexedContractService
      * @param  array<string, float>  $ruleScores  Each item's best eligible governing search score.
      * @return list<array<string, mixed>>
      */
-    private function contextRules(Builder $items, PerimeterData $perimeter, ?ProductPolicyRankingData $policyRanking, array $preferredProductItems, array $ruleScores, VaultReadData $read): array
+    private function contextRules(Builder $items, ?ProductPolicyRankingData $policyRanking, array $preferredProductItems, array $ruleScores, VaultReadData $read): array
     {
         if ($ruleScores === []) {
             return [];
         }
 
+        $this->onlyRules($items);
         $items->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', array_keys($ruleScores))
-            ->where('trust_level', TrustLevelEnum::Authoritative->value)->whereNotNull('severity')
-            ->where(fn (Builder $rules) => $rules->where('area', 'rules')->orWhere('type', 'rule'))
             ->orderByRaw('CASE WHEN product_id IS NOT NULL THEN 0 WHEN company_id IS NOT NULL THEN 1 ELSE 2 END')
             ->orderBy('path')->orderBy('id');
 
-        if ($policyRanking === null) {
-            if ($perimeter->scopeType === ScopeTypeEnum::Organisation) {
-                // Organisation credentials already passed the item perimeter. Company rules
-                // remain eligible, while product exceptions still require selection.
-                $items->whereNull('product_id');
-            } else {
-                $this->applyResolutionLayer($items, ['scope_type' => $perimeter->scopeType->value, 'scope_id' => $perimeter->scopeId]);
-            }
+        $productId = $policyRanking?->productId;
+        if ($productId === null) {
+            // The item perimeter already bounds the credential, as it does for the sections. Product
+            // exceptions also need a product that is selected or named.
+            $items->where(fn (Builder $scoped) => $scoped->whereNull('product_id')
+                ->orWhereIn('product_id', array_keys($policyRanking->namedProducts ?? [])));
         }
 
         $effectiveAt = $read->snapshot->created_at ?? now();
@@ -656,13 +672,14 @@ final class IndexedContractService
             $trust = $this->trust($item);
             $severity = $item->severity;
             $resolutionKey = $item->resolution_key;
-            $claimKey = $resolutionKey === null || $policyRanking !== null
+            $policyProduct = $policyRanking?->productFor($item);
+            $claimKey = $resolutionKey === null || $productId !== null
                 ? $resolutionKey
-                : $item->company_id.'/'.$resolutionKey;
+                : implode('/', [$item->company_id, SectionRetrievalService::policyScope($item) === 'product' ? $policyProduct : '', $resolutionKey]);
             $position = $claimKey === null ? null : ($claimedKeys[$claimKey] ?? null);
 
             if ($severity === null || ! SectionRetrievalService::canProjectWholeRule($item)
-                || ! SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $policyRanking?->productId)
+                || ! SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $policyProduct)
                 || isset($policyRanking?->overriddenItems[$item->id])
                 || ($position !== null && ($preferredProductItems[$resolutionKey] ?? null) !== $item->id)) {
                 continue;
@@ -691,6 +708,111 @@ final class IndexedContractService
             ?: (int) ($rightRule['policy_scope'] === 'product') <=> (int) ($leftRule['policy_scope'] === 'product'));
 
         return $rules;
+    }
+
+    /**
+     * Compare the rules with each other. In the whole brain a long specification about the same
+     * topic outscores the short rule that governs it, and can push the rule out of the candidates.
+     *
+     * @param  list<array<string, mixed>>  $ruleHits  The rules ranked on their own.
+     * @param  array<int, array<string, mixed>>  $authoritativeHits  The task's hits in the whole brain.
+     * @return array<string, float> Each eligible item's score as a share of the best rule's score.
+     */
+    private function ruleScores(array $ruleHits, array $authoritativeHits): array
+    {
+        // One section can repeat the task almost word for word. Compare with the runner-up item instead.
+        $itemScores = [];
+        foreach ($authoritativeHits as $hit) {
+            $itemScores[$hit['id']] = max($itemScores[$hit['id']] ?? 0.0, $hit['_relevance'] ?? $hit['score']);
+        }
+
+        rsort($itemScores);
+        $minimumScore = ($itemScores[1] ?? $itemScores[0] ?? 0.0) * self::CONTEXT_RULE_FLOOR_RATIO;
+        $hits = array_filter(
+            $ruleHits,
+            static fn (array $hit): bool => $hit['authority'] === 'governing' && ! ($hit['_navigation'] ?? false)
+                && ($hit['_has_keyword_coverage'] ?? true) && $hit['score'] > 0.0,
+        );
+        $bestRuleScore = max([0.0, ...array_column($hits, 'score')]);
+        $scores = [];
+        foreach ($hits as $hit) {
+            if ($hit['score'] >= $bestRuleScore * self::CONTEXT_MIN_RELEVANCE_RATIO
+                && $hit['score'] >= $minimumScore) {
+                $scores[$hit['id']] = max($scores[$hit['id']] ?? 0.0, $hit['score'] / $bestRuleScore);
+            }
+        }
+
+        return $scores;
+    }
+
+    /**
+     * @param  Builder<Item>|Builder<ItemRevision>  $items
+     */
+    private function onlyRules(Builder $items): void
+    {
+        $items->where('trust_level', TrustLevelEnum::Authoritative->value)->whereNotNull('severity')
+            ->where(fn (Builder $rules) => $rules->where('area', 'rules')->orWhere('type', 'rule'));
+    }
+
+    /**
+     * A task that names a product is subject to that product's policies, even without a
+     * selection. The item query stays unscoped, so this never changes what the caller can read.
+     *
+     * @param  Builder<Item>|Builder<ItemRevision>  $items
+     */
+    private function namedProductRanking(PerimeterData $perimeter, string $task, Builder $items, VaultReadData $read): ?ProductPolicyRankingData
+    {
+        $words = static fn (string $text): string => ' '.trim((string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($text))).' ';
+        $taskWords = $words($task);
+        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+
+        // Match the names first. Checking which products are visible expands the whole perimeter.
+        $namedIds = Product::query()->useWritePdo()
+            ->whereIn('company_id', Company::query()->where('organisation_id', $organisationId)->select('id'))->get(['id', 'name', 'slug'])
+            ->filter(static fn (Product $product): bool => str_contains($taskWords, $words($product->slug)) || str_contains($taskWords, $words($product->name)))
+            ->modelKeys();
+        $products = $namedIds === [] ? collect()
+            : app(BrainResolvedService::class)->visibleProducts($perimeter)->whereKey($namedIds)->get(['id', 'name', 'slug']);
+        if ($products->isEmpty()) {
+            return null;
+        }
+
+        $named = $products->pluck('slug', 'id')->all();
+        $ranking = new ProductPolicyRankingData(null, [], $named);
+
+        // With several named products a fleet default still applies to those without an exception.
+        return $products->count() > 1 ? $ranking
+            : new ProductPolicyRankingData(null, $this->namedProductOverrides($items, $products->sole(), $ranking, $read), $named);
+    }
+
+    /**
+     * @param  Builder<Item>|Builder<ItemRevision>  $items
+     * @return array<string, true> Fleet policies replaced by the named product's own policy on the same key.
+     */
+    private function namedProductOverrides(Builder $items, Product $product, ProductPolicyRankingData $ranking, VaultReadData $read): array
+    {
+        $policies = (clone $items)->whereNotNull('resolution_key')->where('resolution_key', '!=', '');
+        ProductPolicyScopeService::policies($policies);
+        ProductPolicyScopeService::matchProduct($policies, $product);
+        $policies->where(fn (Builder $scoped) => $scoped->whereNull('product_id')->orWhere('product_id', $product->id));
+        $effectiveAt = $read->snapshot->created_at ?? now();
+        $defaults = $exceptions = [];
+
+        foreach ($this->sourceTrust()->iterateWithCurrentLevel($policies) as $record) {
+            $item = $this->readItem($record);
+            $productId = $ranking->productFor($item);
+            if (SectionRetrievalService::policyScope($item) === 'fleet') {
+                $defaults[$item->id] = [$item->resolution_key, $item->company_id];
+            } elseif ($productId !== null && SectionRetrievalService::canOverride($item, $this->trust($item), $effectiveAt, $productId)) {
+                $exceptions[$item->resolution_key][] = $item->company_id;
+            }
+        }
+
+        // An organisation policy meets the policies of every company, but one company never overrides another.
+        return array_map(static fn (): bool => true, array_filter($defaults, static fn (array $default): bool => array_any(
+            $exceptions[$default[0]] ?? [],
+            static fn (?string $companyId): bool => $companyId === null || $default[1] === null || $companyId === $default[1],
+        )));
     }
 
     private function sourceTrust(): SourceTrustService
@@ -946,17 +1068,26 @@ final class IndexedContractService
 
     /**
      * @param  Builder<Item>|Builder<ItemRevision>  $items
-     * @return array{mode: string, results: list<array<string, mixed>>}
+     * @param  Builder<Item>|Builder<ItemRevision>|null  $ruleItems  The eligible rules, to rank them on their own as well.
+     * @return array{mode: string, results: list<array<string, mixed>>, rules: list<array<string, mixed>>}
      */
-    private function searchFor(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, VaultReadData $read, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking): array
+    private function searchFor(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, VaultReadData $read, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking, ?Builder $ruleItems = null): array
     {
         if ($read->usesLiveIndex()) {
             /** @var Builder<Item> $items */
-            return $this->runSearch($perimeter, $items, $query, $limit, $mode, $embedding, $policyRanking);
+            /** @var Builder<Item>|null $ruleItems */
+            return $this->runSearch($perimeter, $items, $query, $limit, $mode, $embedding, $policyRanking, $ruleItems);
         }
 
         /** @var Builder<ItemRevision> $items */
-        return ['mode' => HybridSearchService::MODE_KEYWORD, 'results' => $this->searchRevisions($items, $query, $limit, $read->snapshot->created_at ?? now(), $policyRanking)];
+        /** @var Builder<ItemRevision>|null $ruleItems */
+        $effectiveAt = $read->snapshot->created_at ?? now();
+
+        return [
+            'mode' => HybridSearchService::MODE_KEYWORD,
+            'results' => $this->searchRevisions($items, $query, $limit, $effectiveAt, $policyRanking),
+            'rules' => $ruleItems === null ? [] : $this->searchRevisions($ruleItems, $query, $limit, $effectiveAt, $policyRanking),
+        ];
     }
 
     /**
@@ -1015,11 +1146,12 @@ final class IndexedContractService
      * The search itself, without the audit row, so the context pack (#224) can reuse it.
      *
      * @param  Builder<Item>  $items  The eligible items before either search leg ranks sections.
-     * @return array{mode: string, results: list<array<string, mixed>>}
+     * @param  Builder<Item>|null  $ruleItems
+     * @return array{mode: string, results: list<array<string, mixed>>, rules: list<array<string, mixed>>}
      *
      * @throws RuntimeException When a keyword search driver is unavailable.
      */
-    private function runSearch(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking): array
+    private function runSearch(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking, ?Builder $ruleItems = null): array
     {
         $limit = max(1, min(50, $limit));
 
@@ -1032,9 +1164,11 @@ final class IndexedContractService
             default => HybridSearchService::MODE_HYBRID,
         };
 
-        $keywordHits = $modeUsed === HybridSearchService::MODE_SEMANTIC
-            ? []
-            : $this->searchDriver()->search($perimeter, $query, $allowedItems, limit: $limit, policyRanking: $policyRanking);
+        ['hits' => $keywordHits, 'rules' => $rules] = match (true) {
+            $modeUsed === HybridSearchService::MODE_SEMANTIC => ['hits' => [], 'rules' => []],
+            $ruleItems === null => ['hits' => $this->searchDriver()->search($perimeter, $query, $allowedItems, limit: $limit, policyRanking: $policyRanking), 'rules' => []],
+            default => $this->searchDriver()->searchWithRules($perimeter, $query, $allowedItems, (clone $ruleItems)->select('id')->toBase(), $limit, $policyRanking),
+        };
 
         $results = $keywordHits;
 
@@ -1045,7 +1179,7 @@ final class IndexedContractService
             $results = $hybrid->fuse($keywordHits, $hybrid->semanticHits($perimeter, $embedding, $allowedIds, $limit, $policyRanking), $limit);
         }
 
-        return ['mode' => $modeUsed, 'results' => $results];
+        return ['mode' => $modeUsed, 'results' => $results, 'rules' => $rules];
     }
 
     /**
@@ -2064,20 +2198,5 @@ final class IndexedContractService
         return $this->visibleProduct($perimeter, $selector)->id ?? throw new ContractException(
             ContractErrorCodeEnum::ValidationFailed, app(McpCredentialGuidanceService::class)->productSelector($perimeter),
         );
-    }
-
-    /**
-     * Parent layers contain their own items and exclude all descendant products.
-     *
-     * @param  Builder<Item>|Builder<ItemRevision>  $items
-     * @param  array{scope_type: 'product'|'company'|'organisation', scope_id: string}  $layer
-     */
-    private function applyResolutionLayer(Builder $items, array $layer): void
-    {
-        match ($layer['scope_type']) {
-            'product' => $items->where('product_id', $layer['scope_id']),
-            'company' => $items->where('company_id', $layer['scope_id'])->whereNull('product_id'),
-            'organisation' => $items->where('organisation_id', $layer['scope_id'])->whereNull('company_id')->whereNull('product_id'),
-        };
     }
 }
