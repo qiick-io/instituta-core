@@ -9,6 +9,7 @@ import {
 import type { SourceCreationOptions } from '@/components/brain/source-form-drawer';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { DashboardOverviewPanel } from '@/components/dashboard/dashboard-overview-panel';
+import { DashboardTabs } from '@/components/dashboard/dashboard-tabs';
 import type { DashboardOverviewMetrics } from '@/components/dashboard/dashboard-types';
 import { InstanceHealthCard } from '@/components/instance-health-card';
 import type { InstanceHealthSnapshot } from '@/components/instance-health-card';
@@ -30,7 +31,7 @@ type DashboardProps = (
 
 /**
  * The first screen after sign-in: key numbers and short lists for the session perimeter.
- * Page structure copied from externa-core `pages/dashboard.tsx` (one view, so no tabs);
+ * Page structure copied from externa-core `pages/dashboard.tsx`; Value and Activity are its other tabs;
  * without a perimeter it shows the empty state instead of zeros. Overview metrics load in
  * one deferred Inertia group so the first paint skips the ACL aggregations.
  */
@@ -48,6 +49,7 @@ export default function Dashboard(props: DashboardProps) {
     return (
         <AppLayout {...layoutProps}>
             <Head title={t('dashboard.title')} />
+            <DashboardTabs view="overview" />
             <PageLayout scrollContent>
                 {props.hasPerimeter && props.firstSync ? (
                     <FirstSourceSyncStatus

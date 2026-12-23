@@ -16,14 +16,14 @@ use Illuminate\Support\Facades\DB;
  * person, key, session or text.
  *
  * Small client types can point at one person in a small organisation. Whatever displays
- * `client_type` must apply the three-person minimum first.
+ * `client_type` must first apply the groups of `RefreshClientTypeGroupsAction`.
  */
 final class RollUpBrainUsageAction
 {
     /** Bounds the memory and the locks of one transaction. */
     public const int BATCH_SIZE = 500;
 
-    private const array OPERATIONS = [
+    public const array OPERATIONS = [
         'instituta_context' => 'context',
         'instituta_search' => 'search',
         'instituta_get' => 'read',
