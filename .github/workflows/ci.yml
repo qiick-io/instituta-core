@@ -368,12 +368,13 @@ jobs:
           php artisan key:generate --ansi
 
       # MySQL's binary log otherwise requires SUPER to install the OAuth ownership trigger.
-      - name: Allow trigger creation on the MySQL test service
+      # The database is thrown away, so its writes do not wait for the disk.
+      - name: Prepare the MySQL test service
         env:
           MYSQL_SERVICE: ${{ job.services.mysql.id }}
         run: >-
           docker exec "$MYSQL_SERVICE" sh -ec
-          'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --user=root --execute="SET GLOBAL log_bin_trust_function_creators = 1"'
+          'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --user=root --execute="SET GLOBAL log_bin_trust_function_creators = 1, GLOBAL innodb_flush_log_at_trx_commit = 0, GLOBAL sync_binlog = 0"'
 
       - name: Connector schema and provider runtime fixtures on MySQL
         env:
