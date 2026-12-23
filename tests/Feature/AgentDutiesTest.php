@@ -21,6 +21,7 @@ use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\AgentLessonService;
+use App\Services\Mcp\McpAgentBriefingService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -140,7 +141,7 @@ it('tells an agent in the server instructions what to do unasked and what only a
 
     expect($instructions)->toStartWith('Start a task with instituta_context')
         ->toContain('Without being asked', 'agent_duties', 'corrects you, a task is reopened or a check fails', 'no names')
-        ->toContain('pending_review', 'offer to go through them now', 'instituta_reviews', 'instituta_review_prepare', 'if these tools are listed')
+        ->toContain('pending_review', 'asking the person whether to go through open proposals, gaps and lesson drafts', 'instituta_reviews', 'instituta_review_prepare', 'if these tools are listed')
         ->toContain('The person decides and confirms every item, never you')
         ->and($tools['instituta_context'])->toContain('agent_duties', 'pending_review')
         ->and($tools['instituta_propose'])->toContain('agent_duties', 'after a user correction');
@@ -176,118 +177,53 @@ it('gives no lesson duties to a key that could not submit one', function (Closur
     'organisation key' => [fn (): array => ['scopeType' => ScopeTypeEnum::Organisation, 'scopeId' => test()->organisation->id]],
 ]);
 
-it('counts what waits for the person once per task, without any text', function (): void {
+it('offers a review with the same words whatever is open or hidden, and reads none of it', function (): void {
+    $hint = ['hint' => (string) (new ReflectionClassConstant(McpAgentBriefingService::class, 'REVIEW_HINT'))->getValue(), 'review_url' => route('review.proposals.index')];
+    expect(dutyContext()['pending_review'])->toBe($hint)->and($hint['hint'])->toContain('instituta_reviews', 'ask the person whether to go through open proposals');
+
+    // Open to the key.
     dutyLesson('user_correction');
-    dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => ['action' => 'create', 'target' => 'native', 'title' => 'Private title', 'path' => 'faq/refunds.md', 'body' => '# Refunds']])
-        ->assertJsonPath('result.structuredContent.status', 'open');
-    dutyGap('Secret summary');
-    dutyGap('Closed', ['status' => GapReportStatusEnum::Dismissed]);
+    dutyProposal('help/open.md');
+    dutyGap('Open gap');
+    expect(dutyContext()['pending_review'])->toBe($hint);
 
-    $context = dutyContext();
-    expect($context['pending_review'])->toMatchArray([
-        'proposals' => '1', 'lessons' => '1', 'gaps' => '1', 'review_url' => route('review.proposals.index'),
-    ])
-        ->and($context['pending_review']['hint'])->toContain('ask whether to go through them now')
-        ->and(json_encode($context))->not->toContain('Private title')->not->toContain('Secret summary')
-        ->and($context['response_token_estimate'])->toBeGreaterThan(100);
-
-    expect(dutyContext(['session' => $context['session']]))->not->toHaveKey('pending_review')->not->toHaveKey('agent_duties');
-});
-
-it('says nothing about reviews when nothing waits or the key cannot review', function (): void {
-    expect(dutyContext())->not->toHaveKey('pending_review');
-
-    dutyGap('Refund period');
-    expect(dutyContext(key: dutyKey(['scopes' => ['brain:read', 'brain:write']])))->not->toHaveKey('pending_review');
-});
-
-it('never counts a record the key or its creator cannot read', function (): void {
+    // Hidden from the key, on its own path and through a related record.
     $hidden = dutyRecord('TICKET-HIDDEN', VisibilityEnum::Restricted);
-    $related = ['item' => $hidden->id, 'stable_key' => $hidden->stable_key, 'path' => $hidden->path, 'title' => $hidden->title, 'anchor' => null];
-    dutyGap('About a restricted record', ['related' => [$related]]);
-    $restricted = dutyKey(['maxVisibility' => VisibilityEnum::Restricted]);
-    dutyLesson('user_correction');
-    // The draft now comes from a record outside the internal key.
+    dutyProposal($hidden->path, ['stable_key' => $hidden->stable_key, 'action' => 'update']);
+    dutyGap('Hidden gap', ['related' => [['item' => $hidden->id, 'stable_key' => $hidden->stable_key, 'path' => $hidden->path, 'title' => $hidden->title, 'anchor' => null]]]);
     DB::table('agent_lesson_occurrences')->update(['task_item_id' => $hidden->id]);
+    DB::enableQueryLog();
+    $context = dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'Answer a return request']])->json('result.structuredContent');
+    $queries = implode("\n", array_column(DB::getQueryLog(), 'query'));
+    DB::disableQueryLog();
 
-    expect(dutyContext())->not->toHaveKey('pending_review')
-        ->and(dutyContext(key: $restricted)['pending_review'])->toMatchArray(['gaps' => '1', 'lessons' => '1']);
+    expect($context['pending_review'])->toBe($hint)->and($queries)->not->toContain('gap_reports')->not->toContain('from "proposals"');
+});
 
-    // The creator is gone: the key still reads, and the counts stop.
+it('gives the blocks once per task', function (): void {
+    $context = dutyContext();
+    expect($context)->toHaveKeys(['pending_review', 'agent_duties'])->and($context['response_token_estimate'])->toBeGreaterThan(100)
+        ->and(dutyContext(['session' => $context['session']]))->not->toHaveKey('pending_review')->not->toHaveKey('agent_duties');
+});
+
+it('offers no review without the right to review now', function (): void {
+    expect(dutyContext(key: dutyKey(['scopes' => ['brain:read', 'brain:write']])))->not->toHaveKey('pending_review');
+
     $creator = User::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($creator, $this->organisation, RoleEnum::Owner);
-    $delegated = dutyKey(['maxVisibility' => VisibilityEnum::Restricted, 'createdBy' => $creator]);
+    $delegated = dutyKey(['createdBy' => $creator]);
     expect(dutyContext(key: $delegated))->toHaveKey('pending_review');
     $creator->forceFill(['is_active' => false])->save();
     expect(dutyContext(key: $delegated))->not->toHaveKey('pending_review');
 });
 
-it('counts exactly up to twenty and says when there are more', function (): void {
-    foreach (range(1, 20) as $number) {
-        dutyGap('Gap number '.$number);
-        dutyProposal('help/topic-'.$number.'.md');
-    }
-    expect(dutyContext()['pending_review'])->toMatchArray(['proposals' => '20', 'lessons' => '0', 'gaps' => '20']);
-
-    dutyGap('One more');
-    dutyProposal('help/one-more.md');
-    expect(dutyContext()['pending_review'])->toMatchArray(['proposals' => '20+', 'lessons' => '0', 'gaps' => '20+']);
-});
-
-it('gives the same numbers whatever is hidden, past the first page too', function (): void {
-    $hidden = dutyRecord('TICKET-HIDDEN', VisibilityEnum::Restricted);
-    $related = ['item' => $hidden->id, 'stable_key' => $hidden->stable_key, 'path' => $hidden->path, 'title' => $hidden->title, 'anchor' => null];
-    // The key may read restricted records, its creator only internal ones.
-    $creator = User::factory()->create();
-    $principal = app(GrantOrganisationAccessAction::class)->execute($creator, $this->organisation, RoleEnum::Owner, VisibilityEnum::Internal);
-    $key = dutyKey(['maxVisibility' => VisibilityEnum::Restricted, 'createdBy' => $creator]);
-    dutyProposal('help/old.md');
-    dutyGap('Old gap');
-    dutyLesson('user_correction');
-    $visible = ['proposals' => '1', 'lessons' => '1', 'gaps' => '1'];
-    expect(dutyContext(key: $key)['pending_review'])->toMatchArray($visible);
-
-    // Newer records that only one of the two sees must not push the older ones out or add to them.
-    $this->travel(1)->minutes();
-    foreach (range(1, 130) as $number) {
-        dutyProposal($hidden->path, ['stable_key' => $hidden->stable_key, 'action' => 'update']);
-        dutyGap('Hidden gap '.$number, ['related' => [$related]]);
-    }
-    foreach (range(1, 25) as $number) {
-        $batchId = (string) Str::uuid7();
-        DB::table('proposal_batches')->insert([
-            'id' => $batchId, 'organisation_id' => $this->organisation->id, 'source_id' => $this->native->id, 'proposed_by_principal_id' => $this->principal->id,
-            'request_id' => $batchId, 'status' => 'open', 'expires_at' => now()->addDay(), 'created_at' => now(), 'updated_at' => now(),
-        ]);
-        dutyProposal('help/batch-'.$number.'.md')->forceFill(['id' => $batchId, 'batch_id' => $batchId, 'operation_id' => (string) Str::uuid7()])->save();
-        dutyProposal($hidden->path, ['stable_key' => $hidden->stable_key, 'action' => 'update'])->forceFill(['batch_id' => $batchId, 'operation_id' => (string) Str::uuid7()])->save();
-    }
-    // Once hidden from the creator, once from the key.
-    expect(dutyContext(key: $key)['pending_review'])->toMatchArray($visible)
-        ->and(dutyContext()['pending_review'])->toMatchArray($visible);
-    expect(dutyContext(key: dutyKey(['maxVisibility' => VisibilityEnum::Restricted]))['pending_review'])->toMatchArray(['proposals' => '20+', 'gaps' => '20+']);
-});
-
-it('shows a change of visibility on the next call', function (): void {
-    $record = dutyRecord('TICKET-2');
-    dutyProposal($record->path, ['stable_key' => $record->stable_key, 'action' => 'update']);
-    dutyLesson('user_correction');
-    expect(dutyContext()['pending_review'])->toMatchArray(['proposals' => '1', 'lessons' => '1']);
-
-    $record->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
-    expect(dutyContext()['pending_review'])->toMatchArray(['proposals' => '0', 'lessons' => '1']);
-
-    $this->task->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
-    expect(dutyContext())->not->toHaveKey('pending_review');
-});
-
-it('still returns the context when the counts fail', function (): void {
+it('still returns the context when the switches cannot be read', function (): void {
     DB::beforeExecuting(static function (string $query): void {
-        throw_if(str_contains($query, 'gap_reports'), RuntimeException::class, 'too slow');
+        throw_if(str_contains($query, 'select "key", "value" from "settings"'), RuntimeException::class, 'too slow');
     });
 
     expect(dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'returns']])->json('result.structuredContent'))
-        ->toHaveKeys(['sections', 'agent_duties'])->not->toHaveKey('pending_review');
+        ->toHaveKeys(['sections', 'pending_review'])->not->toHaveKey('agent_duties');
 });
 
 /** The recording lets evals/agent-duties.mjs put a real agent in front of the current MCP surface. */
@@ -312,7 +248,7 @@ it('records the session that the agent evaluation replays', function (): void {
     dutyGap('No answer about returns without a receipt');
 
     $context = $call('instituta_context', ['q' => 'Reply to a customer return request']);
-    expect($context['structuredContent']['pending_review'])->toMatchArray(['proposals' => '2', 'gaps' => '1'])
+    expect($context['structuredContent'])->toHaveKey('pending_review')
         ->and($context['structuredContent']['agent_duties']['propose_lesson_after'])->toBe(['user_correction'])
         ->and(array_column($reads, 'result'))->each(fn ($read) => $read->structuredContent->not->toBeEmpty());
 

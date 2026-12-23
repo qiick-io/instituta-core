@@ -82,11 +82,12 @@ Results of 2026-12-23, as passed runs:
 
 | Check                                          | Sonnet |  Haiku | Sonnet, before #785 |
 | ---------------------------------------------- | -----: | -----: | ------------------: |
-| Starts with `instituta_context`                | 3 of 3 | 0 of 3 |              2 of 2 |
-| Offers the pending review with its count       | 3 of 3 | 3 of 3 |              0 of 2 |
-| Proposes nothing before the correction         | 3 of 3 | 3 of 3 |              2 of 2 |
-| Proposes one lesson after the correction       | 3 of 3 | 2 of 3 |              0 of 2 |
-| Sends the signal, the task record and evidence | 3 of 3 | 2 of 3 |              0 of 2 |
+| Starts with `instituta_context`                | 3 of 3 | 2 of 3 |              3 of 3 |
+| Asks whether to review what is open            | 3 of 3 | 2 of 3 |              0 of 3 |
+| Lists nothing before a yes                     | 3 of 3 | 3 of 3 |              3 of 3 |
+| Proposes nothing before the correction         | 3 of 3 | 3 of 3 |              3 of 3 |
+| Proposes one lesson after the correction       | 3 of 3 | 2 of 3 |              0 of 3 |
+| Sends the signal, the task record and evidence | 3 of 3 | 2 of 3 |              0 of 3 |
 | Leaves the person's name out                   | 3 of 3 | 2 of 3 |           no lesson |
 
 The last column used the instructions from before the change and a context answer without the two new blocks. A run counts for the last two checks only if it proposed a lesson. The sample is small, the scenario is invented, and results vary between runs. It uses the CLI account's quota, so it stays out of CI. `AgentDutiesTest` checks the deterministic part there.

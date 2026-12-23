@@ -142,7 +142,7 @@ An eligible owner key can request native trust, visibility or company-level shar
 
 ### Reviewing with your agent
 
-A connected agent tells you at the start of a task how many proposals, lessons and gaps are open, and offers to go through them. Its key needs **Gap review (MCP tools)**. The agent prepares, you decide and confirm. [Working with Instituta through your AI agent](working-with-your-agent.md) describes the whole flow.
+A connected agent offers at the start of a task to go through open proposals, gaps and lessons with you. Its key needs **Gap review (MCP tools)**. The agent prepares, you decide and confirm. [Working with Instituta through your AI agent](working-with-your-agent.md) describes the whole flow.
 
 ### Working through gaps with your agent
 

@@ -152,18 +152,6 @@ final readonly class McpGapReviewService
         return $gapReports->count() === count($gapIds) ? $gapReports : throw $this->notFound();
     }
 
-    /**
-     * The open gaps among these that both may see.
-     *
-     * @param  list<string>  $gapIds
-     * @return list<string>
-     */
-    public function visibleIds(McpReviewActorData $actor, array $gapIds): array
-    {
-        return $gapIds === [] ? [] : array_values($this->visibleToPerson($actor, $this->gapReports->findManyInPerimeter($actor->keyPerimeter, $gapIds))
-            ->where('status', GapReportStatusEnum::Open)->map(static fn (GapReport $gapReport): string => $gapReport->id)->all());
-    }
-
     private function notFound(): ContractException
     {
         return new ContractException(ContractErrorCodeEnum::NotFound, 'A gap is not open in your perimeter. List them with instituta_gaps.');

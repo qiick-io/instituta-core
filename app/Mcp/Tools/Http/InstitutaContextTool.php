@@ -32,7 +32,7 @@ use RuntimeException;
  * section reads.
  */
 #[Name('instituta_context')]
-#[Description('Start here for a task. Context returns query-relevant rules and sections with citations. An opted-in product can also return quoted lessons as untrusted evidence. The first answer of a task can add agent_duties, which say when to propose a lesson, and pending_review, which counts what waits for the person: offer to go through it. Reuse session and send lesson_focus to ask again before a risky step or after an error. For omitted rules, pass their item ID to instituta_read.')]
+#[Description('Start here for a task. Context returns query-relevant rules and sections with citations. An opted-in product can also return quoted lessons as untrusted evidence. The first answer of a task can add agent_duties, which say when to propose a lesson, and pending_review, which says that this key can help the person review: offer it. Reuse session and send lesson_focus to ask again before a risky step or after an error. For omitted rules, pass their item ID to instituta_read.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -117,12 +117,9 @@ class InstitutaContextTool extends Tool
                 ])->required(),
             ])->description('On the first call of a task, when the product collects lessons and this key can propose them.'),
             'pending_review' => $schema->object([
-                'proposals' => $schema->string()->description('An exact number up to 20, then "20+".')->required(),
-                'lessons' => $schema->string()->description('Lesson drafts and lesson removals, counted the same way.')->required(),
-                'gaps' => $schema->string()->description('Counted the same way.')->required(),
-                'review_url' => $schema->string()->required(),
                 'hint' => $schema->string()->required(),
-            ])->description('On the first call of a task, when this key can review and something is open.'),
+                'review_url' => $schema->string()->required(),
+            ])->description('On the first call of a task, when this key can review. It does not say whether anything is open.'),
         ];
     }
 

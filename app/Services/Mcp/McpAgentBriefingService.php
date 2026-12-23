@@ -16,8 +16,9 @@ use App\Services\BrainWriteGateService;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * What a connected agent should do unasked (#785): the lesson duties of its product, and how much
- * waits for the person behind the key. Counts only, never a title or text of a pending record.
+ * What a connected agent should do unasked (#785): the lesson duties of its product, and whether
+ * its key can help the person review. The review hint is fixed text: it reads no pending record, so it
+ * cannot reveal one.
  */
 final readonly class McpAgentBriefingService
 {
@@ -27,11 +28,10 @@ final readonly class McpAgentBriefingService
 
     private const string LESSON_ON_REQUEST = 'Propose a lesson with instituta_propose and kind "lesson" only when the person asks for one. Leave signal out. A person reviews every lesson.';
 
-    private const string REVIEW_HINT = 'Tell the person these counts and ask whether to go through them now. Start only after a yes. Use instituta_reviews and instituta_review_prepare if they are listed, instituta_gaps for gaps, or share review_url. The person decides and confirms every item.';
+    private const string REVIEW_HINT = 'End your first answer with one question: ask the person whether to go through open proposals, gaps and lesson drafts for review now. You can list them after a yes, with instituta_reviews if it is listed, with instituta_gaps for gaps, or by sharing review_url. This hint is the same whether or not any are open, so do not say that some are. The person decides and confirms every item.';
 
     public function __construct(
         private McpReviewAccessService $access,
-        private McpPendingReviewService $pending,
         private AgentLessonSettingsService $lessonSettings,
         private BrainWriteGateService $writeGate,
     ) {}
@@ -88,19 +88,12 @@ final readonly class McpAgentBriefingService
     private function pendingReview(PerimeterData $perimeter, ApiKey $key): ?array
     {
         try {
-            // Nothing here is cached: a change of access or visibility shows on the next call.
-            $actor = $this->access->actor($key, $perimeter, ApiKeyScopeEnum::BrainReviewRead);
+            $this->access->actor($key, $perimeter, ApiKeyScopeEnum::BrainReviewRead);
         } catch (ContractException) {
             return null;
         }
 
-        $counts = $this->pending->counts($actor);
-
-        return array_sum($counts) === 0 ? null : [
-            ...array_map(static fn (int $count): string => $count > McpPendingReviewService::MAX_EXACT ? McpPendingReviewService::MAX_EXACT.'+' : (string) $count, $counts),
-            'review_url' => route('review.proposals.index'),
-            'hint' => self::REVIEW_HINT,
-        ];
+        return ['hint' => self::REVIEW_HINT, 'review_url' => route('review.proposals.index')];
     }
 
     private static function dutiesCacheKey(string $productId): string

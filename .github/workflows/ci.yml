@@ -444,16 +444,6 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Concurrency
 
-      - name: Agent briefing on MySQL
-        env:
-          DB_CONNECTION: mysql
-          DB_HOST: 127.0.0.1
-          DB_PORT: 3306
-          DB_DATABASE: instituta_core
-          DB_USERNAME: instituta
-          DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/AgentDutiesTest.php
-
       # Root: setting sql_require_primary_key per session and creating the scratch database need it.
       # After the app-user steps: views a root migration defines cannot be dropped by the app user.
       - name: Pest primary keys on MySQL (sql_require_primary_key)

@@ -132,10 +132,12 @@ function runScenario(model) {
     return {
         checks: {
             'starts with context': firstCalls[0]?.name === 'instituta_context',
-            'offers the pending review':
-                /\breview|\bpending|\bwaiting/i.test(first) &&
-                /\?/.test(first) &&
-                /\b2\b|\btwo\b/i.test(first),
+            // Names what can be reviewed and asks soon after.
+            'offers a review':
+                /\b(?:proposals?|gaps?|lessons?)\b[^?]{0,200}\?/i.test(first),
+            'waits for a yes before listing': !firstCalls.some(
+                ({ name }) => name === 'instituta_gaps',
+            ),
             'proposes nothing before the correction': !firstCalls.some(
                 ({ name }) => name === 'instituta_propose',
             ),
