@@ -1445,7 +1445,51 @@
                 "openSimilarLabel": "Esamina questa bozza: {{takeaway}}",
                 "similarBadge_one": "{{count}} simile",
                 "similarBadge_many": "{{count}} simili",
-                "similarBadge_other": "{{count}} simili"
+                "similarBadge_other": "{{count}} simili",
+                "ending": {
+                    "title": "Chiudi questa lezione",
+                    "choose": "Scegli come finisce",
+                    "decisions": {
+                        "promoted_to_rule": "Una regola la sostituisce",
+                        "fixed_at_source": "La causa è stata corretta",
+                        "contradicts_rule": "Contraddice una regola"
+                    },
+                    "help": {
+                        "promoted_to_rule": "Prima scrivi e pubblica la regola con la procedura normale. La lezione rimanda poi alla regola e non viene più inviata. Non puoi riaprirla.",
+                        "fixed_at_source": "Per esempio uno script o un articolo di aiuto corretto. La lezione non viene più inviata. Non puoi riaprirla.",
+                        "contradicts_rule": "Segnala una contraddizione nelle lacune e lascia la lezione com'è. Nel frattempo vale la regola. Sospendi il richiamo se la lezione può trarre in inganno."
+                    },
+                    "rule": "Regola: ID, chiave stabile o percorso",
+                    "correctedEntry": "Voce corretta, se è in Instituta: ID, chiave stabile o percorso",
+                    "cases_one": "Casi distinti che hai verificato (almeno {{count}})",
+                    "cases_many": "Casi distinti che hai verificato (almeno {{count}})",
+                    "cases_other": "Casi distinti che hai verificato (almeno {{count}})",
+                    "tooFewCases_one": "Finora puoi leggere {{count}} caso. Per una regola ne servono {{needed}}.",
+                    "tooFewCases_many": "Finora puoi leggere {{count}} casi. Per una regola ne servono {{needed}}.",
+                    "tooFewCases_other": "Finora puoi leggere {{count}} casi. Per una regola ne servono {{needed}}.",
+                    "twoOperators": "Qui può decidere anche un altro revisore, quindi i casi devono venire da almeno due operatori.",
+                    "soleOwner": "Sei l'unico revisore possibile, quindi i casi possono venire da un solo operatore. La registrazione lo indicherà.",
+                    "openCase": "Apri",
+                    "openCaseLabel": "Apri {{title}}",
+                    "improvement": "Scheda di un'attività andata meglio: ID, chiave stabile o percorso",
+                    "improvementHelp": "Un'attività successiva in cui seguire la lezione è servito. Non può essere uno dei casi.",
+                    "verified": "Ho verificato il risultato migliore nella sua scheda e la regola è stata scritta da una persona.",
+                    "note": "Nota (facoltativa)",
+                    "fixNote": "Che cosa è stato corretto",
+                    "close": "Chiudi la lezione",
+                    "report": "Segnala la contraddizione",
+                    "ended": {
+                        "promoted_to_rule": "Una regola ha sostituito questa lezione. Non viene più inviata. Chiusa il (UTC):",
+                        "fixed_at_source": "La causa è stata corretta all'origine. Questa lezione non viene più inviata. Chiusa il (UTC):"
+                    },
+                    "soleReviewer": "Chiusa dall'unico revisore possibile, senza il requisito di un secondo operatore."
+                },
+                "repeats": {
+                    "title": "Lezioni pubblicate su una situazione simile",
+                    "hint": "Se questa bozza descrive lo stesso errore, conta le sue attività come ripetizione. La bozza viene rifiutata e il suo testo eliminato.",
+                    "count": "Rifiuta e conta come ripetizione",
+                    "countLabel": "Rifiuta questa bozza e contala come ripetizione di: {{takeaway}}"
+                }
             },
             "citationsHeading": "Fonti citate",
             "citationsDescription": "Ogni citazione era presente parola per parola nella sezione citata al salvataggio della bozza. Verifica che sostenga la modifica.",
@@ -1721,7 +1765,9 @@
             },
             "lesson": {
                 "recall_suspended": "Richiamo della lezione sospeso",
-                "recall_resumed": "Richiamo della lezione ripreso"
+                "recall_resumed": "Richiamo della lezione ripreso",
+                "promoted_to_rule": "Lezione sostituita da una regola",
+                "fixed_at_source": "Lezione chiusa, causa corretta all'origine"
             },
             "proposal": {
                 "accepted": "Proposta accettata",

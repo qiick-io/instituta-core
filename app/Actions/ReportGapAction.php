@@ -16,6 +16,7 @@ use App\Models\Item;
 use App\Models\User;
 use App\Notifications\GapReportedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AgentLessonService;
 use App\Services\ContractAuditService;
 use App\Services\CredentialLockService;
 use App\Services\IdempotencyKeyService;
@@ -43,9 +44,11 @@ final readonly class ReportGapAction
      * Idempotency-Key, the audit row and the activity entry commit together, so a failure leaves
      * nothing a retry could duplicate (#379).
      *
+     * @param  User|null  $actor  The signed-in reporter, when there is no API key.
+     *
      * @throws ContractException When a related item is not in the perimeter, or the perimeter has no organisation.
      */
-    public function execute(PerimeterData $perimeter, ?ApiKey $apiKey, ReportGapData $payload, string $surface, ?IdempotencyKeyData $idempotency = null): GapReport
+    public function execute(PerimeterData $perimeter, ?ApiKey $apiKey, ReportGapData $payload, string $surface, ?IdempotencyKeyData $idempotency = null, ?User $actor = null): GapReport
     {
         [$organisationId, $companyId, $productId] = $this->scopeColumns->columnsFor($perimeter);
 
@@ -55,7 +58,7 @@ final readonly class ReportGapAction
 
         $related = array_map(fn (array $entry): array => $this->relatedEntry($perimeter, $entry['item'], $entry['anchor']), $payload->related);
         $apiKey?->loadMissing('principal.user');
-        $causer = $apiKey?->principal?->user;
+        $causer = $actor ?? $apiKey?->principal?->user;
 
         $gapReport = DB::transaction(function () use ($perimeter, $apiKey, $payload, $surface, $idempotency, $organisationId, $companyId, $productId, $related, $causer): GapReport {
             $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
@@ -139,7 +142,9 @@ final readonly class ReportGapAction
      */
     private function entryFor(?Item $item, string $itemReference, ?string $anchor): array
     {
-        if ($item === null || ($anchor !== null && ! $item->sections()->where('anchor', $anchor)->exists())) {
+        // A lesson is cited by its own anchor, which its citation shell does not store as a section.
+        $isLesson = $item !== null && $anchor === AgentLessonService::ANCHOR && AgentLessonService::isReservedPath($item->path);
+        if ($item === null || ($anchor !== null && ! $isLesson && ! $item->sections()->where('anchor', $anchor)->exists())) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'A related item or section is not in your perimeter: '.$itemReference.($anchor !== null ? '#'.$anchor : '').'.');
         }
 

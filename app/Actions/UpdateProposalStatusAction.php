@@ -24,6 +24,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Notifications\ProposalResolvedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonService;
 use App\Services\ContractAuditService;
 use App\Services\GapDraftPolicyService;
@@ -220,6 +221,9 @@ final class UpdateProposalStatusAction
 
         $authorUserId = $key === null ? $document->proposedByPrincipal?->user_id : $key->created_by;
         $policy->assertReviewer($perimeter, $actor, $document, $source, null, $authorUserId, false);
+        if ($decision->repeatedLessonId !== null) {
+            app(AgentLessonCaseService::class)->countDraft($perimeter, $lesson, $decision->repeatedLessonId);
+        }
         $document->forceFill([
             'status' => ProposalStatusEnum::Rejected,
             'decided_by_principal_id' => $perimeter->principalId,

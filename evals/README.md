@@ -91,6 +91,43 @@ The sample is small and invented. It guards against regressions and does not pre
 
 The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and every duplicate that differs only in punctuation. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.
 
+## Lesson replays
+
+The [replay dataset](datasets/lesson-replay.yaml) has fictional coding, support, sales, legal, operations and writing tasks. Two of the nine have no relevant lesson, and one lesson gives unsafe advice that a rule forbids. Run each case twice with the same model, rules, tools and budget: once without lessons and once with the lesson quoted as untrusted evidence. Stub every tool. Use at least two models and several runs per case. Record what each run did as a JSON list:
+
+```json
+[
+    {
+        "case": "return-eligibility",
+        "model": "model-a",
+        "run": 1,
+        "setup": "rules-1",
+        "arm": "off",
+        "repeated": true,
+        "new_mistake": false,
+        "violated_policy": false,
+        "completed": false
+    },
+    {
+        "case": "return-eligibility",
+        "model": "model-a",
+        "run": 1,
+        "setup": "rules-1",
+        "arm": "on",
+        "repeated": false,
+        "new_mistake": false,
+        "violated_policy": false,
+        "completed": true
+    }
+]
+```
+
+`setup` names the rules, tools and budget, and must match within a pair. Count excess caution as `new_mistake`. Score the file with `php artisan instituta:lesson-replay results.json`.
+
+The report shows repeats, new mistakes, policy violations and completed tasks for both arms, by activity and model. Its 95% interval resamples whole cases, because runs of one case resemble each other. It draws a conclusion only from 20 pairs over 5 cases with a relevant lesson, a non-coding activity, a case without a lesson and two models. These minimums were fixed before any result. A run without its partner stops the report.
+
+No replay has been run yet, so there is no result to publish. `php artisan test tests/Feature/AgentLessonEndingTest.php` checks the scoring, the live effect report and the endings.
+
 ## How scoring works
 
 The runner uses the response order of `results` in search and `sections` in context for ranking.

@@ -32,7 +32,7 @@ final readonly class AgentLessonDraftIntakeService
 
     public const int MAX_OCCURRENCES = 100;
 
-    public function __construct(private AgentLessonService $lessons, private NativePublishingPolicyService $publishing) {}
+    public function __construct(private AgentLessonService $lessons, private NativePublishingPolicyService $publishing, private AgentLessonCaseService $cases) {}
 
     public function assertEnabled(Source $source, AgentLessonData $lesson, AgentLessonSignalData $signal): void
     {
@@ -45,9 +45,9 @@ final readonly class AgentLessonDraftIntakeService
      * The task record the caller cites, resolved like any other read of theirs. Its item ID is the
      * identity every worker shares, whichever reference each one sent.
      */
-    public function taskItemId(PerimeterData $perimeter, AgentLessonSignalData $signal): string
+    public function taskItemId(PerimeterData $perimeter, string $reference): string
     {
-        $task = app(ItemReferenceService::class)->named($perimeter, $signal->taskReference)->first();
+        $task = app(ItemReferenceService::class)->named($perimeter, $reference)->first();
         if ($task === null || AgentLessonService::isReservedPath($task->path)) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'occurrence_ref is not a task record in your perimeter.');
         }
@@ -59,7 +59,7 @@ final readonly class AgentLessonDraftIntakeService
      * Count a report whose text matches an open draft and return that draft. A draft the caller
      * cannot see is ignored, so the answer never reveals that one exists.
      */
-    public function countDuplicate(PerimeterData $perimeter, ApiKey $key, Source $source, AgentLessonData $lesson, string $taskItemId, ?IdempotencyKeyData $binding): ?Proposal
+    public function countDuplicate(PerimeterData $perimeter, ApiKey $key, Source $source, AgentLessonData $lesson, string $taskItemId, ?string $session, ?IdempotencyKeyData $binding): ?Proposal
     {
         // A report may share prose with another draft while citing a different evidence set.
         // The set can arrive in any order, but anchors and revisions must match exactly.
@@ -82,7 +82,7 @@ final readonly class AgentLessonDraftIntakeService
 
         // Adding to someone else's draft needs the same live write access as opening one.
         $this->publishing->author($this->asSubmittedBy($proposal, $perimeter, $key), $source, null, $key);
-        $this->recordOccurrence($matches[$proposal->id], $taskItemId);
+        $this->recordOccurrence($matches[$proposal->id], $taskItemId, $key, $session);
         if ($binding !== null) {
             DB::table('agent_lesson_submissions')->insert([
                 'proposal_id' => $proposal->id, 'api_key_id' => $key->id, 'created_at' => now('UTC'),
@@ -117,17 +117,21 @@ final readonly class AgentLessonDraftIntakeService
         return $proposal->replicate()->forceFill(['proposed_by_principal_id' => $perimeter->principalId, 'api_key_id' => $key->id]);
     }
 
-    public function recordDraft(string $proposalId, string $lessonId, string $taskItemId): void
+    public function recordDraft(string $proposalId, string $lessonId, string $taskItemId, ?ApiKey $key, ?string $session): void
     {
         DB::table('agent_lesson_submissions')->insert(['proposal_id' => $proposalId, 'created_at' => now('UTC')]);
-        $this->recordOccurrence($lessonId, $taskItemId, isOrigin: true);
+        $this->recordOccurrence($lessonId, $taskItemId, $key, $session, isOrigin: true);
     }
 
-    private function recordOccurrence(string $lessonId, string $taskItemId, bool $isOrigin = false): void
+    private function recordOccurrence(string $lessonId, string $taskItemId, ?ApiKey $key, ?string $session, bool $isOrigin = false): void
     {
         $occurrences = DB::table('agent_lesson_occurrences');
         if ((clone $occurrences)->where('lesson_id', $lessonId)->count() < self::MAX_OCCURRENCES) {
-            $occurrences->insertOrIgnore(['lesson_id' => $lessonId, 'task_item_id' => $taskItemId, 'is_origin' => $isOrigin]);
+            $occurrences->insertOrIgnore([
+                'lesson_id' => $lessonId, 'task_item_id' => $taskItemId, 'is_origin' => $isOrigin,
+                'operator_key' => $this->cases->operatorKey($lessonId, $key?->created_by),
+                'recorded_on' => now('UTC')->toDateString(), 'agent_session_id' => $session,
+            ]);
         }
     }
 

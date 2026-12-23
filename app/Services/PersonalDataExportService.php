@@ -217,6 +217,13 @@ final class PersonalDataExportService
                     ...((array) $review),
                     'approved_at' => $this->instant($review->approved_at),
                 ])->all()),
+            'agent_lesson_endings' => $this->store(self::PROVIDED, DB::table('agent_lesson_endings')
+                ->whereIn('ended_by_principal_id', $principalIds)->orderBy('ended_at')->orderBy('lesson_id')
+                ->get(['lesson_id', 'ending', 'ended_at', 'note'])
+                ->map(fn (object $ending): array => [
+                    ...((array) $ending),
+                    'ended_at' => $this->instant($ending->ended_at),
+                ])->all()),
             'item_revisions' => $this->store(self::PROVIDED, $this->revisionContributions($principalIds)),
             'gap_reports' => $this->store(self::PROVIDED, [
                 ...DB::table('gap_reports')->whereIn('reported_by_principal_id', $principalIds)->orderBy('created_at')->orderBy('id')->get()

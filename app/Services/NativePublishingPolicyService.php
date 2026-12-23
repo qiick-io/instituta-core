@@ -310,8 +310,11 @@ final readonly class NativePublishingPolicyService
         }
     }
 
-    /** A sole reviewer may approve their own lesson when the scope does not require four-eyes. */
-    private function hasAlternativeReviewer(User $person, Proposal $proposal, Source $source, ?Item $current, AgentLesson $lesson): bool
+    /**
+     * A sole reviewer may approve their own lesson when the scope does not require four-eyes.
+     * Without a lesson, reviewers count even when they cannot read its text or evidence now.
+     */
+    public function hasAlternativeReviewer(User $person, Proposal $proposal, Source $source, ?Item $current, ?AgentLesson $lesson): bool
     {
         $candidates = Principal::query()->useWritePdo()->active()->where('organisation_id', $source->organisation_id)
             ->where('type', Principal::HUMAN_TYPE)->where('user_id', '<>', $person->id)
@@ -323,8 +326,8 @@ final readonly class NativePublishingPolicyService
             if ($user !== null && $perimeter !== null && $perimeter->role !== RoleEnum::Guest
                 && $this->actors->forRecipient($user, fn (): bool => $this->allows($perimeter, $proposal, $source, $current, Resource::WRITE)
                     && $this->allows($perimeter, $proposal, $source, $current, Resource::REVIEW)
-                    && app(AgentLessonService::class)->isReadable($perimeter, $lesson)
-                    && app(AgentLessonService::class)->hasReadableEvidence($lesson, $perimeter))) {
+                    && ($lesson === null || (app(AgentLessonService::class)->isReadable($perimeter, $lesson)
+                        && app(AgentLessonService::class)->hasReadableEvidence($lesson, $perimeter))))) {
                 return true;
             }
         }

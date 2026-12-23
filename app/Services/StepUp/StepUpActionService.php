@@ -40,6 +40,7 @@ final class StepUpActionService
 
     public const array RECENT_LESSONS = [
         'review.proposals.show', 'review.proposals.update', 'review.proposals.lesson.update',
+        'review.proposals.lesson.end',
     ];
 
     /**

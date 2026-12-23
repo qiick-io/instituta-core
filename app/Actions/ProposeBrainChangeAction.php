@@ -43,6 +43,7 @@ use App\Services\PerimeterScopeColumnsService;
 use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalDestinationService;
 use App\Services\StepUp\InstitutaStepUpService;
+use App\Services\VaultSnapshotService;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -170,8 +171,11 @@ final class ProposeBrainChangeAction
                     throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Pin one to three current task records available in your perimeter.');
                 }
                 if ($signal !== null) {
-                    $taskItemId = $intake->taskItemId($perimeter, $signal);
-                    $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $taskItemId, $binding);
+                    if ($signal->session !== null) {
+                        app(VaultSnapshotService::class)->select($perimeter, $lockedKey, $signal->session, null);
+                    }
+                    $taskItemId = $intake->taskItemId($perimeter, $signal->taskReference);
+                    $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $taskItemId, $signal->session, $binding);
                     if ($duplicate !== null) {
                         $this->audit->record('instituta_propose', $perimeter, $apiKey, [$duplicate->id]);
 
@@ -273,7 +277,7 @@ final class ProposeBrainChangeAction
                     'content_signature' => AgentLessonDraftIntakeService::contentSignature($lesson),
                 ])->save();
                 if ($taskItemId !== null) {
-                    app(AgentLessonDraftIntakeService::class)->recordDraft($proposal->id, $proposal->stable_key, $taskItemId);
+                    app(AgentLessonDraftIntakeService::class)->recordDraft($proposal->id, $proposal->stable_key, $taskItemId, $lockedKey, $signal->session);
                 }
             }
 

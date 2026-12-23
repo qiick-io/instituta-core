@@ -8,6 +8,7 @@ enum AgentLessonRecallStatusEnum: string
 {
     case Available = 'available';
     case Disabled = 'disabled';
+    case Ended = 'ended';
     case Expired = 'expired';
     case Legacy = 'legacy';
     case Suspended = 'suspended';

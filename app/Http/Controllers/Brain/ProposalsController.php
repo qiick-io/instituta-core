@@ -27,6 +27,7 @@ use App\Models\Item;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\AgentLessonDraftGroupService;
+use App\Services\AgentLessonEndingService;
 use App\Services\AgentLessonRecallService;
 use App\Services\AgentLessonReviewTimerService;
 use App\Services\AgentLessonService;
@@ -63,6 +64,7 @@ final class ProposalsController extends Controller
         private readonly DecideGapReportAction $decideGap,
         private readonly AgentLessonDraftGroupService $lessonGroups,
         private readonly AgentLessonReviewTimerService $lessonTimer,
+        private readonly AgentLessonEndingService $lessonEndings,
     ) {}
 
     public function index(IndexBrainProposalsRequest $request): Response
@@ -138,8 +140,12 @@ final class ProposalsController extends Controller
             ? app(AgentLessonRecallService::class)->status($stored, $perimeter)->value
             : null;
 
+        // A published lesson whose text this reviewer may read. Its evidence may have changed since.
+        $closable = $lesson !== null && $lesson->isPublishedBy($model) ? $lesson : null;
+        $ending = $closable === null ? null : $this->lessonEndings->ended($closable, $perimeter);
+        $person = $request->user();
         if (($model?->status !== ProposalStatusEnum::Open || $model->action !== ProposalActionEnum::Create)
-            && (! $isLessonSuspended || ! $stored->expires_at->isFuture())) {
+            && (! $isLessonSuspended || $ending !== null || ! $stored->expires_at->isFuture())) {
             unset($review['review_hash']);
         }
 
@@ -168,6 +174,10 @@ final class ProposalsController extends Controller
                 'base_revision_id' => $removable->native_revision_id,
             ],
             'lessonGroup' => $lessonGroup,
+            'lessonEnding' => $ending,
+            'lessonEndingOptions' => $closable !== null && $ending === null && $person instanceof User && $this->lessonEndings->isEnabled($closable)
+                ? $this->lessonEndings->options($closable, $model, $perimeter, $person)
+                : null,
             'canDecide' => $canDecide,
             'isLessonHidden' => $isLessonHidden,
             'retryAttempt' => $retryAttempt,
@@ -177,7 +187,7 @@ final class ProposalsController extends Controller
     /**
      * Similar drafts to read together. They carry no review hash, so each is approved on its own page.
      *
-     * @return array{signal: string|null, occurrence_count: int, similar: list<array<string, mixed>>}
+     * @return array{signal: string|null, occurrence_count: int, similar: list<array<string, mixed>>, published: list<array{id: string, situation: string, takeaway: string}>}
      */
     private function lessonGroup(Request $request, PerimeterData $perimeter, Proposal $proposal, ?AgentLesson $lesson, bool $canDecide): array
     {
@@ -206,6 +216,9 @@ final class ProposalsController extends Controller
             'signal' => $lesson?->draft_signal?->value,
             'occurrence_count' => $this->lessonGroups->occurrenceCount($perimeter, $lesson === null ? $similar : [$lesson, ...$similar]),
             'similar' => $similarReviews,
+            'published' => $canDecide && $lesson?->draft_signal !== null && $this->lessonEndings->isEnabled($lesson)
+                ? array_map(static fn (AgentLesson $published): array => $published->only(['id', 'situation', 'takeaway']), $this->lessonGroups->publishedLike($perimeter, $lesson))
+                : [],
         ];
     }
 
@@ -269,6 +282,7 @@ final class ProposalsController extends Controller
                     lessonReviewHash: $request->validated('lesson_review_hash'),
                     isLessonRemovingCheck: $request->has('is_lesson_removing_check') ? $request->boolean('is_lesson_removing_check') : null,
                     lessonReviewTime: $isLessonDraft ? $this->lessonTimer->measure($request->session(), $model->id, $similarIds) : null,
+                    repeatedLessonId: $request->validated('repeated_lesson_id'),
                 ),
                 $user,
             );
