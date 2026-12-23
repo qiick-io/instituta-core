@@ -26,6 +26,10 @@ The first deploy that brings `qiick/laravel-audit` needs the previous release ou
 4. Switch web traffic, and check that no process of the previous release is left.
 5. Start the queue workers, then the scheduler. Sealing starts within the hour. Afterwards `php artisan audit:verify` must succeed.
 
+### Scheduler during later deploys
+
+Only one release may run the 03:00 UTC activity purge. A release can name that task differently from the one before it, and then the scheduler does not recognise it as the same task. Do not have the schedulers of two releases running at 03:00 UTC: stop the old one before you start the new one, or deploy at another time. If both run anyway, the purges cannot overlap. The second one fails or runs after the first.
+
 ## Laravel Cloud
 
 For the package RC upgrade, save existing OAuth and CIMD opt-outs, then [remove the retired variables](../upgrade.md#laravel-cloud-environment-cleanup) before producing the configuration cache that will ship with the deployment.
