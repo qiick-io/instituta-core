@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Dashboard;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\ItemStatusEnum;
 use App\Data\BrainCallUsageData;
 use App\Data\StatsPeriodData;
 use App\Enums\BrainActivityMeasureEnum;
@@ -30,6 +31,8 @@ final readonly class BrainActivityMetricsService
 
     private const int UNUSED_LIMIT = 50;
 
+    private const int FIRST_USE_PAGE = 2000;
+
     /** A shorter history cannot tell an unused item from a quiet month. */
     public const int UNUSED_AFTER_DAYS = 90;
 
@@ -39,6 +42,7 @@ final readonly class BrainActivityMetricsService
      * Counts are keyed by the position of the day in `days`. `first_measured` is the first position
      * with data: earlier days are missing, never zero.
      *
+     * @param  array<string, \stdClass>  $items  From visibleItems().
      * @return array{
      *     measured_since: string|null,
      *     days: list<string>,
@@ -49,9 +53,9 @@ final readonly class BrainActivityMetricsService
      *     top_sections: list<array{item_id: string, item: string, heading: string, area: string, total: int, last_used_on: string}>
      * }
      */
-    public function activity(PerimeterData $perimeter, StatsPeriodData $period, ?string $productId, BrainActivityMeasureEnum $measure): array
+    public function activity(PerimeterData $perimeter, array $items, StatsPeriodData $period, ?string $productId, BrainActivityMeasureEnum $measure): array
     {
-        $measuredSince = $this->measuredSince($perimeter, $measure);
+        $measuredSince = $this->measuredSince($perimeter, $measure, $items);
         $days = $period->days();
         $positions = array_flip($days);
         $column = $measure->column();
@@ -63,7 +67,9 @@ final readonly class BrainActivityMetricsService
             $counts[$row->item_id][$positions[$row->day]] = (int) $row->hits;
         }
 
-        $visible = $this->visibleItems($perimeter, array_keys($counts), $productId);
+        $visible = array_filter(
+            array_intersect_key($items, $counts), static fn (\stdClass $item): bool => $productId === null || $item->product_id === $productId,
+        );
         $totals = array_map(array_sum(...), array_intersect_key($counts, $visible));
         arsort($totals);
         $shown = array_slice($totals, 0, self::ITEM_LIMIT, preserve_keys: true);
@@ -73,11 +79,11 @@ final readonly class BrainActivityMetricsService
             : null;
         $sections = $this->sections(array_keys($shown), $column, $period, $positions);
 
-        $items = [];
+        $itemsByArea = [];
         $topSections = [];
         foreach ($shown as $itemId => $total) {
             $item = $visible[$itemId];
-            $items[$item->area][] = [
+            $itemsByArea[$item->area][] = [
                 'id' => $itemId, 'title' => $item->title, 'total' => $total,
                 'previous' => $previous === null ? null : (int) ($previous[$itemId] ?? 0),
                 'counts' => (object) $counts[$itemId],
@@ -104,7 +110,7 @@ final readonly class BrainActivityMetricsService
             $areas[] = [
                 'area' => (string) $area, 'total' => array_sum($areaCounts),
                 'counts' => (object) $areaCounts,
-                'items' => $items[$area] ?? [],
+                'items' => $itemsByArea[$area] ?? [],
             ];
         }
         usort($areas, static fn (array $left, array $right): int => [$right['total'], $left['area']] <=> [$left['total'], $right['area']]);
@@ -125,30 +131,28 @@ final readonly class BrainActivityMetricsService
      * Active items that existed for the whole window without a single hit. Null until the window has
      * been measured in full.
      *
+     * @param  array<string, \stdClass>  $items  From visibleItems().
      * @return array{measured_since: string|null, total: int, items: list<array{id: string, title: string, area: string}>|null}
      */
-    public function unused(PerimeterData $perimeter, ?string $productId): array
+    public function unused(PerimeterData $perimeter, array $items, ?string $productId): array
     {
-        $measuredSince = $this->measuredSince($perimeter, BrainActivityMeasureEnum::Served);
+        $measuredSince = $this->measuredSince($perimeter, BrainActivityMeasureEnum::Served, $items);
         $start = CarbonImmutable::now('UTC')->startOfDay()->subDays(self::UNUSED_AFTER_DAYS);
         if ($measuredSince === null || $measuredSince > $start->toDateString()) {
             return ['measured_since' => $measuredSince, 'total' => 0, 'items' => null];
         }
 
-        $items = Item::query()->withinPerimeter($perimeter)
-            ->where('status', 'active')->where('created_at', '<', $start)
-            ->when($productId !== null, static fn ($query) => $query->where('product_id', $productId))
-            ->whereNotExists(static fn (Builder $used) => $used->selectRaw('1')->from('brain_item_days')
-                ->whereColumn('brain_item_days.item_id', 'items.id')->where('day', '>=', $start->toDateString()));
-
-        // One pass authorises the items for the list and its total.
-        $page = $items->orderBy('title')->orderBy('id')->limit(self::UNUSED_LIMIT)->toBase()
-            ->selectRaw('id, title, area, count(*) over () as total')->get();
+        $used = $this->organisationDays($perimeter)->where('day', '>=', $start->toDateString())->distinct()->pluck('item_id')->flip()->all();
+        $unused = array_filter(array_diff_key($items, $used), static fn (\stdClass $item): bool => $item->status === ItemStatusEnum::Active->value
+            && $start->gt($item->created_at) && ($productId === null || $item->product_id === $productId));
+        usort($unused, static fn (\stdClass $left, \stdClass $right): int => [mb_strtolower($left->title), $left->id] <=> [mb_strtolower($right->title), $right->id]);
 
         return [
             'measured_since' => $measuredSince,
-            'total' => (int) ($page->first()->total ?? 0),
-            'items' => array_values($page->map(static fn (\stdClass $item): array => ['id' => $item->id, 'title' => $item->title, 'area' => $item->area])->all()),
+            'total' => count($unused),
+            'items' => array_map(
+                static fn (\stdClass $item): array => ['id' => $item->id, 'title' => $item->title, 'area' => $item->area], array_slice($unused, 0, self::UNUSED_LIMIT),
+            ),
         ];
     }
 
@@ -166,42 +170,48 @@ final readonly class BrainActivityMetricsService
     }
 
     /**
-     * One pass over the perimeter, like the Overview. Proving a few thousand used items by ID took
-     * ten times longer on MySQL.
+     * Every item the viewer can open. One pass over the perimeter, like the Overview: proving a few
+     * thousand used items by ID took ten times longer on MySQL. The result is only good for one request.
      *
-     * @param  list<string>  $itemIds
-     * @return array<string, \stdClass> With id, title and area.
+     * @return array<string, \stdClass> With id, title, area, product_id, status and created_at.
      */
-    public function visibleItems(PerimeterData $perimeter, array $itemIds, ?string $productId): array
+    public function visibleItems(PerimeterData $perimeter): array
     {
-        if ($itemIds === []) {
-            return [];
-        }
-
-        $wanted = array_flip($itemIds);
-        $visible = [];
-        $items = Item::query()->withinPerimeter($perimeter)
-            ->when($productId !== null, static fn ($query) => $query->where('product_id', $productId))
-            ->toBase()->select(['id', 'title', 'area'])->cursor();
-        foreach ($items as $item) {
-            if (isset($wanted[$item->id])) {
-                $visible[$item->id] = $item;
-            }
-        }
-
-        return $visible;
+        return Item::query()->withinPerimeter($perimeter)->toBase()
+            ->get(['id', 'title', 'area', 'product_id', 'status', 'created_at'])->keyBy('id')->all();
     }
 
-    private function measuredSince(PerimeterData $perimeter, BrainActivityMeasureEnum $measure): ?string
+    /**
+     * The first day an item the viewer can open was used, so a hidden item never moves the date. A
+     * product filter does not move it either: recording started for every product at once.
+     *
+     * @param  array<string, \stdClass>  $visible
+     */
+    private function measuredSince(PerimeterData $perimeter, BrainActivityMeasureEnum $measure, array $visible): ?string
     {
-        return DB::table('brain_item_days')->where('organisation_id', $this->scopeColumns->columnsFor($perimeter)[0])
-            ->whereRaw("{$measure->recordedWith()} > 0")->orderBy('day')->value('day');
+        $last = null;
+        do {
+            // Oldest first, so the first page nearly always holds the answer.
+            $page = $this->organisationDays($perimeter)->whereRaw("{$measure->recordedWith()} > 0")
+                ->when($last, static fn (Builder $rest, \stdClass $row) => $rest->where('day', '>=', $row->day)
+                    ->where(static fn (Builder $after) => $after->where('day', '>', $row->day)->orWhere('item_id', '>', $row->item_id)))
+                ->orderBy('day')->orderBy('item_id')->limit(self::FIRST_USE_PAGE)->get(['day', 'item_id']);
+            $first = $page->first(static fn (\stdClass $row): bool => isset($visible[$row->item_id]));
+            $last = $page->last();
+        } while ($first === null && $page->count() === self::FIRST_USE_PAGE);
+
+        return $first?->day;
+    }
+
+    private function organisationDays(PerimeterData $perimeter): Builder
+    {
+        return DB::table('brain_item_days')->where('organisation_id', $this->scopeColumns->columnsFor($perimeter)[0]);
     }
 
     /** @param literal-string $column */
     private function hits(PerimeterData $perimeter, string $column, string $from, string $to): Builder
     {
-        return DB::table('brain_item_days')->where('organisation_id', $this->scopeColumns->columnsFor($perimeter)[0])
+        return $this->organisationDays($perimeter)
             ->whereBetween('day', [$from, $to])->whereRaw("{$column} > 0");
     }
 

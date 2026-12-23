@@ -1,7 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { ChevronRight } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { FocusEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -26,6 +26,29 @@ const DAYS_PER_WEEK = 7;
 const DAY_CELL_WIDTH = 24;
 /** Room kept for the row labels and totals before a cell becomes too narrow for one day. */
 const LABEL_AND_TOTAL_WIDTH = 176;
+
+/**
+ * What the arrow keys stop at in a row: its disclosure button, its name, a day or the total.
+ * A cell is remembered by its last day, so the stop survives the change from days to weeks.
+ */
+type HeatmapStop = 'toggle' | 'label' | 'total' | number;
+
+type HeatmapPosition = { rowKey: string; stop: HeatmapStop };
+
+/** Marks a stop for the arrow keys; only one stop of the grid is in the Tab order. */
+type StopProps = {
+    'data-row': string;
+    'data-stop': HeatmapStop;
+    tabIndex: 0 | -1;
+};
+
+/** The card between the ring and the cell keeps focus visible on the darkest step too. */
+const CELL_FOCUS_CLASS =
+    'outline-none focus-visible:relative focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1 focus-visible:ring-offset-card';
+
+/** At least 3:1 against the card and against an empty or unmeasured cell. */
+const CELL_OUTLINE_CLASS =
+    'rounded-xs border border-muted-foreground forced-color-adjust-none';
 
 /** Literal class names so Tailwind sees every step. Zero stays an outlined, empty cell. */
 const STEP_BACKGROUND = [
@@ -88,6 +111,56 @@ function flattenRows(
     ]);
 }
 
+/**
+ * Moves focus like a grid: left and right through every stop of a row, up and down within a
+ * column, Home and End to the ends of the row, with Ctrl to the ends of the grid.
+ */
+function moveHeatmapFocus(event: KeyboardEvent<HTMLTableElement>) {
+    // Alt and the arrows belong to the browser's history.
+    if (event.altKey || event.metaKey || event.shiftKey) {
+        return;
+    }
+
+    const rows = [...event.currentTarget.tBodies[0]!.rows].map((row) => [
+        ...row.querySelectorAll<HTMLElement>('[data-stop]'),
+    ]);
+    const current = (event.target as HTMLElement).closest<HTMLElement>(
+        '[data-stop]',
+    );
+    const rowIndex = rows.findIndex((stops) => stops.includes(current!));
+    const stops = rows[rowIndex];
+
+    if (!current || !stops) {
+        return;
+    }
+
+    const stopIndex = stops.indexOf(current);
+    // Rows differ only before the first day: a button, a link, both or a plain name.
+    const inSameColumn = (row: HTMLElement[] | undefined) =>
+        row?.[Math.max(0, row.length - stops.length + stopIndex)];
+    const isGridEnd = event.ctrlKey;
+    const targets: Record<string, HTMLElement | undefined> = {
+        Home: (isGridEnd ? rows[0] : stops)?.[0],
+        End: (isGridEnd ? rows.at(-1) : stops)?.at(-1),
+        ...(isGridEnd
+            ? {}
+            : {
+                  ArrowLeft: stops[stopIndex - 1],
+                  ArrowRight: stops[stopIndex + 1],
+                  ArrowUp: inSameColumn(rows[rowIndex - 1]),
+                  ArrowDown: inSameColumn(rows[rowIndex + 1]),
+              }),
+    };
+
+    if (!(event.key in targets)) {
+        return;
+    }
+
+    // At an edge the key still belongs to the grid, so the page does not scroll.
+    event.preventDefault();
+    targets[event.key]?.focus();
+}
+
 /** The disclosure button of a row with children, then its name, linked when it has a page. */
 function HeatmapRowLabel({
     row,
@@ -95,12 +168,14 @@ function HeatmapRowLabel({
     isOpen,
     toggleLabel,
     onToggle,
+    stopProps,
 }: {
     row: ActivityHeatmapRow;
     depth: number;
     isOpen: boolean;
     toggleLabel: string;
     onToggle: () => void;
+    stopProps: (stop: HeatmapStop) => StopProps;
 }) {
     return (
         <span
@@ -111,6 +186,7 @@ function HeatmapRowLabel({
         >
             {row.children?.length ? (
                 <button
+                    {...stopProps('toggle')}
                     type="button"
                     aria-expanded={isOpen}
                     aria-label={toggleLabel}
@@ -127,6 +203,7 @@ function HeatmapRowLabel({
             )}
             {row.href ? (
                 <Link
+                    {...stopProps('label')}
                     href={row.href}
                     title={row.label}
                     className="truncate rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
@@ -169,7 +246,8 @@ function HeatmapScale({
                     <li key={step} className="flex items-center gap-1">
                         <span
                             className={cn(
-                                'size-3 rounded-xs border border-input forced-color-adjust-none',
+                                'size-3',
+                                CELL_OUTLINE_CLASS,
                                 STEP_BACKGROUND[step],
                             )}
                         />
@@ -186,8 +264,8 @@ function HeatmapScale({
 /**
  * How often each thing was used over time: a real table whose cells carry the count as one
  * of five steps of `--chart-1`. Rows open to their children. Days become weeks when the
- * table is too narrow for them, so the page never scrolls sideways. The arrow keys move
- * between cells, and the line under the table states the count of the current one, so
+ * table is too narrow for them, so the page never scrolls sideways. The grid is one Tab
+ * stop: the arrow keys reach every button, link, cell and total. The line under the table states the count of the current one, so
  * colour is never the only reading. Not animated.
  */
 export function ActivityHeatmap({
@@ -227,11 +305,9 @@ export function ActivityHeatmap({
     const tableRef = useRef<HTMLTableElement>(null);
     const [width, setWidth] = useState<number | null>(null);
     const [openKeys, setOpenKeys] = useState<string[]>([]);
-    const [tabStop, setTabStop] = useState({ rowKey: '', cellIndex: 0 });
-    const [reading, setReading] = useState<{
-        rowKey: string;
-        cellIndex: number;
-    } | null>(null);
+    const [tabStop, setTabStop] = useState<HeatmapPosition | null>(null);
+    const [reading, setReading] = useState<HeatmapPosition | null>(null);
+    const hasFocusRef = useRef(false);
 
     useLayoutEffect(() => {
         const container = tableRef.current?.parentElement;
@@ -253,15 +329,17 @@ export function ActivityHeatmap({
         !!width && width < LABEL_AND_TOTAL_WIDTH + days.length * DAY_CELL_WIDTH;
     const daysPerCell = isNarrow ? DAYS_PER_WEEK : 1;
     const cellCount = Math.ceil(days.length / daysPerCell);
-    const firstLength = days.length % daysPerCell || daysPerCell;
-    const periodLabels = Array.from({ length: cellCount }, (_, cellIndex) => {
-        const end = firstLength + cellIndex * daysPerCell;
-
-        return formatPeriod(
-            days[Math.max(0, end - daysPerCell)]!,
-            days[end - 1]!,
-        );
-    });
+    /** The position of the last day in a cell; only the first cell can be shorter. */
+    const lastDayOf = (cellIndex: number) =>
+        days.length - 1 - (cellCount - 1 - cellIndex) * daysPerCell;
+    const cellOf = (day: number) =>
+        cellCount - 1 - Math.floor((days.length - 1 - day) / daysPerCell);
+    const periodLabels = Array.from({ length: cellCount }, (_, cellIndex) =>
+        formatPeriod(
+            days[Math.max(0, lastDayOf(cellIndex) - daysPerCell + 1)]!,
+            days[lastDayOf(cellIndex)]!,
+        ),
+    );
 
     const cellsByKey = new Map(
         flattenRows(rows, () => true).map(({ row }) => [
@@ -283,18 +361,47 @@ export function ActivityHeatmap({
 
     const visibleRows = flattenRows(rows, (key) => openKeys.includes(key));
     const lastCellIndex = cellCount - 1;
-    // The remembered cell can disappear when a row closes or days become weeks.
-    const tabStopKey = visibleRows.some(({ row }) => row.key === tabStop.rowKey)
-        ? tabStop.rowKey
-        : visibleRows[0]?.row.key;
-    const tabStopIndex = Math.min(tabStop.cellIndex, lastCellIndex);
+    const firstRow = visibleRows[0]?.row;
+    // The remembered row can disappear when its parent closes or the data changes.
+    const currentStop: HeatmapPosition | null =
+        tabStop && visibleRows.some(({ row }) => row.key === tabStop.rowKey)
+            ? tabStop
+            : firstRow
+              ? {
+                    rowKey: firstRow.key,
+                    stop: firstRow.children?.length ? 'toggle' : 'label',
+                }
+              : null;
+    const stopPropsOf =
+        (rowKey: string) =>
+        (stop: HeatmapStop): StopProps => ({
+            'data-row': rowKey,
+            'data-stop': stop,
+            tabIndex:
+                currentStop?.rowKey === rowKey &&
+                (typeof stop === 'number' &&
+                typeof currentStop.stop === 'number'
+                    ? cellOf(stop) === cellOf(currentStop.stop)
+                    : stop === currentStop.stop)
+                    ? 0
+                    : -1,
+        });
 
-    const describe = (row: ActivityHeatmapRow, cellIndex: number) => {
-        const value = cellsByKey.get(row.key)?.[cellIndex] ?? null;
+    // Days that become weeks replace the focused cell, which would drop focus to the page.
+    useLayoutEffect(() => {
+        const table = tableRef.current;
+
+        if (hasFocusRef.current && !table?.contains(document.activeElement)) {
+            table?.querySelector<HTMLElement>('tbody [tabindex="0"]')?.focus();
+        }
+    }, [daysPerCell]);
+
+    const describe = (row: ActivityHeatmapRow, day: number) => {
+        const value = cellsByKey.get(row.key)?.[cellOf(day)] ?? null;
 
         return [
             row.label,
-            periodLabels[cellIndex],
+            periodLabels[cellOf(day)],
             value === null ? labels.notMeasured : formatValue(value),
         ].join(', ');
     };
@@ -302,29 +409,21 @@ export function ActivityHeatmap({
         ({ row }) => row.key === reading?.rowKey,
     )?.row;
 
-    const moveFocus = (
-        event: KeyboardEvent<HTMLTableCellElement>,
-        rowIndex: number,
-        cellIndex: number,
-    ) => {
-        const target = {
-            ArrowLeft: [rowIndex, cellIndex - 1],
-            ArrowRight: [rowIndex, cellIndex + 1],
-            ArrowUp: [rowIndex - 1, cellIndex],
-            ArrowDown: [rowIndex + 1, cellIndex],
-            Home: [rowIndex, 0],
-            End: [rowIndex, lastCellIndex],
-        }[event.key];
+    const readStop = (
+        event: FocusEvent<HTMLElement> | MouseEvent<HTMLElement>,
+    ): HeatmapPosition | null => {
+        const { row, stop } =
+            (event.target as HTMLElement).closest<HTMLElement>('[data-stop]')
+                ?.dataset ?? {};
 
-        // Alt and the arrows belong to the browser's history.
-        if (!target || event.altKey || event.ctrlKey || event.metaKey) {
-            return;
-        }
-
-        event.preventDefault();
-        tableRef.current
-            ?.querySelector<HTMLElement>(`[data-cell="${target.join(':')}"]`)
-            ?.focus();
+        return row === undefined || stop === undefined
+            ? null
+            : {
+                  rowKey: row,
+                  stop: /^\d+$/.test(stop)
+                      ? Number(stop)
+                      : (stop as HeatmapStop),
+              };
     };
 
     return (
@@ -332,6 +431,19 @@ export function ActivityHeatmap({
             <table
                 ref={tableRef}
                 role="grid"
+                aria-readonly="true"
+                onKeyDown={moveHeatmapFocus}
+                onFocus={(event) => {
+                    hasFocusRef.current = true;
+                    setTabStop(readStop(event));
+                    setReading(readStop(event));
+                }}
+                onBlur={() => {
+                    hasFocusRef.current = false;
+                    setReading(null);
+                }}
+                onMouseOver={(event) => setReading(readStop(event))}
+                onMouseLeave={() => setReading(null)}
                 aria-label={title}
                 className="w-full table-fixed border-separate border-spacing-0.5 text-xs"
             >
@@ -382,20 +494,30 @@ export function ActivityHeatmap({
                         </th>
                     </tr>
                 </thead>
-                <tbody onMouseLeave={() => setReading(null)}>
-                    {visibleRows.map(({ row, depth }, rowIndex) => {
+                <tbody>
+                    {visibleRows.map(({ row, depth }) => {
                         const isOpen = openKeys.includes(row.key);
+                        const stopProps = stopPropsOf(row.key);
 
                         return (
                             <tr key={row.key}>
                                 <th
+                                    // Without a button or a link the name itself is the stop.
+                                    {...(row.children?.length || row.href
+                                        ? {}
+                                        : stopProps('label'))}
                                     scope="row"
-                                    className="text-left font-normal"
+                                    role="rowheader"
+                                    className={cn(
+                                        'rounded-xs text-left font-normal',
+                                        CELL_FOCUS_CLASS,
+                                    )}
                                 >
                                     <HeatmapRowLabel
                                         row={row}
                                         depth={depth}
                                         isOpen={isOpen}
+                                        stopProps={stopProps}
                                         toggleLabel={labels.toggle(row.label)}
                                         onToggle={() =>
                                             setOpenKeys((current) =>
@@ -414,43 +536,17 @@ export function ActivityHeatmap({
                                     ?.map((value, cellIndex) => (
                                         <td
                                             key={periodLabels[cellIndex]}
+                                            {...stopProps(lastDayOf(cellIndex))}
                                             role="gridcell"
-                                            data-cell={`${rowIndex}:${cellIndex}`}
-                                            tabIndex={
-                                                row.key === tabStopKey &&
-                                                cellIndex === tabStopIndex
-                                                    ? 0
-                                                    : -1
-                                            }
                                             aria-label={describe(
                                                 row,
-                                                cellIndex,
+                                                lastDayOf(cellIndex),
                                             )}
-                                            onKeyDown={(event) =>
-                                                moveFocus(
-                                                    event,
-                                                    rowIndex,
-                                                    cellIndex,
-                                                )
-                                            }
-                                            onFocus={() => {
-                                                const cell = {
-                                                    rowKey: row.key,
-                                                    cellIndex,
-                                                };
-                                                setTabStop(cell);
-                                                setReading(cell);
-                                            }}
-                                            onBlur={() => setReading(null)}
-                                            onMouseEnter={() =>
-                                                setReading({
-                                                    rowKey: row.key,
-                                                    cellIndex,
-                                                })
-                                            }
                                             className={cn(
                                                 // Forced colours would erase the steps, which are the data.
-                                                'h-6 rounded-xs border border-input forced-color-adjust-none outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                'h-6',
+                                                CELL_OUTLINE_CLASS,
+                                                CELL_FOCUS_CLASS,
                                                 value === null
                                                     ? 'border-dashed bg-muted'
                                                     : STEP_BACKGROUND[
@@ -459,7 +555,17 @@ export function ActivityHeatmap({
                                             )}
                                         />
                                     ))}
-                                <td className="pl-1 text-right tabular-nums">
+                                <td
+                                    {...stopProps('total')}
+                                    role="gridcell"
+                                    className={cn(
+                                        'rounded-xs pl-1 text-right tabular-nums',
+                                        CELL_FOCUS_CLASS,
+                                    )}
+                                >
+                                    <span className="sr-only">
+                                        {`${row.label}, ${totalHeader},`}
+                                    </span>{' '}
                                     <span className="font-medium">
                                         {formatNumber(row.total)}
                                     </span>
@@ -477,11 +583,8 @@ export function ActivityHeatmap({
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
                 {/* The focused cell is already read by its own name. */}
                 <p aria-hidden="true" className="min-w-0 break-words">
-                    {reading && readingRow
-                        ? describe(
-                              readingRow,
-                              Math.min(reading.cellIndex, lastCellIndex),
-                          )
+                    {readingRow && typeof reading?.stop === 'number'
+                        ? describe(readingRow, reading.stop)
                         : labels.hint}
                 </p>
                 <HeatmapScale label={labels.scale} stepLimits={stepLimits} />

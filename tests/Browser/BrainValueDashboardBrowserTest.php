@@ -78,7 +78,8 @@ it('opens an area of the heatmap and reads its cells with the keyboard', functio
         ->assertSee('Never used in 90 days')
         ->click(Selector::getByRoleSelector('button', ['name' => 'Show details of Rules', 'exact' => true]))
         ->assertPresent(Selector::getByRoleSelector('button', ['name' => 'Show details of Refund handling', 'exact' => true]))
-        ->keys('[role=gridcell][tabindex="0"]', 'End')
+        ->keys('[role=grid] [tabindex="0"]', 'End')
+        ->keys('[role=grid] [tabindex="0"]', 'ArrowLeft')
         ->assertSee("Rules, {$today}, 1 served")
         ->assertNoAccessibilityIssues()
         ->assertNoJavaScriptErrors();

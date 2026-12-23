@@ -14,6 +14,7 @@ use App\Enums\BrainActivityMeasureEnum;
 use App\Enums\ClientTypeDisplayEnum;
 use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
+use App\Enums\OffboardingStatusEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Models\AgentLesson;
@@ -22,6 +23,7 @@ use App\Models\ContractCall;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemSection;
+use App\Models\OffboardingRequest;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
@@ -92,7 +94,17 @@ function valueHits(Item $item, string $day, string $sectionKey, array $hits): vo
 
 function valueActivity(PerimeterData $perimeter, int $days = 7, ?string $productId = null, BrainActivityMeasureEnum $measure = BrainActivityMeasureEnum::Served): array
 {
-    return app(BrainActivityMetricsService::class)->activity($perimeter, new StatsPeriodData($days), $productId, $measure);
+    $service = app(BrainActivityMetricsService::class);
+
+    return $service->activity($perimeter, $service->visibleItems($perimeter), new StatsPeriodData($days), $productId, $measure);
+}
+
+/** @return array<string, mixed> */
+function valueUnused(PerimeterData $perimeter, ?string $productId = null): array
+{
+    $service = app(BrainActivityMetricsService::class);
+
+    return $service->unused($perimeter, $service->visibleItems($perimeter), $productId);
 }
 
 it('shows a client label only for three people, and combines the others so none can be subtracted', function (array $people, array $expected): void {
@@ -212,6 +224,53 @@ it('breaks calls down by client only for a viewer of the whole organisation and 
     expect($types(valuePerimeter()))->toBeNull();
 });
 
+it('hides the breakdown when the combination is incomplete in the period or the decision is stale', function (): void {
+    foreach (['claude' => 'own', 'codex' => 'small', 'cursor' => 'small'] as $client => $display) {
+        DB::table('brain_client_type_groups')->insert([
+            'organisation_id' => $this->organisation->id, 'client_type' => $client, 'display' => $display, 'day' => '2026-12-22',
+        ]);
+    }
+    $types = fn (int $days): ?array => app(BrainUsageMetricsService::class)->usage(valuePerimeter(), new StatsPeriodData($days), null)['client_types'];
+    valueCalls(['client_type' => 'claude', 'calls' => 9]);
+    expect($types(7))->toBe([['key' => 'claude', 'calls' => 9]]);
+
+    // Cursor was used only before this week, so "Small groups" would be Codex alone.
+    valueCalls(['client_type' => 'codex', 'calls' => 3]);
+    valueCalls(['client_type' => 'cursor', 'calls' => 2, 'day' => '2026-12-10']);
+    expect($types(7))->toBeNull()
+        ->and($types(14))->toBe([['key' => 'claude', 'calls' => 9], ['key' => 'small', 'calls' => 5]]);
+
+    $this->travelTo('2026-12-23 00:10:00');
+    expect($types(14))->toBeNull();
+});
+
+it('approves a label only with people whose calls are in the totals', function (): void {
+    $people = Principal::factory()->count(3)->sequence(fn (): array => ['user_id' => User::factory()])->create(['organisation_id' => $this->organisation->id]);
+    $call = fn (int $person, array $attributes = []) => ContractCall::factory()->create([
+        'principal_id' => $people[$person]->id, 'organisation_id' => $this->organisation->id, 'scope_id' => $this->organisation->id,
+        'tool_or_endpoint' => 'instituta_get', 'client_type' => 'claude', 'sections' => [], 'called_at' => '2026-12-21 10:00:00', ...$attributes,
+    ]);
+    $decide = function (): ?string {
+        DB::table('brain_client_type_groups')->delete();
+        $this->artisan('instituta:roll-up-brain-stats')->assertSuccessful();
+
+        return DB::table('brain_client_type_groups')->value('display');
+    };
+    $call(0);
+    $call(1);
+    // Never in the totals: a read that found nothing, and calls for an erased client.
+    $call(2, ['sections' => null]);
+    $erased = Company::factory()->for($this->organisation)->create();
+    OffboardingRequest::factory()->create(['company_id' => $erased->id, 'status' => OffboardingStatusEnum::Erased]);
+    $call(2, ['company_id' => $erased->id]);
+    $call(2, ['target_product_id' => Product::factory()->for($erased)->create()->id]);
+    expect($decide())->toBe('hidden')
+        ->and((int) DB::table('brain_call_days')->sum('calls'))->toBe(2);
+
+    $call(2);
+    expect($decide())->toBe('own');
+});
+
 it('adds up what was served by area, item and section', function (): void {
     $item = valueItem(['title' => 'Refund handling']);
     ItemSection::factory()->for($item)->create(['anchor' => 'window', 'heading' => 'Refund window']);
@@ -259,6 +318,57 @@ it('leaves no trace of an item the viewer cannot open, from the next request on'
         ->and(valueActivity(valuePerimeter())['items_total'])->toBe(2);
 });
 
+it('gives a guest the same answer whether or not hidden items were used', function (ScopeTypeEnum $scopeType): void {
+    $guest = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($guest, $this->organisation, RoleEnum::Guest);
+    $scopeId = $scopeType === ScopeTypeEnum::Organisation ? $this->organisation->id : $this->company->id;
+    if ($scopeType === ScopeTypeEnum::Company) {
+        createBrainGrant(['principal_id' => $principal->id, 'scope_type' => $scopeType, 'scope_id' => $scopeId, 'role' => RoleEnum::Guest, 'max_visibility' => VisibilityEnum::Public]);
+    }
+    $this->actingAs($guest);
+    $ofCompany = ['company_id' => $this->company->id, 'product_id' => $this->product->id, 'visibility' => VisibilityEnum::Public];
+    $answers = function () use ($principal, $scopeType, $scopeId): string {
+        $this->app->forgetScopedInstances();
+        $perimeter = app(BrainRequestScopeService::class)->forScope($principal, $scopeType, $scopeId);
+
+        return json_encode([
+            array_map(fn (BrainActivityMeasureEnum $measure): array => [valueActivity($perimeter, 7, null, $measure), valueActivity($perimeter, 30, $this->product->id, $measure)], BrainActivityMeasureEnum::cases()),
+            valueUnused($perimeter), valueUnused($perimeter, $this->product->id),
+        ], JSON_THROW_ON_ERROR);
+    };
+    $all = ['context_hits' => 1, 'search_hits' => 1, 'read_hits' => 1, 'lesson_deliveries' => 1];
+
+    // Nothing the guest can open was used yet: hidden use does not even start the clock.
+    $nothing = $answers();
+    $hidden = valueItem([...$ofCompany, 'visibility' => VisibilityEnum::Restricted]);
+    valueHits($hidden, '2026-06-01', '', $all);
+    expect($answers())->toBe($nothing);
+
+    $open = valueItem($ofCompany);
+    valueHits($open, '2026-12-18', '', $all);
+    $withHidden = $answers();
+    expect($withHidden)->toContain('"measured_since":"2026-12-18"')->not->toContain('2026-06-01');
+    DB::table('brain_item_days')->where('item_id', $hidden->id)->delete();
+    expect($answers())->toBe($withHidden);
+
+    // Revoked from the next request on, past days included.
+    $revoked = valueItem($ofCompany);
+    valueHits($revoked, '2026-08-01', '', $all);
+    expect($answers())->toContain('"measured_since":"2026-08-01"');
+    $revoked->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
+    expect($answers())->toBe($withHidden);
+})->with([ScopeTypeEnum::Organisation, ScopeTypeEnum::Company]);
+
+it('finds the first visible use behind more hidden rows than one page', function (): void {
+    $hidden = valueItem(['visibility' => VisibilityEnum::Restricted]);
+    $row = ['item_id' => $hidden->id, 'day' => '2026-12-01', 'organisation_id' => $this->organisation->id, ...BrainUsageTotalsService::NO_ITEM_HITS, 'read_hits' => 1];
+    app(BrainUsageTotalsService::class)->addItems(array_map(static fn (int $key): array => [...$row, 'section_key' => (string) $key], range(1, 2001)));
+    $open = valueItem();
+    valueHits($open, '2026-12-03', '', ['read_hits' => 1]);
+
+    expect(valueActivity(valuePerimeter(RoleEnum::Member))['measured_since'])->toBe('2026-12-03');
+});
+
 it('filters activity by product', function (): void {
     $ofProduct = valueItem(['company_id' => $this->company->id, 'product_id' => $this->product->id]);
     foreach ([$ofProduct, valueItem()] as $item) {
@@ -274,7 +384,7 @@ it('lists unused items only after ninety measured days, and never a new one', fu
     $this->travelTo('2026-12-22 10:00:00');
     valueItem(['title' => 'New']);
     valueItem(['title' => 'Secret', 'visibility' => VisibilityEnum::Restricted])->forceFill(['created_at' => '2026-09-01'])->save();
-    $list = fn (): array => app(BrainActivityMetricsService::class)->unused(valuePerimeter(RoleEnum::Member), null);
+    $list = fn (): array => valueUnused(valuePerimeter(RoleEnum::Member));
 
     valueHits($used, '2026-12-01', '', ['search_hits' => 1]);
     expect($list())->toBe(['measured_since' => '2026-12-01', 'total' => 0, 'items' => null]);

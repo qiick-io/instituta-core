@@ -56,11 +56,17 @@ final class BrainValueController extends Controller
         $productId = $request->productId();
         $measure = $request->measure();
 
+        // One deferred group shares one authorised read. It lives in this request only, never in a service.
+        $items = null;
+        $visibleItems = function () use (&$items, $perimeter): array {
+            return $items ??= $this->activity->visibleItems($perimeter);
+        };
+
         return Inertia::render('dashboard/activity', [
             ...$this->filters($request, $perimeter),
             'measure' => $measure->value,
-            'activity' => Inertia::defer(fn (): array => $this->activity->activity($perimeter, $period, $productId, $measure), 'activity'),
-            'unused' => Inertia::defer(fn (): array => $this->activity->unused($perimeter, $productId), 'unused'),
+            'activity' => Inertia::defer(fn (): array => $this->activity->activity($perimeter, $visibleItems(), $period, $productId, $measure), 'activity'),
+            'unused' => Inertia::defer(fn (): array => $this->activity->unused($perimeter, $visibleItems(), $productId), 'activity'),
         ]);
     }
 

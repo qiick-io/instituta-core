@@ -122,7 +122,7 @@ final readonly class BrainReviewMetricsService
         $lessons = DB::table('agent_lessons')->where('organisation_id', $organisationId)->whereNotNull('item_id')
             ->when($productId ?? $scopeProductId, static fn ($query, string $id) => $query->where('product_id', $id))
             ->get(['item_id', 'activity_type', 'outcome_kind', 'expires_at', 'suspended_at']);
-        $visible = $this->activity->visibleItems($perimeter, array_values($lessons->pluck('item_id')->unique()->all()), null);
+        $visible = $lessons->isEmpty() ? [] : $this->activity->visibleItems($perimeter);
         $deliveries = $this->activity->deliveries($perimeter, $period);
         $now = CarbonImmutable::now('UTC');
         $since = CarbonImmutable::parse($period->from, 'UTC');

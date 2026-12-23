@@ -12,7 +12,7 @@ Each context, search and read call records which items and sections it returned.
 
 Daily totals are not filtered by perimeter. `top_visibility` keeps the highest visibility among the returned items, so a reader of the totals can exclude calls above a viewer's limit. Code that displays item totals must join the live perimeter query. Client erasure deletes the client's totals and detaches its products from calls made with organisation-wide keys. Erasure, the rollup and lesson deliveries lock the organisation first, so a total cannot return after erasure.
 
-The Value and Activity tabs filter before they add up, so a hidden item changes no total, scale or count. Viewers with area or path limits get no call numbers. Calls by client label can single out a colleague, so the daily job allows a label only for three people and combines the others until the combination has three people and two labels. A label the job has not checked hides the whole breakdown. Only a viewer of the whole organisation without a product filter sees it.
+The Value and Activity tabs filter before they add up, so a hidden item changes no total, scale, count or start date. Viewers with area or path limits get no call numbers. Calls by client label can single out a colleague, so the daily job allows a label only for three people and combines the others until the combination has three people and two labels. It counts only people whose calls are in the totals. The whole breakdown is hidden when a label was not checked, when the decision is not from today, or when a combined label has no calls in the chosen period. Only a viewer of the whole organisation without a product filter sees it.
 
 ## Agent lesson capture
 

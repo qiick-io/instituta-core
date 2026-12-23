@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Enums\ClientTypeDisplayEnum;
+use App\Enums\OffboardingStatusEnum;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -71,7 +73,11 @@ final class RefreshClientTypeGroupsAction
         return [...$displays, ...array_fill_keys($combined, $combinedDisplay)];
     }
 
-    /** @return array<string, list<int>> */
+    /**
+     * Only people whose calls are in the daily totals count: the exclusions are those of the rollup.
+     *
+     * @return array<string, list<int>>
+     */
     private function peopleByClientType(string $organisationId, CarbonImmutable $since): array
     {
         $people = [];
@@ -82,8 +88,14 @@ final class RefreshClientTypeGroupsAction
             ->where('contract_calls.organisation_id', $organisationId)
             ->where('contract_calls.rolled_up_at', '>=', $since)
             ->where('contract_calls.called_at', '>=', $since)
+            ->leftJoin('products', 'products.id', '=', DB::raw('coalesce(contract_calls.target_product_id, contract_calls.product_id)'))
             ->whereIn('contract_calls.tool_or_endpoint', array_keys(RollUpBrainUsageAction::OPERATIONS))
             ->whereNotNull('contract_calls.client_type')
+            ->where(static fn (Builder $answered) => $answered->whereNotNull('contract_calls.sections')
+                ->orWhereNotIn('contract_calls.tool_or_endpoint', array_keys(RollUpBrainUsageAction::OPERATIONS, RollUpBrainUsageAction::ANSWERED_OPERATION, true)))
+            ->whereNotExists(static fn (Builder $erased) => $erased->selectRaw('1')->from('offboarding_requests')
+                ->where('status', OffboardingStatusEnum::Erased->value)
+                ->whereRaw('offboarding_requests.company_id = coalesce(products.company_id, contract_calls.company_id)'))
             ->distinct()
             ->selectRaw('contract_calls.client_type, coalesce(principals.user_id, owners.user_id) as user_id')
             ->get();

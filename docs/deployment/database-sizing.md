@@ -136,6 +136,19 @@ Keep `AI_EMBEDDINGS_ENABLED=false` on MySQL. Each vector takes about 16 KB, and 
 
 Run one queue worker on 1 GB.
 
+## Dashboard statistics
+
+The Value and Activity tabs of the Dashboard read daily totals, never the call log. This was measured on 23 December 2026 with MySQL 8.4 and the [1 GB settings](#settings-for-1-gb), 1,000,000 calls, 232,000 item rows, 55,000 call rows, 5,000 items and 40 requests per row. The times add up every request of a tab as if they ran one after another, without network time.
+
+| Tab, as an owner | 14 days, p50 / p95 | 90 days, p50 / p95 |
+| --- | --- | --- |
+| Value | 611 / 964 ms | 906 / 1,272 ms |
+| Activity | 421 / 466 ms | 650 / 1,732 ms |
+
+MySQL used 607 MB and the PHP process 74 MB at most.
+
+**Limit of this measurement:** the computer had 10 cores and a load average between 57 and 97 from other work, so these times are pessimistic and vary a lot. The goal of 500 ms at the 95th percentile is not proven. Measure again on an idle server before you rely on it.
+
 ## How this was measured
 
 The [load test guide](../mcp-load-test.md) creates the MySQL server and the fixture. Extra rows were added for proposals, gap reports, changes, links, activity and call logs. The peak of each statement comes from [`scripts/performance/memory.php`](../mcp-load-test.md#statement-memory). The process figures are the container's anonymous memory, sampled four times a second.

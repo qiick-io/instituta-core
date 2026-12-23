@@ -32,6 +32,9 @@ final class RollUpBrainUsageAction
         'instituta_outline' => 'read',
     ];
 
+    /** The tools of an operation that counts only when it found something. */
+    public const string ANSWERED_OPERATION = 'read';
+
     public function __construct(private readonly BrainUsageTotalsService $totals) {}
 
     /** @return int The number of calls processed. */
@@ -92,7 +95,7 @@ final class RollUpBrainUsageAction
             // Calls from before this history have no client type and no sections.
             $hasAnswer = $call->client_type === null ? $call->item_ids !== '[]' : $sections !== null;
             // A request that was still running can record its call after its client was erased.
-            if ($operation === null || ($operation === 'read' && ! $hasAnswer) || $erased->has($companyId ?? $call->company_id ?? '')) {
+            if ($operation === null || ($operation === self::ANSWERED_OPERATION && ! $hasAnswer) || $erased->has($companyId ?? $call->company_id ?? '')) {
                 continue;
             }
 

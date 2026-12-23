@@ -180,7 +180,8 @@ final readonly class BrainUsageMetricsService
 
     /**
      * Calls by client label, only for a viewer who sees every call of the organisation: the
-     * three-person minimum was checked on all of them. Null when no breakdown may be shown.
+     * three-person minimum was checked on all of them. Null when no breakdown may be shown. One
+     * unsafe label hides them all, because the total would reveal it.
      *
      * @return list<array{key: string, calls: int}>|null
      */
@@ -191,9 +192,16 @@ final readonly class BrainUsageMetricsService
             return null;
         }
 
-        $displays = DB::table('brain_client_type_groups')->where('organisation_id', $perimeter->scopeId)->pluck('display', 'client_type');
+        // Until the first rollup of a day the decision of the day before is stale.
+        $displays = DB::table('brain_client_type_groups')->where('organisation_id', $perimeter->scopeId)->where('day', $period->to)->pluck('display', 'client_type');
         $calls = DB::table('brain_call_days')->where('organisation_id', $perimeter->scopeId)->whereBetween('day', [$period->from, $period->to])
             ->whereNotNull('client_type')->groupBy('client_type')->selectRaw('client_type, sum(calls) as calls')->pluck('calls', 'client_type');
+        $small = $displays->filter(static fn (string $display): bool => $display === ClientTypeDisplayEnum::Small->value);
+        // The combination was approved as a whole. With fewer labels in this period it can be one person.
+        if ($small->intersectByKeys($calls)->isNotEmpty() && $small->diffKeys($calls)->isNotEmpty()) {
+            return null;
+        }
+
         $groups = [];
         foreach ($calls as $clientType => $count) {
             // A label nobody used in the last 30 days was not checked, so it cannot be shown or hidden safely.

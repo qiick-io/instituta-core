@@ -200,6 +200,7 @@ jobs:
           tests/Browser/ApiKeyCreateFormBrowserTest.php
           tests/Browser/AgentLessonSuspensionBrowserTest.php
           tests/Browser/DashboardKpiTilesBrowserTest.php
+          tests/Browser/BrainValueDashboardBrowserTest.php
           tests/Browser/McpOAuthConsentBrowserTest.php
           tests/Browser/ExplorerReadingBrowserTest.php
           tests/Browser/PasskeysSecurityBrowserTest.php
