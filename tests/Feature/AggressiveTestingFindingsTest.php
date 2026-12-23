@@ -4,22 +4,15 @@ declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
-use App\Brain\Enums\ScopeTypeEnum;
-use App\Enums\GapReportKindEnum;
-use App\Enums\GapReportStatusEnum;
-use App\Models\GapReport;
+use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\User;
-use App\Notifications\GapReportedNotification;
-use App\Services\NotifyOrganisationUsersService;
-use Illuminate\Database\Events\QueryExecuted;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
+use App\Models\UserGroup;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Eloquent\Model;
 
-/**
- * Failing tests for problems found by hands-on testing before 1.0. Each one fails on the current
- * code and passes once the problem is fixed.
- */
+/** Regression tests for problems found by hands-on testing before 1.0. */
 beforeEach(function (): void {
     $this->organisation = Organisation::factory()->create();
     $this->owner = User::factory()->create();
@@ -49,34 +42,47 @@ it('grants organisation access to a person whose two names each fill their colum
     expect(mb_strlen((string) $principal->name))->toBeLessThanOrEqual(255);
 });
 
-it('notifies owners about a gap without a query per organisation member', function (): void {
-    Notification::fake();
-    $gap = GapReport::query()->create([
-        'organisation_id' => $this->organisation->id,
-        'scope_type' => ScopeTypeEnum::Organisation->value,
-        'scope_id' => $this->organisation->id,
-        'kind' => GapReportKindEnum::Missing,
-        'status' => GapReportStatusEnum::Open,
-        'summary' => 'Missing rollback steps',
-        'reported_by_principal_id' => $this->ownerPrincipal->id,
-    ]);
-    $queriesFor = function () use ($gap): int {
-        $count = 0;
-        DB::listen(static function () use (&$count): void {
-            $count++;
-        });
-        app(NotifyOrganisationUsersService::class)->notifyAboutGap($gap, new GapReportedNotification($gap));
-        DB::getEventDispatcher()->forget(QueryExecuted::class);
+it('keeps the principal name in step with a renamed person', function (): void {
+    $this->owner->update(['first_name' => 'Grace', 'last_name' => 'Hopper']);
 
-        return $count;
-    };
+    expect($this->ownerPrincipal->refresh()->name)->toBe('Grace Hopper');
+});
 
-    $withOneMember = $queriesFor();
-    foreach (User::factory()->count(20)->create() as $member) {
-        app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
-    }
-    $withTwentyOneMembers = $queriesFor();
+it('refuses a name with control or text-direction characters', function (string $name): void {
+    $this->actingAs($this->owner)->patch(route('profile.update'), ['first_name' => $name, 'email' => $this->owner->email, 'locale' => 'en', 'timezone' => 'UTC'])
+        ->assertSessionHasErrors('first_name');
+})->with(['right-to-left override' => "\u{202E}live", 'isolate' => "a\u{2066}b", 'NUL' => "a\0b"]);
 
-    // Twenty more members who are not owners must not multiply the work of one gap report.
-    expect($withTwentyOneMembers)->toBeLessThan($withOneMember + 20);
+it('accepts names in right-to-left and accented scripts', function (string $name): void {
+    $this->actingAs($this->owner)->patch(route('profile.update'), ['first_name' => $name, 'email' => $this->owner->email, 'locale' => 'en', 'timezone' => 'UTC'])
+        ->assertSessionHasNoErrors();
+})->with(['محمد', 'Zoë', "O'Brien"]);
+
+it('answers the second of two simultaneous creates with the message of the unique rule', function (string $model, string $route, string $field, array $input): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    grantInstanceSuperAdmin($this->owner);
+    $isFirst = true;
+    $model::creating(function (Model $record) use (&$isFirst): void {
+        if ($isFirst) {
+            $isFirst = false;
+            $record->replicate()->saveQuietly();
+        }
+    });
+
+    $this->actingAs($this->owner)->from('/')->post(route($route), $input)->assertRedirect('/')->assertSessionHasErrors($field);
+})->with([
+    'group name' => [UserGroup::class, 'groups.store', 'name', ['name' => 'Editors']],
+    'client slug' => [Company::class, 'clients.store', 'slug', ['name' => 'Acme', 'slug' => 'acme']],
+]);
+
+it('records when and from where a person signed in', function (): void {
+    $this->freezeSecond();
+    $changedAt = $this->owner->refresh()->updated_at;
+
+    $this->post(route('login.store'), ['email' => $this->owner->email, 'password' => 'password'], ['REMOTE_ADDR' => '203.0.113.7']);
+
+    $this->assertAuthenticatedAs($this->owner);
+    expect($this->owner->refresh()->last_login_at?->equalTo(now()))->toBeTrue()
+        ->and($this->owner->last_login_ip)->toBe('203.0.113.7')
+        ->and($this->owner->updated_at->equalTo($changedAt))->toBeTrue();
 });

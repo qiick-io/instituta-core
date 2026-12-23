@@ -42,6 +42,30 @@ it('renders the invitation accept states for screenshots', function (string $sch
         ->screenshot(fullPage: true, filename: 'invitation-accept-'.$scheme.'-390');
 })->with(['light', 'dark']);
 
+it('names the scope field and shows when an invitation expires as a date', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $admin = assignOrganisationRole(User::factory()->create(['first_name' => str_repeat('W', 90)]), RoleEnum::Admin->value);
+    OrganisationInvitation::query()->create([
+        'organisation_id' => Principal::query()->where('user_id', $admin->id)->value('organisation_id'),
+        'email' => 'invitee@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'expiry'),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => '2030-05-04 10:00:00',
+    ]);
+    $this->actingAs($admin);
+
+    visit(route('invitations.index', absolute: false))
+        ->assertSee('May 4, 2030')->assertDontSee('2030-05-04T')
+        ->assertPresent('button[aria-label="Scope"]')
+        ->assertNoAccessibilityIssues();
+
+    // A long unbroken name stays inside its own column.
+    $overflow = visit(route('users.index', absolute: false))->assertSee('WWW')
+        ->script('(() => { const cell = document.querySelector("tbody td .truncate").closest("td"); return cell.querySelector(".truncate").getBoundingClientRect().right - cell.getBoundingClientRect().right; })()');
+    expect($overflow)->toBeLessThanOrEqual(0);
+});
+
 it('renders the unavailable invitation state at 390px', function (): void {
     $pending = visit(route('invitations.accept', ['token' => 'missingtoken'], absolute: false));
 

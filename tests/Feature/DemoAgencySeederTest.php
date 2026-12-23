@@ -48,3 +48,11 @@ it('seeds Northwind Studio with clients, brains, a review inbox and real agent c
     expect($perimeter->areas)->toBe(['brand', 'style', 'glossary'])
         ->and(Item::query()->withinPerimeter($perimeter)->distinct()->pluck('area')->sort()->values()->all())->toBe(['glossary', 'style']);
 });
+
+it('stores nothing when the demo files are outside the import location', function (): void {
+    config(['instituta.ingest.local_source_roots' => []]);
+
+    expect(fn () => $this->seed(DemoAgencySeeder::class))->toThrow(InvalidArgumentException::class)
+        ->and(User::query()->count())->toBe(0)
+        ->and(Company::query()->count())->toBe(0);
+});

@@ -50,7 +50,7 @@ class Principal extends Model
 
     public const string HUMAN_TYPE = 'user';
 
-    private const int NAME_MAX_LENGTH = 255;
+    public const int NAME_MAX_LENGTH = 255;
 
     /**
      * When a person loses membership, revoke invitations they issued in that organisation.

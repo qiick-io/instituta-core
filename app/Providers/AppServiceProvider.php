@@ -15,6 +15,7 @@ use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemSection;
+use App\Models\Principal;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
@@ -86,6 +87,7 @@ use Qiick\Access\Contracts\TeamContextContract;
 use Qiick\Access\Contracts\TwoFactorPolicyContract;
 use Qiick\Access\Contracts\TwoFactorResponderContract;
 use Qiick\Access\Laravel\SpatieTeamContext;
+use Qiick\Access\Principals\Principal as AccessPrincipal;
 use Qiick\Access\Resources\ResourceRegistryService;
 use Qiick\AiConversations\Contracts\ConversationPolicyContract;
 use Qiick\Audit\Contracts\AuditActorResolverContract;
@@ -261,6 +263,11 @@ class AppServiceProvider extends ServiceProvider
 
     protected function registerAuthActivityListeners(): void
     {
+        // The access package creates a member's principal through its own model, with the full name.
+        AccessPrincipal::creating(static function (AccessPrincipal $principal): void {
+            $principal->name = mb_substr($principal->name, 0, Principal::NAME_MAX_LENGTH);
+        });
+
         Event::listen(Login::class, function (Login $event): void {
             if (! $event->user instanceof User) {
                 return;

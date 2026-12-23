@@ -93,15 +93,15 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     protected $appends = ['name'];
 
     /**
-     * Records when the email and username became this account's. Pending invitations this user issued
-     * die with the account (R3 / R4).
-     */
-    /**
      * Rules of a first or last name. Control characters and text-direction overrides are refused,
      * because a name with them can read as another one.
      */
     public const array NAME_RULES = ['string', 'max:255', 'not_regex:/[\p{Cc}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u'];
 
+    /**
+     * Records when the email and username became this account's. Pending invitations this user issued
+     * die with the account (R3 / R4).
+     */
     protected static function booted(): void
     {
         // Saved with the value itself: somebody else may have used the same email or username before.
