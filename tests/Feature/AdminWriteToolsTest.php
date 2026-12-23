@@ -145,7 +145,7 @@ it('allows exactly who the client pages allow', function (string $who): void {
     $web = [
         $this->post(route('clients.store'), ['name' => 'Web client'])->status(),
         $this->post(route('clients.products.store', $this->client), ['name' => 'Web product'])->status(),
-        $this->post(route('areas.store'), ['name' => 'Web area'])->status(),
+        $this->post(route('areas.store'), ['organisation_id' => $this->organisation->id, 'name' => 'Web area'])->status(),
     ];
     expect(array_unique($web))->toBe([$who === 'owner' ? 302 : 403]);
 
@@ -489,23 +489,52 @@ it('shows a created area to owners and never leaks a name to other readers', fun
 
 it('offers the same area form on the dashboard', function (): void {
     $this->actingAs($this->owner)->withSession([SessionPerimeterService::SESSION_SCOPE_TYPE => 'organisation', SessionPerimeterService::SESSION_SCOPE_ID => $this->organisation->id]);
-    $this->post(route('areas.store'), ['name' => 'Recipes', 'key' => 'ignored'])->assertSessionHasNoErrors();
-    $this->post(route('areas.store'), ['name' => 'recipes'])->assertSessionHasErrors('name');
-    $this->post(route('areas.store'), ['name' => "two\nlines"])->assertSessionHasErrors('name');
-    $this->put(route('areas.update'), ['key' => 'recipes', 'name' => 'Cookbook'])->assertSessionHasNoErrors();
-    $this->put(route('areas.update'), ['key' => 'unknown', 'name' => 'Cookbook'])->assertSessionHasErrors('name');
+    $this->post(route('areas.store'), ['organisation_id' => $this->organisation->id, 'name' => 'Recipes', 'key' => 'ignored'])->assertSessionHasNoErrors();
+    $this->post(route('areas.store'), ['organisation_id' => $this->organisation->id, 'name' => 'recipes'])->assertSessionHasErrors('name');
+    $this->post(route('areas.store'), ['organisation_id' => $this->organisation->id, 'name' => "two\nlines"])->assertSessionHasErrors('name');
+    $this->put(route('areas.update'), ['organisation_id' => $this->organisation->id, 'key' => 'recipes', 'name' => 'Cookbook'])->assertSessionHasNoErrors();
+    $this->put(route('areas.update'), ['organisation_id' => $this->organisation->id, 'key' => 'unknown', 'name' => 'Cookbook'])->assertSessionHasErrors('name');
 
     expect(BrainArea::query()->sole())->toMatchArray(['key' => 'recipes', 'name' => 'Cookbook', 'organisation_id' => $this->organisation->id])
         ->and(Activity::query()->whereIn('event', ['area.created', 'area.updated'])->orderBy('id')->pluck('event')->all())->toBe(['area.created', 'area.updated']);
     $this->get(route('dashboard'))->assertInertia(fn (AssertableInertia $page) => $page->loadDeferredProps('overview',
-        fn (AssertableInertia $page) => $page->where('manageableAreas', fn ($areas): bool => collect($areas)->contains(['key' => 'recipes', 'name' => 'Cookbook']))));
+        fn (AssertableInertia $page) => $page->where('manageableAreas.organisation_id', $this->organisation->id)
+            ->where('manageableAreas.areas', fn ($areas): bool => collect($areas)->contains(['key' => 'recipes', 'name' => 'Cookbook']))));
     $this->getJson(route('api-keys.scope-options', ['scope_type' => 'organisation', 'scope_id' => $this->organisation->id]))
         ->assertJsonPath('areaOptions', ['recipes'])->assertJsonPath('areaNames.recipes', 'Cookbook');
 
     $this->actingAs(adminPerson(['role' => RoleEnum::Member]));
     $this->get(route('dashboard'))->assertInertia(fn (AssertableInertia $page) => $page->loadDeferredProps('overview', fn (AssertableInertia $page) => $page->where('manageableAreas', null)));
-    $this->put(route('areas.update'), ['key' => 'recipes', 'name' => 'Mine'])->assertForbidden();
+    $this->put(route('areas.update'), ['organisation_id' => $this->organisation->id, 'key' => 'recipes', 'name' => 'Mine'])->assertForbidden();
 });
+
+it('saves an area only in the organisation that the form and the session both name', function (string $case, string $method, string $route): void {
+    $second = Organisation::factory()->create();
+    // The first membership is the default of the session.
+    $person = $case === 'member of the first, owner of the second' ? adminPerson(['role' => RoleEnum::Member]) : $this->owner;
+    app(GrantOrganisationAccessAction::class)->execute($person, $second, RoleEnum::Owner);
+    [$scopeType, $scopeId, $named] = match ($case) {
+        'member of the first, owner of the second' => ['organisation', $this->organisation->id, $second->id],
+        'session and form in the second' => ['organisation', $second->id, $second->id],
+        'session in the second, no organisation named' => ['organisation', $second->id, null],
+        'form of the second, session in the first' => ['organisation', $this->organisation->id, $second->id],
+        'client selected' => ['company', $this->client->id, $this->organisation->id],
+        'both in the first' => ['organisation', $this->organisation->id, $this->organisation->id],
+    };
+    $this->actingAs($person)->withSession([SessionPerimeterService::SESSION_SCOPE_TYPE => $scopeType, SessionPerimeterService::SESSION_SCOPE_ID => $scopeId]);
+    $response = $this->{$method}(route($route), ['organisation_id' => $named, 'key' => 'rules', 'name' => 'Saved']);
+
+    if ($case === 'both in the first') {
+        $response->assertSessionHasNoErrors()->assertRedirect();
+        expect(BrainArea::query()->sole()->organisation_id)->toBe($this->organisation->id);
+    } else {
+        $response->assertForbidden();
+        expect(BrainArea::query()->count())->toBe(0);
+    }
+})->with([
+    'member of the first, owner of the second', 'session and form in the second', 'session in the second, no organisation named',
+    'form of the second, session in the first', 'client selected', 'both in the first',
+])->with([['post', 'areas.store'], ['put', 'areas.update']]);
 
 it('audits success and refusal with IDs and never with text', function (): void {
     structureChange(['action' => 'rename', 'kind' => 'client', 'id' => $this->client->id, 'name' => 'Better', 'expected_name' => 'Harbor Coffee']);

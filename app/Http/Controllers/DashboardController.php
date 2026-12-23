@@ -66,7 +66,7 @@ final class DashboardController extends Controller
             'areaCounts' => Inertia::defer(fn (): array => $this->metrics->areaCounts($perimeter), 'overview'),
             // Null hides the form: areas are managed where the whole organisation is selected.
             'manageableAreas' => Inertia::defer(fn (): ?array => $perimeter->scopeType === ScopeTypeEnum::Organisation
-                && Gate::allows('manage', [BrainArea::class, $perimeter->scopeId]) ? $this->manageableAreas($user) : null, 'overview'),
+                && Gate::allows('manage', [BrainArea::class, $perimeter->scopeId]) ? ['organisation_id' => $perimeter->scopeId, 'areas' => $this->manageableAreas($user)] : null, 'overview'),
             'sources' => Inertia::defer(fn (): array => $this->metrics->sources($perimeter), 'overview'),
             'proposals' => Inertia::defer(fn (): array => $this->metrics->openProposals($perimeter), 'overview'),
             'apiKeys' => Inertia::defer(fn (): ?array => $this->metrics->apiKeys($user, now()), 'overview'),

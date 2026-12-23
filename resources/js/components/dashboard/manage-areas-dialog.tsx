@@ -30,13 +30,19 @@ import {
 import { useAreaLabel } from '@/hooks/use-area-label';
 import { STRING_LIMITS } from '@/lib/string-limits';
 
-export type ManageableArea = { key: string; name: string | null };
+type ManageableArea = { key: string; name: string | null };
+
+export type ManageableAreas = {
+    /** The organisation the form was opened for. The server refuses any other. */
+    organisation_id: string;
+    areas: ManageableArea[];
+};
 
 /** No area has this key: a real one never starts with a colon. */
 const NEW_AREA = ':new';
 
 /** Owners create an area before it has content, or rename one. The key and the content stay. */
-export function ManageAreasDialog({ areas }: { areas: ManageableArea[] }) {
+export function ManageAreasDialog({ organisation_id, areas }: ManageableAreas) {
     const { t } = useTranslation();
     const areaLabel = useAreaLabel({});
     const [isOpen, setIsOpen] = useState(false);
@@ -77,6 +83,10 @@ export function ManageAreasDialog({ areas }: { areas: ManageableArea[] }) {
                     noValidate
                     onSubmit={(event) => {
                         event.preventDefault();
+                        form.transform((data) => ({
+                            ...data,
+                            organisation_id,
+                        }));
                         form.submit(
                             isNew
                                 ? BrainAreasController.store()

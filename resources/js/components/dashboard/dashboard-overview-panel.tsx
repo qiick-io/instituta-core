@@ -154,7 +154,7 @@ export function DashboardOverviewPanel({
                     description={t('dashboard.areasDescription')}
                     footer={
                         manageableAreas !== null ? (
-                            <ManageAreasDialog areas={manageableAreas} />
+                            <ManageAreasDialog {...manageableAreas} />
                         ) : undefined
                     }
                 >
