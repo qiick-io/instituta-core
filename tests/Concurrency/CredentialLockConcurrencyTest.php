@@ -9,6 +9,7 @@ use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\RefreshClientTypeGroupsAction;
+use App\Actions\ReportGapAction;
 use App\Actions\RevokeApiKeyAction;
 use App\Actions\RollUpBrainUsageAction;
 use App\Actions\RotateApiKeyAction;
@@ -19,7 +20,10 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\IdempotencyKeyData;
+use App\Data\ReportGapData;
 use App\Enums\ApiKeyScopeEnum;
+use App\Enums\GapReportKindEnum;
 use App\Enums\OffboardingStatusEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\ProposalActionEnum;
@@ -43,9 +47,11 @@ use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Models\User;
+use App\Services\AgentLessonService;
 use App\Services\BrainRequestScopeService;
 use App\Services\ClientErasureService;
 use App\Services\ClientExportService;
+use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpOAuthGrantService;
 use App\Services\PrincipalLifecycleService;
 use App\Services\SessionPerimeterService;
@@ -70,6 +76,9 @@ use Qiick\Access\SuperAdminMutex;
 use Qiick\McpOAuth\Actions\BlockClientAction;
 use Qiick\McpOAuth\Actions\RevokeConnectedAppAction;
 use Qiick\McpOAuth\Erasure\McpOAuthEraser;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\ScopeRef;
+use Tests\Support\LessonEvidenceFixture;
 
 /**
  * Two real sessions on MySQL (InnoDB, REPEATABLE READ) racing on the credential lock order
@@ -913,3 +922,56 @@ it('applies a decision once when it is made on its own page while the set waits'
     expect($result['outcome'])->toBe('ok:302')->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Rejected)
         ->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole()->state)->toBe(ReviewDecisionSetStateEnum::Stale);
 });
+
+it('lets a reviewer decision wait for a keyed gap report of the same person', function (string $decision): void {
+    config(['instituta.mcp.enabled' => true]);
+    $this->withoutVite();
+    $organisation = Organisation::factory()->create();
+    $product = Product::factory()->for(Company::factory()->for($organisation))->create();
+    $owner = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $source = app(ProvisionNativeSourceAction::class)->execute($product, $owner);
+    app(SettingsContract::class)->set([AgentLessonService::CAPTURE_ENABLED => true], ScopeRef::of('product', $product->id, $organisation->id));
+    $evidence = LessonEvidenceFixture::create($source);
+    $issue = fn (Principal $holder): array => app(CreateApiKeyAction::class)->execute(
+        principal: $holder, name: 'lesson agent', scopeType: ScopeTypeEnum::Product, scopeId: $product->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal,
+        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
+    );
+    $issued = $issue($principal);
+    // Someone else proposes, so an approval does not lock the reviewer through the proposing key.
+    $colleague = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
+    $proposalId = $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'instituta_propose', 'arguments' => [
+        'kind' => 'lesson', 'evidence' => [$evidence], 'activity_type' => 'support', 'outcome_kind' => 'mistake',
+        'situation' => 'A return reply was drafted using the product help article.', 'what_happened' => 'The draft omitted the eligibility condition.',
+        'takeaway' => 'Check return eligibility before replying to a customer.', 'scope' => ['product_id' => $product->id],
+        'expires_at' => now('UTC')->addDay()->format('Y-m-d\TH:i:s\Z'),
+    ]]], ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.$issue($colleague)['plain']])->json('result.structuredContent.id');
+    $this->flushHeaders()->actingAs($owner)->withSession([
+        SessionPerimeterService::SESSION_SCOPE_TYPE => 'product', SessionPerimeterService::SESSION_SCOPE_ID => $product->id,
+    ]);
+    $hash = $this->get(route('review.proposals.show', $proposalId))->viewData('page')['props']['lesson']['review_hash'];
+    $decide = fn (string $status): string => (string) $this->patch(route('review.proposals.update', $proposalId), [
+        'status' => $status, ...($status === 'accepted' ? ['is_lesson_removing_check' => false, 'lesson_review_hash' => $hash] : []),
+    ])->assertSessionHasNoErrors()->status();
+    if ($decision === 'ending') {
+        $decide('accepted');
+    }
+
+    $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Product, $product->id);
+    $retry = new IdempotencyKeyData(Str::uuid7()->toString(), hash('sha256', 'gap'));
+    // The report holds the person first. A decision that took the organisation first would deadlock its insert.
+    $result = raceSessions(
+        fn () => app(IdempotencyKeyService::class)->bindable($issued['key'], $retry),
+        fn (): string => $decision === 'ending'
+            ? (string) $this->post(route('review.proposals.lesson.end', $proposalId), ['decision' => 'fixed_at_source', 'note' => 'Corrected the article.'])
+                ->assertSessionHasNoErrors()->status()
+            : $decide($decision),
+        fn () => app(ReportGapAction::class)->execute($perimeter, $issued['key'], new ReportGapData(GapReportKindEnum::Missing, 'Document return eligibility.'), 'api', $retry),
+    );
+
+    expect($result['outcome'])->toBe('ok:302')->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(GapReport::query()->where('idempotency_key', $retry->key)->count())->toBe(1)
+        ->and(Proposal::query()->findOrFail($proposalId)->status->value)->toBe($decision === 'rejected' ? 'rejected' : 'accepted')
+        ->and(DB::table('agent_lesson_endings')->count())->toBe($decision === 'ending' ? 1 : 0);
+})->with(['ending', 'accepted', 'rejected']);

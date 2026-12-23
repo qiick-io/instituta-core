@@ -9,12 +9,15 @@ use App\Enums\SourceProviderEnum;
 use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Proposal;
+use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonService;
 use Illuminate\Support\Facades\DB;
 
 /** Removes lesson prose, citations and deliveries while retaining content-free history. */
-final class EraseAgentLessonsAction
+final readonly class EraseAgentLessonsAction
 {
+    public function __construct(private AgentLessonCaseService $cases) {}
+
     /**
      * The caller holds the account erasure lock and transaction.
      *
@@ -39,7 +42,14 @@ final class EraseAgentLessonsAction
 
         DB::table('agent_lesson_submissions')->whereIn('proposal_id', $proposalIds)->orWhereIn('api_key_id', $keys)->delete();
 
-        // Occurrence and delivery rows reference the lesson with cascading deletes.
+        foreach ($userIds as $userId) {
+            $this->cases->forgetOperator((int) $userId);
+        }
+        // The ending stays without its author, or the closed lesson would return to recall.
+        DB::table('agent_lesson_endings')->whereIn('ended_by_principal_id', $reviewerPrincipalIds)
+            ->update(['ended_by_principal_id' => null, 'note' => null]);
+
+        // Occurrence, outcome, ending and delivery rows reference the lesson with cascading deletes.
         return $lessons->delete();
     }
 }

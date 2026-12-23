@@ -24,8 +24,10 @@ use App\Models\Source;
 use App\Models\User;
 use App\Notifications\ProposalResolvedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonService;
 use App\Services\ContractAuditService;
+use App\Services\CredentialLockService;
 use App\Services\GapDraftPolicyService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\NotifyOrganisationUsersService;
@@ -99,6 +101,7 @@ final class UpdateProposalStatusAction
                 return $this->decideNative($perimeter, $stored, $payload, $actor);
             }
 
+            app(CredentialLockService::class)->share($perimeter->principalId, null);
             // The organisation before the proposal, as in every writer (CredentialLockService). The
             // audit and gap rows written below reference it, so taking it last could deadlock.
             Organisation::query()->lockForUpdate()->findOrFail($stored->organisation_id);
@@ -165,7 +168,12 @@ final class UpdateProposalStatusAction
         app(ProposalContentScreeningService::class)->assertSafe([$decision->note]);
         $isAccepting = $decision->status === ProposalStatusEnum::Accepted;
         $key = $proposal->apiKey()->useWritePdo()->first();
-        $lockedKey = $isAccepting ? $policy->lockCredential($key) : $key;
+        if ($isAccepting) {
+            $lockedKey = $policy->lockCredential($key, $perimeter->principalId);
+        } else {
+            $lockedKey = $key;
+            app(CredentialLockService::class)->share($perimeter->principalId, null);
+        }
         Organisation::query()->lockForUpdate()->findOrFail($proposal->organisation_id);
         $source = Source::query()->where('organisation_id', $proposal->organisation_id)->lockForUpdate()->findOrFail($proposal->source_id);
 
@@ -221,6 +229,9 @@ final class UpdateProposalStatusAction
 
         $authorUserId = $key === null ? $document->proposedByPrincipal?->user_id : $key->created_by;
         $policy->assertReviewer($perimeter, $actor, $document, $source, null, $authorUserId, false);
+        if ($decision->repeatedLessonId !== null) {
+            app(AgentLessonCaseService::class)->countDraft($perimeter, $lesson, $decision->repeatedLessonId);
+        }
         $document->forceFill([
             'status' => ProposalStatusEnum::Rejected,
             'decided_by_principal_id' => $perimeter->principalId,

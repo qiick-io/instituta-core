@@ -242,6 +242,9 @@ final readonly class AgentLessonRecallService
      */
     public function status(AgentLesson $lesson, PerimeterData $perimeter, ?array $policies = null): AgentLessonRecallStatusEnum
     {
+        if ($this->lessons->isEnded($lesson)) {
+            return AgentLessonRecallStatusEnum::Ended;
+        }
         if (! $lesson->expires_at->isFuture()) {
             return AgentLessonRecallStatusEnum::Expired;
         }
@@ -382,6 +385,7 @@ final readonly class AgentLessonRecallService
                 DB::table('agent_lesson_deliveries')->where('agent_session_id', $session)->select('lesson_id'),
             ))
             ->whereNotNull('agent_lessons.approval_fingerprint')
+            ->whereNotIn('agent_lessons.id', DB::table('agent_lesson_endings')->select('lesson_id'))
             ->whereNull('agent_lessons.suspended_at')->where('agent_lessons.expires_at', '>', now('UTC'))
             ->when($activity !== null, fn ($query) => $query->where('agent_lessons.activity_type', $activity))
             ->orderByDesc('proposals.decided_at')->orderByDesc('agent_lessons.id')->limit(self::MAX_CANDIDATES + 1)

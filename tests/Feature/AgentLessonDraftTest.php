@@ -280,7 +280,7 @@ it('resolves every reference to one task record and refuses records outside the 
     foreach ([$task->id, $task->path, 'instituta://items/'.$task->source_id.'/TICKET-1'] as $reference) {
         submitDraft(['occurrence_ref' => $reference])->assertJsonPath('result.structuredContent.id', $first->proposal_id);
     }
-    expect(DB::table('agent_lesson_occurrences')->get()->map(fn ($row) => (array) $row)->all())
+    expect(DB::table('agent_lesson_occurrences')->get(['lesson_id', 'task_item_id', 'is_origin'])->map(fn ($row) => (array) $row)->all())
         ->toEqual([['lesson_id' => $first->id, 'task_item_id' => $task->id, 'is_origin' => 1]]);
 
     $sibling = draftProduct();

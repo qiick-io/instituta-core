@@ -70,5 +70,6 @@
     "The person who created this key must be an owner of this scope.": "Die Person, die diesen Schlüssel erstellt hat, muss Owner dieses Bereichs sein.",
     " It can list gaps and open proposals with their changed text, save cited drafts and prepare review decisions. A person confirms every decision.": " Er kann Lücken und offene Vorschläge mit dem geänderten Text auflisten, belegte Entwürfe speichern und Prüfentscheidungen vorbereiten. Eine Person bestätigt jede Entscheidung.",
     " It can list gaps and open proposals with their changed text.": " Er kann Lücken und offene Vorschläge mit dem geänderten Text auflisten.",
-    "the change is too large or incomplete to compare line by line": "die Änderung zu groß oder unvollständig für einen Zeilenvergleich ist"
+    "the change is too large or incomplete to compare line by line": "die Änderung zu groß oder unvollständig für einen Zeilenvergleich ist",
+    "Contradiction reported.": "Widerspruch gemeldet."
 }

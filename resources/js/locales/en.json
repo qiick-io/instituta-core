@@ -1458,7 +1458,49 @@
                 "openSimilar": "Review this draft",
                 "openSimilarLabel": "Review this draft: {{takeaway}}",
                 "similarBadge_one": "{{count}} similar",
-                "similarBadge_other": "{{count}} similar"
+                "similarBadge_other": "{{count}} similar",
+                "ending": {
+                    "title": "Close this lesson",
+                    "choose": "Choose how it ends",
+                    "decisions": {
+                        "promoted_to_rule": "A rule replaces it",
+                        "fixed_at_source": "The cause is fixed",
+                        "contradicts_rule": "It contradicts a rule"
+                    },
+                    "help": {
+                        "promoted_to_rule": "Write and publish the rule in the normal workflow first. The lesson then links to it and is no longer delivered. You cannot reopen it.",
+                        "fixed_at_source": "For example, a corrected script or help article. The lesson is no longer delivered. You cannot reopen it.",
+                        "contradicts_rule": "This reports a contradiction under Gaps and leaves the lesson as it is. The rule applies meanwhile. Suspend recall if the lesson could mislead."
+                    },
+                    "rule": "Rule: ID, stable key or path",
+                    "correctedEntry": "Corrected entry, if it is in Instituta: ID, stable key or path",
+                    "cases_one": "Separate cases you checked (at least {{count}})",
+                    "cases_other": "Separate cases you checked (at least {{count}})",
+                    "tooFewCases_one": "You can read {{count}} case so far. A rule needs {{needed}}.",
+                    "tooFewCases_other": "You can read {{count}} cases so far. A rule needs {{needed}}.",
+                    "twoOperators": "Another reviewer is eligible here, so the cases must come from at least two operators.",
+                    "soleOwner": "You are the only eligible reviewer, so the cases may come from one operator. The record will say so.",
+                    "openCase": "Open",
+                    "openCaseLabel": "Open {{title}}",
+                    "improvement": "Task record of one better result: ID, stable key or path",
+                    "improvementHelp": "A later task where following the lesson helped. It cannot be one of the cases.",
+                    "verified": "I checked the better result in its record, and a person wrote the rule.",
+                    "note": "Note (optional)",
+                    "fixNote": "What was fixed",
+                    "close": "Close lesson",
+                    "report": "Report contradiction",
+                    "ended": {
+                        "promoted_to_rule": "A rule replaced this lesson. It is no longer delivered. Closed at (UTC):",
+                        "fixed_at_source": "The cause was fixed at the source. This lesson is no longer delivered. Closed at (UTC):"
+                    },
+                    "soleReviewer": "Closed by the only eligible reviewer, without the requirement of a second operator."
+                },
+                "repeats": {
+                    "title": "Published lessons about a similar situation",
+                    "hint": "If this draft describes the same mistake, count its tasks as a repeat. This rejects the draft and deletes its text.",
+                    "count": "Reject and count as a repeat",
+                    "countLabel": "Reject this draft and count it as a repeat of: {{takeaway}}"
+                }
             },
             "citationsHeading": "Cited sources",
             "citationsDescription": "Each quote was found word for word in the cited section when the draft was saved. Check that it supports the change.",
@@ -1789,7 +1831,9 @@
             "lesson": {
                 "settings_updated": "Lesson settings changed",
                 "recall_suspended": "Lesson recall suspended",
-                "recall_resumed": "Lesson recall resumed"
+                "recall_resumed": "Lesson recall resumed",
+                "promoted_to_rule": "Lesson replaced by a rule",
+                "fixed_at_source": "Lesson closed, fixed at the source"
             },
             "proposal": {
                 "accepted": "Proposal accepted",

@@ -199,6 +199,7 @@ jobs:
           tests/Browser/SourcePersonalDataBrowserTest.php
           tests/Browser/ApiKeyCreateFormBrowserTest.php
           tests/Browser/ReviewDecisionsBrowserTest.php
+          tests/Browser/AgentLessonEndingBrowserTest.php
           tests/Browser/AgentLessonSuspensionBrowserTest.php
           tests/Browser/DashboardKpiTilesBrowserTest.php
           tests/Browser/BrainValueDashboardBrowserTest.php
@@ -431,9 +432,10 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: >-
-          php artisan test --compact tests/Feature/AgentLessonCaptureTest.php
-          --filter='delivers zero|withholds lesson metadata|open review|frozen vault|erases lesson prose|quarantines|approved prose'
+        run: |
+          php artisan test --compact tests/Feature/AgentLessonCaptureTest.php \
+            --filter='delivers zero|withholds lesson metadata|open review|frozen vault|erases lesson prose|quarantines|approved prose'
+          php artisan test --compact tests/Feature/AgentLessonEndingTest.php
 
       # The risk and wording tests do not depend on the database.
       - name: Review queries and decision sets on MySQL

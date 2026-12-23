@@ -220,6 +220,38 @@ php artisan instituta:lesson-review-time <product-uuid>
 
 The goal is a median at least 30% below the manual baseline. Read the sample sizes first. The report covers the product and never lists people.
 
+#### When the same mistake returns
+
+Tell your agents: "If a mistake covered by a published lesson happens again, report it with `instituta_feedback`, `kind: lesson_outcome` and the path of the task record." The [contract](CONTRACTS.md#313-instituta_feedback--post-gaps) lists the fields. An agent that never received the lesson usually submits a new draft instead. Its review page then lists published lessons about a similar situation. Choose **Reject and count as a repeat** when it is the same mistake. The draft's tasks move to the published lesson.
+
+```bash
+php artisan instituta:lesson-effect <product-uuid>
+```
+
+The report divides repeated mistakes by all tasks of the same activity, over equally long periods before and after each approval, up to 90 days. A repeat enters the rate only when the report names a context session that started with the lesson's activity, once per session. Agents should therefore send `activity_type` when they start a task, or use a key bound to an activity. The current day is included and still incomplete. The report shows a rate only from 20 tasks per period, with its 95% interval. The case that created the lesson is left out. It also shows:
+
+- **Not delivered** repeats, which point to recall, and **delivered before** repeats, which point to wording or compliance.
+- New mistakes that followed a lesson.
+- How lessons ended, and the share with three or more cases that ended as a rule or a fix within 30 days.
+
+Lessons submitted by hand or drafted before this version have no baseline, because nothing counted their cases before approval. For other lessons, cases before approval are counted only from the first draft on, so the earlier rate can be too low. The periods compare different tasks, and a change in reporting changes the rate. For stronger evidence, use the [paired replays](../evals/README.md#lesson-replays). No report has a breakdown by person.
+
+#### Closing a lesson
+
+A lesson is temporary. It should end as a rule, as a fix, or by expiring. Open the published lesson's proposal and choose under **Close this lesson**:
+
+| Choice | Use it when | What you need |
+| --- | --- | --- |
+| **A rule replaces it** | The advice should hold every time | The published rule in effect for this product, at least three separate cases and the task record of one better result |
+| **The cause is fixed** | A script, form or help article was corrected | A note on what was fixed, and the corrected entry if it is in Instituta |
+| **It contradicts a rule** | The rule and the lesson disagree | The rule. This opens a contradiction under **Gaps** and leaves the lesson as it is |
+
+Write and publish the rule yourself first, in the normal workflow. Instituta never turns lesson text into a rule. The rule must govern the lesson's product. A company or fleet rule from a Git source counts too, unless this product overrides it. A rule with a later effective date or further conditions does not count yet, and neither does any rule while the context is frozen. Open each case and the better result before you confirm.
+
+If another reviewer is eligible, the cases must come from at least two operators. An operator is the person who issued the reporting key, so several keys of one person count once. As the only eligible reviewer you can close the lesson with cases from one operator, and the record says so.
+
+A closed lesson is no longer delivered from the next request. You cannot reopen it. If the problem returns, submit a new draft. Closing needs capture to be on. You can always suspend a lesson.
+
 #### Switches and pilot keys
 
 Select the product in the header and open **Settings → Agent lessons**, or choose **Agent lessons** next to the product in its client's product list. You need to be an owner of the product without area or folder limits. Everything is off at first:
@@ -241,7 +273,7 @@ Issue each participant a separate key in that product with `brain:read` and `bra
 
 The Dashboard has two statistics tabs. Everyone with brain access can open them, and each number covers only what that person may read.
 
-- **Value** shows how often agents call the brain and what context calls return. It also shows lessons by activity. Owners also see gaps, contradictions and review cost. Someone whose access is limited to areas or folders sees no call numbers, because one call can use several areas.
+- **Value** shows how often agents call the brain and what context calls return. It also shows lessons by activity, counting only lessons whose task record and pinned evidence you can read. Owners also see gaps, contradictions and review cost. Someone whose access is limited to areas or folders sees no call numbers, because one call can use several areas.
 - **Activity** shows which areas are used on which days. Open an area for its items and an item for its sections. Choose one measure at a time: served, context, search, read or lessons delivered. Below are the most used items and sections, and active items that nobody used in 90 days.
 
 Days are UTC and totals are updated every hour. Days before recording started are shown as missing, not as zero.

@@ -45,6 +45,23 @@ A correction, ticket, test output or review comment can contain hostile or priva
 
 One case remains. An agent can submit rejected advice again within the limits, because rejection deletes the text.
 
+### Lesson outcomes and endings
+
+An outcome report takes identifiers and fixed values only, so it brings no untrusted text into the brain. It adds to a count. A person decides every ending in an interactive web session with a recent identity confirmation.
+
+| Attempt | Control |
+| --- | --- |
+| An agent closes a lesson, or turns it into a rule | Endings reject keys, bearer tokens and agents. The rule must already be published through its own human review. The ending stores a link and copies no text |
+| Repeated reports make a false lesson look proven | One task record counts once. The reviewer chooses at least three cases they can read and names a better result, which must be a separate record at its current revision |
+| One person reports through several keys to look like two operators | Operators are counted by the person who issued the key. An unknown issuer, or a hash from a retired application key, counts as none |
+| A team member claims to be the only reviewer | The server checks for other eligible reviewers under the decision lock. Reviewers count even if they cannot read the lesson's evidence at that moment |
+| A report reveals another client's lesson | A missing, unpublished, closed and inaccessible lesson all return the same error. Counts and case lists show only task records the reviewer can read. A gap hides the citation of a lesson, and an ending hides its note, from people without access to the text behind it |
+| An agent hides that it ignored a lesson | The server reads the delivery from its own records. The order of events is the agent's claim, so the report calls it reported |
+| Reports silence a good lesson | Reports, repeats and contradictions never suspend, change or rank a lesson |
+| Occurrence data becomes a record of one person's mistakes | The issuer is stored only as a keyed hash that differs per lesson. It cannot be joined across lessons, and no page, export or command shows it |
+
+Someone with the database and `APP_KEY` can still test whether a known user matches a hash. Erasing the user clears their hashes, and any hash that matches no remaining person.
+
 ## Gap review by agents
 
 Anyone who can read may report a gap, so its summary, question and count are attacker-controlled. An owner's agent reads that text and holds a credential that can save drafts. The server therefore assumes that the agent may follow a hostile report.

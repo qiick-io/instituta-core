@@ -57,7 +57,7 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'repositories.sync',
     'review.gaps.destroy',
     // Lesson recall changes use the same signed-in review as proposal decisions.
-    'review.proposals.lesson.update', 'review.proposals.retry',
+    'review.proposals.lesson.end', 'review.proposals.lesson.update', 'review.proposals.retry',
     'review.proposals.store', 'review.proposals.update',
     'scope.update', 'verification.send',
 ];

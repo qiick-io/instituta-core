@@ -20,6 +20,7 @@ use App\Http\Controllers\Brain\ClientLogoController;
 use App\Http\Controllers\Brain\ClientProductFormController;
 use App\Http\Controllers\Brain\ClientProductsController;
 use App\Http\Controllers\Brain\ClientsController;
+use App\Http\Controllers\Brain\EndAgentLessonController;
 use App\Http\Controllers\Brain\ExplorerController;
 use App\Http\Controllers\Brain\GapsController;
 use App\Http\Controllers\Brain\GraphController;
@@ -144,6 +145,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('review/decisions/{decisionSet}', [ReviewDecisionsController::class, 'show'])->name('review.decisions.show');
     Route::post('review/decisions/{decisionSet}', [ReviewDecisionsController::class, 'confirm'])
         ->middleware('throttle:sensitive-action')->name('review.decisions.confirm');
+    Route::post('review/proposals/{proposal}/lesson-ending', EndAgentLessonController::class)
+        ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.end');
     Route::get('review/gaps', [GapsController::class, 'index'])->name('review.gaps.index');
     Route::delete('review/gaps/{gap}', [GapsController::class, 'destroy'])->name('review.gaps.destroy');
 

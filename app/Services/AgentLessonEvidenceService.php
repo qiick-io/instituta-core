@@ -32,9 +32,7 @@ final readonly class AgentLessonEvidenceService
 
         $itemIds = array_column($references, 'item_id');
         $revisionIds = array_column($references, 'revision_id');
-        $vaultId = VaultVersion::query()->useWritePdo()->where('organisation_id', $organisationId)
-            ->whereNotNull('sequence')->orderByDesc('sequence')->value('id');
-        $currentPins = DB::table('vault_version_items')->useWritePdo()->where('vault_version_id', $vaultId)
+        $currentPins = DB::table('vault_version_items')->useWritePdo()->where('vault_version_id', $this->latestVaultId($organisationId))
             ->whereIn('item_id', $itemIds)->pluck('item_revision_id', 'item_id');
         $items = $this->perimeters->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true, recordIds: $itemIds)
             ->where('organisation_id', $organisationId)->whereIn('id', $itemIds)
@@ -63,6 +61,29 @@ final readonly class AgentLessonEvidenceService
         }
 
         return $records;
+    }
+
+    /**
+     * Pin a record at its current revision, when the reader may see both.
+     *
+     * @return array{item_id: string, revision_id: string}|null
+     */
+    public function pin(Item $item, PerimeterData $perimeter): ?array
+    {
+        $revisionId = DB::table('vault_version_items')->useWritePdo()->where('vault_version_id', $this->latestVaultId($item->organisation_id))
+            ->where('item_id', $item->id)->value('item_revision_id');
+        if (! is_string($revisionId)) {
+            return null;
+        }
+        $pin = ['item_id' => $item->id, 'revision_id' => $revisionId];
+
+        return $this->readable([$pin], $item->organisation_id, $perimeter) === null ? null : $pin;
+    }
+
+    private function latestVaultId(string $organisationId): mixed
+    {
+        return VaultVersion::query()->useWritePdo()->where('organisation_id', $organisationId)
+            ->whereNotNull('sequence')->orderByDesc('sequence')->value('id');
     }
 
     private function hasAnchor(ItemRevision $revision, string $anchor): bool

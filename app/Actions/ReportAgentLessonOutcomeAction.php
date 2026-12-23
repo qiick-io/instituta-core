@@ -1,0 +1,94 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions;
+
+use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Data\AgentLessonOutcomeData;
+use App\Enums\AgentLessonDeliveryStateEnum;
+use App\Enums\AgentLessonOutcomeEnum;
+use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractException;
+use App\Models\ApiKey;
+use App\Models\Organisation;
+use App\Services\AgentLessonCaseService;
+use App\Services\AgentLessonDraftIntakeService;
+use App\Services\AgentLessonService;
+use App\Services\ContractAuditService;
+use App\Services\CredentialLockService;
+use App\Services\VaultSnapshotService;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Links a follow-up task to a published lesson: the mistake came back, or the lesson caused a new
+ * one. It feeds counts and the review page, and never changes the lesson, its approval or ranking.
+ */
+final readonly class ReportAgentLessonOutcomeAction
+{
+    public function __construct(
+        private AgentLessonService $lessons,
+        private AgentLessonCaseService $cases,
+        private AgentLessonDraftIntakeService $intake,
+        private VaultSnapshotService $snapshots,
+        private ContractAuditService $audit,
+    ) {}
+
+    /** False when this task record already counts for the lesson. */
+    public function execute(PerimeterData $perimeter, ApiKey $key, AgentLessonOutcomeData $report): bool
+    {
+        $organisationId = $key->organisation_id;
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->credentialId !== $key->id || $organisationId === null
+            || $key->scope_type !== ScopeTypeEnum::Product || $key->scope_id !== $perimeter->scopeId
+            || ! $this->lessons->isEnabled($organisationId, $perimeter->scopeId, AgentLessonService::CAPTURE_ENABLED)) {
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Lessons require the exact opted-in product scope.');
+        }
+        $this->snapshots->select($perimeter, $key, $report->session, null);
+
+        return DB::transaction(function () use ($perimeter, $key, $report, $organisationId): bool {
+            app(CredentialLockService::class)->share($perimeter->principalId, $key->id);
+            // Draft intake and lesson decisions hold the same row, so counts and endings do not race.
+            Organisation::query()->lockForUpdate()->findOrFail($organisationId);
+            // The session before its deliveries, as the pruning of expired sessions locks them.
+            DB::table('agent_sessions')->where('id', $report->session)->sharedLock()->first(['id'])
+                ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'Snapshot not found in your perimeter.');
+            $lesson = $this->cases->published($perimeter, $perimeter->scopeId, $report->lessonId);
+            $activity = $key->metadata['lesson_activity_type'] ?? null;
+            if ($lesson === null || ($activity !== null && $activity !== $lesson->activity_type)) {
+                throw new ContractException(ContractErrorCodeEnum::NotFound, 'lesson_id is not a published lesson in your perimeter.');
+            }
+
+            $delivery = $this->delivery($report, $lesson->id);
+            $isRepeat = $report->outcome === AgentLessonOutcomeEnum::Repeated;
+            if ($isRepeat ? $lesson->outcome_kind !== 'mistake' : $delivery !== AgentLessonDeliveryStateEnum::Before) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, $isRepeat
+                    ? 'Only a lesson about a mistake can repeat.'
+                    : 'A lesson can cause a new mistake only after it was delivered in this session.');
+            }
+            $taskItemId = $this->intake->taskItemId($perimeter, $report->taskReference);
+            if (DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->count() >= AgentLessonCaseService::MAX_OUTCOMES) {
+                throw new ContractException(ContractErrorCodeEnum::QuotaExceeded, 'This lesson has enough reports. Continue the task without another one.');
+            }
+
+            $isNew = $this->cases->record($lesson->id, $taskItemId, $report->outcome, $delivery, $key->created_by, $report->session);
+            $this->audit->record('instituta_feedback', $perimeter, $key, [(string) $lesson->item_id]);
+
+            return $isNew;
+        }, attempts: 3);
+    }
+
+    /** The server knows whether the lesson reached the session. Only the agent knows what came first. */
+    private function delivery(AgentLessonOutcomeData $report, string $lessonId): AgentLessonDeliveryStateEnum
+    {
+        if (! $this->cases->wasDelivered($lessonId, $report->session)) {
+            return AgentLessonDeliveryStateEnum::NotDelivered;
+        }
+
+        return match ($report->wasDeliveredFirst) {
+            true => AgentLessonDeliveryStateEnum::Before,
+            false => AgentLessonDeliveryStateEnum::After,
+            null => throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'This session received the lesson. Send was_delivered_first: true if it arrived before the mistake, false if after.'),
+        };
+    }
+}
