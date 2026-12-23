@@ -248,6 +248,27 @@ it('refuses a credential in a later change of a task record and leaves other fol
         ->and($call([...$base, 'body' => 'The password section was corrected.'])['isError'])->toBeFalse();
 })->with(['direct', 'always_review']);
 
+it('does not restore an earlier version of a task record that quotes a credential', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    $call = fn (array $arguments): array => dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => $arguments])->json('result');
+    $call(['action' => 'create', 'target' => 'native', 'title' => 'Return reply', 'path' => 'tasks/return-reply.md', 'body' => 'A reply was drafted.']);
+    $item = Item::query()->where('path', 'tasks/return-reply.md')->sole();
+    $original = $item->citation()['revision_id'];
+    $identity = ['title' => $item->title, 'path' => $item->path, 'stable_key' => $item->stable_key, 'source_id' => $item->source_id];
+    expect($call([...$identity, 'action' => 'update', 'body' => 'The reply was corrected.', 'base_revision_id' => $original, 'base_content_hash' => $item->content_hash])['isError'])->toBeFalse();
+    $restore = [...$identity, 'action' => 'restore', 'base_revision_id' => $item->fresh()->citation()['revision_id'], 'restore_revision_id' => $original];
+    // Stored before this check existed.
+    DB::table('item_revisions')->where('id', $original)->update(['native_markdown' => 'The login used password: hunter2-not-real there.']);
+
+    $result = $call($restore);
+    expect($result['isError'])->toBeTrue()->and($result['content'][0]['text'])->toContain('[invalid_change]', 'Remove secrets')->not->toContain('hunter2')
+        ->and($item->fresh()->citation()['revision_id'])->toBe($restore['base_revision_id']);
+
+    // The same restore works once the text is clean, so the credential is the reason for the refusal.
+    DB::table('item_revisions')->where('id', $original)->update(['native_markdown' => 'A reply was drafted.']);
+    expect($call($restore)['isError'])->toBeFalse();
+});
+
 it('does not publish a waiting task record that quotes a credential', function (string $path, bool $isRefused): void {
     // Stored before this check existed.
     $proposal = dutyProposal($path, ['action' => 'create', 'title' => 'Return reply', 'body' => 'The login used password: hunter2-not-real there.', 'api_key_id' => ApiKey::query()->sole()->id, 'client_kind' => 'api_key']);

@@ -36,7 +36,7 @@ A correction, ticket, test output or review comment can contain hostile or priva
 | --- | --- |
 | Hostile ticket text asks the agent to record false advice | The draft stays undelivered until a person approves the exact text. Screening can miss plausible advice |
 | Many drafts wear the reviewer down | Limits per product and organisation, applied under the submission lock. New keys from the same issuer share the allowance, and a rejected draft still counts |
-| A pasted error carries a password or token | Credentials quoted inside a sentence are refused in every lesson field. A bare value without a label can still pass, so the reviewer checks for it |
+| A pasted error carries a password or token | Credentials quoted inside a sentence are refused in every lesson field, task record, gap report, gap result and review note. A bare value without a label can still pass, so the reviewer checks for it |
 | The key issuer approves a draft from their own agent | Refused while another eligible reviewer exists, whatever the four-eyes setting. This covers every lesson, so leaving out the signal does not avoid it |
 | One incident is reported many times to look common | The server resolves the cited task record with the caller's access and counts its item ID once. An agent can still cite unrelated records it can read, so the page marks the count as unverified. It never affects recall |
 | A group hides one bad draft among good ones | Each draft shows its full text and is approved on its own page with its own review hash. There is no group approval and no merging |

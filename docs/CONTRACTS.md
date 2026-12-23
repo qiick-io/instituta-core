@@ -472,7 +472,7 @@ Owners work through reported gaps from their own agent (#753). Both tools are MC
 
 Grouping uses no model. Reports are duplicates when kind, normalised summary and visible related items match. A report joins a group when the kind matches the lead and they share at least 70% of their distinct words, or at least 50% and a related item. A group holds at most 25 reports. Groups are computed for the caller and have no stored ID.
 
-**`instituta_gap_resolve`** needs `brain-review:write`. It takes `gap_ids` (1 to 25 open gaps), `outcome`, and optional `could_answer_principal_id` and `could_answer_role` (80 characters).
+**`instituta_gap_resolve`** needs `brain-review:write`. It takes `gap_ids` (1 to 25 open gaps), `outcome`, and optional `could_answer_principal_id` and `could_answer_role` (80 characters). A credential inside a sentence of `missing` or `could_answer_role` returns `invalid_change`.
 
 | `outcome` | Also send | Result |
 |---|---|---|
@@ -563,7 +563,7 @@ The server computes each summary from the diff and stored records:
 | High | `governing`, `authoritative`, `classification_changed`, `visibility_changed`, `area_changed`, `deletes`, `restores`, `hidden_characters`, `commands`, `embedded_content`, `citation_changed`, `base_changed`, `path_taken`, `overlapping_proposal`, `change_unavailable` |
 | Medium | `new_links`, `updates_existing`, `no_verified_source`, `other_type`, `long_document` (a new note above 40 lines) |
 
-**`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. It changes no proposal or gap.
+**`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. A credential inside a sentence of a note returns `invalid_change`. It changes no proposal or gap.
 
 - The answer has `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`. If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `four_eyes`, `permission`, `expired`, `change_unavailable`, `high_risk_alone`, `conflicting_change` and `too_many_documents`.
 - A high-risk proposal must be alone. Two approvals for the same document are refused. Every document of a batch counts towards the limit of 20. An expired batch can only be rejected.
