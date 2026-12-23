@@ -11,6 +11,7 @@ use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonService;
 use App\Services\GapReportQueryService;
 use App\Services\PerimeterScopeColumnsService;
@@ -34,6 +35,7 @@ final readonly class BrainReviewMetricsService
         private ProposalQueryService $proposals,
         private BrainActivityMetricsService $activity,
         private PerimeterScopeColumnsService $scopeColumns,
+        private AgentLessonCaseService $lessonCases,
     ) {}
 
     /**
@@ -112,7 +114,7 @@ final readonly class BrainReviewMetricsService
     }
 
     /**
-     * Lessons whose item the viewer can open, by activity.
+     * Lessons the viewer can read, by activity: the item, the task record behind it and its pinned evidence.
      *
      * @return list<array{activity: string, active: int, expired: int, suspended: int, mistake_deliveries: int, success_deliveries: int}>
      */
@@ -124,11 +126,14 @@ final readonly class BrainReviewMetricsService
             ->leftJoin('agent_lesson_endings', 'agent_lesson_endings.lesson_id', '=', 'agent_lessons.id')
             ->get(['item_id', 'activity_type', 'outcome_kind', 'expires_at', 'suspended_at', 'ended_at']);
         $visible = $lessons->isEmpty() ? [] : $this->activity->visibleItems($perimeter);
+        $lessons = $lessons->filter(static fn (\stdClass $lesson): bool => isset($visible[$lesson->item_id]));
+        // shortcut: the evidence is checked lesson by lesson, batch it when a scope holds hundreds of lessons.
+        $hidden = array_flip($this->lessonCases->hiddenItemIds($perimeter, array_values($lessons->pluck('item_id')->all())));
         $deliveries = $this->activity->deliveries($perimeter, $period);
         $now = CarbonImmutable::now('UTC');
         $since = CarbonImmutable::parse($period->from, 'UTC');
 
-        return array_values($lessons->filter(static fn (\stdClass $lesson): bool => isset($visible[$lesson->item_id]))
+        return array_values($lessons->reject(static fn (\stdClass $lesson): bool => isset($hidden[$lesson->item_id]))
             ->groupBy('activity_type')->sortKeys()
             ->map(static function (Collection $ofActivity, string $activity) use ($deliveries, $now, $since): array {
                 $delivered = static fn (string $outcome): int => (int) $ofActivity->where('outcome_kind', $outcome)

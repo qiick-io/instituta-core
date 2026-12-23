@@ -357,13 +357,34 @@ it('closes a lesson fixed at the source even when its evidence was corrected', f
     endLesson($lesson, ['decision' => 'fixed_at_source', 'note' => 'The help article states the condition.', 'reference' => $this->evidence['item_id']])
         ->assertSessionHasNoErrors();
     $this->assertDatabaseHas('agent_lesson_endings', ['lesson_id' => $lesson->id, 'ending' => 'fixed_at_source', 'reference_item_id' => $this->evidence['item_id']]);
-    $perimeter = app(BrainRequestScopeService::class)->forScope($this->principal, ScopeTypeEnum::Product, $this->product->id);
-    $states = app(BrainPerimeterActorResolverService::class)->forRecipient($this->owner, fn () => app(BrainReviewMetricsService::class)->lessons($perimeter, new StatsPeriodData(7), null));
-    expect($states[0])->toMatchArray(['active' => 0, 'expired' => 0, 'suspended' => 0]);
     $this->assertDatabaseHas('activity_log', ['event' => 'lesson.fixed_at_source', 'subject_id' => $lesson->proposal_id]);
 
     $export = app(PersonalDataExportService::class)->export($this->owner, 'profile')['packages']['instituta']['agent_lesson_endings']['rows'];
     expect($export)->toHaveCount(1)->and($export[0]['note'])->toBe('The help article states the condition.');
+});
+
+it('keeps lessons a viewer cannot read out of the dashboard counts, before and after they end', function (): void {
+    endingLesson();
+    $origin = endingTask('restricted-ticket');
+    $pin = LessonEvidenceFixture::create($this->source, 'task-records/restricted-pin.md');
+    $hidden = [
+        endingLesson(['takeaway' => 'State who may return a product.', 'signal' => 'reopened_ticket', 'occurrence_ref' => $origin]),
+        endingLesson(['takeaway' => 'Link the current article.', 'evidence' => [$pin]]),
+    ];
+    Item::query()->whereKey([$origin, $pin['item_id']])->update(['visibility' => VisibilityEnum::Restricted->value]);
+    $viewer = User::factory()->create();
+    $member = app(GrantOrganisationAccessAction::class)->execute($viewer, $this->organisation, RoleEnum::Member);
+    $active = function (User $user, Principal $principal): int {
+        $this->actingAs($user);
+        $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $this->organisation->id);
+
+        return app(BrainReviewMetricsService::class)->lessons($perimeter, new StatsPeriodData(7), $this->product->id)[0]['active'];
+    };
+    expect($active($viewer, $member))->toBe(1)->and($active($this->owner, $this->principal))->toBe(3);
+    foreach ($hidden as $lesson) {
+        endLesson($lesson, ['decision' => 'fixed_at_source', 'note' => 'Corrected the article.'])->assertSessionHasNoErrors();
+    }
+    expect($active($viewer, $member))->toBe(1)->and($active($this->owner, $this->principal))->toBe(1);
 });
 
 it('reports a contradiction with a rule without closing or changing the lesson', function (): void {
