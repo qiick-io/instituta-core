@@ -146,12 +146,23 @@ it('runs instituta:upgrade migrate permissions sync and cache clear without crea
     useSharedLockStore();
     Process::fake();
 
+    $packageManifest = $this->app->getCachedPackagesPath();
+    $serviceManifest = $this->app->getCachedServicesPath();
+
+    foreach ([$packageManifest, $serviceManifest] as $manifest) {
+        expect(dirname($manifest))->not->toBe(base_path('bootstrap/cache'))
+            ->and(is_file($manifest))->toBeTrue();
+    }
+
     $this->artisan('instituta:upgrade', [
         '--no-migrate' => true,
     ])
         ->expectsOutputToContain('does not run composer or npm')
         ->expectsOutputToContain('Running instituta:sync-permissions')
         ->assertSuccessful();
+
+    expect(is_file($packageManifest))->toBeFalse()
+        ->and(is_file($serviceManifest))->toBeFalse();
 });
 
 it('skips key:generate when APP_KEY is already present on disk', function (): void {

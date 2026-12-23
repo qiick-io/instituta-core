@@ -26,6 +26,8 @@ it('shares the configured build id on inertia pages', function (): void {
 
 it('records the current commit with instituta:record-build', function (): void {
     $buildFile = app(AppBuildService::class)->buildFile();
+    expect($buildFile)->not->toBe(base_path('bootstrap/cache/build.json'));
+
     File::delete($buildFile);
 
     $this->artisan('instituta:record-build')->assertSuccessful();

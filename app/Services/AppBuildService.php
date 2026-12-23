@@ -19,6 +19,8 @@ final class AppBuildService
 {
     private const string UPSTREAM_COMMIT_URL = 'https://github.com/qiick-io/instituta-core/commit/';
 
+    public function __construct(private readonly ?string $buildFile = null) {}
+
     /**
      * @return array{id: string, url: string|null}|null
      */
@@ -42,7 +44,7 @@ final class AppBuildService
 
     public function buildFile(): string
     {
-        return base_path('bootstrap/cache/build.json');
+        return $this->buildFile ?? base_path('bootstrap/cache/build.json');
     }
 
     /**
