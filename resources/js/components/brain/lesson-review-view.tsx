@@ -1,6 +1,12 @@
-import { Form, Link } from '@inertiajs/react';
+import { Form, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+    LessonEndingForm,
+    LessonEndingView,
+    type LessonEnding,
+    type LessonEndingOptions,
+} from '@/components/brain/lesson-ending';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import {
@@ -11,7 +17,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { show } from '@/routes/review/proposals';
+import { show, update as decide } from '@/routes/review/proposals';
 import { update } from '@/routes/review/proposals/lesson';
 
 export type LessonReview = {
@@ -32,6 +38,11 @@ export type LessonGroup = {
     similar: (Omit<LessonReview, 'evidence' | 'review_hash'> & {
         proposal_id: string;
     })[];
+    published: PublishedLesson[];
+};
+
+type PublishedLesson = Pick<LessonReview, 'situation' | 'takeaway'> & {
+    id: string;
 };
 
 /** The stored lesson text, always quoted. */
@@ -139,8 +150,77 @@ function SimilarLessons({ similar }: { similar: LessonGroup['similar'] }) {
     );
 }
 
+/** Published lessons this draft may repeat. Choosing one rejects the draft and keeps its tasks. */
+function RepeatedLessons({
+    proposalId,
+    published,
+}: {
+    proposalId: string;
+    published: PublishedLesson[];
+}) {
+    const { t } = useTranslation();
+    const [error, setError] = useState<string>();
+
+    return (
+        <div className="space-y-3 pt-4">
+            <h3 className="text-sm font-medium">
+                {t('brain.proposals.lesson.repeats.title')}
+            </h3>
+            <p className="text-xs text-muted-foreground">
+                {t('brain.proposals.lesson.repeats.hint')}
+            </p>
+            <ul className="space-y-3">
+                {published.map((lesson) => (
+                    <li
+                        key={lesson.id}
+                        className="space-y-3 rounded-xl border border-sidebar-border/70 p-3 text-sm dark:border-sidebar-border"
+                    >
+                        <blockquote className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap">
+                            {lesson.situation}
+                        </blockquote>
+                        <blockquote className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap">
+                            {lesson.takeaway}
+                        </blockquote>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={t(
+                                'brain.proposals.lesson.repeats.countLabel',
+                                { takeaway: lesson.takeaway },
+                            )}
+                            onClick={() =>
+                                router.patch(
+                                    decide.url(proposalId),
+                                    {
+                                        status: 'rejected',
+                                        repeated_lesson_id: lesson.id,
+                                    },
+                                    {
+                                        onError: (errors) =>
+                                            setError(Object.values(errors)[0]),
+                                    },
+                                )
+                            }
+                        >
+                            {t('brain.proposals.lesson.repeats.count')}
+                        </Button>
+                    </li>
+                ))}
+            </ul>
+            <FieldError>{error}</FieldError>
+        </div>
+    );
+}
+
 /** Where the draft came from, and the drafts to review in the same session. */
-function LessonGroupView({ group }: { group: LessonGroup }) {
+function LessonGroupView({
+    proposalId,
+    group,
+}: {
+    proposalId: string;
+    group: LessonGroup;
+}) {
     const { t } = useTranslation();
 
     return (
@@ -163,6 +243,12 @@ function LessonGroupView({ group }: { group: LessonGroup }) {
             ) : null}
             {group.similar.length > 0 ? (
                 <SimilarLessons similar={group.similar} />
+            ) : null}
+            {group.published.length > 0 ? (
+                <RepeatedLessons
+                    proposalId={proposalId}
+                    published={group.published}
+                />
             ) : null}
         </div>
     );
@@ -251,6 +337,7 @@ function LessonReviewView({ lesson }: { lesson: LessonReview }) {
 export type LessonRecallStatus =
     | 'available'
     | 'disabled'
+    | 'ended'
     | 'expired'
     | 'legacy'
     | 'suspended'
@@ -264,7 +351,7 @@ function LessonRecallControls({
     reviewHash,
 }: {
     proposalId: string;
-    recallStatus: LessonRecallStatus;
+    recallStatus: Exclude<LessonRecallStatus, 'ended'>;
     isSuspended: boolean;
     reviewHash?: string;
 }) {
@@ -273,7 +360,7 @@ function LessonRecallControls({
         null,
     );
     const [reason, setReason] = useState('');
-    const messages: Record<LessonRecallStatus, string> = {
+    const messages: Record<typeof recallStatus, string> = {
         available: t('brain.proposals.lesson.recallAvailable'),
         disabled: t('brain.proposals.lesson.recallDisabled'),
         expired: t('brain.proposals.lesson.recallExpired'),
@@ -376,6 +463,8 @@ export function LessonReviewPanel({
     recallStatus,
     isSuspended,
     group,
+    ending,
+    endingOptions,
 }: {
     proposalId: string;
     lesson: LessonReview | null;
@@ -384,6 +473,8 @@ export function LessonReviewPanel({
     recallStatus: LessonRecallStatus | null;
     isSuspended: boolean;
     group: LessonGroup | null;
+    ending: LessonEnding | null;
+    endingOptions: LessonEndingOptions | null;
 }) {
     const { t } = useTranslation();
 
@@ -395,6 +486,7 @@ export function LessonReviewPanel({
                 </p>
             ) : null}
             {isEvidenceUnavailable &&
+            recallStatus !== 'ended' &&
             recallStatus !== 'legacy' &&
             recallStatus !== 'evidence_unavailable' ? (
                 <p className="text-sm text-muted-foreground" role="status">
@@ -402,7 +494,8 @@ export function LessonReviewPanel({
                 </p>
             ) : null}
             {lesson ? <LessonReviewView lesson={lesson} /> : null}
-            {recallStatus ? (
+            {ending ? <LessonEndingView ending={ending} /> : null}
+            {recallStatus && recallStatus !== 'ended' ? (
                 <LessonRecallControls
                     proposalId={proposalId}
                     recallStatus={recallStatus}
@@ -410,7 +503,15 @@ export function LessonReviewPanel({
                     reviewHash={lesson?.review_hash}
                 />
             ) : null}
-            {group ? <LessonGroupView group={group} /> : null}
+            {endingOptions ? (
+                <LessonEndingForm
+                    proposalId={proposalId}
+                    options={endingOptions}
+                />
+            ) : null}
+            {group ? (
+                <LessonGroupView proposalId={proposalId} group={group} />
+            ) : null}
         </div>
     );
 }

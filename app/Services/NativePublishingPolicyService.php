@@ -146,13 +146,17 @@ final readonly class NativePublishingPolicyService
     }
 
     /** Invoke with the persisted credential binding before taking the organisation and source locks. */
-    public function lockCredential(?ApiKey $key): ?ApiKey
+    public function lockCredential(?ApiKey $key, ?string $reviewerId = null): ?ApiKey
     {
+        $reviewer = $reviewerId === null ? [] : [$reviewerId];
         if ($key === null) {
+            $this->credentials->lock($reviewer, []);
+
             return null;
         }
 
-        $locked = $this->credentials->lock($this->credentials->ownerChain($key->owner_principal_id), [$key->id]);
+        // One call for the reviewer and the owners, so their rows lock in the global order.
+        $locked = $this->credentials->lock(array_values(array_unique([...$this->credentials->ownerChain($key->owner_principal_id), ...$reviewer])), [$key->id]);
         $current = $locked['keys']->get($key->id);
         if ($current === null || $current->ceiling_version !== $key->ceiling_version || $current->revoked_at !== null
             || $current->expires_at?->isPast() || ! $current->hasScope(ApiKeyScopeEnum::BrainWrite)
@@ -310,8 +314,11 @@ final readonly class NativePublishingPolicyService
         }
     }
 
-    /** A sole reviewer may approve their own lesson when the scope does not require four-eyes. */
-    private function hasAlternativeReviewer(User $person, Proposal $proposal, Source $source, ?Item $current, AgentLesson $lesson): bool
+    /**
+     * A sole reviewer may approve their own lesson when the scope does not require four-eyes.
+     * Without a lesson, reviewers count even when they cannot read its text or evidence now.
+     */
+    public function hasAlternativeReviewer(User $person, Proposal $proposal, Source $source, ?Item $current, ?AgentLesson $lesson): bool
     {
         $candidates = Principal::query()->useWritePdo()->active()->where('organisation_id', $source->organisation_id)
             ->where('type', Principal::HUMAN_TYPE)->where('user_id', '<>', $person->id)
@@ -323,8 +330,8 @@ final readonly class NativePublishingPolicyService
             if ($user !== null && $perimeter !== null && $perimeter->role !== RoleEnum::Guest
                 && $this->actors->forRecipient($user, fn (): bool => $this->allows($perimeter, $proposal, $source, $current, Resource::WRITE)
                     && $this->allows($perimeter, $proposal, $source, $current, Resource::REVIEW)
-                    && app(AgentLessonService::class)->isReadable($perimeter, $lesson)
-                    && app(AgentLessonService::class)->hasReadableEvidence($lesson, $perimeter))) {
+                    && ($lesson === null || (app(AgentLessonService::class)->isReadable($perimeter, $lesson)
+                        && app(AgentLessonService::class)->hasReadableEvidence($lesson, $perimeter))))) {
                 return true;
             }
         }

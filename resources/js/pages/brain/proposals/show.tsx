@@ -2,6 +2,12 @@ import { Form, Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+    LessonRemovalForm,
+    type LessonEnding,
+    type LessonEndingOptions,
+    type LessonRemoval,
+} from '@/components/brain/lesson-ending';
+import {
     LessonReviewPanel,
     type LessonRecallStatus,
     type LessonGroup,
@@ -20,7 +26,6 @@ import {
     index as proposalsIndex,
     retry as proposalsRetry,
     show as proposalsShow,
-    store as proposalsStore,
     update as proposalsUpdate,
 } from '@/routes/review/proposals';
 import AppLayout from '@/layouts/app-layout';
@@ -85,50 +90,13 @@ type Props = {
     lessonRecallStatus: LessonRecallStatus | null;
     isLessonSuspended: boolean;
     lessonGroup: LessonGroup | null;
+    lessonEnding: LessonEnding | null;
+    lessonEndingOptions: LessonEndingOptions | null;
     lessonRemoval: LessonRemoval | null;
     canDecide: boolean;
     isLessonHidden: boolean;
     retryAttempt: number | null;
 };
-
-type LessonRemoval = {
-    source_id: string;
-    base_content_hash: string;
-    base_revision_id: string;
-};
-
-/** Opens a native removal proposal bound to the approved revision. */
-function LessonRemovalForm({
-    lessonRemoval,
-    proposal,
-    onError,
-}: {
-    lessonRemoval: LessonRemoval;
-    proposal: Pick<ProposalDetail, 'stable_key' | 'path' | 'title'>;
-    onError: (message: string | undefined) => void;
-}) {
-    const { t } = useTranslation();
-
-    return (
-        <Form
-            action={proposalsStore()}
-            transform={() => ({
-                ...lessonRemoval,
-                action: 'delete',
-                stable_key: proposal.stable_key,
-                path: proposal.path,
-                title: proposal.title,
-            })}
-            onError={(errors) => onError(Object.values(errors)[0])}
-        >
-            {({ processing }) => (
-                <Button type="submit" variant="outline" disabled={processing}>
-                    {t('brain.proposals.lesson.proposeRemoval')}
-                </Button>
-            )}
-        </Form>
-    );
-}
 
 const DIFF_LINE_PREFIX: Record<DiffLine['type'], string> = {
     same: ' ',
@@ -339,6 +307,8 @@ export default function BrainProposalShow({
     lesson,
     isLessonEvidenceUnavailable,
     lessonGroup,
+    lessonEnding,
+    lessonEndingOptions,
     lessonRecallStatus,
     isLessonSuspended,
     lessonRemoval,
@@ -596,6 +566,8 @@ export default function BrainProposalShow({
                         recallStatus={lessonRecallStatus}
                         isSuspended={isLessonSuspended}
                         group={lessonGroup}
+                        ending={lessonEnding}
+                        endingOptions={lessonEndingOptions}
                     />
                 ) : (
                     <div className="mt-6 space-y-2">

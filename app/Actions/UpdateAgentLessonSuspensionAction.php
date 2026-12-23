@@ -5,10 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
-use App\Brain\Enums\PrincipalTypeEnum;
-use App\Brain\Enums\RoleEnum;
 use App\Enums\ContractErrorCodeEnum;
-use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\AgentLesson;
 use App\Models\Organisation;
@@ -17,20 +14,14 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AgentLessonService;
-use App\Services\Authorization\BrainPerimeterQueryService;
-use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\NativePublishingPolicyService;
-use App\Services\ProposalQueryService;
-use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Support\Facades\DB;
-use Qiick\Access\SuperAdminMutex;
+use App\Services\PublishedLessonReviewService;
 
 /** Changes suspension on a reviewed lesson and records the decision atomically. */
 final readonly class UpdateAgentLessonSuspensionAction
 {
     public function __construct(
-        private ProposalQueryService $proposals,
-        private BrainPerimeterQueryService $perimeters,
+        private PublishedLessonReviewService $reviews,
         private AgentLessonService $lessons,
         private ActivityEventLoggerService $audit,
         private NativePublishingPolicyService $publishing,
@@ -38,27 +29,7 @@ final readonly class UpdateAgentLessonSuspensionAction
 
     public function execute(PerimeterData $perimeter, string $proposalId, User $reviewer, bool $isSuspended, ?string $reviewHash, ?bool $isRemovingCheck, ?string $note): void
     {
-        if ($perimeter->role === RoleEnum::Guest || $perimeter->principalType !== PrincipalTypeEnum::Person
-            || $perimeter->credentialId !== null || $perimeter->isAgentRequest) {
-            throw new AuthorizationException;
-        }
-
-        $connection = DB::connection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
-        $connection->transaction(function () use ($connection, $perimeter, $proposalId, $reviewer, $isSuspended, $reviewHash, $isRemovingCheck, $note): void {
-            SuperAdminMutex::acquire($connection);
-            $proposal = $this->proposals->forDecision($perimeter, [$proposalId])->findOrFail($proposalId);
-            $canReview = $this->perimeters->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW, recordIds: [$proposalId])->exists();
-            if (! $canReview || ! AgentLessonService::isReservedPath($proposal->path)
-                || ! $proposal->source()->useWritePdo()->where('provider', SourceProviderEnum::Native)->exists()) {
-                throw new AuthorizationException;
-            }
-
-            $lesson = $this->lessons->forProposal($proposal);
-            if (! $lesson?->isPublishedBy($proposal)) {
-                throw new AuthorizationException;
-            }
-
+        $this->reviews->decide($perimeter, $proposalId, function (Proposal $proposal, AgentLesson $lesson) use ($perimeter, $reviewer, $isSuspended, $reviewHash, $isRemovingCheck, $note): void {
             if (! $isSuspended && $lesson->suspended_at !== null) {
                 $this->approveResume($perimeter, $reviewer, $proposal, $lesson, $reviewHash, $isRemovingCheck, $note);
             }

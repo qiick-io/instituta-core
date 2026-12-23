@@ -11,6 +11,7 @@ use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonService;
 use App\Services\GapReportQueryService;
 use App\Services\PerimeterScopeColumnsService;
@@ -34,6 +35,7 @@ final readonly class BrainReviewMetricsService
         private ProposalQueryService $proposals,
         private BrainActivityMetricsService $activity,
         private PerimeterScopeColumnsService $scopeColumns,
+        private AgentLessonCaseService $lessonCases,
     ) {}
 
     /**
@@ -112,7 +114,7 @@ final readonly class BrainReviewMetricsService
     }
 
     /**
-     * Lessons whose item the viewer can open, by activity.
+     * Lessons the viewer can read, by activity: the item, the task record behind it and its pinned evidence.
      *
      * @return list<array{activity: string, active: int, expired: int, suspended: int, mistake_deliveries: int, success_deliveries: int}>
      */
@@ -121,26 +123,31 @@ final readonly class BrainReviewMetricsService
         [$organisationId, , $scopeProductId] = $this->scopeColumns->columnsFor($perimeter);
         $lessons = DB::table('agent_lessons')->where('organisation_id', $organisationId)->whereNotNull('item_id')
             ->when($productId ?? $scopeProductId, static fn ($query, string $id) => $query->where('product_id', $id))
-            ->get(['item_id', 'activity_type', 'outcome_kind', 'expires_at', 'suspended_at']);
+            ->leftJoin('agent_lesson_endings', 'agent_lesson_endings.lesson_id', '=', 'agent_lessons.id')
+            ->get(['item_id', 'activity_type', 'outcome_kind', 'expires_at', 'suspended_at', 'ended_at']);
         $visible = $lessons->isEmpty() ? [] : $this->activity->visibleItems($perimeter);
+        $lessons = $lessons->filter(static fn (\stdClass $lesson): bool => isset($visible[$lesson->item_id]));
+        // shortcut: the evidence is checked lesson by lesson, batch it when a scope holds hundreds of lessons.
+        $hidden = array_flip($this->lessonCases->hiddenItemIds($perimeter, array_values($lessons->pluck('item_id')->all())));
         $deliveries = $this->activity->deliveries($perimeter, $period);
         $now = CarbonImmutable::now('UTC');
         $since = CarbonImmutable::parse($period->from, 'UTC');
 
-        return array_values($lessons->filter(static fn (\stdClass $lesson): bool => isset($visible[$lesson->item_id]))
+        return array_values($lessons->reject(static fn (\stdClass $lesson): bool => isset($hidden[$lesson->item_id]))
             ->groupBy('activity_type')->sortKeys()
             ->map(static function (Collection $ofActivity, string $activity) use ($deliveries, $now, $since): array {
                 $delivered = static fn (string $outcome): int => (int) $ofActivity->where('outcome_kind', $outcome)
                     ->sum(static fn (\stdClass $lesson): int => $deliveries[$lesson->item_id] ?? 0);
-                // One lesson has one state: a suspension outlasts the expiry date.
-                $running = $ofActivity->whereNull('suspended_at');
+                // One lesson has one state: a suspension outlasts the expiry date. A closed lesson has left all three.
+                $open = $ofActivity->whereNull('ended_at');
+                $running = $open->whereNull('suspended_at');
                 $isExpired = static fn (\stdClass $lesson): bool => $now->gte($lesson->expires_at);
 
                 return [
                     'activity' => $activity,
                     'active' => $running->reject($isExpired)->count(),
                     'expired' => $running->filter($isExpired)->filter(static fn (\stdClass $lesson): bool => $since->lte($lesson->expires_at))->count(),
-                    'suspended' => $ofActivity->whereNotNull('suspended_at')->filter(static fn (\stdClass $lesson): bool => $since->lte($lesson->suspended_at))->count(),
+                    'suspended' => $open->whereNotNull('suspended_at')->filter(static fn (\stdClass $lesson): bool => $since->lte($lesson->suspended_at))->count(),
                     'mistake_deliveries' => $delivered('mistake'),
                     'success_deliveries' => $delivered('success'),
                 ];

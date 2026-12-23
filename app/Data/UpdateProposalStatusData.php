@@ -17,5 +17,7 @@ readonly class UpdateProposalStatusData
         public ?string $lessonReviewHash = null,
         public ?bool $isLessonRemovingCheck = null,
         public ?AgentLessonReviewTimeData $lessonReviewTime = null,
+        /** The published lesson whose mistake a rejected draft repeats. */
+        public ?string $repeatedLessonId = null,
     ) {}
 }

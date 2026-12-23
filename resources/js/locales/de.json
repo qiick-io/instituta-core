@@ -1458,7 +1458,49 @@
                 "openSimilar": "Diesen Entwurf prüfen",
                 "openSimilarLabel": "Diesen Entwurf prüfen: {{takeaway}}",
                 "similarBadge_one": "{{count}} ähnlicher",
-                "similarBadge_other": "{{count}} ähnliche"
+                "similarBadge_other": "{{count}} ähnliche",
+                "ending": {
+                    "title": "Diesen Lernhinweis abschließen",
+                    "choose": "Abschluss wählen",
+                    "decisions": {
+                        "promoted_to_rule": "Eine Regel ersetzt ihn",
+                        "fixed_at_source": "Die Ursache ist behoben",
+                        "contradicts_rule": "Er widerspricht einer Regel"
+                    },
+                    "help": {
+                        "promoted_to_rule": "Schreiben und veröffentlichen Sie die Regel zuerst auf dem üblichen Weg. Der Lernhinweis verweist dann auf sie und wird nicht mehr abgerufen. Er lässt sich nicht wieder öffnen.",
+                        "fixed_at_source": "Zum Beispiel ein korrigiertes Skript oder ein korrigierter Hilfeartikel. Der Lernhinweis wird nicht mehr abgerufen. Er lässt sich nicht wieder öffnen.",
+                        "contradicts_rule": "Meldet einen Widerspruch unter Lücken und lässt den Lernhinweis unverändert. Bis dahin gilt die Regel. Setzen Sie den Abruf aus, wenn der Hinweis in die Irre führen kann."
+                    },
+                    "rule": "Regel: ID, stabiler Schlüssel oder Pfad",
+                    "correctedEntry": "Korrigierter Eintrag, falls in Instituta: ID, stabiler Schlüssel oder Pfad",
+                    "cases_one": "Geprüfte einzelne Fälle (mindestens {{count}})",
+                    "cases_other": "Geprüfte einzelne Fälle (mindestens {{count}})",
+                    "tooFewCases_one": "Bisher können Sie {{count}} Fall lesen. Eine Regel braucht {{needed}}.",
+                    "tooFewCases_other": "Bisher können Sie {{count}} Fälle lesen. Eine Regel braucht {{needed}}.",
+                    "twoOperators": "Hier kann auch eine andere Person prüfen. Die Fälle müssen daher von mindestens zwei Verantwortlichen stammen.",
+                    "soleOwner": "Nur Sie können hier prüfen. Die Fälle dürfen daher von einer verantwortlichen Person stammen. Das wird im Eintrag vermerkt.",
+                    "openCase": "Öffnen",
+                    "openCaseLabel": "{{title}} öffnen",
+                    "improvement": "Aufgabeneintrag eines besseren Ergebnisses: ID, stabiler Schlüssel oder Pfad",
+                    "improvementHelp": "Eine spätere Aufgabe, bei der der Lernhinweis geholfen hat. Sie darf keiner der Fälle sein.",
+                    "verified": "Ich habe das bessere Ergebnis im Eintrag geprüft, und ein Mensch hat die Regel geschrieben.",
+                    "note": "Notiz (optional)",
+                    "fixNote": "Was behoben wurde",
+                    "close": "Lernhinweis abschließen",
+                    "report": "Widerspruch melden",
+                    "ended": {
+                        "promoted_to_rule": "Eine Regel hat diesen Lernhinweis ersetzt. Er wird nicht mehr abgerufen. Abgeschlossen am (UTC):",
+                        "fixed_at_source": "Die Ursache wurde an der Quelle behoben. Dieser Lernhinweis wird nicht mehr abgerufen. Abgeschlossen am (UTC):"
+                    },
+                    "soleReviewer": "Von der einzigen prüfberechtigten Person abgeschlossen, ohne die Vorgabe zweier Verantwortlicher."
+                },
+                "repeats": {
+                    "title": "Veröffentlichte Lernhinweise zu einer ähnlichen Situation",
+                    "hint": "Beschreibt dieser Entwurf denselben Fehler, zählen Sie seine Aufgaben als Wiederholung. Der Entwurf wird abgelehnt und sein Text gelöscht.",
+                    "count": "Ablehnen und als Wiederholung zählen",
+                    "countLabel": "Diesen Entwurf ablehnen und als Wiederholung zählen von: {{takeaway}}"
+                }
             },
             "citationsHeading": "Zitierte Quellen",
             "citationsDescription": "Jedes Zitat stand beim Speichern des Entwurfs wortgleich im zitierten Abschnitt. Prüfe, ob es die Änderung belegt.",
@@ -1727,7 +1769,9 @@
             "lesson": {
                 "settings_updated": "Einstellungen für Lernhinweise geändert",
                 "recall_suspended": "Abruf des Lernhinweises ausgesetzt",
-                "recall_resumed": "Abruf des Lernhinweises fortgesetzt"
+                "recall_resumed": "Abruf des Lernhinweises fortgesetzt",
+                "promoted_to_rule": "Lernhinweis durch eine Regel ersetzt",
+                "fixed_at_source": "Lernhinweis abgeschlossen, Ursache behoben"
             },
             "proposal": {
                 "accepted": "Vorschlag angenommen",

@@ -19,6 +19,7 @@ use App\Http\Controllers\Brain\ClientLogoController;
 use App\Http\Controllers\Brain\ClientProductFormController;
 use App\Http\Controllers\Brain\ClientProductsController;
 use App\Http\Controllers\Brain\ClientsController;
+use App\Http\Controllers\Brain\EndAgentLessonController;
 use App\Http\Controllers\Brain\ExplorerController;
 use App\Http\Controllers\Brain\GapsController;
 use App\Http\Controllers\Brain\GraphController;
@@ -138,6 +139,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('review/proposals/{proposal}/retry', [ProposalsController::class, 'retry'])->name('review.proposals.retry');
     Route::patch('review/proposals/{proposal}/lesson-recall', UpdateAgentLessonSuspensionController::class)
         ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.update');
+    Route::post('review/proposals/{proposal}/lesson-ending', EndAgentLessonController::class)
+        ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.end');
     Route::get('review/gaps', [GapsController::class, 'index'])->name('review.gaps.index');
     Route::delete('review/gaps/{gap}', [GapsController::class, 'destroy'])->name('review.gaps.destroy');
 

@@ -25,6 +25,8 @@ final readonly class AgentLessonDraftGroupService
 {
     private const int MAX_GROUP_SIZE = 25;
 
+    private const int MAX_PUBLISHED_MATCHES = 5;
+
     private const float MIN_OVERLAP = 0.7;
 
     private const float MIN_OVERLAP_IN_SAME_TASK = 0.5;
@@ -32,7 +34,7 @@ final readonly class AgentLessonDraftGroupService
     // shortcut: only the newest drafts are compared, index the situation terms if a queue outgrows this.
     private const int MAX_DRAFTS = 500;
 
-    public function __construct(private ProposalQueryService $proposals, private BrainPerimeterQueryService $perimeters, private AgentLessonService $lessons) {}
+    public function __construct(private ProposalQueryService $proposals, private BrainPerimeterQueryService $perimeters, private AgentLessonService $lessons, private AgentLessonCaseService $cases) {}
 
     /** @return list<AgentLesson> The group that holds this draft, oldest first, or an empty list. */
     public function groupOf(PerimeterData $perimeter, string $proposalId): array
@@ -78,6 +80,29 @@ final readonly class AgentLessonDraftGroupService
         return $this->lessons->readable($perimeter, $drafts->filter(fn (AgentLesson $lesson): bool => $reviewable->has($lesson->proposal_id))->values())
             ->filter(fn (AgentLesson $lesson): bool => $lesson->evidence === null || $this->lessons->hasReadableEvidence($lesson, $perimeter))
             ->values();
+    }
+
+    /** @return list<AgentLesson> Published lessons this draft may repeat, the closest first. */
+    public function publishedLike(PerimeterData $perimeter, AgentLesson $draft): array
+    {
+        if ($draft->outcome_kind !== 'mistake') {
+            return [];
+        }
+        $draftWords = $this->words($draft->situation);
+        $overlaps = [];
+        $lessons = AgentLesson::query()->where('product_id', $draft->product_id)->where('activity_type', $draft->activity_type)
+            ->where('outcome_kind', 'mistake')->whereNotNull('approved_at')
+            ->whereNotIn('id', DB::table('agent_lesson_endings')->select('lesson_id'))
+            ->lazyByIdDesc(self::MAX_DRAFTS)
+            ->filter(function (AgentLesson $lesson) use ($draftWords, &$overlaps): bool {
+                $overlaps[$lesson->id] = $this->overlap($this->words($lesson->situation), $draftWords);
+
+                return $overlaps[$lesson->id] >= self::MIN_OVERLAP_IN_SAME_TASK;
+            })->collect()->sortByDesc(fn (AgentLesson $lesson): float => $overlaps[$lesson->id]);
+
+        // Check access before the limit, or hidden lessons would push visible ones out of the list.
+        return array_values($lessons->lazy()->filter(fn (AgentLesson $lesson): bool => $this->cases->published($perimeter, $lesson->product_id, $lesson->id) !== null)
+            ->take(self::MAX_PUBLISHED_MATCHES)->all());
     }
 
     /** @param list<AgentLesson> $lessons Separate tasks across the drafts. One task reported many times counts once. */

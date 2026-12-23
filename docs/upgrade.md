@@ -62,6 +62,12 @@ Two rules now apply to every lesson. The person who issued the submitting key ca
 
 Duplicate signatures use `APP_KEY`. After a key rotation, a repeated report opens a new draft instead of being counted on the old one.
 
+## Agent lesson outcomes and endings
+
+Run the normal upgrade. It adds two tables and four nullable columns, and changes no existing lesson. Cases recorded earlier have no date and no operator. They count towards the three cases of a rule, but not towards the two operators, and the effect report leaves them out of its periods. Outcome reports and endings need the product's capture switch, which stays as it is.
+
+Operator hashes use `APP_KEY`. Keep the previous key in `APP_PREVIOUS_KEYS` during a rotation. Without it, cases from before the rotation no longer count towards the two operators. They never count as another person. The next account erasure clears hashes that match nobody.
+
 ## qiick package release candidates
 
 For the 22 December candidates, let in-flight outbound attempts finish before switching builds. Review custom outbound limits and destinations against the updated validation, then run the standard upgrade and restart the delivery workers together with the rebuilt configuration. [Outbound upgrade guide](https://github.com/qiick-io/laravel-outbound/blob/v1.0.0-rc.4/UPGRADING.md#to-100-rc4)

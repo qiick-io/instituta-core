@@ -31,5 +31,6 @@
     "Git credential expires in :days day|Git credential expires in :days days": "La credenziale Git scade tra :days giorno|La credenziale Git scade tra :days giorni",
     "The confirmation was invalid.": "La conferma non è valida.",
     "Browser sessions were revoked. Connected app revocation is incomplete.": "Le sessioni dei browser sono state revocate. La revoca delle app collegate è incompleta.",
-    "Two-factor settings changed. Connected app revocation is incomplete.": "Le impostazioni a due fattori sono cambiate. La revoca delle app collegate è incompleta."
+    "Two-factor settings changed. Connected app revocation is incomplete.": "Le impostazioni a due fattori sono cambiate. La revoca delle app collegate è incompleta.",
+    "Contradiction reported.": "Contraddizione segnalata."
 }

@@ -13,6 +13,8 @@ What to do first when the product is down, slow, or something leaked (fleet conv
 
 Disable affected product recall with `php artisan instituta:lesson-recall <product-id> off`. Use the source and proposal references from restricted audit to inspect the approved revision. Withdraw unsafe lessons through the original proposal and confirm the next context and exact read omit the lesson, including for a session created before the withdrawal. Previously delivered transcripts may still contain it. For recovery from a backup, follow the [restore procedure](backup.md#restore).
 
+Closing a lesson as fixed or replaced also stops delivery, but keeps its text. Withdraw an unsafe lesson instead.
+
 ## Who to tell
 
 - The users affected, when their data or their work is affected, with what happened and what they need to do.

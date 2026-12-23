@@ -90,6 +90,7 @@ class InstitutaProposeTool extends Tool
             ]))->description('Lesson only. Pin one to three distinct, readable Instituta task records.'),
             'signal' => $schema->string()->enum(AgentLessonSignalEnum::class)->description('Lesson only. Send it with occurrence_ref when the draft comes from one of these events. The product must have that source enabled.')->nullable(),
             'occurrence_ref' => $schema->string()->description('Lesson only, required with signal. Item ID, URI, stable key or path of the Instituta record of the parent task, ticket, test run or review. You must be able to read it. Reports about one record count once.')->nullable(),
+            'session' => $schema->string()->description('Lesson only, optional with signal. The instituta_context session of the task. It lets a reviewer see whether a published lesson had reached that task.')->nullable(),
             'documents' => $schema->array()->min(1)->max(ProposeNativeBatchAction::MAX_DOCUMENTS)
                 ->items($schema->object($document))->description('Batch of native creates. Omit other arguments. An optional HTTP Idempotency-Key UUID makes the batch retryable.'),
             'action' => $schema->string()->description('create|update|delete|restore. Required for a single proposal.'),
@@ -181,9 +182,9 @@ class InstitutaProposeTool extends Tool
     {
         try {
             $input = $request->all();
-            $lesson = AgentLessonData::fromInput(Arr::except($input, ['signal', 'occurrence_ref']));
-            $signal = isset($input['signal']) || isset($input['occurrence_ref'])
-                ? AgentLessonSignalData::fromInput($input['signal'] ?? null, $input['occurrence_ref'] ?? null)
+            $lesson = AgentLessonData::fromInput(Arr::except($input, ['signal', 'occurrence_ref', 'session']));
+            $signal = isset($input['signal']) || isset($input['occurrence_ref']) || isset($input['session'])
+                ? AgentLessonSignalData::fromInput($input['signal'] ?? null, $input['occurrence_ref'] ?? null, $input['session'] ?? null)
                 : null;
             $rawText = [$input['situation'], $input['what_happened'], $input['takeaway']];
             assert(is_string($rawText[0]) && is_string($rawText[1]) && is_string($rawText[2]));
@@ -197,7 +198,7 @@ class InstitutaProposeTool extends Tool
             }
             $idempotency = $key === null ? null : new IdempotencyKeyData($key, hash_hmac(
                 'sha256', json_encode([
-                    'lesson', $lesson->fields(), $rawText, ...($signal === null ? [] : [$signal->signal->value, $signal->taskReference]),
+                    'lesson', $lesson->fields(), $rawText, ...($signal === null ? [] : [$signal->signal->value, $signal->taskReference, ...($signal->session === null ? [] : [$signal->session])]),
                 ], JSON_THROW_ON_ERROR), (string) config('app.key'),
             ));
 

@@ -260,6 +260,12 @@ final readonly class AgentLessonService
         return false;
     }
 
+    /** A person closed the lesson, so nothing can deliver or resume it. */
+    public function isEnded(AgentLesson $lesson): bool
+    {
+        return DB::table('agent_lesson_endings')->useWritePdo()->where('lesson_id', $lesson->id)->exists();
+    }
+
     public function hasReadableEvidence(AgentLesson $lesson, PerimeterData $perimeter): bool
     {
         return $this->evidence->readable($lesson->evidence ?? [], $lesson->organisation_id, $perimeter) !== null;
@@ -307,7 +313,7 @@ final readonly class AgentLessonService
     }
 
     /** @return non-empty-list<string> */
-    private function signingKeys(): array
+    public function signingKeys(): array
     {
         return [config()->string('app.key'), ...array_values(array_filter(config()->array('app.previous_keys'), is_string(...)))];
     }
