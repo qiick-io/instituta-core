@@ -31,6 +31,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_22_210000_add_replay_hash_to_proposals.php',
         '2026_12_23_080000_add_identifier_dates_to_users.php',
         '2026_12_23_090000_add_brain_value_dashboard.php',
+        '2026_12_23_140000_add_resumable_account_erasure.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();

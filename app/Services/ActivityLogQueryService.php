@@ -11,12 +11,15 @@ use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 /**
  * Owner-scoped activity log listing with filters.
  */
 final class ActivityLogQueryService
 {
+    public function __construct(private readonly PendingErasureMaskService $erasures) {}
+
     /**
      * @return list<string>
      */
@@ -95,10 +98,13 @@ final class ActivityLogQueryService
      */
     public function filteredQuery(string $organisationId, array $filters): Builder
     {
+        $pending = $this->erasures->pending();
         $query = Activity::query()
             ->forOrganisation($organisationId)
             ->with(['causer' => fn ($query) => $query->withTrashed(), 'subject'])
-            ->latest('id');
+            ->latest('id')
+            // Here, so no page, file or dashboard card can read entries around it.
+            ->afterQuery(fn (Collection $activities) => $this->erasures->mask($activities, $pending));
 
         if ($filters['user_ids'] !== []) {
             $query->where('causer_type', (new User)->getMorphClass())
@@ -128,8 +134,11 @@ final class ActivityLogQueryService
 
         if ($filters['search'] !== '') {
             $term = '%'.$filters['search'].'%';
-            $query->where(function (Builder $inner) use ($term): void {
-                $inner->where('description', 'like', $term)
+            $query->where(function (Builder $inner) use ($term, $pending): void {
+                $inner->where(function (Builder $text) use ($term, $pending): void {
+                    $text->where('description', 'like', $term);
+                    $this->erasures->excludeFromTextSearch($text, $pending);
+                })
                     ->orWhere('subject_type', 'like', $term)
                     ->orWhere('event', 'like', $term);
             });

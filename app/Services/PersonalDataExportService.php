@@ -404,6 +404,8 @@ final class PersonalDataExportService
     private function activityRows(User $user, Collection $principalIds, Collection $apiKeyIds): array
     {
         $userType = $user->getMorphClass();
+        $erasures = app(PendingErasureMaskService::class);
+        $pending = $erasures->pending();
 
         $entries = DB::table('activity_log')
             ->where(fn ($query) => $query
@@ -412,11 +414,12 @@ final class PersonalDataExportService
                 ->orWhere(fn ($inner) => $inner->where('subject_type', (new Principal)->getMorphClass())->whereIn('subject_id', $principalIds))
                 ->orWhere(fn ($inner) => $inner->where('subject_type', (new ApiKey)->getMorphClass())->whereIn('subject_id', $apiKeyIds)))
             ->orderBy('created_at')->orderBy('id')
-            ->get(['log_name', 'event', 'description', 'subject_type', 'subject_id', 'causer_type', 'causer_id', 'created_at'])
+            ->get($pending === [] ? ['log_name', 'event', 'description', 'subject_type', 'subject_id', 'causer_type', 'causer_id', 'created_at'] : ['*'])
             ->map(fn (object $activity): array => [
                 'log_name' => $activity->log_name,
                 'event' => $activity->event,
-                'description' => $activity->description,
+                // Another person in the entry can have been deleted, and their name must not go out any more.
+                'description' => $erasures->isPending($activity, $pending) ? $erasures->tombstone() : $activity->description,
                 'subject_type' => $activity->subject_type === null ? null : class_basename((string) $activity->subject_type),
                 'subject_id' => $activity->subject_id === null ? null : (string) $activity->subject_id,
                 'caused_by_you' => $activity->causer_type === $userType && (string) $activity->causer_id === (string) $user->id,

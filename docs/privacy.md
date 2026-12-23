@@ -44,7 +44,8 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `agent_sessions`                                                                                                                                   | When a key pinned a vault snapshot, scoped to that key                         | 30 days by default (`instituta:prune-vault-history`)           |
 | `model_has_roles`, `user_group_user`                                                                                                                | Roles and group memberships                                                    | Erasure (cascade with the account)                             |
 | `activity_log`: `causer_*`, `subject_*`, `properties`, `attribute_changes`                                                                          | The audit trail of changes and sign-ins                                        | Maximum age in the general settings, with a 365-day minimum. Security audit records are kept for at least 730 days. The newest 2,000 entries of each log (configurable) and entries under a legal hold are kept longer. Scrubbed at erasure. |
-| `held_activity_erasures`: `subject` (encrypted) | Account, principal and key IDs, email, username and name of an erased person, to finish the erasure of activity under legal hold | Until the last of those holds has ended |
+| `erasure_requests`: `subject` (encrypted) | Account, principal and key IDs, email, username and name of an erased person, to finish the erasure of their activity | Cleared when the erasure completes: normally minutes, with a legal hold until the last hold has ended. The case ID, dates and counts stay |
+| `users.erasure_pending_at` | When an account was deleted whose activity is still being erased | Cleared when the erasure completes |
 | `activity_log.properties.identifier_hash` | Keyed hash of the email or username typed at a failed sign-in. Entries from before December 2026 hold the typed value | As the security activity log, at least 730 days. It is pseudonymous: the application can match it to an address with `APP_KEY`. Account erasure leaves it in place |
 | `agent_conversations`, `agent_conversation_messages`, `agent_conversation_contexts`                                                                                                | Assistant chats, per organisation (the assistant is off by default)            | Erasure, user deletion, or configured inactivity retention                             |
 
@@ -175,9 +176,27 @@ After upgrading an installation that previously erased accounts, run `php artisa
 Deleting a user (Users → Delete, or Profile → Delete account) runs `DeleteUserAction`: the account
 becomes an anonymised, soft-deleted tombstone; principals are detached, deactivated and renamed;
 their keys are revoked and renamed; sessions, notifications, password resets and assistant
-conversations are deleted; and the person's values in the activity log are replaced with `erased`. A signed record of each
-erasure keeps the log verifiable. Entries under a legal hold stay unchanged. The erasure is then kept,
-encrypted, in `held_activity_erasures`. A daily task scrubs each entry after its hold ends and deletes
-the record when no held entry is left.
+conversations are deleted. All of this happens at once.
+
+A queued job then replaces the person's values in the activity log with `erased`, 500 entries at a
+time. From the moment of the deletion, the Activity page, its search and export, the Dashboard and the
+personal data export of other people show these entries as erased. Until the job finishes, the
+database still holds the original values, `users.erasure_pending_at` is set and `erasure_requests`
+holds what the job needs, encrypted. 100,000 entries took about 90
+seconds in a local test. An interrupted job continues after the last saved batch, and an hourly task
+restarts one that was lost or failed. Erasure therefore needs a running queue worker and scheduler.
+
+Each batch writes a signed record of its entries, which keeps the log verifiable. At the end an
+`erasure.completed` entry records the case ID and the number of entries, without naming the person.
+`audit:verify` can report a missing record for an entry that is erased while it runs: run it again
+when no request in `erasure_requests` has the status `running`.
+
+Entries under a legal hold stay unchanged in the database and show as erased. The request then stays open, and the hourly task scrubs
+each entry after its hold ends.
+
+A request with the error code `snapshot_unreadable` was encrypted with an application key that is no
+longer configured. Its entries cannot be told apart, so until then the activity of every deleted account and every
+deactivated person or agent shows as erased. A critical log entry reports it. Add that key to `APP_PREVIOUS_KEYS`, then clear `last_error_code` of the request.
+The hourly task continues it.
 Laravel Settings removes the person's own setting rows and clears their author reference from settings other people use.
 Native batch attribution is cleared for the person and their agents. Batch rows stay with their source until source removal or erasure.

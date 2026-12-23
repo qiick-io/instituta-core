@@ -22,7 +22,8 @@ use Qiick\Settings\Erasure\SettingsEraser;
  * placeholders, personal data is cleared, principals are detached/deactivated and
  * anonymised, keys owned by those principals are revoked and renamed, and related
  * sessions, notifications, password-reset tokens and assistant conversations are removed. Activity rows keep
- * their ids but lose identifying payload through laravel-audit, which records a proof of the change.
+ * their ids but lose identifying payload in a queued job, with a signed proof of each change. The
+ * account stays marked as pending until that job has finished.
  */
 class DeleteUserAction
 {
@@ -58,13 +59,15 @@ class DeleteUserAction
             app(McpOAuthEraser::class)->erase($databaseKey, $publicId, McpOAuthEraser::ANONYMISE);
             app(AccessEraser::class)->erase($databaseKey, $publicId, AccessEraser::ANONYMISE);
             app(SettingsEraser::class)->erase($databaseKey, $publicId, 'anonymise');
-            $this->anonymiseApiKeys($principalIds, $publicId);
+            // The keys of their agents too: a person names those as well.
+            $this->anonymiseApiKeys($ownedPrincipalIds, $publicId);
             app(AiConversationsEraser::class)->erase($databaseKey, $publicId, AiConversationsEraser::DELETE);
             $this->deletePersonalRows($user, $originalEmail);
             $this->anonymiseUser($user, $publicId);
 
             $user->delete();
-            // Last, so it also covers the entries the steps above wrote.
+            // Queued: this transaction holds the lock of every access change. The job starts after it
+            // commits, so it also covers the entries the steps above wrote.
             app(EraseActivityAction::class)->execute($databaseKey, $publicId, [...$ownedPrincipalIds, ...$apiKeyIds], $identifiers);
         }, 'user');
     }
@@ -115,6 +118,7 @@ class DeleteUserAction
             'username_set_at' => null,
             'last_login_ip' => null,
             'remember_token' => null,
+            'erasure_pending_at' => now('UTC'),
             'two_factor_secret' => null,
             'two_factor_recovery_codes' => null,
             'two_factor_confirmed_at' => null,
