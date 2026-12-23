@@ -22,8 +22,6 @@ use RuntimeException;
  */
 final readonly class EraseActivityBatchAction
 {
-    public const string STEP = 'qiick/laravel-audit';
-
     public const string COMPLETED_EVENT = 'erasure.completed';
 
     public const string SNAPSHOT_UNREADABLE = 'snapshot_unreadable';
@@ -60,12 +58,12 @@ final readonly class EraseActivityBatchAction
             return false;
         }
 
-        $step = $request->steps[self::STEP] ?? ['last_id' => 0, 'anonymised' => 0, 'held_until' => null];
+        $step = $request->steps[ActivityErasureBatchService::STEP] ?? ['last_id' => 0, 'anonymised' => 0, 'held_until' => null];
         $batch = $this->batches->erase($subject, $step['last_id']);
         $anonymised = $step['anonymised'] + $batch->anonymised;
         $heldUntil = min(array_filter([$step['held_until'], $batch->heldUntil?->toDateTimeString()]) ?: [null]);
         $progress = fn (string $status, int $lastId, ?string $heldUntil): array => [
-            ...$request->steps, self::STEP => ['status' => $status, 'last_id' => $lastId, 'anonymised' => $anonymised, 'held_until' => $heldUntil],
+            ...$request->steps, ActivityErasureBatchService::STEP => ['status' => $status, 'last_id' => $lastId, 'anonymised' => $anonymised, 'held_until' => $heldUntil],
         ];
 
         if ($batch->hasMore) {

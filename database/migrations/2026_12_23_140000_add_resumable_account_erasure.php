@@ -19,26 +19,18 @@ return new class extends Migration
             }
         }
 
-        if (! Schema::hasTable('held_activity_erasures')) {
-            return;
-        }
-
         foreach (DB::table('held_activity_erasures')->get() as $held) {
             DB::table('erasure_requests')->insertOrIgnore([
                 'id' => $held->id, 'mode' => 'anonymise', 'status' => 'pending', 'steps' => '{}', 'subject' => $held->subject,
                 'requested_at' => $held->created_at, 'created_at' => $held->created_at, 'updated_at' => $held->updated_at,
             ]);
+            // The empty table stays: `instituta:check` expects every table of the create migrations.
+            DB::table('held_activity_erasures')->where('id', $held->id)->delete();
         }
-        Schema::drop('held_activity_erasures');
     }
 
     public function down(): void
     {
-        Schema::create('held_activity_erasures', function (Blueprint $table): void {
-            $table->uuid('id')->primary();
-            $table->longText('subject');
-            $table->datetimes();
-        });
         foreach (DB::table('erasure_requests')->whereNotNull('subject')->get() as $request) {
             DB::table('held_activity_erasures')->insert([
                 'id' => $request->id, 'subject' => $request->subject, 'created_at' => $request->created_at, 'updated_at' => $request->updated_at,

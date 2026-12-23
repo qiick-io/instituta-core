@@ -178,8 +178,10 @@ their keys are revoked and renamed; sessions, notifications, password resets and
 conversations are deleted. All of this happens at once.
 
 A queued job then replaces the person's values in the activity log with `erased`, 500 entries at a
-time. Until it finishes, their name can still appear in the activity log, `users.erasure_pending_at`
-is set and `erasure_requests` holds what the job needs, encrypted. 100,000 entries took about 90
+time. From the moment of the deletion, the Activity page, its search and export, the Dashboard and the
+personal data export of other people show these entries as erased. Until the job finishes, the
+database still holds the original values, `users.erasure_pending_at` is set and `erasure_requests`
+holds what the job needs, encrypted. 100,000 entries took about 90
 seconds in a local test. An interrupted job continues after the last saved batch, and an hourly task
 restarts one that was lost or failed. Erasure therefore needs a running queue worker and scheduler.
 
@@ -188,11 +190,11 @@ Each batch writes a signed record of its entries, which keeps the log verifiable
 `audit:verify` can report a missing record for an entry that is erased while it runs: run it again
 when no request in `erasure_requests` has the status `running`.
 
-Entries under a legal hold stay unchanged. The request then stays open, and the hourly task scrubs
+Entries under a legal hold stay unchanged in the database and show as erased. The request then stays open, and the hourly task scrubs
 each entry after its hold ends.
 
 A request with the error code `snapshot_unreadable` was encrypted with an application key that is no
-longer configured. Add that key to `APP_PREVIOUS_KEYS`, then clear `last_error_code` of the request.
+longer configured. Its entries cannot be found, so they show their original values. Add that key to `APP_PREVIOUS_KEYS`, then clear `last_error_code` of the request.
 The hourly task continues it.
 Laravel Settings removes the person's own setting rows and clears their author reference from settings other people use.
 Native batch attribution is cleared for the person and their agents. Batch rows stay with their source until source removal or erasure.

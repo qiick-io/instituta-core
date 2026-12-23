@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Actions\DeleteUserAction;
 use App\Actions\EraseActivityAction;
 use App\Actions\EraseActivityBatchAction;
+use App\Actions\GrantOrganisationAccessAction;
+use App\Brain\Enums\RoleEnum;
 use App\Enums\ErasureRequestStatusEnum;
 use App\Jobs\EraseActivityJob;
 use App\Models\ApiKey;
@@ -14,6 +16,8 @@ use App\Models\Principal;
 use App\Models\User;
 use App\Services\ActivityErasureBatchService;
 use App\Services\ActivityEventLoggerService;
+use App\Services\Dashboard\DashboardOverviewMetricsService;
+use App\Services\PersonalDataExportService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -106,7 +110,7 @@ it('closes the request with a proof that names nobody when nothing is under lega
     $request = ErasureRequest::query()->sole();
     $completed = DB::table('activity_log')->where('event', EraseActivityBatchAction::COMPLETED_EVENT)->sole();
     expect($request->status)->toBe(ErasureRequestStatusEnum::Completed)->and($request->subject)->toBeNull()
-        ->and(json_decode($completed->properties, true))->toMatchArray(['erasure_request_id' => $request->id, 'anonymised_entries' => $request->steps[EraseActivityBatchAction::STEP]['anonymised']])
+        ->and(json_decode($completed->properties, true))->toMatchArray(['erasure_request_id' => $request->id, 'anonymised_entries' => $request->steps[ActivityErasureBatchService::STEP]['anonymised']])
         ->and($completed->causer_id)->toBeNull()->and($completed->subject_id)->toBeNull();
 });
 
@@ -213,4 +217,61 @@ it('takes over an erasure that waited for a legal hold in the previous release',
 
     expect(DB::table('activity_log')->where('event', 'durable')->sole()->description)->toBe('Changed by erased')
         ->and(ErasureRequest::query()->findOrFail($id)->resume_after)->not->toBeNull();
+});
+
+it('shows a deleted person as erased on every surface until the job has finished', function (): void {
+    Queue::fake();
+    $viewer = User::factory()->create(['first_name' => 'Olive', 'last_name' => 'Owner']);
+    app(GrantOrganisationAccessAction::class)->execute($viewer, $this->organisation, RoleEnum::Owner);
+    activity('brain')->causedBy($this->person)->performedOn($viewer)->event('reviewed')->withProperties(['organisation_id' => $this->organisation->id, 'ip' => '203.0.113.9'])->log('Reviewed by Zelda Quill');
+    activity('brain')->causedBy($viewer)->event('mine')->withProperties(['organisation_id' => $this->organisation->id])->log('Written by Olive');
+    DB::table('activity_log')->where('event', 'durable')->update([
+        'retain_until' => now('UTC')->addMonth(), 'attribute_changes' => json_encode(['attributes' => ['email' => 'zelda.quill@example.com']]),
+    ]);
+    $this->actingAs($viewer)->withoutVite();
+    $export = fn (string $format): string => $this->get(route('activity.export', ['format' => $format]))->assertOk()->streamedContent();
+    $entries = ['legacy prompt', 'durable', 'agent', 'reviewed', 'mine'];
+    $latest = function () use ($viewer, $entries): ?array {
+        // The card shows the newest entries only, so leave out what the deletion and the exports logged.
+        DB::table('activity_log')->whereNotIn('event', $entries)->delete();
+
+        return app(DashboardOverviewMetricsService::class)->latestActivity($viewer);
+    };
+    $surfaces = fn (): array => [
+        'dashboard' => json_encode($latest()),
+        'page' => json_encode($this->get(route('activity.index'))->assertOk()->viewData('page')['props']['activityLogs']),
+        'csv' => $export('csv'),
+        'json' => $export('json'),
+        'export of another person' => json_encode(app(PersonalDataExportService::class)->export($viewer, 'profile')),
+    ];
+    $matches = fn (): int => $this->get(route('activity.index', ['search' => 'Quill']))->viewData('page')['props']['activityLogs']['meta']['total'];
+    $expectMasked = function () use ($surfaces, $matches): void {
+        foreach ($surfaces() as $surface => $output) {
+            $leaked = array_filter(['zelda', 'quill', '203.0.113.9', 'salary'], fn (string $value): bool => str_contains(strtolower($output), $value));
+            expect([$surface => $leaked])->toBe([$surface => []])->and($output)->toContain('Written by Olive');
+        }
+        expect($matches())->toBe(0);
+    };
+    foreach ($surfaces() as $output) {
+        expect($output)->toContain('Zelda');
+    }
+    expect($matches())->toBeGreaterThan(0);
+
+    // Deleted, and no entry rewritten yet.
+    app(DeleteUserAction::class)->execute($this->person);
+    expect(DB::table('activity_log')->where('description', 'like', '%Zelda%')->exists())->toBeTrue();
+    $expectMasked();
+
+    // The job has passed and waits for a legal hold: the held entry keeps its text, and what is scrubbed shows as stored.
+    app(EraseActivityBatchAction::class)->execute(ErasureRequest::query()->sole()->id);
+    expect(DB::table('activity_log')->where('event', 'durable')->sole()->description)->toBe('Changed by Zelda Quill');
+    $expectMasked();
+    expect($surfaces()['page'])->toContain('legacy prompt', 'Reviewed by erased');
+
+    // The hold has ended, and the job has not run again.
+    $this->travel(2)->months();
+    $expectMasked();
+    app(EraseActivityBatchAction::class)->execute(ErasureRequest::query()->sole()->id);
+    $expectMasked();
+    expect($surfaces()['page'])->toContain('Changed by erased');
 });

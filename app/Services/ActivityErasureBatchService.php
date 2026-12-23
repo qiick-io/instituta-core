@@ -6,16 +6,12 @@ namespace App\Services;
 
 use App\Data\ActivityErasureBatchData;
 use App\Models\ErasureRequest;
-use App\Models\User;
 use Closure;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Support\Carbon;
 use Qiick\Audit\Anonymisation\ActivityAnonymiser;
-use Qiick\Audit\Data\ErasureSubjectData;
-use Qiick\Audit\Data\MorphReferenceData;
 use Qiick\Audit\Models\Activity;
 use Qiick\Audit\Services\ActivityChainService;
-use Qiick\Audit\Services\AuditConfigService;
 
 /**
  * Scrubs a bounded number of a person's activity entries with the rules of qiick/laravel-audit, and
@@ -29,20 +25,17 @@ final readonly class ActivityErasureBatchService
 {
     public const int BATCH_SIZE = 500;
 
-    public function __construct(private ActivityAnonymiser $anonymiser, private Repository $config) {}
+    /** The name of this step in a request. */
+    public const string STEP = 'qiick/laravel-audit';
+
+    public function __construct(private ActivityAnonymiser $anonymiser, private PendingErasureMaskService $people, private Repository $config) {}
 
     /** @param array{user_id: string, user_public_id: string, public_ids: list<string>, identifiers: list<string>} $subject See {@see ErasureRequest}. */
     public function erase(#[\SensitiveParameter] array $subject, int $afterId): ActivityErasureBatchData
     {
         $activity = Activity::newConfiguredModel();
         $connection = $activity->getConnection();
-        $publicIds = array_map(strtolower(...), [$subject['user_public_id'], ...$subject['public_ids']]);
-        // Entries keep the type they were written with, before or after a morph map.
-        $references = array_map(
-            static fn (string $type): MorphReferenceData => new MorphReferenceData($type, $subject['user_id']),
-            array_values(array_unique([(new User)->getMorphClass(), User::class])),
-        );
-        $person = new ErasureSubjectData($references, AuditConfigService::erasureTombstone($this->config), [...$subject['identifiers'], ...$publicIds]);
+        [$person, $publicIds] = $this->people->person($subject);
         $startedAt = $activity->fromDateTime(Carbon::now('UTC'));
 
         /** @var array{ids: list<int>, erased: list<string>, kept: list<int>} $batch */
