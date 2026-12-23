@@ -87,17 +87,19 @@ final class ActivityPurgeLimitService
      */
     private function limitActivityStatements(Connection $connection, bool &$isRunning, ?array &$originalSettings): void
     {
-        // The quoted name, so that a lock table such as activity_log_locks does not match.
+        // The quoted name as the target of the statement: neither a lock table such as
+        // activity_log_locks nor a schema with the name of the table matches.
         $table = $connection->getQueryGrammar()->wrapTable((new Activity)->getTable());
+        $activityTarget = '/\b(?:from|into|update|join) '.preg_quote($table, '/').'(?!\.)/i';
         $deadline = ($this->monotonicNanoseconds)()
             + (config()->integer('audit.prune.max_seconds_per_run') + self::GRACE_SECONDS) * self::NANOSECONDS_PER_SECOND;
 
-        $connection->beforeExecuting(function (string $query) use ($connection, &$isRunning, &$originalSettings, $table, $deadline): void {
+        $connection->beforeExecuting(function (string $query) use ($connection, &$isRunning, &$originalSettings, $activityTarget, $deadline): void {
             if (! $isRunning) {
                 return;
             }
 
-            $isActivityStatement = str_contains($query, $table);
+            $isActivityStatement = preg_match($activityTarget, $query) === 1;
 
             if ($isActivityStatement && ($this->monotonicNanoseconds)() >= $deadline) {
                 throw new ActivityPurgeStoppedException('The activity purge stopped at its time limit. The next run continues.');
