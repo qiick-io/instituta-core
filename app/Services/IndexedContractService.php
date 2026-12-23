@@ -393,8 +393,10 @@ final class IndexedContractService
         $policyRanking = $productId === null
             ? $this->namedProductRanking($perimeter, $q, $items, $read)
             : $this->policyRanking($productId, $productEntries);
-        ['mode' => $modeUsed, 'results' => $hits] = $this->searchFor(
-            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking,
+        $ruleItems = clone $items;
+        $this->onlyRules($ruleItems);
+        ['mode' => $modeUsed, 'results' => $hits, 'rules' => $ruleHits] = $this->searchFor(
+            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking, $ruleItems,
         );
         $hits = array_values(array_filter($hits, static fn (array $hit): bool => ! ($hit['_navigation'] ?? false)));
         $searchMessage = $this->searchMessage($modeUsed, $hits);
@@ -410,7 +412,7 @@ final class IndexedContractService
             }
         }
 
-        foreach ($this->ruleScores($perimeter, $items, $q, $read, $policyRanking, $authoritativeHits) as $itemId => $score) {
+        foreach ($this->ruleScores($ruleHits, $authoritativeHits) as $itemId => $score) {
             $ruleScores[$itemId] = max($ruleScores[$itemId] ?? 0.0, $score);
         }
 
@@ -709,14 +711,14 @@ final class IndexedContractService
     }
 
     /**
-     * Search the rules on their own. In the whole brain a long specification about the same topic
-     * outscores the short rule that governs it, and can push the rule out of the candidates.
+     * Compare the rules with each other. In the whole brain a long specification about the same
+     * topic outscores the short rule that governs it, and can push the rule out of the candidates.
      *
-     * @param  Builder<Item>|Builder<ItemRevision>  $items
+     * @param  list<array<string, mixed>>  $ruleHits  The rules ranked on their own.
      * @param  array<int, array<string, mixed>>  $authoritativeHits  The task's hits in the whole brain.
      * @return array<string, float> Each eligible item's score as a share of the best rule's score.
      */
-    private function ruleScores(PerimeterData $perimeter, Builder $items, string $query, VaultReadData $read, ?ProductPolicyRankingData $policyRanking, array $authoritativeHits): array
+    private function ruleScores(array $ruleHits, array $authoritativeHits): array
     {
         // One section can repeat the task almost word for word. Compare with the runner-up item instead.
         $itemScores = [];
@@ -726,11 +728,8 @@ final class IndexedContractService
 
         rsort($itemScores);
         $minimumScore = ($itemScores[1] ?? $itemScores[0] ?? 0.0) * self::CONTEXT_RULE_FLOOR_RATIO;
-        $rules = clone $items;
-        $this->onlyRules($rules);
         $hits = array_filter(
-            $this->searchFor($perimeter, $rules, $query, self::CONTEXT_CANDIDATE_HITS,
-                HybridSearchService::MODE_KEYWORD, $read, null, $policyRanking)['results'],
+            $ruleHits,
             static fn (array $hit): bool => $hit['authority'] === 'governing' && ! ($hit['_navigation'] ?? false)
                 && ($hit['_has_keyword_coverage'] ?? true) && $hit['score'] > 0.0,
         );
@@ -765,24 +764,25 @@ final class IndexedContractService
     {
         $words = static fn (string $text): string => ' '.trim((string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($text))).' ';
         $taskWords = $words($task);
-        $named = [];
-        foreach (app(BrainResolvedService::class)->products($perimeter) as $product) {
-            if (str_contains($taskWords, $words($product['slug'])) || str_contains($taskWords, $words($product['name']))) {
-                $named[$product['id']] = $product['slug'];
-            }
-        }
+        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
 
-        if ($named === []) {
+        // Match the names first. Checking which products are visible expands the whole perimeter.
+        $namedIds = Product::query()->useWritePdo()
+            ->whereIn('company_id', Company::query()->where('organisation_id', $organisationId)->select('id'))->get(['id', 'name', 'slug'])
+            ->filter(static fn (Product $product): bool => str_contains($taskWords, $words($product->slug)) || str_contains($taskWords, $words($product->name)))
+            ->modelKeys();
+        $products = $namedIds === [] ? collect()
+            : app(BrainResolvedService::class)->visibleProducts($perimeter)->whereKey($namedIds)->get(['id', 'name', 'slug']);
+        if ($products->isEmpty()) {
             return null;
         }
 
+        $named = $products->pluck('slug', 'id')->all();
         $ranking = new ProductPolicyRankingData(null, [], $named);
 
         // With several named products a fleet default still applies to those without an exception.
-        $product = count($named) === 1 ? $this->visibleProduct($perimeter, array_key_first($named)) : null;
-
-        return $product === null ? $ranking
-            : new ProductPolicyRankingData(null, $this->namedProductOverrides($items, $product, $ranking, $read), $named);
+        return $products->count() > 1 ? $ranking
+            : new ProductPolicyRankingData(null, $this->namedProductOverrides($items, $products->sole(), $ranking, $read), $named);
     }
 
     /**
@@ -1068,17 +1068,26 @@ final class IndexedContractService
 
     /**
      * @param  Builder<Item>|Builder<ItemRevision>  $items
-     * @return array{mode: string, results: list<array<string, mixed>>}
+     * @param  Builder<Item>|Builder<ItemRevision>|null  $ruleItems  The eligible rules, to rank them on their own as well.
+     * @return array{mode: string, results: list<array<string, mixed>>, rules: list<array<string, mixed>>}
      */
-    private function searchFor(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, VaultReadData $read, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking): array
+    private function searchFor(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, VaultReadData $read, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking, ?Builder $ruleItems = null): array
     {
         if ($read->usesLiveIndex()) {
             /** @var Builder<Item> $items */
-            return $this->runSearch($perimeter, $items, $query, $limit, $mode, $embedding, $policyRanking);
+            /** @var Builder<Item>|null $ruleItems */
+            return $this->runSearch($perimeter, $items, $query, $limit, $mode, $embedding, $policyRanking, $ruleItems);
         }
 
         /** @var Builder<ItemRevision> $items */
-        return ['mode' => HybridSearchService::MODE_KEYWORD, 'results' => $this->searchRevisions($items, $query, $limit, $read->snapshot->created_at ?? now(), $policyRanking)];
+        /** @var Builder<ItemRevision>|null $ruleItems */
+        $effectiveAt = $read->snapshot->created_at ?? now();
+
+        return [
+            'mode' => HybridSearchService::MODE_KEYWORD,
+            'results' => $this->searchRevisions($items, $query, $limit, $effectiveAt, $policyRanking),
+            'rules' => $ruleItems === null ? [] : $this->searchRevisions($ruleItems, $query, $limit, $effectiveAt, $policyRanking),
+        ];
     }
 
     /**
@@ -1137,11 +1146,12 @@ final class IndexedContractService
      * The search itself, without the audit row, so the context pack (#224) can reuse it.
      *
      * @param  Builder<Item>  $items  The eligible items before either search leg ranks sections.
-     * @return array{mode: string, results: list<array<string, mixed>>}
+     * @param  Builder<Item>|null  $ruleItems
+     * @return array{mode: string, results: list<array<string, mixed>>, rules: list<array<string, mixed>>}
      *
      * @throws RuntimeException When a keyword search driver is unavailable.
      */
-    private function runSearch(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking): array
+    private function runSearch(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking, ?Builder $ruleItems = null): array
     {
         $limit = max(1, min(50, $limit));
 
@@ -1154,9 +1164,11 @@ final class IndexedContractService
             default => HybridSearchService::MODE_HYBRID,
         };
 
-        $keywordHits = $modeUsed === HybridSearchService::MODE_SEMANTIC
-            ? []
-            : $this->searchDriver()->search($perimeter, $query, $allowedItems, limit: $limit, policyRanking: $policyRanking);
+        ['hits' => $keywordHits, 'rules' => $rules] = match (true) {
+            $modeUsed === HybridSearchService::MODE_SEMANTIC => ['hits' => [], 'rules' => []],
+            $ruleItems === null => ['hits' => $this->searchDriver()->search($perimeter, $query, $allowedItems, limit: $limit, policyRanking: $policyRanking), 'rules' => []],
+            default => $this->searchDriver()->searchWithRules($perimeter, $query, $allowedItems, (clone $ruleItems)->select('id')->toBase(), $limit, $policyRanking),
+        };
 
         $results = $keywordHits;
 
@@ -1167,7 +1179,7 @@ final class IndexedContractService
             $results = $hybrid->fuse($keywordHits, $hybrid->semanticHits($perimeter, $embedding, $allowedIds, $limit, $policyRanking), $limit);
         }
 
-        return ['mode' => $modeUsed, 'results' => $results];
+        return ['mode' => $modeUsed, 'results' => $results, 'rules' => $rules];
     }
 
     /**

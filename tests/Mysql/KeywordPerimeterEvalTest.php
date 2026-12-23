@@ -6,6 +6,7 @@ use App\Actions\CreateApiKeyAction;
 use App\Actions\PublishVaultSnapshotAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Data\BrainGrantData;
 use App\Models\Item;
@@ -476,4 +477,29 @@ it('excludes items from a revoked owner grant on the next repeatable read', func
         ->revoke($grant->publicId, $source->organisation_id, 'narrow-owner-access')))->toBeTrue();
 
     expect($search())->toBe([$visible->id]);
+});
+
+it('returns a rule crowded out of the shortlist and reads section bodies once', function (): void {
+    [$source, $key] = mysqlKeywordEvalScope();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative]);
+    $rule = Item::factory()->for($source)->create(['title' => 'Prismatic care', 'type' => 'rule', 'severity' => 'must', 'area' => 'rules',
+        'trust_level' => TrustLevelEnum::Authoritative]);
+    ItemSection::factory()->for($rule)->create(['heading' => 'Prismatic care', 'body' => 'Cool the prismatic reactor.', 'token_estimate' => 40]);
+    $notes = Item::factory()->for($source)->create(['title' => 'Prismatic reactor notes', 'trust_level' => TrustLevelEnum::Authoritative]);
+    app(SearchIndexWriterService::class)->batchSections($notes->id, fn () => ItemSection::factory()->for($notes)->count(210)->sequence(fn (Sequence $sequence): array => [
+        'anchor' => 'note-'.$sequence->index, 'heading' => 'Prismatic reactor schedule', 'body' => 'Prismatic reactor cooling schedule.', 'token_estimate' => 5,
+    ])->create());
+
+    $bodyReads = 0;
+    DB::listen(static function (QueryExecuted $query) use (&$bodyReads): void {
+        $bodyReads += (int) str_contains($query->sql, 'END AS short_body');
+    });
+    $context = test()->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+        'params' => ['name' => 'instituta_context', 'arguments' => ['q' => 'prismatic reactor cooling schedule']],
+    ], ['Authorization' => 'Bearer '.$key, 'Accept' => 'application/json, text/event-stream'])
+        ->assertOk()->assertJsonPath('result.isError', false)->json('result.structuredContent');
+
+    expect(array_column($context['rules'], 'item'))->toBe([$rule->id])
+        ->and($bodyReads)->toBe(1);
 });

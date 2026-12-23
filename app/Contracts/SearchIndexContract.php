@@ -32,4 +32,19 @@ interface SearchIndexContract
         int $limit = 20,
         ?ProductPolicyRankingData $policyRanking = null,
     ): array;
+
+    /**
+     * Search all allowed items, and the rules among them ranked only against each other. Long
+     * documents on the same topic would otherwise keep a short rule out of the results.
+     *
+     * @return array{hits: list<SearchHit>, rules: list<SearchHit>}
+     */
+    public function searchWithRules(
+        PerimeterData $perimeter,
+        string $query,
+        Builder $allowedItems,
+        Builder $allowedRules,
+        int $limit = 20,
+        ?ProductPolicyRankingData $policyRanking = null,
+    ): array;
 }
