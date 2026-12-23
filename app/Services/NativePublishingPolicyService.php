@@ -146,13 +146,17 @@ final readonly class NativePublishingPolicyService
     }
 
     /** Invoke with the persisted credential binding before taking the organisation and source locks. */
-    public function lockCredential(?ApiKey $key): ?ApiKey
+    public function lockCredential(?ApiKey $key, ?string $reviewerId = null): ?ApiKey
     {
+        $reviewer = $reviewerId === null ? [] : [$reviewerId];
         if ($key === null) {
+            $this->credentials->lock($reviewer, []);
+
             return null;
         }
 
-        $locked = $this->credentials->lock($this->credentials->ownerChain($key->owner_principal_id), [$key->id]);
+        // One call for the reviewer and the owners, so their rows lock in the global order.
+        $locked = $this->credentials->lock(array_values(array_unique([...$this->credentials->ownerChain($key->owner_principal_id), ...$reviewer])), [$key->id]);
         $current = $locked['keys']->get($key->id);
         if ($current === null || $current->ceiling_version !== $key->ceiling_version || $current->revoked_at !== null
             || $current->expires_at?->isPast() || ! $current->hasScope(ApiKeyScopeEnum::BrainWrite)

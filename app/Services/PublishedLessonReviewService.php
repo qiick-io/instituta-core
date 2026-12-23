@@ -24,6 +24,7 @@ final readonly class PublishedLessonReviewService
         private ProposalQueryService $proposals,
         private BrainPerimeterQueryService $perimeters,
         private AgentLessonService $lessons,
+        private CredentialLockService $credentials,
     ) {}
 
     /** @param Closure(Proposal, AgentLesson): void $decide */
@@ -38,6 +39,8 @@ final readonly class PublishedLessonReviewService
         SuperAdminMutex::assertCommittedIsolation($connection);
         $connection->transaction(function () use ($connection, $perimeter, $proposalId, $decide): void {
             SuperAdminMutex::acquire($connection);
+            // The decision writes rows that reference the reviewer. Lock it before the organisation (CredentialLockService).
+            $this->credentials->share($perimeter->principalId, null);
             $proposal = $this->proposals->forDecision($perimeter, [$proposalId])->findOrFail($proposalId);
             $canReview = $this->perimeters->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW, recordIds: [$proposalId])->exists();
             if (! $canReview || ! AgentLessonService::isReservedPath($proposal->path)
