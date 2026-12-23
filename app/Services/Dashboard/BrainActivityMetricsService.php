@@ -62,7 +62,8 @@ final readonly class BrainActivityMetricsService
 
         /** @var array<string, array<int, int>> $counts */
         $counts = [];
-        foreach ($this->hits($perimeter, $column, $period->from, $period->to)->groupBy('item_id', 'day')
+        // In the order of the index, or MySQL sorts every row of the period into a temporary table on disk.
+        foreach ($this->hits($perimeter, $column, $period->from, $period->to)->groupBy('day', 'item_id')
             ->selectRaw("item_id, day, sum({$column}) as hits")->cursor() as $row) {
             $counts[$row->item_id][$positions[$row->day]] = (int) $row->hits;
         }
@@ -159,13 +160,14 @@ final readonly class BrainActivityMetricsService
     /**
      * Lesson deliveries of the period by item. The caller authorises the items.
      *
+     * @param  list<string>  $itemIds
      * @return array<string, int>
      */
-    public function deliveries(PerimeterData $perimeter, StatsPeriodData $period): array
+    public function deliveries(PerimeterData $perimeter, StatsPeriodData $period, array $itemIds): array
     {
         $column = BrainActivityMeasureEnum::Lessons->column();
 
-        return $this->hits($perimeter, $column, $period->from, $period->to)->groupBy('item_id')
+        return $this->hits($perimeter, $column, $period->from, $period->to)->whereIn('item_id', $itemIds)->groupBy('item_id')
             ->selectRaw("item_id, sum({$column}) as hits")->pluck('hits', 'item_id')->map(static fn (mixed $hits): int => (int) $hits)->all();
     }
 

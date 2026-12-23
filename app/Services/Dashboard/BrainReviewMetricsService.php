@@ -129,7 +129,7 @@ final readonly class BrainReviewMetricsService
         $lessons = $lessons->filter(static fn (\stdClass $lesson): bool => isset($visible[$lesson->item_id]));
         // shortcut: the evidence is checked lesson by lesson, batch it when a scope holds hundreds of lessons.
         $hidden = array_flip($this->lessonCases->hiddenItemIds($perimeter, array_values($lessons->pluck('item_id')->all())));
-        $deliveries = $this->activity->deliveries($perimeter, $period);
+        $deliveries = $this->activity->deliveries($perimeter, $period, array_values($lessons->pluck('item_id')->all()));
         $now = CarbonImmutable::now('UTC');
         $since = CarbonImmutable::parse($period->from, 'UTC');
 

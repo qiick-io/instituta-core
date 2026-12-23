@@ -35,6 +35,7 @@ use App\Services\BrainUsageTotalsService;
 use App\Services\Dashboard\BrainActivityMetricsService;
 use App\Services\Dashboard\BrainReviewMetricsService;
 use App\Services\Dashboard\BrainUsageMetricsService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -269,6 +270,16 @@ it('approves a label only with people whose calls are in the totals', function (
 
     $call(2);
     expect($decide())->toBe('own');
+});
+
+it('groups the heatmap in the order of its index, which spares MySQL a temporary table of the whole period', function (): void {
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = str_replace(['`', '"'], '', $query->sql);
+    });
+    valueActivity(valuePerimeter());
+
+    expect(array_find($statements, fn (string $sql): bool => str_contains($sql, 'from brain_item_days') && str_contains($sql, 'group by')))->toEndWith('group by day, item_id');
 });
 
 it('adds up what was served by area, item and section', function (): void {
