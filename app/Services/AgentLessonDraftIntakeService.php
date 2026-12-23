@@ -49,7 +49,7 @@ final readonly class AgentLessonDraftIntakeService
     {
         $task = app(ItemReferenceService::class)->named($perimeter, $reference)->first();
         if ($task === null || AgentLessonService::isReservedPath($task->path)) {
-            throw new ContractException(ContractErrorCodeEnum::NotFound, 'occurrence_ref is not a task record in your perimeter. Send the item ID, URI, stable key or path of an Instituta record you can read. A pull request, ticket or CI link is not one.');
+            throw new ContractException(ContractErrorCodeEnum::NotFound, 'occurrence_ref is not a task record in your perimeter. Send the item ID, URI, stable key or path of an Instituta record you can read. A pull request, ticket or CI link is not one. If the task has no record, save a short neutral one first, as agent_duties in the first instituta_context answer describes.');
         }
 
         return $task->id;

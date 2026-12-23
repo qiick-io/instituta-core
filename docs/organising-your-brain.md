@@ -248,7 +248,7 @@ Agents can draft lessons from user corrections, reopened tasks, failed checks or
 
 A connected agent learns this from the first context answer of a task, so you do not have to tell it when to draft. These are ordinary drafts. Nobody receives them before a reviewer approves them.
 
-The agent must cite a task record it can read, such as a short ticket summary stored in Instituta, and supply one to three readable evidence pins at fixed revisions. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there.
+The agent must cite a task record it can read, such as a short ticket summary stored in Instituta, and supply one to three readable evidence pins at fixed revisions. If the task has no record, the agent saves a short neutral one under `tasks` and cites it. In a **Direct** scope that record is published without review. The lesson itself always waits for you. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there. A new record then waits for you too, and the agent skips the lesson for that task.
 
 One key issuer can open 3 automatic drafts a day in a product. Change it under **Automatic drafts per day**, from 1 to 20.
 

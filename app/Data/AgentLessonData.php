@@ -25,7 +25,10 @@ final readonly class AgentLessonData
 
     public const string EVIDENCE_HELP = 'Pin one to three Instituta records of the task, each {item_id, revision_id}. A link, a session or a description is not accepted. Open the record with instituta_read and the session from instituta_context: item_id is item.id and revision_id is item.citation.revision_id. If the record changed after the session began, call instituta_context without session first.';
 
-    private const string RECORD_HELP = 'If the task has no record yet, its short neutral summary can be saved first with instituta_propose, action create, target native. Use the revision_id of that answer and the item.id from instituta_read of its stable_key. If that waits for review, skip the lesson.';
+    /** Where an agent saves the record of a task that has none yet. */
+    public const string TASK_RECORD_PATH = 'tasks/';
+
+    public const string RECORD_HELP = 'Look for a record of the task with instituta_search first, and use it if there is one. If there is none, save one with instituta_propose: action create, target native, path '.self::TASK_RECORD_PATH.'<short-task-name>.md. Write two to six neutral sentences: what the task was, what was done, what was observed and what put it right. A ticket or pull request number is fine. Leave out names, contact and customer details, secrets, and pasted logs, messages or documents. In a Direct scope the record is published at once without review, so write only what every reader of the product may see. Then open it with instituta_read, the stable_key of the answer and no session, and cite its item.id and item.citation.revision_id. If the answer has status open, the record waits for review: skip the lesson and tell the person.';
 
     private const int MAX_TOKENS = 150;
 

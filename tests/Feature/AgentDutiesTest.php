@@ -97,11 +97,11 @@ function dutyContext(array $arguments = [], ?string $key = null): array
 }
 
 /** @param array<string, mixed> $overrides @return array<string, mixed> */
-function dutyLesson(string $signal, array $overrides = []): array
+function dutyLessonArguments(string $signal, array $overrides = []): array
 {
     $revision = ItemRevision::query()->where('path', 'tasks/support-evidence.md')->firstOrFail();
 
-    return dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => [
+    return [
         'kind' => 'lesson', 'activity_type' => 'support', 'outcome_kind' => 'mistake',
         'situation' => 'Drafting a return reply from the product help article.',
         'what_happened' => 'The draft omitted the eligibility condition.',
@@ -111,7 +111,13 @@ function dutyLesson(string $signal, array $overrides = []): array
         'evidence' => [['item_id' => $revision->item_id, 'revision_id' => $revision->id]],
         'signal' => $signal, 'occurrence_ref' => 'TICKET-1',
         ...$overrides,
-    ]])->json('result');
+    ];
+}
+
+/** @param array<string, mixed> $overrides @return array<string, mixed> */
+function dutyLesson(string $signal, array $overrides = []): array
+{
+    return dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => dutyLessonArguments($signal, $overrides)])->json('result');
 }
 
 /** @param array<string, mixed> $attributes */
@@ -140,7 +146,7 @@ it('tells an agent in the server instructions what to do unasked and what only a
     $tools = array_column(dutyMcp('tools/list')->json('result.tools'), 'description', 'name');
 
     expect($instructions)->toStartWith('Start a task with instituta_context')
-        ->toContain('Without being asked', 'agent_duties', 'corrects you, a task is reopened or a check fails', 'no names')
+        ->toContain('Without being asked', 'agent_duties', 'corrects you, a task is reopened or a check fails', 'no names', 'If the task has no record, first save a short neutral one', 'published without review')
         ->toContain('pending_review', 'asking the person whether to go through open proposals, gaps and lesson drafts', 'instituta_reviews', 'instituta_review_prepare', 'if these tools are listed')
         ->toContain('The person decides and confirms every item, never you')
         ->and($tools['instituta_context'])->toContain('agent_duties', 'pending_review')
@@ -155,6 +161,57 @@ it('lets an agent propose a lesson from the duties it was given', function (): v
         ->and(dutyLesson($duties['propose_lesson_after'][0])['structuredContent']['status'])->toBe('open')
         // A signal that is not listed is refused, so the block never promises too much.
         ->and(dutyLesson('failed_test')['isError'])->toBeTrue();
+});
+
+it('lets an agent save and cite a record of a task that has none', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    $key = dutyKey(['pathPrefixes' => ['agent-lessons', 'tasks'], 'scopes' => ['brain:read', 'brain:write']]);
+    $how = dutyContext(key: $key)['agent_duties']['how'];
+    expect($how)->toContain('action create, target native, path tasks/', 'instituta_search first', 'Leave out names, contact and customer details, secrets', 'published at once without review', 'no session')
+        ->not->toContain('no readable task record');
+
+    $call = fn (string $tool, array $arguments): array => dutyMcp('tools/call', ['name' => $tool, 'arguments' => $arguments], $key)->json('result');
+    $record = $call('instituta_propose', [
+        'action' => 'create', 'target' => 'native', 'title' => 'Return reply', 'path' => 'tasks/return-reply.md',
+        'body' => "# Return reply\n\nA return reply was drafted. It left out a condition of the help article. The reply was corrected.",
+    ])['structuredContent'];
+    expect($record['status'])->toBe('applied');
+    $item = $call('instituta_read', ['id' => $record['stable_key']])['structuredContent']['item'];
+    expect($item['trust'])->toBe('untrusted')->and($item['citation']['revision_id'])->toBe($record['revision_id']);
+
+    $lesson = $call('instituta_propose', dutyLessonArguments('user_correction', [
+        'evidence' => [['item_id' => $item['id'], 'revision_id' => $item['citation']['revision_id']]], 'occurrence_ref' => $item['id'],
+    ]));
+    // The record is public to the product at once. The lesson is not.
+    expect($lesson['isError'])->toBeFalse((string) $lesson['content'][0]['text'])->and($lesson['structuredContent']['status'])->toBe('open');
+    expect(DB::table('agent_lesson_occurrences')->value('task_item_id'))->toBe($item['id']);
+});
+
+it('leaves a task record that waits for review unusable as evidence', function (): void {
+    $record = dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => [
+        'action' => 'create', 'target' => 'native', 'title' => 'Return reply', 'path' => 'tasks/return-reply.md', 'body' => '# Return reply',
+    ]])->json('result.structuredContent');
+
+    expect($record['status'])->toBe('open')->and(dutyContext()['agent_duties']['how'])->toContain('status open', 'skip the lesson and tell the person')
+        ->and(dutyLesson('user_correction', ['occurrence_ref' => 'tasks/return-reply.md'])['content'][0]['text'])->toContain('[not_found]', 'save a short neutral one first');
+});
+
+it('refuses secrets and personal data in a task record before storing it', function (string $body): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    expect(dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => [
+        'action' => 'create', 'target' => 'native', 'title' => 'Return reply', 'path' => 'tasks/return-reply.md', 'body' => $body,
+    ]])->json('result.isError'))->toBeTrue()->and(Item::query()->where('path', 'tasks/return-reply.md')->exists())->toBeFalse();
+})->with([
+    'phone number' => ['The customer called from 202-555-0143.'],
+    'private key' => ["The log showed:\n-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----"],
+]);
+
+it('asks for no task record from a key that cannot save one, whichever key asked first', function (): void {
+    $limited = dutyKey(['pathPrefixes' => ['agent-lessons', 'help']]);
+
+    expect(dutyContext()['agent_duties']['how'])->toContain('path tasks/')
+        ->and(dutyContext(key: $limited)['agent_duties']['how'])->toContain('cannot save task records in tasks/')->not->toContain('action create')
+        ->and(dutyContext()['agent_duties']['how'])->toContain('path tasks/')->not->toContain('cannot save');
 });
 
 it('follows the switches at once and asks for a lesson only on request without a signal', function (): void {

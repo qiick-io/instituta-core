@@ -194,7 +194,7 @@ The pilot considers the 200 most recently approved candidates from the scoped pr
 
 **MCP task briefing.** A context call over MCP without `session` or `as_of` starts a task. Its answer can end with two more blocks. Both are left out when they do not apply, and when reading them fails.
 
-- `agent_duties`, when the product has lesson capture on and the credential could submit a lesson there: it is scoped to that exact product, holds `brain:write` with a member or owner role, and its limits allow `agent-lessons`. `propose_lesson_after` lists the enabled signals (`user_correction`, `reopened_ticket`, `failed_test`, `review_comment`), `how` says how to submit, and `limits` has `drafts_per_day` and `open_drafts`. An empty list means a lesson only at the person's request. The switches are read again after a change on the settings page or with the console commands.
+- `agent_duties`, when the product has lesson capture on and the credential could submit a lesson there: it is scoped to that exact product, holds `brain:write` with a member or owner role, and its limits allow `agent-lessons`. `propose_lesson_after` lists the enabled signals (`user_correction`, `reopened_ticket`, `failed_test`, `review_comment`), `how` says how to submit and how to save a task record when there is none, and `limits` has `drafts_per_day` and `open_drafts`. An empty list means a lesson only at the person's request. The switches are read again after a change on the settings page or with the console commands.
 - `pending_review`, when the credential holds `brain-review:read` and its creator owns the scope now: a fixed `hint` that open proposals, gaps and lesson drafts can be reviewed together with the person, and `review_url`. It reads no pending record and does not say whether any exist. The review tools list them, with their own access checks and pages.
 
 `response_token_estimate` includes both blocks. REST and the assistant do not return them.
@@ -360,7 +360,17 @@ The receipt includes the proposal ID, status, review URL for an open draft, serv
 | `occurrence_ref` | The Instituta record of the parent task, ticket, test run or review, as an item ID, canonical URI, stable key or path. Workers on one parent task cite the same record |
 | `session` | Optional. The context session of that task. If a reviewer counts the draft as a repeat, it shows whether the published lesson had reached the task, and lets the case enter the repeat rate |
 
-Record the task summary as an item in Instituta first, for example with `instituta_propose`, `action: "create"` and `target: "native"`. When it is published directly, the answer contains its `revision_id`, and `instituta_read` with its `stable_key` returns `item.id`. The server resolves the reference with the caller's own read access and uses the item ID as the task's identity, so an ID, a URI and a path of one record count once. A missing record, one the caller cannot read and a lesson all return the same `not_found`. The server cannot verify which event led to the draft, so `signal` is a label declared by the caller.
+**Task records.** A task needs a record in Instituta before a lesson can cite it. If a search finds none, the agent saves one itself:
+
+1. Call `instituta_propose` with `action: "create"`, `target: "native"` and a path such as `tasks/<short-task-name>.md`.
+2. Open it with `instituta_read`, the `stable_key` of the answer and no `session`.
+3. Send `item.id` and `item.citation.revision_id` as `evidence`, and the item ID as `occurrence_ref`.
+
+A record holds two to six neutral sentences: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. It never holds names, contact or customer details, secrets, or pasted logs, messages or documents. The server refuses secrets, personal data and never-ingest terms that it detects, and cannot detect all of them.
+
+The record is an ordinary native note, marked as untrusted. **In a Direct scope it is published without review** and everyone who can read the product can read it. The lesson still waits for a person. With **Always review**, or **Direct for publishers** without publish access, the record stays `open`. It cannot be cited before a person accepts it, so the agent skips the lesson and says so. A key limited to folders needs `tasks` as well as `agent-lessons`. Without it, `agent_duties` tells the agent to skip a lesson about a task that has no record.
+
+The server resolves the reference with the caller's own read access and uses the item ID as the task's identity, so an ID, a URI and a path of one record count once. A missing record, one the caller cannot read and a lesson all return the same `not_found`. The server cannot verify which event led to the draft, so `signal` is a label declared by the caller.
 
 The text of a signal draft is limited to people and keys that can read its original task record and the pinned evidence at that moment. Others get no text, review hash or group entry, cannot decide on it and never receive it through recall. If the record is deleted, the lesson is withheld from everyone and a reviewer can only discard it. Lessons submitted by hand omit the occurrence reference and still require pinned evidence.
 
