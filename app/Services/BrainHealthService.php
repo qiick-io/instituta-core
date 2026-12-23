@@ -39,7 +39,9 @@ final class BrainHealthService
      */
     public function check(PerimeterData $perimeter): array
     {
-        $items = Item::query()->withinPerimeter($perimeter)->get();
+        $items = Item::query()->withinPerimeter($perimeter)->get([
+            'id', 'organisation_id', 'company_id', 'product_id', 'path', 'stable_key', 'status', 'superseded_by', 'resolution_key', 'review_date',
+        ]);
         $canReadReports = app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope(
             $perimeter, BrainResourceRegistryService::READ,
         );

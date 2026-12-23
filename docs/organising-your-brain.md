@@ -153,6 +153,24 @@ The published item stays limited to people and keys that can read all the quoted
 
 Accepting the proposal closes the gaps it answers. After a rejection they stay open. The agent cannot approve its own draft, and it cannot draft changes to rules or decisions. For those, use the gap to open a proposal yourself. If your scope requires a second reviewer, someone other than the creator of the key must decide.
 
+### Asking your agent about your Instituta
+
+Owners can ask their own AI agent how Instituta is set up and whether it runs well, without opening the web UI.
+
+1. In **Settings → API keys**, create a key for the whole organisation and set **Administration (MCP tools)** to Read. Only an owner of the whole organisation sees this permission. When you connect an app instead, tick the administration permission on the consent page. It is never selected for you.
+2. Use a separate key or connection for this. An agent that reads web pages, tickets or email does not need it.
+3. Ask, for example:
+    - "Which clients and products do we have?"
+    - "Who is in our organisation, and what can they do?"
+    - "Is lesson recall on for the support product?"
+    - "Is everything healthy, and what changed this week?"
+
+The agent sees what you can see in the web UI at that moment. People and roles need the permission to show them, and instance settings need a super-admin. It cannot change anything. Ask it for the page, and make the change there.
+
+Secrets, email addresses and the details of an activity entry are never returned. Open the Activity page to see what exactly changed. Every question is in the activity log too, with the key that asked.
+
+Any agent that can read the brain can also answer "Is our brain used?" with the number of calls and tasks. The numbers never name a person.
+
 ### Reviewing agent lessons
 
 Select the pilot product in **Review → Proposals** and open the lesson. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Open the linked records under **Pinned task records** to inspect the supporting evidence. Verify the takeaway against those records and the governing rules before choosing **Approve lesson**. Confirm your identity when prompted. Record whether the takeaway removes a check or step and explain any removal in the decision note. Keep suspected causes out of the observed result unless the record confirms them. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. If you issued the key that submitted the lesson, another eligible reviewer must approve it. You can approve it yourself only when you are the sole reviewer and the product does not require four-eyes.

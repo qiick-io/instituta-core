@@ -19,6 +19,7 @@ use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\BrainWriteGateService;
 use App\Services\CredentialLockService;
+use App\Services\Mcp\McpAdminAccessService;
 use App\Services\Mcp\McpReviewAccessService;
 use App\Services\McpApiKeyLifetimeService;
 use App\Services\NativePublishingPolicyService;
@@ -161,6 +162,12 @@ final class CreateApiKeyAction
             if (ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::BrainReviewRead)
                 && ! app(McpReviewAccessService::class)->canDelegate($createdBy ?? $principal->user, $scopeType, $scopeId)) {
                 throw new ApiKeyScopeException('Only an owner of this scope can issue a key with a brain-review scope.');
+            }
+
+            if (ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::AdminRead)
+                && ($grant->areas !== [] || $grant->pathPrefixes !== []
+                    || ! app(McpAdminAccessService::class)->canDelegate($createdBy ?? $principal->user, $scopeType, $scopeId))) {
+                throw new ApiKeyScopeException('Only an owner of the whole organisation can issue a key with an admin scope, without area or folder limits.');
             }
 
             if ($isOwnerEquivalent && ($owner === null || $principal->id !== $owner->id || $role !== RoleEnum::Owner

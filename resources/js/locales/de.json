@@ -1183,6 +1183,8 @@
             "brainAccessDescription": "Begrenzt, was dieser Schlüssel im Brain sehen und als wen er handeln darf.",
             "reviewResourceLabel": "Lückenprüfung (MCP-Tools)",
             "reviewScopeDescription": "Kein Zugriff verweigert die Lücken-Werkzeuge. Lesen listet Lückenmeldungen in diesem Bereich. Schreiben bereitet Prüfentscheidungen vor. Eine Person bestätigt sie. Ein belegter Entwurf braucht zusätzlich Brain-Schreibzugriff und wartet immer auf eine angemeldete prüfende Person.",
+            "adminResourceLabel": "Verwaltung (MCP-Tools)",
+            "adminScopeDescription": "Kein Zugriff verweigert das Verwaltungswerkzeug. Lesen listet Kunden, Produkte, Personen mit ihren Rollen, Einstellungen, Zustand und letzte Aktivitäten der gesamten Organisation. Es kann nichts ändern und gibt nie Geheimnisse oder E-Mail-Adressen zurück. Verwende für die Verwaltung einen eigenen Schlüssel.",
             "sourcesResourceLabel": "Quellen (MCP-Tools)",
             "sourcesScopeDescription": "Kein Zugriff verweigert die Quellverwaltungs-Werkzeuge. Lesen listet den Quellstatus im Bereich und kann für Owner nutzbare Verbindungen auflisten. Schreiben kann keine Quellen hinzufügen. Es kann Syncs einreihen, Repository-Sync-Zeitpläne ändern, berechtigtes Repository-Vertrauen senken und geschützte Änderungen beantragen. Schreiben erfordert, dass Schlüssel und Ersteller Owner des gesamten Bereichs sind, ohne Bereichs- oder Ordnergrenzen. Schlüssel verarbeiten nie Geheimnisse; höheres Vertrauen und personenbezogene Daten bestätigt eine Person.",
             "scopeDescriptionGuest": "Kein Zugriff verhindert die Ausstellung dieses Schlüssels, weil mindestens Lesen erforderlich ist. Gastschlüssel können nur Lesen nutzen, um innerhalb des gewählten Bereichs und der Einschränkungen abzufragen. Schreiben ist für Gäste nicht verfügbar.",
@@ -2508,9 +2510,10 @@
             "approve": "Verbinden",
             "topLevel": "Starte die Autorisierung in einem eigenständigen Browser-Tab.",
             "stepUp": "Bestätige deine Identität, um diese App zu verbinden.",
-            "sensitiveRequiresWrite": "Wähle Schreibzugriff, um diese zusätzlichen Berechtigungen zu aktivieren.",
+            "sensitiveRequiresWrite": "Veröffentlichen und Löschen erfordern Schreibzugriff.",
             "publishScope": "Veröffentlichung von Änderungen an der Wissensbasis zulassen",
-            "deleteScope": "Löschanfragen für Wissenseinträge zulassen"
+            "deleteScope": "Löschanfragen für Wissenseinträge zulassen",
+            "adminReadScope": "Lesen von Kunden, Personen, Einstellungen, Zustand und Aktivitäten zulassen"
         }
     },
     "passwordInput": {
