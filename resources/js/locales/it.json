@@ -583,7 +583,7 @@
                 }
             },
             "dailyLimit": "Bozze automatiche al giorno",
-            "dailyLimitHint": "Per ogni persona che ha creato chiavi, in ogni prodotto. Da 1 a {{maximum}}.",
+            "dailyLimitHint": "Per ogni chiave o app collegata, in ogni prodotto. Da 1 a {{maximum}}.",
             "scope": "Impostazioni per",
             "scopeHint": "Scegli un prodotto, oppure i valori predefiniti che i prodotti seguono finché non hanno impostazioni proprie.",
             "scopeDefaults": {

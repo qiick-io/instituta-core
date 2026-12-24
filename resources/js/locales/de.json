@@ -572,7 +572,7 @@
                 }
             },
             "dailyLimit": "Automatische Entwürfe pro Tag",
-            "dailyLimitHint": "Für jede Person, die Schlüssel ausgestellt hat, in jedem Produkt. Von 1 bis {{maximum}}.",
+            "dailyLimitHint": "Für jeden Schlüssel und jede verbundene App, in jedem Produkt. Von 1 bis {{maximum}}.",
             "scope": "Einstellungen für",
             "scopeHint": "Wählen Sie ein Produkt oder die Standardwerte, denen Produkte ohne eigene Einstellungen folgen.",
             "scopeDefaults": {

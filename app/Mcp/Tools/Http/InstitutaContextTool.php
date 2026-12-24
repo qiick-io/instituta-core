@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Mcp\Tools\Http;
 
+use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonRecallData;
@@ -11,6 +13,7 @@ use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Support\HttpBrainContext;
+use App\Services\BrainResolvedService;
 use App\Services\IndexedContractService;
 use App\Services\Mcp\McpAgentBriefingService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -47,7 +50,7 @@ class InstitutaContextTool extends Tool
             ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('The task or question, in words. Required if query is omitted.'),
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
-            'product_id' => $schema->string()->description('Optional product UUID from instituta://me.')->nullable(),
+            'product_id' => $schema->string()->description('Product UUID from instituta://me. Send it when this connection covers more than one product: approved lessons and lesson duties belong to one product.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'budget' => $schema->integer()->description('Token budget (default 4000, 500 to 16000)')->nullable(),
             'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity.')->nullable(),
@@ -114,8 +117,8 @@ class InstitutaContextTool extends Tool
                 'limits' => $schema->object([
                     'drafts_per_day' => $schema->integer()->required(),
                     'open_drafts' => $schema->integer()->required(),
-                ])->required(),
-            ])->description('On the first call of a task, when the product collects lessons and this key can propose them.'),
+                ])->description('Per product: drafts_per_day counts for this key, open_drafts for all keys of its issuer.'),
+            ])->description('On the first call of a task, when the product collects lessons and this key can propose them. A key for more than one product gets the duties of the product_id it sends, or of the only product its task names.'),
             'pending_review' => $schema->object([
                 'hint' => $schema->string()->required(),
                 'review_url' => $schema->string()->required(),
@@ -153,17 +156,23 @@ class InstitutaContextTool extends Tool
             // A follow-up call reuses the session, so the agent reads its duties once per task.
             $isTaskStart = $request->get('session') === null && $request->get('as_of') === null;
 
-            return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->withBriefing($isTaskStart, $this->brain->contract()->context(
-                $this->brain->perimeter(),
-                $this->brain->apiKey(),
-                $query,
-                $this->brain->contract()->productIdForSelector($this->brain->perimeter(), $productId),
-                is_string($area) && $area !== '' ? $area : null,
-                is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
-                $snapshot,
-                embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
-                lessonRecall: new AgentLessonRecallData($activity, $focus),
-            )));
+            return $this->brain->readSnapshot($request, function ($snapshot) use ($isTaskStart, $query, $productId, $area, $budget, $activity, $focus): array {
+                $perimeter = $this->brain->perimeter();
+                $selectedId = $this->brain->contract()->productIdForSelector($perimeter, $productId);
+                $lessonProductId = $selectedId ?? $this->namedProductId($perimeter, $query);
+
+                return $this->withBriefing($isTaskStart, $lessonProductId, $this->brain->contract()->context(
+                    $perimeter,
+                    $this->brain->apiKey(),
+                    $query,
+                    $selectedId,
+                    is_string($area) && $area !== '' ? $area : null,
+                    is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
+                    $snapshot,
+                    embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
+                    lessonRecall: new AgentLessonRecallData($activity, $focus, $lessonProductId),
+                ));
+            });
         } catch (McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {
@@ -173,13 +182,21 @@ class InstitutaContextTool extends Tool
         }
     }
 
+    /** The product a broader credential means when the task names exactly one. Two names leave it open. */
+    private function namedProductId(PerimeterData $perimeter, string $task): ?string
+    {
+        $named = $perimeter->scopeType === ScopeTypeEnum::Product ? null : app(BrainResolvedService::class)->namedProducts($perimeter, $task);
+
+        return $named?->count() === 1 ? $named->sole()->id : null;
+    }
+
     /**
      * @param  array<string, mixed>  $pack
      * @return array<string, mixed>
      */
-    private function withBriefing(bool $isTaskStart, array $pack): array
+    private function withBriefing(bool $isTaskStart, ?string $productId, array $pack): array
     {
-        $briefing = $isTaskStart ? $this->briefing->forTask($this->brain->perimeter(), $this->brain->apiKey()) : [];
+        $briefing = $isTaskStart ? $this->briefing->forTask($this->brain->perimeter(), $this->brain->apiKey(), $productId) : [];
         if ($briefing === []) {
             return $pack;
         }

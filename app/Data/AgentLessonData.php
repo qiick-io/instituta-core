@@ -151,7 +151,7 @@ final readonly class AgentLessonData
         $validator = Validator::make($input, $rules);
         $allowed = array_filter(array_keys($rules), static fn (string $field): bool => ! str_contains($field, '.'));
         if (array_diff(array_keys($input), $allowed) !== []) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'A lesson accepts only these fields: '.implode(', ', [...$allowed, 'signal', 'occurrence_ref', 'session']).'.');
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'A lesson accepts only these fields: '.implode(', ', [...$allowed, 'product_id', 'signal', 'occurrence_ref', 'session']).'.');
         }
         if ($validator->fails()) {
             // Only rules and field names reach the message, never the submitted text.

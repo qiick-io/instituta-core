@@ -14,6 +14,7 @@ use App\Services\AgentLessonService;
 use App\Services\AgentLessonSettingsService;
 use App\Services\AgentLessonTaskRecordService;
 use App\Services\BrainWriteGateService;
+use App\Services\PerimeterScopeColumnsService;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -29,6 +30,10 @@ final readonly class McpAgentBriefingService
 
     private const string LESSON_ON_REQUEST = 'Propose a lesson with instituta_propose and kind "lesson" only when the person asks for one. Leave signal out. A person reviews every lesson.';
 
+    private const string LESSON_NEEDS_PRODUCT = 'This connection covers more than one product, and a lesson belongs to one. When the task is about a product in instituta://me, call instituta_context with its product_id and without session: the answer brings its approved lessons and lists its lesson duties.';
+
+    private const string LESSON_PRODUCT = 'Send product_id %s with the lesson, with its task record and when you report a lesson outcome.';
+
     private const string REVIEW_HINT = 'End your first answer with one question: ask the person whether to go through open proposals, gaps and lesson drafts for review now. You can list them after a yes, with instituta_reviews if it is listed, with instituta_gaps for gaps, or by sharing review_url. This hint is the same whether or not any are open, so do not say that some are. The person decides and confirms every item.';
 
     public function __construct(
@@ -36,6 +41,7 @@ final readonly class McpAgentBriefingService
         private AgentLessonSettingsService $lessonSettings,
         private BrainWriteGateService $writeGate,
         private AgentLessonTaskRecordService $records,
+        private PerimeterScopeColumnsService $scopes,
     ) {}
 
     public static function forgetDuties(string $productId): void
@@ -47,24 +53,34 @@ final readonly class McpAgentBriefingService
      * The extra blocks for the first context answer of a task. A failure here never costs the
      * agent its context.
      *
+     * @param  string|null  $productId  The product the call selected, or the only one its task names.
      * @return array{agent_duties?: array<string, mixed>, pending_review?: array<string, mixed>}
      */
-    public function forTask(PerimeterData $perimeter, ApiKey $key): array
+    public function forTask(PerimeterData $perimeter, ApiKey $key, ?string $productId = null): array
     {
         return array_filter([
-            'agent_duties' => rescue(fn (): ?array => $this->duties($perimeter, $key)),
+            'agent_duties' => rescue(fn (): ?array => $this->duties($perimeter, $key, $productId)),
             'pending_review' => rescue(fn (): ?array => $this->pendingReview($perimeter, $key)),
         ]);
     }
 
     /** @return array<string, mixed>|null */
-    private function duties(PerimeterData $perimeter, ApiKey $key): ?array
+    private function duties(PerimeterData $perimeter, ApiKey $key, ?string $productId): ?array
     {
-        // The same conditions the lesson intake applies: an exact product key that can write there.
-        if ($perimeter->scopeType !== ScopeTypeEnum::Product || $key->organisation_id === null
-            || ! $perimeter->allowsLocation(null, AgentLessonService::PATH_PREFIX)
+        // The same conditions the lesson intake applies: a key that can write lessons in the product.
+        if ($key->organisation_id === null || ! $perimeter->allowsLocation(null, AgentLessonService::PATH_PREFIX)
             || $this->writeGate->refusal($key, $perimeter, 'mcp') !== null) {
             return null;
+        }
+        $isBroad = $perimeter->scopeType !== ScopeTypeEnum::Product;
+        if ($isBroad) {
+            if ($productId === null) {
+                return ['propose_lesson_after' => [], 'how' => self::LESSON_NEEDS_PRODUCT];
+            }
+            $perimeter = $this->scopes->withinProduct($perimeter, strtolower($productId));
+            if ($perimeter === null) {
+                return null;
+            }
         }
 
         $duties = Cache::remember(self::dutiesCacheKey($perimeter->scopeId), self::DUTIES_CACHE_SECONDS, function () use ($perimeter, $key): array {
@@ -89,7 +105,7 @@ final readonly class McpAgentBriefingService
         }
 
         // The switches are cached for the product, but what can be saved depends on this key.
-        $duties['how'] = rtrim($duties['how'].' '.$this->records->saveHelp($perimeter));
+        $duties['how'] = rtrim($duties['how'].($isBroad ? ' '.sprintf(self::LESSON_PRODUCT, $perimeter->scopeId) : '').' '.$this->records->saveHelp($perimeter));
 
         return $duties;
     }

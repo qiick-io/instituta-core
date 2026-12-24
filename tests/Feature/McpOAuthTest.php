@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -16,6 +17,7 @@ use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\AgentLessonService;
 use App\Services\StepUp\InstitutaStepUpService;
 use App\Services\StepUp\StepUpFactorsService;
 use Database\Seeders\PermissionSeeder;
@@ -36,6 +38,9 @@ use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 use Qiick\McpOAuth\McpOAuthServer;
 use Qiick\McpOAuth\Services\PendingRevocationsService;
 use Qiick\McpOAuth\Testing\FakeAdminSwitch;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\ScopeRef;
+use Tests\Support\LessonEvidenceFixture;
 
 function oauthMcpHeaders(?string $token = null): array
 {
@@ -462,6 +467,14 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         ['oauth-map' => ['count' => 1]],
         fn () => Item::factory()->create(['source_id' => $source->id, 'visibility' => VisibilityEnum::Restricted]),
     );
+    // A connection for the organisation proposes a lesson for one of its products.
+    $record = LessonEvidenceFixture::create(app(ProvisionNativeSourceAction::class)->execute($product, $owner));
+    app(SettingsContract::class)->set([AgentLessonService::CAPTURE_ENABLED => true], ScopeRef::of('product', $product->id, $organisation->id));
+    $this->postJson('/mcp', mcpOAuthCall('tools/call', ['name' => 'instituta_propose', 'arguments' => [
+        'kind' => 'lesson', 'product_id' => $product->id, 'activity_type' => 'coding', 'outcome_kind' => 'mistake', 'situation' => 'Changing a shared query.',
+        'what_happened' => 'One caller was missed.', 'takeaway' => 'List the callers of a shared query before the change.',
+        'expires_at' => now('UTC')->addDay()->format('Y-m-d\TH:i:s\Z'), 'evidence' => [$record],
+    ]]), $tokenHeaders)->assertOk()->assertJsonPath('result.structuredContent.status', 'open');
     $this->getJson('/api/v1/scopes', $tokenHeaders)->assertUnauthorized();
 
     if (! $isCimd) {

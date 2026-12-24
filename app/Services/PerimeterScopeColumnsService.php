@@ -38,6 +38,29 @@ final class PerimeterScopeColumnsService
         );
     }
 
+    /** Whether the product belongs to this scope now. The columns come from the primary, because credentials rely on them. */
+    public function coversProduct(ScopeTypeEnum $scopeType, string $scopeId, string $productId): bool
+    {
+        if (! Str::isUuid($productId) || strtolower($productId) !== $productId) {
+            return false;
+        }
+
+        if ($scopeType === ScopeTypeEnum::Product) {
+            return $scopeId === $productId;
+        }
+        [$organisationId, $companyId] = $this->remembered(ScopeTypeEnum::Product, $productId);
+
+        return $scopeId === ($scopeType === ScopeTypeEnum::Company ? $companyId : $organisationId);
+    }
+
+    /** The same access narrowed to one product inside its scope, or null when the scope does not cover it. */
+    public function withinProduct(PerimeterData $perimeter, string $productId): ?PerimeterData
+    {
+        return $this->coversProduct($perimeter->scopeType, $perimeter->scopeId, $productId)
+            ? new PerimeterData(...[...get_object_vars($perimeter), 'scopeType' => ScopeTypeEnum::Product, 'scopeId' => $productId])
+            : null;
+    }
+
     /** @return array{0: string|null, 1: string|null, 2: string|null} */
     public function forScope(ScopeTypeEnum $scopeType, string $scopeId): array
     {

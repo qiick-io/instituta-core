@@ -12,6 +12,7 @@ use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
 use App\Services\Mcp\McpOAuthCredentialService;
+use App\Services\PerimeterScopeColumnsService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -100,7 +101,7 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
 
             return BrainAuthorizationMemoService::remember(
                 ['credential', $credential->id, $credential->ceiling_version, $request, $perimeter, $binding instanceof GrantBindingData ? $binding : null],
-                fn (): ?PerimeterActorData => $this->credential($request, $credential, $binding),
+                fn (): ?PerimeterActorData => $this->credential($request, $credential, $binding, $perimeter),
             );
         }
 
@@ -122,17 +123,25 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
         });
     }
 
-    private function credential(PerimeterRequestData $request, ApiKey $authenticated, mixed $oauthBinding): ?PerimeterActorData
+    private function credential(PerimeterRequestData $request, ApiKey $authenticated, mixed $oauthBinding, ?PerimeterData $perimeter): ?PerimeterActorData
     {
         $credential = ApiKey::query()->useWritePdo()->whereKey($authenticated->id)
             ->whereNull('revoked_at')->where('organisation_id', $request->organisationId)
             ->where('ceiling_version', $authenticated->ceiling_version)->first();
 
-        $isProductWrite = $credential?->scope_type === ScopeTypeEnum::Product && $request->action === BrainResourceRegistryService::WRITE;
+        if ($credential === null) {
+            return null;
+        }
 
-        if ($credential === null || $credential->ceiling_principal_id === null || $credential->expires_at?->isPast()
-            || $request->scope->publicId !== $credential->scope_id
-            || $request->scope->kind !== ($isProductWrite ? 'product-layer' : WriteBrainGrantAction::scopeKind($credential->scope_type))
+        // A broader credential may act inside one product it covers. Its ceiling grants still bound the query.
+        $isNarrowed = $perimeter?->scopeType === ScopeTypeEnum::Product && $credential->scope_type !== ScopeTypeEnum::Product
+            && app(PerimeterScopeColumnsService::class)->coversProduct($credential->scope_type, $credential->scope_id, $perimeter->scopeId);
+        $scopeType = $isNarrowed ? ScopeTypeEnum::Product : $credential->scope_type;
+        $isProductWrite = $scopeType === ScopeTypeEnum::Product && $request->action === BrainResourceRegistryService::WRITE;
+
+        if ($credential->ceiling_principal_id === null || $credential->expires_at?->isPast()
+            || $request->scope->publicId !== ($isNarrowed ? $perimeter->scopeId : $credential->scope_id)
+            || $request->scope->kind !== ($isProductWrite ? 'product-layer' : WriteBrainGrantAction::scopeKind($scopeType))
             || ! $credential->hasScope($request->action === BrainResourceRegistryService::WRITE ? ApiKeyScopeEnum::BrainWrite : ApiKeyScopeEnum::BrainRead)) {
             return null;
         }

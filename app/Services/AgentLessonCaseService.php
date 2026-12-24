@@ -13,6 +13,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\AgentLesson;
+use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\Principal;
 use App\Models\Proposal;
@@ -147,6 +148,14 @@ final readonly class AgentLessonCaseService
                 $case->agent_session_id, $case->recorded_on,
             );
         }
+    }
+
+    /** The product of a lesson that reached a session of this credential. Any other session answers null. */
+    public function deliveredProductId(string $lessonId, string $session, ApiKey $key): ?string
+    {
+        return DB::table('agent_lesson_deliveries')->useWritePdo()->where('lesson_id', $lessonId)
+            ->whereIn('agent_session_id', DB::table('agent_sessions')->where('id', $session)->where('api_key_id', $key->id)->select('id'))
+            ->value('product_id');
     }
 
     public function wasDelivered(string $lessonId, string $session): bool

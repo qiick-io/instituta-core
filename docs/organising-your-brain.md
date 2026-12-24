@@ -251,7 +251,7 @@ A connected agent learns this from the first context answer of a task, so you do
 
 The agent must cite a task record it can read, such as a short ticket summary stored in Instituta, and supply one to three readable evidence pins at fixed revisions. If the task has no record, the agent saves a short neutral one under `tasks` and cites it. In a **Direct** scope that record is published without review. The lesson itself always waits for you. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there. A new record then waits for you too, and the agent skips the lesson for that task.
 
-One key issuer can open 3 automatic drafts a day in a product. Change it under **Automatic drafts per day**, from 1 to 20.
+Each key or connected app can open 3 automatic drafts a day in a product. All keys of one issuer share 5 open drafts per product. Change it under **Automatic drafts per day**, from 1 to 20.
 
 In **Review → Proposals** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. To see the text, you must be able to read the original task record and the pinned evidence. Otherwise the page shows a notice and another reviewer must decide. If the record was deleted, the lesson is no longer delivered and you can only reject the draft or propose its removal. Approve or reject each draft on its own page. After a decision the page still links to the rest of the group. The task count helps you decide what to read first. It is not proof.
 
@@ -273,7 +273,7 @@ Tell your agents: "If a mistake covered by a published lesson happens again, rep
 php artisan instituta:lesson-effect <product-uuid>
 ```
 
-The report divides repeated mistakes by all tasks of the same activity, over equally long periods before and after each approval, up to 90 days. A repeat enters the rate only when the report names a context session that started with the lesson's activity, once per session. Agents should therefore send `activity_type` when they start a task, or use a key bound to an activity. The current day is included and still incomplete. The report shows a rate only from 20 tasks per period, with its 95% interval. The case that created the lesson is left out. It also shows:
+The report divides repeated mistakes by all tasks of the same activity, over equally long periods before and after each approval, up to 90 days. A repeat enters the rate only when the report names a context session that started with the lesson's activity, once per session. Agents should therefore send `activity_type` when they start a task, or use a key bound to an activity. An agent with a key for the organisation or a client should also send `product_id`: a task that only names the product in its text is not counted, and neither is its repeat. The current day is included and still incomplete. The report shows a rate only from 20 tasks per period, with its 95% interval. The case that created the lesson is left out. It also shows:
 
 - **Not delivered** repeats, which point to recall, and **delivered before** repeats, which point to wording or compliance.
 - New mistakes that followed a lesson.
@@ -316,7 +316,9 @@ php artisan instituta:lesson-recall <product-uuid> on
 php artisan instituta:lesson-drafts <product-uuid> user_correction on --daily-limit=6
 ```
 
-Issue each participant a separate key in that product with `brain:read` and `brain:write`, the `agent-lessons` path prefix and the narrowest prefixes and visibility needed for the supporting task records. Leave native publish, delete and source-management abilities off.
+A key or connection for the organisation or a client can propose and receive lessons, and report outcomes, for every product it covers. The agent names the product with `product_id`. It also receives approved lessons when the task text names exactly one of the products.
+
+Issue each participant a separate key with `brain:read` and `brain:write`, the `agent-lessons` path prefix and the narrowest prefixes and visibility needed for the supporting task records. Leave native publish, delete and source-management abilities off.
 
 ## Seeing what the brain is worth
 

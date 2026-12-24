@@ -436,7 +436,7 @@ it('does not attach a report to a draft that expired', function (): void {
     expect(submittedDraft(['occurrence_ref' => 'TICKET-2'])->id)->not->toBe($first->id);
 });
 
-it('limits automatic drafts per product and issuer and ignores lessons submitted by hand', function (): void {
+it('limits automatic drafts per product and credential and ignores lessons submitted by hand', function (): void {
     foreach (range(1, 4) as $number) {
         submitDraft([...MANUAL, 'takeaway' => 'Check manual condition '.$number.'.'])->assertJsonPath('result.structuredContent.status', 'open');
     }
@@ -447,7 +447,7 @@ it('limits automatic drafts per product and issuer and ignores lessons submitted
     draftReviewSession();
     decideDraft($lesson, 'rejected');
     $next = ['takeaway' => 'Check one more condition.'];
-    submitDraft($next, draftKey($this->product))->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
+    submitDraft($next)->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
     // A duplicate adds no work for the reviewer, so it stays available.
     submitDraft(['takeaway' => 'Check condition 1.', 'occurrence_ref' => 'TICKET-2'])->assertJsonPath('result.structuredContent.status', 'open');
     submitDraft($next + MANUAL)->assertJsonPath('result.structuredContent.status', 'open');

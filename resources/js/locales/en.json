@@ -572,7 +572,7 @@
                 }
             },
             "dailyLimit": "Automatic drafts per day",
-            "dailyLimitHint": "For each person who issued keys, in each product. From 1 to {{maximum}}.",
+            "dailyLimitHint": "For each key or connected app, in each product. From 1 to {{maximum}}.",
             "scope": "Settings for",
             "scopeHint": "Choose a product, or the defaults that products follow until they have their own settings.",
             "scopeDefaults": {
