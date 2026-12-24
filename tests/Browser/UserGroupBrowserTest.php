@@ -37,7 +37,7 @@ it('creates a user group from the drawer, in light and dark', function (string $
         ->click('New group')
         ->fill('#group_name', 'Content editors')
         ->fill('#group_description', 'Writes the brand pages')
-        ->press('Create');
+        ->press('Create group');
     confirmBrowserIdentity($page)
         ->assertSee('Content editors')
         ->assertNoJavaScriptErrors();
@@ -67,7 +67,7 @@ it('searches company scopes and saves the selected Brain grant', function (): vo
     $search->fill('Acme');
     $browserPage->getByRole('option', ['name' => 'Client: Acme', 'exact' => true])->click();
 
-    confirmBrowserIdentity($page->press('Create'))->waitForText('Acme editors');
+    confirmBrowserIdentity($page->press('Create group'))->waitForText('Acme editors');
 
     $group = UserGroup::query()->where('name', 'Acme editors')->sole();
     $grant = app(BrainGrantService::class)->forGroup($group)->sole();

@@ -8,13 +8,13 @@ import {
     Field,
     FieldDescription,
     FieldError,
+    FieldGroup,
     FieldLabel,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { copyTextWithFeedback } from '@/lib/clipboard';
 import { update } from '@/routes/instance/integrations/mcp-oauth';
-import { update as updateCimd } from '@/routes/instance/integrations/mcp-oauth/cimd';
 
 type McpOAuthSectionProps = {
     isAllowed: boolean;
@@ -36,10 +36,6 @@ export function McpOAuthSection({
         useState(isCimdEnabled);
     const [clipboardMessage, setClipboardMessage] = useState('');
     const urlField = useRef<HTMLInputElement>(null);
-    const toggleId = useId();
-    const descriptionId = useId();
-    const cimdToggleId = useId();
-    const cimdDescriptionId = useId();
     const urlId = useId();
 
     const copyUrl = async () => {
@@ -63,75 +59,56 @@ export function McpOAuthSection({
             </h2>
             <Form
                 {...update.form()}
-                className="space-y-4"
-                transform={() => ({ is_allowed: isAllowedSelection })}
+                className="space-y-6"
+                // Only what changed: each switch keeps its own audit entry.
+                transform={() => ({
+                    ...(isAllowedSelection === isAllowed
+                        ? {}
+                        : { is_allowed: isAllowedSelection }),
+                    ...(isCimdEnabledSelection === isCimdEnabled
+                        ? {}
+                        : { is_cimd_allowed: isCimdEnabledSelection }),
+                })}
                 options={{ preserveScroll: true }}
+                noValidate
             >
                 {({ errors, processing, recentlySuccessful }) => (
                     <>
-                        <Field data-invalid={Boolean(errors.is_allowed)}>
-                            <div className="flex items-center gap-3">
-                                <Switch
-                                    id={toggleId}
-                                    checked={isAllowedSelection}
-                                    onCheckedChange={setIsAllowedSelection}
-                                    aria-describedby={descriptionId}
-                                    disabled={processing}
-                                />
-                                <FieldLabel htmlFor={toggleId}>
-                                    {t('settings.integrations.mcpOAuth.allow')}
-                                </FieldLabel>
-                            </div>
-                            <FieldDescription id={descriptionId}>
-                                {t(
+                        <FieldGroup className="gap-6">
+                            <SwitchField
+                                label={t(
+                                    'settings.integrations.mcpOAuth.allow',
+                                )}
+                                description={t(
                                     hasValidIssuer
                                         ? 'settings.integrations.mcpOAuth.description'
                                         : 'settings.integrations.mcpOAuth.issuerWarning',
                                 )}
-                            </FieldDescription>
-                            <FieldError>{errors.is_allowed}</FieldError>
-                        </Field>
-                        <SettingsFormActions
-                            processing={processing}
-                            recentlySuccessful={recentlySuccessful}
-                        />
-                    </>
-                )}
-            </Form>
-            <Form
-                {...updateCimd.form()}
-                aria-label={t('settings.integrations.mcpOAuth.allowCimd')}
-                className="space-y-4"
-                transform={() => ({ is_allowed: isCimdEnabledSelection })}
-                options={{ preserveScroll: true }}
-            >
-                {({ errors, processing, recentlySuccessful }) => (
-                    <>
-                        <Field data-invalid={Boolean(errors.is_allowed)}>
-                            <div className="flex items-center gap-3">
-                                <Switch
-                                    id={cimdToggleId}
-                                    checked={isCimdEnabledSelection}
-                                    onCheckedChange={setIsCimdEnabledSelection}
-                                    aria-describedby={cimdDescriptionId}
-                                    disabled={processing}
-                                />
-                                <FieldLabel htmlFor={cimdToggleId}>
-                                    {t(
-                                        'settings.integrations.mcpOAuth.allowCimd',
-                                    )}
-                                </FieldLabel>
-                            </div>
-                            <FieldDescription id={cimdDescriptionId}>
-                                {t(
+                                isChecked={isAllowedSelection}
+                                onChange={setIsAllowedSelection}
+                                isDisabled={processing}
+                                error={errors.is_allowed}
+                            />
+                            <SwitchField
+                                label={t(
+                                    'settings.integrations.mcpOAuth.allowCimd',
+                                )}
+                                description={t(
                                     'settings.integrations.mcpOAuth.cimdDescription',
                                 )}
-                            </FieldDescription>
-                            <FieldError>{errors.is_allowed}</FieldError>
-                        </Field>
+                                isChecked={isCimdEnabledSelection}
+                                onChange={setIsCimdEnabledSelection}
+                                isDisabled={processing}
+                                error={errors.is_cimd_allowed}
+                            />
+                        </FieldGroup>
                         <SettingsFormActions
                             processing={processing}
                             recentlySuccessful={recentlySuccessful}
+                            isDirty={
+                                isAllowedSelection !== isAllowed ||
+                                isCimdEnabledSelection !== isCimdEnabled
+                            }
                         />
                     </>
                 )}
@@ -189,5 +166,43 @@ export function McpOAuthSection({
                 </div>
             </dl>
         </section>
+    );
+}
+
+function SwitchField({
+    label,
+    description,
+    isChecked,
+    onChange,
+    isDisabled,
+    error,
+}: {
+    label: string;
+    description: string;
+    isChecked: boolean;
+    onChange: (isChecked: boolean) => void;
+    isDisabled: boolean;
+    error?: string;
+}) {
+    const id = useId();
+
+    return (
+        <Field data-invalid={error ? true : undefined}>
+            <div className="flex items-center gap-3">
+                <Switch
+                    id={id}
+                    checked={isChecked}
+                    onCheckedChange={onChange}
+                    disabled={isDisabled}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={
+                        error ? `${id}-error ${id}-hint` : `${id}-hint`
+                    }
+                />
+                <FieldLabel htmlFor={id}>{label}</FieldLabel>
+            </div>
+            <FieldDescription id={`${id}-hint`}>{description}</FieldDescription>
+            <FieldError id={`${id}-error`}>{error}</FieldError>
+        </Field>
     );
 }

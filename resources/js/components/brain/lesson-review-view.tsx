@@ -1,22 +1,16 @@
 import { Form, Link, router } from '@inertiajs/react';
+import { Pause } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-    LessonEndingForm,
+    LessonEndingDrawer,
     LessonEndingView,
     type LessonEnding,
     type LessonEndingOptions,
 } from '@/components/brain/lesson-ending';
+import { LessonResumeDialog } from '@/components/brain/lesson-resume-dialog';
 import { Button } from '@/components/ui/button';
-import { Field, FieldError, FieldLabel } from '@/components/ui/field';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+import { FieldError } from '@/components/ui/field';
 import { show, update as decide } from '@/routes/review/proposals';
 import { update } from '@/routes/review/proposals/lesson';
 
@@ -254,42 +248,6 @@ function LessonGroupView({
     );
 }
 
-export function LessonCheckChoice({
-    value,
-    onChange,
-}: {
-    value: boolean | null;
-    onChange: (value: boolean | null) => void;
-}) {
-    const { t } = useTranslation();
-
-    return (
-        <Field>
-            <FieldLabel htmlFor="lesson_check">
-                {t('brain.proposals.lesson.removesCheck')}
-            </FieldLabel>
-            <Select
-                value={value === null ? '' : String(value)}
-                onValueChange={(selected) => onChange(selected === 'true')}
-            >
-                <SelectTrigger id="lesson_check">
-                    <SelectValue
-                        placeholder={t('brain.proposals.lesson.chooseCheck')}
-                    />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value="false">
-                        {t('brain.proposals.lesson.keepsChecks')}
-                    </SelectItem>
-                    <SelectItem value="true">
-                        {t('brain.proposals.lesson.removesChecks')}
-                    </SelectItem>
-                </SelectContent>
-            </Select>
-        </Field>
-    );
-}
-
 /** Shows the exact lesson fields as evidence for human review. */
 function LessonReviewView({ lesson }: { lesson: LessonReview }) {
     const { t } = useTranslation();
@@ -344,22 +302,13 @@ export type LessonRecallStatus =
     | 'needs_review'
     | 'evidence_unavailable';
 
-function LessonRecallControls({
-    proposalId,
+/** The recall state in words. */
+function LessonRecallMessage({
     recallStatus,
-    isSuspended,
-    reviewHash,
 }: {
-    proposalId: string;
     recallStatus: Exclude<LessonRecallStatus, 'ended'>;
-    isSuspended: boolean;
-    reviewHash?: string;
 }) {
     const { t } = useTranslation();
-    const [isRemovingCheck, setIsRemovingCheck] = useState<boolean | null>(
-        null,
-    );
-    const [reason, setReason] = useState('');
     const messages: Record<typeof recallStatus, string> = {
         available: t('brain.proposals.lesson.recallAvailable'),
         disabled: t('brain.proposals.lesson.recallDisabled'),
@@ -373,85 +322,31 @@ function LessonRecallControls({
     };
 
     return (
-        <div className="mt-4 space-y-3">
-            <p className="text-sm text-muted-foreground" role="status">
-                {messages[recallStatus]}
-            </p>
-            {!isSuspended || reviewHash ? (
-                <Form
-                    action={update(proposalId)}
-                    transform={() => ({
-                        is_suspended: !isSuspended,
-                        lesson_review_hash: isSuspended
-                            ? reviewHash
-                            : undefined,
-                        is_lesson_removing_check: isSuspended
-                            ? isRemovingCheck
-                            : undefined,
-                        note: isSuspended && reason.trim() ? reason : undefined,
-                    })}
+        <p className="text-sm text-muted-foreground" role="status">
+            {messages[recallStatus]}
+        </p>
+    );
+}
+
+function LessonSuspendForm({ proposalId }: { proposalId: string }) {
+    const { t } = useTranslation();
+
+    return (
+        <Form
+            action={update(proposalId)}
+            transform={() => ({ is_suspended: true })}
+        >
+            {({ processing }) => (
+                <Button
+                    type="submit"
+                    variant="primary-outline"
+                    disabled={processing}
                 >
-                    {({ processing, errors }) => (
-                        <>
-                            {isSuspended ? (
-                                <div className="mb-3 max-w-md space-y-3">
-                                    <LessonCheckChoice
-                                        value={isRemovingCheck}
-                                        onChange={setIsRemovingCheck}
-                                    />
-                                    {isRemovingCheck ? (
-                                        <Field>
-                                            <FieldLabel htmlFor="lesson_resume_reason">
-                                                {t(
-                                                    'brain.proposals.lesson.reviewReason',
-                                                )}
-                                            </FieldLabel>
-                                            <Textarea
-                                                id="lesson_resume_reason"
-                                                value={reason}
-                                                onChange={(event) =>
-                                                    setReason(
-                                                        event.target.value,
-                                                    )
-                                                }
-                                                maxLength={2000}
-                                            />
-                                        </Field>
-                                    ) : null}
-                                </div>
-                            ) : null}
-                            <Button
-                                type="submit"
-                                variant="outline"
-                                disabled={
-                                    processing ||
-                                    (isSuspended &&
-                                        (isRemovingCheck === null ||
-                                            (isRemovingCheck &&
-                                                !reason.trim())))
-                                }
-                            >
-                                {isSuspended
-                                    ? t('brain.proposals.lesson.resumeRecall')
-                                    : t('brain.proposals.lesson.suspendRecall')}
-                            </Button>
-                            <FieldError
-                                errors={
-                                    errors.lesson_review_hash
-                                        ? [
-                                              {
-                                                  message:
-                                                      errors.lesson_review_hash,
-                                              },
-                                          ]
-                                        : []
-                                }
-                            />
-                        </>
-                    )}
-                </Form>
-            ) : null}
-        </div>
+                    <Pause aria-hidden="true" />
+                    {t('brain.proposals.lesson.suspendRecall')}
+                </Button>
+            )}
+        </Form>
     );
 }
 
@@ -477,6 +372,7 @@ export function LessonReviewPanel({
     endingOptions: LessonEndingOptions | null;
 }) {
     const { t } = useTranslation();
+    const hasRecall = recallStatus !== null && recallStatus !== 'ended';
 
     return (
         <div className="mt-6 space-y-3">
@@ -495,20 +391,26 @@ export function LessonReviewPanel({
             ) : null}
             {lesson ? <LessonReviewView lesson={lesson} /> : null}
             {ending ? <LessonEndingView ending={ending} /> : null}
-            {recallStatus && recallStatus !== 'ended' ? (
-                <LessonRecallControls
-                    proposalId={proposalId}
-                    recallStatus={recallStatus}
-                    isSuspended={isSuspended}
-                    reviewHash={lesson?.review_hash}
-                />
+            {hasRecall ? (
+                <LessonRecallMessage recallStatus={recallStatus} />
             ) : null}
-            {endingOptions ? (
-                <LessonEndingForm
-                    proposalId={proposalId}
-                    options={endingOptions}
-                />
-            ) : null}
+            <div className="flex flex-wrap gap-2 empty:hidden">
+                {hasRecall && !isSuspended ? (
+                    <LessonSuspendForm proposalId={proposalId} />
+                ) : null}
+                {hasRecall && isSuspended && lesson?.review_hash ? (
+                    <LessonResumeDialog
+                        proposalId={proposalId}
+                        reviewHash={lesson.review_hash}
+                    />
+                ) : null}
+                {endingOptions ? (
+                    <LessonEndingDrawer
+                        proposalId={proposalId}
+                        options={endingOptions}
+                    />
+                ) : null}
+            </div>
             {group ? (
                 <LessonGroupView proposalId={proposalId} group={group} />
             ) : null}

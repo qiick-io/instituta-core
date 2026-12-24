@@ -5,7 +5,7 @@ import { Check, Copy, ScanLine } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import AlertError from '@/components/alert-error';
-import InputError from '@/components/input-error';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -15,6 +15,13 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import {
+    InputGroup,
+    InputGroupAddon,
+    InputGroupButton,
+    InputGroupInput,
+} from '@/components/ui/input-group';
 import {
     InputOTP,
     InputOTPGroup,
@@ -112,35 +119,31 @@ function TwoFactorSetupStep({
                         </span>
                     </div>
 
-                    <div className="flex w-full space-x-2">
-                        <div className="flex w-full items-stretch overflow-hidden rounded-xl border border-border">
-                            {!manualSetupKey ? (
-                                <div className="flex h-full w-full items-center justify-center bg-muted p-3">
-                                    <Spinner />
-                                </div>
-                            ) : (
-                                <>
-                                    <input
-                                        type="text"
-                                        readOnly
-                                        aria-label={t(
-                                            'settings.security.setupKey',
-                                        )}
-                                        value={manualSetupKey}
-                                        className="h-full w-full bg-background p-3 text-foreground outline-none"
-                                    />
-                                    <button
-                                        type="button"
+                    {manualSetupKey ? (
+                        <Field>
+                            <FieldLabel htmlFor="two-factor-setup-key">
+                                {t('settings.security.setupKey')}
+                            </FieldLabel>
+                            <InputGroup>
+                                <InputGroupInput
+                                    id="two-factor-setup-key"
+                                    value={manualSetupKey}
+                                    readOnly
+                                />
+                                <InputGroupAddon align="inline-end">
+                                    <InputGroupButton
+                                        size="icon-xs"
                                         aria-label={t('common.copy')}
                                         onClick={() => copy(manualSetupKey)}
-                                        className="border-l border-border px-3 hover:bg-muted"
                                     >
-                                        <IconComponent className="w-4" />
-                                    </button>
-                                </>
-                            )}
-                        </div>
-                    </div>
+                                        <IconComponent aria-hidden="true" />
+                                    </InputGroupButton>
+                                </InputGroupAddon>
+                            </InputGroup>
+                        </Field>
+                    ) : (
+                        <Spinner />
+                    )}
                 </>
             )}
         </>
@@ -181,20 +184,36 @@ function TwoFactorVerificationStep({
                 <>
                     <div
                         ref={pinInputContainerRef}
-                        className="relative w-full space-y-3"
+                        className="w-full space-y-6"
                     >
-                        <div className="flex w-full flex-col items-center space-y-3 py-2">
+                        <Field
+                            data-invalid={
+                                errors?.confirmTwoFactorAuthentication?.code
+                                    ? true
+                                    : undefined
+                            }
+                        >
+                            <FieldLabel htmlFor="otp">
+                                {t('settings.security.verificationCode')}
+                            </FieldLabel>
                             <InputOTP
                                 id="otp"
-                                aria-label={t(
-                                    'settings.security.verificationCode',
-                                )}
                                 name="code"
                                 maxLength={OTP_MAX_LENGTH}
                                 onChange={setCode}
                                 disabled={processing}
                                 pattern={REGEXP_ONLY_DIGITS}
                                 autoFocus
+                                required
+                                aria-invalid={Boolean(
+                                    errors?.confirmTwoFactorAuthentication
+                                        ?.code,
+                                )}
+                                aria-describedby={
+                                    errors?.confirmTwoFactorAuthentication?.code
+                                        ? 'otp-error'
+                                        : undefined
+                                }
                             >
                                 <InputOTPGroup>
                                     {Array.from(
@@ -208,33 +227,17 @@ function TwoFactorVerificationStep({
                                     )}
                                 </InputOTPGroup>
                             </InputOTP>
-                            <InputError
-                                message={
-                                    errors?.confirmTwoFactorAuthentication?.code
-                                }
-                            />
-                        </div>
-
-                        <div className="flex w-full space-x-5">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="flex-1"
-                                onClick={onBack}
-                                disabled={processing}
-                            >
-                                {t('common.back')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                className="flex-1"
-                                disabled={
-                                    processing || code.length < OTP_MAX_LENGTH
-                                }
-                            >
-                                {t('common.confirm')}
-                            </Button>
-                        </div>
+                            <FieldError id="otp-error">
+                                {errors?.confirmTwoFactorAuthentication?.code}
+                            </FieldError>
+                        </Field>
+                        <FormFooterActions
+                            primaryLabel={t('common.confirm')}
+                            cancelLabel={t('common.back')}
+                            onCancel={onBack}
+                            isProcessing={processing}
+                            isPrimaryDisabled={code.length < OTP_MAX_LENGTH}
+                        />
                     </div>
                 </>
             )}

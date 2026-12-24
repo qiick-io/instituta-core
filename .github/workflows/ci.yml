@@ -203,6 +203,9 @@ jobs:
           tests/Browser/SourcePersonalDataBrowserTest.php
           tests/Browser/ApiKeyCreateFormBrowserTest.php
           tests/Browser/ReviewDecisionsBrowserTest.php
+          tests/Browser/NativeSourcePolicyBrowserTest.php
+          tests/Browser/SettingsFormsBrowserTest.php
+          tests/Browser/InvitationFlowBrowserTest.php
           tests/Browser/NativePublishingBrowserTest.php
           tests/Browser/AdminChangesBrowserTest.php
           tests/Browser/AgentLessonEndingBrowserTest.php

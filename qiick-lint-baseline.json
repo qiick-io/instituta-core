@@ -3,12 +3,12 @@
     "eslint/no-restricted-properties": {},
     "eslint/id-length": {
         "resources/js/components/admin/paginated-multi-select.tsx": 1,
-        "resources/js/components/passkey-register.tsx": 2
+        "resources/js/components/passkey-register.tsx": 1
     },
     "eslint/max-lines": {
         "resources/js/components/brain/brain-graph-canvas.tsx": 1,
-        "resources/js/pages/admin/groups/index.tsx": 1,
-        "resources/js/lib/portable-ascii-en.ts": 1
+        "resources/js/lib/portable-ascii-en.ts": 1,
+        "resources/js/pages/admin/groups/index.tsx": 1
     },
     "eslint/max-lines-per-function": {
         "resources/js/components/admin/group-form-drawer.tsx": 1,
