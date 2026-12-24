@@ -111,7 +111,7 @@ $application = Application::configure(basePath: dirname(__DIR__))
         $exceptions->dontFlash(['setup_token', 'secret', 'auth_token', 'target', 'attempt', 'code', 'assertion', 'credential', 'recovery_code', 'typed_name']);
 
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
+            fn (Request $request) => $request->is('api', 'api/*') || $request->expectsJson(),
         );
 
         $exceptions->render(function (Throwable $exception, Request $request) {

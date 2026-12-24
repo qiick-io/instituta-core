@@ -101,7 +101,7 @@ final class RenderHttpErrorResponse
     private static function shouldUseDefaultResponse(Request $request): bool
     {
         return $request->routeIs('branding.show')
-            || $request->is('api/*')
+            || $request->is('api', 'api/*')
             || $request->is('mcp')
             || $request->is('mcp/*')
             || $request->expectsJson();
