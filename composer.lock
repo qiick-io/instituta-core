@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1327de029f60cccb5c4ade83155b330a",
+    "content-hash": "3369275caeb331ce11aff7a3c109d6ee",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -5842,16 +5842,16 @@
         },
         {
             "name": "qiick/laravel-api-keys",
-            "version": "v1.0.0-rc.6",
+            "version": "v1.0.0-rc.7",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-api-keys.git",
-                "reference": "cfdc295557bd378926c1f2443982c35e0cab5c97"
+                "reference": "2492078fc31860f5600d243aefac5577a11d9778"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-api-keys/zipball/cfdc295557bd378926c1f2443982c35e0cab5c97",
-                "reference": "cfdc295557bd378926c1f2443982c35e0cab5c97",
+                "url": "https://api.github.com/repos/qiick-io/laravel-api-keys/zipball/2492078fc31860f5600d243aefac5577a11d9778",
+                "reference": "2492078fc31860f5600d243aefac5577a11d9778",
                 "shasum": ""
             },
             "require": {
@@ -5912,8 +5912,8 @@
                 "issues": "https://github.com/qiick-io/laravel-api-keys/issues",
                 "source": "https://github.com/qiick-io/laravel-api-keys"
             },
-            "time": "2026-12-23T15:17:52+00:00",
-            "published-time": "2026-12-23T15:18:00+00:00"
+            "time": "2026-12-23T22:30:32+00:00",
+            "published-time": "2026-12-23T22:30:41+00:00"
         },
         {
             "name": "qiick/laravel-audit",

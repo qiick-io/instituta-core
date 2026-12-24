@@ -9,7 +9,6 @@ use DateTimeImmutable;
 use Qiick\ApiKeys\Contracts\ApiKeyRecordContract;
 use Qiick\ApiKeys\Enums\ApiKeyRevocationReasonEnum;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
-use Qiick\ApiKeys\IpAllowlistService;
 
 /**
  * An API key row as qiick/laravel-api-keys reads it. Kept apart from the model because the
@@ -17,11 +16,6 @@ use Qiick\ApiKeys\IpAllowlistService;
  */
 final readonly class ApiKeyRecordData implements ApiKeyRecordContract
 {
-    /** The prefix of the whole IPv4-mapped block, `::ffff:0:0/96`. */
-    private const string MAPPED_BLOCK_PREFIX = '/96';
-
-    private const int IPV4_BYTES = 4;
-
     public function __construct(public ApiKey $key) {}
 
     public function id(): string
@@ -104,27 +98,9 @@ final readonly class ApiKeyRecordData implements ApiKeyRecordContract
         return $this->key->getRawOriginal('scopes');
     }
 
-    /**
-     * An IPv4-mapped `/96` entry would match every IPv4 client in the installed package. It is
-     * handed over as `false`, which allows no address.
-     */
     public function rawIpAllowlist(): mixed
     {
-        $stored = $this->key->getRawOriginal('ip_allowlist');
-        $entries = is_string($stored) ? json_decode($stored, true) : null;
-
-        return is_array($entries) && array_any($entries, self::isMappedMatchAll(...)) ? false : $stored;
-    }
-
-    private static function isMappedMatchAll(mixed $entry): bool
-    {
-        if (! is_string($entry) || ! str_contains($entry, ':') || ! str_ends_with($entry, self::MAPPED_BLOCK_PREFIX)) {
-            return false;
-        }
-
-        $address = (new IpAllowlistService)->packed(substr($entry, 0, -strlen(self::MAPPED_BLOCK_PREFIX)));
-
-        return $address !== null && strlen($address) === self::IPV4_BYTES;
+        return $this->key->getRawOriginal('ip_allowlist');
     }
 
     public function rawRestrictions(): mixed
