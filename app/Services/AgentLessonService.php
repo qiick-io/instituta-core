@@ -199,8 +199,11 @@ final readonly class AgentLessonService
             && ! DB::table('agent_lesson_occurrences')->useWritePdo()->where('lesson_id', $lesson->id)->where('is_origin', true)->exists();
     }
 
-    /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null, review_hash?: string} */
-    public function review(AgentLesson $lesson, PerimeterData $perimeter, ?string $policy = null): array
+    /**
+     * @param  list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null  $evidence  Already read for this perimeter.
+     * @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null, review_hash?: string}
+     */
+    public function review(AgentLesson $lesson, PerimeterData $perimeter, ?string $policy = null, ?array $evidence = null): array
     {
         $fields = [
             'activity_type' => $lesson->activity_type,
@@ -210,7 +213,7 @@ final readonly class AgentLessonService
             'takeaway' => $lesson->takeaway,
             'scope' => $lesson->scope,
             'expires_at' => $lesson->expires_at->utc()->format('Y-m-d\TH:i:s\Z'),
-            'evidence' => $this->evidence->readable($lesson->evidence ?? [], $lesson->organisation_id, $perimeter),
+            'evidence' => $evidence ?? $this->evidence->readable($lesson->evidence ?? [], $lesson->organisation_id, $perimeter),
         ];
         $policy ??= $this->policyFingerprints($lesson)[0] ?? null;
         if ($fields['evidence'] === null || $policy === null) {
@@ -319,6 +322,19 @@ final readonly class AgentLessonService
     public function isEnded(AgentLesson $lesson): bool
     {
         return DB::table('agent_lesson_endings')->useWritePdo()->where('lesson_id', $lesson->id)->exists();
+    }
+
+    /**
+     * The evidence of each lesson that this reader can see in full, by lesson ID.
+     *
+     * @param  Collection<int, AgentLesson>  $lessons  Lessons of one organisation.
+     * @return array<string, list<array{item_id: string, revision_id: string, anchor?: string, title: string}>>
+     */
+    public function readableEvidence(PerimeterData $perimeter, Collection $lessons): array
+    {
+        return $lessons->isEmpty() ? [] : array_filter($this->evidence->readableSets(
+            $lessons->mapWithKeys(static fn (AgentLesson $lesson): array => [$lesson->id => $lesson->evidence ?? []])->all(), $lessons->firstOrFail()->organisation_id, $perimeter,
+        ), static fn (?array $records): bool => $records !== null);
     }
 
     public function hasReadableEvidence(AgentLesson $lesson, PerimeterData $perimeter): bool

@@ -123,9 +123,10 @@ it('reads one ordered page of proposals without sorting the rest or loading bodi
             ->filter(fn (string $sql): bool => str_contains($sql, 'order by `created_at` desc'))->values();
         DB::disableQueryLog();
 
-        expect(array_column($page->items(), 'id'))->toBe(array_column(array_slice($rows, 0, 25), 'id'))
+        expect(array_column($page->items(), 'id'))->toBe(array_column(array_slice($rows, 0, 20), 'id'))
             ->and($page->hasMorePages())->toBeTrue()
-            ->and($listQueries)->toHaveCount(1)
+            // The organisation's own proposals, and the lessons of its products.
+            ->and($listQueries)->toHaveCount(2)
             ->and($listQueries->first())->not->toContain('`body`')
             // The grant lookup sorts a handful of rows. The proposals add none.
             ->and($sortedRows() - $sortedBefore)->toBeLessThan(25)
@@ -145,7 +146,7 @@ it('reads one ordered page of proposals without sorting the rest or loading bodi
         $before = $readRows();
         $service->listForUi($perimeter, ProposalStatusEnum::Open);
 
-        expect($deepIds)->toBe(array_column(array_slice($rows, 275, 25), 'id'))
+        expect($deepIds)->toBe(array_column(array_slice($rows, 275, 20), 'id'))
             ->and($deepRows)->toBeLessThanOrEqual((int) (1.5 * ($readRows() - $before)));
     });
 });

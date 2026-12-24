@@ -381,6 +381,10 @@ it('measures lesson recall precision and recall on labelled tasks without activi
     $lessonIds = [];
     foreach ($dataset['lessons'] as $label => $fields) {
         $lessonIds[$label] = approveLessonForRecall($fields)->id;
+        // The eval needs more lessons than one connection may draft in a day.
+        DB::table('proposals')->update(['created_at' => now()->subDays(2)]);
+        // Each approval has a confirmation of its own, and those are limited per minute.
+        $this->travel(1)->minutes();
     }
 
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);

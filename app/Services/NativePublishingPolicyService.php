@@ -188,7 +188,8 @@ final readonly class NativePublishingPolicyService
         $person = $key === null ? $principal->user()->useWritePdo()->first() : $key->creator()->useWritePdo()->first();
         $personPrincipal = $key === null ? $principal : $person?->principals()->useWritePdo()->active()
             ->where('organisation_id', $source->organisation_id)->where('type', Principal::HUMAN_TYPE)->first();
-        $selected = $personPrincipal === null ? null : $this->scopes->forScope($personPrincipal, $proposal->scope_type, $proposal->scope_id);
+        $selected = $personPrincipal === null ? null : $this->scopes->forScope($personPrincipal, $proposal->scope_type, $proposal->scope_id)
+            ?? $this->creatorWithinProduct($key, $personPrincipal, $proposal);
         $action = $proposal->action === ProposalActionEnum::Delete ? Resource::DELETE : Resource::WRITE;
         if ($person === null || ! $person->is_active || $selected === null || $selected->role === RoleEnum::Guest
             || $personPrincipal->getRawOriginal('type') !== Principal::HUMAN_TYPE
@@ -229,6 +230,17 @@ final readonly class NativePublishingPolicyService
         return $proposal->scope_type === ScopeTypeEnum::Product && $proposal->action === ProposalActionEnum::Create
             && (AgentLessonService::isReservedPath($proposal->path) || AgentLessonTaskRecordService::isTaskRecordPath($proposal->path))
             && app(PerimeterScopeColumnsService::class)->coversProduct($key->scope_type, $key->scope_id, $proposal->scope_id);
+    }
+
+    /**
+     * The creator's access to the scope of a broader key, narrowed to the product of a lesson or its task
+     * record. A member has no grant of their own there, but can write in the scope that covers it.
+     */
+    private function creatorWithinProduct(?ApiKey $key, Principal $creator, Proposal $proposal): ?PerimeterData
+    {
+        $covering = $key === null || $key->scope_id === $proposal->scope_id ? null : $this->scopes->forScope($creator, $key->scope_type, $key->scope_id);
+
+        return $covering === null ? null : app(PerimeterScopeColumnsService::class)->withinProduct($covering, $proposal->scope_id);
     }
 
     /** Govern classification and mutations of authoritative content through the same publish checks. */

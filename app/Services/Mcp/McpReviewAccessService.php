@@ -96,7 +96,7 @@ final readonly class McpReviewAccessService
     public function visibleProposalIds(McpReviewActorData $actor, array $proposalIds): array
     {
         return $this->visibleIds($actor, $proposalIds, static fn (PerimeterData $perimeter, array $ids): array => array_values(
-            Proposal::query()->visibleIn($perimeter, $ids)->get(['id'])->map(static fn (Proposal $proposal): string => $proposal->id)->all(),
+            Proposal::query()->reviewableIn($perimeter, $ids)->get(['id'])->map(static fn (Proposal $proposal): string => $proposal->id)->all(),
         ));
     }
 

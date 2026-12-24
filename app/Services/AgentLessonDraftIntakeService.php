@@ -11,17 +11,19 @@ use App\Data\IdempotencyKeyData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\Proposal;
 use App\Models\Source;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Normalizer;
 
 /**
- * Admits lesson drafts that an agent created from a signal. Every method runs under the
+ * Admits lesson drafts, from a signal or without one. Every method runs under the
  * organisation lock of the submission, so counts and duplicates hold under concurrent calls.
  */
 final readonly class AgentLessonDraftIntakeService
@@ -30,6 +32,9 @@ final readonly class AgentLessonDraftIntakeService
 
     public const int MAX_DAILY_PER_ORGANISATION = 20;
 
+    /** Half of the organisation's drafts, so the keys of one person never use up the day of everyone else. */
+    public const int MAX_DAILY_PER_ISSUER = 10;
+
     public const int MAX_OCCURRENCES = 100;
 
     public function __construct(private AgentLessonService $lessons, private NativePublishingPolicyService $publishing, private AgentLessonCaseService $cases) {}
@@ -37,7 +42,7 @@ final readonly class AgentLessonDraftIntakeService
     public function assertEnabled(Source $source, AgentLessonData $lesson, AgentLessonSignalData $signal): void
     {
         if (! $this->lessons->isEnabled($source->organisation_id, $lesson->productId, $signal->signal->settingKey())) {
-            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Lesson drafts from this signal are off for the product. A product owner can turn the event on in Settings → Agent lessons. Skip the lesson. Send it without signal and occurrence_ref only if the person asks for it.');
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Lesson drafts from this signal are off for the product. A product owner can turn the event on in Settings → Agent lessons. Skip the lesson. Send it without signal and occurrence_ref only if the person asks for it. The draft limits apply either way.');
         }
     }
 
@@ -138,7 +143,7 @@ final readonly class AgentLessonDraftIntakeService
         }
     }
 
-    /** Bound what automation can put in front of a reviewer. Lessons submitted by hand do not count. */
+    /** Bound what agents can put in front of a reviewer. The signal is the caller's own label, so it does not matter here. */
     public function assertCapacity(PerimeterData $perimeter, ApiKey $key, Source $source): void
     {
         $problem = $this->capacityProblem($perimeter->principalId, $key, $source->organisation_id, (string) $source->product_id);
@@ -147,25 +152,27 @@ final readonly class AgentLessonDraftIntakeService
         }
     }
 
-    /** Which limit for automatic drafts is reached in this product, or null. */
+    /** Which limit for lesson drafts is reached in this product, or null. */
     public function capacityProblem(string $principalId, ApiKey $key, string $organisationId, string $productId): ?string
     {
         $since = now('UTC')->subDay();
-        // Rows without a retry key are the automatic drafts themselves.
-        $drafts = Proposal::query()->useWritePdo()->where('organisation_id', $organisationId)
-            ->whereIn('id', DB::table('agent_lesson_submissions')->whereNull('idempotency_key')->select('proposal_id'));
-        $inProduct = (clone $drafts)->where('product_id', $productId);
-        // Every credential has its own day. All credentials of one issuer share the open drafts, so more keys do not fill the queue.
-        $submitted = (clone $inProduct)
-            ->where(fn ($query) => $query->where('proposed_by_principal_id', $principalId)
-                ->when($key->created_by !== null, fn ($query) => $query->orWhereIn('api_key_id', ApiKey::query()->where('created_by', $key->created_by)->select('id'))));
+        // The proposal stays after a rejection deletes the lesson, so rejected drafts count too.
+        $drafts = Proposal::query()->useWritePdo()->where('organisation_id', $organisationId)->where('action', ProposalActionEnum::Create)
+            ->whereLike('path', AgentLessonService::PATH_PREFIX.'%')
+            ->whereIn('source_id', Source::query()->select('id')->where('organisation_id', $organisationId)->where('provider', SourceProviderEnum::Native));
+        $today = (clone $drafts)->where('created_at', '>', $since);
+        // Every credential has its own day in a product. All credentials of one issuer share the rest, so more keys do not fill the queue.
+        $byIssuer = static fn (Builder $entries): Builder => $entries
+            ->where(static fn (Builder $query): Builder => $query->where('proposed_by_principal_id', $principalId)
+                ->when($key->created_by !== null, static fn (Builder $query): Builder => $query->orWhereIn('api_key_id', ApiKey::query()->where('created_by', $key->created_by)->select('id'))));
 
         $daily = $this->lessons->dailyDraftLimit($organisationId, $productId);
 
         return match (true) {
-            $inProduct->where('api_key_id', $key->id)->where('created_at', '>', $since)->count() >= $daily => 'This connection reached its limit of '.$daily.' automatic lesson drafts in 24 hours for this product.',
-            $submitted->where('status', ProposalStatusEnum::Open)->count() >= self::MAX_OPEN_PER_SUBMITTER => 'The limit of '.self::MAX_OPEN_PER_SUBMITTER.' open automatic lesson drafts for this product is reached. A person has to review some first.',
-            $drafts->where('created_at', '>', $since)->count() >= self::MAX_DAILY_PER_ORGANISATION => 'The organisation reached its limit of '.self::MAX_DAILY_PER_ORGANISATION.' automatic lesson drafts in 24 hours.',
+            (clone $today)->where('product_id', $productId)->where('api_key_id', $key->id)->count() >= $daily => 'This connection reached its limit of '.$daily.' lesson drafts in 24 hours for this product.',
+            $byIssuer($drafts->where('product_id', $productId)->where('status', ProposalStatusEnum::Open))->count() >= self::MAX_OPEN_PER_SUBMITTER => 'The limit of '.self::MAX_OPEN_PER_SUBMITTER.' open lesson drafts for this product is reached. A person has to review some first.',
+            $byIssuer(clone $today)->count() >= self::MAX_DAILY_PER_ISSUER => 'The person who created this connection reached their share of '.self::MAX_DAILY_PER_ISSUER.' lesson drafts in 24 hours, across all their connections and products.',
+            $today->count() >= self::MAX_DAILY_PER_ORGANISATION => 'The organisation reached its limit of '.self::MAX_DAILY_PER_ORGANISATION.' lesson drafts in 24 hours.',
             default => null,
         };
     }

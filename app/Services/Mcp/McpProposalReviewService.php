@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Mcp;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\McpReviewActorData;
 use App\Enums\ContractErrorCodeEnum;
@@ -24,7 +25,7 @@ use Illuminate\Support\Facades\Crypt;
 /**
  * Reads open proposals for an owner's agent (#784): counts and groups first, details on demand.
  * The credential and its creator must both see a proposal, and the creator's access says whether
- * they may decide it. Agent lessons stay out, because each needs a full review on its own page.
+ * they may decide it. Agent lessons have a list of their own, with the drafts of every product in the scope.
  *
  * @phpstan-import-type Summary from ProposalSummaryService
  * @phpstan-import-type LessonDraft from AgentLessonDecisionService
@@ -169,6 +170,7 @@ final readonly class McpProposalReviewService
 
         return [
             'proposal_id' => $entry->id,
+            'product_id' => $draft['lesson']->product_id,
             ...array_diff_key($draft['text'], ['scope' => true, 'evidence' => true]),
             'evidence' => array_map(static fn (array $record): array => ['item_id' => $record['item_id'], 'title' => $record['title']], $draft['text']['evidence']),
             'signal' => $draft['lesson']->draft_signal?->value,
@@ -298,8 +300,10 @@ final readonly class McpProposalReviewService
     /** @return Builder<Proposal> */
     private function openEntries(McpReviewActorData $actor, bool $isLesson = false): Builder
     {
-        return Proposal::query()->visibleIn($actor->keyPerimeter)->open()->reviewEntries()
-            ->whereLike('path', AgentLessonService::PATH_PREFIX.'%', not: ! $isLesson);
+        $entries = Proposal::query();
+        $entries = $isLesson && $actor->keyPerimeter->scopeType !== ScopeTypeEnum::Product ? $entries->lessonsBelow($actor->keyPerimeter) : $entries->visibleIn($actor->keyPerimeter);
+
+        return $entries->open()->reviewEntries()->whereLike('path', AgentLessonService::PATH_PREFIX.'%', not: ! $isLesson);
     }
 
     /**

@@ -96,9 +96,9 @@ it('paginates visible proposals and searches beyond the first page', function ()
     Proposal::factory()->count(25)->create($attributes);
 
     $this->actingAs($seed['user'])->get(route('review.proposals.index'))
-        ->assertInertia(fn (Assert $page) => $page->has('proposals', 25)->where('pagination.next', fn (?string $url): bool => $url !== null));
+        ->assertInertia(fn (Assert $page) => $page->has('proposals', 20)->where('pagination.next', fn (?string $url): bool => $url !== null));
     $this->get(proposalPage(route('review.proposals.index'))['next'])
-        ->assertInertia(fn (Assert $page) => $page->has('proposals', 1)->where('proposals.0.title', 'Original proposal')->where('pagination.next', null));
+        ->assertInertia(fn (Assert $page) => $page->has('proposals', 6)->where('proposals.5.title', 'Original proposal')->where('pagination.next', null));
     $this->get(route('review.proposals.index', ['search' => 'Original']))
         ->assertInertia(fn (Assert $page) => $page->has('proposals', 1)->where('proposals.0.title', 'Original proposal'));
 });
@@ -330,12 +330,12 @@ it('keeps proposals beyond the original 100-entry limit reachable', function ():
     }
     $ids = array_merge(...array_column($pages, 'ids'));
 
-    expect(array_map(count(...), array_column($pages, 'ids')))->toBe([25, 25, 25, 25, 5])
+    expect(array_map(count(...), array_column($pages, 'ids')))->toBe([20, 20, 20, 20, 20, 5])
         ->and(array_unique($ids))->toHaveCount(105);
 
     // Back to the first page over the same rows, although all of them were created in one second.
     $page = end($pages);
-    foreach (array_reverse(array_slice($pages, 0, 4)) as $expected) {
+    foreach (array_reverse(array_slice($pages, 0, 5)) as $expected) {
         $page = proposalPage($page['previous']);
         expect($page['ids'])->toBe($expected['ids']);
     }

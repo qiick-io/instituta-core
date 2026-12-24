@@ -165,7 +165,7 @@ final readonly class ReviewDecisionSetService
      */
     private function describe(PerimeterData $perimeter, User $person, array $proposalIds): array
     {
-        [$lessons, $proposals] = Proposal::query()->visibleIn($perimeter, $proposalIds)->open()->reviewEntries()->get()->toBase()
+        [$lessons, $proposals] = Proposal::query()->reviewableIn($perimeter, $proposalIds)->open()->reviewEntries()->get()->toBase()
             ->partition(static fn (Proposal $proposal): bool => AgentLessonService::isReservedPath($proposal->path))
             ->map->values()->all();
         $summaries = $this->summaries->withLines($perimeter, $proposals);
@@ -223,7 +223,7 @@ final readonly class ReviewDecisionSetService
      */
     public static function lessonCandidate(Proposal $entry, array $draft, ?ReviewBlockEnum $block): array
     {
-        return ['id' => $entry->id, 'digest' => $draft['digest'], 'block' => $block, 'risk' => null, 'documents' => 1, 'paths' => []];
+        return ['id' => $entry->id, 'digest' => $draft['digest'], 'block' => $block, 'risk' => null, 'documents' => 0, 'paths' => []];
     }
 
     /**
@@ -242,7 +242,7 @@ final readonly class ReviewDecisionSetService
         foreach ($decisions as $decision) {
             $candidate = $candidates[$decision->proposalId ?? ''] ?? null;
             $documents += $candidate['documents'] ?? 1;
-            $reason = $documents > PrepareReviewDecisionsAction::MAX_ENTRIES ? ReviewBlockEnum::TooManyDocuments : null;
+            $reason = $documents > PrepareReviewDecisionsAction::MAX_DOCUMENTS ? ReviewBlockEnum::TooManyDocuments : null;
 
             if ($candidate !== null) {
                 $paths = $decision->decision === ReviewDecisionEnum::Approve ? $candidate['paths'] : [];
@@ -360,7 +360,7 @@ final readonly class ReviewDecisionSetService
     private function storedRows(ReviewDecisionSet $set, ?PerimeterData $perimeter): array
     {
         $entries = $set->entries()->get();
-        $paths = $perimeter === null ? collect() : Proposal::query()->visibleIn($perimeter, array_values($entries->pluck('proposal_id')->filter()->all()))->pluck('path', 'id');
+        $paths = $perimeter === null ? collect() : Proposal::query()->reviewableIn($perimeter, array_values($entries->pluck('proposal_id')->filter()->all()))->pluck('path', 'id');
 
         return array_values($entries->map(function (ReviewDecisionEntry $entry) use ($paths): array {
             $path = $paths->get($entry->proposal_id ?? '');

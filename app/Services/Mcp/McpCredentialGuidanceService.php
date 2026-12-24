@@ -109,7 +109,7 @@ final readonly class McpCredentialGuidanceService
 
         return match (true) {
             $product === null, $this->lessons->captureProblem($product) !== null => 'lesson proposals are off',
-            $this->drafts->capacityProblem($perimeter->principalId, $key, (string) $key->organisation_id, $productId) !== null => 'limit for automatic drafts reached',
+            $this->drafts->capacityProblem($perimeter->principalId, $key, (string) $key->organisation_id, $productId) !== null => 'limit for lesson drafts reached',
             default => 'ready',
         };
     }

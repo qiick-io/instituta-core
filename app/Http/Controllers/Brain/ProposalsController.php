@@ -25,8 +25,10 @@ use App\Http\Requests\Brain\StoreBrainProposalRequest;
 use App\Http\Requests\Brain\UpdateBrainProposalStatusRequest;
 use App\Models\AgentLesson;
 use App\Models\Item;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\AgentLessonDecisionService;
 use App\Services\AgentLessonDraftGroupService;
 use App\Services\AgentLessonEndingService;
 use App\Services\AgentLessonRecallService;
@@ -35,6 +37,7 @@ use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\GapReportQueryService;
+use App\Services\LessonReviewScopeService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalDiffService;
 use App\Services\ProposalQueryService;
@@ -70,6 +73,8 @@ final class ProposalsController extends Controller
         private readonly AgentLessonDraftGroupService $lessonGroups,
         private readonly AgentLessonReviewTimerService $lessonTimer,
         private readonly AgentLessonEndingService $lessonEndings,
+        private readonly LessonReviewScopeService $lessonScope,
+        private readonly AgentLessonDecisionService $lessonDecisions,
     ) {}
 
     public function index(IndexBrainProposalsRequest $request): Response
@@ -84,7 +89,7 @@ final class ProposalsController extends Controller
         $rowIds = array_values(array_filter(array_column($page?->items() ?? [], 'id'), is_string(...)));
 
         return Inertia::render('brain/proposals', [
-            'proposals' => $page?->items() ?? [],
+            'proposals' => $perimeter === null ? [] : $this->withLessonLabels($perimeter, $page?->items() ?? []),
             'risks' => $perimeter === null || $status !== ProposalStatusEnum::Open ? [] : $this->summaries->risks($perimeter, $rowIds),
             'riskFilter' => $risk?->value,
             'typeFilter' => match ($request->lessonFilter()) {
@@ -107,6 +112,21 @@ final class ProposalsController extends Controller
     }
 
     /**
+     * Every lesson has the same stored title, so its row shows the takeaway and the product.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function withLessonLabels(PerimeterData $perimeter, array $rows): array
+    {
+        $labels = $this->lessonDecisions->labels($perimeter, array_column(array_filter($rows, static fn (array $row): bool => $row['is_lesson'] === true), 'id'));
+
+        return array_values(array_map(static fn (array $row): array => [
+            ...$row, 'title' => $labels[$row['id']]['takeaway'] ?? $row['title'], 'product_name' => $labels[$row['id']]['product_name'] ?? null,
+        ], $rows));
+    }
+
+    /**
      * Risk is computed on read, so the filter looks at the newest open proposals only.
      *
      * @return array{list<string>, bool}
@@ -121,7 +141,7 @@ final class ProposalsController extends Controller
 
     public function show(Request $request, string $proposal): Response
     {
-        $perimeter = $this->sessions->requirePerimeter($request);
+        $perimeter = $this->lessonScope->forPage($this->sessions->requirePerimeter($request), $proposal);
 
         $row = $this->proposals->findForUi($perimeter, $proposal);
         if ($row === null) {
@@ -178,6 +198,9 @@ final class ProposalsController extends Controller
             unset($review['review_hash']);
         }
 
+        if ($review !== null) {
+            $review['product_name'] = Product::query()->whereKey($review['scope']['product_id'])->value('name');
+        }
         if ($review !== null && $review['evidence'] !== null) {
             $review['evidence'] = array_map(fn (array $record): array => [
                 'title' => $record['title'],
@@ -213,9 +236,19 @@ final class ProposalsController extends Controller
                 ? $this->lessonEndings->options($closable, $model, $perimeter, $person)
                 : null,
             'canDecide' => $canDecide,
+            'lessonApprovalBlock' => $canDecide && $lesson !== null && $model->action === ProposalActionEnum::Create && $person instanceof User
+                ? $this->lessonApprovalBlock($perimeter, $model, $person) : null,
             'isLessonHidden' => $isLessonHidden,
             'retryAttempt' => $retryAttempt,
         ]);
+    }
+
+    /** Told before the person tries: someone else has to approve, or the lesson expired. */
+    private function lessonApprovalBlock(PerimeterData $perimeter, Proposal $proposal, User $person): ?string
+    {
+        $entries = collect([$proposal]);
+
+        return $this->lessonDecisions->blocks($perimeter, $person, $entries, $this->lessonDecisions->drafts($perimeter, $entries))[$proposal->id]->value ?? null;
     }
 
     /**
@@ -294,7 +327,7 @@ final class ProposalsController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 401);
 
-        $perimeter = $this->sessions->requirePerimeter($request);
+        $perimeter = $this->lessonScope->forPage($this->sessions->requirePerimeter($request), $proposal);
 
         $model = $this->proposals->findInPerimeter($perimeter, $proposal);
         if ($model === null) {
