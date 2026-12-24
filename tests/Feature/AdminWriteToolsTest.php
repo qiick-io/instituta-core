@@ -325,7 +325,7 @@ it('limits calls per key and per creator, and creations per day', function (): v
     expect(structureError(['action' => 'create', 'kind' => 'client', 'name' => 'One more']))->toStartWith('[rate_limited]');
     structureChange($arguments);
 
-    $setting = ['changes' => [settingChange(AgentLessonService::RECALL_ENABLED, false, false, $this->product->id)]];
+    $setting = ['changes' => [settingChange(AgentLessonService::RECALL_ENABLED, true, true, $this->product->id)]];
     foreach (range(1, 10) as $ignored) {
         adminTool($setting, tool: SETTINGS);
     }
@@ -335,17 +335,19 @@ it('limits calls per key and per creator, and creations per day', function (): v
 it('changes the lesson settings of a product and says what was there before', function (): void {
     $sibling = Product::factory()->for($this->client)->create();
     $changes = [
-        settingChange(AgentLessonService::CAPTURE_ENABLED, true, false, $this->product->id),
+        settingChange(AgentLessonService::CAPTURE_ENABLED, false, true, $this->product->id),
         settingChange(AgentLessonService::DAILY_DRAFT_LIMIT, 5, 3, $this->product->id),
-        settingChange(AgentLessonService::RECALL_ENABLED, true, false, $sibling->id),
+        settingChange(AgentLessonService::RECALL_ENABLED, false, true, $sibling->id),
     ];
     $result = collect(adminTool(['changes' => $changes], tool: SETTINGS)['settings']);
     $lessons = app(AgentLessonService::class);
 
-    expect($result->firstWhere('key', AgentLessonService::DAILY_DRAFT_LIMIT))->toBe(['key' => AgentLessonService::DAILY_DRAFT_LIMIT, 'product_id' => $this->product->id, 'previous_value' => 3, 'value' => 5])
-        ->and($lessons->isEnabled($this->organisation->id, $this->product->id, AgentLessonService::CAPTURE_ENABLED))->toBeTrue()
-        ->and($lessons->isEnabled($this->organisation->id, $this->product->id, AgentLessonService::RECALL_ENABLED))->toBeFalse()
-        ->and($lessons->isEnabled($this->organisation->id, $sibling->id, AgentLessonService::RECALL_ENABLED))->toBeTrue()
+    expect($result->firstWhere('key', AgentLessonService::DAILY_DRAFT_LIMIT))->toBe(['key' => AgentLessonService::DAILY_DRAFT_LIMIT,
+        'product_id' => $this->product->id, 'client_id' => null, 'organisation_id' => null,
+        'previous_value' => 3, 'was_inherited' => true, 'value' => 5, 'is_inherited' => false, 'removed_overrides' => []])
+        ->and($lessons->isEnabled($this->organisation->id, $this->product->id, AgentLessonService::CAPTURE_ENABLED))->toBeFalse()
+        ->and($lessons->isEnabled($this->organisation->id, $this->product->id, AgentLessonService::RECALL_ENABLED))->toBeTrue()
+        ->and($lessons->isEnabled($this->organisation->id, $sibling->id, AgentLessonService::RECALL_ENABLED))->toBeFalse()
         ->and($lessons->dailyDraftLimit($this->organisation->id, $this->product->id))->toBe(5)
         ->and(Activity::query()->where('event', 'lesson.settings_updated')->count())->toBe(2)
         // Already in place: succeeds and writes no second entry.
@@ -353,18 +355,51 @@ it('changes the lesson settings of a product and says what was there before', fu
         ->and(Activity::query()->where('event', 'lesson.settings_updated')->count())->toBe(2);
 });
 
+it('sets the lesson defaults of a client or the organisation and applies them to every product', function (): void {
+    $sibling = Product::factory()->for($this->client)->create();
+    $elsewhere = Product::factory()->for(Company::factory()->for($this->organisation))->create();
+    $recall = AgentLessonService::RECALL_ENABLED;
+    $isOn = fn (Product $product): bool => app(AgentLessonService::class)->isEnabled($this->organisation->id, $product->id, $recall);
+    $send = fn (array ...$changes): array => adminTool(['changes' => $changes], tool: SETTINGS)['settings'];
+    $forClient = fn (mixed $value, mixed $expected): array => [...settingChange($recall, $value, $expected), 'client_id' => $this->client->id];
+    $forOrganisation = fn (mixed $value, mixed $expected): array => [...settingChange($recall, $value, $expected), 'organisation_id' => $this->organisation->id];
+
+    $send(settingChange($recall, true, true, $this->product->id));
+    expect($send($forClient(false, true))[0])->toMatchArray(['client_id' => $this->client->id, 'product_id' => null, 'previous_value' => true, 'was_inherited' => true, 'value' => false, 'removed_overrides' => []])
+        ->and([$isOn($this->product), $isOn($sibling), $isOn($elsewhere)])->toBe([true, false, true]);
+
+    // The same value again, now for every product: what it removed is enough to undo it.
+    expect($send([...$forClient(false, false), 'apply_below' => true])[0]['removed_overrides'])->toBe([['client_id' => null, 'product_id' => $this->product->id, 'previous_value' => true]])
+        ->and($isOn($this->product))->toBeFalse();
+
+    // A product in the same call keeps its own value, whatever the order.
+    $result = $send(settingChange($recall, false, false, $sibling->id), [...$forOrganisation(true, true), 'apply_below' => true]);
+    expect($result[1]['removed_overrides'])->toBe([['client_id' => $this->client->id, 'product_id' => null, 'previous_value' => false]])
+        ->and([$isOn($this->product), $isOn($sibling), $isOn($elsewhere)])->toBe([true, false, true]);
+
+    // Null follows the scope above again, and repeating it is harmless.
+    expect($send(settingChange($recall, null, false, $sibling->id))[0])->toMatchArray(['previous_value' => false, 'was_inherited' => false, 'value' => true, 'is_inherited' => true])
+        ->and($send(settingChange($recall, null, false, $sibling->id))[0])->toMatchArray(['value' => true, 'is_inherited' => true])
+        ->and($isOn($sibling))->toBeTrue();
+});
+
 it('applies all settings changes or none', function (): void {
     $foreign = Product::factory()->for(Company::factory()->for(Organisation::factory())->client())->create();
-    $good = settingChange(AgentLessonService::CAPTURE_ENABLED, true, false, $this->product->id);
+    $good = settingChange(AgentLessonService::CAPTURE_ENABLED, false, true, $this->product->id);
+    $own = ['organisation_id' => $this->organisation->id];
     $recall = AgentLessonService::RECALL_ENABLED;
     $before = adminState();
     $refused = [
         'stale_base' => [[$good, settingChange(AgentLessonService::DAILY_DRAFT_LIMIT, 4, 9, $this->product->id)]],
-        'not_found' => [[$good, settingChange($recall, true, false, $foreign->id)], [$good, settingChange($recall, true, false, (string) Str::uuid7())]],
+        'not_found' => [[$good, settingChange($recall, true, false, $foreign->id)], [$good, settingChange($recall, true, false, (string) Str::uuid7())],
+            [$good, [...settingChange($recall, false, true), 'client_id' => $foreign->company_id]], [$good, [...settingChange($recall, false, true), 'client_id' => $this->product->id]],
+            [$good, [...settingChange($recall, false, true), 'organisation_id' => $foreign->company->organisation_id]]],
         // An owner who is not a super-admin.
         'forbidden' => [[$good, settingChange('default_language', 'it', 'en')], [$good, settingChange('app_name', 'x', null)], [$good, settingChange('canary value', 1, 1)]],
         'validation_failed' => [
-            [$good, $good], [settingChange($recall, true, false)], [settingChange('default_language', 'it', 'en', $this->product->id)],
+            [$good, $good], [settingChange($recall, true, false)], [[...settingChange($recall, false, true, $this->product->id), ...$own]],
+            [[...settingChange($recall, false, true, $this->product->id), 'apply_below' => true]], [[...settingChange('default_language', 'it', 'en'), 'apply_below' => true]],
+            [[...settingChange('theme_preset', null, 'teal'), ...$own]], [settingChange('default_language', 'it', 'en', $this->product->id)],
             [settingChange($recall, 1, false, $this->product->id)], [settingChange($recall, 'true', false, $this->product->id)],
             [settingChange(AgentLessonService::DAILY_DRAFT_LIMIT, 0, 3, $this->product->id)], [settingChange(AgentLessonService::DAILY_DRAFT_LIMIT, '4', 3, $this->product->id)],
             [['key' => $recall, 'value' => true, 'product_id' => $this->product->id]], [[...$good, 'note' => 'canary']], [], array_fill(0, 11, $good),
@@ -451,14 +486,14 @@ it('refuses every setting that is not on the list, also for a super-admin', func
 
 it('replays a settings change with the current values', function (): void {
     $headers = ['Idempotency-Key' => (string) Str::uuid7()];
-    $arguments = ['changes' => [settingChange(AgentLessonService::RECALL_ENABLED, true, false, $this->product->id)]];
+    $arguments = ['changes' => [settingChange(AgentLessonService::RECALL_ENABLED, false, true, $this->product->id)]];
     $send = fn () => adminMcp('tools/call', ['name' => SETTINGS, 'arguments' => $arguments], headers: $headers)->json('result.structuredContent.settings.0');
     $first = $send();
-    adminTool(['changes' => [settingChange(AgentLessonService::RECALL_ENABLED, false, true, $this->product->id)]], tool: SETTINGS);
+    adminTool(['changes' => [settingChange(AgentLessonService::RECALL_ENABLED, true, false, $this->product->id)]], tool: SETTINGS);
 
-    // The person turned it off again. A late retry does not turn it back on.
-    expect($first)->toMatchArray(['previous_value' => false, 'value' => true])->and($send())->toMatchArray(['previous_value' => false, 'value' => false])
-        ->and(app(AgentLessonService::class)->isEnabled($this->organisation->id, $this->product->id, AgentLessonService::RECALL_ENABLED))->toBeFalse();
+    // The person turned it on again. A late retry does not turn it back off.
+    expect($first)->toMatchArray(['previous_value' => true, 'value' => false])->and($send())->toMatchArray(['previous_value' => true, 'value' => true])
+        ->and(app(AgentLessonService::class)->isEnabled($this->organisation->id, $this->product->id, AgentLessonService::RECALL_ENABLED))->toBeTrue();
 });
 
 it('shows a created area to owners and never leaks a name to other readers', function (): void {

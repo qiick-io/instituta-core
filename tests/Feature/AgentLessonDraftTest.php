@@ -26,6 +26,7 @@ use App\Services\AgentLessonDraftGroupService;
 use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonReviewTimerService;
 use App\Services\AgentLessonService;
+use App\Services\AgentLessonSettingsService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\SessionPerimeterService;
@@ -57,13 +58,13 @@ function draftProduct(bool $isEnabled = true): Product
     $product = Product::factory()->for(test()->company)->create();
     $source = app(ProvisionNativeSourceAction::class)->execute($product, test()->owner);
     LessonEvidenceFixture::create($source, 'tasks/support-evidence.md');
-    if ($isEnabled) {
-        app(SettingsContract::class)->set([
-            AgentLessonService::CAPTURE_ENABLED => true,
-            AgentLessonSignalEnum::UserCorrection->settingKey() => true,
-            AgentLessonSignalEnum::FailedTest->settingKey() => true,
-        ], ScopeRef::of('product', $product->id, test()->organisation->id));
-    }
+    // Everything is on by default, so the switches a test does not name are stored as off.
+    app(SettingsContract::class)->set([
+        ...array_fill_keys(AgentLessonSettingsService::switches(), false),
+        AgentLessonService::CAPTURE_ENABLED => $isEnabled,
+        AgentLessonSignalEnum::UserCorrection->settingKey() => $isEnabled,
+        AgentLessonSignalEnum::FailedTest->settingKey() => $isEnabled,
+    ], ScopeRef::of('product', $product->id, test()->organisation->id));
 
     return $product;
 }
@@ -186,7 +187,7 @@ it('groups the labelled lesson drafts within the eval targets', function (): voi
         ->and($found / $similar)->toBeGreaterThanOrEqual(0.6);
 });
 
-it('keeps every signal off until an operator enables it for the product', function (AgentLessonSignalEnum $signal): void {
+it('keeps a switched-off signal off until an operator enables it for the product', function (AgentLessonSignalEnum $signal): void {
     $this->product = draftProduct(isEnabled: false);
     $key = draftKey($this->product);
     taskRecord('TICKET-1');

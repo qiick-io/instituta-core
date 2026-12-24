@@ -198,13 +198,14 @@ With **Administration (MCP tools)** set to Write, you can ask for small changes.
 
 - "Add the client Harbor Coffee with a product called Online shop."
 - "Rename the area Notes to Meeting notes."
-- "Turn on lesson recall for the support product."
+- "Turn off lesson recall for the support product."
+- "Turn off automatic lesson drafts after a failed check for all products of Harbor Coffee."
 - "Keep the activity log for three years."
 
 | The agent can | Only you can, in the web UI |
 | --- | --- |
 | Create and rename clients, products and areas | Delete, export or move them, change a slug or a logo |
-| Change the lesson settings of a product | Change who reviews and publishes |
+| Change the lesson settings of a product, or the defaults for a client or the organisation, and apply them to all its products | Change who reviews and publishes |
 | As a super-admin: change the default language, appearance and theme, and keep the activity log longer | Change every other instance setting |
 | [Prepare](#inviting-people-and-changing-roles-with-your-agent) invitations, role changes and a shorter activity log | Confirm them |
 | | Delete accounts, create roles, manage groups, create keys and enter secrets |
@@ -238,13 +239,13 @@ If an invited person gets no email, open **Settings → Invitations** and send i
 
 ### Reviewing agent lessons
 
-Select the pilot product in **Review → Proposals** and open the lesson. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Open the linked records under **Pinned task records** to inspect the supporting evidence. Verify the takeaway against those records and the governing rules before choosing **Approve lesson**. Confirm your identity when prompted. Record whether the takeaway removes a check or step and explain any removal in the decision note. Keep suspected causes out of the observed result unless the record confirms them. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. If you issued the key that submitted the lesson, another eligible reviewer must approve it. You can approve it yourself only when you are the sole reviewer and the product does not require four-eyes.
+Select the product in **Review → Proposals** and open the lesson. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Open the linked records under **Pinned task records** to inspect the supporting evidence. Verify the takeaway against those records and the governing rules before choosing **Approve lesson**. Confirm your identity when prompted. Record whether the takeaway removes a check or step and explain any removal in the decision note. Keep suspected causes out of the observed result unless the record confirms them. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. If you issued the key that submitted the lesson, another eligible reviewer must approve it. You can approve it yourself only when you are the sole reviewer and the product does not require four-eyes.
 
 Open an approved lesson's proposal to review the stored text. If you have deletion access, choose **Propose lesson removal** to open a deletion for review. Approval removes the lesson text, its pinned references and delivery records. Rejecting a lesson draft also deletes its text. For an immediate pause, use **Suspend lesson recall**. Restoring recall requires explicit review of the current revision. If a pinned record changed or is no longer available, submit a fresh draft with current evidence. An expired lesson or a lesson approved before evidence was required also needs a fresh draft.
 
 #### Drafts from corrections and other signals
 
-Agents can draft lessons from user corrections, reopened tasks, failed checks or review comments. Each event is off until an owner of the product turns it on under [Settings → Agent lessons](#switches-and-pilot-keys).
+Agents can draft lessons from user corrections, reopened tasks, failed checks or review comments. Each event is on until an owner turns it off under [Settings → Agent lessons](#switches-and-pilot-keys).
 
 A connected agent learns this from the first context answer of a task, so you do not have to tell it when to draft. These are ordinary drafts. Nobody receives them before a reviewer approves them.
 
@@ -298,13 +299,17 @@ A closed lesson is no longer delivered from the next request. You cannot reopen 
 
 #### Switches and pilot keys
 
-Select the product in the header and open **Settings → Agent lessons**, or choose **Agent lessons** next to the product in its client's product list. You need to be an owner of the product without area or folder limits. Everything is off at first:
+Open **Settings → Agent lessons** and choose the product under **Settings for**. The page opens on the scope selected in the header. In **Clients → products**, the **Agent lessons** button of a product opens the same settings in a drawer. You need to be an owner of the product without area or folder limits, and you see only the products you may change.
+
+Everything is on at first, with 3 automatic drafts a day. No lesson reaches another agent before a person approves it, also in a **Direct** scope.
 
 - **Let agents propose lessons** opens the product for lesson submissions.
 - **Show approved lessons to agents** delivers the exact approved text as quoted evidence below governing guidance.
 - **Automatic drafts** has one switch per event, and the daily limit.
 
-Changes apply to the next request and are recorded in the activity log with the old and new values. The console commands do the same and are recorded without a person:
+**Defaults.** An owner of the whole organisation can also choose the organisation, a client or the own company under **Settings for**. A product follows its client, and a client follows the organisation, as long as **Use the defaults of …** is on. Turn it off to give a product its own settings or to opt it out. **Apply to all products of …** saves the page and removes the separate settings below it, after a confirmation. To switch lessons off everywhere, turn the switches off for the organisation and apply that to all products.
+
+Changes apply to the next request and are recorded in the activity log with the old and new values. An empty value there means that the default applied. The console commands change one product and are recorded without a person:
 
 ```bash
 php artisan instituta:lesson-recall <product-uuid> on

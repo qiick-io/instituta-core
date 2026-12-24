@@ -13,10 +13,12 @@ use App\Http\Requests\Brain\UpdateClientProductRequest;
 use App\Models\Company;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\AgentLessonSettingsService;
 use App\Services\BrainClientProductsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -29,7 +31,7 @@ final class ClientProductsController extends Controller
         private readonly BrainClientProductsService $products,
     ) {}
 
-    public function index(Request $request, Company $company): Response
+    public function index(Request $request, Company $company, AgentLessonSettingsService $lessons): Response
     {
         $user = $request->user();
 
@@ -37,10 +39,15 @@ final class ClientProductsController extends Controller
             abort(401);
         }
 
-        return Inertia::render(
-            'brain/clients/products',
-            $this->products->listFor($user, $company),
-        );
+        $list = $this->products->listFor($user, $company);
+        $productId = $request->string('lessons')->toString();
+        $product = Str::isUuid($productId) ? $company->products()->find($productId) : null;
+
+        return Inertia::render('brain/clients/products', [
+            ...$list,
+            // The drawer with the lesson settings of the product in the query, only for who may change them.
+            'agentLessons' => $product !== null && $user->can('manageAgentLessons', $product) ? $lessons->form($product) : null,
+        ]);
     }
 
     public function store(

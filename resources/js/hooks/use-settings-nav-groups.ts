@@ -46,9 +46,8 @@ export function useSettingsNavLinks(): Record<
     'report-a-bug': SettingsLink;
 } {
     const { can, auth } = useCan();
-    const { isCurrentUrl } = useCurrentUrl();
-    const { instanceSettings, instituta } = usePage().props;
-    const perimeter = instituta?.perimeter;
+    const { isCurrentUrl, isCurrentOrParentUrl } = useCurrentUrl();
+    const { instanceSettings } = usePage().props;
 
     const link = (href: string, icon: ElementType): SettingsLink => ({
         href,
@@ -103,14 +102,13 @@ export function useSettingsNavLinks(): Record<
             ? link(permissions.index.url(), settingsNavigationIcons.permissions)
             : undefined,
         repositories: link(repositoriesIndex.url(), Database),
-        // The switches belong to one product: the one selected in the header.
-        'agent-lessons':
-            perimeter?.scope_type === 'product' &&
-            perimeter.role === 'owner' &&
-            perimeter.areas.length === 0 &&
-            perimeter.path_prefixes.length === 0
-                ? link(editAgentLessons.url(perimeter.scope_id), Lightbulb)
-                : undefined,
+        // The product is chosen in the page, so the entry does not depend on the header.
+        'agent-lessons': auth.canManageAgentLessons
+            ? {
+                  ...link(editAgentLessons.url(), Lightbulb),
+                  isActive: isCurrentOrParentUrl(editAgentLessons.url()),
+              }
+            : undefined,
         'report-a-bug': {
             href:
                 instanceSettings?.reportBugUrl?.trim() ||
