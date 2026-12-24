@@ -53,8 +53,8 @@ class IpAllowlistEntryRule implements ValidationRule
 
     /**
      * qiick/laravel-api-keys matches an IPv4-mapped entry (`::ffff:a.b.c.d[/n]`) as IPv4 with
-     * prefix n−96, so `/96` would allow every IPv4 address and a prefix below 96 would deny the
-     * whole list. Refusing the form keeps what the form accepts and what the matcher does equal.
+     * prefix n−96, and denies the whole list when n is 96 or less. Refusing the form keeps what
+     * the form accepts and what the matcher does equal.
      */
     private function isIpv4Mapped(string $value): bool
     {
