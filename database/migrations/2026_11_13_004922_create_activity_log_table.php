@@ -20,7 +20,7 @@ return new class extends Migration
             $table->uuid('public_id')->unique();
             $table->string('organisation_id', 36)->nullable()->index();
             $table->string('log_name')->nullable()->index();
-            $table->text('description');
+            $table->mediumText('description');
             // string(64) holds bigint, UUID and legacy ULID morph ids (fleet core schema).
             $table->string('subject_type')->nullable();
             $table->string('subject_id', 64)->nullable();
