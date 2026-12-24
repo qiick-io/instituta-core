@@ -56,9 +56,6 @@ class ProfileController extends Controller
         $user->fill($attributes);
 
         $previousEmail = $user->isDirty('email') && $user->hasVerifiedEmail() ? $user->getRawOriginal('email') : null;
-        if ($user->isDirty('email')) {
-            $user->email_verified_at = null;
-        }
 
         $changedKeys = array_keys($user->getDirty());
         $localeChanged = $user->isDirty('locale');

@@ -43,4 +43,4 @@ If you sign in with a recovery code, Instituta opens **Account recovery**. Set u
 
 ## Notices and sign-out
 
-Instituta emails you when your email address or a confirmation method changes. The notice for a new email address goes to the previous address. After five failed confirmations in a row, Instituta signs that browser out and emails you.
+Instituta emails you when your email address or a confirmation method changes. The notice for a new email address goes to the previous address. A changed email is unverified, whether you or an administrator changed it: Instituta sends a verification link to the new address. After five failed confirmations in a row, Instituta signs that browser out and emails you.
