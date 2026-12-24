@@ -4,9 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { FormFooterActions } from '@/components/form-footer-actions';
 import { canUsePasskey } from '@/components/step-up-dialog-support';
 import { Button } from '@/components/ui/button';
-import InputError from '@/components/input-error';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import AuthLayout from '@/layouts/auth-layout';
 import { csrfHeaders } from '@/lib/identity-confirmation';
 import { registerPasskey } from '@/lib/register-passkey';
@@ -163,37 +162,53 @@ export default function RecoverPasskey({
                         (setupKey ? (
                             <form
                                 aria-label={t('stepUp.recovery.verifyTitle')}
-                                className="space-y-3"
+                                className="space-y-6"
+                                noValidate
                                 onSubmit={(event) => {
                                     event.preventDefault();
                                     restoreTotp();
                                 }}
                             >
-                                <Label htmlFor="recovery-setup-key">
-                                    {t('stepUp.recovery.setupKey')}
-                                </Label>
-                                <Input
-                                    id="recovery-setup-key"
-                                    ref={setupInput}
-                                    value={setupKey}
-                                    readOnly
-                                />
-                                <Label htmlFor="recovery-totp-code">
-                                    {t('stepUp.recovery.totpCode')}
-                                </Label>
-                                <Input
-                                    id="recovery-totp-code"
-                                    inputMode="numeric"
-                                    autoComplete="one-time-code"
-                                    pattern="[0-9]{6}"
-                                    maxLength={6}
-                                    required
-                                    value={code}
-                                    onChange={(event) =>
-                                        setCode(event.target.value)
-                                    }
-                                />
-                                <Button type="submit" disabled={isBusy}>
+                                <Field>
+                                    <FieldLabel htmlFor="recovery-setup-key">
+                                        {t('stepUp.recovery.setupKey')}
+                                    </FieldLabel>
+                                    <Input
+                                        id="recovery-setup-key"
+                                        ref={setupInput}
+                                        value={setupKey}
+                                        readOnly
+                                    />
+                                </Field>
+                                <Field
+                                    data-invalid={hasError ? true : undefined}
+                                >
+                                    <FieldLabel htmlFor="recovery-totp-code">
+                                        {t('stepUp.recovery.totpCode')} *
+                                    </FieldLabel>
+                                    <Input
+                                        id="recovery-totp-code"
+                                        inputMode="numeric"
+                                        autoComplete="one-time-code"
+                                        pattern="[0-9]{6}"
+                                        maxLength={6}
+                                        required
+                                        aria-invalid={hasError}
+                                        aria-describedby={
+                                            hasError
+                                                ? 'recovery-error'
+                                                : undefined
+                                        }
+                                        value={code}
+                                        onChange={(event) =>
+                                            setCode(event.target.value)
+                                        }
+                                    />
+                                </Field>
+                                <Button
+                                    type="submit"
+                                    disabled={isBusy || code.trim() === ''}
+                                >
                                     {t('stepUp.confirm')}
                                 </Button>
                             </form>
@@ -209,35 +224,42 @@ export default function RecoverPasskey({
                     {showsPasskey && (
                         <form
                             aria-label={passkeyActionLabel}
-                            className="space-y-3"
+                            className="space-y-6"
+                            noValidate
                             onSubmit={(event) => {
                                 event.preventDefault();
                                 submitPasskey();
                             }}
                         >
-                            <Label htmlFor="replacement-passkey-name">
-                                {t('stepUp.passkeyName')}
-                            </Label>
-                            <Input
-                                id="replacement-passkey-name"
-                                value={name}
-                                onChange={(event) =>
-                                    setName(event.target.value)
-                                }
-                                maxLength={100}
-                                required
-                            />
-                            <Button type="submit" disabled={isBusy}>
+                            <Field data-invalid={hasError ? true : undefined}>
+                                <FieldLabel htmlFor="replacement-passkey-name">
+                                    {t('stepUp.passkeyName')} *
+                                </FieldLabel>
+                                <Input
+                                    id="replacement-passkey-name"
+                                    value={name}
+                                    onChange={(event) =>
+                                        setName(event.target.value)
+                                    }
+                                    maxLength={100}
+                                    required
+                                    aria-invalid={hasError}
+                                    aria-describedby={
+                                        hasError ? 'recovery-error' : undefined
+                                    }
+                                />
+                            </Field>
+                            <Button
+                                type="submit"
+                                disabled={isBusy || name.trim() === ''}
+                            >
                                 {passkeyActionLabel}
                             </Button>
                         </form>
                     )}
-                    {hasError && (
-                        <InputError
-                            role="alert"
-                            message={t('stepUp.invalid')}
-                        />
-                    )}
+                    <FieldError id="recovery-error">
+                        {hasError ? t('stepUp.invalid') : null}
+                    </FieldError>
                     {canOpenSecurity ? (
                         <FormFooterActions
                             primaryLabel={t(

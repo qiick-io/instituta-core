@@ -693,7 +693,7 @@ it('gives no changed text to an owner who may not review that area', function ()
         ->and(json_encode($detail))->not->toContain('Secret-looking', 'Budget canary', 'x.example.test');
 });
 
-it('counts agent lessons and never offers them', function (): void {
+it('counts lesson drafts and refuses one without its stored lesson', function (): void {
     $lesson = Proposal::factory()->for($this->organisation)->for($this->native)->create([
         'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'action' => ProposalActionEnum::Create, 'path' => 'agent-lessons/x.md', 'area' => 'inbox',
     ]);

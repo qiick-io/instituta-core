@@ -1,11 +1,25 @@
 import { Form, useForm } from '@inertiajs/react';
+import { CircleCheck } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
+    Drawer,
+    DrawerBody,
+    DrawerContent,
+    DrawerDescription,
+    DrawerFooter,
+    DrawerHeader,
+    DrawerTitle,
+} from '@/components/ui/drawer';
+import {
     Field,
+    FieldContent,
     FieldDescription,
     FieldError,
+    FieldGroup,
     FieldLabel,
     FieldLegend,
     FieldSet,
@@ -19,6 +33,9 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { UnsavedChangesGuard } from '@/components/unsaved-changes-guard';
+import { useFocusFirstInvalid } from '@/hooks/use-focus-first-invalid';
+import { useReturnFocus } from '@/hooks/use-return-focus';
 import { store } from '@/routes/review/proposals';
 import { end } from '@/routes/review/proposals/lesson';
 
@@ -105,7 +122,7 @@ function PromotionFields({
 
     return (
         <>
-            <FieldSet>
+            <FieldSet data-invalid={errors.case_ids ? true : undefined}>
                 <FieldLegend variant="label">
                     {t('brain.proposals.lesson.ending.cases', {
                         count: options.min_cases,
@@ -124,7 +141,7 @@ function PromotionFields({
                           )}
                 </FieldDescription>
                 {options.cases.map((record) => (
-                    <div key={record.id} className="flex items-center gap-2">
+                    <Field key={record.id} orientation="horizontal">
                         <Checkbox
                             id={`lesson_case_${record.id}`}
                             checked={data.case_ids.includes(record.id)}
@@ -157,44 +174,72 @@ function PromotionFields({
                         >
                             {t('brain.proposals.lesson.ending.openCase')}
                         </a>
-                    </div>
+                    </Field>
                 ))}
+                <FieldError id="lesson-cases-error">
+                    {errors.case_ids}
+                </FieldError>
             </FieldSet>
-            <Field>
+            <Field data-invalid={errors.improvement_ref ? true : undefined}>
                 <FieldLabel htmlFor="lesson_improvement">
-                    {t('brain.proposals.lesson.ending.improvement')}
+                    {t('brain.proposals.lesson.ending.improvement')} *
                 </FieldLabel>
                 <Input
                     id="lesson_improvement"
                     value={data.improvement_ref}
                     maxLength={1000}
+                    required
+                    aria-invalid={Boolean(errors.improvement_ref)}
+                    aria-describedby={
+                        errors.improvement_ref
+                            ? 'lesson-improvement-error lesson-improvement-hint'
+                            : 'lesson-improvement-hint'
+                    }
                     onChange={(event) =>
                         setData('improvement_ref', event.target.value)
                     }
                 />
-                <FieldDescription>
+                <FieldDescription id="lesson-improvement-hint">
                     {t('brain.proposals.lesson.ending.improvementHelp')}
                 </FieldDescription>
-                <FieldError>{errors.improvement_ref}</FieldError>
+                <FieldError id="lesson-improvement-error">
+                    {errors.improvement_ref}
+                </FieldError>
             </Field>
-            <Field orientation="horizontal">
+            <Field
+                orientation="horizontal"
+                data-invalid={errors.is_verified ? true : undefined}
+            >
                 <Checkbox
                     id="lesson_verified"
                     checked={data.is_verified}
+                    aria-required="true"
+                    aria-invalid={Boolean(errors.is_verified)}
+                    aria-describedby={
+                        errors.is_verified ? 'lesson-verified-error' : undefined
+                    }
                     onCheckedChange={(checked) =>
                         setData('is_verified', checked === true)
                     }
                 />
-                <FieldLabel htmlFor="lesson_verified" className="font-normal">
-                    {t('brain.proposals.lesson.ending.verified')}
-                </FieldLabel>
+                <FieldContent>
+                    <FieldLabel
+                        htmlFor="lesson_verified"
+                        className="font-normal"
+                    >
+                        {t('brain.proposals.lesson.ending.verified')} *
+                    </FieldLabel>
+                    <FieldError id="lesson-verified-error">
+                        {errors.is_verified}
+                    </FieldError>
+                </FieldContent>
             </Field>
         </>
     );
 }
 
 /** Lets a reviewer close the lesson or report that it contradicts a rule. */
-export function LessonEndingForm({
+export function LessonEndingDrawer({
     proposalId,
     options,
 }: {
@@ -202,6 +247,9 @@ export function LessonEndingForm({
     options: LessonEndingOptions;
 }) {
     const { t } = useTranslation();
+    const [isOpen, setIsOpen] = useState(false);
+    const returnFocus = useReturnFocus();
+    const drawerBody = useRef<HTMLDivElement>(null);
     const form = useForm<EndingForm>({
         decision: '',
         reference: '',
@@ -210,7 +258,7 @@ export function LessonEndingForm({
         is_verified: false,
         note: '',
     });
-    const { data, setData, errors, processing } = form;
+    const { data, processing } = form;
     const isPromotion = data.decision === 'promoted_to_rule';
     const isFix = data.decision === 'fixed_at_source';
     const isIncomplete =
@@ -221,41 +269,165 @@ export function LessonEndingForm({
                 !data.improvement_ref.trim() ||
                 !data.is_verified));
 
+    useFocusFirstInvalid(form.errors, {
+        rootRef: drawerBody,
+        summary: t('a11y.fixHighlightedFields'),
+        isProcessing: processing,
+        isEnabled: isOpen,
+        waitUntil: () =>
+            document.querySelector('[role="alertdialog"]') === null,
+    });
+
+    const close = (): void => {
+        setIsOpen(false);
+        form.reset();
+        form.clearErrors();
+    };
+
+    const submit = (): void => {
+        form.transform((fields) => ({
+            decision: fields.decision,
+            reference: fields.reference.trim() || null,
+            note: fields.note.trim() || null,
+            ...(isPromotion
+                ? {
+                      case_ids: fields.case_ids,
+                      improvement_ref: fields.improvement_ref.trim(),
+                      is_verified: fields.is_verified,
+                  }
+                : {}),
+        }));
+        form.submit(end(proposalId), {
+            preserveScroll: true,
+            onSuccess: close,
+        });
+    };
+
     return (
-        <form
-            className="max-w-md space-y-4 pt-4"
-            aria-label={t('brain.proposals.lesson.ending.title')}
-            onSubmit={(event) => {
-                event.preventDefault();
-                form.transform((fields) => ({
-                    decision: fields.decision,
-                    reference: fields.reference.trim() || null,
-                    note: fields.note.trim() || null,
-                    ...(isPromotion
-                        ? {
-                              case_ids: fields.case_ids,
-                              improvement_ref: fields.improvement_ref.trim(),
-                              is_verified: fields.is_verified,
-                          }
-                        : {}),
-                }));
-                form.submit(end(proposalId), {
-                    preserveScroll: true,
-                    onSuccess: () => form.reset(),
-                });
-            }}
+        <UnsavedChangesGuard
+            isDirty={isOpen && form.isDirty}
+            onDiscard={() => form.reset()}
         >
-            <Field>
+            {(confirmLeave) => {
+                const cancel = (): void => {
+                    if (!processing) {
+                        confirmLeave(close);
+                    }
+                };
+
+                return (
+                    <>
+                        <Button
+                            type="button"
+                            variant="primary-outline"
+                            onClick={() => setIsOpen(true)}
+                        >
+                            <CircleCheck aria-hidden="true" />
+                            {t('brain.proposals.lesson.ending.title')}
+                        </Button>
+                        <Drawer
+                            direction="right"
+                            open={isOpen}
+                            onOpenChange={(open) => !open && cancel()}
+                        >
+                            <DrawerContent
+                                className="overflow-clip"
+                                onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+                                onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+                            >
+                                <DrawerHeader>
+                                    <DrawerTitle>
+                                        {t(
+                                            'brain.proposals.lesson.ending.title',
+                                        )}
+                                    </DrawerTitle>
+                                    <DrawerDescription>
+                                        {t(
+                                            'brain.proposals.lesson.ending.description',
+                                        )}
+                                    </DrawerDescription>
+                                </DrawerHeader>
+                                <form
+                                    className="flex min-h-0 flex-1 flex-col overflow-clip"
+                                    noValidate
+                                    onSubmit={(event) => {
+                                        event.preventDefault();
+
+                                        if (!isIncomplete) {
+                                            submit();
+                                        }
+                                    }}
+                                >
+                                    <DrawerBody ref={drawerBody}>
+                                        <EndingFields
+                                            form={form}
+                                            options={options}
+                                        />
+                                    </DrawerBody>
+                                    <DrawerFooter>
+                                        <FormFooterActions
+                                            primaryLabel={
+                                                data.decision ===
+                                                'contradicts_rule'
+                                                    ? t(
+                                                          'brain.proposals.lesson.ending.report',
+                                                      )
+                                                    : t(
+                                                          'brain.proposals.lesson.ending.close',
+                                                      )
+                                            }
+                                            isProcessing={processing}
+                                            isPrimaryDisabled={isIncomplete}
+                                            onCancel={cancel}
+                                        />
+                                    </DrawerFooter>
+                                </form>
+                            </DrawerContent>
+                        </Drawer>
+                    </>
+                );
+            }}
+        </UnsavedChangesGuard>
+    );
+}
+
+function EndingFields({
+    form,
+    options,
+}: {
+    form: ReturnType<typeof useForm<EndingForm>>;
+    options: LessonEndingOptions;
+}) {
+    const { t } = useTranslation();
+    const { data, setData, errors } = form;
+    const isPromotion = data.decision === 'promoted_to_rule';
+    const isFix = data.decision === 'fixed_at_source';
+
+    return (
+        <FieldGroup className="gap-6">
+            <p className="text-sm text-muted-foreground">
+                {t('common.requiredHint')}
+            </p>
+            <Field data-invalid={errors.decision ? true : undefined}>
                 <FieldLabel htmlFor="lesson_ending">
-                    {t('brain.proposals.lesson.ending.title')}
+                    {t('brain.proposals.lesson.ending.how')} *
                 </FieldLabel>
                 <Select
                     value={data.decision}
                     onValueChange={(value) =>
                         setData('decision', value as Decision)
                     }
+                    required
                 >
-                    <SelectTrigger id="lesson_ending">
+                    <SelectTrigger
+                        id="lesson_ending"
+                        aria-invalid={Boolean(errors.decision)}
+                        aria-describedby={
+                            errors.decision
+                                ? 'lesson-ending-error lesson-ending-hint'
+                                : 'lesson-ending-hint'
+                        }
+                    >
                         <SelectValue
                             placeholder={t(
                                 'brain.proposals.lesson.ending.choose',
@@ -272,74 +444,73 @@ export function LessonEndingForm({
                         ))}
                     </SelectContent>
                 </Select>
-                {data.decision ? (
-                    <FieldDescription>
-                        {t(
-                            `brain.proposals.lesson.ending.help.${data.decision}`,
-                        )}
-                    </FieldDescription>
-                ) : null}
+                <FieldDescription id="lesson-ending-hint">
+                    {data.decision
+                        ? t(
+                              `brain.proposals.lesson.ending.help.${data.decision}`,
+                          )
+                        : null}
+                </FieldDescription>
+                <FieldError id="lesson-ending-error">
+                    {errors.decision}
+                </FieldError>
             </Field>
             {data.decision ? (
-                <Field>
+                <Field data-invalid={errors.reference ? true : undefined}>
                     <FieldLabel htmlFor="lesson_reference">
-                        {t(
-                            isFix
-                                ? 'brain.proposals.lesson.ending.correctedEntry'
-                                : 'brain.proposals.lesson.ending.rule',
-                        )}
+                        {isFix
+                            ? t('brain.proposals.lesson.ending.correctedEntry')
+                            : `${t('brain.proposals.lesson.ending.rule')} *`}
                     </FieldLabel>
                     <Input
                         id="lesson_reference"
                         value={data.reference}
                         maxLength={1000}
+                        required={!isFix}
+                        aria-invalid={Boolean(errors.reference)}
+                        aria-describedby={
+                            errors.reference
+                                ? 'lesson-reference-error'
+                                : undefined
+                        }
                         onChange={(event) =>
                             setData('reference', event.target.value)
                         }
                     />
-                    <FieldError>{errors.reference}</FieldError>
+                    <FieldError id="lesson-reference-error">
+                        {errors.reference}
+                    </FieldError>
                 </Field>
             ) : null}
             {isPromotion ? (
                 <PromotionFields form={form} options={options} />
             ) : null}
             {isPromotion || isFix ? (
-                <Field>
+                <Field data-invalid={errors.note ? true : undefined}>
                     <FieldLabel htmlFor="lesson_ending_note">
-                        {t(
-                            isFix
-                                ? 'brain.proposals.lesson.ending.fixNote'
-                                : 'brain.proposals.lesson.ending.note',
-                        )}
+                        {isFix
+                            ? `${t('brain.proposals.lesson.ending.fixNote')} *`
+                            : t('brain.proposals.lesson.ending.note')}
                     </FieldLabel>
                     <Textarea
                         id="lesson_ending_note"
                         value={data.note}
                         maxLength={2000}
+                        required={isFix}
+                        aria-invalid={Boolean(errors.note)}
+                        aria-describedby={
+                            errors.note ? 'lesson-ending-note-error' : undefined
+                        }
                         onChange={(event) =>
                             setData('note', event.target.value)
                         }
                     />
-                    <FieldError>{errors.note}</FieldError>
+                    <FieldError id="lesson-ending-note-error">
+                        {errors.note}
+                    </FieldError>
                 </Field>
             ) : null}
-            <FieldError>
-                {errors.decision ?? errors.case_ids ?? errors.is_verified}
-            </FieldError>
-            {data.decision ? (
-                <Button
-                    type="submit"
-                    variant="outline"
-                    disabled={processing || isIncomplete}
-                >
-                    {t(
-                        data.decision === 'contradicts_rule'
-                            ? 'brain.proposals.lesson.ending.report'
-                            : 'brain.proposals.lesson.ending.close',
-                    )}
-                </Button>
-            ) : null}
-        </form>
+        </FieldGroup>
     );
 }
 

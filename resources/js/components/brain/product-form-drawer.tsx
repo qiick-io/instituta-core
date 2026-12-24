@@ -2,7 +2,7 @@ import { Form } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ClientProductsController from '@/actions/App/Http/Controllers/Brain/ClientProductsController';
-import { Button } from '@/components/ui/button';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
     DrawerBody,
@@ -299,19 +299,16 @@ export function ProductFormDrawer({
                             </FieldGroup>
                         </DrawerBody>
 
-                        <DrawerFooter className="flex flex-row justify-end gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => onCancel?.()}
-                            >
-                                {t('common.cancel')}
-                            </Button>
-                            <Button type="submit" disabled={processing}>
-                                {isCreate
-                                    ? t('brain.products.saveCreate')
-                                    : t('brain.products.saveEdit')}
-                            </Button>
+                        <DrawerFooter>
+                            <FormFooterActions
+                                primaryLabel={
+                                    isCreate
+                                        ? t('brain.products.saveCreate')
+                                        : t('brain.products.saveEdit')
+                                }
+                                isProcessing={processing}
+                                onCancel={() => onCancel?.()}
+                            />
                         </DrawerFooter>
                     </>
                 )}
