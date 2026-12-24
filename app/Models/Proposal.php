@@ -10,6 +10,7 @@ use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\LessonReviewScopeService;
 use Database\Factories\ProposalFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -188,5 +189,29 @@ class Proposal extends Model
         return app(BrainPerimeterQueryService::class)->restrict($query, $perimeter, recordIds: $proposalIds)
             ->where($query->qualifyColumn('scope_type'), $perimeter->scopeType)
             ->where($query->qualifyColumn('scope_id'), $perimeter->scopeId);
+    }
+
+    /**
+     * Known proposals that a reviewer of this scope works through: its own, and the lessons of the
+     * products it covers, because lessons exist only in products.
+     *
+     * @param  Builder<static>  $query
+     * @param  list<string>  $proposalIds
+     * @return Builder<static>
+     */
+    public function scopeReviewableIn(Builder $query, PerimeterData $perimeter, array $proposalIds): Builder
+    {
+        return app(LessonReviewScopeService::class)->restrictKnown(app(BrainPerimeterQueryService::class)->restrict($query, $perimeter, recordIds: $proposalIds), $perimeter);
+    }
+
+    /**
+     * The lessons of the products below an organisation or client. A product has them among its own proposals.
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeLessonsBelow(Builder $query, PerimeterData $perimeter): Builder
+    {
+        return app(LessonReviewScopeService::class)->restrictToLessons(app(BrainPerimeterQueryService::class)->restrict($query, $perimeter), $perimeter);
     }
 }

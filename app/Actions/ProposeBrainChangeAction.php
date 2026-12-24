@@ -184,8 +184,8 @@ final class ProposeBrainChangeAction
 
                         return $duplicate;
                     }
-                    $intake->assertCapacity($perimeter, $lockedKey, $source);
                 }
+                $intake->assertCapacity($perimeter, $lockedKey, $source);
             }
 
             $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;

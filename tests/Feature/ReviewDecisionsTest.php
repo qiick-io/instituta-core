@@ -694,8 +694,9 @@ it('gives no changed text to an owner who may not review that area', function ()
 });
 
 it('counts lesson drafts and refuses one without its stored lesson', function (): void {
-    $lesson = Proposal::factory()->for($this->organisation)->for($this->native)->create([
-        'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'action' => ProposalActionEnum::Create, 'path' => 'agent-lessons/x.md', 'area' => 'inbox',
+    $product = Product::factory()->for(Company::factory()->for($this->organisation))->create();
+    $lesson = Proposal::factory()->for($this->organisation)->for(app(ProvisionNativeSourceAction::class)->execute($product, $this->owner))->create([
+        'company_id' => $product->company_id, 'product_id' => $product->id, 'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $product->id, 'action' => ProposalActionEnum::Create, 'path' => 'agent-lessons/x.md', 'area' => 'inbox',
     ]);
 
     $list = gapTool('instituta_reviews');

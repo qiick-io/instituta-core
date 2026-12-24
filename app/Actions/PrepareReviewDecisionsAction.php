@@ -46,7 +46,11 @@ final readonly class PrepareReviewDecisionsAction
 {
     public const string TOOL = 'instituta_review_prepare';
 
-    public const int MAX_ENTRIES = 20;
+    /** Decisions in one set. A lesson is short, so one set can hold those of many products. */
+    public const int MAX_ENTRIES = 100;
+
+    /** Documents of ordinary proposals and gaps in one set. Each can be long. */
+    public const int MAX_DOCUMENTS = 20;
 
     private const int TRANSACTION_ATTEMPTS = 3;
 

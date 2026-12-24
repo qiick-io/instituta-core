@@ -48,6 +48,11 @@ final readonly class RequireIdentityConfirmationMiddleware
     /** @param Closure(Request): Response $next */
     public function handle(Request $request, Closure $next): Response
     {
+        // Decisions on ordinary proposals share the route and keep their own checks.
+        if ($request->routeIs('review.proposals.update') && ! $this->actions->approvesLesson($request)) {
+            return $next($request);
+        }
+
         $user = $request->user('web');
         if (! $user instanceof User || ! $this->product->allowsBrowserSession($request)
             || $request->bearerToken() !== null || $request->headers->has('X-Api-Key')) {

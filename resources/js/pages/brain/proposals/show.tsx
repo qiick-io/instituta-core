@@ -95,6 +95,8 @@ type Props = {
     lessonEndingOptions: LessonEndingOptions | null;
     lessonRemoval: LessonRemoval | null;
     canDecide: boolean;
+    /** Why this person can reject the lesson but not approve it. */
+    lessonApprovalBlock: string | null;
     isLessonHidden: boolean;
     retryAttempt: number | null;
 };
@@ -281,6 +283,7 @@ export default function BrainProposalShow({
     isLessonSuspended,
     lessonRemoval,
     canDecide,
+    lessonApprovalBlock,
     isLessonHidden,
     retryAttempt,
 }: Props) {
@@ -306,6 +309,7 @@ export default function BrainProposalShow({
     const isApprovingLesson =
         Boolean(lesson?.review_hash) && proposal.action === 'create';
     const isApproveDisabled =
+        lessonApprovalBlock !== null ||
         (isLessonEvidenceUnavailable && proposal.action === 'create') ||
         (isApprovingLesson &&
             (isRemovingCheck === null ||
@@ -548,6 +552,11 @@ export default function BrainProposalShow({
                     </div>
                 )}
 
+                {canDecide && lessonApprovalBlock !== null ? (
+                    <p className="mt-6 text-sm text-muted-foreground">
+                        {t(`review.decisions.reason.${lessonApprovalBlock}`)}
+                    </p>
+                ) : null}
                 {decisionError && <FieldError>{decisionError}</FieldError>}
                 {canDecide ? (
                     <ProposalDecisionFields

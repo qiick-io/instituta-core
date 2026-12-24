@@ -60,9 +60,8 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'review.gaps.destroy',
     // Collects a selection into a set. Confirming that set asks for the strong step-up.
     'review.decisions.store',
-    // Lesson recall changes use the same signed-in review as proposal decisions.
-    'review.proposals.lesson.end', 'review.proposals.lesson.update', 'review.proposals.retry',
-    'review.proposals.store', 'review.proposals.update',
+    // Closing a lesson uses the same signed-in review as an ordinary proposal decision.
+    'review.proposals.lesson.end', 'review.proposals.retry', 'review.proposals.store',
     'scope.update', 'verification.send',
 ];
 

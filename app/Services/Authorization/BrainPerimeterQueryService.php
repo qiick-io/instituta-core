@@ -67,7 +67,10 @@ final readonly class BrainPerimeterQueryService
     /** A notification checks one known proposal, including its current consent and history restrictions. */
     public function canReadProposal(PerimeterData $perimeter, Proposal $proposal): bool
     {
-        return $this->eligible($proposal, $perimeter, BrainResourceRegistryService::READ, false, $proposal->id)->exists();
+        // PostgreSQL bounds its plan to a known list only. Without one, each notice would prove every proposal.
+        $isPostgres = $proposal->getConnection()->getDriverName() === 'pgsql';
+
+        return $this->eligible($proposal, $perimeter, BrainResourceRegistryService::READ, false, $proposal->id, recordIds: $isPostgres ? [$proposal->id] : null)->exists();
     }
 
     /**
@@ -251,7 +254,9 @@ final readonly class BrainPerimeterQueryService
                 $waiting('proposals_api_key_id_index')->join('api_keys', 'api_keys.id', '=', 'proposals.api_key_id')->join('principals', 'principals.user_id', '=', 'api_keys.created_by')
                     ->where('principals.id', $perimeter->principalId),
             ];
-        $authored = array_values(array_filter($authored, static fn (QueryBuilder $creates): bool => $creates->exists()));
+        // A review page builds several lists of one scope, and this probe reads all that the author opened there.
+        $authored = array_values(array_filter($authored, static fn (QueryBuilder $creates): bool => $proposalIds !== null ? $creates->exists()
+            : BrainAuthorizationMemoService::remember(['own-waiting-creates', $creates->toSql(), $creates->getBindings()], static fn (): bool => $creates->exists())));
         if ($authored === []) {
             return null;
         }

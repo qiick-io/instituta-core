@@ -13,6 +13,7 @@ use App\Models\ItemSection;
 use App\Models\Source;
 use App\Models\VaultVersion;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /** Evidence pins require access to both the exact revision and its current item. */
@@ -26,12 +27,28 @@ final readonly class AgentLessonEvidenceService
      */
     public function readable(array $references, string $organisationId, PerimeterData $perimeter): ?array
     {
-        if ($references === [] || count($references) > 3 || count(array_unique(array_column($references, 'item_id'))) !== count($references)) {
-            return null;
+        return $this->readableSets([$references], $organisationId, $perimeter)[0];
+    }
+
+    /**
+     * The same for the evidence of many lessons, with one read for all of them.
+     *
+     * @template TKey of array-key
+     *
+     * @param  array<TKey, list<array{item_id: string, revision_id: string, anchor?: string}>>  $sets
+     * @return array<TKey, list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null>
+     */
+    public function readableSets(array $sets, string $organisationId, PerimeterData $perimeter): array
+    {
+        $valid = array_filter($sets, static fn (array $references): bool => $references !== [] && count($references) <= 3
+            && count(array_unique(array_column($references, 'item_id'))) === count($references));
+        $all = array_merge(...array_values($valid));
+        if ($all === []) {
+            return array_map(static fn (): null => null, $sets);
         }
 
-        $itemIds = array_column($references, 'item_id');
-        $revisionIds = array_column($references, 'revision_id');
+        $itemIds = array_values(array_unique(array_column($all, 'item_id')));
+        $revisionIds = array_values(array_unique(array_column($all, 'revision_id')));
         $currentPins = DB::table('vault_version_items')->useWritePdo()->where('vault_version_id', $this->latestVaultId($organisationId))
             ->whereIn('item_id', $itemIds)->pluck('item_revision_id', 'item_id');
         $items = $this->perimeters->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true, recordIds: $itemIds)
@@ -43,6 +60,23 @@ final readonly class AgentLessonEvidenceService
             ->where('organisation_id', $organisationId)->whereIn('id', $revisionIds)
             ->whereNull('withdrawn_at')->whereNull('personal_data_consent_id')->get()->keyBy('id');
 
+        $records = [];
+        foreach ($sets as $key => $references) {
+            $records[$key] = isset($valid[$key]) ? $this->records($references, $items, $revisions, $currentPins) : null;
+        }
+
+        return $records;
+    }
+
+    /**
+     * @param  list<array{item_id: string, revision_id: string, anchor?: string}>  $references
+     * @param  Collection<array-key, Item>  $items  Readable ones, by ID.
+     * @param  Collection<array-key, ItemRevision>  $revisions  Readable ones, by ID.
+     * @param  Collection<array-key, mixed>  $currentPins  Current revision ID, by item ID.
+     * @return list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null
+     */
+    private function records(array $references, Collection $items, Collection $revisions, Collection $currentPins): ?array
+    {
         $records = [];
         foreach ($references as $reference) {
             $item = $items->get($reference['item_id']);

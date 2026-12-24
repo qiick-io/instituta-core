@@ -30,6 +30,9 @@ it('allows documentation examples and structured numbers', function (string $con
 
     expect($reason)->toBeNull();
 })->with([
+    'the shape of an Instituta key' => 'A key starts with ins_live_ or ins_test_ and a random part.',
+    'a test name' => 'Run it_test_the_whole_review_of_many_products and skb_test_suite.',
+    'a vendor key placeholder' => 'Set ANTHROPIC to sk-ant-your-own-key-goes-here.',
     'reserved example.com' => 'Write to person@example.com.',
     'reserved example.org subdomain' => 'Write to person@mail.Example.ORG.',
     'reserved example.net' => 'Write to person@example.net.',
@@ -109,6 +112,14 @@ it('still skips private data alongside documentation examples', function (string
     'private key label' => ['Example user person@example.org. -----BEGIN OPENSSH PRIVATE KEY-----', 'private_key'],
     'PKCS#8 private key label' => ['-----BEGIN PRIVATE KEY-----', 'private_key'],
     'encrypted PKCS#8 private key label' => ['-----BEGIN ENCRYPTED PRIVATE KEY-----', 'private_key'],
+    'Instituta key' => ['Use the connection '.'ins_live_'.str_repeat('a1B2', 10).'.', 'api_token'],
+    'Excubia key' => ['Key '.'exc_test_'.str_repeat('a1B2', 10), 'api_token'],
+    'Signaculum key in a URL' => ['https://id.example.com/?key='.'sig_live_'.str_repeat('a1B2', 10), 'api_token'],
+    'Externa key' => ['`'.'ext_live_'.str_repeat('a1B2', 10).'`', 'api_token'],
+    'older Externa key' => ['Key '.'ek_'.str_repeat('a1B2', 10), 'api_token'],
+    'Excubia project token' => ['Token '.'excubia_'.str_repeat('a1B2', 10), 'api_token'],
+    'Anthropic key' => ['Key '.'sk-ant-'.'api03-'.str_repeat('a1B2', 10), 'api_token'],
+    'Slack token' => ['Bot '.'xoxb-'.'1234567890-'.str_repeat('a1B2', 6), 'api_token'],
     'classic GitHub token' => ['GitHub credential: '.'ghp_'.str_repeat('A1b2', 9), 'api_token'],
     'environment credential' => ["Example user person@example.org.\nexport DB_PASSWORD=synthetic-value", 'env_assignment'],
 ]);

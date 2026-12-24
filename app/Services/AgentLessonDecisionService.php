@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ReviewBlockEnum;
 use App\Models\AgentLesson;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
 use Illuminate\Support\Collection;
@@ -16,7 +17,7 @@ use Illuminate\Support\Collection;
  * Lesson drafts as entries of a decision set (#841). The approval itself runs every check of the lesson
  * page again: the exact text and evidence, the answer about removed checks, four-eyes and the issuer rule.
  *
- * @phpstan-type LessonText array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string, title: string}>}
+ * @phpstan-type LessonText array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string, title: string}>, product_name: string}
  * @phpstan-type LessonDraft array{lesson: AgentLesson, text: LessonText, review_hash: string, digest: string}
  */
 final readonly class AgentLessonDecisionService
@@ -37,16 +38,20 @@ final readonly class AgentLessonDecisionService
      */
     public function drafts(PerimeterData $perimeter, Collection $entries): array
     {
+        $lessons = $this->visibleLessons($perimeter, $entries->where('action', ProposalActionEnum::Create));
+        $evidence = $this->lessons->readableEvidence($perimeter, $lessons->values());
+        $products = $this->productNames($entries);
+
         $drafts = [];
         $policies = [];
         foreach ($entries as $entry) {
-            $lesson = $entry->action === ProposalActionEnum::Create ? $this->lessons->forProposal($entry) : null;
-            if ($lesson === null || ! $this->lessons->isReadable($perimeter, $lesson)) {
+            $lesson = $lessons->get($entry->id);
+            if ($lesson === null || ! isset($evidence[$lesson->id])) {
                 continue;
             }
 
             $policies[$lesson->product_id] ??= $this->lessons->policyFingerprints($lesson)[0] ?? null;
-            $text = $this->lessons->review($lesson, $perimeter, $policies[$lesson->product_id]);
+            $text = $this->lessons->review($lesson, $perimeter, $policies[$lesson->product_id], $evidence[$lesson->id]);
             if ($text['evidence'] === null || ! isset($text['review_hash'])) {
                 continue;
             }
@@ -58,6 +63,7 @@ final readonly class AgentLessonDecisionService
                 $text[$field] = $this->scan->visible($text[$field]);
             }
             $text['evidence'] = array_map(fn (array $record): array => [...$record, 'title' => $this->scan->visible($record['title'])], $text['evidence']);
+            $text['product_name'] = $this->scan->visible((string) $products->get($lesson->product_id));
             $drafts[$entry->id] = [
                 'lesson' => $lesson,
                 'text' => $text,
@@ -94,5 +100,46 @@ final readonly class AgentLessonDecisionService
         }
 
         return $blocks;
+    }
+
+    /**
+     * What tells the lessons of a list apart. The takeaway of one whose task records the reader cannot see stays out.
+     *
+     * @param  list<string>  $proposalIds
+     * @return array<string, array{takeaway: string|null, product_name: string}> By proposal ID.
+     */
+    public function labels(PerimeterData $perimeter, array $proposalIds): array
+    {
+        $entries = $proposalIds === [] ? new Collection : Proposal::query()->whereKey($proposalIds)->get()->toBase();
+        $names = $this->productNames($entries);
+        $lessons = $this->visibleLessons($perimeter, $entries);
+        $evidence = $this->lessons->readableEvidence($perimeter, $lessons->values());
+
+        return $entries->mapWithKeys(function (Proposal $entry) use ($names, $lessons, $evidence): array {
+            $lesson = $lessons->get($entry->id);
+            // A lesson from before evidence was required has none to check.
+            $isReadable = $lesson !== null && ($lesson->evidence === null || isset($evidence[$lesson->id]));
+
+            return [$entry->id => ['takeaway' => $isReadable ? $this->scan->visible($lesson->takeaway) : null, 'product_name' => (string) $names->get((string) $entry->product_id)]];
+        })->all();
+    }
+
+    /**
+     * @param  Collection<int, Proposal>  $entries
+     * @return Collection<string, AgentLesson> Those whose task record this reader can see, by proposal ID.
+     */
+    private function visibleLessons(PerimeterData $perimeter, Collection $entries): Collection
+    {
+        return $this->lessons->readable($perimeter, AgentLesson::query()->useWritePdo()->whereIn('proposal_id', $entries->pluck('id')->all())->get()->toBase())
+            ->keyBy('proposal_id');
+    }
+
+    /**
+     * @param  Collection<int, Proposal>  $entries
+     * @return Collection<string, string>
+     */
+    private function productNames(Collection $entries): Collection
+    {
+        return Product::query()->whereKey($entries->pluck('product_id')->filter()->unique()->values()->all())->pluck('name', 'id');
     }
 }
