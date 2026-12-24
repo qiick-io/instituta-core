@@ -60,13 +60,13 @@ final readonly class EraseActivityBatchAction
 
         $step = $request->steps[ActivityErasureBatchService::STEP] ?? ['last_id' => 0, 'anonymised' => 0, 'held_until' => null];
         $batch = $this->batches->erase($subject, $step['last_id']);
-        $anonymised = $step['anonymised'] + $batch->anonymised;
+        $anonymised = $step['anonymised'] + $batch->anonymisedRows;
         $heldUntil = min(array_filter([$step['held_until'], $batch->heldUntil?->toDateTimeString()]) ?: [null]);
         $progress = fn (string $status, int $lastId, ?string $heldUntil): array => [
             ...$request->steps, ActivityErasureBatchService::STEP => ['status' => $status, 'last_id' => $lastId, 'anonymised' => $anonymised, 'held_until' => $heldUntil],
         ];
 
-        if ($batch->hasMore) {
+        if ($batch->hasMoreRows) {
             $request->forceFill([
                 'status' => ErasureRequestStatusEnum::Running, 'last_error_code' => null, 'resume_after' => null,
                 'steps' => $progress('pending', $batch->lastId, $heldUntil),

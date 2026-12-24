@@ -84,6 +84,21 @@ Operator hashes use `APP_KEY`. Keep the previous key in `APP_PREVIOUS_KEYS` duri
 
 ## qiick package release candidates
 
+**24 December candidates: before you deploy, run `php artisan settings:verify` on the version you have now.** The new Settings package no longer reads secrets in the formats of its betas (`v2` and `laravel-v1`). Instituta keeps its own secrets outside the settings table, so the command normally reports none. If it does report secrets without row binding, run `php artisan settings:reencrypt` and verify again, still on the old version. [Legacy secrets](https://github.com/qiick-io/laravel-settings/blob/v1.0.0-rc.6/UPGRADING.md#legacy-secrets)
+
+Then run the standard upgrade and restart long-lived workers. It runs three migrations:
+
+- `activity_log.description` becomes `MEDIUMTEXT` on MySQL and MariaDB. This copies the table and blocks new entries until it ends. Deploy in a quiet period when the table is large.
+- Two indexes on the MCP OAuth token tables. PostgreSQL blocks writes to them while it builds the indexes.
+- A new table, `settings_group_revisions`. Existing settings do not change.
+
+Also check these changes:
+
+- The app does not start when `API_KEYS_ROTATION_GRACE_HOURS` is above `API_KEYS_ROTATION_MAX_GRACE_HOURS`. If you set the maximum to 0, set the grace to 0 too.
+- `php artisan api-keys:check` now warns when the API key limits share the default cache store, because `cache:clear` then resets them. The warning does not stop the upgrade. To give them their own store, see the [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.8/UPGRADING.md#100-rc8).
+- While the cache store is unreachable, the MCP OAuth endpoints and `/mcp` answer 503 instead of 500. Update monitoring that expects the 500.
+- A new password that is only spaces, the account's own email address, or a repeated word such as `instituta` is refused, also with digits or symbols added to the address or word.
+
 For the 22 December candidates, let in-flight outbound attempts finish before switching builds. Review custom outbound limits and destinations against the updated validation, then run the standard upgrade and restart the delivery workers together with the rebuilt configuration. [Outbound upgrade guide](https://github.com/qiick-io/laravel-outbound/blob/v1.0.0-rc.4/UPGRADING.md#to-100-rc4)
 
 Before upgrading, review stored API-key origin wildcards against the refreshed Public Suffix List. Keys with wildcards over newly listed suffixes will be rejected. Replace affected wildcards with explicit allowed origins. [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.4/UPGRADING.md#100-rc4)
@@ -91,6 +106,8 @@ Before upgrading, review stored API-key origin wildcards against the refreshed P
 API Keys `1.0.0-rc.5` fixes a security advisory (GHSA-xv4f-7x24-x8gj). It adds no migration. Restart all web processes and workers together, because they share the counter of failed API key attempts. Run `php artisan api-keys:check`: it now fails when the cache store cannot count or lock those attempts. `CACHE_STORE=database` and `redis` both work. [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.5/UPGRADING.md#100-rc5)
 
 API Keys `1.0.0-rc.6` adds no migration. `php artisan api-keys:check` now checks the store that the limiter really uses, behind `failover` and memoized stores, and fails in production for `array`. `CACHE_STORE=database` and `redis` both work. [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.6/UPGRADING.md#100-rc6)
+
+API Keys `1.0.0-rc.7` fixes GHSA-q7j7-787f-6jrg and adds no migration. The package now refuses an allowlist entry that covers the whole IPv4-mapped block, such as `::ffff:0:0/96`, which used to allow every IPv4 address. A key that holds one is refused from every address. Before you deploy, list the affected keys with the query in the upgrade guide and replace each one with a new key that lists the IPv4 addresses or ranges it needs. [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.7/UPGRADING.md#100-rc7)
 
 Audit `1.0.0-rc.8` adds no migration, but **the first purge after the upgrade (daily at 03:00 UTC) permanently removes data from old entries**. Entries that **Latest entries kept per log** keeps lose the IP address, user agent and sign-in identifier once older than both the maximum age and 730 days. Entries under a legal hold are not touched. To keep the values, set `'retention' => ['context_keys' => []]` in `config/audit.php` in the same deployment. Do not deploy that key earlier, because older versions of the package refuse to boot with it. For the same reason, remove it before you roll back. Rolling back the code does not bring the values back. That needs a database backup taken before the purge. Do not deploy between 02:50 and 03:10 UTC. [Retention settings](configuration.md#activity-log-retention)
 

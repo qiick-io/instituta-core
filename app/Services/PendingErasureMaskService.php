@@ -13,9 +13,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Qiick\Audit\Anonymisation\ActivityAnonymiser;
+use Qiick\Audit\Audit;
 use Qiick\Audit\Data\ErasureSubjectData;
 use Qiick\Audit\Data\MorphReferenceData;
-use Qiick\Audit\Services\AuditConfigService;
 use stdClass;
 
 /**
@@ -93,7 +93,7 @@ final class PendingErasureMaskService
 
     public function tombstone(): string
     {
-        return AuditConfigService::erasureTombstone(config());
+        return Audit::erasureTombstone();
     }
 
     /**
@@ -120,9 +120,8 @@ final class PendingErasureMaskService
      */
     public function isPending(stdClass $entry, array $pending): bool
     {
-        return array_any($pending, static fn (array $erasure): bool => ActivityAnonymiser::rowOwnership(
-            $entry, $erasure['person'], $erasure['publicIds'], Activity::idColumn('subject_id'), Activity::idColumn('causer_id'),
-        ) !== null && ! self::isScrubbed($entry, $erasure['request']));
+        return array_any($pending, static fn (array $erasure): bool => ActivityAnonymiser::concernsPerson($entry, $erasure['person'], $erasure['publicIds'])
+            && ! self::isScrubbed($entry, $erasure['request']));
     }
 
     /**
