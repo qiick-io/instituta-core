@@ -84,7 +84,7 @@ Operator hashes use `APP_KEY`. Keep the previous key in `APP_PREVIOUS_KEYS` duri
 
 ## qiick package release candidates
 
-**24 December candidates: before you deploy, run `php artisan settings:verify` on the version you have now.** The new Settings package no longer reads secrets in the formats of its betas (`v2` and `laravel-v1`). Instituta keeps its own secrets outside the settings table, so the command normally reports none. If it does report secrets without row binding, run `php artisan settings:reencrypt` and verify again, still on the old version. [Legacy secrets](https://github.com/qiick-io/laravel-settings/blob/v1.0.0-rc.6/UPGRADING.md#legacy-secrets)
+**24 December candidates: before you deploy, run `php artisan settings:verify` on the version you have now.** The new Settings package no longer reads secrets in the formats of its betas (`v2` and `laravel-v1`). Do not deploy until the command passes. If it reports a problem, run `php artisan settings:reencrypt` and verify again, still on the old version. [Legacy secrets](https://github.com/qiick-io/laravel-settings/blob/v1.0.0-rc.6/UPGRADING.md#legacy-secrets)
 
 Then run the standard upgrade and restart long-lived workers. It runs two migrations:
 
