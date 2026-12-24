@@ -12,6 +12,7 @@ use Illuminate\Contracts\Auth\PasswordBroker;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
@@ -26,6 +27,7 @@ use Laravel\Fortify\Http\Responses\SuccessfulPasswordResetLinkRequestResponse;
 use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\Passkeys;
 use Qiick\Access\Passwords\PasswordSignInTimeboxService;
+use Symfony\Component\HttpFoundation\Response;
 
 class FortifyServiceProvider extends ServiceProvider
 {
@@ -157,6 +159,17 @@ class FortifyServiceProvider extends ServiceProvider
 
             return Limit::perMinute(app(SettingsRepositoryService::class)->loginMaxAttempts())->by($throttleKey);
         });
+
+        // Per client address; the password broker limits each account. A refused request gets the answer
+        // of every other one, with `Retry-After`, and sends nothing.
+        RateLimiter::for('password-reset', fn (Request $request): Limit => Limit::perMinute(5)->by((string) $request->ip())
+            ->response(fn (Request $request, array $headers): Response => tap(
+                app(SuccessfulPasswordResetLinkRequestResponseContract::class)->toResponse($request),
+                fn (Response $response) => $response->headers->add($headers),
+            )));
+
+        // Fortify has no limiter setting for this route.
+        $this->app->booted(fn () => Route::getRoutes()->getByName('password.email')?->middleware('throttle:password-reset'));
 
         RateLimiter::for('passkeys', function (Request $request) {
             return Limit::perMinute(10)->by(
