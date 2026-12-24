@@ -392,7 +392,7 @@ Instituta receives the lesson text the agent wrote. It does not connect to the t
 
 When the activity, outcome, text and exact set of evidence pins match an open, unexpired draft the caller can see, the report is counted on that draft and the receipt returns it. Text comparison ignores case, spacing and punctuation. Matching compares each pin’s item, revision and optional section. A different set of pins opens a separate draft. One task counts once per draft, and a draft holds at most 100 tasks. Reviewers see the count of tasks they can read themselves. It never affects recall. An `Idempotency-Key` sent with such a report stays bound to the draft: a retry returns its current receipt, also after a rejection, and another payload returns `idempotency_payload_mismatch`.
 
-A new lesson draft returns `quota_exceeded` at any of these limits, with or without `signal`. Rejected drafts count, and counted duplicates do not. The message names the limit.
+A new lesson draft returns `quota_exceeded` at any of these limits, with or without `signal`. Rejected drafts count, and counted duplicates do not. The message names the limit. For the last two, a key for one product or client only learns that it cannot open more drafts for now, because those limits depend on activity outside its scope.
 
 | Limit | Value |
 | --- | --- |
