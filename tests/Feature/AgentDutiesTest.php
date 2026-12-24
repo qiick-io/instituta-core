@@ -26,6 +26,7 @@ use App\Services\AgentLessonService;
 use App\Services\AgentLessonSettingsService;
 use App\Services\Mcp\McpAgentBriefingService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -427,4 +428,19 @@ it('records the session that the agent evaluation replays', function (): void {
         'reads' => $reads,
         'lesson' => dutyLesson('user_correction'),
     ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
+});
+
+it('reads the lesson switches of a product with one query per check', function (): void {
+    dutySwitches([AgentLessonService::RECALL_ENABLED => true]);
+    $queries = [];
+    DB::listen(static function (QueryExecuted $query) use (&$queries): void {
+        $queries[] = [$query->sql, $query->bindings];
+    });
+    $answer = dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'Answer a return request']])->json('result.structuredContent');
+    $switches = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'from "settings"') && in_array(AgentLessonService::GROUP, $query[1], true));
+    // The client was looked up twice for each check, although the scope of the call already names it.
+    $clients = array_filter($queries, static fn (array $query): bool => str_starts_with($query[0], 'select * from "companies" where "companies"."id" = ?'));
+
+    // Recall and duties each check once.
+    expect($answer)->toHaveKey('agent_duties')->and($switches)->toHaveCount(2)->and($clients)->toBeEmpty();
 });

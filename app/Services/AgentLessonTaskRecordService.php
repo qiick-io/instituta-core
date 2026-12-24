@@ -54,6 +54,12 @@ final readonly class AgentLessonTaskRecordService
             return '';
         }
 
+        return $this->saveHelp($perimeter);
+    }
+
+    /** The same for a caller that already knows that this credential can propose lessons here. */
+    public function saveHelp(PerimeterData $perimeter): string
+    {
         return $this->destinations->allowsNativeCreate($perimeter, self::PATH_PREFIX.'record.md') ? self::SAVE : self::CANNOT_SAVE;
     }
 }

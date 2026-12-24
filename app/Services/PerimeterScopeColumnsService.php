@@ -22,22 +22,35 @@ final class PerimeterScopeColumnsService
      */
     public function columnsFor(PerimeterData $perimeter): array
     {
+        return $this->remembered($perimeter->scopeType, $perimeter->scopeId);
+    }
+
+    /**
+     * The columns of a scope, read once per request until something is written.
+     *
+     * @return array{0: string|null, 1: string|null, 2: string|null}
+     */
+    public function remembered(ScopeTypeEnum $scopeType, string $scopeId): array
+    {
         return BrainAuthorizationMemoService::remember(
-            ['perimeter-columns', $perimeter],
-            fn (): array => $this->forScope($perimeter->scopeType, $perimeter->scopeId),
+            ['scope-columns', $scopeType, $scopeId],
+            fn (): array => $this->forScope($scopeType, $scopeId),
         );
     }
 
-    /** Whether the product belongs to this scope now. Read from the primary, because credentials rely on it. */
+    /** Whether the product belongs to this scope now. The columns come from the primary, because credentials rely on them. */
     public function coversProduct(ScopeTypeEnum $scopeType, string $scopeId, string $productId): bool
     {
         if (! Str::isUuid($productId) || strtolower($productId) !== $productId) {
             return false;
         }
 
-        return $scopeType === ScopeTypeEnum::Product ? $scopeId === $productId : Product::query()->useWritePdo()->whereKey($productId)
-            ->whereIn('company_id', Company::query()->select('id')->where($scopeType === ScopeTypeEnum::Company ? 'id' : 'organisation_id', $scopeId))
-            ->exists();
+        if ($scopeType === ScopeTypeEnum::Product) {
+            return $scopeId === $productId;
+        }
+        [$organisationId, $companyId] = $this->remembered(ScopeTypeEnum::Product, $productId);
+
+        return $scopeId === ($scopeType === ScopeTypeEnum::Company ? $companyId : $organisationId);
     }
 
     /** The same access narrowed to one product inside its scope, or null when the scope does not cover it. */
@@ -71,12 +84,9 @@ final class PerimeterScopeColumnsService
      */
     private function productColumns(string $productId): array
     {
-        $product = Product::query()->with('company')->find($productId);
+        $product = Product::query()->useWritePdo()->leftJoin('companies', 'companies.id', '=', 'products.company_id')
+            ->where('products.id', $productId)->toBase()->first(['companies.organisation_id', 'products.company_id']);
 
-        return [
-            $product?->company?->organisation_id,
-            $product?->company_id,
-            $productId,
-        ];
+        return [$product?->organisation_id, $product?->company_id, $productId];
     }
 }
