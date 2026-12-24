@@ -188,9 +188,9 @@ Instituta computes the risk from the change, not from what the proposer says:
 
 Risk helps you decide what to read first. It never approves anything, and a low risk does not mean that the text is true.
 
-A high-risk proposal must be confirmed in a list of its own. Two changes to the same document cannot be approved in one list. If anything on the list changes before you confirm, nothing is applied and the agent has to prepare it again. If one entry can no longer be applied, it stays open and the others go through. Agent lessons are not part of these lists: the agent tells you how many wait, and you review each one on its own page. If your scope requires a second reviewer, you cannot approve what your own keys proposed.
+A high-risk proposal must be confirmed in a list of its own. Two changes to the same document cannot be approved in one list. If anything on the list changes before you confirm, nothing is applied and the agent has to prepare it again. If one entry can no longer be applied, it stays open and the others go through. Agent lessons can be on the list too. The page shows each one in full with links to its task records, and none is ticked at first. Read each lesson, tick it and say whether it removes a check or step. An agent cannot answer that for you. A lesson that your own key proposed must be approved by someone else if another reviewer is eligible. If your scope requires a second reviewer, you cannot approve what your own keys proposed.
 
-The same summary and risk appear under **Review → Proposals**, where you can filter by risk. If an administrator turned the assistant on, **Explain with AI** on a proposal sends the summary and the changed lines to the AI provider of your instance. The explanation can be wrong and changes nothing.
+The same summary and risk appear under **Review → Proposals**, where you can filter by type, such as **Lessons**, and by risk. You can also work through many there without an agent: select up to 20 open entries, choose **Approve** or **Reject**, check the list on the next page and confirm it once. If an administrator turned the assistant on, **Explain with AI** on a proposal sends the summary and the changed lines to the AI provider of your instance. The explanation can be wrong and changes nothing.
 
 ### Changing your Instituta with your agent
 

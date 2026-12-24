@@ -265,7 +265,7 @@ final class PersonalDataExportService
                     'proposal_citations.id', 'proposal_citations.organisation_id', 'proposal_citations.proposal_id',
                     'proposal_citations.item_id', 'proposal_citations.anchor', 'proposal_citations.quote',
                 ])->map(fn (object $citation): array => (array) $citation)->all()),
-            // The choices an agent prepared for the person, with their notes and what became of them.
+            // The choices an agent prepared for the person or they selected themselves, with their notes and what became of them.
             'review_decision_sets' => $this->store(self::PROVIDED, DB::table('review_decision_sets')->where('user_id', $user->id)
                 ->orderBy('created_at')->orderBy('id')->get()
                 ->map(fn (object $set): array => [
@@ -273,6 +273,7 @@ final class PersonalDataExportService
                     'organisation_id' => $set->organisation_id,
                     'purpose' => $set->purpose,
                     'state' => $set->state,
+                    'is_prepared_in_browser' => (bool) $set->is_prepared_in_browser,
                     'expires_at' => $this->instant($set->expires_at),
                     'confirmed_at' => $this->instant($set->confirmed_at),
                     // The kind of an admin change only: its details can name someone else and live for 30 minutes.

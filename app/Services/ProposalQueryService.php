@@ -121,9 +121,11 @@ final class ProposalQueryService
      * @param  list<string>|null  $entryIds  Only these entries, for a filter the database cannot apply.
      * @return CursorPaginator<int, array<string, mixed>>
      */
-    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = '', ?array $entryIds = null): CursorPaginator
+    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = '', ?array $entryIds = null, ?bool $isLesson = null): CursorPaginator
     {
-        $query = $this->baseQuery($perimeter, $status)->when($entryIds !== null, static fn (Builder $entries) => $entries->whereKey($entryIds ?? []));
+        $query = $this->baseQuery($perimeter, $status)
+            ->when($isLesson !== null, static fn (Builder $entries) => $entries->whereLike('path', AgentLessonService::PATH_PREFIX.'%', not: $isLesson === false))
+            ->when($entryIds !== null, static fn (Builder $entries) => $entries->whereKey($entryIds ?? []));
         if ($search !== '') {
             $pattern = '%'.$search.'%';
             $query->where(fn (Builder $matches) => $matches->whereLike('title', $pattern)
@@ -167,7 +169,10 @@ final class ProposalQueryService
         return array_values($query->orderBy('created_at', $direction)->orderBy('id', $direction)->lazy(self::UI_PAGE_SIZE + 2)
             ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
             ->take(self::UI_PAGE_SIZE + 1)
-            ->map(fn (Proposal $proposal): array => $this->toUiRow($perimeter, $proposal, includeBody: false))
+            ->map(fn (Proposal $proposal): array => [
+                ...$this->toUiRow($perimeter, $proposal, includeBody: false),
+                'is_lesson' => AgentLessonService::isReservedPath($proposal->path),
+            ])
             ->all());
     }
 

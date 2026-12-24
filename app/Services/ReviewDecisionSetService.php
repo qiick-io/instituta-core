@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\PrepareReviewDecisionsAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Data\McpReviewActorData;
+use App\Data\ReviewDecisionData;
 use App\Enums\AdminChangeKindEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\GapReportStatusEnum;
@@ -32,8 +34,11 @@ use App\Services\Mcp\McpReviewAccessService;
  * described again from the live records and compared with what was prepared.
  *
  * @phpstan-import-type Summary from ProposalSummaryService
+ * @phpstan-import-type LessonDraft from AgentLessonDecisionService
  *
- * @phpstan-type LiveEntry array{entry: ReviewDecisionEntry, summary: Summary|null, files: list<array{path: string, is_comparable: bool, lines: list<array{type: 'same'|'added'|'removed', text: string}>}>, gap: GapReport|null, change: array<string, mixed>|null, block: ReviewBlockEnum|null}
+ * @phpstan-type Candidate array{id: string, digest: string, block: ReviewBlockEnum|null, risk: string|null, documents: int, paths: list<string>}
+ * @phpstan-type Described array{summary: Summary|null, files: list<array{path: string, is_comparable: bool, lines: list<array{type: 'same'|'added'|'removed', text: string}>}>, lesson: LessonDraft|null, candidate: Candidate}
+ * @phpstan-type LiveEntry array{entry: ReviewDecisionEntry, lesson: LessonDraft|null, summary: Summary|null, files: list<array{path: string, is_comparable: bool, lines: list<array{type: 'same'|'added'|'removed', text: string}>}>, gap: GapReport|null, change: array<string, mixed>|null, block: ReviewBlockEnum|null}
  */
 final readonly class ReviewDecisionSetService
 {
@@ -52,18 +57,19 @@ final readonly class ReviewDecisionSetService
         private McpReviewAccessService $access,
         private McpGapReviewService $gaps,
         private AdminChangeService $changes,
+        private AgentLessonDecisionService $lessons,
     ) {}
 
     /**
-     * One limit for each person across all their keys and both purposes, so rotating keys does not raise it.
+     * One limit for each person across all their keys, the browser and both purposes, so rotating keys does not raise it.
      * Call it after the organisation is locked.
      *
      * @throws ContractException
      */
-    public static function assertBelowLimit(McpReviewActorData $actor): void
+    public static function assertBelowLimit(string $organisationId, int $userId): void
     {
         // A locking read counts the set another key stored while this call waited for the organisation.
-        $waiting = ReviewDecisionSet::query()->useWritePdo()->where('organisation_id', $actor->key->organisation_id)->where('user_id', $actor->person->id)
+        $waiting = ReviewDecisionSet::query()->useWritePdo()->where('organisation_id', $organisationId)->where('user_id', $userId)
             ->where('state', ReviewDecisionSetStateEnum::Waiting)->where('expires_at', '>', now())->orderBy('expires_at')->lockForUpdate()->get(['id', 'expires_at']);
         $first = $waiting->first();
 
@@ -92,29 +98,27 @@ final readonly class ReviewDecisionSetService
         }
 
         $entries = $set->entries()->get();
-        $proposals = Proposal::query()->visibleIn($perimeter, array_values($entries->pluck('proposal_id')->filter()->all()))->open()->reviewEntries()
-            ->get()->toBase()->reject(static fn (Proposal $proposal): bool => AgentLessonService::isReservedPath($proposal->path))->values();
-        $described = $this->summaries->withLines($perimeter, $proposals);
-        $blocks = $this->eligibility->blocks($perimeter, $person, $proposals);
+        $described = $this->describe($perimeter, $person, array_values($entries->pluck('proposal_id')->filter()->all()));
         $gapIds = array_values($entries->pluck('gap_report_id')->filter()->all());
         $gaps = $gapIds === [] || $perimeter->role !== RoleEnum::Owner ? collect()
             : $this->gapReports->findManyInPerimeter($perimeter, $gapIds)->where('status', GapReportStatusEnum::Open)->keyBy('id');
 
-        return array_map(function (ReviewDecisionEntry $entry) use ($set, $described, $blocks, $gaps): array {
+        return array_map(function (ReviewDecisionEntry $entry) use ($set, $described, $gaps): array {
             $proposal = $described[$entry->proposal_id ?? ''] ?? null;
             $gap = $gaps->get($entry->gap_report_id ?? '');
-            $digest = $proposal['summary']['digest'] ?? ($gap === null ? null : self::gapDigest($gap));
-            $block = $proposal === null ? null : ProposalSummaryService::blockIncomplete($blocks[$entry->proposal_id ?? ''] ?? null, $proposal['files']);
+            $digest = $proposal['candidate']['digest'] ?? ($gap === null ? null : self::gapDigest($gap));
+            $block = $proposal['candidate']['block'] ?? null;
 
             return [
                 'entry' => $entry,
                 'summary' => $proposal['summary'] ?? null,
                 'files' => $proposal['files'] ?? [],
+                'lesson' => $proposal['lesson'] ?? null,
                 'gap' => $gap,
                 'change' => null,
                 'block' => match (true) {
                     $digest === null || ! hash_equals($entry->digest, $digest) => ReviewBlockEnum::Changed,
-                    $block !== null && ! self::isExpiryIrrelevant($block, $entry->decision) => $block,
+                    $block !== null && ! self::isRejectableDespite($block, $entry->decision) => $block,
                     // The person can see a competing change that the key could not.
                     ($proposal['summary']['risk'] ?? null) === ProposalRiskEnum::High->value && $set->entries_count > 1 => ReviewBlockEnum::HighRiskAlone,
                     default => null,
@@ -134,6 +138,7 @@ final readonly class ReviewDecisionSetService
                 'entry' => $entry,
                 'summary' => null,
                 'files' => [],
+                'lesson' => null,
                 'gap' => null,
                 'change' => $described['change'] ?? null,
                 'block' => match (true) {
@@ -145,10 +150,117 @@ final readonly class ReviewDecisionSetService
         })->all());
     }
 
-    /** An expired batch can no longer be published, but it can still be rejected. */
-    public static function isExpiryIrrelevant(ReviewBlockEnum $block, ReviewDecisionEnum $decision): bool
+    /** An expired entry, or a lesson from the person's own key, cannot be approved here but can still be rejected. */
+    public static function isRejectableDespite(ReviewBlockEnum $block, ReviewDecisionEnum $decision): bool
     {
-        return $block === ReviewBlockEnum::Expired && $decision === ReviewDecisionEnum::Reject;
+        return $decision === ReviewDecisionEnum::Reject && in_array($block, [ReviewBlockEnum::Expired, ReviewBlockEnum::LessonIssuer], true);
+    }
+
+    /**
+     * Open proposals and lesson drafts as the person sees them, whatever prepared the set. What they
+     * cannot see completely is left out. Call it as the person.
+     *
+     * @param  list<string>  $proposalIds
+     * @return array<string, Described>
+     */
+    private function describe(PerimeterData $perimeter, User $person, array $proposalIds): array
+    {
+        [$lessons, $proposals] = Proposal::query()->visibleIn($perimeter, $proposalIds)->open()->reviewEntries()->get()->toBase()
+            ->partition(static fn (Proposal $proposal): bool => AgentLessonService::isReservedPath($proposal->path))
+            ->map->values()->all();
+        $summaries = $this->summaries->withLines($perimeter, $proposals);
+        $blocks = $this->eligibility->blocks($perimeter, $person, $proposals);
+        $drafts = $this->lessons->drafts($perimeter, $lessons);
+        $lessonBlocks = $this->lessons->blocks($perimeter, $person, $lessons, $drafts);
+
+        $described = [];
+        foreach ($proposals as $proposal) {
+            $summary = $summaries[$proposal->id] ?? null;
+            if ($summary !== null) {
+                $described[$proposal->id] = [...$summary, 'lesson' => null,
+                    'candidate' => self::candidate($proposal, $summary['summary'], ProposalSummaryService::blockIncomplete($blocks[$proposal->id] ?? null, $summary['files']))];
+            }
+        }
+        foreach ($lessons as $proposal) {
+            $draft = $drafts[$proposal->id] ?? null;
+            if ($draft !== null) {
+                $described[$proposal->id] = ['summary' => null, 'files' => [], 'lesson' => $draft, 'candidate' => self::lessonCandidate($proposal, $draft, $lessonBlocks[$proposal->id] ?? null)];
+            }
+        }
+
+        return $described;
+    }
+
+    /**
+     * What decides whether proposals can share a set, by proposal ID. Call it as the person.
+     *
+     * @param  list<string>  $proposalIds
+     * @return array<string, Candidate>
+     */
+    public function candidates(PerimeterData $perimeter, User $person, array $proposalIds): array
+    {
+        return array_map(static fn (array $described): array => $described['candidate'], $this->describe($perimeter, $person, $proposalIds));
+    }
+
+    /**
+     * @param  Summary  $summary
+     * @return Candidate
+     */
+    public static function candidate(Proposal $entry, array $summary, ?ReviewBlockEnum $block): array
+    {
+        return [
+            'id' => $entry->id, 'digest' => $summary['digest'], 'block' => $block, 'risk' => $summary['risk'],
+            'documents' => max(1, count($summary['documents'])),
+            'paths' => array_map(static fn (string $path): string => $entry->source_id.'|'.$path, [$summary['path'], ...array_column($summary['documents'], 'path')]),
+        ];
+    }
+
+    /**
+     * A lesson has no risk level: the person reads and ticks each one.
+     *
+     * @param  LessonDraft  $draft
+     * @return Candidate
+     */
+    public static function lessonCandidate(Proposal $entry, array $draft, ?ReviewBlockEnum $block): array
+    {
+        return ['id' => $entry->id, 'digest' => $draft['digest'], 'block' => $block, 'risk' => null, 'documents' => 1, 'paths' => []];
+    }
+
+    /**
+     * The entries that cannot be in this set, with the reason.
+     *
+     * @param  non-empty-list<ReviewDecisionData>  $decisions
+     * @param  array<string, Candidate>  $candidates
+     * @return list<array{proposal_id: string|null, gap_id: string|null, reason: string}>
+     */
+    public static function refusals(array $decisions, array $candidates): array
+    {
+        $refused = [];
+        $documents = 0;
+        $approvedPaths = [];
+
+        foreach ($decisions as $decision) {
+            $candidate = $candidates[$decision->proposalId ?? ''] ?? null;
+            $documents += $candidate['documents'] ?? 1;
+            $reason = $documents > PrepareReviewDecisionsAction::MAX_ENTRIES ? ReviewBlockEnum::TooManyDocuments : null;
+
+            if ($candidate !== null) {
+                $paths = $decision->decision === ReviewDecisionEnum::Approve ? $candidate['paths'] : [];
+                $reason = match (true) {
+                    $candidate['block'] !== null && ! self::isRejectableDespite($candidate['block'], $decision->decision) => $candidate['block'],
+                    $candidate['risk'] === ProposalRiskEnum::High->value && count($decisions) > 1 => ReviewBlockEnum::HighRiskAlone,
+                    array_intersect($paths, $approvedPaths) !== [] => ReviewBlockEnum::ConflictingChange,
+                    default => $reason,
+                };
+                $approvedPaths = [...$approvedPaths, ...$paths];
+            }
+
+            if ($reason !== null) {
+                $refused[] = ['proposal_id' => $decision->proposalId, 'gap_id' => $decision->gapId, 'reason' => $reason->value];
+            }
+        }
+
+        return $refused;
     }
 
     public function isKeyActive(?ApiKey $key): bool
@@ -163,6 +275,20 @@ final readonly class ReviewDecisionSetService
     }
 
     /**
+     * An agent works for an owner of the scope. In the browser a person needs what the proposal page
+     * needs, and every entry is checked on its own. An admin change needs the whole organisation without
+     * area or folder limits, as its tools do.
+     */
+    public static function canDecideIn(ReviewDecisionSet $set, PerimeterData $perimeter): bool
+    {
+        return match (true) {
+            $set->purpose === ReviewDecisionPurposeEnum::Admin => $perimeter->role === RoleEnum::Owner && ! $perimeter->isLimited(),
+            $set->is_prepared_in_browser => $perimeter->role !== RoleEnum::Guest,
+            default => $perimeter->role === RoleEnum::Owner,
+        };
+    }
+
+    /**
      * The confirmation page. Only its person reaches this.
      *
      * @return array<string, mixed>
@@ -171,14 +297,13 @@ final readonly class ReviewDecisionSetService
     {
         $perimeter = $this->credentials->perimeterOf($person, $set->organisation_id, $set->scope_type, $set->scope_id);
         $isWaiting = $set->isWaiting();
-        // An admin change also needs the whole organisation without area or folder limits, as the tools do.
-        $hasAccess = $perimeter?->role === RoleEnum::Owner && ($set->purpose === ReviewDecisionPurposeEnum::Review || ! $perimeter->isLimited());
+        $hasAccess = $perimeter !== null && self::canDecideIn($set, $perimeter);
         $live = $isWaiting && $hasAccess ? $this->live($set, $perimeter, $person) : [];
         $key = $set->apiKey()->first();
         $problem = match (true) {
             ! $isWaiting => null,
             ! $hasAccess => 'access_lost',
-            ! $this->isKeyActive($key) => 'key_inactive',
+            ! $set->is_prepared_in_browser && ! $this->isKeyActive($key) => 'key_inactive',
             count($live) !== $set->entries_count || in_array(ReviewBlockEnum::Changed, array_column($live, 'block'), true) => 'changed',
             array_filter(array_column($live, 'block')) !== [] => 'blocked',
             default => null,
@@ -187,6 +312,7 @@ final readonly class ReviewDecisionSetService
         return [
             'id' => $set->id,
             'purpose' => $set->purpose->value,
+            'is_prepared_in_browser' => $set->is_prepared_in_browser,
             'state' => $set->currentState()->value,
             'scope' => $this->sessions->labelForScope($set->scope_type, $set->scope_id),
             'key_name' => $key === null ? null : $this->scan->visible($key->name),
@@ -202,10 +328,15 @@ final readonly class ReviewDecisionSetService
      */
     private function liveRow(array $live): array
     {
-        ['entry' => $entry, 'summary' => $summary, 'gap' => $gap] = $live;
+        ['entry' => $entry, 'summary' => $summary, 'gap' => $gap, 'lesson' => $lesson] = $live;
 
         return [
             ...$this->row($entry),
+            ...($lesson === null ? [] : ['kind' => 'lesson']),
+            'lesson' => $lesson === null ? null : [...$lesson['text'], 'evidence' => array_map(static fn (array $record): array => [
+                'title' => $record['title'],
+                'href' => route('explorer.show', ['item' => $record['item_id']], absolute: false),
+            ], $lesson['text']['evidence'])],
             'block' => $live['block']?->value,
             'summary' => $summary,
             'files' => $live['files'],
@@ -231,10 +362,16 @@ final readonly class ReviewDecisionSetService
         $entries = $set->entries()->get();
         $paths = $perimeter === null ? collect() : Proposal::query()->visibleIn($perimeter, array_values($entries->pluck('proposal_id')->filter()->all()))->pluck('path', 'id');
 
-        return array_values($entries->map(fn (ReviewDecisionEntry $entry): array => [
-            ...$this->row($entry), 'block' => null, 'summary' => null, 'files' => [], 'gap' => null, 'change' => null, 'purge' => null,
-            'label' => is_string($path = $paths->get($entry->proposal_id ?? '')) ? $this->scan->visible($path) : null,
-        ])->all());
+        return array_values($entries->map(function (ReviewDecisionEntry $entry) use ($paths): array {
+            $path = $paths->get($entry->proposal_id ?? '');
+            $isLesson = is_string($path) && AgentLessonService::isReservedPath($path);
+
+            return [
+                ...$this->row($entry), 'block' => null, 'lesson' => null, 'summary' => null, 'files' => [], 'gap' => null, 'change' => null, 'purge' => null,
+                ...($isLesson ? ['kind' => 'lesson'] : []),
+                'label' => is_string($path) && ! $isLesson ? $this->scan->visible($path) : null,
+            ];
+        })->all());
     }
 
     /** @return array<string, mixed> */

@@ -1,8 +1,14 @@
 import { Head, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ReviewDecisionEntry } from '@/components/brain/review-decision-entry';
-import type { ReviewDecisionEntryData } from '@/components/brain/review-decision-entry';
+import {
+    isLessonAnswered,
+    ReviewDecisionEntry,
+} from '@/components/brain/review-decision-entry';
+import type {
+    LessonAnswer,
+    ReviewDecisionEntryData,
+} from '@/components/brain/review-decision-entry';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +23,7 @@ type Props = {
     decisionSet: {
         id: string;
         purpose: 'review' | 'admin';
+        is_prepared_in_browser: boolean;
         state: 'waiting' | 'confirmed' | 'expired' | 'stale';
         scope: string | null;
         key_name: string | null;
@@ -29,20 +36,32 @@ type Props = {
 const DECISIONS = ['approve', 'reject', 'dismiss'] as const;
 
 /**
- * Where a person confirms, once, the decisions or admin changes their agent prepared. Everything here comes from
+ * Where a person confirms, once, the decisions or admin changes their agent prepared, or the
+ * proposals they selected under Review. Everything here comes from
  * the server's own reading of each change. The agent's words appear only as its note.
  */
 export default function ReviewDecisions({ decisionSet }: Props) {
     const { t, i18n } = useTranslation();
     const { entries, state, problem } = decisionSet;
     const canConfirm = state === 'waiting' && problem === null;
-    const [untickedIds, setUntickedIds] = useState<string[]>([]);
+    // A lesson starts unticked: the person reads and ticks each one.
+    const [untickedIds, setUntickedIds] = useState<string[]>(() =>
+        entries.filter(({ kind }) => kind === 'lesson').map(({ id }) => id),
+    );
+    const [answers, setAnswers] = useState<Record<string, LessonAnswer>>({});
     const [isProcessing, setIsProcessing] = useState(false);
     const [error, setError] = useState<string>();
     const ticked = entries.filter((entry) => !untickedIds.includes(entry.id));
     const isAdmin = decisionSet.purpose === 'admin';
-    // Admin changes say what they do, so they need their own words.
-    const words = isAdmin ? 'review.decisions.admin' : 'review.decisions';
+    const isAnswered = ticked.every((entry) =>
+        isLessonAnswered(entry, answers[entry.id]),
+    );
+    // Admin changes say what they do, and no agent took part in a selection under Review.
+    const words = isAdmin
+        ? 'review.decisions.admin'
+        : decisionSet.is_prepared_in_browser
+          ? 'review.decisions.own'
+          : 'review.decisions';
     const reviewEffect = new Intl.ListFormat(i18n.language).format(
         DECISIONS.map((decision) => ({
             decision,
@@ -66,7 +85,21 @@ export default function ReviewDecisions({ decisionSet }: Props) {
         setError(undefined);
         router.post(
             confirm.url(decisionSet.id),
-            { entry_ids: ticked.map((entry) => entry.id) },
+            {
+                entry_ids: ticked.map((entry) => entry.id),
+                lesson_answers: ticked
+                    .filter(
+                        ({ kind, decision }) =>
+                            kind === 'lesson' && decision === 'approve',
+                    )
+                    .map(({ id }) => ({
+                        entry_id: id,
+                        is_removing_check: answers[id]?.isRemovingCheck,
+                        note: answers[id]?.isRemovingCheck
+                            ? answers[id].note
+                            : null,
+                    })),
+            },
             {
                 onStart: () => setIsProcessing(true),
                 onFinish: () => setIsProcessing(false),
@@ -88,12 +121,16 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                 canConfirm ? (
                     <Button
                         type="button"
-                        disabled={isProcessing || ticked.length === 0}
+                        disabled={
+                            isProcessing || ticked.length === 0 || !isAnswered
+                        }
                         onClick={submit}
                     >
                         {ticked.length === 0
                             ? t('review.decisions.nothingSelected')
-                            : effect}
+                            : isAnswered
+                              ? effect
+                              : t('review.decisions.answerLessons')}
                     </Button>
                 ) : undefined
             }
@@ -153,6 +190,13 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                                 key={entry.id}
                                 entry={entry}
                                 isTicked={!untickedIds.includes(entry.id)}
+                                answer={answers[entry.id]}
+                                onAnswerChange={(answer) =>
+                                    setAnswers((current) => ({
+                                        ...current,
+                                        [entry.id]: answer,
+                                    }))
+                                }
                                 onTickedChange={
                                     canConfirm
                                         ? (isTicked) =>
