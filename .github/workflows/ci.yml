@@ -206,6 +206,7 @@ jobs:
           tests/Browser/NativeSourcePolicyBrowserTest.php
           tests/Browser/SettingsFormsBrowserTest.php
           tests/Browser/InvitationFlowBrowserTest.php
+          tests/Browser/NativePublishingBrowserTest.php
           tests/Browser/AdminChangesBrowserTest.php
           tests/Browser/AgentLessonEndingBrowserTest.php
           tests/Browser/AgentLessonSuspensionBrowserTest.php
