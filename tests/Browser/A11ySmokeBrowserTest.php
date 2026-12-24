@@ -387,9 +387,13 @@ it('names the two-factor setup controls and returns keyboard focus when dismisse
         ->assertVisible($setupKey)
         ->assertVisible(exactA11yRole('button', 'Copy'));
     assertA11yAfterTransitions($page)
+        ->screenshot(false, 'two-factor-setup-'.$mode)
         ->keys($continue, 'Enter')
-        ->assertVisible(exactA11yRole('textbox', 'Verification code', isFocused: true));
+        ->assertVisible(exactA11yRole('textbox', 'Verification code', isFocused: true))
+        ->assertDisabled(exactA11yRole('button', 'Confirm'))
+        ->assertVisible(exactA11yRole('button', 'Back'));
     assertA11yAfterTransitions($page)
+        ->screenshot(false, 'two-factor-code-'.$mode)
         ->keys(exactA11yRole('textbox', 'Verification code'), 'Escape')
         ->assertMissing(exactA11yRole('dialog', 'Verify authentication code'))
         ->assertVisible($setupTrigger.':focus');

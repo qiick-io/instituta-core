@@ -5,8 +5,8 @@ import type {
     AdminChangeData,
     PurgePreviewData,
 } from '@/components/brain/admin-change-details';
+import { LessonCheckChoice } from '@/components/brain/lesson-check-choice';
 import {
-    LessonCheckChoice,
     LessonReviewView,
     type LessonReview,
 } from '@/components/brain/lesson-review-view';
@@ -190,7 +190,7 @@ export function ReviewDecisionEntry({
                     {answer.isRemovingCheck ? (
                         <Field>
                             <FieldLabel htmlFor={`${checkboxId}-note`}>
-                                {t('review.decisions.lessonNote')}
+                                {t('review.decisions.lessonNote')} *
                             </FieldLabel>
                             <Textarea
                                 id={`${checkboxId}-note`}
