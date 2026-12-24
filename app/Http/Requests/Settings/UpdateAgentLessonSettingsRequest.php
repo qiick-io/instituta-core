@@ -5,25 +5,36 @@ declare(strict_types=1);
 namespace App\Http\Requests\Settings;
 
 use App\Enums\AgentLessonSignalEnum;
+use App\Models\Company;
+use App\Models\Organisation;
 use App\Models\Product;
 use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
+use App\Services\AgentLessonSettingsService;
 use Illuminate\Foundation\Http\FormRequest;
 
-/** Validates the complete set of lesson switches of one product. */
+/** Validates the complete set of lesson switches of a product, or of the defaults of a client or organisation. */
 final class UpdateAgentLessonSettingsRequest extends FormRequest
 {
+    private Organisation|Company|Product|null $scope = null;
+
     public function authorize(): bool
     {
-        $product = $this->route('product');
+        return $this->user('web')?->can('manageAgentLessons', $this->scope()) === true;
+    }
 
-        return $product instanceof Product && $this->user('web')?->can('manageAgentLessons', $product) === true;
+    public function scope(): Organisation|Company|Product
+    {
+        return $this->scope ??= app(AgentLessonSettingsService::class)->scope((string) $this->route('scopeId')) ?? abort(404);
     }
 
     /** @return array<string, list<string>> */
     public function rules(): array
     {
         return [
+            // Nothing is above the organisation, and nothing is below a product.
+            'is_inheriting' => ['required', 'boolean', ...($this->scope() instanceof Organisation ? ['declined'] : [])],
+            'should_apply_below' => ['sometimes', 'boolean', ...($this->scope() instanceof Product ? ['declined'] : [])],
             'is_capture_enabled' => ['required', 'boolean'],
             'is_recall_enabled' => ['required', 'boolean'],
             'signals' => ['required', 'array:'.implode(',', array_column(AgentLessonSignalEnum::cases(), 'value'))],
@@ -35,9 +46,13 @@ final class UpdateAgentLessonSettingsRequest extends FormRequest
         ];
     }
 
-    /** @return array<string, bool|int> Values by setting key. */
+    /** @return array<string, bool|int|null> Values by setting key. Null follows the scope above. */
     public function settings(): array
     {
+        if ($this->boolean('is_inheriting')) {
+            return array_fill_keys(AgentLessonSettingsService::keys(), null);
+        }
+
         $settings = [
             AgentLessonService::CAPTURE_ENABLED => $this->boolean('is_capture_enabled'),
             AgentLessonService::RECALL_ENABLED => $this->boolean('is_recall_enabled'),

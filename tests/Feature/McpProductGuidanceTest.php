@@ -171,10 +171,12 @@ it('says in the identity what the credential cannot do and what to ask for', fun
     $reader = $topics(guidanceKey(ScopeTypeEnum::Product, $this->product->id, scopes: ['brain:read'], role: RoleEnum::Guest));
     expect(array_keys($reader))->toBe(['propose'])->and($reader['propose'])->toContain('brain:write', 'reconnect the app');
 
-    expect($topics(guidanceKey(ScopeTypeEnum::Organisation, $this->organisation->id))['lessons'])->toContain('covers the organisation', 'product_id', 'alpha '.$this->product->id.' (lesson proposals are off)')
+    expect($topics(guidanceKey(ScopeTypeEnum::Organisation, $this->organisation->id))['lessons'])->toContain('covers the organisation', 'product_id', 'alpha '.$this->product->id.' (ready)')
         ->and($topics(guidanceKey(ScopeTypeEnum::Product, $this->product->id, ['notes']))['lessons'])->toContain('agent-lessons');
 
     $writer = guidanceKey(ScopeTypeEnum::Product, $this->product->id);
+    expect($topics($writer))->toBe([]);
+    guidanceCapture(false);
     expect($topics($writer)['lessons'])->toContain('Settings → Agent lessons');
     guidanceCapture();
     expect($topics($writer))->toBe([]);

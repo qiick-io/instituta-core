@@ -9,25 +9,32 @@ use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\AgentLessonSettingsService;
-use App\Services\SessionPerimeterService;
 
-it('saves the lesson switches from the settings page with the keyboard', function (string $scheme): void {
-    $organisation = Organisation::factory()->create();
-    $product = Product::factory()->for(Company::factory()->for($organisation))->create();
-    $owner = User::factory()->create(['locale' => 'en']);
-    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
-    $this->actingAs($owner)->withSession([
-        SessionPerimeterService::SESSION_SCOPE_TYPE => 'product',
-        SessionPerimeterService::SESSION_SCOPE_ID => $product->id,
-    ]);
+beforeEach(function (): void {
+    $this->organisation = Organisation::factory()->create(['name' => 'Harbor Group']);
+    $this->client = Company::factory()->for($this->organisation)->client()->create(['name' => 'Harbor Coffee']);
+    $this->product = Product::factory()->for($this->client)->create(['name' => 'Online shop']);
+    $this->owner = User::factory()->create(['locale' => 'en']);
+    app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $this->actingAs($this->owner);
+});
 
-    $pending = visit(route('agent-lessons.edit', $product, absolute: false));
+it('chooses the product in the settings page without a product in the header', function (string $scheme): void {
+    $pending = visit(route('profile.edit', absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
-    $page->assertVisible('nav a[aria-current="page"]:has-text("Agent lessons")')
-        ->assertSeeIn('nav[aria-label="Breadcrumb"] li:first-child a[href="'.route('profile.edit', absolute: false).'"]', 'Settings')
-        ->assertSeeIn('nav[aria-label="Breadcrumb"] li:last-child [aria-current="page"]', 'Agent lessons')
-        ->keys('#is_capture_enabled', 'Space')
-        ->keys('#signal_user_correction', 'Space')
+    $page->click('nav a:has-text("Agent lessons")')
+        ->waitForText('Agent lesson defaults for all products of Harbor Group')
+        ->assertVisible('nav a[aria-current="page"]:has-text("Agent lessons")')
+        ->assertAttribute('#is_capture_enabled', 'aria-checked', 'true')
+        ->click('#agent_lesson_scope')
+        ->click('[role="option"]:has-text("Harbor Coffee / Online shop")')
+        ->waitForText('Agent lessons in Online shop')
+        ->assertVisible('nav a[aria-current="page"]:has-text("Agent lessons")')
+        ->assertAttribute('#is_inheriting', 'aria-checked', 'true')
+        ->assertDisabled('#is_capture_enabled')
+        ->assertNoAccessibilityIssues()
+        ->keys('#is_inheriting', 'Space')
+        ->keys('#is_recall_enabled', 'Space')
         ->fill('#daily_draft_limit', '21')
         ->click('[data-test="agent-lesson-settings-save"]')
         ->waitForText('must be between 1 and 20')
@@ -38,6 +45,45 @@ it('saves the lesson switches from the settings page with the keyboard', functio
         ->assertNoJavaScriptErrors()
         ->screenshot(filename: 'agent-lessons-'.$scheme);
 
-    $saved = app(AgentLessonSettingsService::class)->forProduct($organisation->id, $product->id);
-    expect($saved->isCaptureEnabled)->toBeTrue()->and($saved->enabledSignals())->toBe(['user_correction'])->and($saved->dailyDraftLimit)->toBe(5);
+    $saved = app(AgentLessonSettingsService::class)->forProduct($this->organisation->id, $this->product->id);
+    expect($saved->isCaptureEnabled)->toBeTrue()->and($saved->isRecallEnabled)->toBeFalse()->and($saved->dailyDraftLimit)->toBe(5);
+
+    // The client's defaults, then for the product as well, after a confirmation.
+    $page->click('#agent_lesson_scope')
+        ->click('[role="option"]:has-text("Harbor Coffee: defaults for its products")')
+        ->waitForText('1 product has its own settings')
+        ->click('[data-test="agent-lesson-apply"]')
+        ->waitForText('removes the separate settings of 1 product')
+        // The dialog fades in, and axe measures the contrast of what is painted.
+        ->wait(0.5)
+        ->assertNoAccessibilityIssues()
+        ->screenshot(filename: 'agent-lessons-apply-'.$scheme)
+        ->click('[role="alertdialog"] button:has-text("Save and apply")')
+        ->waitForText('Every product below follows these settings.')
+        ->assertNoJavaScriptErrors();
+    expect(app(AgentLessonSettingsService::class)->forProduct($this->organisation->id, $this->product->id)->isRecallEnabled)->toBeTrue();
+})->with(['light', 'dark']);
+
+it('opens the lesson settings of a product in a drawer from the product list', function (string $scheme): void {
+    $list = route('clients.products.index', $this->client, absolute: false);
+    $pending = visit($list);
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $page->click('button[aria-label="Agent lessons"]')
+        ->waitForText('Agent lessons in Online shop')
+        ->assertPathIs($list)
+        ->assertQueryStringHas('lessons', $this->product->id)
+        ->keys('#is_inheriting', 'Space')
+        ->keys('#is_capture_enabled', 'Space')
+        ->assertNoAccessibilityIssues()
+        ->screenshot(filename: 'agent-lessons-drawer-'.$scheme)
+        ->click('[data-test="agent-lesson-settings-drawer"] button[type="submit"]')
+        ->waitForText('Saved')
+        ->assertPathIs($list)
+        ->assertQueryStringMissing('lessons')
+        ->assertMissing('[data-test="agent-lesson-settings-drawer"]')
+        ->assertNoJavaScriptErrors();
+    expect(app(AgentLessonSettingsService::class)->forProduct($this->organisation->id, $this->product->id)->isCaptureEnabled)->toBeFalse();
+
+    // The address of the open drawer can be shared.
+    visit($list.'?lessons='.$this->product->id)->waitForText('Agent lessons in Online shop')->assertAttribute('#is_inheriting', 'aria-checked', 'false');
 })->with(['light', 'dark']);

@@ -547,7 +547,7 @@
             "title": "Agenten-Lernhinweise in {{product}}",
             "description": "Agenten können kurze Lernhinweise aus ihrer Arbeit vorschlagen. Eine Person prüft jeden Hinweis, bevor andere Agenten ihn sehen. Jede Änderung hier wird im Aktivitätsprotokoll festgehalten.",
             "capture": "Agenten dürfen Lernhinweise vorschlagen",
-            "captureHint": "Mit diesem Produkt verbundene Agenten können Lernhinweise zur Prüfung einreichen.",
+            "captureHint": "Mit dem Produkt verbundene Agenten können Lernhinweise zur Prüfung einreichen.",
             "recall": "Agenten freigegebene Lernhinweise zeigen",
             "recallHint": "Agenten erhalten einen passenden freigegebenen Hinweis als Zitat, unterhalb Ihrer Regeln.",
             "draftsTitle": "Automatische Entwürfe",
@@ -571,7 +571,37 @@
                 }
             },
             "dailyLimit": "Automatische Entwürfe pro Tag",
-            "dailyLimitHint": "Für jeden Schlüssel und jede verbundene App, in diesem Produkt. Von 1 bis {{maximum}}."
+            "dailyLimitHint": "Für jeden Schlüssel und jede verbundene App, in jedem Produkt. Von 1 bis {{maximum}}.",
+            "scope": "Einstellungen für",
+            "scopeHint": "Wählen Sie ein Produkt oder die Standardwerte, denen Produkte ohne eigene Einstellungen folgen.",
+            "scopeDefaults": {
+                "organisation": "{{name}}: Standard für alle Produkte",
+                "company": "{{name}}: Standard für die eigenen Produkte"
+            },
+            "defaultsTitle": {
+                "organisation": "Standardwerte für Lernhinweise in allen Produkten von {{name}}",
+                "company": "Standardwerte für Lernhinweise in den Produkten von {{name}}"
+            },
+            "inherit": "Standardwerte von {{name}} verwenden",
+            "inheritHint": "Spätere Änderungen an diesen Standardwerten gelten dann auch hier. Schalten Sie dies aus, um für {{name}} eigene Einstellungen zu wählen.",
+            "applyNone": "Alle untergeordneten Produkte folgen diesen Einstellungen.",
+            "applyOrganisation": {
+                "title": "Kunden und Produkte mit eigenen Einstellungen",
+                "count_one": "{{count}} Kunde oder Produkt hat eigene Einstellungen und folgt diesen nicht.",
+                "count_other": "{{count}} Kunden und Produkte haben eigene Einstellungen und folgen diesen nicht.",
+                "action": "Auf alle Produkte von {{name}} anwenden",
+                "confirm_one": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Kunden oder Produkt. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
+                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Kunden und Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte."
+            },
+            "applyClient": {
+                "title": "Produkte mit eigenen Einstellungen",
+                "count_one": "{{count}} Produkt hat eigene Einstellungen und folgt diesen nicht.",
+                "count_other": "{{count}} Produkte haben eigene Einstellungen und folgen diesen nicht.",
+                "action": "Auf alle Produkte von {{name}} anwenden",
+                "confirm_one": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Produkt. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
+                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte."
+            },
+            "applyConfirm": "Speichern und anwenden"
         },
         "aiModels": {
             "description": "Für den Assistenten konfigurierte Anbieter und Modelle.",
@@ -1336,17 +1366,36 @@
                 },
                 "title": "Native Veröffentlichung",
                 "choose": "Bei mehreren Personen empfehlen wir Direkt für Veröffentlichungsberechtigte.",
-                "effective": "Wirksame Regel: {{mode}}",
+                "effective": "Wirksame Regel",
                 "rule": "Veröffentlichungsregel",
                 "fourEyes": "Prüfung durch eine andere Person verlangen",
                 "sourceOverride": "Diese native Quelle immer prüfen",
-                "areas": "Bereiche mit Pflichtprüfung, einer pro Zeile",
+                "areas": "Bereiche mit Pflichtprüfung",
                 "save": "Veröffentlichungsregel speichern",
                 "mode": {
                     "inherit": "Vererben oder Standard verwenden",
                     "direct": "Direkt",
                     "publishers": "Direkt für Veröffentlichungsberechtigte",
                     "always_review": "Immer prüfen"
+                },
+                "edit": "Veröffentlichungsregel bearbeiten",
+                "description": "Lege fest, wann Änderungen an nativen Notizen direkt veröffentlicht werden und wann sie auf eine Prüfung warten.",
+                "secondReviewer": "Zweite prüfende Person",
+                "required": "Erforderlich",
+                "notRequired": "Nicht erforderlich",
+                "source": "Native Quelle",
+                "sourceAlways": "Wird immer geprüft",
+                "sourceRule": "Folgt der Regel",
+                "noAreas": "Keine",
+                "areasPlaceholder": "Bereiche auswählen",
+                "areasHelp": "Änderungen in diesen Bereichen warten immer auf eine Prüfung. Lege einen Bereich zuerst an, wenn er nicht in der Liste steht.",
+                "fourEyesHelp": "Wer eine Änderung selbst oder über den eigenen Schlüssel eingereicht hat, kann sie nicht genehmigen.",
+                "sourceOverrideHelp": "Jede Änderung an den nativen Notizen dieses Bereichs wartet auf eine Prüfung, unabhängig von der Regel.",
+                "modeHelp": {
+                    "inherit": "Verwendet die nächstgelegene Regel oberhalb dieses Bereichs. Ohne eine solche veröffentlicht ein einzelnes Mitglied direkt, bei mehreren Mitgliedern gilt Direkt für Veröffentlichungsberechtigte.",
+                    "direct": "Zulässige Änderungen werden sofort veröffentlicht.",
+                    "publishers": "Personen und Schlüssel mit Veröffentlichungszugriff veröffentlichen direkt. Andere Änderungen warten auf eine Prüfung.",
+                    "always_review": "Jede Änderung wartet auf eine angemeldete prüfende Person."
                 }
             },
             "title": "Vorschläge",
@@ -2389,7 +2438,6 @@
             "expiresAt": "Bis {{time}} bestätigen",
             "nothingSelected": "Nichts ausgewählt",
             "agentNote": "Vom Agenten vorbereitete Notiz",
-            "showChanges": "Änderungen in {{path}} anzeigen",
             "changesIn": "Änderungen in {{path}}",
             "kind": {
                 "proposal": "Vorschlag",

@@ -23,6 +23,7 @@ use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\AgentLessonService;
+use App\Services\AgentLessonSettingsService;
 use App\Services\Mcp\McpAgentBriefingService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +48,7 @@ beforeEach(function (): void {
     // Readable by the keys that cannot reach tasks/ or Internal content.
     $this->pin = LessonEvidenceFixture::create($this->native, 'help/public-evidence.md');
     $this->task = dutyRecord('TICKET-1');
-    dutySwitches([AgentLessonService::CAPTURE_ENABLED => true, AgentLessonSignalEnum::UserCorrection->settingKey() => true]);
+    dutySwitches([...array_fill_keys(AgentLessonSettingsService::switches(), false), AgentLessonService::CAPTURE_ENABLED => true, AgentLessonSignalEnum::UserCorrection->settingKey() => true]);
     $this->plain = dutyKey();
 });
 
@@ -379,8 +380,10 @@ it('offers no review without the right to review now', function (): void {
 });
 
 it('still returns the context when the switches cannot be read', function (): void {
-    DB::beforeExecuting(static function (string $query): void {
-        throw_if(str_contains($query, 'select "key", "value" from "settings"'), RuntimeException::class, 'too slow');
+    $reads = 0;
+    DB::beforeExecuting(static function (string $query) use (&$reads): void {
+        // The first read decides on recall, before the briefing.
+        throw_if(str_contains($query, 'select "scope_id", "key", "value" from "settings"') && ++$reads > 1, RuntimeException::class, 'too slow');
     });
 
     expect(dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'returns']])->json('result.structuredContent'))

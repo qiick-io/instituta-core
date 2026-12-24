@@ -12,6 +12,12 @@ import {
     ProposalSummary,
 } from '@/components/brain/proposal-summary';
 import type { ProposalSummaryData } from '@/components/brain/proposal-summary';
+import {
+    Accordion,
+    AccordionContent,
+    AccordionItem,
+    AccordionTrigger,
+} from '@/components/ui/accordion';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 
@@ -144,27 +150,37 @@ export function ReviewDecisionEntry({
                 </div>
             ) : null}
 
-            {entry.files.map((file) => (
-                <details
-                    key={file.path}
-                    open={
-                        entry.summary?.risk === 'high' ||
-                        file.lines.length <= MAX_OPEN_DIFF_LINES
-                    }
-                    className="space-y-2"
+            {entry.files.length > 0 ? (
+                <Accordion
+                    type="multiple"
+                    defaultValue={entry.files
+                        .filter(
+                            (file) =>
+                                entry.summary?.risk === 'high' ||
+                                file.lines.length <= MAX_OPEN_DIFF_LINES,
+                        )
+                        .map((file) => file.path)}
                 >
-                    <summary className="cursor-pointer text-sm">
-                        {t('review.decisions.showChanges', { path: file.path })}
-                    </summary>
-                    <ProposalDiffView
-                        lines={file.lines}
-                        isTooLarge={!file.is_comparable}
-                        label={t('review.decisions.changesIn', {
-                            path: file.path,
-                        })}
-                    />
-                </details>
-            ))}
+                    {entry.files.map((file) => (
+                        <AccordionItem key={file.path} value={file.path}>
+                            <AccordionTrigger className="wrap-anywhere">
+                                {t('review.decisions.changesIn', {
+                                    path: file.path,
+                                })}
+                            </AccordionTrigger>
+                            <AccordionContent>
+                                <ProposalDiffView
+                                    lines={file.lines}
+                                    isTooLarge={!file.is_comparable}
+                                    label={t('review.decisions.changesIn', {
+                                        path: file.path,
+                                    })}
+                                />
+                            </AccordionContent>
+                        </AccordionItem>
+                    ))}
+                </Accordion>
+            ) : null}
         </li>
     );
 }

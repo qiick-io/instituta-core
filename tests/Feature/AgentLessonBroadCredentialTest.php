@@ -149,7 +149,7 @@ it('lets one organisation key record and propose lessons for two products', func
     broadRecord($this->alpha, 'help/shared-queries.md');
     foreach ([$this->alpha, $this->gamma] as $product) {
         $context = broadTool($this->wide, 'instituta_context', ['q' => 'Change a shared query', 'product_id' => $product->id])['structuredContent'];
-        expect($context['agent_duties'])->toMatchArray(['propose_lesson_after' => ['user_correction'], 'limits' => ['drafts_per_day' => 3, 'open_drafts' => 5]])
+        expect($context['agent_duties'])->toMatchArray(['propose_lesson_after' => array_column(AgentLessonSignalEnum::cases(), 'value'), 'limits' => ['drafts_per_day' => 3, 'open_drafts' => 5]])
             ->and($context['agent_duties']['how'])->toContain('Send product_id '.$product->id, 'action create, target native, path tasks/', 'same product_id');
 
         $record = broadTool($this->wide, 'instituta_propose', [
