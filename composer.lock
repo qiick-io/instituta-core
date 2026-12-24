@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b572920067f4fc506a1418131df21f09",
+    "content-hash": "b73fecae8ad68597726a2ce9cc27b7a8",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -6000,12 +6000,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-http-basics.git",
-                "reference": "8f180dd6c6904c531cc934dbd49f6ee454a0ea24"
+                "reference": "e9cc4d27aa4cac28bea2305dcd643dbf8525452d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-http-basics/zipball/8f180dd6c6904c531cc934dbd49f6ee454a0ea24",
-                "reference": "8f180dd6c6904c531cc934dbd49f6ee454a0ea24",
+                "url": "https://api.github.com/repos/qiick-io/laravel-http-basics/zipball/e9cc4d27aa4cac28bea2305dcd643dbf8525452d",
+                "reference": "e9cc4d27aa4cac28bea2305dcd643dbf8525452d",
                 "shasum": ""
             },
             "require": {
@@ -6076,8 +6076,8 @@
                 "issues": "https://github.com/qiick-io/laravel-http-basics/issues",
                 "source": "https://github.com/qiick-io/laravel-http-basics"
             },
-            "time": "2026-12-24T03:14:48+00:00",
-            "published-time": "2026-12-24T03:14:54+00:00"
+            "time": "2026-12-24T03:20:54+00:00",
+            "published-time": "2026-12-24T03:20:59+00:00"
         },
         {
             "name": "qiick/laravel-mcp-oauth",
