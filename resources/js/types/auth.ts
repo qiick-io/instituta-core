@@ -25,6 +25,8 @@ export type Auth = {
     roleNames: string[];
     isSuperAdmin: boolean;
     canManageSettings?: boolean;
+    /** Whether any product's lesson settings are this person's to change. */
+    canManageAgentLessons?: boolean;
     canAddSource?: boolean;
 };
 

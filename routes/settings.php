@@ -103,9 +103,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Keep previous personal appearance URLs working through the controller redirect.
     Route::get('settings/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance.edit');
 
-    // ProductPolicy limits these to an owner of the product.
-    Route::get('settings/products/{product}/agent-lessons', [AgentLessonSettingsController::class, 'edit'])->whereUuid('product')->name('agent-lessons.edit');
-    Route::put('settings/products/{product}/agent-lessons', [AgentLessonSettingsController::class, 'update'])->whereUuid('product')->name('agent-lessons.update');
+    // The policies limit these to an owner of the product, or of the organisation for the shared defaults.
+    Route::get('settings/agent-lessons/{scopeId?}', [AgentLessonSettingsController::class, 'edit'])->whereUuid('scopeId')->name('agent-lessons.edit');
+    Route::put('settings/agent-lessons/{scopeId}', [AgentLessonSettingsController::class, 'update'])->whereUuid('scopeId')->name('agent-lessons.update');
 
     // Instance settings require super-admin authority through SettingPolicy.
     Route::middleware('can:update,'.Setting::class)->group(function () {

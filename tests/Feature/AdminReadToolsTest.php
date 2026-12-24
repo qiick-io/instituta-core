@@ -240,17 +240,28 @@ it('needs the permissions of the Users and Roles pages for members', function ()
 });
 
 it('shows instance settings to a super-admin only and product settings to the owner', function (): void {
-    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], ScopeRef::of('product', $this->product->id, $this->organisation->id));
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => false], ScopeRef::of('product', $this->product->id, $this->organisation->id));
     $foreign = Product::factory()->for(Company::factory()->for(Organisation::factory()))->create();
 
     expect(adminError(['view' => 'settings']))->toStartWith('[forbidden]')->toContain('super-admin');
     $product = collect(adminTool(['view' => 'settings', 'product_id' => $this->product->id])['settings'])->keyBy('key');
-    expect($product[AgentLessonService::RECALL_ENABLED])->toMatchArray(['value' => true, 'scope' => 'product', 'change_via' => 'mcp', 'page_url' => route('agent-lessons.edit', $this->product)])
-        ->and($product[AgentLessonService::CAPTURE_ENABLED]['value'])->toBeFalse()
+    expect($product[AgentLessonService::RECALL_ENABLED])->toMatchArray(['value' => false, 'is_inherited' => false, 'scope' => 'product', 'change_via' => 'mcp', 'page_url' => route('agent-lessons.edit', $this->product)])
+        ->and($product[AgentLessonService::CAPTURE_ENABLED])->toMatchArray(['value' => true, 'is_inherited' => true])
         ->and($product[AgentLessonService::DAILY_DRAFT_LIMIT]['value'])->toBe(3)
         ->and($product)->toHaveCount(3 + count(AgentLessonSignalEnum::cases()))
         ->and(adminError(['view' => 'settings', 'product_id' => $foreign->id]))->toStartWith('[not_found]')
-        ->toBe(adminError(['view' => 'settings', 'product_id' => (string) Str::uuid7()]));
+        ->toBe(adminError(['view' => 'settings', 'product_id' => (string) Str::uuid7()]))
+        // An ID counts only in its own field, and another organisation looks like an unknown one.
+        ->toBe(adminError(['view' => 'settings', 'client_id' => $this->product->id]))
+        ->toBe(adminError(['view' => 'settings', 'client_id' => $foreign->company_id]))
+        ->toBe(adminError(['view' => 'settings', 'organisation_id' => $foreign->company->organisation_id]))
+        ->and(adminError(['view' => 'settings', 'product_id' => $this->product->id, 'client_id' => $this->product->company_id]))->toStartWith('[validation_failed]');
+
+    foreach (['client_id' => ['client', $this->product->company_id], 'organisation_id' => ['organisation', $this->organisation->id]] as $field => [$scope, $scopeId]) {
+        $defaults = collect(adminTool(['view' => 'settings', $field => $scopeId])['settings'])->keyBy('key');
+        expect($defaults[AgentLessonService::RECALL_ENABLED])->toMatchArray(['value' => true, 'scope' => $scope, 'is_inherited' => true, 'override_count' => 1])
+            ->and($defaults[AgentLessonService::CAPTURE_ENABLED]['override_count'])->toBe(0);
+    }
 
     $settings = collect(adminTool(['view' => 'settings'], superAdminKey())['settings'])->keyBy('key');
     expect($settings['two_factor_required'])->toBe(['key' => 'two_factor_required', 'scope' => 'instance', 'value' => false, 'is_set' => true,

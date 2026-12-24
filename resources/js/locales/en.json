@@ -547,7 +547,7 @@
             "title": "Agent lessons in {{product}}",
             "description": "Agents can propose short lessons from their work. A person reviews every lesson before other agents see it. Every change here is recorded in the activity log.",
             "capture": "Let agents propose lessons",
-            "captureHint": "Agents connected to this product can submit lessons for review.",
+            "captureHint": "Agents connected to the product can submit lessons for review.",
             "recall": "Show approved lessons to agents",
             "recallHint": "Agents receive a matching approved lesson as quoted evidence, below your rules.",
             "draftsTitle": "Automatic drafts",
@@ -571,7 +571,37 @@
                 }
             },
             "dailyLimit": "Automatic drafts per day",
-            "dailyLimitHint": "For each person who issued keys, in this product. From 1 to {{maximum}}."
+            "dailyLimitHint": "For each person who issued keys, in each product. From 1 to {{maximum}}.",
+            "scope": "Settings for",
+            "scopeHint": "Choose a product, or the defaults that products follow until they have their own settings.",
+            "scopeDefaults": {
+                "organisation": "{{name}}: defaults for all products",
+                "company": "{{name}}: defaults for its products"
+            },
+            "defaultsTitle": {
+                "organisation": "Agent lesson defaults for all products of {{name}}",
+                "company": "Agent lesson defaults for the products of {{name}}"
+            },
+            "inherit": "Use the defaults of {{name}}",
+            "inheritHint": "Later changes to those defaults then apply here too. Turn this off to choose separate settings for {{name}}.",
+            "applyNone": "Every product below follows these settings.",
+            "applyOrganisation": {
+                "title": "Clients and products with their own settings",
+                "count_one": "{{count}} client or product has its own settings and does not follow these.",
+                "count_other": "{{count}} clients and products have their own settings and do not follow these.",
+                "action": "Apply to all products of {{name}}",
+                "confirm_one": "This saves the settings on this page and removes the separate settings of {{count}} client or product. It then follows {{name}}. The activity log keeps the old values.",
+                "confirm_other": "This saves the settings on this page and removes the separate settings of {{count}} clients and products. They then follow {{name}}. The activity log keeps the old values."
+            },
+            "applyClient": {
+                "title": "Products with their own settings",
+                "count_one": "{{count}} product has its own settings and does not follow these.",
+                "count_other": "{{count}} products have their own settings and do not follow these.",
+                "action": "Apply to all products of {{name}}",
+                "confirm_one": "This saves the settings on this page and removes the separate settings of {{count}} product. It then follows {{name}}. The activity log keeps the old values.",
+                "confirm_other": "This saves the settings on this page and removes the separate settings of {{count}} products. They then follow {{name}}. The activity log keeps the old values."
+            },
+            "applyConfirm": "Save and apply"
         },
         "aiModels": {
             "description": "Providers and models configured for the assistant.",
@@ -1336,17 +1366,36 @@
                 },
                 "title": "Native publishing",
                 "choose": "With more than one person, we suggest choosing Direct for publishers.",
-                "effective": "Effective rule: {{mode}}",
+                "effective": "Effective rule",
                 "rule": "Publishing rule",
                 "fourEyes": "Require another person to review",
                 "sourceOverride": "Always review this native source",
-                "areas": "Areas that always require review, one per line",
+                "areas": "Areas that always require review",
                 "save": "Save publishing rule",
                 "mode": {
                     "inherit": "Inherit or use the default",
                     "direct": "Direct",
                     "publishers": "Direct for publishers",
                     "always_review": "Always review"
+                },
+                "edit": "Edit publishing rule",
+                "description": "Choose when changes to native notes are published directly and when they wait for a reviewer.",
+                "secondReviewer": "Second reviewer",
+                "required": "Required",
+                "notRequired": "Not required",
+                "source": "Native source",
+                "sourceAlways": "Always reviewed",
+                "sourceRule": "Follows the rule",
+                "noAreas": "None",
+                "areasPlaceholder": "Choose areas",
+                "areasHelp": "Changes in these areas always wait for a reviewer. Create an area first if it is not in the list.",
+                "fourEyesHelp": "The person who submitted a change, or whose key did, cannot approve it.",
+                "sourceOverrideHelp": "Every change to this scope’s native notes waits for a reviewer, whatever the rule says.",
+                "modeHelp": {
+                    "inherit": "Uses the closest rule set above this scope. Without one, a sole member publishes directly and several members use Direct for publishers.",
+                    "direct": "Eligible changes are published immediately.",
+                    "publishers": "People and keys with publish access publish directly. Other changes wait for a reviewer.",
+                    "always_review": "Every change waits for a signed-in reviewer."
                 }
             },
             "title": "Proposals",
@@ -2395,7 +2444,6 @@
             "expiresAt": "Confirm before {{time}}",
             "nothingSelected": "Nothing selected",
             "agentNote": "Note prepared by the agent",
-            "showChanges": "Show changes in {{path}}",
             "changesIn": "Changes in {{path}}",
             "kind": {
                 "proposal": "Proposal",

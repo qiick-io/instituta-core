@@ -175,6 +175,8 @@ it('says in the identity what the credential cannot do and what to ask for', fun
         ->and($topics(guidanceKey(ScopeTypeEnum::Product, $this->product->id, ['notes']))['lessons'])->toContain('agent-lessons');
 
     $writer = guidanceKey(ScopeTypeEnum::Product, $this->product->id);
+    expect($topics($writer))->toBe([]);
+    guidanceCapture(false);
     expect($topics($writer)['lessons'])->toContain('Settings → Agent lessons');
     guidanceCapture();
     expect($topics($writer))->toBe([]);
