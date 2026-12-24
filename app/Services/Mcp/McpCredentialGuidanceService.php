@@ -87,7 +87,7 @@ final readonly class McpCredentialGuidanceService
         );
 
         return 'This connection covers '.($perimeter->scopeType === ScopeTypeEnum::Company ? 'a client' : 'the organisation')
-            .', so a lesson and its task record need the product_id of one product, as a UUID. '
+            .', so a lesson, its task record and an outcome report need the product_id of one product, as a UUID. Send it to instituta_context too: approved lessons come only for that product, or for the only product the task names. '
             .($listed === [] ? 'It lists no product. Ask the person for the UUID of the product.'
                 : 'Products: '.implode(', ', $listed).(count($products) > self::MAX_LISTED_PRODUCTS ? ' and more in instituta://me' : '')
                 .'. If yours is missing, ask the person for a connection that covers its client.');

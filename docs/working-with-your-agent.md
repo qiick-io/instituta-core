@@ -40,7 +40,7 @@ An agent cannot confirm its own work. Approval always happens in a signed-in bro
 
 ## Set it up
 
-1. In **Settings → API keys**, create a key, or connect your app and choose the permissions on the consent page. One key or connection for the organisation or a client is enough for proposing lessons in all its products. To also **receive** approved lessons, the agent needs a key or connection for the single product.
+1. In **Settings → API keys**, create a key, or connect your app and choose the permissions on the consent page. One key or connection for the organisation or a client is enough to propose and receive lessons in all its products. The agent then says which product it works on.
    - **Brain Read** is enough to read and to report gaps.
    - Add **Brain Write** to let the agent propose changes and lessons.
    - Add **Review with your agent (MCP tools)** to let it review with you. Only an owner of the scope can give this permission.
@@ -65,6 +65,8 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 **The agent never offers a review.** Its key needs **Review with your agent (MCP tools)**, and the creator of the key must still own the scope.
 
 **The agent does not propose lessons.** Check that the key covers the product, has Brain Write, and may use the `agent-lessons` folder, and that lesson proposals and the event are switched on for the product. A key for the organisation or a client also has to send the `product_id` of the product. The agent finds it in `instituta://me`, but it helps to name the product in your request. An app you connected follows the scope that was selected in the header when you approved it. You can also ask the agent to read `instituta://me`. Its `limits` say what is missing: the product, the switch or a limit that is reached.
+
+**The agent does not receive lessons.** Check that **Show approved lessons to agents** is on for the product. With a key for the organisation or a client, name exactly one product in your request, or ask the agent to send its `product_id`. The key also has to be able to read the task record behind the lesson.
 
 **The agent cannot select a product.** An agent can select only products inside the scope of its key: all of them for the organisation, those of one client, or a single product. Sharing a source gives other clients its content, not access to the products of its client. Create a key, or connect the app again, with the organisation or the right client selected.
 

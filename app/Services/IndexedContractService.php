@@ -319,7 +319,10 @@ final class IndexedContractService
 
         $suppliedSession = request()->attributes->get(ContractAuditService::SESSION_ATTRIBUTE);
         $recall = app(AgentLessonRecallService::class);
-        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $snapshot, $recall, $suppliedSession): array {
+        // A lesson belongs to one product. A broader credential reads it with its access narrowed to that product.
+        $lessonPerimeter = $lessonRecall?->productId === null ? $perimeter
+            : app(PerimeterScopeColumnsService::class)->withinProduct($perimeter, $lessonRecall->productId);
+        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $read->freeze === null) {
                 $vault = $this->snapshots()->latest($perimeter);
@@ -327,8 +330,8 @@ final class IndexedContractService
 
             [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding);
             $session = $vault !== null && $snapshot?->id === $vault->id ? $suppliedSession : null;
-            $lessons = $lessonRecall !== null && $apiKey !== null && $vault !== null
-                ? $recall->select($payload, $perimeter, $apiKey, $lessonRecall, $vault, $area, $session)
+            $lessons = $lessonRecall !== null && $apiKey !== null && $vault !== null && $lessonPerimeter !== null
+                ? $recall->select($payload, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session)
                 : [];
 
             return [$payload, $vault, $session, $lessons, $usage];
@@ -351,8 +354,8 @@ final class IndexedContractService
             ),
         );
 
-        if ($session !== null && $lessons !== []) {
-            $recall->append($payload, $session, $lessons, $perimeter);
+        if ($session !== null && $lessons !== [] && $lessonPerimeter !== null) {
+            $recall->append($payload, $session, $lessons, $lessonPerimeter);
         }
 
         $payload['response_token_estimate'] = TokenEstimator::forText((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -762,17 +765,7 @@ final class IndexedContractService
      */
     private function namedProductRanking(PerimeterData $perimeter, string $task, Builder $items, VaultReadData $read): ?ProductPolicyRankingData
     {
-        $words = static fn (string $text): string => ' '.trim((string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($text))).' ';
-        $taskWords = $words($task);
-        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
-
-        // Match the names first. Checking which products are visible expands the whole perimeter.
-        $namedIds = Product::query()->useWritePdo()
-            ->whereIn('company_id', Company::query()->where('organisation_id', $organisationId)->select('id'))->get(['id', 'name', 'slug'])
-            ->filter(static fn (Product $product): bool => str_contains($taskWords, $words($product->slug)) || str_contains($taskWords, $words($product->name)))
-            ->modelKeys();
-        $products = $namedIds === [] ? collect()
-            : app(BrainResolvedService::class)->visibleProducts($perimeter)->whereKey($namedIds)->get(['id', 'name', 'slug']);
+        $products = app(BrainResolvedService::class)->namedProducts($perimeter, $task);
         if ($products->isEmpty()) {
             return null;
         }

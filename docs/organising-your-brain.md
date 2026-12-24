@@ -272,7 +272,7 @@ Tell your agents: "If a mistake covered by a published lesson happens again, rep
 php artisan instituta:lesson-effect <product-uuid>
 ```
 
-The report divides repeated mistakes by all tasks of the same activity, over equally long periods before and after each approval, up to 90 days. A repeat enters the rate only when the report names a context session that started with the lesson's activity, once per session. Agents should therefore send `activity_type` when they start a task, or use a key bound to an activity. The current day is included and still incomplete. The report shows a rate only from 20 tasks per period, with its 95% interval. The case that created the lesson is left out. It also shows:
+The report divides repeated mistakes by all tasks of the same activity, over equally long periods before and after each approval, up to 90 days. A repeat enters the rate only when the report names a context session that started with the lesson's activity, once per session. Agents should therefore send `activity_type` when they start a task, or use a key bound to an activity. An agent with a key for the organisation or a client should also send `product_id`: a task that only names the product in its text is not counted, and neither is its repeat. The current day is included and still incomplete. The report shows a rate only from 20 tasks per period, with its 95% interval. The case that created the lesson is left out. It also shows:
 
 - **Not delivered** repeats, which point to recall, and **delivered before** repeats, which point to wording or compliance.
 - New mistakes that followed a lesson.
@@ -311,7 +311,7 @@ php artisan instituta:lesson-recall <product-uuid> on
 php artisan instituta:lesson-drafts <product-uuid> user_correction on --daily-limit=6
 ```
 
-A key or connection for the organisation or a client can propose lessons for every product it covers. It names the product in each lesson. Only a key for the single product receives approved lessons.
+A key or connection for the organisation or a client can propose and receive lessons, and report outcomes, for every product it covers. The agent names the product with `product_id`. It also receives approved lessons when the task text names exactly one of the products.
 
 Issue each participant a separate key with `brain:read` and `brain:write`, the `agent-lessons` path prefix and the narrowest prefixes and visibility needed for the supporting task records. Leave native publish, delete and source-management abilities off.
 

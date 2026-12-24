@@ -54,7 +54,7 @@ function broadProduct(Company $company, string $slug): Product
 function broadSwitches(Product $product, bool $isOn): void
 {
     app(SettingsContract::class)->set([
-        AgentLessonService::CAPTURE_ENABLED => $isOn, AgentLessonSignalEnum::UserCorrection->settingKey() => $isOn,
+        AgentLessonService::CAPTURE_ENABLED => $isOn, AgentLessonService::RECALL_ENABLED => $isOn, AgentLessonSignalEnum::UserCorrection->settingKey() => $isOn,
     ], ScopeRef::of('product', $product->id, test()->organisation->id));
 }
 
@@ -98,6 +98,42 @@ function broadLesson(array $record, array $overrides = []): array
         'evidence' => [$record], 'signal' => 'user_correction', 'occurrence_ref' => $record['item_id'],
         ...$overrides,
     ];
+}
+
+function broadApprove(User $user, AgentLesson $lesson): void
+{
+    $perimeter = app(BrainRequestScopeService::class)->forScope($user->principals()->sole(), ScopeTypeEnum::Product, $lesson->product_id);
+    $hash = app(BrainPerimeterActorResolverService::class)->forRecipient($user, fn () => app(AgentLessonService::class)->review($lesson, $perimeter)['review_hash']);
+    // A saved session would bring back the product of an earlier approval.
+    session()->invalidate();
+    test()->actingAs($user)->withSession([
+        SessionPerimeterService::SESSION_SCOPE_TYPE => 'product', SessionPerimeterService::SESSION_SCOPE_ID => $lesson->product_id,
+    ])->patch(route('review.proposals.update', $lesson->proposal_id), ['status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => $hash]);
+}
+
+/** A lesson that the only owner approved. */
+function broadPublished(Product $product): AgentLesson
+{
+    $id = broadTool(test()->wide, 'instituta_propose', broadLesson(broadRecord($product), ['product_id' => $product->id]))['structuredContent']['id'];
+    $lesson = AgentLesson::query()->where('proposal_id', $id)->sole();
+    broadApprove(test()->owner, $lesson);
+    expect(Proposal::query()->findOrFail($id)->status->value)->toBe('accepted');
+
+    return $lesson->refresh();
+}
+
+/** @param array<string, mixed> $arguments @return array<string, mixed> */
+function broadContext(string $key, array $arguments = []): array
+{
+    return broadTool($key, 'instituta_context', ['q' => 'Changing a shared query', ...$arguments])['structuredContent'];
+}
+
+/** @param array<string, mixed> $arguments @param array<string, mixed> $overrides */
+function broadOutcome(string $key, AgentLesson $lesson, string $session, string $task, array $arguments = [], array $overrides = []): string
+{
+    return broadTool($key, 'instituta_feedback', ['kind' => 'lesson_outcome', ...$arguments, 'lesson' => [
+        'lesson_id' => $lesson->id, 'outcome' => 'repeated', 'session' => $session, 'occurrence_ref' => $task, ...$overrides,
+    ]])['content'][0]['text'];
 }
 
 /** @return array<string, string> */
@@ -226,18 +262,10 @@ it('still needs another reviewer than the issuer of an organisation key', functi
     app(GrantOrganisationAccessAction::class)->execute($reviewer, $this->organisation, RoleEnum::Owner);
     $id = broadTool($this->wide, 'instituta_propose', broadLesson(broadRecord($this->alpha), ['product_id' => $this->alpha->id]))['structuredContent']['id'];
     $lesson = AgentLesson::query()->where('proposal_id', $id)->sole();
-    $decide = function (User $user) use ($lesson): void {
-        $principal = $user->principals()->sole();
-        $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Product, $lesson->product_id);
-        $hash = app(BrainPerimeterActorResolverService::class)->forRecipient($user, fn () => app(AgentLessonService::class)->review($lesson, $perimeter)['review_hash']);
-        $this->actingAs($user)->withSession([
-            SessionPerimeterService::SESSION_SCOPE_TYPE => 'product', SessionPerimeterService::SESSION_SCOPE_ID => $lesson->product_id,
-        ])->patch(route('review.proposals.update', $lesson->proposal_id), ['status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => $hash]);
-    };
 
-    $decide($this->owner);
+    broadApprove($this->owner, $lesson);
     expect(Proposal::query()->findOrFail($id)->status->value)->toBe('open');
-    $decide($reviewer);
+    broadApprove($reviewer, $lesson);
     expect(Proposal::query()->findOrFail($id)->status->value)->toBe('accepted');
 });
 
@@ -247,4 +275,66 @@ it('stops covering a product that moved to another client', function (): void {
     DB::table('products')->where('id', $this->alpha->id)->update(['company_id' => $this->gamma->company_id]);
 
     expect(broadTool($key, 'instituta_propose', broadLesson($record, ['product_id' => $this->alpha->id]))['content'][0]['text'])->toContain('[out_of_perimeter]');
+});
+
+it('gives a broader key the lessons of the product it selects or names, and of no other', function (): void {
+    $alpha = broadPublished($this->alpha);
+    $gamma = broadPublished($this->gamma);
+    $client = broadKey(ScopeTypeEnum::Company, $this->client->id);
+    $ids = fn (string $key, array $arguments = []): array => array_column(broadContext($key, $arguments)['lessons'] ?? [], 'lesson_id');
+
+    expect($ids($this->wide, ['product_id' => $this->alpha->id]))->toBe([$alpha->id])
+        ->and($ids($this->wide, ['product_id' => $this->gamma->id]))->toBe([$gamma->id])
+        ->and($ids($client, ['product_id' => $this->alpha->id]))->toBe([$alpha->id])
+        ->and($ids($this->wide, ['product_id' => $this->beta->id]))->toBe([])
+        // Without a selection the task has to name exactly one product that the key covers.
+        ->and($ids($this->wide))->toBe([])
+        ->and($ids($this->wide, ['q' => 'Changing a shared query in Alpha']))->toBe([$alpha->id])
+        ->and($ids($this->wide, ['q' => 'Changing a shared query in Alpha and Gamma']))->toBe([])
+        ->and($ids($client, ['q' => 'Changing a shared query in Gamma']))->toBe([])
+        ->and($ids(broadKey(ScopeTypeEnum::Product, $this->alpha->id)))->toBe([$alpha->id])
+        ->and(broadContext($this->wide, ['q' => 'Changing a shared query in Alpha'])['agent_duties']['how'])->toContain('Send product_id '.$this->alpha->id)
+        ->and(broadTool($client, 'instituta_context', ['q' => 'Changing a shared query', 'product_id' => $this->gamma->id])['content'][0]['text'])->toContain('[validation_failed]');
+
+    $read = fn (string $key, AgentLesson $lesson): array => broadTool($key, 'instituta_read', ['id' => $lesson->item_id, 'anchor' => AgentLessonService::ANCHOR]);
+    expect($read($this->wide, $alpha)['content'][0]['text'])->toContain($alpha->takeaway)
+        ->and($read($client, $gamma)['content'][0]['text'])->toBe('{"section":null}');
+
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => false], ScopeRef::of('product', $this->alpha->id, $this->organisation->id));
+    expect($ids($this->wide, ['product_id' => $this->alpha->id]))->toBe([]);
+});
+
+it('withholds a lesson from a broader key that cannot read its task record', function (): void {
+    broadPublished($this->alpha);
+    $limited = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons']);
+    $allowed = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons', 'tasks']);
+
+    expect(broadContext($limited, ['product_id' => $this->alpha->id]))->not->toHaveKey('lessons')
+        ->and(broadContext($allowed, ['product_id' => $this->alpha->id]))->toHaveKey('lessons');
+});
+
+it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {
+    $lesson = broadPublished($this->alpha);
+    $client = broadKey(ScopeTypeEnum::Company, $this->client->id);
+    $tasks = array_map(fn (string $name): string => broadRecord($this->alpha, 'tasks/'.$name.'.md')['item_id'], ['one' => 'one', 'two' => 'two']);
+    $foreign = broadRecord($this->gamma)['item_id'];
+    $unserved = broadContext($this->wide)['session'];
+    $served = broadContext($this->wide, ['product_id' => $this->alpha->id])['session'];
+
+    expect(broadOutcome($this->wide, $lesson, $unserved, $tasks['one']))->toContain('[validation_failed]', 'product_id is missing')
+        ->and(broadOutcome($this->wide, $lesson, $unserved, $tasks['one'], ['product_id' => $this->beta->id]))->toContain('[not_found]')
+        // A session of another credential neither works nor tells which product the lesson is in.
+        ->and(broadOutcome($client, $lesson, $served, $tasks['one']))->toContain('[validation_failed]', 'product_id is missing')
+        ->and(broadOutcome($client, $lesson, $served, $tasks['one'], ['product_id' => $this->alpha->id]))->toContain('[not_found]')
+        ->and(broadOutcome($client, $lesson, $served, $tasks['one'], ['product_id' => $this->gamma->id]))->toContain('[out_of_perimeter]')
+        ->and(broadOutcome($this->wide, $lesson, $served, $foreign, [], ['was_delivered_first' => true]))->toContain('[not_found]');
+    $this->assertDatabaseEmpty('agent_lesson_outcomes');
+
+    expect(broadOutcome($this->wide, $lesson, $unserved, $tasks['one'], ['product_id' => $this->alpha->id]))->toContain('recorded')
+        ->and(broadOutcome($this->wide, $lesson, $served, $tasks['two'], [], ['was_delivered_first' => true]))->toContain('recorded')
+        ->and(broadOutcome(broadKey(ScopeTypeEnum::Product, $this->alpha->id), $lesson, $served, $tasks['two']))->toContain('[not_found]');
+    expect(DB::table('agent_lesson_outcomes')->orderBy('delivery')->pluck('delivery')->all())->toBe(['delivered_before', 'not_delivered']);
+
+    broadSwitches($this->alpha, false);
+    expect(broadOutcome($this->wide, $lesson, $served, $tasks['two'], ['product_id' => $this->alpha->id]))->toContain('[out_of_perimeter]', 'Lesson proposals are off for this product');
 });

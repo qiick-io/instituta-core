@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Models\Company;
 use App\Models\Item;
 use App\Models\Product;
 use App\Services\Authorization\BrainPerimeterQueryService;
@@ -13,8 +14,10 @@ use App\Services\Authorization\BrainPerimeterViewsService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Authorization\SharedSourceReadService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Arr;
+use SensitiveParameter;
 
 /**
  * Human UI resolved view: product > company > organisation keys with origin.
@@ -37,6 +40,26 @@ final class BrainResolvedService
             ->all();
 
         return $products;
+    }
+
+    /**
+     * The visible products whose name or slug the task contains as whole words.
+     *
+     * @return Collection<int, Product>
+     */
+    public function namedProducts(PerimeterData $perimeter, #[SensitiveParameter] string $task): Collection
+    {
+        $words = static fn (string $text): string => ' '.trim((string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($text))).' ';
+        $taskWords = $words($task);
+        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+
+        // Match the names first. Checking which products are visible expands the whole perimeter.
+        $namedIds = Product::query()->useWritePdo()
+            ->whereIn('company_id', Company::query()->where('organisation_id', $organisationId)->select('id'))->get(['id', 'name', 'slug'])
+            ->filter(static fn (Product $product): bool => str_contains($taskWords, $words($product->slug)) || str_contains($taskWords, $words($product->name)))
+            ->modelKeys();
+
+        return $namedIds === [] ? new Collection : $this->visibleProducts($perimeter)->whereKey($namedIds)->get(['id', 'name', 'slug']);
     }
 
     /** @return Builder<Product> */
