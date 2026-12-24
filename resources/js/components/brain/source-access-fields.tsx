@@ -2,11 +2,15 @@ import type { RefObject } from 'react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DatePicker } from '@/components/admin/date-picker';
-import InputError from '@/components/input-error';
 import { PasswordInput } from '@/components/password-input';
 import { GitCredentialHostGuide } from '@/components/settings/git-credential-host-guide';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
+import {
+    Field,
+    FieldDescription,
+    FieldError,
+    FieldLabel,
+} from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import type { SourceKind } from './source-onboarding-fields';
@@ -88,7 +92,11 @@ export function SourceAccessFields({
                         readOnly={isLocationLocked}
                         required
                         aria-invalid={Boolean(locationError)}
-                        aria-describedby={`${locationId}-help`}
+                        aria-describedby={
+                            locationError
+                                ? `${locationId}-error ${locationId}-help`
+                                : `${locationId}-help`
+                        }
                         onChange={(event) =>
                             onLocationChange(event.target.value)
                         }
@@ -114,7 +122,9 @@ export function SourceAccessFields({
                                 : 'brain.sources.wizard.linkHelp',
                         )}
                     </FieldDescription>
-                    <InputError message={locationError} />
+                    <FieldError id={`${locationId}-error`}>
+                        {locationError}
+                    </FieldError>
                 </Field>
             </section>
             {connectionHost ? (
@@ -142,12 +152,24 @@ export function SourceAccessFields({
                                     owner={connectionOwner ?? undefined}
                                 />
                                 {kind === 'git' ? (
-                                    <Field>
+                                    <Field
+                                        data-invalid={
+                                            errors.username ? true : undefined
+                                        }
+                                    >
                                         <FieldLabel htmlFor={usernameId}>
                                             {t('brain.sources.wizard.username')}
                                         </FieldLabel>
                                         <Input
                                             id={usernameId}
+                                            aria-invalid={Boolean(
+                                                errors.username,
+                                            )}
+                                            aria-describedby={
+                                                errors.username
+                                                    ? `${usernameId}-error`
+                                                    : undefined
+                                            }
                                             value={username}
                                             onChange={(event) =>
                                                 onUsernameChange(
@@ -156,15 +178,27 @@ export function SourceAccessFields({
                                             }
                                             autoComplete="off"
                                         />
-                                        <InputError message={errors.username} />
+                                        <FieldError id={`${usernameId}-error`}>
+                                            {errors.username}
+                                        </FieldError>
                                     </Field>
                                 ) : null}
-                                <Field>
+                                <Field
+                                    data-invalid={
+                                        errors.secret ? true : undefined
+                                    }
+                                >
                                     <FieldLabel htmlFor={secretId}>
                                         {t('brain.sources.wizard.token')}
                                     </FieldLabel>
                                     <PasswordInput
                                         id={secretId}
+                                        aria-invalid={Boolean(errors.secret)}
+                                        aria-describedby={
+                                            errors.secret
+                                                ? `${secretId}-error`
+                                                : undefined
+                                        }
                                         name="secret"
                                         value={secret}
                                         disabled={isBusy}
@@ -175,7 +209,9 @@ export function SourceAccessFields({
                                         required
                                         minLength={8}
                                     />
-                                    <InputError message={errors.secret} />
+                                    <FieldError id={`${secretId}-error`}>
+                                        {errors.secret}
+                                    </FieldError>
                                 </Field>
                                 {expiresAt !== null ? (
                                     <DatePicker

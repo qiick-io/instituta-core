@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Models\BrainArea;
+use Illuminate\Support\Facades\Lang;
 
 /** Reads the names an organisation gave its areas (#796). */
 final readonly class BrainAreaService
@@ -36,6 +37,12 @@ final readonly class BrainAreaService
     {
         /** @var array<string, string> */
         return BrainArea::query()->where('organisation_id', $organisationId)->orderBy('key')->pluck('name', 'key')->all();
+    }
+
+    /** What a server-searched picker shows: the name an owner gave, then the translated built-in area, then the key. */
+    public function label(string $area, ?string $name): string
+    {
+        return $name ?? (Lang::has('areas.'.$area) ? (string) __('areas.'.$area) : $area);
     }
 
     /** Whether this reader sees areas that have a name and no visible content. */

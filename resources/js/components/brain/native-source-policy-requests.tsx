@@ -3,10 +3,9 @@ import { useForm } from '@inertiajs/react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import NativeSourcePolicyController from '@/actions/App/Http/Controllers/Brain/NativeSourcePolicyController';
-import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 
 export type NativeSourcePolicyRequestData = {
     id: string;
@@ -73,6 +72,7 @@ function RequestForm({
         <form
             aria-labelledby={id}
             className="grid gap-3 rounded-md border p-4"
+            noValidate
             onSubmit={(event) => {
                 event.preventDefault();
                 const button = (event.nativeEvent as SubmitEvent).submitter;
@@ -92,16 +92,28 @@ function RequestForm({
                 })}
             </h3>
             {requiresName && (
-                <>
-                    <Label htmlFor={`${id}-source-name`}>
+                <Field
+                    data-invalid={
+                        form.errors.source_name_confirmation ? true : undefined
+                    }
+                >
+                    <FieldLabel htmlFor={`${id}-source-name`}>
                         {t('brain.proposals.publishing.sourceName', {
                             name: request.sourceName,
                         })}
-                    </Label>
+                    </FieldLabel>
                     <Input
                         id={`${id}-source-name`}
                         name="source_name_confirmation"
                         value={form.data.source_name_confirmation}
+                        aria-invalid={Boolean(
+                            form.errors.source_name_confirmation,
+                        )}
+                        aria-describedby={
+                            form.errors.source_name_confirmation
+                                ? `${id}-source-name-error`
+                                : undefined
+                        }
                         onChange={(event) =>
                             form.setData(
                                 'source_name_confirmation',
@@ -109,12 +121,12 @@ function RequestForm({
                             )
                         }
                     />
-                    <InputError
-                        message={form.errors.source_name_confirmation}
-                    />
-                </>
+                    <FieldError id={`${id}-source-name-error`}>
+                        {form.errors.source_name_confirmation}
+                    </FieldError>
+                </Field>
             )}
-            <InputError message={form.errors.policy_request_id} />
+            <FieldError>{form.errors.policy_request_id}</FieldError>
             <div className="flex flex-wrap gap-2">
                 <Button
                     type="submit"
