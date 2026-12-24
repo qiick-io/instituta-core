@@ -337,7 +337,7 @@ Native creates accept ASCII uppercase in portable relative Markdown paths. The s
 
 Send an optional HTTP `Idempotency-Key` UUID to retry a batch safely. Resend the same documents in the same order. JSON formatting and the JSON-RPC message ID can change. One credential can replay only its own batch in its current perimeter, and a different batch with the same key returns `idempotency_payload_mismatch`. Replays report the current review outcome, including `applied_after_review` and `rejected_after_review`. A refused initial submission leaves the key free for another submission. On successful publication, `trust` reports the native revision's trust capped by the current store, including in each per-document result. Open documents report `untrusted` until publication.
 
-**MCP lesson capture.** Send `kind: "lesson"` and the fields below. Describe the process and omit names and personal details.
+**MCP lesson capture.** Send `kind: "lesson"` and the fields below. Leave out the fields of other proposals, such as `action`, `title`, `path` and `body`: the server sets them, and a lesson that carries one is refused with the list of accepted fields. Describe the process and omit names and personal details.
 
 | Field | Value |
 | --- | --- |
