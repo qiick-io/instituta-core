@@ -318,4 +318,15 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     {
         return UserGroup::groupsFor($this);
     }
+
+    /**
+     * Sends the mail after the response, so a slow mail server does not tell a known address from an
+     * unknown one. The token never reaches the queue.
+     *
+     * @param  string  $token
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        defer(fn () => parent::sendPasswordResetNotification($token));
+    }
 }
