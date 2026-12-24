@@ -560,7 +560,7 @@ The server computes each summary from the diff and stored records:
 - `can_decide` and `blocked_reason` (`four_eyes`, `permission`, `expired`, `change_unavailable`) apply to the person who created the key. `batchable` is false for a high risk. `change_unavailable` means that the complete change cannot be shown here, so it is decided on its proposal page or in the repository. With `permission`, the summary and the diff contain no changed text.
 - A document batch is one entry with the highest risk of its `documents`.
 - A lesson draft has no risk level. One whose task record or pinned evidence the key or its creator cannot read, or whose evidence changed, is left out: it is decided on its own page. So is the removal of a published lesson. `blocked_reason` is `four_eyes`, `lesson_issuer` (the person's own key proposed it and someone else can approve it), `permission` or `expired`. `lesson_issuer` and `expired` still allow a rejection.
-- Hidden characters are written as `\u{202E}`. In a diff, a `skipped` line holds the number of unchanged lines left out, and a `file` line names the document of a batch.
+- Hidden characters are written as `\u{202E}`, also in lesson texts and the titles of their evidence. In a diff, a `skipped` line holds the number of unchanged lines left out, and a `file` line names the document of a batch.
 
 | Risk | Reasons |
 |---|---|

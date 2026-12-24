@@ -188,7 +188,7 @@ final readonly class PrepareReviewDecisionsAction
             'decision' => $decision->decision->value,
             'summary' => match (true) {
                 $gapReport !== null => (string) __('Dismisses the report “:summary”.', ['summary' => $this->scan->visible($gapReport->summary)]),
-                $lesson !== null => (string) __('Agent lesson: “:takeaway”', ['takeaway' => $this->scan->visible($lesson['draft']['text']['takeaway'])]),
+                $lesson !== null => (string) __('Agent lesson: “:takeaway”', ['takeaway' => $lesson['draft']['text']['takeaway']]),
                 default => $review['summary']['sentence'] ?? null,
             },
             'risk' => $review['summary']['risk'] ?? null,

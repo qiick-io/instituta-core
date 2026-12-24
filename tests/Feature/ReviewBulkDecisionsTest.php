@@ -20,6 +20,7 @@ use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use App\Services\AgentLessonService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -192,6 +193,23 @@ it('keeps the issuer rule and four-eyes for lessons in a set', function (): void
     selectRows('reject', [$lesson])->assertSessionHasNoErrors();
     confirmBulk(ReviewDecisionSet::query()->sole()->id)->assertSessionHasNoErrors();
     expect($lesson->fresh()->status)->toBe(ProposalStatusEnum::Rejected)->and(AgentLesson::query()->count())->toBe(0);
+});
+
+it('writes out hidden characters in a lesson for the agent and on the page', function (): void {
+    $lesson = bulkLesson('Include the condition.');
+    // Intake refuses these characters today, so they stand for older rows and for a gap in that check.
+    AgentLesson::query()->update(['situation' => "A\u{200B}b", 'what_happened' => "C\u{2066}d", 'takeaway' => "Keep\u{202E} checks"]);
+    DB::table('item_revisions')->where('id', $this->evidence['revision_id'])->update(['metadata->item->title' => "Ticket\u{202E}1"]);
+    $shown = ['situation' => 'A\u{200B}b', 'what_happened' => 'C\u{2066}d', 'takeaway' => 'Keep\u{202E} checks'];
+
+    $listed = gapTool('instituta_reviews', ['type' => 'lesson'])['lessons'][0];
+    expect($listed)->toMatchArray($shown)->and($listed['evidence'][0]['title'])->toBe('Ticket\u{202E}1');
+    $prepared = gapTool('instituta_review_prepare', ['decisions' => [['proposal_id' => $lesson->id, 'decision' => 'reject']]]);
+    expect($prepared['entries'][0]['summary'])->toContain($shown['takeaway']);
+
+    bulkReviewer();
+    $entry = $this->get(route('review.decisions.show', $prepared['decision_set_id']))->viewData('page')['props']['decisionSet']['entries'][0];
+    expect($entry['lesson'])->toMatchArray($shown)->and($entry['lesson']['evidence'][0]['title'])->toBe('Ticket\u{202E}1');
 });
 
 it('applies nothing when a lesson changed, expired or lost its evidence after it was selected', function (Closure $change): void {

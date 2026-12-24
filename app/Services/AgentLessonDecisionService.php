@@ -25,6 +25,7 @@ final readonly class AgentLessonDecisionService
         private AgentLessonService $lessons,
         private ReviewEligibilityService $eligibility,
         private NativePublishingPolicyService $policy,
+        private ProposalTextScanService $scan,
     ) {}
 
     /**
@@ -52,6 +53,11 @@ final readonly class AgentLessonDecisionService
 
             $reviewHash = $text['review_hash'];
             unset($text['review_hash']);
+            // Written out for the agent and the person alike. The hash and the approval keep the stored bytes.
+            foreach (['situation', 'what_happened', 'takeaway'] as $field) {
+                $text[$field] = $this->scan->visible($text[$field]);
+            }
+            $text['evidence'] = array_map(fn (array $record): array => [...$record, 'title' => $this->scan->visible($record['title'])], $text['evidence']);
             $drafts[$entry->id] = [
                 'lesson' => $lesson,
                 'text' => $text,
