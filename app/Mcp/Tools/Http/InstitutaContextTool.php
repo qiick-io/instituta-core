@@ -6,7 +6,6 @@ namespace App\Mcp\Tools\Http;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
-use App\Brain\Support\TokenEstimator;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonRecallData;
 use App\Enums\AgentLessonSignalEnum;
@@ -52,7 +51,7 @@ class InstitutaContextTool extends Tool
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
             'product_id' => $schema->string()->description('Product UUID from instituta://me. Send it when this connection covers more than one product: approved lessons and lesson duties belong to one product.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
-            'budget' => $schema->integer()->description('Token budget (default 4000, 500 to 16000)')->nullable(),
+            'budget' => $schema->integer()->description('Token budget for the whole answer (default 4000, 500 to 16000)')->nullable(),
             'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity.')->nullable(),
             'lesson_focus' => $schema->string()->description('Short description of a step or failure for lesson matching only. Omit secrets and personal details.')->nullable(),
         ];
@@ -161,7 +160,9 @@ class InstitutaContextTool extends Tool
                 $selectedId = $this->brain->contract()->productIdForSelector($perimeter, $productId);
                 $lessonProductId = $selectedId ?? $this->namedProductId($perimeter, $query);
 
-                return $this->withBriefing($isTaskStart, $lessonProductId, $this->brain->contract()->context(
+                $briefing = $isTaskStart ? $this->briefing->forTask($perimeter, $this->brain->apiKey(), $lessonProductId) : [];
+
+                return $this->withBriefing($briefing, $this->brain->contract()->context(
                     $perimeter,
                     $this->brain->apiKey(),
                     $query,
@@ -171,6 +172,7 @@ class InstitutaContextTool extends Tool
                     $snapshot,
                     embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
                     lessonRecall: new AgentLessonRecallData($activity, $focus, $lessonProductId),
+                    reservedTokens: $briefing === [] ? 0 : IndexedContractService::responseTokens($briefing),
                 ));
             });
         } catch (McpDatabaseTimeoutException|PDOException $exception) {
@@ -191,18 +193,18 @@ class InstitutaContextTool extends Tool
     }
 
     /**
+     * @param  array<string, mixed>  $briefing
      * @param  array<string, mixed>  $pack
      * @return array<string, mixed>
      */
-    private function withBriefing(bool $isTaskStart, ?string $productId, array $pack): array
+    private function withBriefing(array $briefing, array $pack): array
     {
-        $briefing = $isTaskStart ? $this->briefing->forTask($this->brain->perimeter(), $this->brain->apiKey(), $productId) : [];
         if ($briefing === []) {
             return $pack;
         }
 
         $pack = [...$pack, ...$briefing];
-        $pack['response_token_estimate'] = TokenEstimator::forText((string) json_encode($pack, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $pack['response_token_estimate'] = IndexedContractService::responseTokens($pack);
 
         return $pack;
     }

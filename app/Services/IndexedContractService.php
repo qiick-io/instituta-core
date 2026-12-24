@@ -44,6 +44,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Enumerable;
 use Illuminate\Support\Facades\Crypt;
@@ -92,6 +93,9 @@ final class IndexedContractService
     private const int CONTEXT_RULE_LIMIT = 5;
 
     private const int CONTEXT_OMITTED_PER_KIND_LIMIT = 5;
+
+    /** The snapshot, session and estimate fields that join the pack after it is fitted. */
+    private const int CONTEXT_ENVELOPE_TOKENS = 60;
 
     private const string NO_RELEVANT_RESULTS = 'No relevant results found.';
 
@@ -296,10 +300,11 @@ final class IndexedContractService
 
     /**
      * A ready-to-use context pack for a task in one call (#224), instead of search, outline and
-     * section reads one after the other. Relevant must statements can exceed the estimated
-     * budget. Other material is budgeted and the pack identifies omissions for follow-up reads.
-     * One audit row lists every item included.
+     * section reads one after the other. The budget covers the serialized answer. Relevant must
+     * statements and the first section can exceed it. Other material gives way, and the pack
+     * identifies omissions for follow-up reads. One audit row lists every item included.
      *
+     * @param  int  $reservedTokens  What the caller adds to the answer after this call.
      * @return array<string, mixed>
      *
      * @throws RuntimeException When a keyword search driver is unavailable.
@@ -314,7 +319,9 @@ final class IndexedContractService
         ?VaultVersion $snapshot = null,
         ?int $embeddingTimeoutSeconds = null,
         ?AgentLessonRecallData $lessonRecall = null,
+        int $reservedTokens = 0,
     ): array {
+        $budget = max(self::CONTEXT_MIN_BUDGET, min(self::CONTEXT_MAX_BUDGET, $budget));
         $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
 
         $suppliedSession = request()->attributes->get(ContractAuditService::SESSION_ATTRIBUTE);
@@ -322,21 +329,25 @@ final class IndexedContractService
         // A lesson belongs to one product. A broader credential reads it with its access narrowed to that product.
         $lessonPerimeter = $lessonRecall?->productId === null ? $perimeter
             : app(PerimeterScopeColumnsService::class)->withinProduct($perimeter, $lessonRecall->productId);
-        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession): array {
+        $reservedTokens += self::CONTEXT_ENVELOPE_TOKENS;
+        $lessonTokens = $lessonRecall !== null && $lessonPerimeter?->scopeType === ScopeTypeEnum::Product ? AgentLessonRecallService::maximumTokens($budget) : 0;
+        $lessonRoom = static fn (array $pack): int => min($lessonTokens, $budget - $reservedTokens - self::responseTokens($pack));
+        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $read->freeze === null) {
                 $vault = $this->snapshots()->latest($perimeter);
             }
 
-            [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding);
+            [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens);
             $session = $vault !== null && $snapshot?->id === $vault->id ? $suppliedSession : null;
             $lessons = $lessonRecall !== null && $apiKey !== null && $vault !== null && $lessonPerimeter !== null
-                ? $recall->select($payload, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session)
+                ? $recall->select($payload, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $lessonRoom($payload))
                 : [];
 
             return [$payload, $vault, $session, $lessons, $usage];
         }, $embeddingTimeoutSeconds);
 
+        $remainingLessonTokens = $lessonRoom($payload);
         if ($vault !== null) {
             $payload['snapshot'] = $vault->label;
             $session = $apiKey === null ? null : ($session ?? $this->snapshots()->mint($perimeter, $apiKey, $vault));
@@ -355,12 +366,18 @@ final class IndexedContractService
         );
 
         if ($session !== null && $lessons !== [] && $lessonPerimeter !== null) {
-            $recall->append($payload, $session, $lessons, $lessonPerimeter);
+            $recall->append($payload, $session, $lessons, $lessonPerimeter, $remainingLessonTokens);
         }
 
-        $payload['response_token_estimate'] = TokenEstimator::forText((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $payload['response_token_estimate'] = self::responseTokens($payload);
 
         return $payload;
+    }
+
+    /** @param array<string, mixed> $payload */
+    public static function responseTokens(array $payload): int
+    {
+        return TokenEstimator::forText((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
     /** @return array{0: array<string, mixed>, 1: BrainCallUsageData} */
@@ -372,10 +389,10 @@ final class IndexedContractService
         int $budget,
         VaultReadData $read,
         ?QueryEmbeddingData $embedding,
+        int $reservedTokens,
     ): array {
-        $budget = max(self::CONTEXT_MIN_BUDGET, min(self::CONTEXT_MAX_BUDGET, $budget));
         $tokensUsed = 0;
-        $visibilities = [];
+        $resolvedVisibilities = [];
         $resolvedEntries = [];
         $sections = [];
         $omitted = [];
@@ -386,6 +403,18 @@ final class IndexedContractService
             if ($omittedCounts[$kind] <= self::CONTEXT_OMITTED_PER_KIND_LIMIT) {
                 $omitted[] = $entry;
             }
+        };
+
+        $deferResolved = static function (array $entry) use ($defer): void {
+            $defer(['kind' => 'resolved_entry', ...Arr::only($entry, ['trust', 'resolution_key', 'policy_scope', 'overridden_for_product']),
+                'path' => $entry['citation']['path'], 'token_estimate' => TokenEstimator::forText((string) json_encode($entry))]);
+        };
+        $deferRule = static function (array $rule, string $reason) use ($defer): void {
+            $defer([
+                'kind' => 'rule', 'item' => $rule['item'], 'path' => $rule['citation']['path'],
+                'severity' => $rule['severity'], 'trust' => $rule['trust'], 'policy_scope' => $rule['policy_scope'],
+                'reason' => $reason, 'token_estimate' => TokenEstimator::forText((string) json_encode($rule)),
+            ]);
         };
 
         $visibleProduct = $productId === null ? null : $this->visibleProduct($perimeter, $productId);
@@ -436,9 +465,11 @@ final class IndexedContractService
         }
 
         $retrievalBudget = $productId === null ? min($budget, self::CONTEXT_RETRIEVAL_MAX_TOKENS) : $budget;
+        // Only the text of the best match has to fit. Its citation may exceed a small budget, because a weaker match helps less.
+        $largestSection = min(self::CONTEXT_RETRIEVAL_MAX_TOKENS, max(self::CONTEXT_MIN_SECTION_TOKENS, $budget - $reservedTokens));
         $summaryBudget = $retrievalBudget;
         foreach ($hits as $hit) {
-            if ($hit['token_estimate'] <= min($retrievalBudget, self::CONTEXT_RETRIEVAL_MAX_TOKENS)) {
+            if ($hit['token_estimate'] <= $largestSection) {
                 $summaryBudget -= $hit['token_estimate'];
 
                 break;
@@ -451,11 +482,7 @@ final class IndexedContractService
             $cost = TokenEstimator::forText((string) json_encode($rule));
             $hasReachedRuleLimit = count($rules) >= self::CONTEXT_RULE_LIMIT;
             if ($hasReachedRuleLimit || ($rule['severity'] !== RuleSeverityEnum::Must->value && $tokensUsed + $cost > $summaryBudget)) {
-                $defer([
-                    'kind' => 'rule', 'item' => $rule['item'], 'path' => $rule['citation']['path'],
-                    'severity' => $rule['severity'], 'trust' => $rule['trust'], 'policy_scope' => $rule['policy_scope'],
-                    'reason' => $hasReachedRuleLimit ? 'rule_limit' : 'budget', 'token_estimate' => $cost,
-                ]);
+                $deferRule($rule, $hasReachedRuleLimit ? 'rule_limit' : 'budget');
 
                 continue;
             }
@@ -478,15 +505,14 @@ final class IndexedContractService
             $cost = TokenEstimator::forText((string) json_encode($oneLiner));
 
             if ($tokensUsed + $cost > $summaryBudget) {
-                $defer(['kind' => 'resolved_entry', 'trust' => $productEntry['trust'], 'resolution_key' => $productEntry['resolution_key'], 'path' => $productEntry['origin']['path'],
-                    'policy_scope' => $productEntry['policy_scope'], 'overridden_for_product' => $productEntry['overridden_for_product'], 'token_estimate' => $cost]);
+                $deferResolved($oneLiner);
 
                 continue;
             }
 
             $tokensUsed += $cost;
             $resolvedEntries[] = $oneLiner;
-            $visibilities[] = VisibilityEnum::from($productEntry['visibility']);
+            $resolvedVisibilities[] = VisibilityEnum::from($productEntry['visibility']);
         }
 
         $hitItems = $items
@@ -509,7 +535,8 @@ final class IndexedContractService
                 && $estimatedTokens - $tokensUsed >= self::CONTEXT_MIN_SECTION_TOKENS
                 && $score < self::CONTEXT_MIN_RELEVANCE_RATIO * $firstIncludedScore;
             $hasReachedSectionLimit = $productId === null && count($sectionRequests) >= self::CONTEXT_UNSCOPED_SECTION_LIMIT;
-            if ($hasReachedRelevanceCutoff || $hasReachedSectionLimit || $estimatedTokens + $hit['token_estimate'] > $retrievalBudget
+            if ($hasReachedRelevanceCutoff || $hasReachedSectionLimit || $hit['token_estimate'] > $largestSection
+                || $estimatedTokens + $hit['token_estimate'] > $retrievalBudget
                 || $estimatedTokens - $tokensUsed + $hit['token_estimate'] > self::CONTEXT_RETRIEVAL_MAX_TOKENS) {
                 $defer([
                     'kind' => 'section', 'trust' => $hit['trust'], 'item' => $hit['id'], 'anchor' => $anchor,
@@ -548,7 +575,6 @@ final class IndexedContractService
             }
 
             $trust = $this->trust($item);
-            $tokensUsed += $section->token_estimate;
             $sections[] = [
                 'item' => $item->id,
                 'stable_key' => $item->stable_key,
@@ -570,6 +596,45 @@ final class IndexedContractService
             ];
         }
 
+        $freeze = $this->freezeMeta($read->freeze);
+        $response = static function () use ($q, $area, $productId, $modeUsed, $budget, &$rules, &$resolvedEntries, &$sections, &$omitted, &$omittedCounts, $searchMessage, $freeze): array {
+            $entryTokens = static fn (array $entry): int => TokenEstimator::forText((string) json_encode($entry));
+
+            return [
+                'q' => $q,
+                'area' => $area,
+                'product_id' => $productId,
+                'mode' => $modeUsed,
+                'budget' => $budget,
+                'token_estimate' => array_sum(array_map($entryTokens, [...$rules, ...$resolvedEntries])) + array_sum(array_column($sections, 'token_estimate')),
+                'rules' => $rules,
+                'resolved' => $resolvedEntries,
+                'sections' => $sections,
+                'omitted' => $omitted,
+                'omitted_count' => array_sum($omittedCounts),
+                ...$searchMessage,
+                ...$freeze,
+            ];
+        };
+
+        // Citations and omissions count too. The least specific material gives way first, and what must stay can exceed the budget.
+        while (self::responseTokens($response()) > $budget - $reservedTokens) {
+            if ($resolvedEntries !== []) {
+                array_pop($resolvedVisibilities);
+                $deferResolved(array_pop($resolvedEntries));
+            } elseif (count($omitted) > 1) {
+                array_pop($omitted);
+            } elseif (count($sections) > 1) {
+                $section = array_pop($sections);
+                $defer(['kind' => 'section', ...Arr::only($section, ['trust', 'item', 'anchor', 'title', 'token_estimate', 'policy_scope', 'overridden_for_product']), 'reason' => 'budget']);
+            } elseif ($rules !== [] && array_last($rules)['severity'] !== RuleSeverityEnum::Must->value) {
+                $deferRule(array_pop($rules), 'budget');
+            } else {
+                break;
+            }
+        }
+
+        $visibilities = $resolvedVisibilities;
         $usedSections = BrainCallUsageData::sectionKeys([
             // A rule is only projected when its statement is the whole item.
             ...array_map(static fn (array $rule): array => [$rule['item'], null], $rules),
@@ -588,21 +653,7 @@ final class IndexedContractService
             $resultKind === BrainResultKindEnum::Empty ? null : $this->isLowRelevance($modeUsed, $hits),
         );
 
-        return [[
-            'q' => $q,
-            'area' => $area,
-            'product_id' => $productId,
-            'mode' => $modeUsed,
-            'budget' => $budget,
-            'token_estimate' => $tokensUsed,
-            'rules' => $rules,
-            'resolved' => $resolvedEntries,
-            'sections' => $sections,
-            'omitted' => $omitted,
-            'omitted_count' => array_sum($omittedCounts),
-            ...$searchMessage,
-            ...$this->freezeMeta($read->freeze),
-        ], $usage];
+        return [$response(), $usage];
     }
 
     /**

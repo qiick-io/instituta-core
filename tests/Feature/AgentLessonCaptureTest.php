@@ -655,6 +655,27 @@ it('limits delivery count, issuer slots and the available pack budget', function
     $this->assertDatabaseCount('agent_lesson_deliveries', 2);
 });
 
+it('fits the whole answer in the budget and keeps room for a lesson beside many resolved entries', function (int $budget): void {
+    $policies = Source::factory()->create(['organisation_id' => $this->organisation->id, 'trust_level' => TrustLevelEnum::Authoritative]);
+    foreach (range(1, 40) as $number) {
+        Item::factory()->create([
+            'source_id' => $policies->id, 'company_id' => null, 'product_id' => null, 'trust_level' => TrustLevelEnum::Authoritative,
+            'resolution_key' => 'policy.entry-'.$number, 'title' => 'Policy entry '.$number, 'summary' => str_repeat('Keep the shared default. ', 8),
+        ]);
+    }
+    $lesson = approveLessonForRecall([]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+
+    $pack = lessonContext(['q' => 'Check the return reply against the product help article.', 'budget' => $budget], lessonKey([]))
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)->json('result.structuredContent');
+
+    expect($pack['response_token_estimate'])->toBeLessThanOrEqual($budget)->toBeGreaterThan(intdiv($budget, 2))
+        ->and($pack['token_estimate'])->toBeLessThan($pack['response_token_estimate'])
+        ->and($pack)->toHaveKey('agent_duties')
+        ->and($pack['resolved'])->not->toBeEmpty()
+        ->and($pack['omitted_count'])->toBe(40 - count($pack['resolved']));
+})->with([3000, 4000]);
+
 it('requires approval and enforces the credential filters and live recall lifecycle', function (): void {
     $task = ['q' => 'Check the return reply against the product help article.'];
     $lesson = approveLessonForRecall(['outcome_kind' => 'success']);
