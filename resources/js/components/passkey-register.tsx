@@ -1,10 +1,16 @@
 import { usePasskeyRegister } from '@laravel/passkeys/react';
+import { KeyRound } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import InputError from '@/components/input-error';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import { Button } from '@/components/ui/button';
+import {
+    Field,
+    FieldDescription,
+    FieldError,
+    FieldLabel,
+} from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 
 type Props = {
     onSuccess: () => void;
@@ -60,51 +66,56 @@ export default function PasskeyRegistration({ onSuccess }: Props) {
 
     if (!isSupported) {
         return (
-            <div className="text-sm text-muted-foreground">
-                Passkeys are not supported in this browser.
-            </div>
+            <p className="text-sm text-muted-foreground" role="status">
+                {t('managePasskeys.unsupported')}
+            </p>
         );
     }
 
     if (!showForm) {
         return (
-            <Button variant="outline" onClick={() => setShowForm(true)}>
-                Add passkey
+            <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowForm(true)}
+            >
+                <KeyRound aria-hidden="true" />
+                {t('managePasskeys.add')}
             </Button>
         );
     }
 
     return (
-        <form
-            onSubmit={handleSubmit}
-            className="space-y-4 rounded-lg border border-border bg-muted/50 p-4"
-        >
-            <div className="grid gap-2">
-                <Label htmlFor="passkey-name">Passkey name</Label>
+        <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+            <Field data-invalid={error ? true : undefined}>
+                <FieldLabel htmlFor="passkey-name">
+                    {t('managePasskeys.name')} *
+                </FieldLabel>
                 <Input
                     id="passkey-name"
-                    type="text"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t('settings.security.passkeyNamePlaceholder')}
-                    className="mt-1 block w-full border-foreground/20"
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder={t('managePasskeys.namePlaceholder')}
+                    required
                     autoFocus
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={
+                        error
+                            ? 'passkey-name-error passkey-name-hint'
+                            : 'passkey-name-hint'
+                    }
                 />
-                <p className="text-xs text-muted-foreground">
-                    A name helps you identify this passkey later.
-                </p>
-            </div>
-
-            {error && <InputError message={error} />}
-
-            <div className="flex gap-2">
-                <Button type="submit" disabled={isLoading || !name.trim()}>
-                    {isLoading ? 'Registering...' : 'Register passkey'}
-                </Button>
-                <Button type="button" variant="ghost" onClick={handleCancel}>
-                    Cancel
-                </Button>
-            </div>
+                <FieldDescription id="passkey-name-hint">
+                    {t('settings.security.passkeyNameHint')}
+                </FieldDescription>
+                <FieldError id="passkey-name-error">{error}</FieldError>
+            </Field>
+            <FormFooterActions
+                primaryLabel={t('managePasskeys.add')}
+                isProcessing={isLoading}
+                isPrimaryDisabled={!name.trim()}
+                onCancel={handleCancel}
+            />
         </form>
     );
 }

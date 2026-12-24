@@ -81,14 +81,27 @@ it('counts a draft as a repeat and closes the lesson with a rule', function (str
         ->click('Reject and count as a repeat')
         ->waitForText('Rejected')
         ->navigate(route('review.proposals.show', $published, absolute: false))
+        ->assertNotPresent('#lesson_ending')
+        ->press('Close this lesson')
+        ->assertVisible('[data-slot="drawer-content"]')
+        ->assertDisabled('[data-slot="drawer-footer"] button[type="submit"]')
         ->click('#lesson_ending')
         ->click('[role="option"]:has-text("A rule replaces it")')
         ->assertSee('Separate cases you checked (at least 3)');
     foreach (array_slice($cases, 0, 3) as $case) {
         $page->click('#lesson_case_'.$case);
     }
-    $page->type('#lesson_reference', $rule->id)->type('#lesson_improvement', $cases[3])->click('#lesson_verified')
+    $page->type('#lesson_reference', $rule->id)->type('#lesson_improvement', $cases[3])->click('#lesson_verified');
+
+    // Escape with a draft asks first, and the draft survives.
+    $page->keys('#lesson_verified', 'Escape')
+        ->press('Keep editing')
+        // The fading dialog is still in the page: axe would measure its half-transparent text.
+        ->assertNotPresent('[role="alertdialog"]')
+        ->assertAttribute('#lesson_verified', 'aria-checked', 'true')
+        ->assertScript("document.querySelector('[data-slot=drawer-content]').scrollLeft === 0")
         ->assertNoAccessibilityIssues()
+        ->screenshot(false, 'lesson-ending-'.$scheme)
         ->click('Close lesson')
         ->waitForText('A rule replaced this lesson.')
         ->assertSee('State return eligibility')

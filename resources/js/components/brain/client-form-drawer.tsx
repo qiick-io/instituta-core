@@ -2,7 +2,7 @@ import { useForm } from '@inertiajs/react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import ClientsController from '@/actions/App/Http/Controllers/Brain/ClientsController';
-import { Button } from '@/components/ui/button';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import {
     DrawerBody,
     DrawerContent,
@@ -245,19 +245,16 @@ export function ClientFormDrawer({
                     </FieldGroup>
                 </DrawerBody>
 
-                <DrawerFooter className="flex flex-row justify-end gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => onCancel?.()}
-                    >
-                        {t('common.cancel')}
-                    </Button>
-                    <Button type="submit" disabled={form.processing}>
-                        {isCreate
-                            ? t('brain.clients.saveCreate')
-                            : t('brain.clients.saveEdit')}
-                    </Button>
+                <DrawerFooter>
+                    <FormFooterActions
+                        primaryLabel={
+                            isCreate
+                                ? t('brain.clients.saveCreate')
+                                : t('brain.clients.saveEdit')
+                        }
+                        isProcessing={form.processing}
+                        onCancel={() => onCancel?.()}
+                    />
                 </DrawerFooter>
             </form>
         </DrawerContent>

@@ -80,13 +80,18 @@ final class ProposalsController extends Controller
         $policy = app(NativePublishingPolicyService::class);
         $risk = $request->riskFilter();
         [$riskIds, $isRiskPartial] = $perimeter === null || $risk === null ? [null, false] : $this->entriesWithRisk($perimeter, $risk);
-        $page = $perimeter === null ? null : $this->proposals->listForUi($perimeter, $status, $request->string('search')->trim()->substr(0, 200)->toString(), $riskIds);
+        $page = $perimeter === null ? null : $this->proposals->listForUi($perimeter, $status, $request->string('search')->trim()->substr(0, 200)->toString(), $riskIds, $request->lessonFilter());
         $rowIds = array_values(array_filter(array_column($page?->items() ?? [], 'id'), is_string(...)));
 
         return Inertia::render('brain/proposals', [
             'proposals' => $page?->items() ?? [],
             'risks' => $perimeter === null || $status !== ProposalStatusEnum::Open ? [] : $this->summaries->risks($perimeter, $rowIds),
             'riskFilter' => $risk?->value,
+            'typeFilter' => match ($request->lessonFilter()) {
+                true => 'lesson',
+                false => 'change',
+                null => 'all',
+            },
             'isRiskPartial' => $isRiskPartial,
             'similarLessonCounts' => $perimeter !== null && $status === ProposalStatusEnum::Open && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
                 ? $this->lessonGroups->similarCounts($perimeter)
@@ -214,7 +219,7 @@ final class ProposalsController extends Controller
     }
 
     /**
-     * Similar drafts to read together. They carry no review hash, so each is approved on its own page.
+     * Similar drafts to read together. They carry no review hash, so none is approved from here.
      *
      * @return array{signal: string|null, occurrence_count: int, similar: list<array<string, mixed>>, published: list<array{id: string, situation: string, takeaway: string}>}
      */

@@ -16,7 +16,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
- * Decisions an agent prepared for the person who created its key (#784). It decides nothing: only
+ * Decisions an agent prepared for the person who created its key (#784), or that person selected in
+ * the browser (#841). It decides nothing: only
  * that person can confirm it, once, before it expires. It cannot be edited.
  *
  * @property string $id
@@ -25,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property string $scope_id
  * @property string|null $api_key_id
  * @property int $user_id
+ * @property bool $is_prepared_in_browser Selected by the person under Review, so there is no key.
  * @property ReviewDecisionPurposeEnum $purpose
  * @property ReviewDecisionSetStateEnum $state
  * @property int $entries_count
@@ -43,7 +45,7 @@ final class ReviewDecisionSet extends Model
     private const int RETENTION_DAYS = 30;
 
     /** @var array<string, mixed> */
-    protected $attributes = ['purpose' => ReviewDecisionPurposeEnum::Review->value];
+    protected $attributes = ['purpose' => ReviewDecisionPurposeEnum::Review->value, 'is_prepared_in_browser' => false];
 
     /** @return array<string, string> */
     protected function casts(): array
@@ -52,6 +54,7 @@ final class ReviewDecisionSet extends Model
             'scope_type' => ScopeTypeEnum::class,
             'purpose' => ReviewDecisionPurposeEnum::class,
             'state' => ReviewDecisionSetStateEnum::class,
+            'is_prepared_in_browser' => 'boolean',
             'expires_at' => 'datetime',
             'confirmed_at' => 'datetime',
         ];

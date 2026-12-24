@@ -60,7 +60,7 @@ final class StepUpActionService
         'groups.store', 'groups.update', 'groups.destroy', 'groups.restore', 'groups.force-delete', 'groups.bulk-actions',
         'roles.store', 'roles.update', 'roles.destroy', 'permissions.sync',
         'passport.authorizations.approve', 'mcp-oauth.admin.grants.destroy', 'mcp-oauth.connected-apps.destroy',
-        'instance.integrations.mcp-oauth.update', 'instance.integrations.mcp-oauth.cimd.update', 'instance.security.update',
+        'instance.integrations.mcp-oauth.update', 'instance.security.update',
         'sources.store', 'sources.move', 'repositories.trust.update', 'repositories.personal-data.update',
         'review.proposals.source-policy.update', 'review.proposals.publishing.update', 'review.decisions.confirm',
         'integrations.git-credentials.store', 'integrations.git-credentials.update', 'integrations.git-credentials.destroy',

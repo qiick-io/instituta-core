@@ -6,7 +6,6 @@ namespace App\Http\Controllers\Settings;
 
 use App\Actions\UpdateMcpOAuthSettingAction;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Settings\UpdateMcpCimdSettingRequest;
 use App\Http\Requests\Settings\UpdateMcpOAuthSettingsRequest;
 use App\Models\User;
 use App\Services\SettingsRepositoryService;
@@ -38,20 +37,17 @@ final class IntegrationsSettingsController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 403);
 
-        try {
-            $action->execute($request->settings(), $user);
-        } catch (McpOAuthCannotBeEnabledException $exception) {
-            return back()->withErrors(['is_allowed' => $exception->getMessage()]);
+        if ($request->has('is_allowed')) {
+            try {
+                $action->execute($request->settings(), $user);
+            } catch (McpOAuthCannotBeEnabledException $exception) {
+                return back()->withErrors(['is_allowed' => $exception->getMessage()]);
+            }
         }
 
-        return to_route('instance.integrations.edit');
-    }
-
-    public function updateCimd(UpdateMcpCimdSettingRequest $request, UpdateMcpOAuthSettingAction $action): RedirectResponse
-    {
-        $administrator = $request->user();
-        abort_unless($administrator instanceof User, 403);
-        $action->updateCimd($request->boolean('is_allowed'), $administrator);
+        if ($request->has('is_cimd_allowed')) {
+            $action->updateCimd($request->boolean('is_cimd_allowed'), $user);
+        }
 
         return to_route('instance.integrations.edit');
     }

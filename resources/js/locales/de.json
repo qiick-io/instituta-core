@@ -162,7 +162,8 @@
         "deletePermanently": "Dauerhaft löschen",
         "pageOf": "Seite {{page}} von {{total}}",
         "export": "Exportieren",
-        "emailAddressPlaceholder": "z. B. email@example.com"
+        "emailAddressPlaceholder": "z. B. email@example.com",
+        "requiredHint": "Mit * markierte Felder sind erforderlich."
     },
     "confirmDestructive": {
         "typeToConfirm": "Tippe „{{name}}“ zur Bestätigung"
@@ -289,8 +290,8 @@
             "passkeysEmpty": "Noch keine Passkeys registriert.",
             "description": "Verwalte dein Passwort, deine Passkeys und die Zwei-Faktor-Authentifizierung.",
             "savePassword": "Passwort speichern",
-            "passkeyNamePlaceholder": "z. B. MacBook Pro, iPhone",
-            "passkeyRemoveFailed": "Der Passkey konnte nicht entfernt werden."
+            "passkeyRemoveFailed": "Der Passkey konnte nicht entfernt werden.",
+            "passkeyNameHint": "Ein Name hilft dir, diesen Passkey später zu erkennen."
         },
         "connectedApps": {
             "description": "Prüfe, welchen Apps du Zugriff auf Instituta erteilt hast.",
@@ -1354,7 +1355,6 @@
             "publishing": {
                 "requests": "Anfragen zur nativen Quellenrichtlinie",
                 "password": "Aktuelles Passwort",
-                "sourceName": "Gib {{name}} ein, um höheres Vertrauen zu bestätigen",
                 "share": "Freigabe aktivieren",
                 "unshare": "Freigabe deaktivieren",
                 "rejectPolicy": "Anfrage ablehnen",
@@ -1543,13 +1543,19 @@
                         "promoted_to_rule": "Eine Regel hat diesen Lernhinweis ersetzt. Er wird nicht mehr abgerufen. Abgeschlossen am (UTC):",
                         "fixed_at_source": "Die Ursache wurde an der Quelle behoben. Dieser Lernhinweis wird nicht mehr abgerufen. Abgeschlossen am (UTC):"
                     },
-                    "soleReviewer": "Von der einzigen prüfberechtigten Person abgeschlossen, ohne die Vorgabe zweier Verantwortlicher."
+                    "soleReviewer": "Von der einzigen prüfberechtigten Person abgeschlossen, ohne die Vorgabe zweier Verantwortlicher.",
+                    "how": "Wie er endet",
+                    "description": "Halte fest, was diesen Lernhinweis ersetzt, oder melde, dass er einer Regel widerspricht."
                 },
                 "repeats": {
                     "title": "Veröffentlichte Lernhinweise zu einer ähnlichen Situation",
                     "hint": "Beschreibt dieser Entwurf denselben Fehler, zählen Sie seine Aufgaben als Wiederholung. Der Entwurf wird abgelehnt und sein Text gelöscht.",
                     "count": "Ablehnen und als Wiederholung zählen",
                     "countLabel": "Diesen Entwurf ablehnen und als Wiederholung zählen von: {{takeaway}}"
+                },
+                "resume": {
+                    "open": "Abruf fortsetzen",
+                    "description": "Beim Fortsetzen genehmigst du den Lernhinweis erneut, sodass Agenten ihn erhalten können."
                 }
             },
             "citationsHeading": "Zitierte Quellen",
@@ -1631,6 +1637,12 @@
                 "hint": "Sendet die Zusammenfassung und die geänderten Zeilen an den KI-Anbieter dieser Instanz. Die Antwort kann falsch sein und ändert weder das Risiko noch deine Entscheidung.",
                 "action": "Mit KI erklären",
                 "loading": "Erkläre…"
+            },
+            "type": {
+                "label": "Typ",
+                "all": "Alle Typen",
+                "lesson": "Lernhinweise",
+                "change": "Andere Änderungen"
             }
         },
         "graph": {
@@ -2005,7 +2017,10 @@
             "editTitle": "Rolle bearbeiten",
             "editHead": "{{name}} bearbeiten",
             "readOnlyHint": "Integrierte Rolle, schreibgeschützt: Ihre Berechtigungen kommen mit Excubia.",
-            "adminPermissions": "Admin-Berechtigungen"
+            "adminPermissions": "Admin-Berechtigungen",
+            "allPermissions": "Alle Berechtigungen dieser Gruppe",
+            "save": "Rolle speichern",
+            "create": "Rolle erstellen"
         }
     },
     "permissions": {
@@ -2445,7 +2460,8 @@
                 "invite_user": "Einladung",
                 "change_user_roles": "Rollen einer Person",
                 "change_role_permissions": "Berechtigungen einer Rolle",
-                "shorten_retention": "Kürzeres Aktivitätsprotokoll"
+                "shorten_retention": "Kürzeres Aktivitätsprotokoll",
+                "lesson": "Lernhinweis"
             },
             "decision": {
                 "approve": "Annehmen",
@@ -2484,12 +2500,15 @@
                 "changed": "Seit deiner Auswahl geändert, entschieden oder entfernt.",
                 "four_eyes": "Das wurde mit deinem eigenen Schlüssel vorgeschlagen. Eine andere Person muss entscheiden.",
                 "permission": "Du darfst diesen Vorschlag nicht entscheiden.",
-                "expired": "Dieses Dokumentpaket ist abgelaufen. Es kann nur abgelehnt werden.",
+                "expired": "Abgelaufen. Der Eintrag kann nur abgelehnt werden.",
                 "high_risk_alone": "Hohes Risiko. Entscheide es einzeln, in einer eigenen Liste.",
                 "forbidden": "Die Änderung kann mit dem aktuellen Zugriff nicht mehr angewendet werden, etwa weil der vorschlagende Schlüssel widerrufen wurde.",
                 "stale_base": "Das Dokument wurde inzwischen geändert.",
                 "other": "Der Eintrag konnte nicht angewendet werden und bleibt offen. Öffne ihn unter Prüfung für Details.",
-                "change_unavailable": "Instituta kann diese Änderung hier nicht vollständig zeigen. Entscheide sie auf der Vorschlagsseite oder im Repository."
+                "change_unavailable": "Instituta kann diese Änderung hier nicht vollständig zeigen. Entscheide sie auf der Vorschlagsseite oder im Repository.",
+                "lesson_issuer": "Ihr eigener Schlüssel hat diesen Lernhinweis vorgeschlagen, und eine andere Person kann ihn freigeben. Ablehnen können Sie ihn trotzdem.",
+                "conflicting_change": "Ein anderer Eintrag dieser Liste ändert dasselbe Dokument.",
+                "too_many_documents": "Die Liste enthielte mehr als 20 Dokumente. Wählen Sie weniger aus."
             },
             "admin": {
                 "title": "Änderungen bestätigen",
@@ -2550,7 +2569,27 @@
                 "purgeAtLeast": "Die nächsten Bereinigungen würden jetzt mindestens {{entries}} Einträge löschen. Das Höchstalter reicht zurück bis {{date}}.",
                 "purgeUnknown": "Die Zahl der zu löschenden Einträge konnte nicht rechtzeitig ermittelt werden.",
                 "retentionEffect": "Das betrifft die ganze Instanz und lässt sich nicht rückgängig machen. Sicherheitseinträge bleiben mindestens 730 Tage, Einträge unter Aufbewahrungspflicht bleiben erhalten. Erhaltene Einträge, die älter als das Höchstalter und als 730 Tage sind, verlieren außerdem dauerhaft IP-Adresse, User-Agent und Anmeldekennung."
-            }
+            },
+            "own": {
+                "title": "Entscheidungen bestätigen",
+                "description": "Prüfen Sie jede Änderung so, wie Instituta sie beschreibt, entfernen Sie das Häkchen bei allem, was Sie nicht möchten, und bestätigen Sie einmal mit Ihrem Passkey oder mit Passwort und Authenticator-Code.",
+                "closedDescription": "Entscheidungen, die Sie unter Prüfung ausgewählt haben.",
+                "notice": {
+                    "expired": "Diese Liste ist abgelaufen, und es wurde nichts angewendet. Wählen Sie die Vorschläge unter Prüfung erneut aus.",
+                    "stale": "Nach Ihrer Auswahl hat sich etwas geändert, daher wurde nichts angewendet. Wählen Sie die Vorschläge unter Prüfung erneut aus.",
+                    "changed": "Eine Änderung unten ist nicht mehr die, die Sie ausgewählt haben. Prüfen Sie die markierten Einträge und wählen Sie die Vorschläge unter Prüfung erneut aus.",
+                    "blocked": "Sie können diese Liste so nicht bestätigen. Die markierten Einträge nennen den Grund. Wählen Sie die übrigen unter Prüfung erneut aus.",
+                    "access_lost": "Sie können in diesem Bereich keine Vorschläge mehr entscheiden."
+                }
+            },
+            "answerLessons": "Für jeden Lernhinweis antworten",
+            "lessonHint": "Lesen Sie den Lernhinweis, öffnen Sie seine Aufgabendatensätze und setzen Sie dann das Häkchen. Agenten erhalten seine Erkenntnis nur, wenn Sie ihn annehmen.",
+            "lessonNote": "Welche Prüfung oder welchen Schritt entfernt er, und warum ist das richtig?"
+        },
+        "bulk": {
+            "approve": "Annehmen",
+            "reject": "Ablehnen",
+            "failed": "Es wurde keine Liste erstellt. Diese Einträge können nicht gemeinsam entschieden werden:"
         }
     },
     "groups": {
@@ -2596,7 +2635,9 @@
             "brainAccess": "Gehirn-Zugriff",
             "noBrainAccess": "Kein Gehirn-Zugriff",
             "brainRole": "Rolle im Gehirn",
-            "brainAccessHint": "Jedes Mitglied erhält diesen Zugriff auf die Organisation oder den Kunden. Ein eigener Zugriff der Person bleibt und addiert sich dazu."
+            "brainAccessHint": "Jedes Mitglied erhält diesen Zugriff auf die Organisation oder den Kunden. Ein eigener Zugriff der Person bleibt und addiert sich dazu.",
+            "save": "Gruppe speichern",
+            "create": "Gruppe erstellen"
         }
     },
     "filterBar": {

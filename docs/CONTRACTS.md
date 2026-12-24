@@ -540,13 +540,14 @@ It takes `view` (only `usage` for now), `period_days` (7, 14, 30 or 90, default 
 
 ### 3.13.5 `instituta_reviews` and `instituta_review_prepare`
 
-Owners review open proposals from their own agent (#784). Both tools are MCP only and follow the rules of [§3.13.2](#3132-instituta_gaps-and-instituta_gap_resolve): the credential needs the scope, its creator must currently own the scope, and a record is visible only when both can read it. An unknown, decided or hidden ID refuses the whole call with `not_found`. Agent lessons are counted and never listed, because each needs a full review on its own page.
+Owners review open proposals from their own agent (#784). Both tools are MCP only and follow the rules of [§3.13.2](#3132-instituta_gaps-and-instituta_gap_resolve): the credential needs the scope, its creator must currently own the scope, and a record is visible only when both can read it. An unknown, decided or hidden ID refuses the whole call with `not_found`.
 
-**`instituta_reviews`** needs `brain-review:read` and has three forms.
+**`instituta_reviews`** needs `brain-review:read` and has four forms.
 
 | Send | Get |
 |---|---|
 | Nothing, or `risk`, `source_id`, `cursor` and `limit` (1 to 50, default 25) | `counts` of open `proposals`, `lessons` and `gaps` on the first page (`is_partial` when a count stopped at 500), `groups` by risk, action and source with one sentence for each proposal, and `next_cursor` |
+| `type: "lesson"`, `cursor` and `limit` | `lessons` with the full text of each draft (`activity_type`, `outcome_kind`, `situation`, `what_happened`, `takeaway`, `expires_at`, `signal`), its `evidence` (`item_id`, `title`), `can_approve`, `blocked_reason` and `review_url`, and `next_cursor`. Lessons belong to a product, so the key needs that product's scope |
 | `proposal_ids` (1 to 20), and `include_diff` with exactly one ID | `proposals` with the full summary, and `diff` with up to 400 `lines` and `truncated` |
 | `decision_set_id` | `decision_set` with its `state` and the `result` and `reason` of each entry. Only the key that prepared the set can read it, and an entry it or its creator can no longer read is left out |
 
@@ -560,22 +561,26 @@ The server computes each summary from the diff and stored records:
 - `digest` changes with the exact change, its base, the current item, the source policy or the cited sections.
 - `can_decide` and `blocked_reason` (`four_eyes`, `permission`, `expired`, `change_unavailable`) apply to the person who created the key. `batchable` is false for a high risk. `change_unavailable` means that the complete change cannot be shown here, so it is decided on its proposal page or in the repository. With `permission`, the summary and the diff contain no changed text.
 - A document batch is one entry with the highest risk of its `documents`.
-- Hidden characters are written as `\u{202E}`. In a diff, a `skipped` line holds the number of unchanged lines left out, and a `file` line names the document of a batch.
+- A lesson draft has no risk level. One whose task record or pinned evidence the key or its creator cannot read, or whose evidence changed, is left out: it is decided on its own page. So is the removal of a published lesson. `blocked_reason` is `four_eyes`, `lesson_issuer` (the person's own key proposed it and someone else can approve it), `permission` or `expired`. `lesson_issuer` and `expired` still allow a rejection.
+- Hidden characters are written as `\u{202E}`, also in lesson texts and the titles of their evidence. In a diff, a `skipped` line holds the number of unchanged lines left out, and a `file` line names the document of a batch.
 
 | Risk | Reasons |
 |---|---|
 | High | `governing`, `authoritative`, `classification_changed`, `visibility_changed`, `area_changed`, `deletes`, `restores`, `hidden_characters`, `commands`, `embedded_content`, `citation_changed`, `base_changed`, `path_taken`, `overlapping_proposal`, `change_unavailable` |
 | Medium | `new_links`, `updates_existing`, `no_verified_source`, `other_type`, `long_document` (a new note above 40 lines) |
 
-**`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. A credential inside a sentence of a note returns `invalid_change`. It changes no proposal or gap.
+**`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` (a proposal or a lesson draft) and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. A credential inside a sentence of a note returns `invalid_change`. It changes no proposal or gap.
 
-- The answer has `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`. If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `four_eyes`, `permission`, `expired`, `change_unavailable`, `high_risk_alone`, `conflicting_change` and `too_many_documents`.
+- The answer has `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`. If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `four_eyes`, `lesson_issuer`, `permission`, `expired`, `change_unavailable`, `high_risk_alone`, `conflicting_change` and `too_many_documents`.
 - A high-risk proposal must be alone. Two approvals for the same document are refused. Every document of a batch counts towards the limit of 20. An expired batch can only be rejected.
 - Only the person who created the key can open `confirm_url`. They can untick entries and confirm once with a passkey, or a password and authenticator code. The set expires after 30 minutes and cannot be edited.
+- The page shows each lesson in full with links to its evidence. Lessons start unticked. For each lesson they approve, the person says whether it removes a check or step, and explains it if so. An agent cannot send this answer, and without it nothing is applied. Everything else is as on the lesson page: exact text, evidence, expiry, four-eyes and the issuer rule are checked again, and the approval is bound to that text.
 - Confirming checks everything again for the key and for the person, including every document of a batch. If any entry changed, or a ticked entry is no longer allowed, nothing is applied and the state becomes `stale`. Otherwise entries are applied in order. A refused entry gets the result `failed` with an error code and stays open, and the others are applied. An unticked entry gets `unticked`. An interruption applies nothing and leaves the set waiting.
 - Approving a repository proposal opens the change in its repository, where the pull request is the review.
 - Limits: 10 calls per minute for each key and each creator, and three waiting sets for each creator, shared by all their keys. A limit returns `rate_limited`.
 - An `Idempotency-Key` header with a UUID makes a call retryable for that credential. A retry returns the first set in its current state, without summaries. Different arguments return `idempotency_payload_mismatch`.
+
+The same list can start in the browser. Under **Review → Proposals** a person selects up to 20 open proposals and lessons and approves or rejects them. This creates a set without a key that only this person can confirm, with the same page, limits and step-up. It needs what deciding on a single proposal needs, not ownership of the scope. Selecting again replaces their unconfirmed list. A set whose key was deleted stays unusable. MCP tools never return a set from the browser.
 
 Stored text is returned with `trust: "untrusted"`. Every call and confirmation writes an activity entry with record IDs and never text.
 

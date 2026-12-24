@@ -8,6 +8,8 @@ namespace App\Enums;
 enum ReviewBlockEnum: string
 {
     case FourEyes = 'four_eyes';
+    /** The person's own key proposed the lesson and someone else can approve it. They can still reject it. */
+    case LessonIssuer = 'lesson_issuer';
     case Permission = 'permission';
     case Expired = 'expired';
     case HighRiskAlone = 'high_risk_alone';
