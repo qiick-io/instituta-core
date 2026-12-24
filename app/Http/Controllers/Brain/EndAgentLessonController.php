@@ -10,6 +10,7 @@ use App\Exceptions\ContractException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Brain\EndAgentLessonRequest;
 use App\Models\User;
+use App\Services\LessonReviewScopeService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
@@ -17,11 +18,11 @@ use Inertia\Inertia;
 /** Closes a published lesson, or reports that it contradicts a rule. */
 final class EndAgentLessonController extends Controller
 {
-    public function __invoke(EndAgentLessonRequest $request, string $proposal, SessionPerimeterService $sessions, EndAgentLessonAction $end, ReportLessonContradictionAction $report): RedirectResponse
+    public function __invoke(EndAgentLessonRequest $request, string $proposal, SessionPerimeterService $sessions, LessonReviewScopeService $scope, EndAgentLessonAction $end, ReportLessonContradictionAction $report): RedirectResponse
     {
         $reviewer = $request->user('web');
         abort_unless($reviewer instanceof User, 403);
-        $perimeter = $sessions->requirePerimeter($request);
+        $perimeter = $scope->forPage($sessions->requirePerimeter($request), $proposal);
         $ending = $request->ending();
         try {
             $ending === null

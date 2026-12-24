@@ -20,6 +20,8 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
 
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
+
 it('allows a reviewer to suspend and resume an approved lesson with the keyboard', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);
     $account = User::factory()->create(['locale' => 'en']);
@@ -65,6 +67,9 @@ it('allows a reviewer to suspend and resume an approved lesson with the keyboard
         'is_lesson_removing_check' => false, 'lesson_review_hash' => $hash,
     ])->assertSessionHasNoErrors();
 
+    // The approval above gave the account an authenticator, which ended the earlier confirmation.
+    $code = browserAuthenticatorCode($account);
+    $this->identityProof('recent');
     $pending = visit(route('review.proposals.show', $lesson->proposal_id, absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
     $suspend = 'button:has-text("Suspend lesson recall")';
@@ -82,8 +87,9 @@ it('allows a reviewer to suspend and resume an approved lesson with the keyboard
         ->assertNotPresent('[data-slot="select-content"]')
         ->assertNoAccessibilityIssues()
         ->screenshot(false, 'lesson-resume-'.$scheme)
-        ->keys($resume, 'Enter')
-        ->waitForText('Suspend lesson recall')
+        ->keys($resume, 'Enter');
+    confirmBrowserIdentityStrongly($page, $code);
+    $page->waitForText('Suspend lesson recall')
         ->assertMissing($resume)
         ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);

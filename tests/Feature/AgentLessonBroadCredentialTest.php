@@ -226,7 +226,7 @@ it('counts the daily limit per product and per credential, and open drafts per i
     }
 
     expect($propose($this->wide, $this->alpha, $alpha, 4))->toContain('[quota_exceeded]', 'This connection reached its limit of 3')
-        ->and(broadLimits($this->wide)['lessons'])->toContain('alpha '.$this->alpha->id.' (limit for automatic drafts reached)', 'beta '.$this->beta->id.' (ready)')
+        ->and(broadLimits($this->wide)['lessons'])->toContain('alpha '.$this->alpha->id.' (limit for lesson drafts reached)', 'beta '.$this->beta->id.' (ready)')
         // The same credential in another product, and another credential in the same product.
         ->and($propose($this->wide, $this->beta, $beta, 1))->toContain('queued_for_review')
         ->and($propose($second, $this->alpha, $alpha, 5))->toContain('queued_for_review')

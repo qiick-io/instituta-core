@@ -74,6 +74,8 @@ it('counts a draft as a repeat and closes the lesson with a rule', function (str
     ], array_slice($cases, 0, 2)));
     $draft = $propose('Quote the eligibility condition.', ['signal' => 'reopened_ticket', 'occurrence_ref' => $cases[2]]);
 
+    // The approval above gave the account an authenticator, which ended the earlier confirmation.
+    $this->identityProof('recent');
     $pending = visit(route('review.proposals.show', $draft, absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
     $page->assertSee('Published lessons about a similar situation')

@@ -23,6 +23,8 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
 
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
+
 it('reviews similar drafts individually and allows removal after an origin disappears', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);
     $account = User::factory()->create(['locale' => 'en']);
@@ -64,6 +66,7 @@ it('reviews similar drafts individually and allows removal after an origin disap
         SessionPerimeterService::SESSION_SCOPE_TYPE => 'product',
         SessionPerimeterService::SESSION_SCOPE_ID => $product->id,
     ]);
+    $code = browserAuthenticatorCode($account);
     $this->identityProof('recent');
     $pending = visit(route('review.proposals.show', $proposals[0], absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
@@ -73,8 +76,9 @@ it('reviews similar drafts individually and allows removal after an origin disap
         ->assertSee('Link the current article in the reply.')
         ->click('#lesson_check')
         ->click('[role="option"]:has-text("Keeps existing checks and steps")')
-        ->click('Approve lesson')
-        ->waitForText('Accepted')
+        ->click('Approve lesson');
+    confirmBrowserIdentityStrongly($page, $code);
+    $page->waitForText('Accepted')
         ->assertSee('1 similar draft waiting for review')
         ->assertNoAccessibilityIssues()
         ->keys('a:has-text("Review this draft")', 'Enter')

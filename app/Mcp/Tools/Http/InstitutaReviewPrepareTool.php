@@ -32,7 +32,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Collects a person's choices into one set they confirm in Instituta with their second factor (#784). */
 #[Name('instituta_review_prepare')]
-#[Description('Turn the choices a person just made into one decision set. Call it only after the person told you what to approve, reject or dismiss. It decides nothing: give them confirm_url, where they check the same list and confirm it once with a passkey, or their password and an authenticator code, within 30 minutes. Then read the results with instituta_reviews and decision_set_id. If any entry is refused, no set is created and refused says why: tell the person and prepare the rest again if they agree. A high-risk proposal needs a set of its own. Lesson drafts can be in a set: the person reads each one there, ticks it and says whether it removes a check, so do not answer that for them. A set cannot be edited, and a new choice creates a new set. Needs brain-review:write, and the person who created the key must own the scope. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
+#[Description('Turn the choices a person just made into one decision set. Call it only after the person told you what to approve, reject or dismiss. It decides nothing: give them confirm_url, where they check the same list and confirm it once with a passkey, or their password and an authenticator code, within 30 minutes. Then read the results with instituta_reviews and decision_set_id. If any entry is refused, no set is created and refused says why: tell the person and prepare the rest again if they agree. A high-risk proposal needs a set of its own. Lesson drafts of different products can be in one set: the person reads each one there, ticks it and says whether it removes a check, so do not answer that for them. A set cannot be edited, and a new choice creates a new set. Needs brain-review:write, and the person who created the key must own the scope. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -62,7 +62,7 @@ class InstitutaReviewPrepareTool extends Tool
                 'decision' => $schema->string()->enum(ReviewDecisionEnum::class)->description('approve or reject for a proposal, dismiss for a gap.')->required(),
                 'note' => $schema->string()->max(self::MAX_NOTE_CHARACTERS)->description('Optional reason. The person sees it as prepared by the agent, and it is stored with the decision.'),
             ])->withoutAdditionalProperties())->min(1)->max(PrepareReviewDecisionsAction::MAX_ENTRIES)
-                ->description('What the person chose, in the order to apply it.')->required(),
+                ->description('What the person chose, in the order to apply it. At most '.PrepareReviewDecisionsAction::MAX_DOCUMENTS.' documents of ordinary proposals and gaps. Lessons do not count towards that.')->required(),
         ];
     }
 

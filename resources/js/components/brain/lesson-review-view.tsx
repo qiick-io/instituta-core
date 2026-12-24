@@ -11,6 +11,7 @@ import {
 import { LessonResumeDialog } from '@/components/brain/lesson-resume-dialog';
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
+import { formatDateTime } from '@/lib/format';
 import { show, update as decide } from '@/routes/review/proposals';
 import { update } from '@/routes/review/proposals/lesson';
 
@@ -21,6 +22,7 @@ export type LessonReview = {
     what_happened: string;
     takeaway: string;
     scope: { product_id: string };
+    product_name?: string;
     expires_at: string;
     evidence: { title: string; href: string }[] | null;
     review_hash?: string;
@@ -67,13 +69,13 @@ function LessonFields({
             </div>
             <div>
                 <dt>{t('brain.proposals.lesson.product')}</dt>
-                <dd>{lesson.scope.product_id}</dd>
+                <dd>{lesson.product_name ?? lesson.scope.product_id}</dd>
             </div>
             <div>
                 <dt>{t('brain.proposals.lesson.expiry')}</dt>
                 <dd>
                     <time dateTime={lesson.expires_at}>
-                        {lesson.expires_at}
+                        {formatDateTime(lesson.expires_at)}
                     </time>
                 </dd>
             </div>
@@ -262,9 +264,6 @@ export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
             </h2>
             <p className="text-xs text-muted-foreground">
                 {t('brain.proposals.lesson.evidence')}
-            </p>
-            <p className="text-xs text-muted-foreground">
-                {t('brain.proposals.lesson.processHint')}
             </p>
             <LessonFields lesson={lesson} />
             {lesson.evidence ? (

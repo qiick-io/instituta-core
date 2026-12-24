@@ -83,8 +83,11 @@ final class SecretPiiScanner
      */
     private const array SECRET_RULES = [
         ['reason' => 'private_key', 'pattern' => '/-----BEGIN (?:(?:RSA|DSA|EC|OPENSSH|ENCRYPTED|PGP) )?PRIVATE KEY(?: BLOCK)?-----/'],
-        ['reason' => 'api_token', 'pattern' => '/\b(?:sk|pk|api|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/'],
+        ['reason' => 'api_token', 'pattern' => '/\b(?:sk|pk|api|ek|excubia|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/'],
         ['reason' => 'api_token', 'pattern' => '/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}\b/'],
+        // Keys of every qiick product (ins, exc, sig, ext) and of an instance with its own prefix. The rule above has the older ek_ and excubia_ tokens.
+        ['reason' => 'api_token', 'pattern' => '/(?<![A-Za-z0-9])[a-z][a-z0-9]{1,15}_(?:live|test)_[A-Za-z0-9]{32,}(?![A-Za-z0-9])/i'],
+        ['reason' => 'api_token', 'pattern' => '/\b(?:sk-(?:ant|proj)|xox[a-z]|xapp|glpat)-(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{16,}/'],
         ['reason' => 'api_token', 'pattern' => '/\bgithub_pat_[A-Za-z0-9_]{20,}\b/'],
         ['reason' => 'api_token', 'pattern' => '/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/'],
         [

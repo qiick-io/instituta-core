@@ -35,7 +35,7 @@ An agent cannot confirm its own work. Approval always happens in a signed-in bro
 
 1. The agent offers to go through what is open. It does not know yet whether anything is.
 2. You say yes. The agent lists the gaps with `instituta_gaps`, and can prepare answers that quote your sources.
-3. For proposals, the agent reads you a summary that Instituta computed from each change, collects your choices and gives you one link. You confirm the whole list once with your passkey, or your password and an authenticator code. Lessons can be on the same list if the key belongs to their product. You read each lesson in full there, tick it and say whether it removes a check or step. [Reviewing proposals with your agent](organising-your-brain.md#reviewing-proposals-with-your-agent)
+3. For proposals, the agent reads you a summary that Instituta computed from each change, collects your choices and gives you one link. You confirm the whole list once with your passkey, or your password and an authenticator code. Lessons can be on the same list. A key for the organisation or a client reaches the lessons of all your products there. You read each lesson in full there, tick it and say whether it removes a check or step. [Reviewing proposals with your agent](organising-your-brain.md#reviewing-proposals-with-your-agent)
 4. You check the change itself and confirm in Instituta. The text an agent writes about a change is not evidence. The change and its quoted sources are.
 
 ## Set it up
@@ -60,7 +60,7 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **What does a task record contain?** Two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. The agent is told to leave out names, contact and customer details, secrets, and text copied from tickets, logs, messages or search results. Instituta refuses what it detects, which is not everything. In a **Direct** scope nobody checks the record before others see it. It is Internal, unless you changed the visibility of the product's native store. Choose **Always review** if you want to. The agent then cannot cite a new record until you accept it, and skips that lesson.
 
-**How many drafts can an agent create?** 3 automatic drafts a day in each product for each key or connected app, unless you change it. All keys of one person together can have at most 5 open drafts in a product. The whole organisation is limited to 20 a day.
+**How many drafts can an agent create?** 3 a day in each product for each key or connected app, unless you change it. All keys of one person together can have at most 5 open drafts in a product and create 10 a day in all products. The whole organisation is limited to 20 a day.
 
 **The agent never offers a review.** Its key needs **Review with your agent (MCP tools)**, and the creator of the key must still own the scope.
 

@@ -327,6 +327,16 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/EmbeddingsTest.php tests/Feature/RedTeam453Test.php
 
+      - name: Lesson review across products on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/AgentLessonReviewScopeTest.php
+
       - name: Pest perimeter, search and conversation scope on PostgreSQL
         env:
           DB_CONNECTION: pgsql
@@ -456,7 +466,7 @@ jobs:
         run: |
           php artisan test --compact tests/Feature/AgentLessonCaptureTest.php \
             --filter='delivers zero|withholds lesson metadata|open review|frozen vault|erases lesson prose|quarantines|approved prose'
-          php artisan test --compact tests/Feature/AgentLessonEndingTest.php
+          php artisan test --compact tests/Feature/AgentLessonEndingTest.php tests/Feature/AgentLessonReviewScopeTest.php
 
       # The risk and wording tests do not depend on the database.
       - name: Review queries and decision sets on MySQL
