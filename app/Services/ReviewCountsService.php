@@ -6,10 +6,11 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Models\Proposal;
 
 /**
- * What waits for a person in the session scope (#255): open proposals, and for owners open gap
+ * What waits for a person in the session scope (#255): open proposals with the lessons of its products, and for owners open gap
  * reports. Drives the Review tabs and the sidebar badge.
  *
  * Counts are always fresh so a revoked seat or grant takes effect on the next request; the
@@ -38,7 +39,8 @@ final class ReviewCountsService
         ]);
 
         return $this->memo[$key] ??= [
-            'open_proposals' => Proposal::query()->visibleIn($perimeter)->open()->count(),
+            'open_proposals' => Proposal::query()->visibleIn($perimeter)->open()->count()
+                + ($perimeter->scopeType === ScopeTypeEnum::Product ? 0 : Proposal::query()->lessonsBelow($perimeter)->open()->count()),
             'open_gaps' => $perimeter->role === RoleEnum::Owner
                 ? app(GapReportQueryService::class)->openCount($perimeter)
                 : 0,

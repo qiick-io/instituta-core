@@ -32,6 +32,7 @@ use App\Services\Authorization\BrainAuthorizationMemoService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\CredentialLockService;
+use App\Services\LessonReviewScopeService;
 use App\Services\Mcp\McpActingCredentialService;
 use App\Services\Mcp\McpAdminAccessService;
 use App\Services\Mcp\McpGapReviewService;
@@ -71,6 +72,7 @@ final readonly class ConfirmReviewDecisionsAction
         private AdminChangeService $changes,
         private ApplyAdminChangeAction $applyChange,
         private McpActingCredentialService $credentials,
+        private LessonReviewScopeService $lessonScope,
     ) {}
 
     /**
@@ -261,7 +263,9 @@ final readonly class ConfirmReviewDecisionsAction
     private function decide(PerimeterData $perimeter, ReviewDecisionEntry $entry, User $person, ?array $lesson, ?LessonDecisionAnswerData $answer): void
     {
         $isApproval = $entry->decision === ReviewDecisionEnum::Approve;
-        $this->decideProposal->execute($perimeter, Proposal::query()->useWritePdo()->findOrFail($entry->proposal_id), new UpdateProposalStatusData(
+        $proposal = Proposal::query()->useWritePdo()->findOrFail($entry->proposal_id);
+        // The decision itself refuses a proposal outside the perimeter it gets.
+        $this->decideProposal->execute($this->lessonScope->perimeterOf($perimeter, $proposal) ?? $perimeter, $proposal, new UpdateProposalStatusData(
             status: $isApproval ? ProposalStatusEnum::Accepted : ProposalStatusEnum::Rejected,
             // The person's own reason counts more than the note an agent prepared.
             note: $answer->note ?? $entry->note,

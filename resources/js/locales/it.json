@@ -582,7 +582,7 @@
                     "hint": "Un revisore chiede una modifica."
                 }
             },
-            "dailyLimit": "Bozze automatiche al giorno",
+            "dailyLimit": "Bozze al giorno",
             "dailyLimitHint": "Per ogni chiave o app collegata, in ogni prodotto. Da 1 a {{maximum}}.",
             "scope": "Impostazioni per",
             "scopeHint": "Scegli un prodotto, oppure i valori predefiniti che i prodotti seguono finché non hanno impostazioni proprie.",
@@ -1476,7 +1476,6 @@
             "lesson": {
                 "review": "Esamina la lezione",
                 "evidence": "Evidenza non attendibile. Prima di approvare, verifica il suggerimento e le sue condizioni rispetto alle regole applicabili.",
-                "processHint": "Descrivi il processo. Ometti nomi e dettagli personali.",
                 "activity": "Attività",
                 "activities": {
                     "support": "Assistenza",
@@ -1494,8 +1493,8 @@
                     "mistake": "Errore",
                     "success": "Successo"
                 },
-                "product": "ID prodotto",
-                "expiry": "Scadenza (UTC)",
+                "product": "Prodotto",
+                "expiry": "Scadenza",
                 "situation": "Situazione",
                 "whatHappened": "Cosa è successo",
                 "recall": "Indicazione da richiamare",

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\PrepareReviewDecisionsAction;
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
@@ -41,7 +43,8 @@ final class ProposalQueryService
         'created_at', 'updated_at',
     ];
 
-    private const int UI_PAGE_SIZE = 25;
+    /** Everything on one page fits in one decision set. */
+    private const int UI_PAGE_SIZE = PrepareReviewDecisionsAction::MAX_DOCUMENTS;
 
     /** Open proposals for one item that are named as competing. More would not change a decision. */
     private const int MAX_RIVALS = 50;
@@ -123,21 +126,23 @@ final class ProposalQueryService
      */
     public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = '', ?array $entryIds = null, ?bool $isLesson = null): CursorPaginator
     {
-        $query = $this->baseQuery($perimeter, $status)
+        $filter = static fn (Builder $entries): Builder => $entries
             ->when($isLesson !== null, static fn (Builder $entries) => $entries->whereLike('path', AgentLessonService::PATH_PREFIX.'%', not: $isLesson === false))
-            ->when($entryIds !== null, static fn (Builder $entries) => $entries->whereKey($entryIds ?? []));
-        if ($search !== '') {
-            $pattern = '%'.$search.'%';
-            $query->where(fn (Builder $matches) => $matches->whereLike('title', $pattern)
-                ->orWhereLike('path', $pattern)->orWhereLike('stable_key', $pattern));
+            ->when($entryIds !== null, static fn (Builder $entries) => $entries->whereKey($entryIds ?? []))
+            ->when($search !== '', static fn (Builder $entries) => $entries->where(static fn (Builder $matches) => $matches->whereLike('title', '%'.$search.'%')
+                ->orWhereLike('path', '%'.$search.'%')->orWhereLike('stable_key', '%'.$search.'%')));
+        $queries = [$filter($this->baseQuery($perimeter, $status))];
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product && $isLesson !== false) {
+            // A query of its own, because one with an OR over both scopes reads every open proposal on MySQL.
+            $queries[] = $filter($this->listed(Proposal::query()->lessonsBelow($perimeter), $status));
         }
 
         $cursor = $this->usableCursor(CursorPaginator::resolveCurrentCursor());
-        $rows = $this->rowsBeside($perimeter, clone $query, $cursor);
+        $rows = $this->rowsBeside($perimeter, $queries, $cursor);
         if ($cursor !== null && $rows === []) {
             // Everything on this page has been decided since. The newest entries are more use than an empty list.
             $cursor = null;
-            $rows = $this->rowsBeside($perimeter, $query, null);
+            $rows = $this->rowsBeside($perimeter, $queries, null);
         }
 
         return (new CursorPaginator($rows, self::UI_PAGE_SIZE, $cursor, [
@@ -148,12 +153,24 @@ final class ProposalQueryService
     /**
      * One page of entries and one more, read from the cursor on, so a deep page costs as much as the first.
      *
+     * @param  list<Builder<Proposal>>  $queries  Each gives its own page, and the page of the list is the first part of both.
+     * @return list<array<string, mixed>>
+     */
+    private function rowsBeside(PerimeterData $perimeter, array $queries, ?Cursor $cursor): array
+    {
+        $isForward = $cursor === null || $cursor->pointsToNextItems();
+        $rows = array_merge(...array_map(fn (Builder $query): array => $this->rowsOf($perimeter, clone $query, $cursor, $isForward), $queries));
+        usort($rows, static fn (array $first, array $second): int => ($isForward ? -1 : 1) * ([$first['created_at'], $first['id']] <=> [$second['created_at'], $second['id']]));
+
+        return array_slice($rows, 0, self::UI_PAGE_SIZE + 1);
+    }
+
+    /**
      * @param  Builder<Proposal>  $query
      * @return list<array<string, mixed>>
      */
-    private function rowsBeside(PerimeterData $perimeter, Builder $query, ?Cursor $cursor): array
+    private function rowsOf(PerimeterData $perimeter, Builder $query, ?Cursor $cursor, bool $isForward): array
     {
-        $isForward = $cursor === null || $cursor->pointsToNextItems();
         if ($cursor !== null) {
             $createdAt = Carbon::parse((string) $cursor->parameter('created_at'))->setTimezone(config()->string('app.timezone'));
             $beyond = $isForward ? '<' : '>';
@@ -190,9 +207,17 @@ final class ProposalQueryService
      */
     private function baseQuery(PerimeterData $perimeter, ?ProposalStatusEnum $status): Builder
     {
-        return Proposal::query()
+        return $this->listed(Proposal::query()->visibleIn($perimeter), $status);
+    }
+
+    /**
+     * @param  Builder<Proposal>  $entries
+     * @return Builder<Proposal>
+     */
+    private function listed(Builder $entries, ?ProposalStatusEnum $status): Builder
+    {
+        return $entries
             ->select(self::LIST_COLUMNS)
-            ->visibleIn($perimeter)
             ->reviewEntries()
             ->when(
                 $status instanceof ProposalStatusEnum,
@@ -212,14 +237,16 @@ final class ProposalQueryService
     }
 
     /**
-     * @param  list<string>|null  $proposalIds  Known proposals, checked exactly.
+     * @param  list<string>|null  $proposalIds  Known proposals, checked exactly. Only these include lessons of the products below.
      * @return Builder<Proposal> Proposals reviewers can write within the active scope.
      */
     public function forDecision(PerimeterData $perimeter, ?array $proposalIds = null): Builder
     {
-        return app(BrainPerimeterQueryService::class)->restrict(Proposal::query()->reviewEntries(), $perimeter, BrainResourceRegistryService::WRITE, recordIds: $proposalIds)
-            ->where('scope_type', $perimeter->scopeType)
-            ->where('scope_id', $perimeter->scopeId);
+        $entries = app(BrainPerimeterQueryService::class)->restrict(Proposal::query()->reviewEntries(), $perimeter, BrainResourceRegistryService::WRITE, recordIds: $proposalIds);
+
+        return $proposalIds === null
+            ? $entries->where('scope_type', $perimeter->scopeType)->where('scope_id', $perimeter->scopeId)
+            : app(LessonReviewScopeService::class)->restrictKnown($entries, $perimeter);
     }
 
     /**

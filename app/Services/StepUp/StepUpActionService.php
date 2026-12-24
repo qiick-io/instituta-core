@@ -5,15 +5,22 @@ declare(strict_types=1);
 namespace App\Services\StepUp;
 
 use App\Brain\Enums\TrustLevelEnum;
+use App\Enums\ProposalActionEnum;
+use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Models\Company;
+use App\Models\Proposal;
 use App\Models\ReviewDecisionSet;
 use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Services\AgentLessonService;
 use App\Services\BrowserSessionService;
+use App\Services\LessonReviewScopeService;
 use App\Services\NativePublishingPolicyService;
+use App\Services\ProposalQueryService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -63,6 +70,8 @@ final class StepUpActionService
         'instance.integrations.mcp-oauth.update', 'instance.security.update',
         'sources.store', 'sources.move', 'repositories.trust.update', 'repositories.personal-data.update',
         'review.proposals.source-policy.update', 'review.proposals.publishing.update', 'review.decisions.confirm',
+        // Only to approve a lesson. The rest of these routes reuses a recent confirmation or needs none.
+        'review.proposals.update', 'review.proposals.lesson.update',
         'integrations.git-credentials.store', 'integrations.git-credentials.update', 'integrations.git-credentials.destroy',
         'repositories.store', 'repositories.update', 'repositories.destroy', 'sources.reconnect', 'sources.check-access',
         'clients.export.store', 'clients.export.erase', 'instance.mail.update',
@@ -78,6 +87,8 @@ final class StepUpActionService
         private readonly NativePublishingPolicyService $publishing,
         private readonly SourceOnboardingConfirmationService $onboarding,
         private readonly BrowserSessionService $browserSessions,
+        private readonly ProposalQueryService $proposals,
+        private readonly LessonReviewScopeService $lessonScope,
     ) {}
 
     public function resolve(Request $request, User $user, ?string $reference): ?StepUpActionData
@@ -91,7 +102,7 @@ final class StepUpActionService
         }
 
         $name = $request->route()?->getName();
-        if (in_array($name, [...self::RECENT, ...self::RECENT_LESSONS], true)) {
+        if (in_array($name, [...self::RECENT, ...self::RECENT_LESSONS], true) && ! $this->approvesLesson($request)) {
             return $this->recent();
         }
 
@@ -143,10 +154,34 @@ final class StepUpActionService
             'review.proposals.publishing.update' => $this->removesFourEyes($request),
             // Nothing is left to confirm once a set was applied or expired: the page shows its result.
             'review.decisions.confirm' => ! $request->route('decisionSet') instanceof ReviewDecisionSet || $request->route('decisionSet')->isWaiting(),
+            'review.proposals.update', 'review.proposals.lesson.update' => $this->approvesLesson($request),
             // Without a pending or confirmed enrollment there is no secret to protect: Fortify answers empty.
             'two-factor.qr-code', 'two-factor.secret-key' => $user->two_factor_secret !== null,
             default => true,
         };
+    }
+
+    /** Whether the request lets agents receive a lesson: its approval, or the renewed approval that resumes it. */
+    public function approvesLesson(Request $request): bool
+    {
+        $name = $request->route()?->getName();
+        if ($name === 'review.proposals.lesson.update') {
+            return ! $request->boolean('is_suspended');
+        }
+
+        return $name === 'review.proposals.update' && $request->input('status') === ProposalStatusEnum::Accepted->value
+            && $this->nativeLesson($request)?->action === ProposalActionEnum::Create;
+    }
+
+    /** The lesson proposal of the route, when the person can open it. */
+    public function nativeLesson(Request $request): ?Proposal
+    {
+        $session = $this->sessions->optionalPerimeter($request);
+        $id = (string) $request->route('proposal');
+        $proposal = $session === null ? null : $this->proposals->findInPerimeter($this->lessonScope->forPage($session, $id), $id);
+
+        return $proposal !== null && AgentLessonService::isReservedPath($proposal->path)
+            && $proposal->source()->useWritePdo()->where('provider', SourceProviderEnum::Native)->exists() ? $proposal : null;
     }
 
     /**
@@ -218,7 +253,9 @@ final class StepUpActionService
             'two-factor.enable', 'two-factor.confirm', 'two-factor.qr-code', 'two-factor.secret-key' => Requirement::FirstFactor,
             'passkey.destroy', 'two-factor.disable', 'two-factor.recovery-codes', 'two-factor.regenerate-recovery-codes',
             // One confirmation can publish many changes, so a password alone is never enough.
-            'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy', 'review.decisions.confirm' => Requirement::Strong,
+            'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy', 'review.decisions.confirm',
+            // The same for a lesson approved on its own page, or the set could be avoided one by one.
+            'review.proposals.update', 'review.proposals.lesson.update' => Requirement::Strong,
             default => Requirement::Recent,
         };
     }

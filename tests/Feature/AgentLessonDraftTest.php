@@ -159,9 +159,12 @@ const MANUAL = ['signal' => null, 'occurrence_ref' => null];
 
 it('groups the labelled lesson drafts within the eval targets', function (): void {
     $drafts = Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-groups.yaml')['drafts'];
+    $someone = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Member);
     $lessons = $tasks = [];
     foreach ($drafts as $index => $draft) {
         $lessons[$index] = submittedDraft([...MANUAL, 'activity_type' => $draft['activity'], 'situation' => $draft['situation']]);
+        // The eval needs more open drafts than one person may have.
+        DB::table('proposals')->update(['created_at' => now()->subDays(2), 'api_key_id' => null, 'proposed_by_principal_id' => $someone->id]);
         $tasks[$draft['task']] ??= taskRecord($draft['task'])->id;
         DB::table('agent_lesson_occurrences')->insert(['lesson_id' => $lessons[$index]->id, 'task_item_id' => $tasks[$draft['task']]]);
     }
@@ -436,13 +439,10 @@ it('does not attach a report to a draft that expired', function (): void {
     expect(submittedDraft(['occurrence_ref' => 'TICKET-2'])->id)->not->toBe($first->id);
 });
 
-it('limits automatic drafts per product and credential and ignores lessons submitted by hand', function (): void {
-    foreach (range(1, 4) as $number) {
-        submitDraft([...MANUAL, 'takeaway' => 'Check manual condition '.$number.'.'])->assertJsonPath('result.structuredContent.status', 'open');
-    }
-    foreach (range(1, AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT) as $number) {
-        $lesson = submittedDraft(['takeaway' => 'Check condition '.$number.'.']);
-    }
+it('limits drafts per product and credential, with and without a signal', function (): void {
+    submittedDraft(['takeaway' => 'Check condition 1.']);
+    submittedDraft([...MANUAL, 'takeaway' => 'Check condition 2.']);
+    $lesson = submittedDraft(['takeaway' => 'Check condition 3.']);
     // A rejected draft still used the reviewer's time.
     draftReviewSession();
     decideDraft($lesson, 'rejected');
@@ -450,7 +450,8 @@ it('limits automatic drafts per product and credential and ignores lessons submi
     submitDraft($next)->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
     // A duplicate adds no work for the reviewer, so it stays available.
     submitDraft(['takeaway' => 'Check condition 1.', 'occurrence_ref' => 'TICKET-2'])->assertJsonPath('result.structuredContent.status', 'open');
-    submitDraft($next + MANUAL)->assertJsonPath('result.structuredContent.status', 'open');
+    // Leaving the signal out is no way around the limit.
+    submitDraft($next + MANUAL)->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
 
     $sibling = draftProduct();
     taskRecord('TICKET-1', $sibling);
@@ -463,7 +464,7 @@ it('limits automatic drafts per product and credential and ignores lessons submi
     submitDraft(['takeaway' => 'Check the fifth condition.'])->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
 });
 
-it('limits open automatic drafts of one issuer', function (): void {
+it('limits open drafts of one issuer', function (): void {
     $this->artisan('instituta:lesson-drafts', ['product' => $this->product->id, 'signal' => 'user_correction', 'state' => 'on', '--daily-limit' => '20'])->assertSuccessful();
     foreach (range(1, AgentLessonDraftIntakeService::MAX_OPEN_PER_SUBMITTER) as $number) {
         $lesson = submittedDraft(['takeaway' => 'Check condition '.$number.'.']);
@@ -474,7 +475,7 @@ it('limits open automatic drafts of one issuer', function (): void {
     submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.structuredContent.status', 'open');
 });
 
-it('limits automatic drafts across the organisation', function (): void {
+it('limits drafts across the organisation', function (): void {
     $template = Proposal::query()->findOrFail(submittedDraft()->proposal_id);
     $other = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Member);
     foreach (range(1, AgentLessonDraftIntakeService::MAX_DAILY_PER_ORGANISATION - 1) as $number) {
@@ -482,9 +483,26 @@ it('limits automatic drafts across the organisation', function (): void {
             'stable_key' => 'other-'.$number, 'path' => 'agent-lessons/other-'.$number.'.md', 'api_key_id' => null, 'proposed_by_principal_id' => $other->id,
         ]);
         $copy->save();
-        DB::table('agent_lesson_submissions')->insert(['proposal_id' => $copy->id, 'created_at' => now()]);
     }
-    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
+    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)->assertSee('The organisation reached its limit', false);
+});
+
+it('leaves room for others when one issuer drafts in many products', function (): void {
+    $template = Proposal::query()->findOrFail(submittedDraft()->proposal_id);
+    $sibling = draftProduct();
+    // Decided drafts of the same person in another product, sent with another key.
+    foreach (range(1, AgentLessonDraftIntakeService::MAX_DAILY_PER_ISSUER - 1) as $number) {
+        $template->replicate()->forceFill([
+            'stable_key' => 'own-'.$number, 'path' => 'agent-lessons/own-'.$number.'.md', 'status' => ProposalStatusEnum::Rejected,
+            'product_id' => $sibling->id, 'scope_id' => $sibling->id, 'source_id' => Source::query()->where('product_id', $sibling->id)->sole()->id,
+        ])->save();
+    }
+    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)
+        ->assertSee('their share of '.AgentLessonDraftIntakeService::MAX_DAILY_PER_ISSUER, false);
+
+    $this->owner = User::factory()->create();
+    $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    submitDraft(['takeaway' => 'Check one more condition.'], draftKey($this->product))->assertJsonPath('result.structuredContent.status', 'open');
 });
 
 it('shows similar and contradicting drafts together and keeps one approval per draft', function (): void {
@@ -523,8 +541,8 @@ it('hides groups and counts from other products and organisations', function ():
     $sibling = draftProduct();
     draftReviewSession($sibling);
     $this->get(route('review.proposals.index'))->assertInertia(fn (Assert $page) => $page->where('similarLessonCounts', [])->etc());
-    $this->withSession(['similar_lesson_proposals' => [$first->proposal_id]]);
-    $this->get(route('review.proposals.show', $first->proposal_id))->assertNotFound();
+    // The link of a draft opens it in its own product, whatever the header selects.
+    $this->get(route('review.proposals.show', $first->proposal_id))->assertInertia(fn (Assert $page) => $page->has('lessonGroup.similar', 1)->etc());
 
     $outsider = User::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($outsider, Organisation::factory()->create(), RoleEnum::Owner);

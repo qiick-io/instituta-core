@@ -571,7 +571,7 @@
                     "hint": "A reviewer asks for a change."
                 }
             },
-            "dailyLimit": "Automatic drafts per day",
+            "dailyLimit": "Lesson drafts per day",
             "dailyLimitHint": "For each key or connected app, in each product. From 1 to {{maximum}}.",
             "scope": "Settings for",
             "scopeHint": "Choose a product, or the defaults that products follow until they have their own settings.",
@@ -1451,7 +1451,6 @@
             "lesson": {
                 "review": "Review lesson",
                 "evidence": "Untrusted evidence. Check the guidance and its conditions against the applicable rules before approving.",
-                "processHint": "Describe the process. Leave out names and personal details.",
                 "activity": "Activity",
                 "activities": {
                     "support": "Support",
@@ -1469,8 +1468,8 @@
                     "mistake": "Mistake",
                     "success": "Success"
                 },
-                "product": "Product ID",
-                "expiry": "Expires at (UTC)",
+                "product": "Product",
+                "expiry": "Expires",
                 "situation": "Situation",
                 "whatHappened": "What happened",
                 "recall": "Takeaway for recall",

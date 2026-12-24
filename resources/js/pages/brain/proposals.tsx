@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
+import { formatRelativeTime } from '@/lib/format';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { store as prepareDecisions } from '@/routes/review/decisions';
 import proposalRoutes from '@/routes/review/proposals';
@@ -40,6 +41,8 @@ type ProposalRow = {
     stable_key: string;
     title: string;
     path: string;
+    /** Only for lessons. */
+    product_name: string | null;
     area: string | null;
     materialisation_status: string | null;
     created_at: string | null;
@@ -268,7 +271,14 @@ export default function BrainProposals({
 
                 return (
                     <div className="flex flex-wrap items-center gap-2">
-                        <TruncatedText text={row.original.title} />
+                        <div className="min-w-0">
+                            <TruncatedText text={row.original.title} />
+                            {row.original.product_name ? (
+                                <p className="truncate text-xs font-normal text-muted-foreground">
+                                    {row.original.product_name}
+                                </p>
+                            ) : null}
+                        </div>
                         {similarCount > 0 ? (
                             <Badge variant="outline">
                                 {t('brain.proposals.lesson.similarBadge', {
@@ -322,7 +332,14 @@ export default function BrainProposals({
             id: 'created',
             header: t('brain.proposals.colCreated'),
             meta: { cellClassName: 'text-sm text-muted-foreground' },
-            cell: ({ row }) => row.original.created_at ?? '—',
+            cell: ({ row }) =>
+                row.original.created_at ? (
+                    <time dateTime={row.original.created_at}>
+                        {formatRelativeTime(row.original.created_at)}
+                    </time>
+                ) : (
+                    '—'
+                ),
         },
     ];
 
