@@ -162,7 +162,8 @@
         "deletePermanently": "Delete permanently",
         "pageOf": "Page {{page}} of {{total}}",
         "export": "Export",
-        "emailAddressPlaceholder": "e.g. email@example.com"
+        "emailAddressPlaceholder": "e.g. email@example.com",
+        "requiredHint": "Fields marked with * are required."
     },
     "confirmDestructive": {
         "typeToConfirm": "Type \"{{name}}\" to confirm"
@@ -289,8 +290,8 @@
             "passkeysEmpty": "No passkeys registered yet.",
             "description": "Manage your password, passkeys and two-factor authentication.",
             "savePassword": "Save password",
-            "passkeyNamePlaceholder": "e.g. MacBook Pro, iPhone",
-            "passkeyRemoveFailed": "The passkey could not be removed."
+            "passkeyRemoveFailed": "The passkey could not be removed.",
+            "passkeyNameHint": "A name helps you identify this passkey later."
         },
         "connectedApps": {
             "description": "Review the apps you authorised to access Instituta.",
@@ -1324,7 +1325,6 @@
             "publishing": {
                 "requests": "Native source policy requests",
                 "password": "Current password",
-                "sourceName": "Type {{name}} to confirm higher trust",
                 "share": "Sharing enabled",
                 "unshare": "Sharing disabled",
                 "rejectPolicy": "Reject request",
@@ -1494,13 +1494,19 @@
                         "promoted_to_rule": "A rule replaced this lesson. It is no longer delivered. Closed at (UTC):",
                         "fixed_at_source": "The cause was fixed at the source. This lesson is no longer delivered. Closed at (UTC):"
                     },
-                    "soleReviewer": "Closed by the only eligible reviewer, without the requirement of a second operator."
+                    "soleReviewer": "Closed by the only eligible reviewer, without the requirement of a second operator.",
+                    "how": "How it ends",
+                    "description": "Record what replaces this lesson, or report that it contradicts a rule."
                 },
                 "repeats": {
                     "title": "Published lessons about a similar situation",
                     "hint": "If this draft describes the same mistake, count its tasks as a repeat. This rejects the draft and deletes its text.",
                     "count": "Reject and count as a repeat",
                     "countLabel": "Reject this draft and count it as a repeat of: {{takeaway}}"
+                },
+                "resume": {
+                    "open": "Resume recall",
+                    "description": "Resuming approves the lesson again, so agents can receive it."
                 }
             },
             "citationsHeading": "Cited sources",
@@ -1956,7 +1962,10 @@
             "editTitle": "Edit role",
             "editHead": "Edit {{name}}",
             "readOnlyHint": "Built-in role — read-only; its permissions come with Excubia.",
-            "adminPermissions": "Admin permissions"
+            "adminPermissions": "Admin permissions",
+            "allPermissions": "All permissions in this group",
+            "save": "Save role",
+            "create": "Create role"
         }
     },
     "permissions": {
@@ -2548,7 +2557,9 @@
             "brainAccess": "Brain access",
             "noBrainAccess": "No brain access",
             "brainRole": "Role in the brain",
-            "brainAccessHint": "Every member gets this access to the organisation or client. A person's own access stays and adds up with it."
+            "brainAccessHint": "Every member gets this access to the organisation or client. A person's own access stays and adds up with it.",
+            "save": "Save group",
+            "create": "Create group"
         }
     },
     "filterBar": {

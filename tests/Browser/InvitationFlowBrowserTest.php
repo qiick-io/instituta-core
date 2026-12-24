@@ -86,3 +86,28 @@ it('starts a new invitation with the reader role only', function (): void {
     $page->assertSee('admin')->assertNoJavaScriptErrors();
     expect($page->script('Array.from(document.querySelectorAll("input[name=\'roles[]\']"), (input) => input.value)'))->toBe(['reader']);
 });
+
+it('names a passkey in a standard form when an invitee enrols one', function (string $scheme): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value);
+    OrganisationInvitation::query()->create([
+        'organisation_id' => Principal::query()->where('user_id', $admin->id)->value('organisation_id'),
+        'email' => 'passkey@example.test', 'roles' => [RoleEnum::Reader->value], 'token_hash' => hash('sha256', 'passkey'),
+        'invited_by_user_id' => $admin->id, 'expires_at' => now()->addDay(),
+    ]);
+    $this->post(route('invitations.accept.store', ['token' => 'passkey']));
+    $this->actingAs(User::query()->where('email', 'passkey@example.test')->firstOrFail());
+
+    $pending = visit(route('invitations.passkey', ['token' => 'passkey'], absolute: false));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $page->press('Add passkey')
+        ->assertSee('A name helps you identify this passkey later.')
+        ->assertAttribute('#passkey-name', 'aria-describedby', 'passkey-name-hint')
+        ->assertNoAccessibilityIssues()
+        ->screenshot(false, 'invitation-passkey-'.$scheme)
+        ->fill('#passkey-name', ' ')
+        ->assertDisabled('form button[type="submit"]')
+        ->press('Cancel')
+        ->assertNotPresent('#passkey-name')
+        ->assertNoJavaScriptErrors();
+})->with(['light', 'dark']);

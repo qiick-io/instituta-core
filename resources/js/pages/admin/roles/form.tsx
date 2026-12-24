@@ -1,6 +1,7 @@
-import { Head, Link, useForm } from '@inertiajs/react';
-import { useEffect, useMemo } from 'react';
+import { Head, router, useForm } from '@inertiajs/react';
+import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -13,7 +14,8 @@ import {
     FieldSet,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { UnsavedChangesGuard } from '@/components/unsaved-changes-guard';
+import { useFocusFirstInvalid } from '@/hooks/use-focus-first-invalid';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { edit as editProfile } from '@/routes/profile';
@@ -37,17 +39,16 @@ export default function AdminRoleForm({
 
     const form = useForm({
         name: role?.name ?? '',
-        permissions: [] as string[],
+        permissions: role?.permissions ?? [],
     });
-
-    useEffect(() => {
-        const permissions = role?.permissions ?? [];
-        // Fresh object for setDefaults — avoid sharing the setData reference.
-        const payload = { name: role?.name ?? '', permissions };
-        form.setData(payload);
-        form.setDefaults({ ...payload, permissions: [...permissions] });
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [role?.id]);
+    const formElement = useRef<HTMLFormElement>(null);
+    useFocusFirstInvalid(form.errors, {
+        rootRef: formElement,
+        summary: t('a11y.fixHighlightedFields'),
+        isProcessing: form.processing,
+        waitUntil: () =>
+            document.querySelector('[role="alertdialog"]') === null,
+    });
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -71,27 +72,7 @@ export default function AdminRoleForm({
         [isEdit, role, t],
     );
 
-    const togglePermission = (name: string, checked: boolean): void => {
-        const current = form.data.permissions;
-        form.setData(
-            'permissions',
-            checked
-                ? [...current, name]
-                : current.filter((permission) => permission !== name),
-        );
-    };
-
-    const toggleGroup = (group: PermissionGroup, checked: boolean): void => {
-        const current = new Set(form.data.permissions);
-
-        if (checked) {
-            group.permissions.forEach((name) => current.add(name));
-        } else {
-            group.permissions.forEach((name) => current.delete(name));
-        }
-
-        form.setData('permissions', [...current]);
-    };
+    const leave = (): void => router.visit(rolesRoutes.index.url());
 
     const submit = (): void => {
         const opts = { preserveScroll: true };
@@ -115,162 +96,193 @@ export default function AdminRoleForm({
 
             <SettingsLayout wide>
                 <div className="flex min-h-0 flex-1 flex-col gap-6">
-                    <form
-                        className="flex w-full flex-col gap-6"
-                        noValidate
-                        onSubmit={(event) => {
-                            event.preventDefault();
-
-                            if (!isReadOnly) {
-                                submit();
-                            }
-                        }}
+                    <div>
+                        <h1 className="text-xl font-semibold tracking-tight">
+                            {isEdit
+                                ? t('roles.form.editTitle')
+                                : t('roles.actions.newRole')}
+                        </h1>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                            {isReadOnly
+                                ? t('roles.form.readOnlyHint')
+                                : t('common.requiredHint')}
+                        </p>
+                    </div>
+                    <UnsavedChangesGuard
+                        isDirty={!isReadOnly && form.isDirty}
+                        onDiscard={() => form.reset()}
                     >
-                        <div className="flex flex-wrap items-center justify-between gap-4">
-                            <div>
-                                <h1 className="text-xl font-semibold tracking-tight">
-                                    {isEdit
-                                        ? t('roles.form.editTitle')
-                                        : t('roles.actions.newRole')}
-                                </h1>
-                                {isReadOnly && (
-                                    <p className="mt-1 text-sm text-muted-foreground">
-                                        {t('roles.form.readOnlyHint')}
-                                    </p>
-                                )}
-                            </div>
-                            <div className="flex gap-2">
-                                <Button variant="outline" asChild>
-                                    <Link href={rolesRoutes.index.url()}>
-                                        {t('common.cancel')}
-                                    </Link>
-                                </Button>
-                                {!isReadOnly && (
-                                    <Button
-                                        type="submit"
-                                        disabled={form.processing}
-                                    >
-                                        {isEdit
-                                            ? t('common.save')
-                                            : t('common.create')}
-                                    </Button>
-                                )}
-                            </div>
-                        </div>
+                        {(confirmLeave) => (
+                            <form
+                                ref={formElement}
+                                className="flex w-full flex-col gap-6"
+                                noValidate
+                                onSubmit={(event) => {
+                                    event.preventDefault();
 
-                        <FieldGroup className="max-w-md">
-                            <Field
-                                data-invalid={
-                                    form.errors.name ? true : undefined
-                                }
+                                    if (!isReadOnly) {
+                                        submit();
+                                    }
+                                }}
                             >
-                                <FieldLabel htmlFor="role_name">
-                                    {t('common.name')}
-                                </FieldLabel>
-                                <Input
-                                    id="role_name"
-                                    value={form.data.name}
-                                    onChange={(event) =>
-                                        form.setData('name', event.target.value)
-                                    }
-                                    required
-                                    maxLength={100}
-                                    disabled={isReadOnly}
-                                    aria-invalid={
-                                        form.errors.name ? true : undefined
-                                    }
-                                    aria-describedby={
-                                        form.errors.name
-                                            ? 'role-name-error'
-                                            : undefined
-                                    }
-                                />
-                                <FieldError id="role-name-error">
-                                    {form.errors.name}
-                                </FieldError>
-                            </Field>
-                        </FieldGroup>
-
-                        <div className="space-y-6">
-                            <h2 className="text-lg font-medium">
-                                {t('roles.form.adminPermissions')}
-                            </h2>
-                            {permissionGroups.map((group) => {
-                                const allChecked =
-                                    group.permissions.length > 0 &&
-                                    group.permissions.every((name) =>
-                                        form.data.permissions.includes(name),
-                                    );
-
-                                return (
-                                    <FieldSet
-                                        key={group.section}
-                                        className="rounded-xl border border-sidebar-border/70 p-4 dark:border-sidebar-border"
+                                <FieldGroup className="max-w-md">
+                                    <Field
+                                        data-invalid={
+                                            form.errors.name ? true : undefined
+                                        }
                                     >
-                                        <div className="mb-3 flex flex-wrap items-center gap-2">
-                                            <Checkbox
-                                                id={`section-${group.section}`}
-                                                checked={allChecked}
-                                                disabled={isReadOnly}
-                                                onCheckedChange={(
-                                                    checkedState,
-                                                ) =>
-                                                    toggleGroup(
-                                                        group,
-                                                        checkedState === true,
-                                                    )
-                                                }
-                                            />
-                                            <FieldLegend
-                                                variant="label"
-                                                className="mb-0"
-                                            >
-                                                <Label
-                                                    htmlFor={`section-${group.section}`}
-                                                    className="text-base font-semibold"
-                                                >
-                                                    {group.label}
-                                                </Label>
-                                            </FieldLegend>
-                                            <FieldDescription className="font-mono text-xs">
-                                                {group.section}
-                                            </FieldDescription>
-                                        </div>
-                                        <div className="grid gap-2 sm:grid-cols-2">
-                                            {group.permissions.map((name) => (
-                                                <label
-                                                    key={name}
-                                                    className="flex items-center gap-2 text-sm"
-                                                >
-                                                    <Checkbox
-                                                        checked={form.data.permissions.includes(
-                                                            name,
-                                                        )}
-                                                        disabled={isReadOnly}
-                                                        onCheckedChange={(
-                                                            checkedState,
-                                                        ) =>
-                                                            togglePermission(
-                                                                name,
-                                                                checkedState ===
-                                                                    true,
-                                                            )
-                                                        }
-                                                    />
-                                                    <span>{name}</span>
-                                                </label>
-                                            ))}
-                                        </div>
-                                    </FieldSet>
-                                );
-                            })}
-                            <FieldError id="role-permissions-error">
-                                {form.errors.permissions}
-                            </FieldError>
-                        </div>
-                    </form>
+                                        <FieldLabel htmlFor="role_name">
+                                            {t('common.name')} *
+                                        </FieldLabel>
+                                        <Input
+                                            id="role_name"
+                                            value={form.data.name}
+                                            onChange={(event) =>
+                                                form.setData(
+                                                    'name',
+                                                    event.target.value,
+                                                )
+                                            }
+                                            required
+                                            maxLength={100}
+                                            disabled={isReadOnly}
+                                            aria-invalid={Boolean(
+                                                form.errors.name,
+                                            )}
+                                            aria-describedby={
+                                                form.errors.name
+                                                    ? 'role-name-error'
+                                                    : undefined
+                                            }
+                                        />
+                                        <FieldError id="role-name-error">
+                                            {form.errors.name}
+                                        </FieldError>
+                                    </Field>
+                                </FieldGroup>
+
+                                <div className="space-y-6">
+                                    <h2 className="text-lg font-medium">
+                                        {t('roles.form.adminPermissions')}
+                                    </h2>
+                                    {permissionGroups.map((group) => (
+                                        <PermissionGroupFields
+                                            key={group.section}
+                                            group={group}
+                                            chosen={form.data.permissions}
+                                            isDisabled={isReadOnly}
+                                            onChange={(permissions) =>
+                                                form.setData(
+                                                    'permissions',
+                                                    permissions,
+                                                )
+                                            }
+                                        />
+                                    ))}
+                                    <FieldError id="role-permissions-error">
+                                        {form.errors.permissions}
+                                    </FieldError>
+                                </div>
+                                <div className="sticky bottom-0 z-10 border-t bg-background py-3">
+                                    {isReadOnly ? (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={leave}
+                                        >
+                                            {t('common.cancel')}
+                                        </Button>
+                                    ) : (
+                                        <FormFooterActions
+                                            primaryLabel={
+                                                isEdit
+                                                    ? t('roles.form.save')
+                                                    : t('roles.form.create')
+                                            }
+                                            isProcessing={form.processing}
+                                            onCancel={() => confirmLeave(leave)}
+                                            data-test="role-form"
+                                        />
+                                    )}
+                                </div>
+                            </form>
+                        )}
+                    </UnsavedChangesGuard>
                 </div>
             </SettingsLayout>
         </AppLayout>
+    );
+}
+
+/** One group of permissions with a checkbox for all of them. */
+function PermissionGroupFields({
+    group,
+    chosen,
+    isDisabled,
+    onChange,
+}: {
+    group: PermissionGroup;
+    chosen: string[];
+    isDisabled: boolean;
+    onChange: (permissions: string[]) => void;
+}) {
+    const { t } = useTranslation();
+    const chosenInGroup = group.permissions.filter((name) =>
+        chosen.includes(name),
+    );
+    const areAllChosen =
+        group.permissions.length > 0 &&
+        chosenInGroup.length === group.permissions.length;
+
+    const change = (names: string[], isChecked: boolean): void => {
+        const others = chosen.filter((name) => !names.includes(name));
+        onChange(isChecked ? [...others, ...names] : others);
+    };
+
+    return (
+        <div className="rounded-xl border p-4">
+            <FieldSet>
+                <FieldLegend variant="label">{group.label}</FieldLegend>
+                <FieldDescription className="font-mono text-xs">
+                    {group.section}
+                </FieldDescription>
+                <Field orientation="horizontal">
+                    <Checkbox
+                        id={`section-${group.section}`}
+                        checked={
+                            areAllChosen ||
+                            (chosenInGroup.length > 0 && 'indeterminate')
+                        }
+                        disabled={isDisabled}
+                        onCheckedChange={(checked) =>
+                            change(group.permissions, checked === true)
+                        }
+                    />
+                    <FieldLabel htmlFor={`section-${group.section}`}>
+                        {t('roles.form.allPermissions')}
+                    </FieldLabel>
+                </Field>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    {group.permissions.map((name) => (
+                        <Field key={name} orientation="horizontal">
+                            <Checkbox
+                                id={`permission-${name}`}
+                                checked={chosen.includes(name)}
+                                disabled={isDisabled}
+                                onCheckedChange={(checked) =>
+                                    change([name], checked === true)
+                                }
+                            />
+                            <FieldLabel
+                                htmlFor={`permission-${name}`}
+                                className="font-normal"
+                            >
+                                {name}
+                            </FieldLabel>
+                        </Field>
+                    ))}
+                </div>
+            </FieldSet>
+        </div>
     );
 }

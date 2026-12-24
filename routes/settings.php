@@ -127,8 +127,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('settings/instance/integrations', [IntegrationsSettingsController::class, 'edit'])->name('instance.integrations.edit');
         Route::put('settings/instance/integrations/mcp-oauth', [IntegrationsSettingsController::class, 'updateMcpOAuth'])
             ->name('instance.integrations.mcp-oauth.update');
-        Route::put('settings/instance/integrations/mcp-oauth/cimd', [IntegrationsSettingsController::class, 'updateCimd'])
-            ->name('instance.integrations.mcp-oauth.cimd.update');
 
         Route::put('settings/appearance', [AppearanceSettingsController::class, 'update'])->name('appearance.update');
 

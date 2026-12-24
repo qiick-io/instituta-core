@@ -171,7 +171,8 @@
         "deletePermanently": "Elimina definitivamente",
         "pageOf": "Pagina {{page}} di {{total}}",
         "export": "Esporta",
-        "emailAddressPlaceholder": "es. email@example.com"
+        "emailAddressPlaceholder": "es. email@example.com",
+        "requiredHint": "I campi contrassegnati con * sono obbligatori."
     },
     "confirmDestructive": {
         "typeToConfirm": "Digita \"{{name}}\" per confermare"
@@ -299,8 +300,8 @@
             "passkeysEmpty": "Nessuna passkey registrata.",
             "description": "Gestisci la password, le passkey e l’autenticazione a due fattori.",
             "savePassword": "Salva password",
-            "passkeyNamePlaceholder": "es. MacBook Pro, iPhone",
-            "passkeyRemoveFailed": "Impossibile rimuovere la passkey."
+            "passkeyRemoveFailed": "Impossibile rimuovere la passkey.",
+            "passkeyNameHint": "Un nome ti aiuta a riconoscere questa passkey in seguito."
         },
         "connectedApps": {
             "description": "Controlla quali app hai autorizzato ad accedere a Instituta.",
@@ -1345,7 +1346,6 @@
             "publishing": {
                 "requests": "Richieste di modifica alla fonte nativa",
                 "password": "Password attuale",
-                "sourceName": "Digita {{name}} per confermare il livello di fiducia più alto",
                 "share": "Attiva la condivisione",
                 "unshare": "Disattiva la condivisione",
                 "rejectPolicy": "Rifiuta richiesta",
@@ -1520,13 +1520,19 @@
                         "promoted_to_rule": "Una regola ha sostituito questa lezione. Non viene più inviata. Chiusa il (UTC):",
                         "fixed_at_source": "La causa è stata corretta all'origine. Questa lezione non viene più inviata. Chiusa il (UTC):"
                     },
-                    "soleReviewer": "Chiusa dall'unico revisore possibile, senza il requisito di un secondo operatore."
+                    "soleReviewer": "Chiusa dall'unico revisore possibile, senza il requisito di un secondo operatore.",
+                    "how": "Come si chiude",
+                    "description": "Registra che cosa sostituisce questa lezione oppure segnala che contraddice una regola."
                 },
                 "repeats": {
                     "title": "Lezioni pubblicate su una situazione simile",
                     "hint": "Se questa bozza descrive lo stesso errore, conta le sue attività come ripetizione. La bozza viene rifiutata e il suo testo eliminato.",
                     "count": "Rifiuta e conta come ripetizione",
                     "countLabel": "Rifiuta questa bozza e contala come ripetizione di: {{takeaway}}"
+                },
+                "resume": {
+                    "open": "Riprendi il richiamo",
+                    "description": "Riprendendo il richiamo approvi di nuovo la lezione, che gli agenti possono ricevere."
                 }
             },
             "citationsHeading": "Fonti citate",
@@ -1992,7 +1998,10 @@
             "editTitle": "Modifica ruolo",
             "editHead": "Modifica {{name}}",
             "readOnlyHint": "Ruolo predefinito, in sola lettura: i suoi permessi sono forniti da Excubia.",
-            "adminPermissions": "Permessi di amministrazione"
+            "adminPermissions": "Permessi di amministrazione",
+            "allPermissions": "Tutti i permessi di questo gruppo",
+            "save": "Salva ruolo",
+            "create": "Crea ruolo"
         }
     },
     "permissions": {
@@ -2600,7 +2609,9 @@
             "brainAccess": "Accesso al cervello",
             "noBrainAccess": "Nessun accesso al cervello",
             "brainRole": "Ruolo nel cervello",
-            "brainAccessHint": "Ogni membro riceve questo accesso all'organizzazione o al cliente. L'accesso personale resta e si somma a questo."
+            "brainAccessHint": "Ogni membro riceve questo accesso all'organizzazione o al cliente. L'accesso personale resta e si somma a questo.",
+            "save": "Salva gruppo",
+            "create": "Crea gruppo"
         }
     },
     "filterBar": {

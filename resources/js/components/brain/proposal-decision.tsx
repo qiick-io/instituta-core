@@ -1,6 +1,6 @@
 import { Check, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { LessonCheckChoice } from '@/components/brain/lesson-review-view';
+import { LessonCheckChoice } from '@/components/brain/lesson-check-choice';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
