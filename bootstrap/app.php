@@ -19,7 +19,9 @@ use App\Http\Responses\DatabaseUnavailableResponse;
 use App\Http\Responses\RenderHttpErrorResponse;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Support\DatabaseRedactingExceptionHandler;
+use Illuminate\Contracts\Auth\PasswordBroker;
 use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Bootstrap\RegisterProviders;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -29,7 +31,9 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Route;
+use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
 use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 $application = Application::configure(basePath: dirname(__DIR__))
@@ -94,6 +98,16 @@ $application = Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Two reset requests for one account at once: the first one stored its token and sends the link.
+        // The second is a repeated request, and an error would show that the account exists.
+        $isConcurrentPasswordReset = static fn (Throwable $exception): bool => $exception instanceof UniqueConstraintViolationException
+            && request()->routeIs('password.email')
+            && str_contains($exception->getSql(), config()->string('auth.passwords.'.config()->string('fortify.passwords').'.table'));
+        $exceptions->dontReportWhen($isConcurrentPasswordReset);
+        $exceptions->render(fn (UniqueConstraintViolationException $exception, Request $request): ?Response => $isConcurrentPasswordReset($exception)
+            ? app(SuccessfulPasswordResetLinkRequestResponse::class, ['status' => PasswordBroker::RESET_LINK_SENT])->toResponse($request)
+            : null);
+
         $exceptions->dontFlash(['setup_token', 'secret', 'auth_token', 'target', 'attempt', 'code', 'assertion', 'credential', 'recovery_code', 'typed_name']);
 
         $exceptions->shouldRenderJsonWhen(

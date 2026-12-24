@@ -42,7 +42,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Submits a brain change for direct native publication or signed-in review.
  */
 #[Name('instituta_propose')]
-#[Description('Submit a brain change, a batch of native creates, or a typed lesson in this scope. Use it when the person asks for a change or agrees to one you suggest, and, when agent_duties from instituta_context lists the signal, once after a user correction, a reopened task or a failed check with kind lesson. If that task has no record to cite, agent_duties says whether to save a short neutral one first. Lessons, changes to governing native content and increases in document trust always wait for a signed-in reviewer. Eligible ordinary native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
+#[Description('Submit a brain change, a batch of native creates, or a typed lesson in this scope. Use it when the person asks for a change or agrees to one you suggest, and, when agent_duties from instituta_context lists the signal, once after a user correction, a reopened task or a failed check with kind lesson. Send product_id with a lesson and its task record when this connection covers more than one product. If that task has no record to cite, agent_duties says whether to save a short neutral one first. Lessons, changes to governing native content and increases in document trust always wait for a signed-in reviewer. Eligible ordinary native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -82,7 +82,8 @@ class InstitutaProposeTool extends Tool
             'situation' => $schema->string()->description('Lesson only. Task and relevant conditions in up to 280 plain-text characters. Describe the process and omit names.'),
             'what_happened' => $schema->string()->description('Lesson only. Observable result in up to 280 plain-text characters. Describe the process and omit names.'),
             'takeaway' => $schema->string()->description('Lesson only. What worked or what to try next time, with conditions, in up to 280 plain-text characters and 150 estimated tokens.'),
-            'scope' => $schema->object(['product_id' => $schema->string()->format('uuid')->required()])->description('Lesson only. The credential’s exact opted-in product.'),
+            'product_id' => $schema->string()->format('uuid')->description('Lesson, or the native task record of a lesson. The product it is about, as a UUID from instituta://me. Required when this connection covers the organisation or a client. A connection for one product can leave it out. The product must have lesson proposals on.'),
+            'scope' => $schema->object(['product_id' => $schema->string()->format('uuid')->required()])->description('Lesson only. Older form of product_id. Send product_id instead.'),
             'expires_at' => $schema->string()->format('date-time')->description('Lesson only. UTC expiry with whole seconds and a trailing Z within 90 days.'),
             'evidence' => $schema->array()->min(1)->max(3)->items($schema->object([
                 'item_id' => $schema->string()->format('uuid')->required(),
@@ -164,13 +165,17 @@ class InstitutaProposeTool extends Tool
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText($validator->errors()->first()));
         }
 
-        $perimeter = $this->brain->perimeter();
-
         try {
+            $payload = ProposeBrainChangeData::fromInput($validator->validated());
+            $perimeter = $this->brain->perimeter();
+            if ($request->get('product_id') !== null) {
+                $perimeter = app(AgentLessonTaskRecordService::class)->withinProduct($perimeter, $payload, $request->get('product_id'));
+            }
+
             return $this->propose->execute(
                 $perimeter,
                 $this->brain->apiKey(),
-                ProposeBrainChangeData::fromInput($validator->validated()),
+                $payload,
                 'mcp',
                 prepareResult: fn (Proposal $proposal): ResponseFactory => Response::structured($this->queries->toProposedSummary($perimeter, $proposal)),
             );
@@ -182,9 +187,19 @@ class InstitutaProposeTool extends Tool
     private function lesson(Request $request): Response|ResponseFactory
     {
         try {
-            app(AgentLessonService::class)->assertProductCredential($this->brain->perimeter());
             $input = $request->all();
-            $lesson = AgentLessonData::fromInput(Arr::except($input, ['signal', 'occurrence_ref', 'session']), app(AgentLessonTaskRecordService::class)->help($this->brain->perimeter()));
+            // scope.product_id is the older spelling of product_id.
+            $scopedId = is_array($input['scope'] ?? null) ? ($input['scope']['product_id'] ?? null) : null;
+            $productId = $input['product_id'] ?? $scopedId;
+            if ($scopedId !== null && $scopedId !== $productId) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'product_id and scope.product_id name different products. Send only product_id.');
+            }
+            $perimeter = app(AgentLessonService::class)->withinProduct($this->brain->perimeter(), $productId);
+            app(AgentLessonService::class)->assertLessonFolder($perimeter);
+            $lesson = AgentLessonData::fromInput(
+                ['scope' => ['product_id' => $perimeter->scopeId], ...Arr::except($input, ['product_id', 'signal', 'occurrence_ref', 'session'])],
+                app(AgentLessonTaskRecordService::class)->help($perimeter),
+            );
             $signal = isset($input['signal']) || isset($input['occurrence_ref']) || isset($input['session'])
                 ? AgentLessonSignalData::fromInput($input['signal'] ?? null, $input['occurrence_ref'] ?? null, $input['session'] ?? null)
                 : null;
@@ -205,7 +220,6 @@ class InstitutaProposeTool extends Tool
             ));
 
             $id = Str::uuid7()->toString();
-            $perimeter = $this->brain->perimeter();
 
             return $this->propose->execute(
                 $perimeter,

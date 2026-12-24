@@ -32,6 +32,7 @@ use App\Models\User;
 use App\Models\VaultVersion;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\BrainMapService;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Exceptions\Handler;
@@ -483,6 +484,30 @@ it('lets only an owner save the current scope’s rule and its overrides', funct
     $this->assertDatabaseHas('sources', ['id' => $this->native->id, 'native_always_review' => true]);
     $this->assertDatabaseHas('native_review_areas', ['organisation_id' => $this->organisation->id, 'area' => 'policy']);
 });
+
+it('offers the known and saved areas to whoever may change the overrides', function (): void {
+    $member = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
+    $scope = ['organisation_id' => $this->organisation->id, 'created_at' => now(), 'updated_at' => now()];
+    DB::table('brain_areas')->insert([...$scope, 'id' => Str::uuid7()->toString(), 'key' => 'legal', 'name' => 'Legal team']);
+    DB::table('native_review_areas')->insert([...$scope, 'id' => Str::uuid7()->toString(), 'area' => 'policy']);
+    $url = route('review.proposals.publishing.areas');
+
+    $this->actingAs($member)->getJson($url)->assertForbidden();
+    $areas = $this->actingAs($this->owner)->getJson($url)->assertOk()->json('data');
+    expect($areas)->toContain(['id' => 'design-system', 'label' => 'Design system'], ['id' => 'legal', 'label' => 'Legal team'], ['id' => 'policy', 'label' => 'policy']);
+    $this->getJson($url.'?search=TEAM&page=1&per_page=20')->assertExactJson([
+        'data' => [['id' => 'legal', 'label' => 'Legal team']], 'current_page' => 1, 'last_page' => 1,
+    ]);
+    $this->get(route('review.proposals.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('nativePublishing.areas', [['id' => 'policy', 'label' => 'policy']]));
+});
+
+it('labels the built-in areas like the interface does', function (string $locale): void {
+    $translations = json_decode((string) file_get_contents(resource_path("js/locales/{$locale}.json")), true);
+    expect(trans('areas', locale: $locale))->toBe($translations['brain']['areas'])
+        ->toHaveKeys(BrainMapService::AREAS);
+})->with(['en', 'it', 'de']);
 
 it('asks for an identity confirmation before dropping the second reviewer, and for no other rule change', function (): void {
     $this->organisation->forceFill(['native_publish_mode' => 'always_review', 'native_four_eyes' => true])->save();

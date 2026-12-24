@@ -73,6 +73,7 @@ final readonly class AgentLessonRecallService
         private AgentLessonService $lessons,
         private BrainPerimeterQueryService $perimeters,
         private RecordAgentLessonDeliveryAction $deliveries,
+        private PerimeterScopeColumnsService $scopes,
     ) {}
 
     /**
@@ -87,8 +88,8 @@ final readonly class AgentLessonRecallService
         $organisationId = $key->organisation_id;
         $boundActivity = $key->metadata['lesson_activity_type'] ?? null;
         if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->credentialId !== $key->id
-            || $key->scope_type !== ScopeTypeEnum::Product || $key->scope_id !== $productId
-            || $pack['product_id'] !== $productId || $organisationId === null || $vault->organisation_id !== $organisationId
+            || ! $this->scopes->coversProduct($key->scope_type, $key->scope_id, $productId)
+            || ($pack['product_id'] ?? $productId) !== $productId || $organisationId === null || $vault->organisation_id !== $organisationId
             || ($boundActivity !== null && $recall->activity !== null && $boundActivity !== $recall->activity)
             || ! $this->lessons->isEnabled($organisationId, $productId, AgentLessonService::RECALL_ENABLED)) {
             return [];
@@ -295,9 +296,13 @@ final readonly class AgentLessonRecallService
     public function exact(Item $item, string $anchor, PerimeterData $perimeter, ?ApiKey $key): ?array
     {
         if ($anchor !== AgentLessonService::ANCHOR || $key === null || $perimeter->credentialId !== $key->id
-            || $perimeter->scopeType !== ScopeTypeEnum::Product || $key->scope_type !== ScopeTypeEnum::Product
-            || $key->scope_id !== $perimeter->scopeId || $perimeter->scopeId !== $item->product_id
-            || $key->organisation_id !== $item->organisation_id) {
+            || $item->product_id === null || $key->organisation_id !== $item->organisation_id
+            || ! $this->scopes->coversProduct($key->scope_type, $key->scope_id, $item->product_id)) {
+            return null;
+        }
+        // The item names the product, so a broader credential needs no product_id to open a citation.
+        $perimeter = $this->scopes->withinProduct($perimeter, $item->product_id);
+        if ($perimeter === null) {
             return null;
         }
 

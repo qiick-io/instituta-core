@@ -1,20 +1,15 @@
-import { Save } from 'lucide-react';
-import { useForm } from '@inertiajs/react';
-import { useId } from 'react';
+import { Pencil } from 'lucide-react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import NativePublishingRuleController from '@/actions/App/Http/Controllers/Brain/NativePublishingRuleController';
-import InputError from '@/components/input-error';
+import { NativePublishingFormDrawer } from '@/components/brain/native-publishing-form-drawer';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Label } from '@/components/ui/label';
 import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+    Card,
+    CardAction,
+    CardContent,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
 
 export type NativePublishingSettingsData = {
     scopeId: string;
@@ -23,161 +18,100 @@ export type NativePublishingSettingsData = {
     mode: string;
     effectiveMode: string;
     fourEyes: boolean;
+    isEffectiveFourEyes: boolean;
     sourceOverride: boolean;
-    areas: string[];
+    areas: { id: string; label: string }[];
     needsChoice: boolean;
 };
 
-const modes = ['inherit', 'direct', 'publishers', 'always_review'];
-
+/** The publishing rule in force in this scope. Editing it happens in the drawer. */
 export function NativePublishingSettings({
     settings,
 }: {
     settings: NativePublishingSettingsData;
 }) {
     const { t } = useTranslation();
-    const id = useId();
-    const form = useForm({
-        scope_id: settings.scopeId,
-        mode: settings.mode,
-        four_eyes: settings.fourEyes,
-        source_override: settings.sourceOverride,
-        areas: settings.areas.join('\n'),
-    });
+    const titleId = useId();
+    const [isEditing, setIsEditing] = useState(false);
+    const summary = [
+        {
+            label: t('brain.proposals.publishing.effective'),
+            value: t(
+                `brain.proposals.publishing.mode.${settings.effectiveMode}`,
+            ),
+        },
+        ...(settings.effectiveMode === 'always_review'
+            ? [
+                  {
+                      label: t('brain.proposals.publishing.secondReviewer'),
+                      value: settings.isEffectiveFourEyes
+                          ? t('brain.proposals.publishing.required')
+                          : t('brain.proposals.publishing.notRequired'),
+                  },
+              ]
+            : []),
+        {
+            label: t('brain.proposals.publishing.source'),
+            value: settings.sourceOverride
+                ? t('brain.proposals.publishing.sourceAlways')
+                : t('brain.proposals.publishing.sourceRule'),
+        },
+        {
+            label: t('brain.proposals.publishing.areas'),
+            value:
+                settings.areas.map((area) => area.label).join(', ') ||
+                t('brain.proposals.publishing.noAreas'),
+        },
+    ];
 
     return (
-        <details
-            className="mb-4 rounded-md border p-4"
-            open={settings.needsChoice || undefined}
-        >
-            <summary id={id} className="cursor-pointer font-medium">
-                {t('brain.proposals.publishing.title')}
-            </summary>
-            <form
-                aria-labelledby={id}
-                className="mt-4 grid max-w-lg gap-4"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    form.transform((data) => ({
-                        ...data,
-                        mode: data.mode === 'inherit' ? null : data.mode,
-                        areas: data.areas
-                            .split('\n')
-                            .map((area) => area.trim())
-                            .filter(Boolean),
-                    }));
-                    form.patch(NativePublishingRuleController.url(), {
-                        preserveScroll: true,
-                    });
-                }}
-            >
-                {settings.needsChoice && (
-                    <p className="text-sm text-muted-foreground">
-                        {t('brain.proposals.publishing.choose')}
-                    </p>
-                )}
-                <p className="text-sm text-muted-foreground">
-                    {t('brain.proposals.publishing.effective', {
-                        mode: t(
-                            `brain.proposals.publishing.mode.${settings.effectiveMode}`,
-                        ),
-                    })}
-                </p>
-                {settings.canSetRule && (
-                    <div className="grid gap-3">
-                        <Label htmlFor={`${id}-mode`}>
-                            {t('brain.proposals.publishing.rule')}
-                        </Label>
-                        <Select
-                            value={form.data.mode}
-                            onValueChange={(value) =>
-                                form.setData('mode', value)
-                            }
-                            name="mode"
+        <section aria-labelledby={titleId} className="mb-4">
+            <Card className="gap-4 py-4">
+                <CardHeader className="items-center px-4">
+                    <CardTitle>
+                        <h2 id={titleId}>
+                            {t('brain.proposals.publishing.title')}
+                        </h2>
+                    </CardTitle>
+                    <CardAction>
+                        <Button
+                            type="button"
+                            variant="primary-outline"
+                            onClick={() => setIsEditing(true)}
                         >
-                            <SelectTrigger
-                                id={`${id}-mode`}
-                                aria-invalid={Boolean(form.errors.mode)}
+                            <Pencil aria-hidden="true" />
+                            {t('brain.proposals.publishing.edit')}
+                        </Button>
+                    </CardAction>
+                </CardHeader>
+                <CardContent className="grid gap-4 px-4">
+                    {settings.needsChoice ? (
+                        <p className="text-sm">
+                            {t('brain.proposals.publishing.choose')}
+                        </p>
+                    ) : null}
+                    <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                        {summary.map(({ label, value }) => (
+                            <div
+                                key={label}
+                                className="grid content-start gap-1"
                             >
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {modes.map((mode) => (
-                                    <SelectItem key={mode} value={mode}>
-                                        {t(
-                                            `brain.proposals.publishing.mode.${mode}`,
-                                        )}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                        <InputError message={form.errors.mode} />
-                        {form.data.mode === 'always_review' && (
-                            <Label>
-                                <Checkbox
-                                    name="four_eyes"
-                                    checked={form.data.four_eyes}
-                                    onCheckedChange={(checked) =>
-                                        form.setData(
-                                            'four_eyes',
-                                            checked === true,
-                                        )
-                                    }
-                                />
-                                {t('brain.proposals.publishing.fourEyes')}
-                            </Label>
-                        )}
-                    </div>
-                )}
-                {settings.canSetOverrides && (
-                    <>
-                        <Label>
-                            <Checkbox
-                                name="source_override"
-                                checked={form.data.source_override}
-                                onCheckedChange={(checked) =>
-                                    form.setData(
-                                        'source_override',
-                                        checked === true,
-                                    )
-                                }
-                            />
-                            {t('brain.proposals.publishing.sourceOverride')}
-                        </Label>
-                        <div className="grid gap-2">
-                            <Label htmlFor={`${id}-areas`}>
-                                {t('brain.proposals.publishing.areas')}
-                            </Label>
-                            <Textarea
-                                id={`${id}-areas`}
-                                name="areas"
-                                value={form.data.areas}
-                                onChange={(event) =>
-                                    form.setData('areas', event.target.value)
-                                }
-                                aria-invalid={Boolean(form.errors.areas)}
-                            />
-                            <InputError
-                                message={
-                                    form.errors.areas ??
-                                    Object.entries(form.errors).find(
-                                        ([field]) => field.startsWith('areas.'),
-                                    )?.[1]
-                                }
-                            />
-                        </div>
-                    </>
-                )}
-                <Button
-                    type="submit"
-                    className="justify-self-start"
-                    variant="primary-outline"
-                    disabled={form.processing}
-                >
-                    <Save aria-hidden="true" />
-                    {t('brain.proposals.publishing.save')}
-                </Button>
-            </form>
-        </details>
+                                <dt className="text-muted-foreground">
+                                    {label}
+                                </dt>
+                                <dd className="font-medium wrap-anywhere">
+                                    {value}
+                                </dd>
+                            </div>
+                        ))}
+                    </dl>
+                </CardContent>
+            </Card>
+            <NativePublishingFormDrawer
+                settings={settings}
+                open={isEditing}
+                onClose={() => setIsEditing(false)}
+            />
+        </section>
     );
 }

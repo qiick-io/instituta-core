@@ -9,6 +9,7 @@ import {
 } from '@/components/admin/role-multi-select';
 import { AreaLimitsFields } from '@/components/brain/area-limits-fields';
 import { ChoiceCards } from '@/components/choice-cards';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import { Button } from '@/components/ui/button';
 import {
     DrawerBody,
@@ -482,18 +483,23 @@ export function GroupFormDrawer({
                     </FieldGroup>
                 </DrawerBody>
 
-                <DrawerFooter className="flex flex-row justify-end gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => onCancel?.()}
-                    >
-                        {t('common.cancel')}
-                    </Button>
-                    {!readOnly && (
-                        <Button type="submit" disabled={form.processing}>
-                            {editing ? t('common.save') : t('common.create')}
+                <DrawerFooter>
+                    {readOnly ? (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => onCancel?.()}
+                        >
+                            {t('common.cancel')}
                         </Button>
+                    ) : (
+                        <FormFooterActions
+                            primaryLabel={
+                                editing ? t('groups.form.save') : t('groups.form.create')
+                            }
+                            isProcessing={form.processing}
+                            onCancel={() => onCancel?.()}
+                        />
                     )}
                 </DrawerFooter>
             </form>

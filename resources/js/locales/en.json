@@ -162,7 +162,8 @@
         "deletePermanently": "Delete permanently",
         "pageOf": "Page {{page}} of {{total}}",
         "export": "Export",
-        "emailAddressPlaceholder": "e.g. email@example.com"
+        "emailAddressPlaceholder": "e.g. email@example.com",
+        "requiredHint": "Fields marked with * are required."
     },
     "confirmDestructive": {
         "typeToConfirm": "Type \"{{name}}\" to confirm"
@@ -289,8 +290,8 @@
             "passkeysEmpty": "No passkeys registered yet.",
             "description": "Manage your password, passkeys and two-factor authentication.",
             "savePassword": "Save password",
-            "passkeyNamePlaceholder": "e.g. MacBook Pro, iPhone",
-            "passkeyRemoveFailed": "The passkey could not be removed."
+            "passkeyRemoveFailed": "The passkey could not be removed.",
+            "passkeyNameHint": "A name helps you identify this passkey later."
         },
         "connectedApps": {
             "description": "Review the apps you authorised to access Instituta.",
@@ -547,7 +548,7 @@
             "title": "Agent lessons in {{product}}",
             "description": "Agents can propose short lessons from their work. A person reviews every lesson before other agents see it. Every change here is recorded in the activity log.",
             "capture": "Let agents propose lessons",
-            "captureHint": "Agents connected to this product can submit lessons for review.",
+            "captureHint": "Agents connected to the product can submit lessons for review.",
             "recall": "Show approved lessons to agents",
             "recallHint": "Agents receive a matching approved lesson as quoted evidence, below your rules.",
             "draftsTitle": "Automatic drafts",
@@ -571,7 +572,37 @@
                 }
             },
             "dailyLimit": "Automatic drafts per day",
-            "dailyLimitHint": "For each person who issued keys, in this product. From 1 to {{maximum}}."
+            "dailyLimitHint": "For each key or connected app, in each product. From 1 to {{maximum}}.",
+            "scope": "Settings for",
+            "scopeHint": "Choose a product, or the defaults that products follow until they have their own settings.",
+            "scopeDefaults": {
+                "organisation": "{{name}}: defaults for all products",
+                "company": "{{name}}: defaults for its products"
+            },
+            "defaultsTitle": {
+                "organisation": "Agent lesson defaults for all products of {{name}}",
+                "company": "Agent lesson defaults for the products of {{name}}"
+            },
+            "inherit": "Use the defaults of {{name}}",
+            "inheritHint": "Later changes to those defaults then apply here too. Turn this off to choose separate settings for {{name}}.",
+            "applyNone": "Every product below follows these settings.",
+            "applyOrganisation": {
+                "title": "Clients and products with their own settings",
+                "count_one": "{{count}} client or product has its own settings and does not follow these.",
+                "count_other": "{{count}} clients and products have their own settings and do not follow these.",
+                "action": "Apply to all products of {{name}}",
+                "confirm_one": "This saves the settings on this page and removes the separate settings of {{count}} client or product. It then follows {{name}}. The activity log keeps the old values.",
+                "confirm_other": "This saves the settings on this page and removes the separate settings of {{count}} clients and products. They then follow {{name}}. The activity log keeps the old values."
+            },
+            "applyClient": {
+                "title": "Products with their own settings",
+                "count_one": "{{count}} product has its own settings and does not follow these.",
+                "count_other": "{{count}} products have their own settings and do not follow these.",
+                "action": "Apply to all products of {{name}}",
+                "confirm_one": "This saves the settings on this page and removes the separate settings of {{count}} product. It then follows {{name}}. The activity log keeps the old values.",
+                "confirm_other": "This saves the settings on this page and removes the separate settings of {{count}} products. They then follow {{name}}. The activity log keeps the old values."
+            },
+            "applyConfirm": "Save and apply"
         },
         "aiModels": {
             "description": "Providers and models configured for the assistant.",
@@ -1324,7 +1355,6 @@
             "publishing": {
                 "requests": "Native source policy requests",
                 "password": "Current password",
-                "sourceName": "Type {{name}} to confirm higher trust",
                 "share": "Sharing enabled",
                 "unshare": "Sharing disabled",
                 "rejectPolicy": "Reject request",
@@ -1336,17 +1366,36 @@
                 },
                 "title": "Native publishing",
                 "choose": "With more than one person, we suggest choosing Direct for publishers.",
-                "effective": "Effective rule: {{mode}}",
+                "effective": "Effective rule",
                 "rule": "Publishing rule",
                 "fourEyes": "Require another person to review",
                 "sourceOverride": "Always review this native source",
-                "areas": "Areas that always require review, one per line",
+                "areas": "Areas that always require review",
                 "save": "Save publishing rule",
                 "mode": {
                     "inherit": "Inherit or use the default",
                     "direct": "Direct",
                     "publishers": "Direct for publishers",
                     "always_review": "Always review"
+                },
+                "edit": "Edit publishing rule",
+                "description": "Choose when changes to native notes are published directly and when they wait for a reviewer.",
+                "secondReviewer": "Second reviewer",
+                "required": "Required",
+                "notRequired": "Not required",
+                "source": "Native source",
+                "sourceAlways": "Always reviewed",
+                "sourceRule": "Follows the rule",
+                "noAreas": "None",
+                "areasPlaceholder": "Choose areas",
+                "areasHelp": "Changes in these areas always wait for a reviewer. Create an area first if it is not in the list.",
+                "fourEyesHelp": "The person who submitted a change, or whose key did, cannot approve it.",
+                "sourceOverrideHelp": "Every change to this scope’s native notes waits for a reviewer, whatever the rule says.",
+                "modeHelp": {
+                    "inherit": "Uses the closest rule set above this scope. Without one, a sole member publishes directly and several members use Direct for publishers.",
+                    "direct": "Eligible changes are published immediately.",
+                    "publishers": "People and keys with publish access publish directly. Other changes wait for a reviewer.",
+                    "always_review": "Every change waits for a signed-in reviewer."
                 }
             },
             "title": "Proposals",
@@ -1494,13 +1543,19 @@
                         "promoted_to_rule": "A rule replaced this lesson. It is no longer delivered. Closed at (UTC):",
                         "fixed_at_source": "The cause was fixed at the source. This lesson is no longer delivered. Closed at (UTC):"
                     },
-                    "soleReviewer": "Closed by the only eligible reviewer, without the requirement of a second operator."
+                    "soleReviewer": "Closed by the only eligible reviewer, without the requirement of a second operator.",
+                    "how": "How it ends",
+                    "description": "Record what replaces this lesson, or report that it contradicts a rule."
                 },
                 "repeats": {
                     "title": "Published lessons about a similar situation",
                     "hint": "If this draft describes the same mistake, count its tasks as a repeat. This rejects the draft and deletes its text.",
                     "count": "Reject and count as a repeat",
                     "countLabel": "Reject this draft and count it as a repeat of: {{takeaway}}"
+                },
+                "resume": {
+                    "open": "Resume recall",
+                    "description": "Resuming approves the lesson again, so agents can receive it."
                 }
             },
             "citationsHeading": "Cited sources",
@@ -1582,6 +1637,12 @@
                 "hint": "Sends the summary and the changed lines to the AI provider of this instance. The answer can be wrong and does not change the risk or your decision.",
                 "action": "Explain with AI",
                 "loading": "Explaining…"
+            },
+            "type": {
+                "label": "Type",
+                "all": "All types",
+                "lesson": "Lessons",
+                "change": "Other changes"
             }
         },
         "graph": {
@@ -1956,7 +2017,10 @@
             "editTitle": "Edit role",
             "editHead": "Edit {{name}}",
             "readOnlyHint": "Built-in role — read-only; its permissions come with Excubia.",
-            "adminPermissions": "Admin permissions"
+            "adminPermissions": "Admin permissions",
+            "allPermissions": "All permissions in this group",
+            "save": "Save role",
+            "create": "Create role"
         }
     },
     "permissions": {
@@ -2389,7 +2453,6 @@
             "expiresAt": "Confirm before {{time}}",
             "nothingSelected": "Nothing selected",
             "agentNote": "Note prepared by the agent",
-            "showChanges": "Show changes in {{path}}",
             "changesIn": "Changes in {{path}}",
             "kind": {
                 "proposal": "Proposal",
@@ -2397,7 +2460,8 @@
                 "invite_user": "Invitation",
                 "change_user_roles": "Roles of a person",
                 "change_role_permissions": "Permissions of a role",
-                "shorten_retention": "Shorter activity log"
+                "shorten_retention": "Shorter activity log",
+                "lesson": "Agent lesson"
             },
             "decision": {
                 "approve": "Approve",
@@ -2436,12 +2500,15 @@
                 "changed": "Changed, decided or removed since you chose it.",
                 "four_eyes": "Your own key proposed this. Another person must decide it.",
                 "permission": "You may not decide this proposal.",
-                "expired": "This document batch expired. It can only be rejected.",
+                "expired": "This expired. It can only be rejected.",
                 "high_risk_alone": "High risk. Decide it alone, in a set of its own.",
                 "forbidden": "The change can no longer be applied with the current access, for example because the proposing key was revoked.",
                 "stale_base": "The document changed in the meantime.",
                 "other": "The entry could not be applied and stays open. Open it under Review for details.",
-                "change_unavailable": "Instituta cannot show this change completely here. Decide it on its proposal page or in the repository."
+                "change_unavailable": "Instituta cannot show this change completely here. Decide it on its proposal page or in the repository.",
+                "lesson_issuer": "Your own key proposed this lesson and someone else can approve it. You can still reject it.",
+                "conflicting_change": "Another entry in this list changes the same document.",
+                "too_many_documents": "The list would hold more than 20 documents. Select fewer."
             },
             "admin": {
                 "title": "Confirm changes",
@@ -2502,7 +2569,27 @@
                 "purgeAtLeast": "The next purges would delete at least {{entries}} entries now. The maximum age reaches back to {{date}}.",
                 "purgeUnknown": "The number of entries that would be deleted could not be counted in time.",
                 "retentionEffect": "This affects the whole instance and cannot be undone. Security entries are kept for at least 730 days, and entries under a legal hold stay. Kept entries older than both the maximum age and 730 days also lose their IP address, user agent and sign-in identifier for good."
-            }
+            },
+            "own": {
+                "title": "Confirm decisions",
+                "description": "Check each change as Instituta describes it, untick what you do not want, then confirm once with your passkey, or your password and an authenticator code.",
+                "closedDescription": "Decisions you selected under Review.",
+                "notice": {
+                    "expired": "This list expired and nothing was applied. Select the proposals again under Review.",
+                    "stale": "Something changed after you selected these proposals, so nothing was applied. Select them again under Review.",
+                    "changed": "A change below is no longer the one you selected. Check the marked entries, then select the proposals again under Review.",
+                    "blocked": "You cannot confirm this list as it is. The marked entries say why. Select the others again under Review.",
+                    "access_lost": "You can no longer decide proposals in this scope."
+                }
+            },
+            "answerLessons": "Answer for each lesson",
+            "lessonHint": "Read the lesson and open its task records, then tick it. Agents receive its takeaway only if you approve it.",
+            "lessonNote": "Which check or step does it remove, and why is that right?"
+        },
+        "bulk": {
+            "approve": "Approve",
+            "reject": "Reject",
+            "failed": "No list was created. These entries cannot be decided together:"
         }
     },
     "groups": {
@@ -2548,7 +2635,9 @@
             "brainAccess": "Brain access",
             "noBrainAccess": "No brain access",
             "brainRole": "Role in the brain",
-            "brainAccessHint": "Every member gets this access to the organisation or client. A person's own access stays and adds up with it."
+            "brainAccessHint": "Every member gets this access to the organisation or client. A person's own access stays and adds up with it.",
+            "save": "Save group",
+            "create": "Create group"
         }
     },
     "filterBar": {

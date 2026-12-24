@@ -26,6 +26,7 @@ use App\Services\AgentLessonDraftGroupService;
 use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonReviewTimerService;
 use App\Services\AgentLessonService;
+use App\Services\AgentLessonSettingsService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\SessionPerimeterService;
@@ -57,13 +58,13 @@ function draftProduct(bool $isEnabled = true): Product
     $product = Product::factory()->for(test()->company)->create();
     $source = app(ProvisionNativeSourceAction::class)->execute($product, test()->owner);
     LessonEvidenceFixture::create($source, 'tasks/support-evidence.md');
-    if ($isEnabled) {
-        app(SettingsContract::class)->set([
-            AgentLessonService::CAPTURE_ENABLED => true,
-            AgentLessonSignalEnum::UserCorrection->settingKey() => true,
-            AgentLessonSignalEnum::FailedTest->settingKey() => true,
-        ], ScopeRef::of('product', $product->id, test()->organisation->id));
-    }
+    // Everything is on by default, so the switches a test does not name are stored as off.
+    app(SettingsContract::class)->set([
+        ...array_fill_keys(AgentLessonSettingsService::switches(), false),
+        AgentLessonService::CAPTURE_ENABLED => $isEnabled,
+        AgentLessonSignalEnum::UserCorrection->settingKey() => $isEnabled,
+        AgentLessonSignalEnum::FailedTest->settingKey() => $isEnabled,
+    ], ScopeRef::of('product', $product->id, test()->organisation->id));
 
     return $product;
 }
@@ -186,7 +187,7 @@ it('groups the labelled lesson drafts within the eval targets', function (): voi
         ->and($found / $similar)->toBeGreaterThanOrEqual(0.6);
 });
 
-it('keeps every signal off until an operator enables it for the product', function (AgentLessonSignalEnum $signal): void {
+it('keeps a switched-off signal off until an operator enables it for the product', function (AgentLessonSignalEnum $signal): void {
     $this->product = draftProduct(isEnabled: false);
     $key = draftKey($this->product);
     taskRecord('TICKET-1');
@@ -435,7 +436,7 @@ it('does not attach a report to a draft that expired', function (): void {
     expect(submittedDraft(['occurrence_ref' => 'TICKET-2'])->id)->not->toBe($first->id);
 });
 
-it('limits automatic drafts per product and issuer and ignores lessons submitted by hand', function (): void {
+it('limits automatic drafts per product and credential and ignores lessons submitted by hand', function (): void {
     foreach (range(1, 4) as $number) {
         submitDraft([...MANUAL, 'takeaway' => 'Check manual condition '.$number.'.'])->assertJsonPath('result.structuredContent.status', 'open');
     }
@@ -446,7 +447,7 @@ it('limits automatic drafts per product and issuer and ignores lessons submitted
     draftReviewSession();
     decideDraft($lesson, 'rejected');
     $next = ['takeaway' => 'Check one more condition.'];
-    submitDraft($next, draftKey($this->product))->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
+    submitDraft($next)->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
     // A duplicate adds no work for the reviewer, so it stays available.
     submitDraft(['takeaway' => 'Check condition 1.', 'occurrence_ref' => 'TICKET-2'])->assertJsonPath('result.structuredContent.status', 'open');
     submitDraft($next + MANUAL)->assertJsonPath('result.structuredContent.status', 'open');

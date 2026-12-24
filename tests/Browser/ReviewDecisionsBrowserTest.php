@@ -52,6 +52,11 @@ it('confirms what the agent prepared with one second factor', function (string $
         // The proposed title is changed text, never the name of the entry.
         ->assertSee('title: Harmless')
         ->assertSee('Open until 18:00')
+        // Each file's changes open and close with the shared accordion (#835).
+        ->screenshot(true, 'review-decisions-'.$scheme)
+        ->click('button[aria-expanded="true"]:has-text("Changes in hours.md")')
+        ->click('button[aria-expanded="false"]:has-text("Changes in hours.md")')
+        ->assertSee('Open until 18:00')
         ->assertMissing('a[href*="hours.example.test"]')
         ->click('li:has-text("later.md") button[role="checkbox"]')
         ->assertNoAccessibilityIssues()

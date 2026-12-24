@@ -103,9 +103,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Keep previous personal appearance URLs working through the controller redirect.
     Route::get('settings/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance.edit');
 
-    // ProductPolicy limits these to an owner of the product.
-    Route::get('settings/products/{product}/agent-lessons', [AgentLessonSettingsController::class, 'edit'])->whereUuid('product')->name('agent-lessons.edit');
-    Route::put('settings/products/{product}/agent-lessons', [AgentLessonSettingsController::class, 'update'])->whereUuid('product')->name('agent-lessons.update');
+    // The policies limit these to an owner of the product, or of the organisation for the shared defaults.
+    Route::get('settings/agent-lessons/{scopeId?}', [AgentLessonSettingsController::class, 'edit'])->whereUuid('scopeId')->name('agent-lessons.edit');
+    Route::put('settings/agent-lessons/{scopeId}', [AgentLessonSettingsController::class, 'update'])->whereUuid('scopeId')->name('agent-lessons.update');
 
     // Instance settings require super-admin authority through SettingPolicy.
     Route::middleware('can:update,'.Setting::class)->group(function () {
@@ -127,8 +127,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('settings/instance/integrations', [IntegrationsSettingsController::class, 'edit'])->name('instance.integrations.edit');
         Route::put('settings/instance/integrations/mcp-oauth', [IntegrationsSettingsController::class, 'updateMcpOAuth'])
             ->name('instance.integrations.mcp-oauth.update');
-        Route::put('settings/instance/integrations/mcp-oauth/cimd', [IntegrationsSettingsController::class, 'updateCimd'])
-            ->name('instance.integrations.mcp-oauth.cimd.update');
 
         Route::put('settings/appearance', [AppearanceSettingsController::class, 'update'])->name('appearance.update');
 

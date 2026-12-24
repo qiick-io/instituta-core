@@ -20,8 +20,8 @@ use App\Models\Item;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
-use App\Models\Setting;
 use App\Models\Source;
+use App\Services\Mcp\McpCredentialGuidanceService;
 use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -65,47 +65,65 @@ final readonly class AgentLessonService
         return self::PATH_PREFIX.$id.'.md';
     }
 
+    /**
+     * The product a lesson or its task record belongs to, as a perimeter. A broader credential names a
+     * product it covers. An unknown product and one it does not cover get the same answer.
+     */
+    public function withinProduct(PerimeterData $perimeter, mixed $productId): PerimeterData
+    {
+        $productId = is_string($productId) ? strtolower($productId) : $productId;
+        if ($perimeter->scopeType === ScopeTypeEnum::Product) {
+            if ($productId !== null && $productId !== $perimeter->scopeId) {
+                throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'This connection covers only its own product. Send product_id '.$perimeter->scopeId.' or leave it out.');
+            }
+
+            return $perimeter;
+        }
+
+        $this->assertLessonFolder($perimeter);
+        $product = is_string($productId) ? app(PerimeterScopeColumnsService::class)->withinProduct($perimeter, $productId) : null;
+        if ($product === null) {
+            $help = app(McpCredentialGuidanceService::class)->lessonProduct($perimeter);
+            throw $productId === null
+                ? new ContractException(ContractErrorCodeEnum::ValidationFailed, 'product_id is missing. '.$help)
+                : new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'This connection does not cover that product_id. '.$help);
+        }
+
+        return $product;
+    }
+
     public function assertCaptureScope(PerimeterData $perimeter, Source $source, AgentLessonData $data): void
     {
-        $this->assertProductCredential($perimeter);
-        if ($perimeter->scopeId !== $data->productId) {
-            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'This connection proposes lessons only for its own product. Send scope.product_id '.$perimeter->scopeId.'.');
+        $this->assertLessonFolder($perimeter);
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->scopeId !== $data->productId) {
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'A lesson belongs to the product it is submitted in.');
         }
 
         $this->assertPilot($source, $data->productId);
     }
 
     /** Checked before the payload, so an agent does not look for evidence it could never submit. */
-    public function assertProductCredential(PerimeterData $perimeter): void
+    public function assertLessonFolder(PerimeterData $perimeter): void
     {
-        $problem = $this->credentialProblem($perimeter);
+        $problem = $this->folderProblem($perimeter);
         if ($problem !== null) {
             throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, $problem);
         }
     }
 
-    /** Why a credential that may propose cannot propose a lesson, or null when it can. */
-    public function captureProblem(PerimeterData $perimeter): ?string
+    public function folderProblem(PerimeterData $perimeter): ?string
     {
-        $problem = $this->credentialProblem($perimeter);
-        if ($problem !== null) {
-            return $problem;
-        }
-
-        $organisationId = (string) app(PerimeterScopeColumnsService::class)->columnsFor($perimeter)[0];
-
-        return $this->isEnabled($organisationId, $perimeter->scopeId, self::CAPTURE_ENABLED) ? null : self::CAPTURE_OFF;
+        return $perimeter->allowsLocation(null, self::PATH_PREFIX) ? null
+            : 'This connection is limited to folders or areas that exclude lessons. Ask the person for a key whose folders include agent-lessons and the task records.';
     }
 
-    private function credentialProblem(PerimeterData $perimeter): ?string
+    /** Why a credential that may propose cannot propose a lesson in this product, or null when it can. */
+    public function captureProblem(PerimeterData $product): ?string
     {
-        return match (true) {
-            $perimeter->scopeType !== ScopeTypeEnum::Product => 'Lessons need a connection scoped to exactly one product, and this one covers '
-                .($perimeter->scopeType === ScopeTypeEnum::Company ? 'a client' : 'the organisation')
-                .'. Ask the person for an API key for the product with Brain Write, or to select the product in Instituta and connect the app again. Until then skip the lesson and tell the person.',
-            ! $perimeter->allowsLocation(null, self::PATH_PREFIX) => 'This connection is limited to folders or areas that exclude lessons. Ask the person for a key whose folders include agent-lessons and the task records.',
-            default => null,
-        };
+        $organisationId = (string) app(PerimeterScopeColumnsService::class)->columnsFor($product)[0];
+
+        return $this->folderProblem($product)
+            ?? ($product->scopeType === ScopeTypeEnum::Product && $this->isEnabled($organisationId, $product->scopeId, self::CAPTURE_ENABLED) ? null : self::CAPTURE_OFF);
     }
 
     /** Match a removal to the precise published lesson, never a draft or an unrelated item. */
@@ -375,25 +393,15 @@ final readonly class AgentLessonService
         return hash_hmac('sha256', json_encode($values, JSON_THROW_ON_ERROR), $key);
     }
 
-    /** Use the primary so a product opt-out takes effect on the next request. */
+    /** Use the primary so an opt-out takes effect on the next request. */
     public function isEnabled(string $organisationId, string $productId, string $key): bool
     {
-        return $this->setting($organisationId, $productId, $key) === true;
+        return app(AgentLessonSettingsService::class)->isEnabled($organisationId, $productId, $key);
     }
 
     public function dailyDraftLimit(string $organisationId, string $productId): int
     {
-        $limit = $this->setting($organisationId, $productId, self::DAILY_DRAFT_LIMIT);
-
-        return is_int($limit) ? $limit : self::DEFAULT_DAILY_DRAFT_LIMIT;
-    }
-
-    private function setting(string $organisationId, string $productId, string $key): mixed
-    {
-        return Setting::query()->useWritePdo()
-            ->where('scope', ScopeTypeEnum::Product->value)->where('scope_id', $productId)
-            ->where('organisation_id', $organisationId)->where('group', self::GROUP)->where('key', $key)
-            ->first(['value'])?->value;
+        return app(AgentLessonSettingsService::class)->forProduct($organisationId, $productId)->dailyDraftLimit;
     }
 
     private function assertPilot(Source $source, string $productId): void

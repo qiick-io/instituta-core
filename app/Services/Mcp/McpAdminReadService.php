@@ -9,7 +9,6 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\BrainGrantData;
 use App\Data\McpReviewActorData;
-use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\ReviewDecisionPurposeEnum;
@@ -26,7 +25,7 @@ use App\Models\ReviewDecisionSet;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
-use App\Services\AgentLessonService;
+use App\Services\AgentLessonSettingsService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
@@ -246,14 +245,14 @@ final readonly class McpAdminReadService
      *
      * @throws ContractException
      */
-    public function settings(McpReviewActorData $actor, ?string $productId): array
+    public function settings(McpReviewActorData $actor, ?ScopeTypeEnum $scopeType = null, ?string $scopeId = null): array
     {
-        if ($productId !== null) {
-            return ['settings' => $this->productSettings($actor, $productId), 'next_cursor' => null];
+        if ($scopeType !== null && $scopeId !== null) {
+            return ['settings' => $this->lessonSettings($actor, $scopeType, $scopeId), 'next_cursor' => null];
         }
 
         if (! $this->permissions->isOwnerSuperAdmin($actor->person)) {
-            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Instance settings need a super-admin. Send product_id to read the settings of one product.');
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Instance settings need a super-admin. Send product_id, client_id or organisation_id to read lesson settings.');
         }
 
         $settings = app(SettingsRepositoryService::class);
@@ -486,30 +485,33 @@ final readonly class McpAdminReadService
     }
 
     /**
+     * The lesson settings of a product, or the defaults of a client or the organisation.
+     *
      * @return list<array<string, mixed>>
      *
      * @throws ContractException
      */
-    private function productSettings(McpReviewActorData $actor, string $productId): array
+    private function lessonSettings(McpReviewActorData $actor, ScopeTypeEnum $scopeType, string $scopeId): array
     {
-        $isVisible = $this->access->asPerson($actor, fn (PerimeterData $perimeter): bool => $this->perimeters->restrict(Product::query(), $perimeter)->whereKey($productId)->exists());
+        $lessons = app(AgentLessonSettingsService::class);
+        $scope = $this->access->asPerson($actor, fn (PerimeterData $perimeter): Organisation|Company|Product|null => match ($scopeType) {
+            ScopeTypeEnum::Organisation => Organisation::query()->whereKey($perimeter->scopeId)->whereKey($scopeId)->first(),
+            ScopeTypeEnum::Company => $this->perimeters->restrict(Company::query(), $perimeter)->whereKey($scopeId)->first(),
+            ScopeTypeEnum::Product => $this->perimeters->restrict(Product::query(), $perimeter)->whereKey($scopeId)->first(),
+        });
 
-        if (! $isVisible) {
-            throw new ContractException(ContractErrorCodeEnum::NotFound, 'No product with this product_id. List them with view structure.');
+        if ($scope === null) {
+            throw new ContractException(ContractErrorCodeEnum::NotFound, 'No client or product with this ID. List them with view structure.');
         }
 
-        $lessons = app(AgentLessonService::class);
-        $organisationId = $actor->personPerimeter->scopeId;
-        $page = route('agent-lessons.edit', $productId);
-        $switches = [
-            AgentLessonService::CAPTURE_ENABLED, AgentLessonService::RECALL_ENABLED,
-            ...array_map(static fn (AgentLessonSignalEnum $signal): string => $signal->settingKey(), AgentLessonSignalEnum::cases()),
-        ];
+        $page = route('agent-lessons.edit', $scopeId);
+        $overrides = $lessons->overridesBelow($scope)->countBy('key');
 
-        return [
-            ...array_map(fn (string $key): array => $this->setting($key, 'product', $lessons->isEnabled($organisationId, $productId, $key), true, null, $page), $switches),
-            $this->setting(AgentLessonService::DAILY_DRAFT_LIMIT, 'product', $lessons->dailyDraftLimit($organisationId, $productId), true, null, $page),
-        ];
+        return array_values(array_map(fn (array $setting): array => [
+            ...$this->setting($setting['key'], $scopeType === ScopeTypeEnum::Company ? 'client' : $scopeType->value, $setting['value'], true, null, $page),
+            'is_inherited' => $setting['is_inherited'],
+            'override_count' => $overrides[$setting['key']] ?? 0,
+        ], $lessons->resolve($scope)));
     }
 
     /** @return array{key: string, scope: string, value: mixed, is_set: bool, entry_count: int|null, change_via: string, page_url: string} */

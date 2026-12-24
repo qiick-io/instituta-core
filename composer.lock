@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b73fecae8ad68597726a2ce9cc27b7a8",
+    "content-hash": "f90dd201bc1d7d4cfda05bd4a7d9c8a2",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -5996,16 +5996,16 @@
         },
         {
             "name": "qiick/laravel-http-basics",
-            "version": "dev-fix/deadlock-retrying-cache-store",
+            "version": "v1.0.0-rc.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-http-basics.git",
-                "reference": "e9cc4d27aa4cac28bea2305dcd643dbf8525452d"
+                "reference": "ad9fcb4e85a487df2b074aa51f550438b1b15ab8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-http-basics/zipball/e9cc4d27aa4cac28bea2305dcd643dbf8525452d",
-                "reference": "e9cc4d27aa4cac28bea2305dcd643dbf8525452d",
+                "url": "https://api.github.com/repos/qiick-io/laravel-http-basics/zipball/ad9fcb4e85a487df2b074aa51f550438b1b15ab8",
+                "reference": "ad9fcb4e85a487df2b074aa51f550438b1b15ab8",
                 "shasum": ""
             },
             "require": {
@@ -6076,8 +6076,8 @@
                 "issues": "https://github.com/qiick-io/laravel-http-basics/issues",
                 "source": "https://github.com/qiick-io/laravel-http-basics"
             },
-            "time": "2026-12-24T03:20:54+00:00",
-            "published-time": "2026-12-24T03:20:59+00:00"
+            "time": "2026-12-24T19:41:22+00:00",
+            "published-time": "2026-12-24T19:41:31+00:00"
         },
         {
             "name": "qiick/laravel-mcp-oauth",
@@ -16810,12 +16810,6 @@
             "version": "dev-develop",
             "alias": "0.1.0-beta",
             "alias_normalized": "0.1.0.0-beta"
-        },
-        {
-            "package": "qiick/laravel-http-basics",
-            "version": "dev-fix/deadlock-retrying-cache-store",
-            "alias": "1.0.0-rc.5",
-            "alias_normalized": "1.0.0.0-RC5"
         }
     ],
     "minimum-stability": "stable",
@@ -16824,7 +16818,7 @@
         "qiick/laravel-ai-conversations": 20,
         "qiick/laravel-api-keys": 5,
         "qiick/laravel-audit": 5,
-        "qiick/laravel-http-basics": 20,
+        "qiick/laravel-http-basics": 5,
         "qiick/laravel-mcp-oauth": 5,
         "qiick/laravel-outbound": 5,
         "qiick/laravel-settings": 5

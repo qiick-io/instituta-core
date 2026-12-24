@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use App\Models\Setting;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\AgentLessonSettingsService;
 use App\Services\AppBuildService;
 use App\Services\AppVersionService;
 use App\Services\Authorization\EffectivePermissionResolverService;
@@ -70,6 +71,7 @@ class HandleInertiaRequests extends Middleware
                 'roleNames' => $user instanceof User ? $permissionResolver->roleNamesFor($user) : [],
                 'isSuperAdmin' => $user instanceof User && $permissionResolver->isSuperAdmin($user),
                 'canAddSource' => (bool) $user?->can('create', [Source::class, $session->perimeter]),
+                'canManageAgentLessons' => app(AgentLessonSettingsService::class)->manageableScopes($session) !== [],
                 'canManageSettings' => (bool) $user?->can('update', Setting::class),
             ],
             'locale' => app()->getLocale(),

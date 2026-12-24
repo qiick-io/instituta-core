@@ -34,6 +34,7 @@ use App\Services\AgentLessonService;
 use App\Services\AgentLessonTaskRecordService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\BrainRequestScopeService;
 use App\Services\ContractAuditService;
 use App\Services\FrontmatterEditorService;
 use App\Services\IdempotencyKeyService;
@@ -173,7 +174,8 @@ final class ProposeBrainChangeAction
                 }
                 if ($signal !== null) {
                     if ($signal->session !== null) {
-                        app(VaultSnapshotService::class)->select($perimeter, $lockedKey, $signal->session, null);
+                        // The session belongs to the scope of the credential, which can be broader than the product.
+                        app(VaultSnapshotService::class)->select(app(BrainRequestScopeService::class)->fromApiKey($lockedKey), $lockedKey, $signal->session, null);
                     }
                     $taskItemId = $intake->taskItemId($perimeter, $signal->taskReference, isProposing: true);
                     $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $taskItemId, $signal->session, $binding);

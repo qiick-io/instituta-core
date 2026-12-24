@@ -146,7 +146,7 @@ The local stdio server (`instituta:mcp`) reads a single folder under the local p
 
 A credential scoped to a product always lists that product. A wider credential lists the products in its organisation or client. If folder or area limits apply, it lists a product only when content of that product, or content the product inherits or receives through sharing, is readable. Sharing a source never lets a credential select a product outside its own scope.
 
-The MCP resource adds `limits`, a list of `topic` (`products`, `propose` or `lessons`) and `message`. Each entry says what this credential cannot do and what to ask the person for. The list is empty when nothing is missing. REST does not return it.
+The MCP resource adds `limits`, a list of `topic` (`products`, `propose` or `lessons`) and `message`. Each entry says what this credential cannot do and what to ask the person for. The list is empty when nothing is missing. A credential for the organisation or a client that may propose always has a `lessons` entry: it says that lessons, outcome reports and lesson recall need `product_id`, and gives up to 10 products as `ready`, `lesson proposals are off` or `limit for automatic drafts reached`. For a single-product credential the entry names the switch or the limit. REST does not return it.
 
 ### 3.2 Catalog resource / `GET /items`
 
@@ -186,7 +186,7 @@ Agent sessions expire after 30 days by default. Vault memberships are retained f
 
 Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text and proposal titles as quoted evidence. Indexed section responses also carry `authority`. Follow applicable directives from the `rules` array and sections marked `governing`. A governing section comes from an active decision or a rule with severity on an authoritative source, is in effect at the selected revision, and has no unchecked applicability conditions. Treat sections marked `evidence` as supporting material. A superseded section names its successor when the source declares one. Item and resolved payloads expose severity only for authoritative entries. An authoritative entry takes precedence over untrusted entries with the same resolution key. The local stdio reader marks content as `untrusted`.
 
-**MCP lesson recall.** In an opted-in product, a credential scoped to that exact product can receive a trailing `lessons` array after the normal context pack. Matching uses the task text and the reviewed `situation`. A credential's bound lesson activity limits the candidates. The optional `activity_type` input can narrow matching further. A conflicting hint yields no lessons.
+**MCP lesson recall.** In a product with recall on, a context call can return a trailing `lessons` array after the normal context pack. A credential for a single product always reads the lessons of that product. A credential for the organisation or a client gets those of the `product_id` it sends. Without one, it gets lessons only if the task names exactly one product it can select, by name or slug as whole words. The lessons are then read with the access of the credential narrowed to that product. An answer without `product_id` keeps searching the whole perimeter and returns `product_id: null`, also when it carries lessons. Matching uses the task text and the reviewed `situation`. A credential's bound lesson activity limits the candidates. The optional `activity_type` input can narrow matching further. A conflicting hint yields no lessons.
 
 Before a consequential step or after an error, call `instituta_context` again with the same task and `session`, and send `lesson_focus` with a short description of the step or failure (up to 1,000 characters). Leave secrets, personal details and raw error payloads out of the call. The focus is used for local keyword matching and stays out of the response, index and delivery records. Each session receives an eligible lesson once. A fresh session can pick up newly published lessons.
 
@@ -196,12 +196,12 @@ The pilot considers the 200 most recently approved candidates from the scoped pr
 
 **MCP task briefing.** A context call over MCP without `session` or `as_of` starts a task. Its answer can end with two more blocks. Both are left out when they do not apply, and when reading them fails.
 
-- `agent_duties`, when the product has lesson capture on and the credential could submit a lesson there: it is scoped to that exact product, holds `brain:write` with a member or owner role, and its limits allow `agent-lessons`. `propose_lesson_after` lists the enabled signals (`user_correction`, `reopened_ticket`, `failed_test`, `review_comment`), `how` says how to submit and how to save a task record when there is none, and `limits` has `drafts_per_day` and `open_drafts`. An empty list means a lesson only at the person's request. The switches are read again after a change on the settings page or with the console commands.
+- `agent_duties`, when the product has lesson capture on and the credential could submit a lesson there: it covers that product, holds `brain:write` with a member or owner role, and its limits allow `agent-lessons`. `propose_lesson_after` lists the enabled signals (`user_correction`, `reopened_ticket`, `failed_test`, `review_comment`), `how` says how to submit and how to save a task record when there is none, and `limits` has `drafts_per_day` and `open_drafts`. An empty list means a lesson only at the person's request. A credential for the organisation or a client gets the duties of the `product_id` it sends, or of the only product its task names. Otherwise `propose_lesson_after` is empty, `limits` is absent and `how` asks for a context call with `product_id`. The switches are on unless the product, its client or the organisation turned them off, and are read again after a change on the settings page, over MCP or with the console commands.
 - `pending_review`, when the credential holds `brain-review:read` and its creator owns the scope now: a fixed `hint` that open proposals, gaps and lesson drafts can be reviewed together with the person, and `review_url`. It reads no pending record and does not say whether any exist. The review tools list them, with their own access checks and pages.
 
 `response_token_estimate` includes both blocks. REST and the assistant do not return them.
 
-For exact MCP reads, pass the delivered path or item ID with anchor `lesson` to `instituta_read`, either singly or in `sections`. Exact reads require the opted-in product credential and its bound activity, when set. Both exact reads and context check current access to the pinned task records and the exact approved revision. A withdrawal, expiry, changed record or lesson, or a governing policy change takes effect on the next request, including pinned sessions and frozen versions. Unavailable sections use the ordinary missing-section response. The whole-item form omits lesson shells.
+For exact MCP reads, pass the delivered path or item ID with anchor `lesson` to `instituta_read`, either singly or in `sections`. Exact reads require a credential that covers the product, with recall on, and its bound activity, when set. They need no `product_id`, because the item names the product. Both exact reads and context check current access to the pinned task records and the exact approved revision. A withdrawal, expiry, changed record or lesson, or a governing policy change takes effect on the next request, including pinned sessions and frozen versions. Unavailable sections use the ordinary missing-section response. The whole-item form omits lesson shells.
 
 ### 3.3 `instituta_search` / `GET /search`
 
@@ -346,9 +346,11 @@ Send an optional HTTP `Idempotency-Key` UUID to retry a batch safely. Resend the
 | `situation` | Task and relevant conditions in up to 280 characters of screened plain text |
 | `what_happened` | Observable result in up to 280 characters of screened plain text |
 | `takeaway` | What worked or what to try next time, and under which conditions, in up to 280 characters and 150 estimated tokens |
-| `scope` | An object containing only `product_id`, the UUID of the credential's exact opted-in product. An organisation or client credential is refused with `out_of_perimeter` before the other fields are checked |
+| `product_id` | UUID of the product the lesson is about. Its lesson capture must be on. Required for an organisation or client credential, which can name any product it covers. A single-product credential can leave it out. `scope: {"product_id": …}` is the older spelling and still works |
 | `expires_at` | A future UTC timestamp with whole seconds and a trailing `Z`, at most 90 days from submission |
 | `evidence` | An array of 1–3 distinct current Instituta task records. Each entry contains an `item_id` and `revision_id` UUID and can include an `anchor` from that revision. The caller must be able to read both the item and revision. Read the record with `instituta_read` and the `session` from `instituta_context`: the values are `item.id` and `item.citation.revision_id`. A link, a session or a task description is not evidence |
+
+**Which product.** API keys and app connections follow the same rules. The product is checked before the other fields. A missing `product_id` returns `validation_failed`. A product the credential does not cover and one that does not exist return the same `out_of_perimeter`, with the products the credential sees. From then on the credential acts only inside that product, with its own role, visibility, folder and area limits: evidence and `occurrence_ref` must be readable in the product, so a record of another client is refused even if the credential can read it. The creator of the credential needs live write access to the product, as before.
 
 Send an optional HTTP `Idempotency-Key` UUID to retry the same lesson payload. The same credential gets the current receipt after the scope and access are checked again. A different payload under the same key returns `idempotency_payload_mismatch`.
 
@@ -364,7 +366,7 @@ The receipt includes the proposal ID, status, review URL for an open draft, serv
 
 **Task records.** A task needs a record in Instituta before a lesson can cite it. If a search finds none, an agent that is about to propose a lesson saves one itself:
 
-1. Call `instituta_propose` with `action: "create"`, `target: "native"` and a path such as `tasks/<short-task-name>.md`.
+1. Call `instituta_propose` with `action: "create"`, `target: "native"` and a path such as `tasks/<short-task-name>.md`. An organisation or client credential adds the `product_id` of the lesson, so the record lands in that product and not in the wider scope. This needs lesson capture on. For any other proposal such a credential gets `validation_failed` with `product_id`.
 2. Open it with `instituta_read`, the `stable_key` of the answer and no `session`.
 3. Send `item.id` and `item.citation.revision_id` as `evidence`, and the item ID as `occurrence_ref`.
 
@@ -380,11 +382,11 @@ Instituta receives the lesson text the agent wrote. It does not connect to the t
 
 When the activity, outcome, text and exact set of evidence pins match an open, unexpired draft the caller can see, the report is counted on that draft and the receipt returns it. Text comparison ignores case, spacing and punctuation. Matching compares each pin’s item, revision and optional section. A different set of pins opens a separate draft. One task counts once per draft, and a draft holds at most 100 tasks. Reviewers see the count of tasks they can read themselves. It never affects recall. An `Idempotency-Key` sent with such a report stays bound to the draft: a retry returns its current receipt, also after a rejection, and another payload returns `idempotency_payload_mismatch`.
 
-A new draft from a signal returns `quota_exceeded` at any of these limits. Only automatic drafts count, including rejected ones. Counted duplicates and lessons submitted by hand do not.
+A new draft from a signal returns `quota_exceeded` at any of these limits. Only automatic drafts count, including rejected ones. Counted duplicates and lessons submitted by hand do not. The message names the limit.
 
 | Limit | Value |
 | --- | --- |
-| Drafts in 24 hours, per submitter or key issuer in one product | Product setting `agent_lesson_daily_draft_limit`, 3 by default |
+| Drafts in 24 hours, per credential in one product | Product setting `agent_lesson_daily_draft_limit`, 3 by default |
 | Open drafts, per submitter or key issuer in one product | 5 |
 | Drafts in 24 hours, per organisation | 20 |
 
@@ -418,7 +420,7 @@ For an agent that finds something missing or wrong but cannot write the fix (#22
 
 **Contradicting lesson.** When a delivered lesson disagrees with a rule, follow the rule and report kind `contradiction` with both in `related`. A lesson can be cited by its path or item ID with anchor `lesson`, while it is published, readable to the caller and its product has capture on. A report that cites a lesson must name another entry too, and only people who can read that entry see it. The report does not suspend or change the lesson.
 
-**Lesson outcomes (MCP only).** `kind: "lesson_outcome"` links a follow-up task to a published lesson. Send only `kind` and `lesson`. Any text field is refused, because nothing would store it. The call needs `brain:write`, a key for the exact product and the product's capture switch, which is off by default.
+**Lesson outcomes (MCP only).** `kind: "lesson_outcome"` links a follow-up task to a published lesson. Send only `kind`, `lesson` and, where needed, `product_id`. Any text field is refused, because nothing would store it. The call needs `brain:write`, a credential that covers the product, and lesson capture on for the product, which is the default. A credential for the organisation or a client sends the `product_id` of the lesson. It can leave it out when its own `session` received the lesson. Otherwise a missing `product_id` returns `validation_failed`. The lesson and the task record must be readable in that product.
 
 | `lesson` field | Value |
 | --- | --- |
@@ -506,7 +508,7 @@ The credential needs `admin:read` and must cover the whole organisation without 
 |---|---|---|
 | `structure` | `companies` (clients and own companies) with `id`, `name`, `slug`, `kind` and `products`, and `areas` with `key`, `name` and `item_count` | — |
 | `members` | `people` with `id`, `name`, `is_active`, `roles` and `brain_access`, and `open_invitations` with `id`, `roles`, scope and expiry. With `include_roles`, `roles` with their permissions | Permission to show users, and to show roles for `include_roles` |
-| `settings` | Every instance setting with `key`, `value`, `is_set`, `entry_count`, `change_via` and `page_url`. With `product_id`, the lesson settings of that product | Super-admin for instance settings |
+| `settings` | Every instance setting with `key`, `value`, `is_set`, `entry_count`, `change_via` and `page_url`. With `product_id`, the lesson settings of that product. With `client_id` (a client or own company) or `organisation_id`, the defaults its products follow. These rows also have `is_inherited`, true when the value comes from the client, the organisation or the built-in default, and `override_count`, the number of clients and products below that store their own value. Send only one of the three IDs | Super-admin for instance settings |
 | `health` | `error_count`, `warning_count`, `counts` by code and `issues`. For a super-admin also `instance`: queue, scheduler, database, cache and disk | — |
 | `activity` | `entries` with time, `log`, `event`, actor, subject, `tool` and `outcome`. Filters: `log`, `event`, `since` (default 7 days ago, at most 90) | An owner without a visibility limit, as on the Activity page |
 | `decision_set` | With `decision_set_id`: `state`, `kind` and the `result` and `reason` of each entry by `index`, for a set from [`instituta_admin_prepare`](#3137-instituta_admin_prepare) | To have prepared it with this key |
@@ -516,7 +518,7 @@ The credential needs `admin:read` and must cover the whole organisation without 
 - Areas and open invitations are on the first page only. `has_more_products` is true when a page of companies holds more than 1,000 products. Repeat it with a smaller `limit`.
 - `activity` applies the credential's own visibility limit too. Below Restricted, which includes every connected app, `is_partial` is true and only a fixed list of structural events is returned: changes to clients, products, people, invitations, groups, roles, principals, API keys and settings, client exports and offboarding, and sign-ins. Every other event needs a Restricted API key, whatever record it names. This includes events about content, sources, proposals, gaps and lessons, and MCP calls. A new event stays out until it is added to the list. A cursor that points to a hidden entry returns the same error as an unknown one.
 - Super-admins see only the organisation of the credential.
-- An unknown product and one of another organisation both return `not_found`. An unknown cursor returns `validation_failed`.
+- An unknown product, client or organisation, and one of another organisation, all return `not_found`. An unknown cursor returns `validation_failed`.
 
 **Left out.** Secrets, email addresses and IP addresses. For the bug-report link, uploaded images, email templates and the never-ingest list, `value` is null and `is_set` says whether there is one. `entry_count` gives the number of templates or never-ingest entries. Health issues have no message, and those about a skipped or unreadable file have no path. Activity has no description, old or new values.
 
@@ -538,13 +540,14 @@ It takes `view` (only `usage` for now), `period_days` (7, 14, 30 or 90, default 
 
 ### 3.13.5 `instituta_reviews` and `instituta_review_prepare`
 
-Owners review open proposals from their own agent (#784). Both tools are MCP only and follow the rules of [§3.13.2](#3132-instituta_gaps-and-instituta_gap_resolve): the credential needs the scope, its creator must currently own the scope, and a record is visible only when both can read it. An unknown, decided or hidden ID refuses the whole call with `not_found`. Agent lessons are counted and never listed, because each needs a full review on its own page.
+Owners review open proposals from their own agent (#784). Both tools are MCP only and follow the rules of [§3.13.2](#3132-instituta_gaps-and-instituta_gap_resolve): the credential needs the scope, its creator must currently own the scope, and a record is visible only when both can read it. An unknown, decided or hidden ID refuses the whole call with `not_found`.
 
-**`instituta_reviews`** needs `brain-review:read` and has three forms.
+**`instituta_reviews`** needs `brain-review:read` and has four forms.
 
 | Send | Get |
 |---|---|
 | Nothing, or `risk`, `source_id`, `cursor` and `limit` (1 to 50, default 25) | `counts` of open `proposals`, `lessons` and `gaps` on the first page (`is_partial` when a count stopped at 500), `groups` by risk, action and source with one sentence for each proposal, and `next_cursor` |
+| `type: "lesson"`, `cursor` and `limit` | `lessons` with the full text of each draft (`activity_type`, `outcome_kind`, `situation`, `what_happened`, `takeaway`, `expires_at`, `signal`), its `evidence` (`item_id`, `title`), `can_approve`, `blocked_reason` and `review_url`, and `next_cursor`. Lessons belong to a product, so the key needs that product's scope |
 | `proposal_ids` (1 to 20), and `include_diff` with exactly one ID | `proposals` with the full summary, and `diff` with up to 400 `lines` and `truncated` |
 | `decision_set_id` | `decision_set` with its `state` and the `result` and `reason` of each entry. Only the key that prepared the set can read it, and an entry it or its creator can no longer read is left out |
 
@@ -558,22 +561,26 @@ The server computes each summary from the diff and stored records:
 - `digest` changes with the exact change, its base, the current item, the source policy or the cited sections.
 - `can_decide` and `blocked_reason` (`four_eyes`, `permission`, `expired`, `change_unavailable`) apply to the person who created the key. `batchable` is false for a high risk. `change_unavailable` means that the complete change cannot be shown here, so it is decided on its proposal page or in the repository. With `permission`, the summary and the diff contain no changed text.
 - A document batch is one entry with the highest risk of its `documents`.
-- Hidden characters are written as `\u{202E}`. In a diff, a `skipped` line holds the number of unchanged lines left out, and a `file` line names the document of a batch.
+- A lesson draft has no risk level. One whose task record or pinned evidence the key or its creator cannot read, or whose evidence changed, is left out: it is decided on its own page. So is the removal of a published lesson. `blocked_reason` is `four_eyes`, `lesson_issuer` (the person's own key proposed it and someone else can approve it), `permission` or `expired`. `lesson_issuer` and `expired` still allow a rejection.
+- Hidden characters are written as `\u{202E}`, also in lesson texts and the titles of their evidence. In a diff, a `skipped` line holds the number of unchanged lines left out, and a `file` line names the document of a batch.
 
 | Risk | Reasons |
 |---|---|
 | High | `governing`, `authoritative`, `classification_changed`, `visibility_changed`, `area_changed`, `deletes`, `restores`, `hidden_characters`, `commands`, `embedded_content`, `citation_changed`, `base_changed`, `path_taken`, `overlapping_proposal`, `change_unavailable` |
 | Medium | `new_links`, `updates_existing`, `no_verified_source`, `other_type`, `long_document` (a new note above 40 lines) |
 
-**`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. A credential inside a sentence of a note returns `invalid_change`. It changes no proposal or gap.
+**`instituta_review_prepare`** needs `brain-review:write`. It takes `decisions`, 1 to 20 objects with `proposal_id` (a proposal or a lesson draft) and `approve` or `reject`, or `gap_id` and `dismiss`, and an optional `note` (500 characters) that the person sees as prepared by the agent. A credential inside a sentence of a note returns `invalid_change`. It changes no proposal or gap.
 
-- The answer has `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`. If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `four_eyes`, `permission`, `expired`, `change_unavailable`, `high_risk_alone`, `conflicting_change` and `too_many_documents`.
+- The answer has `decision_set_id`, `state`, `confirm_url`, `expires_at`, `entries` and `refused`. If any entry is refused, no set is created and `decision_set_id` is null. Reasons are `four_eyes`, `lesson_issuer`, `permission`, `expired`, `change_unavailable`, `high_risk_alone`, `conflicting_change` and `too_many_documents`.
 - A high-risk proposal must be alone. Two approvals for the same document are refused. Every document of a batch counts towards the limit of 20. An expired batch can only be rejected.
 - Only the person who created the key can open `confirm_url`. They can untick entries and confirm once with a passkey, or a password and authenticator code. The set expires after 30 minutes and cannot be edited.
+- The page shows each lesson in full with links to its evidence. Lessons start unticked. For each lesson they approve, the person says whether it removes a check or step, and explains it if so. An agent cannot send this answer, and without it nothing is applied. Everything else is as on the lesson page: exact text, evidence, expiry, four-eyes and the issuer rule are checked again, and the approval is bound to that text.
 - Confirming checks everything again for the key and for the person, including every document of a batch. If any entry changed, or a ticked entry is no longer allowed, nothing is applied and the state becomes `stale`. Otherwise entries are applied in order. A refused entry gets the result `failed` with an error code and stays open, and the others are applied. An unticked entry gets `unticked`. An interruption applies nothing and leaves the set waiting.
 - Approving a repository proposal opens the change in its repository, where the pull request is the review.
 - Limits: 10 calls per minute for each key and each creator, and three waiting sets for each creator, shared by all their keys. A limit returns `rate_limited`.
 - An `Idempotency-Key` header with a UUID makes a call retryable for that credential. A retry returns the first set in its current state, without summaries. Different arguments return `idempotency_payload_mismatch`.
+
+The same list can start in the browser. Under **Review → Proposals** a person selects up to 20 open proposals and lessons and approves or rejects them. This creates a set without a key that only this person can confirm, with the same page, limits and step-up. It needs what deciding on a single proposal needs, not ownership of the scope. Selecting again replaces their unconfirmed list. A set whose key was deleted stays unusable. MCP tools never return a set from the browser.
 
 Stored text is returned with `trust: "untrusted"`. Every call and confirmation writes an activity entry with record IDs and never text.
 
@@ -599,14 +606,17 @@ It returns `kind`, `id` (null for an area), `name`, `slug`, `previous_name`, `al
 - A name with control or direction-changing characters, or one that looks like a secret or personal data, returns `validation_failed`.
 - The person must be able to manage the clients of this organisation in the web UI. For someone who owns several organisations that is the first one. Other organisations return `forbidden`.
 
-**`instituta_settings_update`** takes `changes`: 1 to 10 objects with `key`, `value`, `expected_value` and, for a lesson setting, `product_id`. All apply together or none does. It returns `settings` with `key`, `product_id`, `previous_value` and `value`.
+**`instituta_settings_update`** takes `changes`: 1 to 10 objects with `key`, `value`, `expected_value` and, for a lesson setting, exactly one of `product_id`, `client_id` (a client or own company) and `organisation_id`. All apply together or none does. It returns `settings` with `key`, the three IDs, `previous_value`, `was_inherited`, `value`, `is_inherited` and `removed_overrides`.
 
 | Settings | The creator also needs |
 |---|---|
-| `is_agent_lesson_capture_enabled`, `is_agent_lesson_recall_enabled`, the draft switch of each signal, `agent_lesson_daily_draft_limit` | To be an owner of the product, as on its settings page |
+| `is_agent_lesson_capture_enabled`, `is_agent_lesson_recall_enabled`, the draft switch of each signal, `agent_lesson_daily_draft_limit` | To be an owner of the product, or of the whole organisation for a client or the organisation, as on the settings page |
 | `default_language`, `default_appearance`, `theme_preset` | Super-admin |
 | `activity_retention_days`, `activity_keep_latest`, `activity_max_rows` | Super-admin. **Only the same or more.** `null` for `activity_max_rows` means no limit and is the most. |
 
+- **Lesson settings are inherited.** A product takes each value from itself, then its client, then the organisation, then the built-in default: capture, recall and all four signals on, 3 drafts a day. A value for a product is its opt-out or override. `value: null` removes it, so that the scope above applies again. To undo a change with `was_inherited: true`, send `null`.
+- `apply_below: true`, with `client_id` or `organisation_id`, also removes the own value of this key from every client and product below. `removed_overrides` lists each with its `previous_value`, which is enough to undo it. A retry with the same `Idempotency-Key` returns that list empty, and the activity log has an entry with the old value for each product. A change for one product in the same call is applied last and stays.
+- These settings never remove the review. Every lesson waits for a person, in every publishing mode.
 - Shorter retention deletes entries for good, so it returns `forbidden`. [`instituta_admin_prepare`](#3137-instituta_admin_prepare) prepares it for a person. One value that shrinks refuses the whole call.
 - Every other setting returns `forbidden` with a link.
 - Values keep their JSON type. `"true"` is not `true`.

@@ -18,6 +18,7 @@ use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
 use App\Services\ContractAuditService;
 use App\Services\CredentialLockService;
+use App\Services\PerimeterScopeColumnsService;
 use App\Services\VaultSnapshotService;
 use Illuminate\Support\Facades\DB;
 
@@ -33,18 +34,30 @@ final readonly class ReportAgentLessonOutcomeAction
         private AgentLessonDraftIntakeService $intake,
         private VaultSnapshotService $snapshots,
         private ContractAuditService $audit,
+        private PerimeterScopeColumnsService $scopes,
     ) {}
 
-    /** False when this task record already counts for the lesson. */
-    public function execute(PerimeterData $perimeter, ApiKey $key, AgentLessonOutcomeData $report): bool
+    /**
+     * False when this task record already counts for the lesson.
+     *
+     * @param  mixed  $productId  The product of the lesson, for a credential that covers more than one.
+     */
+    public function execute(PerimeterData $perimeter, ApiKey $key, AgentLessonOutcomeData $report, mixed $productId = null): bool
     {
         $organisationId = $key->organisation_id;
-        if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->credentialId !== $key->id || $organisationId === null
-            || $key->scope_type !== ScopeTypeEnum::Product || $key->scope_id !== $perimeter->scopeId
+        // The session belongs to the scope of the credential, which can be broader than the product.
+        $sessionPerimeter = $perimeter;
+        if ($productId === null && $perimeter->scopeType !== ScopeTypeEnum::Product) {
+            // A delivery to this session already names the product.
+            $productId = $this->cases->deliveredProductId($report->lessonId, $report->session, $key);
+        }
+        $perimeter = $this->lessons->withinProduct($perimeter, $productId);
+        if ($perimeter->credentialId !== $key->id || $organisationId === null
+            || ! $this->scopes->coversProduct($key->scope_type, $key->scope_id, $perimeter->scopeId)
             || ! $this->lessons->isEnabled($organisationId, $perimeter->scopeId, AgentLessonService::CAPTURE_ENABLED)) {
             throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, $this->lessons->captureProblem($perimeter) ?? AgentLessonService::CAPTURE_OFF);
         }
-        $this->snapshots->select($perimeter, $key, $report->session, null);
+        $this->snapshots->select($sessionPerimeter, $key, $report->session, null);
 
         return DB::transaction(function () use ($perimeter, $key, $report, $organisationId): bool {
             app(CredentialLockService::class)->share($perimeter->principalId, $key->id);

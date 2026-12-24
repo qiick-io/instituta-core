@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\IdempotencyKeyData;
 use App\Data\McpReviewActorData;
-use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ThemePresetEnum;
 use App\Exceptions\ContractException;
+use App\Models\Company;
+use App\Models\Organisation;
 use App\Models\Product;
+use App\Models\Setting;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ActivityRetentionService;
 use App\Services\AgentLessonDraftIntakeService;
@@ -28,8 +31,9 @@ use Illuminate\Support\Facades\Gate;
  * Changes settings for an owner's agent (#796). Only the keys listed here can change, and activity log
  * retention can only grow: a person confirms a shorter one, because the next purge deletes entries for good.
  *
- * @phpstan-type SettingChange array{key: string, value: mixed, expected_value: mixed, product_id?: string|null}
- * @phpstan-type SettingResult array{key: string, product_id: string|null, previous_value: mixed, value: mixed}
+ * @phpstan-type SettingChange array{key: string, value: mixed, expected_value: mixed, product_id?: string|null, client_id?: string|null, organisation_id?: string|null, apply_below?: bool|int|string|null}
+ * @phpstan-type RemovedOverride array{client_id: string|null, product_id: string|null, previous_value: mixed}
+ * @phpstan-type SettingResult array{key: string, product_id: string|null, client_id: string|null, organisation_id: string|null, previous_value: mixed, was_inherited: bool, value: mixed, is_inherited: bool, removed_overrides: list<RemovedOverride>}
  */
 final readonly class ApplyMcpSettingsChangeAction
 {
@@ -55,7 +59,7 @@ final readonly class ApplyMcpSettingsChangeAction
      */
     public static function keys(): array
     {
-        return [...self::INSTANCE_KEYS, ...self::productKeys()];
+        return [...self::INSTANCE_KEYS, ...AgentLessonSettingsService::keys()];
     }
 
     /**
@@ -78,46 +82,106 @@ final readonly class ApplyMcpSettingsChangeAction
     }
 
     /**
+     * Every current value is read and compared before anything is written, so a default changed in the
+     * same call never looks like a change that someone else made.
+     *
      * @param  non-empty-list<SettingChange>  $changes
      * @return array{settings: list<SettingResult>}
      */
     private function apply(McpReviewActorData $actor, array $changes, bool $isReplay): array
     {
-        $byProduct = [];
+        $instance = null;
+        $scopes = [];
+        $before = [];
+        $removed = [];
+        $wantedInstance = [];
+        // The widest scope is written first: a value for one product in the same call outlives apply_below.
+        $wantedLessons = ['organisation_id' => [], 'client_id' => [], 'product_id' => []];
+
         foreach ($changes as $change) {
-            $byProduct[$change['product_id'] ?? ''][$change['key']] = $change;
-        }
-        // One lock order for every call that changes several products.
-        ksort($byProduct);
-        $results = [];
-
-        foreach ($byProduct as $productId => $wanted) {
-            $productId = (string) $productId;
-            $current = $productId === '' ? $this->instanceValues($actor) : $this->productValues($product = $this->product($actor, $productId), $actor);
-            $changed = [];
-
-            foreach ($wanted as $key => $change) {
-                if (! $isReplay && $current[$key] !== $change['value']) {
-                    if ($current[$key] !== $change['expected_value']) {
-                        throw new ContractException(ContractErrorCodeEnum::StaleBase, 'A setting changed since it was read. Read the settings again with instituta_admin.');
-                    }
-                    $changed[$key] = $change['value'];
+            [$field, $target] = self::target($change);
+            if ($field === null) {
+                $instance ??= $this->instanceValues($actor);
+                if ($instance[$change['key']] !== $change['value']) {
+                    $wantedInstance[$change['key']] = $change['value'];
                 }
-
-                $results[] = [
-                    'key' => $key,
-                    'product_id' => $productId === '' ? null : $productId,
-                    'previous_value' => $isReplay ? $change['expected_value'] : $current[$key],
-                    'value' => $isReplay ? $current[$key] : $change['value'],
-                ];
+            } else {
+                $wantedLessons[$field][$target][(int) ($change['apply_below'] ?? false)][$change['key']] = $change['value'];
+                $scopes[$target] ??= $this->scope($actor, $field, (string) $change[$field]);
+                $before[$target] ??= $this->lessons->resolve($scopes[$target]);
             }
 
-            if ($changed !== []) {
-                isset($product) && $productId !== '' ? $this->updateLessons->execute($product, $changed, $actor->person) : $this->saveInstance($actor, $current, $changed);
+            $current = $field === null ? $instance[$change['key']] : $before[$target][$change['key']]['value'];
+            if (! $isReplay && $current !== $change['value'] && $current !== $change['expected_value'] && ! self::isAlreadyInherited($change, $before[$target] ?? [])) {
+                throw new ContractException(ContractErrorCodeEnum::StaleBase, 'A setting changed since it was read. Read the settings again with instituta_admin.');
             }
         }
 
-        return ['settings' => $results];
+        if (! $isReplay) {
+            if ($wantedInstance !== []) {
+                $this->saveInstance($actor, $instance ?? [], $wantedInstance);
+            }
+
+            foreach ($wantedLessons as $valuesByScope) {
+                foreach ($valuesByScope as $target => $valuesByReach) {
+                    foreach ($valuesByReach as $shouldApplyBelow => $values) {
+                        foreach ($this->updateLessons->execute($scopes[$target], $values, $actor->person, (bool) $shouldApplyBelow) as $setting) {
+                            $removed[] = [$target, $setting];
+                        }
+                    }
+                }
+            }
+        }
+
+        return ['settings' => array_map(function (array $change) use ($scopes, $before, $instance, $removed, $isReplay): array {
+            [$field, $target] = self::target($change);
+            $now = $field === null ? null : $this->lessons->resolve($scopes[$target])[$change['key']];
+            $previous = $field === null ? $instance[$change['key']] ?? null : $before[$target][$change['key']]['value'];
+
+            return [
+                'key' => $change['key'],
+                'product_id' => $change['product_id'] ?? null,
+                'client_id' => $change['client_id'] ?? null,
+                'organisation_id' => $change['organisation_id'] ?? null,
+                'previous_value' => $isReplay ? $change['expected_value'] : $previous,
+                'was_inherited' => ! $isReplay && $field !== null && $before[$target][$change['key']]['is_inherited'],
+                'value' => $now === null ? ($isReplay ? $previous : $change['value']) : $now['value'],
+                'is_inherited' => $now !== null && $now['is_inherited'],
+                'removed_overrides' => array_values(array_map(static fn (array $row): array => [
+                    'client_id' => $row[1]->scope === ScopeTypeEnum::Company->value ? $row[1]->scope_id : null,
+                    'product_id' => $row[1]->scope === ScopeTypeEnum::Product->value ? $row[1]->scope_id : null,
+                    'previous_value' => $row[1]->value,
+                ], array_filter($removed, static fn (array $row): bool => $row[0] === $target && $row[1]->key === $change['key']))),
+            ];
+        }, $changes)];
+    }
+
+    /**
+     * The scope a change names: its field, and that field with the ID. Instance settings name none.
+     *
+     * @param  SettingChange  $change
+     * @return array{0: string|null, 1: string}
+     */
+    private static function target(array $change): array
+    {
+        foreach (['product_id', 'client_id', 'organisation_id'] as $field) {
+            if (($change[$field] ?? null) !== null) {
+                return [$field, $field.':'.$change[$field]];
+            }
+        }
+
+        return [null, ''];
+    }
+
+    /**
+     * A repeated reset finds nothing to do, whatever value the agent expected.
+     *
+     * @param  SettingChange  $change
+     * @param  array<string, array{key: string, value: bool|int, is_inherited: bool}>  $before
+     */
+    private static function isAlreadyInherited(array $change, array $before): bool
+    {
+        return $change['value'] === null && ($before[$change['key']]['is_inherited'] ?? false);
     }
 
     /** @return array<string, bool|int|string|null> */
@@ -125,7 +189,7 @@ final readonly class ApplyMcpSettingsChangeAction
     {
         // A named check for these keys. The super-admin bypass itself stays withheld from credentials.
         if (! $this->permissions->isOwnerSuperAdmin($actor->person)) {
-            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Instance settings need a super-admin. Send product_id to change the lesson settings of a product.');
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Instance settings need a super-admin. Send product_id, client_id or organisation_id to change lesson settings.');
         }
 
         $this->settings->reloadForUpdate();
@@ -138,28 +202,21 @@ final readonly class ApplyMcpSettingsChangeAction
         ];
     }
 
-    private function product(McpReviewActorData $actor, string $productId): Product
+    private function scope(McpReviewActorData $actor, string $field, string $scopeId): Organisation|Company|Product
     {
-        return $this->people->asPerson($actor, function () use ($actor, $productId): Product {
-            $product = $this->perimeters->restrict(Product::query(), $actor->personPerimeter)->whereKey($productId)->first()
-                ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'No product with this product_id. List them with instituta_admin, view structure.');
-            Gate::forUser($actor->person)->authorize('manageAgentLessons', $product);
+        return $this->people->asPerson($actor, function () use ($actor, $field, $scopeId): Organisation|Company|Product {
+            $perimeter = $actor->personPerimeter;
+            $scope = match ($field) {
+                'product_id' => $this->perimeters->restrict(Product::query(), $perimeter)->whereKey($scopeId)->first(),
+                'client_id' => $this->perimeters->restrict(Company::query(), $perimeter)->whereKey($scopeId)->first(),
+                // The credential covers one organisation, and only that one can be named.
+                default => Organisation::query()->whereKey($perimeter->scopeId)->whereKey($scopeId)->first(),
+            };
+            $scope ??= throw new ContractException(ContractErrorCodeEnum::NotFound, 'No record with this '.$field.'. List clients and products with instituta_admin, view structure.');
+            Gate::forUser($actor->person)->authorize('manageAgentLessons', $scope);
 
-            return $product;
+            return $scope;
         });
-    }
-
-    /** @return array<string, bool|int> */
-    private function productValues(Product $product, McpReviewActorData $actor): array
-    {
-        Product::query()->lockForUpdate()->findOrFail($product->id);
-        $stored = $this->lessons->values($actor->keyPerimeter->scopeId, $product->id, shouldLock: true);
-        $limit = $stored[AgentLessonService::DAILY_DRAFT_LIMIT] ?? null;
-
-        return [
-            ...array_map(static fn (mixed $value): bool => $value === true, [...array_fill_keys(self::productKeys(), false), ...$stored]),
-            AgentLessonService::DAILY_DRAFT_LIMIT => is_int($limit) ? $limit : AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT,
-        ];
     }
 
     /**
@@ -198,21 +255,27 @@ final readonly class ApplyMcpSettingsChangeAction
         $seen = [];
 
         foreach ($changes as $change) {
-            $isProductSetting = in_array($change['key'], self::productKeys(), true);
+            $isLessonSetting = in_array($change['key'], AgentLessonSettingsService::keys(), true);
+            $targets = array_filter([$change['product_id'] ?? null, $change['client_id'] ?? null, $change['organisation_id'] ?? null], static fn (?string $id): bool => $id !== null);
 
-            if (! $isProductSetting && ! in_array($change['key'], self::INSTANCE_KEYS, true)) {
+            if (! $isLessonSetting && ! in_array($change['key'], self::INSTANCE_KEYS, true)) {
                 throw new ContractException(ContractErrorCodeEnum::Forbidden, 'One of these settings cannot be changed over MCP. A person changes it in Instituta: '.route('instance.edit'));
             }
 
-            if ($isProductSetting !== (($change['product_id'] ?? null) !== null)) {
-                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send product_id with a lesson setting, and only there.');
+            if (count($targets) !== ($isLessonSetting ? 1 : 0)) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send exactly one of product_id, client_id or organisation_id with a lesson setting, and only there.');
             }
 
-            if (! $this->isValid($change['key'], $change['value'])) {
+            if ((bool) ($change['apply_below'] ?? false) && (! $isLessonSetting || isset($change['product_id']))) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send apply_below only with client_id or organisation_id.');
+            }
+
+            // Null makes a lesson setting follow the scope above again.
+            if (! ($isLessonSetting && $change['value'] === null) && ! $this->isValid($change['key'], $change['value'])) {
                 throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.$change['key'].'.');
             }
 
-            $identity = strtolower($change['product_id'] ?? '').':'.$change['key'];
+            $identity = strtolower(implode('', $targets)).':'.$change['key'];
             if (isset($seen[$identity])) {
                 throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send each setting once.');
             }
@@ -231,14 +294,5 @@ final readonly class ApplyMcpSettingsChangeAction
             AgentLessonService::DAILY_DRAFT_LIMIT => is_int($value) && $value >= 1 && $value <= AgentLessonDraftIntakeService::MAX_DAILY_PER_ORGANISATION,
             default => is_bool($value),
         };
-    }
-
-    /** @return list<string> */
-    private static function productKeys(): array
-    {
-        return [
-            AgentLessonService::CAPTURE_ENABLED, AgentLessonService::RECALL_ENABLED, AgentLessonService::DAILY_DRAFT_LIMIT,
-            ...array_map(static fn (AgentLessonSignalEnum $signal): string => $signal->settingKey(), AgentLessonSignalEnum::cases()),
-        ];
     }
 }

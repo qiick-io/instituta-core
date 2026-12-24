@@ -32,7 +32,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Lets an agent say what is missing or wrong in the brain (#229) without writing a proposal.
  */
 #[Name('instituta_feedback')]
-#[Description('Report a gap in the brain when you cannot write the fix yourself: kind missing (no entry answers the question), contradiction (two entries disagree), unclear or outdated. Give a one-line summary, the question that led you here, and the related items (id, stable_key or path, optional anchor). It changes nothing in the brain: the owners see it and turn it into a proposal or dismiss it. Any key that can read may report. A lesson that contradicts a rule is a contradiction: name both in related and follow the rule. With kind lesson_outcome and only the lesson object, report that a mistake covered by a published lesson came back, or that a delivered lesson caused a new one. This needs brain:write in the opted-in product.')]
+#[Description('Report a gap in the brain when you cannot write the fix yourself: kind missing (no entry answers the question), contradiction (two entries disagree), unclear or outdated. Give a one-line summary, the question that led you here, and the related items (id, stable_key or path, optional anchor). It changes nothing in the brain: the owners see it and turn it into a proposal or dismiss it. Any key that can read may report. A lesson that contradicts a rule is a contradiction: name both in related and follow the rule. With kind lesson_outcome and only the lesson object, report that a mistake covered by a published lesson came back, or that a delivered lesson caused a new one. This needs brain:write in the opted-in product. Add product_id when this connection covers more than one product.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -64,6 +64,7 @@ class InstitutaFeedbackTool extends Tool
                 'occurrence_ref' => $schema->string()->description('Item ID, URI, stable key or path of the Instituta record of the parent task. Reports about one record count once.')->required(),
                 'was_delivered_first' => $schema->boolean()->description('Required when this session received the lesson: true if it arrived before the mistake.'),
             ])->description('lesson_outcome only. It takes no free text.'),
+            'product_id' => $schema->string()->format('uuid')->description('lesson_outcome only. The product of the lesson, as a UUID from instituta://me. A connection for the organisation or a client needs it, unless the session it names received the lesson. A connection for one product can leave it out.'),
         ];
     }
 
@@ -116,8 +117,8 @@ class InstitutaFeedbackTool extends Tool
                 throw $refusal;
             }
             // Refuse prose beside the lesson, so an agent does not believe it was stored.
-            $report = AgentLessonOutcomeData::fromInput(array_diff(array_keys(array_filter($request->all(), static fn (mixed $value): bool => $value !== null)), ['kind', 'lesson']) === [] ? $request->get('lesson') : null);
-            $isNew = app(ReportAgentLessonOutcomeAction::class)->execute($this->brain->perimeter(), $this->brain->apiKey(), $report);
+            $report = AgentLessonOutcomeData::fromInput(array_diff(array_keys(array_filter($request->all(), static fn (mixed $value): bool => $value !== null)), ['kind', 'lesson', 'product_id']) === [] ? $request->get('lesson') : null);
+            $isNew = app(ReportAgentLessonOutcomeAction::class)->execute($this->brain->perimeter(), $this->brain->apiKey(), $report, $request->get('product_id'));
         } catch (ContractException $exception) {
             return Response::error($exception->errorCode->mcpText($exception->getMessage()));
         }

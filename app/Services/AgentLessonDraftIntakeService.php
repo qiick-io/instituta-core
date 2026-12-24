@@ -141,20 +141,33 @@ final readonly class AgentLessonDraftIntakeService
     /** Bound what automation can put in front of a reviewer. Lessons submitted by hand do not count. */
     public function assertCapacity(PerimeterData $perimeter, ApiKey $key, Source $source): void
     {
+        $problem = $this->capacityProblem($perimeter->principalId, $key, $source->organisation_id, (string) $source->product_id);
+        if ($problem !== null) {
+            throw new ContractException(ContractErrorCodeEnum::QuotaExceeded, $problem.' Continue the task and leave the lesson for a later one.');
+        }
+    }
+
+    /** Which limit for automatic drafts is reached in this product, or null. */
+    public function capacityProblem(string $principalId, ApiKey $key, string $organisationId, string $productId): ?string
+    {
         $since = now('UTC')->subDay();
         // Rows without a retry key are the automatic drafts themselves.
-        $drafts = Proposal::query()->useWritePdo()->where('organisation_id', $source->organisation_id)
+        $drafts = Proposal::query()->useWritePdo()->where('organisation_id', $organisationId)
             ->whereIn('id', DB::table('agent_lesson_submissions')->whereNull('idempotency_key')->select('proposal_id'));
-        // Another key or agent of the same issuer shares the allowance of the product.
-        $submitted = (clone $drafts)->where('product_id', $source->product_id)
-            ->where(fn ($query) => $query->where('proposed_by_principal_id', $perimeter->principalId)
+        $inProduct = (clone $drafts)->where('product_id', $productId);
+        // Every credential has its own day. All credentials of one issuer share the open drafts, so more keys do not fill the queue.
+        $submitted = (clone $inProduct)
+            ->where(fn ($query) => $query->where('proposed_by_principal_id', $principalId)
                 ->when($key->created_by !== null, fn ($query) => $query->orWhereIn('api_key_id', ApiKey::query()->where('created_by', $key->created_by)->select('id'))));
 
-        if ((clone $submitted)->where('created_at', '>', $since)->count() >= $this->lessons->dailyDraftLimit($source->organisation_id, (string) $source->product_id)
-            || $submitted->where('status', ProposalStatusEnum::Open)->count() >= self::MAX_OPEN_PER_SUBMITTER
-            || $drafts->where('created_at', '>', $since)->count() >= self::MAX_DAILY_PER_ORGANISATION) {
-            throw new ContractException(ContractErrorCodeEnum::QuotaExceeded, 'The limit for automatic lesson drafts is reached. Continue the task and leave the lesson for a later one.');
-        }
+        $daily = $this->lessons->dailyDraftLimit($organisationId, $productId);
+
+        return match (true) {
+            $inProduct->where('api_key_id', $key->id)->where('created_at', '>', $since)->count() >= $daily => 'This connection reached its limit of '.$daily.' automatic lesson drafts in 24 hours for this product.',
+            $submitted->where('status', ProposalStatusEnum::Open)->count() >= self::MAX_OPEN_PER_SUBMITTER => 'The limit of '.self::MAX_OPEN_PER_SUBMITTER.' open automatic lesson drafts for this product is reached. A person has to review some first.',
+            $drafts->where('created_at', '>', $since)->count() >= self::MAX_DAILY_PER_ORGANISATION => 'The organisation reached its limit of '.self::MAX_DAILY_PER_ORGANISATION.' automatic lesson drafts in 24 hours.',
+            default => null,
+        };
     }
 
     /** Identifies equal lessons regardless of case, spacing and punctuation. */

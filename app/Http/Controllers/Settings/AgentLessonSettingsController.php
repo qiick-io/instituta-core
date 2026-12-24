@@ -7,43 +7,44 @@ namespace App\Http\Controllers\Settings;
 use App\Actions\UpdateAgentLessonSettingsAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\UpdateAgentLessonSettingsRequest;
-use App\Models\Company;
-use App\Models\Product;
 use App\Models\User;
-use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonSettingsService;
+use App\Services\SessionBootstrapService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** The lesson switches of one product: capture, recall, automatic drafts and their daily limit. */
+/** The lesson switches of a product, and the defaults its client and organisation give it. */
 final class AgentLessonSettingsController extends Controller
 {
-    public function edit(Product $product, AgentLessonSettingsService $settings): Response
+    /** Without an ID the page opens on the scope selected in the header, or on the first one the person manages. */
+    public function edit(Request $request, AgentLessonSettingsService $settings, SessionBootstrapService $sessions, ?string $scopeId = null): Response
     {
-        Gate::authorize('manageAgentLessons', $product);
-        $company = Company::query()->findOrFail($product->company_id);
-        $current = $settings->forProduct($company->organisation_id, $product->id);
+        $session = $sessions->forRequest($request);
+        $options = $settings->manageableScopes($session);
 
-        return Inertia::render('settings/agent-lessons', [
-            'product' => ['id' => $product->id, 'name' => $product->name],
-            'settings' => [
-                'is_capture_enabled' => $current->isCaptureEnabled,
-                'is_recall_enabled' => $current->isRecallEnabled,
-                'signals' => $current->signals,
-                'daily_draft_limit' => $current->dailyDraftLimit,
-            ],
-            'maximumDailyDrafts' => AgentLessonDraftIntakeService::MAX_DAILY_PER_ORGANISATION,
-        ]);
+        if ($scopeId === null) {
+            abort_if($options === [], 403);
+            $selectedId = $session->perimeter?->scopeId;
+            $scopeId = in_array($selectedId, array_column($options, 'scope_id'), true) ? $selectedId : $options[0]['scope_id'];
+        }
+
+        $scope = $settings->scopeInOwnOrganisation($request->user(), $scopeId);
+        abort_if($scope === null, 404);
+        Gate::authorize('manageAgentLessons', $scope);
+
+        return Inertia::render('settings/agent-lessons', ['options' => $options, 'lessons' => $settings->form($scope)]);
     }
 
-    public function update(UpdateAgentLessonSettingsRequest $request, Product $product, UpdateAgentLessonSettingsAction $update): RedirectResponse
+    /** Returns to where the form was: the settings page, or the drawer in a client's product list. */
+    public function update(UpdateAgentLessonSettingsRequest $request, UpdateAgentLessonSettingsAction $update): RedirectResponse
     {
         $actor = $request->user('web');
         abort_unless($actor instanceof User, 403);
-        $update->execute($product, $request->settings(), $actor);
+        $update->execute($request->scope(), $request->settings(), $actor, $request->boolean('should_apply_below'));
 
-        return to_route('agent-lessons.edit', $product);
+        return back(fallback: route('agent-lessons.edit', $request->scope()));
     }
 }

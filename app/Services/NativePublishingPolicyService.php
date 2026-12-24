@@ -42,6 +42,7 @@ final readonly class NativePublishingPolicyService
         private BrainRequestScopeService $scopes,
         private BrainPerimeterActorResolverService $actors,
         private CredentialLockService $credentials,
+        private BrainAreaService $areaNames,
     ) {}
 
     public function canDelegate(?User $creator, ScopeTypeEnum $scopeType, string $scopeId, ApiKeyScopeEnum $ability): bool
@@ -65,7 +66,7 @@ final readonly class NativePublishingPolicyService
             ->where('scope_type', $perimeter->scopeType)->where('ingest_state', 'active')->where('content_state', 'visible')->first();
     }
 
-    /** @return array{scopeId:string, canSetRule:bool, canSetOverrides:bool, mode:string, effectiveMode:string, fourEyes:bool, sourceOverride:bool, areas:list<string>, needsChoice:bool}|null */
+    /** @return array{scopeId:string, canSetRule:bool, canSetOverrides:bool, mode:string, effectiveMode:string, fourEyes:bool, isEffectiveFourEyes:bool, sourceOverride:bool, areas:list<array{id:string, label:string}>, needsChoice:bool}|null */
     public function settings(PerimeterData $perimeter): ?array
     {
         if (! $perimeter->canReadPersonalData() || request()->bearerToken() !== null) {
@@ -86,6 +87,9 @@ final readonly class NativePublishingPolicyService
         };
         $mode = $scope?->getAttribute('native_publish_mode');
         $rule = $this->rule($source);
+        $areas = array_values(array_map(strval(...), DB::table('native_review_areas')->where('organisation_id', $source->organisation_id)
+            ->where('company_id', $source->company_id)->where('product_id', $source->product_id)->orderBy('area')->pluck('area')->all()));
+        $areaNames = $this->areaNames->names($perimeter, $areas);
 
         return [
             'scopeId' => $perimeter->scopeId,
@@ -94,9 +98,9 @@ final readonly class NativePublishingPolicyService
             'mode' => is_string($mode) ? $mode : 'inherit',
             'effectiveMode' => $rule['mode']->value,
             'fourEyes' => (bool) $scope?->getAttribute('native_four_eyes'),
+            'isEffectiveFourEyes' => $rule['fourEyes'],
             'sourceOverride' => (bool) $source->getAttribute('native_always_review'),
-            'areas' => array_values(array_map(strval(...), DB::table('native_review_areas')->where('organisation_id', $source->organisation_id)
-                ->where('company_id', $source->company_id)->where('product_id', $source->product_id)->orderBy('area')->pluck('area')->all())),
+            'areas' => array_map(fn (string $area): array => ['id' => $area, 'label' => $this->areaNames->label($area, $areaNames[$area] ?? null)], $areas),
             'needsChoice' => $canSetRule && $mode === null && $source->scope_type === ScopeTypeEnum::Organisation
                 && $rule['mode'] === NativePublishingModeEnum::Publishers,
         ];
@@ -177,7 +181,7 @@ final readonly class NativePublishingPolicyService
         $principal = Principal::query()->useWritePdo()->active()->where('organisation_id', $source->organisation_id)
             ->find($proposal->proposed_by_principal_id);
         if ($principal === null || ($key !== null && ($key->owner_principal_id !== $principal->id || $key->id !== $proposal->api_key_id
-            || $key->scope_type !== $proposal->scope_type || $key->scope_id !== $proposal->scope_id))) {
+            || ! $this->isInKeyScope($key, $proposal)))) {
             throw $this->forbidden();
         }
 
@@ -197,6 +201,9 @@ final readonly class NativePublishingPolicyService
             $binding = $this->binding($key);
             try {
                 $keyPerimeter = $this->scopes->fromApiKey($key);
+                if ($key->scope_id !== $proposal->scope_id) {
+                    $keyPerimeter = app(PerimeterScopeColumnsService::class)->withinProduct($keyPerimeter, $proposal->scope_id) ?? throw $this->forbidden();
+                }
             } catch (InvalidArgumentException) {
                 throw $this->forbidden();
             }
@@ -210,6 +217,18 @@ final readonly class NativePublishingPolicyService
         $this->assertDocumentAuthority($proposal, $source, $current, $key, $person, $selected);
 
         return ['person' => $person, 'perimeter' => $selected];
+    }
+
+    /** A key writes in its own scope. A broader one also creates lessons and their task records in a product it covers. */
+    private function isInKeyScope(ApiKey $key, Proposal $proposal): bool
+    {
+        if ($key->scope_type === $proposal->scope_type && $key->scope_id === $proposal->scope_id) {
+            return true;
+        }
+
+        return $proposal->scope_type === ScopeTypeEnum::Product && $proposal->action === ProposalActionEnum::Create
+            && (AgentLessonService::isReservedPath($proposal->path) || AgentLessonTaskRecordService::isTaskRecordPath($proposal->path))
+            && app(PerimeterScopeColumnsService::class)->coversProduct($key->scope_type, $key->scope_id, $proposal->scope_id);
     }
 
     /** Govern classification and mutations of authoritative content through the same publish checks. */

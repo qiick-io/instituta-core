@@ -23,8 +23,10 @@ use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\AgentLessonService;
+use App\Services\AgentLessonSettingsService;
 use App\Services\Mcp\McpAgentBriefingService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -47,7 +49,7 @@ beforeEach(function (): void {
     // Readable by the keys that cannot reach tasks/ or Internal content.
     $this->pin = LessonEvidenceFixture::create($this->native, 'help/public-evidence.md');
     $this->task = dutyRecord('TICKET-1');
-    dutySwitches([AgentLessonService::CAPTURE_ENABLED => true, AgentLessonSignalEnum::UserCorrection->settingKey() => true]);
+    dutySwitches([...array_fill_keys(AgentLessonSettingsService::switches(), false), AgentLessonService::CAPTURE_ENABLED => true, AgentLessonSignalEnum::UserCorrection->settingKey() => true]);
     $this->plain = dutyKey();
 });
 
@@ -336,7 +338,6 @@ it('gives no lesson duties to a key that could not submit one', function (Closur
 })->with([
     'read only' => [fn (): array => ['scopes' => ['brain:read']]],
     'outside the lesson folder' => [fn (): array => ['pathPrefixes' => ['tasks']]],
-    'organisation key' => [fn (): array => ['scopeType' => ScopeTypeEnum::Organisation, 'scopeId' => test()->organisation->id]],
 ]);
 
 it('offers a review with the same words whatever is open or hidden, and reads none of it', function (): void {
@@ -380,8 +381,10 @@ it('offers no review without the right to review now', function (): void {
 });
 
 it('still returns the context when the switches cannot be read', function (): void {
-    DB::beforeExecuting(static function (string $query): void {
-        throw_if(str_contains($query, 'select "key", "value" from "settings"'), RuntimeException::class, 'too slow');
+    $reads = 0;
+    DB::beforeExecuting(static function (string $query) use (&$reads): void {
+        // The first read decides on recall, before the briefing.
+        throw_if(str_contains($query, 'select "scope_id", "key", "value" from "settings"') && ++$reads > 1, RuntimeException::class, 'too slow');
     });
 
     expect(dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'returns']])->json('result.structuredContent'))
@@ -425,4 +428,19 @@ it('records the session that the agent evaluation replays', function (): void {
         'reads' => $reads,
         'lesson' => dutyLesson('user_correction'),
     ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
+});
+
+it('reads the lesson switches of a product with one query per check', function (): void {
+    dutySwitches([AgentLessonService::RECALL_ENABLED => true]);
+    $queries = [];
+    DB::listen(static function (QueryExecuted $query) use (&$queries): void {
+        $queries[] = [$query->sql, $query->bindings];
+    });
+    $answer = dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'Answer a return request']])->json('result.structuredContent');
+    $switches = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'from "settings"') && in_array(AgentLessonService::GROUP, $query[1], true));
+    // The client was looked up twice for each check, although the scope of the call already names it.
+    $clients = array_filter($queries, static fn (array $query): bool => str_starts_with($query[0], 'select * from "companies" where "companies"."id" = ?'));
+
+    // Recall and duties each check once.
+    expect($answer)->toHaveKey('agent_duties')->and($switches)->toHaveCount(2)->and($clients)->toBeEmpty();
 });

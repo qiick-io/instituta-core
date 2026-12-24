@@ -14,5 +14,7 @@ final readonly class AgentLessonRecallData
     public function __construct(
         public ?string $activity,
         #[SensitiveParameter] public ?string $focus,
+        // The product selected or, for a broader credential, the only one the task names.
+        public ?string $productId = null,
     ) {}
 }

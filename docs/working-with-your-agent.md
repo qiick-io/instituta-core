@@ -10,7 +10,7 @@ Nobody has to explain this to the agent. Instituta sends short instructions when
 | ---- | ------------ | ------------------------- |
 | It starts a task | Calls `instituta_context` and follows the rules it returns, with their source | Nothing |
 | The brain has no answer, a wrong one, or two that disagree | Reports a gap with `instituta_feedback` | Nothing. Owners see the report. |
-| You correct it, a task is reopened, a check fails, or a reviewer asks for a change | Proposes one short lesson with `instituta_propose`, if that event is switched on for the product. Saves a short task record first if there is none | The task record is published at once in a **Direct** scope. The lesson changes nothing until a person approves it |
+| You correct it, a task is reopened, a check fails, or a reviewer asks for a change | Proposes one short lesson with `instituta_propose`, unless that event is switched off for the product. Saves a short task record first if there is none | The task record is published at once in a **Direct** scope. The lesson changes nothing until a person approves it |
 | It starts a task with a key that can review | Offers to go through open proposals, gaps and lessons with you | Nothing |
 
 The agent proposes any other change to the content when you ask for it or agree to it. In a scope set to **Direct**, an ordinary note proposed with `instituta_propose` is published at once. Rules, decisions and lessons always wait for a person. Choose **Always review** to make every change wait. See [Reviewing changes](organising-your-brain.md#reviewing-changes).
@@ -24,7 +24,7 @@ It can also prepare invitations, role changes and a shorter activity log. For th
 ## What only a person does
 
 - Approve or reject a proposal, a lesson or an answer to a gap.
-- Switch lessons on, choose which events create drafts, and set the daily limit, unless the key has Administration set to Write.
+- Switch lessons on or off, choose which events create drafts, and set the daily limit, unless the key has Administration set to Write.
 - Raise how much a source is trusted, add sources and connections, and enter secrets.
 - Confirm invitations, role changes and a shorter activity log.
 - Delete clients or accounts, create API keys and change your own sign-in.
@@ -35,16 +35,16 @@ An agent cannot confirm its own work. Approval always happens in a signed-in bro
 
 1. The agent offers to go through what is open. It does not know yet whether anything is.
 2. You say yes. The agent lists the gaps with `instituta_gaps`, and can prepare answers that quote your sources.
-3. For proposals, the agent reads you a summary that Instituta computed from each change, collects your choices and gives you one link. You confirm the whole list once with your passkey, or your password and an authenticator code. For lessons it gives you the link to **Review → Proposals**. [Reviewing proposals with your agent](organising-your-brain.md#reviewing-proposals-with-your-agent)
+3. For proposals, the agent reads you a summary that Instituta computed from each change, collects your choices and gives you one link. You confirm the whole list once with your passkey, or your password and an authenticator code. Lessons can be on the same list if the key belongs to their product. You read each lesson in full there, tick it and say whether it removes a check or step. [Reviewing proposals with your agent](organising-your-brain.md#reviewing-proposals-with-your-agent)
 4. You check the change itself and confirm in Instituta. The text an agent writes about a change is not evidence. The change and its quoted sources are.
 
 ## Set it up
 
-1. In **Settings → API keys**, create a key for the product, or connect your app and choose the permissions on the consent page.
+1. In **Settings → API keys**, create a key, or connect your app and choose the permissions on the consent page. One key or connection for the organisation or a client is enough to propose and receive lessons in all its products. The agent then says which product it works on.
    - **Brain Read** is enough to read and to report gaps.
    - Add **Brain Write** to let the agent propose changes and lessons.
    - Add **Review with your agent (MCP tools)** to let it review with you. Only an owner of the scope can give this permission.
-2. Select the product in the header and open **Settings → Agent lessons**. Turn on **Let agents propose lessons** and the events that should create a draft. You need to be an owner of the product.
+2. Lessons are on for every product. To change that, open **Settings → Agent lessons**, choose the product or the defaults for a client or the whole organisation, and switch off what you do not want. You need to be an owner.
 3. A lesson has to cite a short task record in the brain, such as a ticket summary. You can keep these yourself. If a task has none, the agent saves one under `tasks`. If the key is limited to folders, include `agent-lessons` and `tasks`.
 4. Ask your agent for something. It starts with the brain.
 
@@ -60,11 +60,13 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **What does a task record contain?** Two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. The agent is told to leave out names, contact and customer details, secrets, and text copied from tickets, logs, messages or search results. Instituta refuses what it detects, which is not everything. In a **Direct** scope nobody checks the record before others see it. It is Internal, unless you changed the visibility of the product's native store. Choose **Always review** if you want to. The agent then cannot cite a new record until you accept it, and skips that lesson.
 
-**How many drafts can an agent create?** 3 automatic drafts a day for each person who issued keys, unless you change it, with at most 5 open at a time. The whole organisation is limited to 20 a day.
+**How many drafts can an agent create?** 3 automatic drafts a day in each product for each key or connected app, unless you change it. All keys of one person together can have at most 5 open drafts in a product. The whole organisation is limited to 20 a day.
 
 **The agent never offers a review.** Its key needs **Review with your agent (MCP tools)**, and the creator of the key must still own the scope.
 
-**The agent does not propose lessons.** Check that the key belongs to the product itself, has Brain Write, and may use the `agent-lessons` folder, and that the event is switched on. An app you connected follows the scope that was selected in the header when you approved it: select the product, then connect the app again. You can also ask the agent to read `instituta://me`. Its `limits` say what is missing.
+**The agent does not propose lessons.** Check that the key covers the product, has Brain Write, and may use the `agent-lessons` folder, and that neither lesson proposals nor the event is switched off for the product. A key for the organisation or a client also has to send the `product_id` of the product. The agent finds it in `instituta://me`, but it helps to name the product in your request. An app you connected follows the scope that was selected in the header when you approved it. You can also ask the agent to read `instituta://me`. Its `limits` say what is missing: the product, the switch or a limit that is reached.
+
+**The agent does not receive lessons.** Check that **Show approved lessons to agents** is not switched off for the product. With a key for the organisation or a client, name exactly one product in your request, or ask the agent to send its `product_id`. The key also has to be able to read the task record behind the lesson.
 
 **The agent cannot select a product.** An agent can select only products inside the scope of its key: all of them for the organisation, those of one client, or a single product. Sharing a source gives other clients its content, not access to the products of its client. Create a key, or connect the app again, with the organisation or the right client selected.
 

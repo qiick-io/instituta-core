@@ -28,6 +28,7 @@ use App\Http\Controllers\Brain\GraphController;
 use App\Http\Controllers\Brain\GraphPreviewController;
 use App\Http\Controllers\Brain\LegacyBrainRedirectController;
 use App\Http\Controllers\Brain\MoveSourceController;
+use App\Http\Controllers\Brain\NativePublishingAreasController;
 use App\Http\Controllers\Brain\NativePublishingRuleController;
 use App\Http\Controllers\Brain\NativeSourcePolicyController;
 use App\Http\Controllers\Brain\OnboardSourceController;
@@ -136,6 +137,7 @@ Route::middleware(['auth', 'verified'])->whereUuid([
     Route::redirect('review', 'review/proposals')->name('review.index');
     Route::get('review/proposals', [ProposalsController::class, 'index'])->name('review.proposals.index');
     Route::post('review/proposals', [ProposalsController::class, 'store'])->name('review.proposals.store');
+    Route::get('review/proposals/publishing/areas', NativePublishingAreasController::class)->name('review.proposals.publishing.areas');
     Route::patch('review/proposals/publishing', NativePublishingRuleController::class)->name('review.proposals.publishing.update');
     Route::patch('review/proposals/native-source-policy', NativeSourcePolicyController::class)
         ->middleware('throttle:sensitive-action')->name('review.proposals.source-policy.update');
@@ -145,6 +147,7 @@ Route::middleware(['auth', 'verified'])->whereUuid([
     Route::patch('review/proposals/{proposal}/lesson-recall', UpdateAgentLessonSuspensionController::class)
         ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.update');
     // Decisions an agent prepared: the person who created its key confirms them once.
+    Route::post('review/decisions', [ReviewDecisionsController::class, 'store'])->name('review.decisions.store');
     Route::get('review/decisions/{decisionSet}', [ReviewDecisionsController::class, 'show'])->name('review.decisions.show');
     Route::post('review/decisions/{decisionSet}', [ReviewDecisionsController::class, 'confirm'])
         ->middleware('throttle:sensitive-action')->name('review.decisions.confirm');

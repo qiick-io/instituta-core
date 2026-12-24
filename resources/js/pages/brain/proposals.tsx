@@ -1,9 +1,12 @@
-import type { ColumnDef } from '@tanstack/react-table';
-import { Head, router } from '@inertiajs/react';
+import type { ColumnDef, RowSelectionState } from '@tanstack/react-table';
+import { Head, router, usePage } from '@inertiajs/react';
 import { FilePenLine } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTable } from '@/components/admin/data-table';
+import {
+    DataTable,
+    dataTableSelectColumn,
+} from '@/components/admin/data-table';
 import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
@@ -14,11 +17,14 @@ import { NativePublishingSettings } from '@/components/brain/native-publishing-s
 import type { NativePublishingSettingsData } from '@/components/brain/native-publishing-settings';
 import { NativeSourcePolicyRequests } from '@/components/brain/native-source-policy-requests';
 import type { NativeSourcePolicyRequestData } from '@/components/brain/native-source-policy-requests';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
+import { store as prepareDecisions } from '@/routes/review/decisions';
 import proposalRoutes from '@/routes/review/proposals';
 import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
@@ -46,6 +52,7 @@ type Props = {
     /** By proposal ID, for open proposals. */
     risks: Record<string, ProposalRisk>;
     riskFilter: ProposalRisk | null;
+    typeFilter: 'all' | 'lesson' | 'change';
     isRiskPartial: boolean;
     hasPerimeter: boolean;
     statusFilter: string;
@@ -55,6 +62,78 @@ type Props = {
     publishingScopeId: string | null;
 };
 
+/** Collects the selected rows into one list. The person checks and confirms it on the next page. */
+function BulkDecisionActions({ proposalIds }: { proposalIds: string[] }) {
+    const { t } = useTranslation();
+    const [isProcessing, setIsProcessing] = useState(false);
+    const prepare = (decision: 'approve' | 'reject'): void =>
+        router.post(
+            prepareDecisions.url(),
+            { decision, proposal_ids: proposalIds },
+            {
+                preserveScroll: true,
+                preserveState: 'errors',
+                onStart: () => setIsProcessing(true),
+                onFinish: () => setIsProcessing(false),
+            },
+        );
+
+    return (
+        <>
+            <Button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => prepare('approve')}
+            >
+                {t('review.bulk.approve')}
+            </Button>
+            <Button
+                type="button"
+                variant="outline"
+                disabled={isProcessing}
+                onClick={() => prepare('reject')}
+            >
+                {t('review.bulk.reject')}
+            </Button>
+        </>
+    );
+}
+
+/** Why the last selection could not become one list, with the reason for each proposal. */
+function BulkRefusals({ proposals }: { proposals: ProposalRow[] }) {
+    const { t } = useTranslation();
+    const { errors } = usePage().props;
+    const refused = proposals.flatMap((proposal) => {
+        const reason = errors[`refused.${proposal.id}`];
+
+        return reason ? [{ ...proposal, reason }] : [];
+    });
+
+    if (refused.length === 0 && !errors.proposal_ids) {
+        return null;
+    }
+
+    return (
+        <Alert variant="warning" className="mb-3">
+            <AlertDescription>
+                {errors.proposal_ids ?? (
+                    <>
+                        <p>{t('review.bulk.failed')}</p>
+                        <ul className="list-disc ps-5">
+                            {refused.map(({ id, title, reason }) => (
+                                <li key={id}>
+                                    {title}:{' '}
+                                    {t(`review.decisions.reason.${reason}`)}
+                                </li>
+                            ))}
+                        </ul>
+                    </>
+                )}
+            </AlertDescription>
+        </Alert>
+    );
+}
+
 /**
  * Write proposals index: status filter, DataTable, row opens the detail page.
  */
@@ -63,10 +142,12 @@ export default function BrainProposals({
     similarLessonCounts,
     risks,
     riskFilter,
+    typeFilter,
     isRiskPartial,
     pagination,
     hasPerimeter,
     statusFilter,
+    canDecide,
     nativePublishing,
     nativePolicyRequests,
     publishingScopeId,
@@ -77,7 +158,15 @@ export default function BrainProposals({
             ? ''
             : (new URLSearchParams(window.location.search).get('search') ?? '');
     const [search, setSearch] = useState(searchFromUrl);
-    const visit = useFilterBarVisit();
+    const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+    const visit = useFilterBarVisit({
+        onSuccess: () => setRowSelection({}),
+    });
+    const canSelect = canDecide && statusFilter === 'open';
+    // Another page of the list replaces the rows, and a decision covers only what is on screen.
+    const selected = canSelect
+        ? proposals.filter(({ id }) => rowSelection[id])
+        : [];
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -100,6 +189,16 @@ export default function BrainProposals({
                 label: t(`brain.proposals.status.${status}`),
             })),
         },
+        {
+            key: 'type',
+            label: t('brain.proposals.type.label'),
+            type: 'select',
+            defaultValue: 'all',
+            options: ['all', 'lesson', 'change'].map((type) => ({
+                value: type,
+                label: t(`brain.proposals.type.${type}`),
+            })),
+        },
         ...(statusFilter === 'open'
             ? [
                   {
@@ -119,7 +218,11 @@ export default function BrainProposals({
     const applyFilterValues = (next: FilterValues): void => {
         const params = filterValuesToParams(statusFilters, next);
 
-        visit({ status: params.status ?? null, risk: params.risk ?? null });
+        visit({
+            status: params.status ?? null,
+            type: params.type ?? null,
+            risk: params.risk ?? null,
+        });
     };
 
     const onDebouncedSearch = useCallback(
@@ -133,17 +236,29 @@ export default function BrainProposals({
 
     const clearFilters = (): void => {
         setSearch('');
-        visit({ search: null, status: null, risk: null });
+        visit({ search: null, status: null, type: null, risk: null });
     };
 
     // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
     const hasActiveFilters =
-        search.trim() !== '' || statusFilter !== 'open' || riskFilter !== null;
+        search.trim() !== '' ||
+        statusFilter !== 'open' ||
+        typeFilter !== 'all' ||
+        riskFilter !== null;
     const isListEmpty = proposals.length === 0;
     // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
     const isFirstUse = proposals.length === 0 && !hasActiveFilters;
 
     const columns: ColumnDef<ProposalRow>[] = [
+        ...(canSelect
+            ? [
+                  dataTableSelectColumn<ProposalRow>({
+                      selectAllLabel: t('a11y.selectAll'),
+                      getRowLabel: ({ title }) =>
+                          t('a11y.selectRow', { name: title }),
+                  }),
+              ]
+            : []),
         {
             id: 'title',
             header: t('brain.proposals.colTitle'),
@@ -229,9 +344,17 @@ export default function BrainProposals({
                             filters={statusFilters}
                             values={{
                                 status: statusFilter,
+                                type: typeFilter,
                                 risk: riskFilter ?? 'all',
                             }}
                             onValuesChange={applyFilterValues}
+                            selectedCount={selected.length}
+                            onClearSelection={() => setRowSelection({})}
+                            bulkActions={
+                                <BulkDecisionActions
+                                    proposalIds={selected.map(({ id }) => id)}
+                                />
+                            }
                             // Clear all: every filter back to its default and the search emptied in ONE visit.
                             onClearAll={() => {
                                 setSearch('');
@@ -259,6 +382,7 @@ export default function BrainProposals({
                         scopeId={publishingScopeId}
                     />
                 )}
+                <BulkRefusals proposals={proposals} />
                 {isRiskPartial ? (
                     <p className="mb-3 text-sm text-muted-foreground">
                         {t('brain.proposals.risk.partial')}
@@ -281,6 +405,8 @@ export default function BrainProposals({
                         columns={columns}
                         data={proposals}
                         getRowId={(proposal) => proposal.id}
+                        rowSelection={canSelect ? rowSelection : undefined}
+                        onRowSelectionChange={setRowSelection}
                         onRowClick={(proposal) =>
                             router.visit(proposalRoutes.show.url(proposal.id))
                         }

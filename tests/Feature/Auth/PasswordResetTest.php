@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Fortify\Features;
 
@@ -87,3 +90,102 @@ it('password cannot be reset with invalid token', function (): void {
 
     $response->assertSessionHasErrors('email');
 });
+
+it('answers a reset request the same way for known, unknown and repeated emails', function (): void {
+    Notification::fake();
+    $user = User::factory()->create();
+    $answer = 'If an account exists for this address, we have emailed a password reset link.';
+
+    foreach ([$user->email, 'nobody@example.test', $user->email] as $email) {
+        $this->from(route('password.request'))->post(route('password.email'), ['email' => $email])
+            ->assertRedirect(route('password.request'))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', $answer);
+        $this->postJson(route('password.email'), ['email' => $email])->assertOk()->assertExactJson(['message' => $answer]);
+    }
+
+    Notification::assertSentToTimes($user, ResetPassword::class, 1);
+});
+
+it('limits reset requests per client address without a different answer', function (bool $isJson): void {
+    Notification::fake();
+    $user = User::factory()->create();
+    $request = fn (string $email) => $isJson
+        ? $this->postJson(route('password.email'), ['email' => $email])
+        : $this->from(route('password.request'))->post(route('password.email'), ['email' => $email]);
+
+    foreach (range(1, 5) as $number) {
+        $allowed = $request("nobody{$number}@example.test");
+    }
+
+    $allowed->assertHeaderMissing('Retry-After');
+    $allowedStatus = session('status');
+
+    foreach ([$user->email, 'nobody6@example.test'] as $email) {
+        session()->forget('status');
+        $refused = $request($email)->assertHeader('Retry-After');
+
+        expect($refused->status())->toBe($allowed->status())
+            ->and($refused->getContent())->toBe($allowed->getContent())
+            ->and(session('status'))->toBe($allowedStatus)
+            ->and(session('errors'))->toBeNull();
+    }
+
+    Notification::assertNothingSent();
+    $this->assertDatabaseEmpty('password_reset_tokens');
+
+    // Another client address has its own limit.
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9']);
+    $request($user->email)->assertHeaderMissing('Retry-After');
+    Notification::assertSentToTimes($user, ResetPassword::class, 1);
+})->with(['form' => false, 'JSON' => true]);
+
+it('sends the reset mail only after the response', function (): void {
+    Notification::fake();
+    $user = User::factory()->create();
+
+    $user->sendPasswordResetNotification('token');
+    Notification::assertNothingSent();
+
+    app(DeferredCallbackCollection::class)->invoke();
+    Notification::assertSentToTimes($user, ResetPassword::class, 1);
+});
+
+it('refuses an invalid token the same way for known and unknown emails', function (): void {
+    foreach ([User::factory()->create()->email, 'nobody@example.test'] as $email) {
+        $this->post(route('password.update'), [
+            'token' => 'invalid-token',
+            'email' => $email,
+            'password' => 'correct-horse-battery',
+            'password_confirmation' => 'correct-horse-battery',
+        ])->assertSessionHasErrors(['email' => __('passwords.token')]);
+    }
+});
+
+it('answers the second of two simultaneous reset requests like any other', function (bool $isJson): void {
+    Notification::fake();
+    Exceptions::fake();
+    $user = User::factory()->create();
+    $request = fn (string $email) => $isJson
+        ? $this->postJson(route('password.email'), ['email' => $email])
+        : $this->from(route('password.request'))->post(route('password.email'), ['email' => $email]);
+
+    $unknown = $request('nobody@example.test');
+    $unknownStatus = session('status');
+    session()->forget('status');
+
+    // The first request stores its token between this one's delete and insert.
+    DB::listen(function (QueryExecuted $query) use ($user): void {
+        if (str_starts_with($query->sql, 'delete from') && str_contains($query->sql, 'password_reset_tokens')) {
+            DB::table('password_reset_tokens')->insert(['email' => $user->email, 'token' => 'first', 'created_at' => now()]);
+        }
+    });
+    $second = $request($user->email);
+
+    expect($second->status())->toBe($unknown->status())
+        ->and($second->getContent())->toBe($unknown->getContent())
+        ->and(session('status'))->toBe($unknownStatus)
+        ->and(session('errors'))->toBeNull();
+    Notification::assertNotSentTo($user, ResetPassword::class);
+    Exceptions::assertNothingReported();
+})->with(['form' => false, 'JSON' => true]);
