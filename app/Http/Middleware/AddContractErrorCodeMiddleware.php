@@ -25,7 +25,7 @@ final class AddContractErrorCodeMiddleware
     {
         $response = $next($request);
 
-        if (! $request->is('api/*') && ! $request->is('mcp') && ! $request->is('mcp/*')) {
+        if (! $request->is('api', 'api/*') && ! $request->is('mcp') && ! $request->is('mcp/*')) {
             return $response;
         }
 

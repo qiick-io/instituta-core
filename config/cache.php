@@ -39,8 +39,9 @@ return [
             'serialize' => false,
         ],
 
+        // Laravel's `database` driver fails rate-limited requests with a deadlock under load.
         'database' => [
-            'driver' => 'database',
+            'driver' => 'deadlock-retrying-database',
             'connection' => env('DB_CACHE_CONNECTION'),
             'table' => env('DB_CACHE_TABLE', 'cache'),
             'lock_connection' => env('DB_CACHE_LOCK_CONNECTION'),
