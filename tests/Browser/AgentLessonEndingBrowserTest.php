@@ -96,6 +96,8 @@ it('counts a draft as a repeat and closes the lesson with a rule', function (str
     // Escape with a draft asks first, and the draft survives.
     $page->keys('#lesson_verified', 'Escape')
         ->press('Keep editing')
+        // The fading dialog is still in the page: axe would measure its half-transparent text.
+        ->assertNotPresent('[role="alertdialog"]')
         ->assertAttribute('#lesson_verified', 'aria-checked', 'true')
         ->assertScript("document.querySelector('[data-slot=drawer-content]').scrollLeft === 0")
         ->assertNoAccessibilityIssues()
