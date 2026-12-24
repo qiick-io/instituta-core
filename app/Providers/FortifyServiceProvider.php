@@ -8,6 +8,7 @@ use App\Actions\Fortify\ResetUserPassword;
 use App\Models\User;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Auth\PasswordBroker;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
@@ -15,8 +16,13 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
+use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse as FailedPasswordResetLinkRequestResponseContract;
+use Laravel\Fortify\Contracts\FailedPasswordResetResponse as FailedPasswordResetResponseContract;
+use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse as SuccessfulPasswordResetLinkRequestResponseContract;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\Http\Responses\FailedPasswordResetResponse;
+use Laravel\Fortify\Http\Responses\SuccessfulPasswordResetLinkRequestResponse;
 use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\Passkeys;
 use Qiick\Access\Passwords\PasswordSignInTimeboxService;
@@ -28,7 +34,14 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // One answer for a known, an unknown and a repeated email, so the forms do not reveal accounts.
+        foreach ([SuccessfulPasswordResetLinkRequestResponseContract::class, FailedPasswordResetLinkRequestResponseContract::class] as $contract) {
+            $this->app->bind($contract, fn (): SuccessfulPasswordResetLinkRequestResponse => new SuccessfulPasswordResetLinkRequestResponse(
+                'If an account exists for this address, we have emailed a password reset link.',
+            ));
+        }
+
+        $this->app->bind(FailedPasswordResetResponseContract::class, fn (): FailedPasswordResetResponse => new FailedPasswordResetResponse(PasswordBroker::INVALID_TOKEN));
     }
 
     /**
