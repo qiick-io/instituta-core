@@ -86,9 +86,8 @@ Operator hashes use `APP_KEY`. Keep the previous key in `APP_PREVIOUS_KEYS` duri
 
 **24 December candidates: before you deploy, run `php artisan settings:verify` on the version you have now.** The new Settings package no longer reads secrets in the formats of its betas (`v2` and `laravel-v1`). Instituta keeps its own secrets outside the settings table, so the command normally reports none. If it does report secrets without row binding, run `php artisan settings:reencrypt` and verify again, still on the old version. [Legacy secrets](https://github.com/qiick-io/laravel-settings/blob/v1.0.0-rc.6/UPGRADING.md#legacy-secrets)
 
-Then run the standard upgrade and restart long-lived workers. It runs three migrations:
+Then run the standard upgrade and restart long-lived workers. It runs two migrations:
 
-- `activity_log.description` becomes `MEDIUMTEXT` on MySQL and MariaDB. This copies the table and blocks new entries until it ends. Deploy in a quiet period when the table is large.
 - Two indexes on the MCP OAuth token tables. PostgreSQL blocks writes to them while it builds the indexes.
 - A new table, `settings_group_revisions`. Existing settings do not change.
 
