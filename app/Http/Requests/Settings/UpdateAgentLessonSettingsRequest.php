@@ -25,7 +25,7 @@ final class UpdateAgentLessonSettingsRequest extends FormRequest
 
     public function scope(): Organisation|Company|Product
     {
-        return $this->scope ??= app(AgentLessonSettingsService::class)->scope((string) $this->route('scopeId')) ?? abort(404);
+        return $this->scope ??= app(AgentLessonSettingsService::class)->scopeInOwnOrganisation($this->user('web'), (string) $this->route('scopeId')) ?? abort(404);
     }
 
     /** @return array<string, list<string>> */
