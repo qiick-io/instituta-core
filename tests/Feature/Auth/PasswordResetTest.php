@@ -107,6 +107,39 @@ it('answers a reset request the same way for known, unknown and repeated emails'
     Notification::assertSentToTimes($user, ResetPassword::class, 1);
 });
 
+it('limits reset requests per client address without a different answer', function (bool $isJson): void {
+    Notification::fake();
+    $user = User::factory()->create();
+    $request = fn (string $email) => $isJson
+        ? $this->postJson(route('password.email'), ['email' => $email])
+        : $this->from(route('password.request'))->post(route('password.email'), ['email' => $email]);
+
+    foreach (range(1, 5) as $number) {
+        $allowed = $request("nobody{$number}@example.test");
+    }
+
+    $allowed->assertHeaderMissing('Retry-After');
+    $allowedStatus = session('status');
+
+    foreach ([$user->email, 'nobody6@example.test'] as $email) {
+        session()->forget('status');
+        $refused = $request($email)->assertHeader('Retry-After');
+
+        expect($refused->status())->toBe($allowed->status())
+            ->and($refused->getContent())->toBe($allowed->getContent())
+            ->and(session('status'))->toBe($allowedStatus)
+            ->and(session('errors'))->toBeNull();
+    }
+
+    Notification::assertNothingSent();
+    $this->assertDatabaseEmpty('password_reset_tokens');
+
+    // Another client address has its own limit.
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9']);
+    $request($user->email)->assertHeaderMissing('Retry-After');
+    Notification::assertSentToTimes($user, ResetPassword::class, 1);
+})->with(['form' => false, 'JSON' => true]);
+
 it('sends the reset mail only after the response', function (): void {
     Notification::fake();
     $user = User::factory()->create();
