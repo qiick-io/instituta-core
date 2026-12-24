@@ -337,6 +337,16 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Mysql/ActivityPurgeLimitTest.php tests/Mysql/ActivityLogMigrationTest.php
 
+      - name: Agent lesson settings and admin tools on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/Settings/AgentLessonSettingsTest.php tests/Feature/AdminReadToolsTest.php tests/Feature/AdminWriteToolsTest.php
+
   mysql-search:
     name: MySQL 8.4 search
     runs-on: ubuntu-latest
