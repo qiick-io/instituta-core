@@ -571,7 +571,7 @@
                 }
             },
             "dailyLimit": "Automatic drafts per day",
-            "dailyLimitHint": "For each person who issued keys, in this product. From 1 to {{maximum}}."
+            "dailyLimitHint": "For each key or connected app, in this product. From 1 to {{maximum}}."
         },
         "aiModels": {
             "description": "Providers and models configured for the assistant.",

@@ -39,7 +39,10 @@ final readonly class ReportAgentLessonOutcomeAction
     public function execute(PerimeterData $perimeter, ApiKey $key, AgentLessonOutcomeData $report): bool
     {
         $organisationId = $key->organisation_id;
-        if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->credentialId !== $key->id || $organisationId === null
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Outcome reports need a connection scoped to the product of the lesson, because only such a connection receives lessons. Tell the person.');
+        }
+        if ($perimeter->credentialId !== $key->id || $organisationId === null
             || $key->scope_type !== ScopeTypeEnum::Product || $key->scope_id !== $perimeter->scopeId
             || ! $this->lessons->isEnabled($organisationId, $perimeter->scopeId, AgentLessonService::CAPTURE_ENABLED)) {
             throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, $this->lessons->captureProblem($perimeter) ?? AgentLessonService::CAPTURE_OFF);

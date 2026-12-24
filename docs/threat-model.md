@@ -16,7 +16,7 @@ The Value and Activity tabs filter before they add up, so a hidden item changes 
 
 ## Agent lesson capture
 
-A credential with access to the opted-in product can submit a situation, observed result and takeaway as a mistake or a success. This is an untrusted input channel. A compromised credential or a mistaken contributor can supply plausible false advice, claim policy authority, or include personal data. Describe the process and omit names and personal details.
+A credential that covers the opted-in product can submit a situation, observed result and takeaway as a mistake or a success. This is an untrusted input channel. A compromised credential or a mistaken contributor can supply plausible false advice, claim policy authority, or include personal data. Describe the process and omit names and personal details.
 
 Input validation bounds the text and screens for known patterns such as role markers, active markup and overt directives to disregard policy. The filter can miss persuasive or unfamiliar wording. Mandatory interactive human review is the security boundary for determining whether the lesson is accurate and safe to approve. The reviewer checks the exact text against the task record and governing rules. Approval requires recent identity confirmation and the applicable four-eyes check. It binds the exact reviewed text, revision, scope, expiry, evidence pins and product policy. Existing pilot approvals without that binding cannot be recalled.
 
@@ -35,7 +35,10 @@ A correction, ticket, test output or review comment can contain hostile or priva
 | Attempt | Control |
 | --- | --- |
 | Hostile ticket text asks the agent to record false advice | The draft stays undelivered until a person approves the exact text. Screening can miss plausible advice |
-| Many drafts wear the reviewer down | Limits per product and organisation, applied under the submission lock. New keys from the same issuer share the allowance, and a rejected draft still counts |
+| Many drafts wear the reviewer down | Limits per product and organisation, applied under the submission lock. The daily limit counts each credential, so a second key brings its own allowance. All keys of one issuer share the limit of 5 open drafts per product, the organisation has 20 a day, and a rejected draft still counts |
+| One organisation or client credential fills the queues of many products | It names one product per lesson, and only a product it covers with capture on. The limits above apply in each product, and the 20 a day of the organisation cover all of them. An owner can switch capture off or revoke the credential |
+| A broad credential carries one client's text into another client's product | Evidence, task reference, duplicate matching and storage run inside the named product. A record of another client is refused, although the credential can read it. The agent can still write what it knows in its own words, so the reviewer checks the text. Use one credential per client where that risk is not acceptable |
+| `product_id` becomes a way to write anywhere in the scope | The narrowed access holds only for lessons and new native records under `tasks/`. It keeps the role, visibility, folder and area limits of the credential, and the database query is still bounded by its grants |
 | A pasted error carries a password or token | Credentials quoted inside a sentence are refused in every lesson field, task record, gap report, gap result and review note. A bare value without a label can still pass, so the reviewer checks for it |
 | The key issuer approves a draft from their own agent | Refused while another eligible reviewer exists, whatever the four-eyes setting. This covers every lesson, so leaving out the signal does not avoid it |
 | One incident is reported many times to look common | The server resolves the cited task record with the caller's access and counts its item ID once. An agent can still cite unrelated records it can read, so the page marks the count as unverified. It never affects recall |

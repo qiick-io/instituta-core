@@ -146,7 +146,7 @@ The local stdio server (`instituta:mcp`) reads a single folder under the local p
 
 A credential scoped to a product always lists that product. A wider credential lists the products in its organisation or client. If folder or area limits apply, it lists a product only when content of that product, or content the product inherits or receives through sharing, is readable. Sharing a source never lets a credential select a product outside its own scope.
 
-The MCP resource adds `limits`, a list of `topic` (`products`, `propose` or `lessons`) and `message`. Each entry says what this credential cannot do and what to ask the person for. The list is empty when nothing is missing. REST does not return it.
+The MCP resource adds `limits`, a list of `topic` (`products`, `propose` or `lessons`) and `message`. Each entry says what this credential cannot do and what to ask the person for. The list is empty when nothing is missing. A credential for the organisation or a client that may propose always has a `lessons` entry: it says that a lesson needs `product_id`, and gives up to 10 products as `ready`, `lesson proposals are off` or `limit for automatic drafts reached`. For a single-product credential the entry names the switch or the limit. REST does not return it.
 
 ### 3.2 Catalog resource / `GET /items`
 
@@ -196,7 +196,7 @@ The pilot considers the 200 most recently approved candidates from the scoped pr
 
 **MCP task briefing.** A context call over MCP without `session` or `as_of` starts a task. Its answer can end with two more blocks. Both are left out when they do not apply, and when reading them fails.
 
-- `agent_duties`, when the product has lesson capture on and the credential could submit a lesson there: it is scoped to that exact product, holds `brain:write` with a member or owner role, and its limits allow `agent-lessons`. `propose_lesson_after` lists the enabled signals (`user_correction`, `reopened_ticket`, `failed_test`, `review_comment`), `how` says how to submit and how to save a task record when there is none, and `limits` has `drafts_per_day` and `open_drafts`. An empty list means a lesson only at the person's request. The switches are read again after a change on the settings page or with the console commands.
+- `agent_duties`, when the product has lesson capture on and the credential could submit a lesson there: it covers that product, holds `brain:write` with a member or owner role, and its limits allow `agent-lessons`. `propose_lesson_after` lists the enabled signals (`user_correction`, `reopened_ticket`, `failed_test`, `review_comment`), `how` says how to submit and how to save a task record when there is none, and `limits` has `drafts_per_day` and `open_drafts`. An empty list means a lesson only at the person's request. A credential for the organisation or a client gets the duties of the `product_id` it sends. Without one, `propose_lesson_after` is empty, `limits` is absent and `how` asks for a context call with `product_id`. The switches are read again after a change on the settings page or with the console commands.
 - `pending_review`, when the credential holds `brain-review:read` and its creator owns the scope now: a fixed `hint` that open proposals, gaps and lesson drafts can be reviewed together with the person, and `review_url`. It reads no pending record and does not say whether any exist. The review tools list them, with their own access checks and pages.
 
 `response_token_estimate` includes both blocks. REST and the assistant do not return them.
@@ -346,9 +346,11 @@ Send an optional HTTP `Idempotency-Key` UUID to retry a batch safely. Resend the
 | `situation` | Task and relevant conditions in up to 280 characters of screened plain text |
 | `what_happened` | Observable result in up to 280 characters of screened plain text |
 | `takeaway` | What worked or what to try next time, and under which conditions, in up to 280 characters and 150 estimated tokens |
-| `scope` | An object containing only `product_id`, the UUID of the credential's exact opted-in product. An organisation or client credential is refused with `out_of_perimeter` before the other fields are checked |
+| `product_id` | UUID of the product the lesson is about. Its lesson capture must be on. Required for an organisation or client credential, which can name any product it covers. A single-product credential can leave it out. `scope: {"product_id": …}` is the older spelling and still works |
 | `expires_at` | A future UTC timestamp with whole seconds and a trailing `Z`, at most 90 days from submission |
 | `evidence` | An array of 1–3 distinct current Instituta task records. Each entry contains an `item_id` and `revision_id` UUID and can include an `anchor` from that revision. The caller must be able to read both the item and revision. Read the record with `instituta_read` and the `session` from `instituta_context`: the values are `item.id` and `item.citation.revision_id`. A link, a session or a task description is not evidence |
+
+**Which product.** API keys and app connections follow the same rules. The product is checked before the other fields. A missing `product_id` returns `validation_failed`. A product the credential does not cover and one that does not exist return the same `out_of_perimeter`, with the products the credential sees. From then on the credential acts only inside that product, with its own role, visibility, folder and area limits: evidence and `occurrence_ref` must be readable in the product, so a record of another client is refused even if the credential can read it. The creator of the credential needs live write access to the product, as before.
 
 Send an optional HTTP `Idempotency-Key` UUID to retry the same lesson payload. The same credential gets the current receipt after the scope and access are checked again. A different payload under the same key returns `idempotency_payload_mismatch`.
 
@@ -364,7 +366,7 @@ The receipt includes the proposal ID, status, review URL for an open draft, serv
 
 **Task records.** A task needs a record in Instituta before a lesson can cite it. If a search finds none, an agent that is about to propose a lesson saves one itself:
 
-1. Call `instituta_propose` with `action: "create"`, `target: "native"` and a path such as `tasks/<short-task-name>.md`.
+1. Call `instituta_propose` with `action: "create"`, `target: "native"` and a path such as `tasks/<short-task-name>.md`. An organisation or client credential adds the `product_id` of the lesson, so the record lands in that product and not in the wider scope. This needs lesson capture on. For any other proposal such a credential gets `validation_failed` with `product_id`.
 2. Open it with `instituta_read`, the `stable_key` of the answer and no `session`.
 3. Send `item.id` and `item.citation.revision_id` as `evidence`, and the item ID as `occurrence_ref`.
 
@@ -380,11 +382,11 @@ Instituta receives the lesson text the agent wrote. It does not connect to the t
 
 When the activity, outcome, text and exact set of evidence pins match an open, unexpired draft the caller can see, the report is counted on that draft and the receipt returns it. Text comparison ignores case, spacing and punctuation. Matching compares each pin’s item, revision and optional section. A different set of pins opens a separate draft. One task counts once per draft, and a draft holds at most 100 tasks. Reviewers see the count of tasks they can read themselves. It never affects recall. An `Idempotency-Key` sent with such a report stays bound to the draft: a retry returns its current receipt, also after a rejection, and another payload returns `idempotency_payload_mismatch`.
 
-A new draft from a signal returns `quota_exceeded` at any of these limits. Only automatic drafts count, including rejected ones. Counted duplicates and lessons submitted by hand do not.
+A new draft from a signal returns `quota_exceeded` at any of these limits. Only automatic drafts count, including rejected ones. Counted duplicates and lessons submitted by hand do not. The message names the limit.
 
 | Limit | Value |
 | --- | --- |
-| Drafts in 24 hours, per submitter or key issuer in one product | Product setting `agent_lesson_daily_draft_limit`, 3 by default |
+| Drafts in 24 hours, per credential in one product | Product setting `agent_lesson_daily_draft_limit`, 3 by default |
 | Open drafts, per submitter or key issuer in one product | 5 |
 | Drafts in 24 hours, per organisation | 20 |
 
@@ -418,7 +420,7 @@ For an agent that finds something missing or wrong but cannot write the fix (#22
 
 **Contradicting lesson.** When a delivered lesson disagrees with a rule, follow the rule and report kind `contradiction` with both in `related`. A lesson can be cited by its path or item ID with anchor `lesson`, while it is published, readable to the caller and its product has capture on. A report that cites a lesson must name another entry too, and only people who can read that entry see it. The report does not suspend or change the lesson.
 
-**Lesson outcomes (MCP only).** `kind: "lesson_outcome"` links a follow-up task to a published lesson. Send only `kind` and `lesson`. Any text field is refused, because nothing would store it. The call needs `brain:write`, a key for the exact product and the product's capture switch, which is off by default.
+**Lesson outcomes (MCP only).** `kind: "lesson_outcome"` links a follow-up task to a published lesson. Send only `kind` and `lesson`. Any text field is refused, because nothing would store it. The call needs `brain:write`, a key for the exact product, because only such a key receives lessons, and the product's capture switch, which is off by default.
 
 | `lesson` field | Value |
 | --- | --- |

@@ -171,7 +171,7 @@ it('says in the identity what the credential cannot do and what to ask for', fun
     $reader = $topics(guidanceKey(ScopeTypeEnum::Product, $this->product->id, scopes: ['brain:read'], role: RoleEnum::Guest));
     expect(array_keys($reader))->toBe(['propose'])->and($reader['propose'])->toContain('brain:write', 'reconnect the app');
 
-    expect($topics(guidanceKey(ScopeTypeEnum::Organisation, $this->organisation->id))['lessons'])->toContain('exactly one product', 'the organisation')
+    expect($topics(guidanceKey(ScopeTypeEnum::Organisation, $this->organisation->id))['lessons'])->toContain('covers the organisation', 'product_id', 'alpha '.$this->product->id.' (lesson proposals are off)')
         ->and($topics(guidanceKey(ScopeTypeEnum::Product, $this->product->id, ['notes']))['lessons'])->toContain('agent-lessons');
 
     $writer = guidanceKey(ScopeTypeEnum::Product, $this->product->id);
@@ -187,8 +187,9 @@ it('names the first thing that blocks a lesson', function (): void {
     $writer = guidanceKey(ScopeTypeEnum::Product, $this->product->id);
     guidanceCapture();
 
-    // The scope is reported before the missing evidence.
-    expect($refusal($wide))->toContain('[out_of_perimeter]', 'exactly one product', 'a client')
+    // The product is reported before the missing evidence.
+    expect($refusal($wide, ['scope' => null]))->toContain('[validation_failed]', 'product_id is missing', 'covers a client')
+        ->and($refusal($wide))->toContain('[validation_failed]', 'evidence', 'same product_id')
         ->and($refusal($writer))->toContain('[validation_failed]', 'evidence', 'item.citation.revision_id', 'action create, target native')
         ->and($refusal($writer, ['activity_type' => 'gardening']))->toContain('Use one of: support, coding')->not->toContain('gardening')
         ->and($refusal($writer, ['pull_request' => 'private-value']))->toContain('accepts only these fields')->not->toContain('private-value', 'pull_request');

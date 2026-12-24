@@ -114,8 +114,8 @@ class InstitutaContextTool extends Tool
                 'limits' => $schema->object([
                     'drafts_per_day' => $schema->integer()->required(),
                     'open_drafts' => $schema->integer()->required(),
-                ])->required(),
-            ])->description('On the first call of a task, when the product collects lessons and this key can propose them.'),
+                ])->description('Per product: drafts_per_day counts for this key, open_drafts for all keys of its issuer.'),
+            ])->description('On the first call of a task, when the product collects lessons and this key can propose them. A key for more than one product gets the duties of the product_id it sends.'),
             'pending_review' => $schema->object([
                 'hint' => $schema->string()->required(),
                 'review_url' => $schema->string()->required(),
@@ -153,7 +153,7 @@ class InstitutaContextTool extends Tool
             // A follow-up call reuses the session, so the agent reads its duties once per task.
             $isTaskStart = $request->get('session') === null && $request->get('as_of') === null;
 
-            return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->withBriefing($isTaskStart, $this->brain->contract()->context(
+            return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->withBriefing($isTaskStart, $productId, $this->brain->contract()->context(
                 $this->brain->perimeter(),
                 $this->brain->apiKey(),
                 $query,
@@ -177,9 +177,9 @@ class InstitutaContextTool extends Tool
      * @param  array<string, mixed>  $pack
      * @return array<string, mixed>
      */
-    private function withBriefing(bool $isTaskStart, array $pack): array
+    private function withBriefing(bool $isTaskStart, ?string $productId, array $pack): array
     {
-        $briefing = $isTaskStart ? $this->briefing->forTask($this->brain->perimeter(), $this->brain->apiKey()) : [];
+        $briefing = $isTaskStart ? $this->briefing->forTask($this->brain->perimeter(), $this->brain->apiKey(), $productId) : [];
         if ($briefing === []) {
             return $pack;
         }

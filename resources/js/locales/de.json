@@ -571,7 +571,7 @@
                 }
             },
             "dailyLimit": "Automatische Entwürfe pro Tag",
-            "dailyLimitHint": "Für jede Person, die Schlüssel ausgestellt hat, in diesem Produkt. Von 1 bis {{maximum}}."
+            "dailyLimitHint": "Für jeden Schlüssel und jede verbundene App, in diesem Produkt. Von 1 bis {{maximum}}."
         },
         "aiModels": {
             "description": "Für den Assistenten konfigurierte Anbieter und Modelle.",

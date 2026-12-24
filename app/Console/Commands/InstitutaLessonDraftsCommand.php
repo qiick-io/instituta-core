@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
 /** Lets an operator allow agents to draft lessons from one signal in one product. */
 final class InstitutaLessonDraftsCommand extends Command
 {
-    protected $signature = 'instituta:lesson-drafts {product : Product UUID} {signal : user_correction, reopened_ticket, failed_test or review_comment} {state : on or off} {--daily-limit= : Automatic drafts a day for one submitter in this product, 1 to 20 (default 3)}';
+    protected $signature = 'instituta:lesson-drafts {product : Product UUID} {signal : user_correction, reopened_ticket, failed_test or review_comment} {state : on or off} {--daily-limit= : Automatic drafts a day for one key or connected app in this product, 1 to 20 (default 3)}';
 
     protected $description = 'Enable or disable lesson drafts from one signal for one product';
 

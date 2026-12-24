@@ -177,7 +177,7 @@ final readonly class NativePublishingPolicyService
         $principal = Principal::query()->useWritePdo()->active()->where('organisation_id', $source->organisation_id)
             ->find($proposal->proposed_by_principal_id);
         if ($principal === null || ($key !== null && ($key->owner_principal_id !== $principal->id || $key->id !== $proposal->api_key_id
-            || $key->scope_type !== $proposal->scope_type || $key->scope_id !== $proposal->scope_id))) {
+            || ! $this->isInKeyScope($key, $proposal)))) {
             throw $this->forbidden();
         }
 
@@ -197,6 +197,9 @@ final readonly class NativePublishingPolicyService
             $binding = $this->binding($key);
             try {
                 $keyPerimeter = $this->scopes->fromApiKey($key);
+                if ($key->scope_id !== $proposal->scope_id) {
+                    $keyPerimeter = app(PerimeterScopeColumnsService::class)->withinProduct($keyPerimeter, $proposal->scope_id) ?? throw $this->forbidden();
+                }
             } catch (InvalidArgumentException) {
                 throw $this->forbidden();
             }
@@ -210,6 +213,18 @@ final readonly class NativePublishingPolicyService
         $this->assertDocumentAuthority($proposal, $source, $current, $key, $person, $selected);
 
         return ['person' => $person, 'perimeter' => $selected];
+    }
+
+    /** A key writes in its own scope. A broader one also creates lessons and their task records in a product it covers. */
+    private function isInKeyScope(ApiKey $key, Proposal $proposal): bool
+    {
+        if ($key->scope_type === $proposal->scope_type && $key->scope_id === $proposal->scope_id) {
+            return true;
+        }
+
+        return $proposal->scope_type === ScopeTypeEnum::Product && $proposal->action === ProposalActionEnum::Create
+            && (AgentLessonService::isReservedPath($proposal->path) || AgentLessonTaskRecordService::isTaskRecordPath($proposal->path))
+            && app(PerimeterScopeColumnsService::class)->coversProduct($key->scope_type, $key->scope_id, $proposal->scope_id);
     }
 
     /** Govern classification and mutations of authoritative content through the same publish checks. */

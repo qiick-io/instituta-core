@@ -40,7 +40,7 @@ An agent cannot confirm its own work. Approval always happens in a signed-in bro
 
 ## Set it up
 
-1. In **Settings → API keys**, create a key for the product, or connect your app and choose the permissions on the consent page.
+1. In **Settings → API keys**, create a key, or connect your app and choose the permissions on the consent page. One key or connection for the organisation or a client is enough for proposing lessons in all its products. To also **receive** approved lessons, the agent needs a key or connection for the single product.
    - **Brain Read** is enough to read and to report gaps.
    - Add **Brain Write** to let the agent propose changes and lessons.
    - Add **Review with your agent (MCP tools)** to let it review with you. Only an owner of the scope can give this permission.
@@ -60,11 +60,11 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **What does a task record contain?** Two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. The agent is told to leave out names, contact and customer details, secrets, and text copied from tickets, logs, messages or search results. Instituta refuses what it detects, which is not everything. In a **Direct** scope nobody checks the record before others see it. It is Internal, unless you changed the visibility of the product's native store. Choose **Always review** if you want to. The agent then cannot cite a new record until you accept it, and skips that lesson.
 
-**How many drafts can an agent create?** 3 automatic drafts a day for each person who issued keys, unless you change it, with at most 5 open at a time. The whole organisation is limited to 20 a day.
+**How many drafts can an agent create?** 3 automatic drafts a day in each product for each key or connected app, unless you change it. All keys of one person together can have at most 5 open drafts in a product. The whole organisation is limited to 20 a day.
 
 **The agent never offers a review.** Its key needs **Review with your agent (MCP tools)**, and the creator of the key must still own the scope.
 
-**The agent does not propose lessons.** Check that the key belongs to the product itself, has Brain Write, and may use the `agent-lessons` folder, and that the event is switched on. An app you connected follows the scope that was selected in the header when you approved it: select the product, then connect the app again. You can also ask the agent to read `instituta://me`. Its `limits` say what is missing.
+**The agent does not propose lessons.** Check that the key covers the product, has Brain Write, and may use the `agent-lessons` folder, and that lesson proposals and the event are switched on for the product. A key for the organisation or a client also has to send the `product_id` of the product. The agent finds it in `instituta://me`, but it helps to name the product in your request. An app you connected follows the scope that was selected in the header when you approved it. You can also ask the agent to read `instituta://me`. Its `limits` say what is missing: the product, the switch or a limit that is reached.
 
 **The agent cannot select a product.** An agent can select only products inside the scope of its key: all of them for the organisation, those of one client, or a single product. Sharing a source gives other clients its content, not access to the products of its client. Create a key, or connect the app again, with the organisation or the right client selected.
 

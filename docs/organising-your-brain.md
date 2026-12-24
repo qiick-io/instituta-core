@@ -250,7 +250,7 @@ A connected agent learns this from the first context answer of a task, so you do
 
 The agent must cite a task record it can read, such as a short ticket summary stored in Instituta, and supply one to three readable evidence pins at fixed revisions. If the task has no record, the agent saves a short neutral one under `tasks` and cites it. In a **Direct** scope that record is published without review. The lesson itself always waits for you. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there. A new record then waits for you too, and the agent skips the lesson for that task.
 
-One key issuer can open 3 automatic drafts a day in a product. Change it under **Automatic drafts per day**, from 1 to 20.
+Each key or connected app can open 3 automatic drafts a day in a product. All keys of one issuer share 5 open drafts per product. Change it under **Automatic drafts per day**, from 1 to 20.
 
 In **Review → Proposals** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. To see the text, you must be able to read the original task record and the pinned evidence. Otherwise the page shows a notice and another reviewer must decide. If the record was deleted, the lesson is no longer delivered and you can only reject the draft or propose its removal. Approve or reject each draft on its own page. After a decision the page still links to the rest of the group. The task count helps you decide what to read first. It is not proof.
 
@@ -311,7 +311,9 @@ php artisan instituta:lesson-recall <product-uuid> on
 php artisan instituta:lesson-drafts <product-uuid> user_correction on --daily-limit=6
 ```
 
-Issue each participant a separate key in that product with `brain:read` and `brain:write`, the `agent-lessons` path prefix and the narrowest prefixes and visibility needed for the supporting task records. Leave native publish, delete and source-management abilities off.
+A key or connection for the organisation or a client can propose lessons for every product it covers. It names the product in each lesson. Only a key for the single product receives approved lessons.
+
+Issue each participant a separate key with `brain:read` and `brain:write`, the `agent-lessons` path prefix and the narrowest prefixes and visibility needed for the supporting task records. Leave native publish, delete and source-management abilities off.
 
 ## Seeing what the brain is worth
 

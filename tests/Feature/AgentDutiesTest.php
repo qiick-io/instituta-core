@@ -336,7 +336,6 @@ it('gives no lesson duties to a key that could not submit one', function (Closur
 })->with([
     'read only' => [fn (): array => ['scopes' => ['brain:read']]],
     'outside the lesson folder' => [fn (): array => ['pathPrefixes' => ['tasks']]],
-    'organisation key' => [fn (): array => ['scopeType' => ScopeTypeEnum::Organisation, 'scopeId' => test()->organisation->id]],
 ]);
 
 it('offers a review with the same words whatever is open or hidden, and reads none of it', function (): void {
