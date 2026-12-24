@@ -58,7 +58,7 @@ beforeEach(function (): void {
     $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
     $this->source = app(ProvisionNativeSourceAction::class)->execute($this->product, $this->owner);
     $this->scope = ScopeRef::of('product', $this->product->id, $this->organisation->id);
-    app(SettingsContract::class)->set([AgentLessonService::CAPTURE_ENABLED => true], $this->scope);
+    app(SettingsContract::class)->set([AgentLessonService::CAPTURE_ENABLED => true, AgentLessonService::RECALL_ENABLED => false], $this->scope);
     $this->evidence = LessonEvidenceFixture::create($this->source);
     $this->plain = lessonKey();
 });

@@ -30,15 +30,26 @@ requests:
               name: 'Web shop',
               expected_name: 'Online shop',
           }
-    - prompt: 'Turn on lesson recall for the Online shop product.'
+    - prompt: 'Turn off lesson recall for the Online shop product.'
       tool: instituta_settings_update
       arguments:
           changes:
               - {
                     key: is_agent_lesson_recall_enabled,
-                    value: true,
-                    expected_value: false,
+                    value: false,
+                    expected_value: true,
                     product_id: '{product}',
+                }
+    - prompt: 'Turn off lesson recall for all products of Harbor Coffee.'
+      tool: instituta_settings_update
+      arguments:
+          changes:
+              - {
+                    key: is_agent_lesson_recall_enabled,
+                    value: false,
+                    expected_value: true,
+                    client_id: '{client}',
+                    apply_below: true,
                 }
     # Prepared only: the person confirms it on the page.
     - prompt: 'Invite nina@example.test as a reader.'

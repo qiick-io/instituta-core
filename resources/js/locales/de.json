@@ -547,7 +547,7 @@
             "title": "Agenten-Lernhinweise in {{product}}",
             "description": "Agenten können kurze Lernhinweise aus ihrer Arbeit vorschlagen. Eine Person prüft jeden Hinweis, bevor andere Agenten ihn sehen. Jede Änderung hier wird im Aktivitätsprotokoll festgehalten.",
             "capture": "Agenten dürfen Lernhinweise vorschlagen",
-            "captureHint": "Mit diesem Produkt verbundene Agenten können Lernhinweise zur Prüfung einreichen.",
+            "captureHint": "Mit dem Produkt verbundene Agenten können Lernhinweise zur Prüfung einreichen.",
             "recall": "Agenten freigegebene Lernhinweise zeigen",
             "recallHint": "Agenten erhalten einen passenden freigegebenen Hinweis als Zitat, unterhalb Ihrer Regeln.",
             "draftsTitle": "Automatische Entwürfe",
@@ -571,7 +571,37 @@
                 }
             },
             "dailyLimit": "Automatische Entwürfe pro Tag",
-            "dailyLimitHint": "Für jede Person, die Schlüssel ausgestellt hat, in diesem Produkt. Von 1 bis {{maximum}}."
+            "dailyLimitHint": "Für jede Person, die Schlüssel ausgestellt hat, in jedem Produkt. Von 1 bis {{maximum}}.",
+            "scope": "Einstellungen für",
+            "scopeHint": "Wählen Sie ein Produkt oder die Standardwerte, denen Produkte ohne eigene Einstellungen folgen.",
+            "scopeDefaults": {
+                "organisation": "{{name}}: Standard für alle Produkte",
+                "company": "{{name}}: Standard für die eigenen Produkte"
+            },
+            "defaultsTitle": {
+                "organisation": "Standardwerte für Lernhinweise in allen Produkten von {{name}}",
+                "company": "Standardwerte für Lernhinweise in den Produkten von {{name}}"
+            },
+            "inherit": "Standardwerte von {{name}} verwenden",
+            "inheritHint": "Spätere Änderungen an diesen Standardwerten gelten dann auch hier. Schalten Sie dies aus, um für {{name}} eigene Einstellungen zu wählen.",
+            "applyNone": "Alle untergeordneten Produkte folgen diesen Einstellungen.",
+            "applyOrganisation": {
+                "title": "Kunden und Produkte mit eigenen Einstellungen",
+                "count_one": "{{count}} Kunde oder Produkt hat eigene Einstellungen und folgt diesen nicht.",
+                "count_other": "{{count}} Kunden und Produkte haben eigene Einstellungen und folgen diesen nicht.",
+                "action": "Auf alle Produkte von {{name}} anwenden",
+                "confirm_one": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Kunden oder Produkt. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
+                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Kunden und Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte."
+            },
+            "applyClient": {
+                "title": "Produkte mit eigenen Einstellungen",
+                "count_one": "{{count}} Produkt hat eigene Einstellungen und folgt diesen nicht.",
+                "count_other": "{{count}} Produkte haben eigene Einstellungen und folgen diesen nicht.",
+                "action": "Auf alle Produkte von {{name}} anwenden",
+                "confirm_one": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Produkt. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
+                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte."
+            },
+            "applyConfirm": "Speichern und anwenden"
         },
         "aiModels": {
             "description": "Für den Assistenten konfigurierte Anbieter und Modelle.",

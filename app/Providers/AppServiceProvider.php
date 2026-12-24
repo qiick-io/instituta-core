@@ -170,6 +170,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $this->app->make(ScopeRegistry::class)->register('company');
         $this->app->make(ScopeRegistry::class)->register('product');
         $this->configureDefaults();
         // The SSR renderer is chosen by server configuration or the local Vite hot file.

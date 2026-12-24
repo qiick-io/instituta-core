@@ -32,7 +32,9 @@ import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
 import { UserAvatar } from '@/components/admin/user-avatar';
 import { resolved } from '@/routes';
-import { edit as editAgentLessons } from '@/routes/agent-lessons';
+import { toast } from '@/lib/toast';
+import type { AgentLessonSettings } from '@/components/brain/agent-lesson-fields';
+import { AgentLessonSettingsDrawer } from '@/components/brain/agent-lesson-settings-drawer';
 
 type ClientSummary = {
     id: string;
@@ -51,6 +53,8 @@ type ProductRow = {
 type Props = {
     client: ClientSummary;
     products: ProductRow[];
+    /** The lesson settings of the product in the `lessons` query. */
+    agentLessons: AgentLessonSettings | null;
 };
 
 function switchScope(scopeType: string, scopeId: string): void {
@@ -76,7 +80,11 @@ function initialSearchQuery(): string {
 /**
  * Products under one client company: DataTable and create/edit drawer.
  */
-export default function BrainClientProducts({ client, products }: Props) {
+export default function BrainClientProducts({
+    client,
+    products,
+    agentLessons,
+}: Props) {
     const { t } = useTranslation();
     const [search, setSearch] = useState(initialSearchQuery);
     // The server ignores `search`; track the last value written to the URL so the debounce
@@ -101,6 +109,14 @@ export default function BrainClientProducts({ client, products }: Props) {
             setDrawerOpen(true);
         },
     });
+
+    // The query decides which product the drawer shows. Closing hides it before the server answers.
+    const [isLessonsHidden, setIsLessonsHidden] = useState(false);
+    const visitLessons = useFilterBarVisit({ only: ['agentLessons'] });
+    const closeLessons = (): void => {
+        setIsLessonsHidden(true);
+        visitLessons({ lessons: null });
+    };
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -255,12 +271,15 @@ export default function BrainClientProducts({ client, products }: Props) {
                     <HeaderIconButton
                         variant="outline"
                         size="icon-sm"
+                        type="button"
                         label={t('brain.products.agentLessons')}
-                        asChild
+                        aria-haspopup="dialog"
+                        onClick={() => {
+                            setIsLessonsHidden(false);
+                            visitLessons({ lessons: row.original.id });
+                        }}
                     >
-                        <Link href={editAgentLessons.url(row.original.id)}>
-                            <Lightbulb className="size-3.5" />
-                        </Link>
+                        <Lightbulb className="size-3.5" />
                     </HeaderIconButton>
                     <HeaderIconButton
                         type="button"
@@ -342,6 +361,24 @@ export default function BrainClientProducts({ client, products }: Props) {
                         deepLink.syncClosed();
                     }}
                 />
+            </Drawer>
+
+            <Drawer
+                direction="right"
+                open={agentLessons !== null && !isLessonsHidden}
+                onOpenChange={(open) => !open && closeLessons()}
+            >
+                {agentLessons !== null && (
+                    <AgentLessonSettingsDrawer
+                        key={agentLessons.scope.id}
+                        lessons={agentLessons}
+                        onCancel={closeLessons}
+                        onSuccess={() => {
+                            closeLessons();
+                            toast.success(t('common.saved'));
+                        }}
+                    />
+                )}
             </Drawer>
         </AppLayout>
     );

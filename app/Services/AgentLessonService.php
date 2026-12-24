@@ -20,7 +20,6 @@ use App\Models\Item;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
-use App\Models\Setting;
 use App\Models\Source;
 use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Support\Collection;
@@ -375,25 +374,15 @@ final readonly class AgentLessonService
         return hash_hmac('sha256', json_encode($values, JSON_THROW_ON_ERROR), $key);
     }
 
-    /** Use the primary so a product opt-out takes effect on the next request. */
+    /** Use the primary so an opt-out takes effect on the next request. */
     public function isEnabled(string $organisationId, string $productId, string $key): bool
     {
-        return $this->setting($organisationId, $productId, $key) === true;
+        return app(AgentLessonSettingsService::class)->isEnabled($organisationId, $productId, $key);
     }
 
     public function dailyDraftLimit(string $organisationId, string $productId): int
     {
-        $limit = $this->setting($organisationId, $productId, self::DAILY_DRAFT_LIMIT);
-
-        return is_int($limit) ? $limit : self::DEFAULT_DAILY_DRAFT_LIMIT;
-    }
-
-    private function setting(string $organisationId, string $productId, string $key): mixed
-    {
-        return Setting::query()->useWritePdo()
-            ->where('scope', ScopeTypeEnum::Product->value)->where('scope_id', $productId)
-            ->where('organisation_id', $organisationId)->where('group', self::GROUP)->where('key', $key)
-            ->first(['value'])?->value;
+        return app(AgentLessonSettingsService::class)->forProduct($organisationId, $productId)->dailyDraftLimit;
     }
 
     private function assertPilot(Source $source, string $productId): void
