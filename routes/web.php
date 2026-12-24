@@ -147,6 +147,7 @@ Route::middleware(['auth', 'verified'])->whereUuid([
     Route::patch('review/proposals/{proposal}/lesson-recall', UpdateAgentLessonSuspensionController::class)
         ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.update');
     // Decisions an agent prepared: the person who created its key confirms them once.
+    Route::post('review/decisions', [ReviewDecisionsController::class, 'store'])->name('review.decisions.store');
     Route::get('review/decisions/{decisionSet}', [ReviewDecisionsController::class, 'show'])->name('review.decisions.show');
     Route::post('review/decisions/{decisionSet}', [ReviewDecisionsController::class, 'confirm'])
         ->middleware('throttle:sensitive-action')->name('review.decisions.confirm');

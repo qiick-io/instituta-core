@@ -1669,6 +1669,12 @@
                 "hint": "Invia il riepilogo e le righe modificate al provider AI di questa istanza. La risposta può essere errata e non cambia il rischio né la tua decisione.",
                 "action": "Spiega con l’AI",
                 "loading": "Sto spiegando…"
+            },
+            "type": {
+                "label": "Tipo",
+                "all": "Tutti i tipi",
+                "lesson": "Lezioni",
+                "change": "Altre modifiche"
             }
         },
         "graph": {
@@ -2502,7 +2508,8 @@
                 "invite_user": "Invito",
                 "change_user_roles": "Ruoli di una persona",
                 "change_role_permissions": "Permessi di un ruolo",
-                "shorten_retention": "Registro attività più breve"
+                "shorten_retention": "Registro attività più breve",
+                "lesson": "Lezione degli agenti"
             },
             "decision": {
                 "approve": "Approva",
@@ -2544,12 +2551,15 @@
                 "changed": "Modificata, decisa o rimossa dopo la tua scelta.",
                 "four_eyes": "È stata proposta con una tua chiave. Deve decidere un’altra persona.",
                 "permission": "Non puoi decidere questa proposta.",
-                "expired": "Questo gruppo di documenti è scaduto. Può solo essere rifiutato.",
+                "expired": "È scaduta. Si può solo rifiutare.",
                 "high_risk_alone": "Rischio alto. Va decisa da sola, in un elenco a parte.",
                 "forbidden": "La modifica non può più essere applicata con gli accessi attuali, per esempio perché la chiave che l’ha proposta è stata revocata.",
                 "stale_base": "Il documento è cambiato nel frattempo.",
                 "other": "La voce non è stata applicata e resta aperta. Aprila in Revisione per i dettagli.",
-                "change_unavailable": "Instituta non può mostrare qui la modifica completa. Decidila nella pagina della proposta o nel repository."
+                "change_unavailable": "Instituta non può mostrare qui la modifica completa. Decidila nella pagina della proposta o nel repository.",
+                "lesson_issuer": "La tua chiave ha proposto questa lezione e un’altra persona può approvarla. Puoi comunque rifiutarla.",
+                "conflicting_change": "Un’altra voce dell’elenco modifica lo stesso documento.",
+                "too_many_documents": "L’elenco conterrebbe più di 20 documenti. Selezionane di meno."
             },
             "admin": {
                 "title": "Conferma modifiche",
@@ -2611,7 +2621,27 @@
                 "purgeAtLeast": "Le prossime pulizie eliminerebbero ora almeno {{entries}} voci. L’età massima arriva fino al {{date}}.",
                 "purgeUnknown": "Non è stato possibile contare in tempo le voci che verrebbero eliminate.",
                 "retentionEffect": "Riguarda l’intera istanza e non si può annullare. Le voci di sicurezza restano per almeno 730 giorni e quelle sotto blocco legale non vengono eliminate. Anche le voci conservate che superano sia l’età massima sia 730 giorni perdono per sempre indirizzo IP, user agent e identificativo di accesso."
-            }
+            },
+            "own": {
+                "title": "Conferma le decisioni",
+                "description": "Controlla ogni modifica come la descrive Instituta, togli la spunta a ciò che non vuoi, poi conferma una volta con la tua passkey, oppure con password e codice dell’app di autenticazione.",
+                "closedDescription": "Decisioni che hai selezionato in Revisione.",
+                "notice": {
+                    "expired": "Questo elenco è scaduto e non è stato applicato nulla. Seleziona di nuovo le proposte in Revisione.",
+                    "stale": "Qualcosa è cambiato dopo la selezione, quindi non è stato applicato nulla. Seleziona di nuovo le proposte in Revisione.",
+                    "changed": "Una modifica qui sotto non è più quella che hai selezionato. Controlla le voci segnate, poi seleziona di nuovo le proposte in Revisione.",
+                    "blocked": "Non puoi confermare l’elenco così com’è. Le voci segnate spiegano perché. Seleziona di nuovo le altre in Revisione.",
+                    "access_lost": "Non puoi più decidere sulle proposte in questo ambito."
+                }
+            },
+            "answerLessons": "Rispondi per ogni lezione",
+            "lessonHint": "Leggi la lezione e apri i suoi record, poi spuntala. Gli agenti ricevono la sua indicazione solo se la approvi.",
+            "lessonNote": "Quale controllo o passaggio elimina, e perché è giusto?"
+        },
+        "bulk": {
+            "approve": "Approva",
+            "reject": "Rifiuta",
+            "failed": "Nessun elenco creato. Queste voci non si possono decidere insieme:"
         }
     },
     "groups": {
