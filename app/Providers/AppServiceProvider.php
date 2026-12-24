@@ -64,6 +64,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Events\TransactionRolledBack;
+use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Request;
@@ -175,6 +176,8 @@ class AppServiceProvider extends ServiceProvider
         // The SSR renderer is chosen by server configuration or the local Vite hot file.
         Inertia::configureSsrRequestUsing(static fn (PendingRequest $request): PendingRequest => $request
             ->withOptions([PinOutboundHttpMiddleware::SSR_REQUEST_OPTION => true]));
+        // Inertia keeps shared props on a singleton: a long-lived worker would show one visitor's props to the next.
+        Event::listen(RequestHandled::class, static fn () => Inertia::flushShared());
         $this->configureAuthorization();
         $this->configureTransactionalEmailTemplates();
         $this->configureRateLimiting();
