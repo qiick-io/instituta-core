@@ -170,6 +170,18 @@ it('lets an agent propose a lesson from the duties it was given', function (): v
         ->and(dutyLesson('failed_test')['isError'])->toBeTrue();
 });
 
+it('tells an agent at the draft limit to save no record and propose no lesson', function (): void {
+    dutySwitches([AgentLessonService::DAILY_DRAFT_LIMIT => 1]);
+    $other = dutyKey();
+    expect(dutyContext()['agent_duties']['propose_lesson_after'])->toBe(['user_correction']);
+    dutyLesson('user_correction');
+
+    expect(dutyContext()['agent_duties'])->toMatchArray(['propose_lesson_after' => [], 'limits' => ['drafts_per_day' => 1, 'open_drafts' => 5]])
+        ->and(dutyContext()['agent_duties']['how'])->toContain('limit of 1 lesson drafts in 24 hours', 'save a task record')->not->toContain('action create')
+        // Every credential has its own day, although the switches are cached for the product.
+        ->and(dutyContext(key: $other)['agent_duties']['propose_lesson_after'])->toBe(['user_correction']);
+});
+
 it('lets an agent save and cite a record of a task that has none', function (): void {
     $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
     $key = dutyKey(['pathPrefixes' => ['agent-lessons', 'tasks'], 'scopes' => ['brain:read', 'brain:write']]);
@@ -355,6 +367,8 @@ it('offers a review with the same words whatever is open or hidden, and reads no
     dutyProposal($hidden->path, ['stable_key' => $hidden->stable_key, 'action' => 'update']);
     dutyGap('Hidden gap', ['related' => [['item' => $hidden->id, 'stable_key' => $hidden->stable_key, 'path' => $hidden->path, 'title' => $hidden->title, 'anchor' => null]]]);
     DB::table('agent_lesson_occurrences')->update(['task_item_id' => $hidden->id]);
+    // The lesson duties count the drafts of the key, so leave them out.
+    dutySwitches([AgentLessonService::CAPTURE_ENABLED => false]);
     DB::enableQueryLog();
     $context = dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'Answer a return request']])->json('result.structuredContent');
     $queries = implode("\n", array_column(DB::getQueryLog(), 'query'));
