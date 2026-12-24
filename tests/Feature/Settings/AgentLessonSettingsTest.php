@@ -70,14 +70,16 @@ it('shows the defaults, saves the switches and audits only what changed', functi
     expect(Activity::query()->where('event', 'lesson.settings_updated')->count())->toBe(1);
 });
 
-it('keeps the page to an owner of the product', function (Closure $person): void {
-    $this->actingAs($person())->get(route('agent-lessons.edit', $this->product))->assertForbidden();
-    $this->put(route('agent-lessons.update', $this->product), lessonSwitches())->assertForbidden();
+it('keeps the page to an owner of the product and hides the scopes of other organisations', function (Closure $person, int $status): void {
+    $this->actingAs($person())->get(route('agent-lessons.edit', $this->product))->assertStatus($status);
+    $this->put(route('agent-lessons.update', $this->product), lessonSwitches())->assertStatus($status);
+    // An unknown scope answers like one of another organisation.
+    $this->get(route('agent-lessons.edit', Str::uuid7()->toString()))->assertNotFound();
 
     $this->assertDatabaseMissing('settings', ['group' => AgentLessonService::GROUP]);
 })->with([
-    'member' => [fn (): User => tap(User::factory()->create(), fn (User $user) => app(GrantOrganisationAccessAction::class)->execute($user, test()->organisation, RoleEnum::Member))],
-    'owner of another organisation' => [fn (): User => tap(User::factory()->create(), fn (User $user) => app(GrantOrganisationAccessAction::class)->execute($user, Organisation::factory()->create(), RoleEnum::Owner))],
+    'member' => [fn (): User => tap(User::factory()->create(), fn (User $user) => app(GrantOrganisationAccessAction::class)->execute($user, test()->organisation, RoleEnum::Member)), 403],
+    'owner of another organisation' => [fn (): User => tap(User::factory()->create(), fn (User $user) => app(GrantOrganisationAccessAction::class)->execute($user, Organisation::factory()->create(), RoleEnum::Owner)), 404],
 ]);
 
 it('refuses incomplete, unknown and out-of-range values', function (array $overrides, string $field): void {

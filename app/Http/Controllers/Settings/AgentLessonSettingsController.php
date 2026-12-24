@@ -31,7 +31,7 @@ final class AgentLessonSettingsController extends Controller
             $scopeId = in_array($selectedId, array_column($options, 'scope_id'), true) ? $selectedId : $options[0]['scope_id'];
         }
 
-        $scope = $settings->scope($scopeId);
+        $scope = $settings->scopeInOwnOrganisation($request->user(), $scopeId);
         abort_if($scope === null, 404);
         Gate::authorize('manageAgentLessons', $scope);
 

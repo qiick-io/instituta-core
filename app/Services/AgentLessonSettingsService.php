@@ -14,6 +14,7 @@ use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Setting;
+use App\Models\User;
 use App\Services\Authorization\BrainGrantService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -117,9 +118,10 @@ final readonly class AgentLessonSettingsService
      */
     public function overridesBelow(Organisation|Company|Product $scope): Collection
     {
-        $products = Product::query()->select('id')->whereIn('company_id', $scope instanceof Company
+        // Read first and bound as text: PostgreSQL does not compare the text column scope_id with the UUID column of a subquery.
+        $products = Product::query()->useWritePdo()->whereIn('company_id', $scope instanceof Company
             ? [$scope->id]
-            : Company::query()->select('id')->where('organisation_id', $scope->id));
+            : Company::query()->select('id')->where('organisation_id', $scope->id))->pluck('id')->all();
 
         return $this->stored(self::organisationId($scope))
             ->where(static fn (Builder $below): Builder => $below
@@ -136,6 +138,14 @@ final readonly class AgentLessonSettingsService
         return Product::query()->useWritePdo()->find($scopeId)
             ?? Company::query()->useWritePdo()->find($scopeId)
             ?? Organisation::query()->useWritePdo()->find($scopeId);
+    }
+
+    /** Null for a scope of another organisation too, so the answer does not reveal that it exists. */
+    public function scopeInOwnOrganisation(?User $person, string $scopeId): Organisation|Company|Product|null
+    {
+        $scope = $this->scope($scopeId);
+
+        return $scope !== null && $person?->principals()->useWritePdo()->where('organisation_id', self::organisationId($scope))->exists() ? $scope : null;
     }
 
     public static function scopeType(Organisation|Company|Product $scope): ScopeTypeEnum
