@@ -386,7 +386,7 @@ it('shows and delivers a lesson only to readers of its task record', function ()
         'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
         'params' => ['name' => 'instituta_context', 'arguments' => ['q' => 'Draft a return reply from the product help article']],
     ], ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.$key])->assertOk();
-    $context($this->plain)->assertJsonPath('result.isError', false)->assertJsonMissingPath('result.structuredContent.lessons')->assertDontSee($hidden->takeaway);
+    $context($this->plain)->assertJsonPath('result.isError', false)->assertJsonPath('result.structuredContent.lessons', [])->assertDontSee($hidden->takeaway);
     $context($restrictedKey)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $hidden->id);
 
     // Resuming is an approval too.
@@ -402,7 +402,7 @@ it('shows and delivers a lesson only to readers of its task record', function ()
     draftReviewSession();
     $hidden->forceFill(['suspended_at' => null])->save();
     $task->delete();
-    $context($restrictedKey)->assertJsonMissingPath('result.structuredContent.lessons');
+    $context($restrictedKey)->assertJsonPath('result.structuredContent.lessons', []);
     $this->get($url)->assertInertia(fn (Assert $page) => $page
         ->where('lesson', null)->where('isLessonHidden', true)->where('lessonRemoval.base_revision_id', $hidden->native_revision_id)->etc());
 });

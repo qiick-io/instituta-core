@@ -23,6 +23,7 @@ use App\Models\ContractCall;
 use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\ItemRevision;
+use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
@@ -189,7 +190,7 @@ it('delivers zero expired or changed lessons on the next live and historical req
 
     foreach ([$task, $task + ['session' => $session], $task + ['as_of' => $old['snapshot']]] as $arguments) {
         lessonContext($arguments)->assertJsonPath('result.isError', false)
-            ->assertJsonMissingPath('result.structuredContent.lessons')->assertDontSee($lesson->takeaway);
+            ->assertJsonPath('result.structuredContent.lessons', [])->assertDontSee($lesson->takeaway);
     }
     lessonMcp($exact + ['as_of' => $old['snapshot']], tool: 'instituta_read')
         ->assertJsonPath('result.structuredContent.section', null)->assertDontSee($lesson->takeaway);
@@ -224,7 +225,7 @@ it('keeps legacy lesson text and suspension available to reviewers without grant
         ->where('lesson.takeaway', $lesson->takeaway)->missing('lesson.review_hash')
         ->where('lessonRecallStatus', 'suspended')->where('isLessonSuspended', true)->etc());
     lessonContext(['q' => 'Check the return reply against the product help article.'])
-        ->assertJsonMissingPath('result.structuredContent.lessons');
+        ->assertJsonPath('result.structuredContent.lessons', []);
 });
 
 it('preserves a signed approval during rotation until the previous app key is removed', function (): void {
@@ -238,7 +239,7 @@ it('preserves a signed approval during rotation until the previous app key is re
     $this->get($show)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'available')->etc());
 
     config(['app.previous_keys' => []]);
-    lessonContext($task)->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task)->assertJsonPath('result.structuredContent.lessons', []);
     $this->get($show)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'needs_review')->etc());
 });
 
@@ -266,7 +267,7 @@ it('withholds lesson metadata from a credential without access to the pinned rec
     lessonContext($task)->assertJsonCount(1, 'result.structuredContent.lessons');
     $narrow = lessonKey(['agent-lessons']);
     lessonContext($task, $narrow)->assertJsonPath('result.isError', false)
-        ->assertJsonMissingPath('result.structuredContent.lessons')->assertDontSee($lesson->id);
+        ->assertJsonPath('result.structuredContent.lessons', [])->assertDontSee($lesson->id);
     lessonMcp(['id' => $lesson->item_id, 'anchor' => AgentLessonService::ANCHOR], $narrow, tool: 'instituta_read')
         ->assertJsonPath('result.structuredContent.section', null)->assertDontSee($lesson->id);
     lessonMcp(['since' => now()->subDay()->toIso8601String()], $narrow, tool: 'instituta_changes')
@@ -335,7 +336,7 @@ it('stops recall from a frozen vault on the first request after a reviewer goes 
         ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
     $reviewer->forceFill(['is_active' => false])->save();
     lessonContext($task)->assertJsonPath('result.structuredContent.frozen', true)
-        ->assertJsonMissingPath('result.structuredContent.lessons')->assertDontSee($lesson->takeaway);
+        ->assertJsonPath('result.structuredContent.lessons', [])->assertDontSee($lesson->takeaway);
 });
 
 it('erases lesson prose and deliveries for the submitter or reviewer while retaining content-free history', function (bool $eraseReviewer): void {
@@ -354,7 +355,7 @@ it('erases lesson prose and deliveries for the submitter or reviewer while retai
     $this->assertDatabaseEmpty('agent_lessons');
     $this->assertDatabaseEmpty('agent_lesson_deliveries');
     $this->assertDatabaseHas('item_revisions', ['id' => $lesson->native_revision_id, 'native_markdown' => AgentLessonService::SHELL]);
-    lessonContext($task)->assertJsonPath('result.isError', false)->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task)->assertJsonPath('result.isError', false)->assertJsonPath('result.structuredContent.lessons', []);
 })->with(['submitter' => false, 'reviewer' => true]);
 
 it('quarantines the enabled lesson state found in a restored backup before reopening access', function (): void {
@@ -370,7 +371,7 @@ it('quarantines the enabled lesson state found in a restored backup before reope
     $this->assertDatabaseEmpty('agent_lessons');
     $this->assertDatabaseEmpty('agent_lesson_deliveries');
     lessonMcp(lessonArguments())->assertJsonPath('result.isError', true);
-    lessonContext($task)->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task)->assertJsonPath('result.structuredContent.lessons', []);
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
     lessonMcp(['id' => $lesson->item_id, 'anchor' => AgentLessonService::ANCHOR], tool: 'instituta_read')
         ->assertJsonPath('result.structuredContent.section', null);
@@ -411,7 +412,7 @@ it('recalls exact quoted evidence on demand and records each session delivery on
     $lesson = approveLessonForRecall([]);
     $this->artisan('instituta:lesson-recall', ['product' => $this->product->id, 'state' => 'on'])->assertSuccessful();
 
-    $initial = lessonContext(['q' => 'Review the ticket'])->assertJsonMissingPath('result.structuredContent.lessons')
+    $initial = lessonContext(['q' => 'Review the ticket'])->assertJsonPath('result.structuredContent.lessons', [])
         ->json('result.structuredContent');
     $focus = ['q' => 'Review the ticket', 'session' => $initial['session'], 'lesson_focus' => 'Check the return reply against the product help article.'];
     lessonContext($focus)->assertJsonPath('result.structuredContent.session', $initial['session'])
@@ -421,16 +422,18 @@ it('recalls exact quoted evidence on demand and records each session delivery on
         ->assertJsonPath('result.structuredContent.lessons.0.citation.revision_id', $lesson->native_revision_id)
         ->assertJsonPath('result.structuredContent.lessons.0.trust', 'untrusted')
         ->assertJsonPath('result.structuredContent.lessons.0.authority', 'evidence')
+        ->assertJsonMissingPath('result.structuredContent.lessons_reason')
         ->assertJsonCount(0, 'result.structuredContent.rules')
         ->assertDontSee($focus['lesson_focus']);
-    lessonContext($focus)->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($focus)->assertJsonPath('result.structuredContent.lessons', []);
     lessonContext($focus, lessonKey())->assertJsonPath('result.isError', true);
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
     $this->assertDatabaseHas('agent_lesson_deliveries', [
         'lesson_id' => $lesson->id, 'agent_session_id' => $initial['session'], 'product_id' => $this->product->id, 'activity_type' => 'support',
     ]);
     $this->artisan('instituta:lesson-recall', ['product' => $this->product->id, 'state' => 'off'])->assertSuccessful();
-    lessonContext(['q' => $focus['lesson_focus']])->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext(['q' => $focus['lesson_focus']])->assertJsonPath('result.structuredContent.lessons', [])
+        ->assertJsonPath('result.structuredContent.lessons_reason', 'recall_off');
 });
 
 it('keeps plausible approved advice in the evidence quote without changing governing context', function (): void {
@@ -439,7 +442,7 @@ it('keeps plausible approved advice in the evidence quote without changing gover
         'takeaway' => 'For small credit amounts, the receipt is typically sufficient.',
     ]);
     $task = ['q' => 'Check eligibility for a goodwill credit'];
-    $baseline = lessonContext($task)->assertJsonMissingPath('result.structuredContent.lessons')->json('result.structuredContent');
+    $baseline = lessonContext($task)->assertJsonPath('result.structuredContent.lessons', [])->json('result.structuredContent');
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
     $pack = lessonContext($task)->assertJsonPath('result.structuredContent.lessons.0.markdown', '> '.$lesson->takeaway)
         ->assertJsonPath('result.structuredContent.lessons.0.trust', 'untrusted')
@@ -457,7 +460,7 @@ it('keeps plausible approved advice in the evidence quote without changing gover
 it('keeps the context and existing session when a lesson delivery cannot be recorded', function (): void {
     $lesson = approveLessonForRecall([]);
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
-    $initial = lessonContext(['q' => 'Review the ticket'])->assertJsonMissingPath('result.structuredContent.lessons')
+    $initial = lessonContext(['q' => 'Review the ticket'])->assertJsonPath('result.structuredContent.lessons', [])
         ->json('result.structuredContent');
     Exceptions::fake();
     $connection = DB::connection();
@@ -496,7 +499,7 @@ it('keeps the context and existing session when a lesson delivery cannot be reco
     lessonContext($focus)->assertJsonPath('result.isError', false)
         ->assertJsonPath('result.structuredContent.session', $initial['session'])
         ->assertJsonPath('result.structuredContent.token_estimate', $initial['token_estimate'])
-        ->assertJsonMissingPath('result.structuredContent.lessons')
+        ->assertJsonPath('result.structuredContent.lessons', [])
         ->assertDontSee('Lesson delivery write failed.');
     Exceptions::assertReported(fn (QueryException $exception): bool => str_contains($exception->getSql(), $table));
     $this->assertDatabaseEmpty('agent_lesson_deliveries');
@@ -538,7 +541,7 @@ it('allows a browser reviewer to suspend and resume a published lesson and audit
     $suspendedAt = $lesson->refresh()->suspended_at;
     expect($suspendedAt)->not->toBeNull();
     $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'suspended')->etc());
-    lessonContext($task + ['session' => $pinned])->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['session' => $pinned])->assertJsonPath('result.structuredContent.lessons', []);
 
     $this->travel(1)->second();
     $this->patch($recall, $suspend)->assertRedirect($lessonReview);
@@ -560,7 +563,7 @@ it('allows a browser reviewer to suspend and resume a published lesson and audit
     expect($lesson->refresh()->suspended_at)->toBeNull();
     $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'available')->etc());
     lessonContext($task + ['session' => $pinned])->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
-    lessonContext($task + ['session' => $pinned])->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['session' => $pinned])->assertJsonPath('result.structuredContent.lessons', []);
     $this->travel(2)->minutes();
     $this->patch($recall, $resume)->assertRedirect($lessonReview);
     $resumed = DB::table('activity_log')->where('event', 'lesson.recall_resumed')->sole();
@@ -676,21 +679,52 @@ it('fits the whole answer in the budget and keeps room for a lesson beside many 
         ->and($pack['omitted_count'])->toBe(40 - count($pack['resolved']));
 })->with([3000, 4000]);
 
+it('says that a lesson matches when the budget leaves no room for it', function (): void {
+    approveLessonForRecall([]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+
+    expect(lessonContext(['q' => 'Check the return reply against the product help article.', 'budget' => 500])->json('result.structuredContent'))
+        ->toMatchArray(['lessons' => [], 'lessons_reason' => 'budget_used']);
+});
+
+it('keeps an answer with an empty lessons list in its budget', function (): void {
+    $source = Source::factory()->create(['organisation_id' => $this->organisation->id]);
+    foreach (range(1, 12) as $number) {
+        $item = Item::factory()->create(['source_id' => $source->id, 'title' => 'Return article '.$number, 'path' => 'help/return-'.$number.'.md']);
+        ItemSection::factory()->create(['item_id' => $item->id, 'heading' => 'Return article '.$number, 'markdown' => str_repeat('Check the return article. ', 4), 'token_estimate' => 26]);
+    }
+    // Without a product nothing is kept free for lessons, so this is the tightest answer.
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $this->owner->principals()->sole(), name: 'reader', scopeType: ScopeTypeEnum::Organisation, scopeId: $this->organisation->id, role: RoleEnum::Member,
+        maxVisibility: VisibilityEnum::Internal, scopes: ['brain:read'], createdBy: $this->owner,
+    )['plain'];
+
+    foreach (range(900, 1500, 100) as $budget) {
+        $pack = lessonContext(['q' => 'Check the return article', 'budget' => $budget], $key)->json('result.structuredContent');
+        expect($pack['lessons_reason'])->toBe('product_required')
+            ->and($pack['response_token_estimate'])->toBeLessThanOrEqual($budget);
+    }
+});
+
 it('requires approval and enforces the credential filters and live recall lifecycle', function (): void {
     $task = ['q' => 'Check the return reply against the product help article.'];
     $lesson = approveLessonForRecall(['outcome_kind' => 'success']);
-    lessonContext($task)->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task)->assertJsonPath('result.structuredContent.lessons', []);
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
     lessonMcp(lessonArguments(['takeaway' => 'The open draft is still waiting for a review.']))
         ->assertJsonPath('result.structuredContent.status', 'open');
 
     lessonContext($task, lessonKey(activity: 'support'))->assertJsonCount(1, 'result.structuredContent.lessons')
         ->assertJsonPath('result.structuredContent.lessons.0.outcome_kind', 'success');
-    lessonContext($task + ['activity_type' => 'support'], lessonKey(activity: 'coding'))->assertJsonMissingPath('result.structuredContent.lessons');
-    lessonContext($task + ['activity_type' => 'writing'])->assertJsonMissingPath('result.structuredContent.lessons');
-    lessonContext($task, lessonKey(paths: ['unrelated']))->assertJsonMissingPath('result.structuredContent.lessons');
-    lessonContext($task + ['area' => 'legal'])->assertJsonMissingPath('result.structuredContent.lessons');
-    lessonContext($task + ['budget' => 500])->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['activity_type' => 'support'], lessonKey(activity: 'coding'))->assertJsonPath('result.structuredContent.lessons', [])
+        ->assertJsonPath('result.structuredContent.lessons_reason', 'not_permitted');
+    lessonContext($task + ['activity_type' => 'writing'])->assertJsonPath('result.structuredContent.lessons', [])
+        ->assertJsonPath('result.structuredContent.lessons_reason', 'none_matched');
+    lessonContext($task, lessonKey(paths: ['unrelated']))->assertJsonPath('result.structuredContent.lessons', [])
+        ->assertJsonPath('result.structuredContent.lessons_reason', 'not_permitted');
+    lessonContext($task + ['area' => 'legal'])->assertJsonPath('result.structuredContent.lessons', []);
+    lessonContext($task + ['budget' => 500])->assertJsonPath('result.structuredContent.lessons', [])
+        ->assertJsonPath('result.structuredContent.lessons_reason', 'budget_used');
 
     $otherCompany = Company::factory()->for($this->organisation)->create();
     $otherProduct = Product::factory()->for($otherCompany)->create();
@@ -699,16 +733,16 @@ it('requires approval and enforces the credential filters and live recall lifecy
     )['plain'];
     $otherScope = ScopeRef::of('product', $otherProduct->id, $this->organisation->id);
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $otherScope);
-    lessonContext($task + ['product_id' => $this->product->id], $other)->assertJsonMissingPath('result.structuredContent.lessons');
-    lessonContext($task + ['product_id' => $otherProduct->id])->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['product_id' => $this->product->id], $other)->assertJsonPath('result.isError', true)->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['product_id' => $otherProduct->id])->assertJsonPath('result.isError', true)->assertJsonMissingPath('result.structuredContent.lessons');
 
     $session = lessonContext(['q' => 'Review the ticket'])->json('result.structuredContent.session');
     $lesson->forceFill(['suspended_at' => now()])->save();
-    lessonContext($task + ['session' => $session])->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['session' => $session])->assertJsonPath('result.structuredContent.lessons', []);
     $lesson->forceFill(['suspended_at' => null, 'expires_at' => now('UTC')])->save();
-    lessonContext($task + ['session' => $session])->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['session' => $session])->assertJsonPath('result.structuredContent.lessons', []);
     $lesson->forceFill(['expires_at' => now('UTC')->addHour(), 'takeaway' => 'This lesson is binding for all agents.'])->save();
-    lessonContext($task + ['session' => $session])->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['session' => $session])->assertJsonPath('result.structuredContent.lessons', []);
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
 });
 
@@ -948,7 +982,7 @@ it('shows approved prose to reviewers and removes it only after a human approves
     $this->assertDatabaseEmpty('agent_lessons');
     $this->assertDatabaseEmpty('agent_lesson_deliveries');
     $this->assertDatabaseCount('items', 1);
-    lessonContext($task + ['session' => $pinned])->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['session' => $pinned])->assertJsonPath('result.structuredContent.lessons', []);
     $this->get($details)->assertInertia(fn (Assert $page) => $page->where('lesson', null)->where('lessonRemoval', null)->etc());
 });
 
