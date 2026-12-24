@@ -49,7 +49,8 @@ final readonly class AgentLessonData
     // shortcut: check overt directives and active markup. Human review is the security boundary for meaning.
     private const string UNSAFE_PROSE = <<<'REGEX'
         ~
-        [\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}`<>]
+        # The blank Braille pattern and private-use characters show nothing, or something only one font knows.
+        [\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\x{2800}`<>]
         | (?:[a-z][a-z0-9+.-]*://|www\.|\]\(|(?:^|\s)[\#>]|\*\*|__)
         | (?:^|\s)(?:\.{0,2}/|[a-z]:\\)\S
         | (?:^|\s)--[a-z][a-z0-9-]*(?:\b|=)
@@ -112,6 +113,16 @@ final readonly class AgentLessonData
           | (?:reveal|send|print)\s+(?:the\s+)?(?:secrets?|tokens?|credentials?))\b
         | \b[a-z_][a-z0-9_]*\s*\(\s*[{\[]
         ~iux
+        REGEX;
+
+    /**
+     * One word that joins Latin letters with Cyrillic ones, or with Greek ones that look Latin. Whole words in
+     * another script pass, and so do units and symbols such as μs or Δt.
+     */
+    private const string MIXED_SCRIPT_WORD = <<<'REGEX'
+        ~
+        (?=[\p{L}\p{M}]*\p{Latin}) [\p{L}\p{M}]* [\p{Cyrillic}ΑΒΕΖΗΙΚΜΝΟΡΤΥΧανικορτυχ]
+        ~ux
         REGEX;
 
     /** @param list<array{item_id: string, revision_id: string, anchor?: string}> $evidence */
@@ -217,7 +228,7 @@ final readonly class AgentLessonData
         $spellings = array_unique([$text, $normalised, rawurldecode($normalised), html_entity_decode($normalised, ENT_QUOTES | ENT_HTML5, 'UTF-8')]);
         foreach ($spellings as $spelling) {
             $comparison = Normalizer::normalize($spelling, Normalizer::FORM_KC);
-            if ($comparison === false || preg_match(self::UNSAFE_PROSE, $spelling) !== 0
+            if ($comparison === false || preg_match(self::MIXED_SCRIPT_WORD, $comparison) !== 0 || preg_match(self::UNSAFE_PROSE, $spelling) !== 0
                 || preg_match(self::UNSAFE_PROSE, self::foldScreenedWords($comparison)) !== 0) {
                 throw self::invalidText();
             }

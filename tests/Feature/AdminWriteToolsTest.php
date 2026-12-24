@@ -377,6 +377,13 @@ it('sets the lesson defaults of a client or the organisation and applies them to
     expect($result[1]['removed_overrides'])->toBe([['client_id' => $this->client->id, 'product_id' => null, 'previous_value' => false]])
         ->and([$isOn($this->product), $isOn($sibling), $isOn($elsewhere)])->toBe([true, false, true]);
 
+    // Removing values below or storing an inherited value is a write, so an old expected value is refused.
+    $stale = fn (array $change): string => adminMcp('tools/call', ['name' => SETTINGS, 'arguments' => ['changes' => [$change]]])->json('result.content.0.text');
+    expect($stale([...$forOrganisation(true, false), 'apply_below' => true]))->toStartWith('[stale_base]')
+        ->and($stale([...$forClient(null, false), 'apply_below' => true]))->toStartWith('[stale_base]')
+        ->and($stale($forClient(true, false)))->toStartWith('[stale_base]')
+        ->and($isOn($sibling))->toBeFalse();
+
     // Null follows the scope above again, and repeating it is harmless.
     expect($send(settingChange($recall, null, false, $sibling->id))[0])->toMatchArray(['previous_value' => false, 'was_inherited' => false, 'value' => true, 'is_inherited' => true])
         ->and($send(settingChange($recall, null, false, $sibling->id))[0])->toMatchArray(['value' => true, 'is_inherited' => true])
@@ -595,7 +602,7 @@ it('changes nothing when the activity entry cannot be written', function (): voi
     });
 
     $error = structureError(['action' => 'create', 'kind' => 'client', 'name' => 'Unrecorded']);
-    $settings = adminError(['changes' => [settingChange(AgentLessonService::RECALL_ENABLED, true, false, $this->product->id)]], tool: SETTINGS);
+    $settings = adminError(['changes' => [settingChange(AgentLessonService::RECALL_ENABLED, false, true, $this->product->id)]], tool: SETTINGS);
     Activity::flushEventListeners();
 
     expect($error)->toStartWith('[request_failed]')->and($settings)->toStartWith('[request_failed]')->and(adminState())->toBe($before);
