@@ -18,6 +18,7 @@ use App\Data\BrainCallUsageData;
 use App\Data\ProductPolicyRankingData;
 use App\Data\QueryEmbeddingData;
 use App\Data\VaultReadData;
+use App\Enums\AgentLessonRecallReasonEnum;
 use App\Enums\BrainResultKindEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ItemChangeKindEnum;
@@ -330,9 +331,13 @@ final class IndexedContractService
 
             [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding);
             $session = $vault !== null && $snapshot?->id === $vault->id ? $suppliedSession : null;
-            $lessons = $lessonRecall !== null && $apiKey !== null && $vault !== null && $lessonPerimeter !== null
-                ? $recall->select($payload, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session)
-                : [];
+            $lessons = match (true) {
+                $lessonRecall === null => [],
+                $apiKey === null, $lessonPerimeter === null => AgentLessonRecallReasonEnum::NotPermitted,
+                // Without a vault version nothing is published yet.
+                $vault === null => AgentLessonRecallReasonEnum::NoneMatched,
+                default => $recall->select($payload, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session),
+            };
 
             return [$payload, $vault, $session, $lessons, $usage];
         }, $embeddingTimeoutSeconds);
@@ -354,7 +359,11 @@ final class IndexedContractService
             ),
         );
 
-        if ($session !== null && $lessons !== [] && $lessonPerimeter !== null) {
+        if ($lessonRecall !== null) {
+            $payload['lessons'] = [];
+            $payload['lessons_reason'] = ($lessons instanceof AgentLessonRecallReasonEnum ? $lessons : AgentLessonRecallReasonEnum::NoneMatched)->value;
+        }
+        if ($session !== null && is_array($lessons) && $lessons !== [] && $lessonPerimeter !== null) {
             $recall->append($payload, $session, $lessons, $lessonPerimeter);
         }
 

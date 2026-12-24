@@ -13,6 +13,7 @@ use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Data\AgentLessonDeliveryData;
 use App\Data\AgentLessonRecallData;
+use App\Enums\AgentLessonRecallReasonEnum;
 use App\Enums\AgentLessonRecallStatusEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
@@ -80,27 +81,33 @@ final readonly class AgentLessonRecallService
      * The caller has validated any existing session and opened a consistent read.
      *
      * @param  array<string, mixed>  $pack
-     * @return list<AgentLessonDeliveryData>
+     * @return non-empty-list<AgentLessonDeliveryData>|AgentLessonRecallReasonEnum The matches, or why there are none.
      */
-    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, VaultVersion $vault, ?string $area, ?string $session): array
+    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, VaultVersion $vault, ?string $area, ?string $session): array|AgentLessonRecallReasonEnum
     {
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
+            return AgentLessonRecallReasonEnum::ProductRequired;
+        }
+
         $productId = $perimeter->scopeId;
         $organisationId = $key->organisation_id;
         $boundActivity = $key->metadata['lesson_activity_type'] ?? null;
-        if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->credentialId !== $key->id
+        if ($perimeter->credentialId !== $key->id || $this->lessons->folderProblem($perimeter) !== null
             || ! $this->scopes->coversProduct($key->scope_type, $key->scope_id, $productId)
             || ($pack['product_id'] ?? $productId) !== $productId || $organisationId === null || $vault->organisation_id !== $organisationId
-            || ($boundActivity !== null && $recall->activity !== null && $boundActivity !== $recall->activity)
-            || ! $this->lessons->isEnabled($organisationId, $productId, AgentLessonService::RECALL_ENABLED)) {
-            return [];
+            || ($boundActivity !== null && $recall->activity !== null && $boundActivity !== $recall->activity)) {
+            return AgentLessonRecallReasonEnum::NotPermitted;
+        }
+        if (! $this->lessons->isEnabled($organisationId, $productId, AgentLessonService::RECALL_ENABLED)) {
+            return AgentLessonRecallReasonEnum::RecallOff;
         }
 
         /** @var string $task */
         $task = $pack['q'];
         $remaining = $this->remainingTokens($pack);
         $terms = self::matchingTerms($recall->focus ?? $task);
-        if ($remaining <= 0 || count($terms) < self::MIN_MATCHED_TERMS) {
-            return [];
+        if (count($terms) < self::MIN_MATCHED_TERMS) {
+            return AgentLessonRecallReasonEnum::NoneMatched;
         }
 
         $candidates = $this->lessons->readable(
@@ -113,7 +120,7 @@ final readonly class AgentLessonRecallService
             }
         }
         if ($itemIds === []) {
-            return [];
+            return AgentLessonRecallReasonEnum::NoneMatched;
         }
 
         $items = $this->perimeters->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true, recordIds: $itemIds)
@@ -144,6 +151,7 @@ final readonly class AgentLessonRecallService
         $rules = $pack['rules'];
         $statements = array_column($rules, 'statement');
         $selected = [];
+        $hasMatch = false;
         foreach ($ranked as ['lesson' => $lesson, 'item' => $item]) {
             if ($this->isCoveredByRule($lesson->takeaway, $statements) || ! $this->lessons->isSafeForRecall($lesson)) {
                 continue;
@@ -168,10 +176,17 @@ final readonly class AgentLessonRecallService
             ));
             if ($estimate <= $remaining) {
                 $selected[] = new AgentLessonDeliveryData($lesson, [...$evidence, 'token_estimate' => $estimate]);
+            } elseif (! $hasMatch) {
+                // Never hint at a lesson that this credential could not receive with a larger budget.
+                $hasMatch = $this->isStillEligible($lesson, $perimeter, $this->lessons->policyFingerprints($lesson));
             }
         }
 
-        return $selected;
+        if ($selected !== []) {
+            return $selected;
+        }
+
+        return $hasMatch ? AgentLessonRecallReasonEnum::BudgetUsed : AgentLessonRecallReasonEnum::NoneMatched;
     }
 
     /**
@@ -219,6 +234,7 @@ final readonly class AgentLessonRecallService
         if ($delivered !== []) {
             $pack['token_estimate'] = $tokensUsed;
             $pack['lessons'] = $delivered;
+            unset($pack['lessons_reason']);
         }
     }
 
