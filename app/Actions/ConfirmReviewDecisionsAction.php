@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
+use App\Data\LessonDecisionAnswerData;
 use App\Data\McpReviewActorData;
 use App\Data\UpdateProposalStatusData;
 use App\Enums\ApiKeyScopeEnum;
@@ -26,10 +27,12 @@ use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AdminChangeService;
+use App\Services\AgentLessonDecisionService;
 use App\Services\Authorization\BrainAuthorizationMemoService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\CredentialLockService;
+use App\Services\Mcp\McpActingCredentialService;
 use App\Services\Mcp\McpAdminAccessService;
 use App\Services\Mcp\McpGapReviewService;
 use App\Services\Mcp\McpReviewAccessService;
@@ -47,6 +50,8 @@ use Qiick\Access\SuperAdminMutex;
  *
  * All of it is one transaction with the identity proof. A refused entry rolls back alone and stays
  * open. An interruption applies nothing, keeps the proof and leaves the set waiting.
+ *
+ * @phpstan-import-type LessonDraft from AgentLessonDecisionService
  */
 final readonly class ConfirmReviewDecisionsAction
 {
@@ -65,15 +70,17 @@ final readonly class ConfirmReviewDecisionsAction
         private McpAdminAccessService $adminAccess,
         private AdminChangeService $changes,
         private ApplyAdminChangeAction $applyChange,
+        private McpActingCredentialService $credentials,
     ) {}
 
     /**
      * @param  list<string>  $tickedEntryIds
+     * @param  array<string, LessonDecisionAnswerData>  $lessonAnswers  By entry ID, for each lesson the person approves.
      * @param  bool  $hasConfirmedIdentity  The request consumed a proof bound to this set and these entries.
      *
      * @throws ContractException
      */
-    public function execute(ReviewDecisionSet $set, User $person, array $tickedEntryIds, bool $hasConfirmedIdentity): ReviewDecisionSet
+    public function execute(ReviewDecisionSet $set, User $person, array $tickedEntryIds, bool $hasConfirmedIdentity, #[\SensitiveParameter] array $lessonAnswers = []): ReviewDecisionSet
     {
         if ($set->user_id !== $person->id || ! $this->stepUp->allowsBrowserSession(request()) || auth('web')->id() !== $person->id) {
             throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Only the signed-in person who asked for these decisions can confirm them.');
@@ -82,7 +89,7 @@ final readonly class ConfirmReviewDecisionsAction
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
 
-        return $connection->transaction(function () use ($connection, $set, $person, $tickedEntryIds, $hasConfirmedIdentity): ReviewDecisionSet {
+        return $connection->transaction(function () use ($connection, $set, $person, $tickedEntryIds, $hasConfirmedIdentity, $lessonAnswers): ReviewDecisionSet {
             SuperAdminMutex::acquire($connection);
             $keys = $this->lockCredentials($set, $person);
             Organisation::query()->lockForUpdate()->findOrFail($set->organisation_id);
@@ -96,15 +103,23 @@ final readonly class ConfirmReviewDecisionsAction
                 throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Confirm your identity to apply these decisions.');
             }
 
-            $key = $keys[$locked->api_key_id ?? ''] ?? throw $this->inactiveKey();
-            $actor = $this->actor($locked, $key, $person);
+            // Nobody but the person prepared a list in the browser, so there is no key to check.
+            $actor = $locked->is_prepared_in_browser ? null : $this->actor($locked, $keys[$locked->api_key_id ?? ''] ?? throw $this->inactiveKey(), $person);
+            $perimeter = $actor->personPerimeter ?? $this->browserPerimeter($locked, $person);
             if ($locked->purpose === ReviewDecisionPurposeEnum::Admin) {
                 $this->changes->assertCurrentSnapshot($locked->organisation_id, $person, array_values($locked->entries()->get()->all()));
             }
-            $live = $this->sets->live($locked, $actor->personPerimeter, $person);
+            $live = $this->sets->live($locked, $perimeter, $person);
             $ticked = array_values(array_filter($live, static fn (array $candidate): bool => in_array($candidate['entry']->id, $tickedEntryIds, true)));
             if ($ticked === [] || count($ticked) !== count($tickedEntryIds)) {
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Select entries of this decision set.');
+            }
+
+            foreach ($ticked as $candidate) {
+                if ($candidate['lesson'] !== null && $candidate['entry']->decision === ReviewDecisionEnum::Approve
+                    && ($lessonAnswers[$candidate['entry']->id] ?? null)?->isComplete() !== true) {
+                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Say for each lesson you approve whether it removes a check or step, and explain any removal.');
+                }
             }
 
             if ($this->isStale($locked, $actor, $live, $ticked)) {
@@ -116,9 +131,9 @@ final readonly class ConfirmReviewDecisionsAction
             }
 
             $applied = [];
-            foreach ($live as ['entry' => $entry]) {
+            foreach ($live as ['entry' => $entry, 'lesson' => $lesson]) {
                 $isTicked = in_array($entry->id, $tickedEntryIds, true);
-                $entry->forceFill($isTicked ? $this->apply($actor, $entry, $locked->api_key_id) : ['result' => ReviewEntryResultEnum::Unticked])->save();
+                $entry->forceFill($isTicked ? $this->apply($perimeter, $person, $entry, $locked->api_key_id, $lesson, $lessonAnswers[$entry->id] ?? null) : ['result' => ReviewEntryResultEnum::Unticked])->save();
                 if ($entry->result === ReviewEntryResultEnum::Applied) {
                     $applied[] = $entry;
                 }
@@ -172,6 +187,16 @@ final readonly class ConfirmReviewDecisionsAction
         return $actor;
     }
 
+    /** The person as they are now, in the scope where they selected the entries. */
+    private function browserPerimeter(ReviewDecisionSet $set, User $person): PerimeterData
+    {
+        $perimeter = $this->credentials->perimeterOf($person, $set->organisation_id, $set->scope_type, $set->scope_id);
+
+        return $perimeter !== null && ReviewDecisionSetService::canDecideIn($set, $perimeter)
+            ? $perimeter
+            : throw new ContractException(ContractErrorCodeEnum::Forbidden, 'You can no longer decide proposals in this scope.');
+    }
+
     private function inactiveKey(): ContractException
     {
         return new ContractException(ContractErrorCodeEnum::Forbidden, 'The key that prepared these decisions is no longer active.');
@@ -184,11 +209,12 @@ final readonly class ConfirmReviewDecisionsAction
      * @param  list<array{entry: ReviewDecisionEntry, block: ReviewBlockEnum|null}>  $live
      * @param  list<array{entry: ReviewDecisionEntry, block: ReviewBlockEnum|null}>  $ticked
      */
-    private function isStale(ReviewDecisionSet $set, McpReviewActorData $actor, array $live, array $ticked): bool
+    private function isStale(ReviewDecisionSet $set, ?McpReviewActorData $actor, array $live, array $ticked): bool
     {
         $proposalIds = array_values(array_filter(array_map(static fn (array $candidate): ?string => $candidate['entry']->proposal_id, $live)));
         $gapIds = array_values(array_filter(array_map(static fn (array $candidate): ?string => $candidate['entry']->gap_report_id, $live)));
-        $readable = $this->actors->forConsoleCredential($actor->key, fn (): array => [
+        // Without a key, what the person can read is already in the live entries.
+        $readable = $actor === null ? [...$proposalIds, ...$gapIds] : $this->actors->forConsoleCredential($actor->key, fn (): array => [
             // Every document of a batch, not only its entry.
             ...$this->access->visibleEntryIds($actor, $proposalIds),
             ...$this->gaps->visibleIds($actor, $gapIds),
@@ -213,15 +239,16 @@ final readonly class ConfirmReviewDecisionsAction
      * Applies one entry on its own savepoint. Only a refusal is a result: any other failure, such
      * as a lost connection or a deadlock, ends the whole confirmation.
      *
+     * @param  LessonDraft|null  $lesson
      * @return array{result: ReviewEntryResultEnum, reason: string|null}
      */
-    private function apply(McpReviewActorData $actor, ReviewDecisionEntry $entry, ?string $preparedBy): array
+    private function apply(PerimeterData $perimeter, User $person, ReviewDecisionEntry $entry, ?string $preparedBy, ?array $lesson, ?LessonDecisionAnswerData $answer): array
     {
         try {
             DB::transaction(fn () => match (true) {
-                $entry->kind !== null => $this->applyChange->execute($entry, $actor->person, $preparedBy),
-                $entry->gap_report_id === null => $this->decide($actor->personPerimeter, $entry, $actor->person),
-                default => $this->decideGap->execute(GapReport::query()->lockForUpdate()->findOrFail($entry->gap_report_id), $actor->person),
+                $entry->kind !== null => $this->applyChange->execute($entry, $person, $preparedBy),
+                $entry->gap_report_id === null => $this->decide($perimeter, $entry, $person, $lesson, $answer),
+                default => $this->decideGap->execute(GapReport::query()->lockForUpdate()->findOrFail($entry->gap_report_id), $person),
             });
         } catch (InvalidArgumentException $exception) {
             return ['result' => ReviewEntryResultEnum::Failed, 'reason' => ContractException::codeOf($exception)->value];
@@ -230,11 +257,16 @@ final readonly class ConfirmReviewDecisionsAction
         return ['result' => ReviewEntryResultEnum::Applied, 'reason' => null];
     }
 
-    private function decide(PerimeterData $perimeter, ReviewDecisionEntry $entry, User $person): void
+    /** @param LessonDraft|null $lesson As the person saw it, so a lesson changed by an earlier entry is refused. */
+    private function decide(PerimeterData $perimeter, ReviewDecisionEntry $entry, User $person, ?array $lesson, ?LessonDecisionAnswerData $answer): void
     {
+        $isApproval = $entry->decision === ReviewDecisionEnum::Approve;
         $this->decideProposal->execute($perimeter, Proposal::query()->useWritePdo()->findOrFail($entry->proposal_id), new UpdateProposalStatusData(
-            status: $entry->decision === ReviewDecisionEnum::Approve ? ProposalStatusEnum::Accepted : ProposalStatusEnum::Rejected,
-            note: $entry->note,
+            status: $isApproval ? ProposalStatusEnum::Accepted : ProposalStatusEnum::Rejected,
+            // The person's own reason counts more than the note an agent prepared.
+            note: $answer->note ?? $entry->note,
+            lessonReviewHash: $isApproval ? $lesson['review_hash'] ?? null : null,
+            isLessonRemovingCheck: $isApproval ? $answer?->isRemovingCheck : null,
         ), $person);
     }
 
@@ -260,6 +292,7 @@ final readonly class ConfirmReviewDecisionsAction
             'decision_set_id' => $set->id,
             // The credential of this request is the browser session. This key only prepared the list.
             'prepared_by' => $set->api_key_id,
+            ...($set->is_prepared_in_browser ? ['is_prepared_in_browser' => true] : []),
             'outcome' => $set->state->value,
             ...($isAdmin ? [
                 'kind' => $set->entries()->value('kind'),

@@ -12,6 +12,7 @@ use App\Enums\ProposalRiskEnum;
 use App\Enums\ReviewBlockEnum;
 use App\Exceptions\ContractException;
 use App\Models\Proposal;
+use App\Services\AgentLessonDecisionService;
 use App\Services\AgentLessonService;
 use App\Services\ProposalSummaryService;
 use App\Services\ReviewEligibilityService;
@@ -26,9 +27,11 @@ use Illuminate\Support\Facades\Crypt;
  * they may decide it. Agent lessons stay out, because each needs a full review on its own page.
  *
  * @phpstan-import-type Summary from ProposalSummaryService
+ * @phpstan-import-type LessonDraft from AgentLessonDecisionService
  *
  * @phpstan-type DiffFile array{path: string, is_comparable: bool, lines: list<array{type: 'same'|'added'|'removed', text: string}>}
  * @phpstan-type Reviewed array{entry: Proposal, summary: Summary, files: list<DiffFile>, block: ReviewBlockEnum|null}
+ * @phpstan-type ReviewedLesson array{entry: Proposal, draft: LessonDraft, block: ReviewBlockEnum|null}
  */
 final readonly class McpProposalReviewService
 {
@@ -54,11 +57,10 @@ final readonly class McpProposalReviewService
         private McpGapReviewService $gaps,
         private ProposalSummaryService $summaries,
         private ReviewEligibilityService $eligibility,
+        private AgentLessonDecisionService $lessons,
     ) {}
 
     /**
-     * Lessons are only counted: each needs a full review on its own page.
-     *
      * @return array{proposals: int, lessons: int, gaps: int, is_partial: bool}
      */
     public function counts(McpReviewActorData $actor): array
@@ -85,7 +87,7 @@ final readonly class McpProposalReviewService
     {
         $scan = $risk === null ? $limit : self::MAX_SCANNED;
         // One more than this call describes, so the end of the list depends only on entries the caller may read.
-        $ids = $this->visibleEntries($actor, $scan + 1, sourceId: $sourceId, after: $cursor === null ? null : $this->position($actor, $risk, $sourceId, $cursor));
+        $ids = $this->visibleEntries($actor, $scan + 1, sourceId: $sourceId, after: $cursor === null ? null : $this->position($actor, [$risk?->value, $sourceId], $cursor));
         $found = [];
         $last = null;
 
@@ -104,7 +106,77 @@ final readonly class McpProposalReviewService
 
         $hasMore = $last !== null && $last !== $ids[count($ids) - 1];
 
-        return ['groups' => $this->groups($found), 'next_cursor' => $hasMore ? $this->cursor($actor, $risk, $sourceId, $last) : null];
+        return ['groups' => $this->groups($found), 'next_cursor' => $hasMore ? $this->cursor($actor, [$risk?->value, $sourceId], $last) : null];
+    }
+
+    /**
+     * Open lesson drafts, oldest first, with their full text. One that the key or its creator cannot see
+     * in full is left out, so a page can be short while the list continues.
+     *
+     * @return array{lessons: list<array<string, mixed>>, next_cursor: string|null}
+     */
+    public function listLessons(McpReviewActorData $actor, ?string $cursor, int $limit): array
+    {
+        $filters = [AgentLessonService::GROUP, null];
+        $ids = $this->visibleEntries($actor, $limit + 1, isLesson: true, after: $cursor === null ? null : $this->position($actor, $filters, $cursor));
+        $page = array_slice($ids, 0, $limit);
+
+        return [
+            'lessons' => array_values(array_map($this->lesson(...), $this->lessons($actor, $page))),
+            'next_cursor' => count($ids) > $limit ? $this->cursor($actor, $filters, $page[count($page) - 1]) : null,
+        ];
+    }
+
+    /**
+     * The open lesson drafts among these proposals that both the key and its creator can see in full.
+     *
+     * @param  list<string>  $proposalIds
+     * @return array<string, ReviewedLesson>
+     */
+    public function lessons(McpReviewActorData $actor, array $proposalIds): array
+    {
+        $ids = $proposalIds === [] ? [] : $this->openEntries($actor, isLesson: true)->whereKey($proposalIds)->orderBy('id')->pluck('id')->all();
+        if ($ids === []) {
+            return [];
+        }
+
+        $entries = Proposal::query()->useWritePdo()->whereKey($this->access->visibleEntryIds($actor, array_values($ids)))
+            ->with(['source', 'apiKey.creator', 'proposedByPrincipal'])->orderBy('id')->get()->toBase();
+        $drafts = $this->lessons->drafts($actor->keyPerimeter, $entries);
+        [$personDrafts, $blocks] = $this->access->asPerson($actor, function (PerimeterData $perimeter) use ($actor, $entries): array {
+            $drafts = $this->lessons->drafts($perimeter, $entries);
+
+            return [$drafts, $this->lessons->blocks($perimeter, $actor->person, $entries, $drafts)];
+        });
+
+        $lessons = [];
+        foreach ($entries as $entry) {
+            if (isset($drafts[$entry->id], $personDrafts[$entry->id])) {
+                $lessons[$entry->id] = ['entry' => $entry, 'draft' => $drafts[$entry->id], 'block' => $blocks[$entry->id] ?? null];
+            }
+        }
+
+        return $lessons;
+    }
+
+    /**
+     * @param  ReviewedLesson  $reviewed
+     * @return array<string, mixed>
+     */
+    private function lesson(array $reviewed): array
+    {
+        ['entry' => $entry, 'draft' => $draft, 'block' => $block] = $reviewed;
+
+        return [
+            'proposal_id' => $entry->id,
+            ...array_diff_key($draft['text'], ['scope' => true, 'evidence' => true]),
+            'evidence' => array_map(static fn (array $record): array => ['item_id' => $record['item_id'], 'title' => $record['title']], $draft['text']['evidence']),
+            'signal' => $draft['lesson']->draft_signal?->value,
+            'can_approve' => $block === null,
+            'blocked_reason' => $block?->value,
+            'review_url' => route('review.proposals.show', $entry),
+            'trust' => TrustLevelEnum::Untrusted->value,
+        ];
     }
 
     /**
@@ -127,13 +199,18 @@ final readonly class McpProposalReviewService
         return array_slice($visible, 0, $limit);
     }
 
-    /** An opaque position that only this credential can continue, with the same filters. */
-    private function cursor(McpReviewActorData $actor, ?ProposalRiskEnum $risk, ?string $sourceId, string $last): string
+    /**
+     * An opaque position that only this credential can continue, with the same filters.
+     *
+     * @param  array{string|null, string|null}  $filters
+     */
+    private function cursor(McpReviewActorData $actor, array $filters, string $last): string
     {
-        return Crypt::encryptString(json_encode([$actor->key->id, $risk?->value, $sourceId, $last], JSON_THROW_ON_ERROR));
+        return Crypt::encryptString(json_encode([$actor->key->id, ...$filters, $last], JSON_THROW_ON_ERROR));
     }
 
-    private function position(McpReviewActorData $actor, ?ProposalRiskEnum $risk, ?string $sourceId, string $cursor): string
+    /** @param array{string|null, string|null} $filters */
+    private function position(McpReviewActorData $actor, array $filters, string $cursor): string
     {
         try {
             $position = json_decode(Crypt::decryptString($cursor), true);
@@ -141,7 +218,7 @@ final readonly class McpProposalReviewService
             $position = null;
         }
 
-        return is_array($position) && array_slice($position, 0, 3) === [$actor->key->id, $risk?->value, $sourceId] && is_string($position[3] ?? null)
+        return is_array($position) && array_slice($position, 0, 3) === [$actor->key->id, ...$filters] && is_string($position[3] ?? null)
             ? $position[3]
             : throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'The cursor is not valid for this key and these filters. Start the list again.');
     }
@@ -176,7 +253,7 @@ final readonly class McpProposalReviewService
         $ids = array_map(strtolower(...), $proposalIds);
         $reviewed = $this->review($actor, $this->load($this->access->visibleEntryIds($actor, $ids)));
         if (count($reviewed) !== count($ids)) {
-            throw new ContractException(ContractErrorCodeEnum::NotFound, 'A proposal is not open for review in your perimeter. List them with instituta_reviews. Agent lessons are reviewed on their own page.');
+            throw new ContractException(ContractErrorCodeEnum::NotFound, 'A proposal is not open for review in your perimeter. List them with instituta_reviews, and lesson drafts with type lesson. A lesson whose task records you or the person cannot read is decided on its own page.');
         }
 
         return array_map(static fn (string $id): array => $reviewed[$id], $ids);

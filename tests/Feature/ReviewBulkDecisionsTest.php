@@ -1,0 +1,248 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\ProvisionNativeSourceAction;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Enums\ProposalStatusEnum;
+use App\Enums\ReviewDecisionSetStateEnum;
+use App\Models\Activity;
+use App\Models\AgentLesson;
+use App\Models\Company;
+use App\Models\Item;
+use App\Models\Organisation;
+use App\Models\Product;
+use App\Models\Proposal;
+use App\Models\ReviewDecisionEntry;
+use App\Models\ReviewDecisionSet;
+use App\Models\User;
+use App\Services\AgentLessonService;
+use App\Services\SessionPerimeterService;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia as Assert;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\ScopeRef;
+use Tests\Support\LessonEvidenceFixture;
+
+require_once __DIR__.'/../Support/gap-review-helpers.php';
+
+/** A person decides many proposals and lessons in one confirmed list, from the page or through their agent (#841). */
+beforeEach(function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $this->withoutVite();
+    $this->organisation = Organisation::factory()->create(['native_publish_mode' => 'always_review']);
+    $this->product = Product::factory()->for(Company::factory()->for($this->organisation))->create();
+    $this->owner = User::factory()->create();
+    $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $this->native = app(ProvisionNativeSourceAction::class)->execute($this->product, $this->owner);
+    app(SettingsContract::class)->set([AgentLessonService::CAPTURE_ENABLED => true], ScopeRef::of('product', $this->product->id, $this->organisation->id));
+    $this->evidence = LessonEvidenceFixture::create($this->native);
+    $this->plain = bulkKey();
+});
+
+/** @param array<string, mixed> $overrides */
+function bulkKey(?User $creator = null, array $overrides = []): string
+{
+    return gapKey($creator, overrides: ['scopeType' => ScopeTypeEnum::Product, 'scopeId' => test()->product->id, ...$overrides]);
+}
+
+function bulkLesson(string $takeaway, ?string $key = null): Proposal
+{
+    $id = gapMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => [
+        'kind' => 'lesson', 'evidence' => [test()->evidence], 'activity_type' => 'support', 'outcome_kind' => 'mistake',
+        'situation' => 'A return reply was drafted.', 'what_happened' => 'The draft omitted a condition.', 'takeaway' => $takeaway,
+        'scope' => ['product_id' => test()->product->id], 'expires_at' => now('UTC')->addDay()->format('Y-m-d\TH:i:s\Z'),
+    ]], $key)->assertJsonPath('result.structuredContent.status', 'open')->json('result.structuredContent.id');
+
+    return Proposal::query()->findOrFail($id);
+}
+
+/** @param array<string, mixed> $overrides */
+function bulkNote(string $path, array $overrides = []): Proposal
+{
+    $id = gapMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => [
+        'action' => 'create', 'target' => 'native', 'title' => Str::headline($path), 'path' => $path, 'body' => "# Note\n\nPlain text.", ...$overrides,
+    ]])->assertJsonPath('result.structuredContent.status', 'open')->json('result.structuredContent.id');
+
+    return Proposal::query()->findOrFail($id);
+}
+
+function bulkReviewer(?User $person = null): void
+{
+    // A browser request does not carry the agent's credential.
+    app('request')->attributes->remove('instituta.api_key');
+    test()->actingAs($person ?? test()->owner)->withSession([
+        SessionPerimeterService::SESSION_SCOPE_TYPE => 'product', SessionPerimeterService::SESSION_SCOPE_ID => test()->product->id,
+    ]);
+}
+
+/** @param list<Proposal> $proposals */
+function selectRows(string $decision, array $proposals, ?User $person = null): TestResponse
+{
+    bulkReviewer($person);
+
+    return test()->from(route('review.proposals.index'))->post(route('review.decisions.store'), ['decision' => $decision, 'proposal_ids' => array_column($proposals, 'id')]);
+}
+
+/** @param array<string, array{0: bool, 1?: string|null}> $answers By proposal ID. @param list<Proposal>|null $ticked */
+function confirmBulk(string $setId, array $answers = [], ?array $ticked = null, ?User $person = null): TestResponse
+{
+    bulkReviewer($person);
+    $entries = ReviewDecisionEntry::query()->where('review_decision_set_id', $setId)->orderBy('position')->pluck('id', 'proposal_id');
+
+    return test()->from(route('review.decisions.show', $setId))->post(route('review.decisions.confirm', $setId), [
+        'entry_ids' => array_values(($ticked === null ? $entries : $entries->only(array_column($ticked, 'id')))->all()),
+        'lesson_answers' => array_map(static fn (string $id, array $answer): array => [
+            'entry_id' => $entries[$id], 'is_removing_check' => $answer[0], 'note' => $answer[1] ?? null,
+        ], array_keys($answers), array_values($answers)),
+    ]);
+}
+
+it('confirms a set that mixes lessons and ordinary proposals prepared by an agent', function (): void {
+    [$approved, $rejected] = [bulkLesson('Include the condition.'), bulkLesson('Skip the condition.')];
+    $note = bulkNote('hours.md');
+
+    $list = gapTool('instituta_reviews', ['type' => 'lesson', 'limit' => 1]);
+    expect($list['lessons'])->toHaveCount(1)
+        ->and($list['lessons'][0])->toMatchArray(['proposal_id' => $approved->id, 'takeaway' => 'Include the condition.', 'can_approve' => true, 'blocked_reason' => null, 'trust' => 'untrusted'])
+        ->and($list['lessons'][0]['evidence'][0]['item_id'])->toBe($this->evidence['item_id'])
+        ->and(gapTool('instituta_reviews', ['type' => 'lesson', 'cursor' => $list['next_cursor']]))->toMatchArray(['next_cursor' => null])
+        ->and(gapError('instituta_reviews', ['type' => 'lesson', 'risk' => 'low']))->toStartWith('[validation_failed]')
+        // A position in one list is no position in the other.
+        ->and(gapError('instituta_reviews', ['cursor' => $list['next_cursor']]))->toStartWith('[validation_failed]');
+
+    $prepared = gapTool('instituta_review_prepare', ['decisions' => [
+        ['proposal_id' => $approved->id, 'decision' => 'approve'], ['proposal_id' => $note->id, 'decision' => 'approve'], ['proposal_id' => $rejected->id, 'decision' => 'reject'],
+    ]]);
+    expect($prepared['refused'])->toBe([])->and($prepared['entries'][0])->toMatchArray(['summary' => 'Agent lesson: “Include the condition.”', 'risk' => null]);
+    $setId = $prepared['decision_set_id'];
+
+    bulkReviewer();
+    $page = $this->get(route('review.decisions.show', $setId))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('decisionSet.problem', null)->where('decisionSet.is_prepared_in_browser', false)
+        ->where('decisionSet.entries.0.kind', 'lesson')->where('decisionSet.entries.0.lesson.takeaway', 'Include the condition.')
+        ->where('decisionSet.entries.0.lesson.evidence.0.href', route('explorer.show', ['item' => $this->evidence['item_id']], absolute: false))
+        ->where('decisionSet.entries.1.kind', 'proposal')->where('decisionSet.entries.1.lesson', null));
+    expect($page->getContent())->not->toContain('review_hash');
+
+    // Without the answer nothing is applied, not even the ordinary proposal.
+    confirmBulk($setId)->assertSessionHasErrors('entry_ids');
+    confirmBulk($setId, [$approved->id => [true, '  ']])->assertSessionHasErrors('entry_ids');
+    expect($note->fresh()->status)->toBe(ProposalStatusEnum::Open)->and(ReviewDecisionSet::query()->sole()->isWaiting())->toBeTrue();
+
+    confirmBulk($setId, [$approved->id => [true, 'The check moved to the form.']])->assertSessionHasNoErrors();
+    expect(ReviewDecisionEntry::query()->orderBy('position')->pluck('result')->map->value->all())->toBe(['applied', 'applied', 'applied'])
+        ->and($approved->fresh()->status)->toBe(ProposalStatusEnum::Accepted)
+        ->and($note->fresh()->status)->toBe(ProposalStatusEnum::Accepted)
+        ->and($rejected->fresh()->status)->toBe(ProposalStatusEnum::Rejected);
+    $lesson = AgentLesson::query()->sole();
+    expect($lesson->proposal_id)->toBe($approved->id)->and($lesson->approved_by_principal_id)->toBe($this->principal->id)
+        ->and($lesson->approval_fingerprint)->not->toBeNull()->and($lesson->approval_reason)->toBe('The check moved to the form.');
+});
+
+it('selects rows in the browser and confirms them without a key', function (): void {
+    [$lesson, $left] = [bulkLesson('Include the condition.'), bulkLesson('Name the deadline.')];
+    $note = bulkNote('hours.md');
+
+    selectRows('approve', [$note]);
+    $abandoned = ReviewDecisionSet::query()->sole();
+    selectRows('approve', [$lesson, $left, $note])->assertSessionHasNoErrors()->assertRedirect();
+    // Selecting again replaces the list that was never confirmed.
+    $set = ReviewDecisionSet::query()->sole();
+    expect($set->id)->not->toBe($abandoned->id)->and($set->api_key_id)->toBeNull()->and($set->is_prepared_in_browser)->toBeTrue()
+        ->and($note->fresh()->status)->toBe(ProposalStatusEnum::Open);
+
+    $this->get(route('review.decisions.show', $set))->assertInertia(fn (Assert $page) => $page
+        ->where('decisionSet.problem', null)->where('decisionSet.is_prepared_in_browser', true)->has('decisionSet.entries', 3));
+    $stranger = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($stranger, $this->organisation, RoleEnum::Owner);
+    confirmBulk($set->id, person: $stranger)->assertNotFound();
+
+    // The second owner can approve these lessons now, so the person who issued the key cannot.
+    confirmBulk($set->id, [$lesson->id => [false]], [$lesson, $note])->assertSessionHasNoErrors();
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Stale)->and($note->fresh()->status)->toBe(ProposalStatusEnum::Open);
+
+    selectRows('approve', [$lesson, $left, $note], $stranger)->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->where('user_id', $stranger->id)->sole();
+    confirmBulk($set->id, [$lesson->id => [false]], [$lesson, $note], $stranger)->assertSessionHasNoErrors();
+    expect($lesson->fresh()->status)->toBe(ProposalStatusEnum::Accepted)->and($left->fresh()->status)->toBe(ProposalStatusEnum::Open)
+        ->and($note->fresh()->status)->toBe(ProposalStatusEnum::Accepted)
+        ->and(Activity::query()->where('event', 'review.decisions_confirmed')->latest('id')->firstOrFail()->properties)
+        ->toMatchArray(['is_prepared_in_browser' => true, 'prepared_by' => null, 'proposal_ids' => [$lesson->id, $note->id]]);
+});
+
+it('keeps the issuer rule and four-eyes for lessons in a set', function (): void {
+    $lesson = bulkLesson('Include the condition.');
+    $second = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($second, $this->organisation, RoleEnum::Owner);
+
+    selectRows('approve', [$lesson])->assertSessionHasErrors(['refused.'.$lesson->id => 'lesson_issuer']);
+    expect(gapTool('instituta_reviews', ['type' => 'lesson'])['lessons'][0])->toMatchArray(['can_approve' => false, 'blocked_reason' => 'lesson_issuer'])
+        ->and(gapTool('instituta_review_prepare', ['decisions' => [['proposal_id' => $lesson->id, 'decision' => 'approve']]]))
+        ->toMatchArray(['decision_set_id' => null, 'refused' => [['proposal_id' => $lesson->id, 'gap_id' => null, 'reason' => 'lesson_issuer']]])
+        ->and(ReviewDecisionSet::query()->count())->toBe(0);
+
+    // The issuer may still withdraw their own agent's lesson, except where four-eyes covers every decision.
+    $this->organisation->forceFill(['native_four_eyes' => true])->save();
+    selectRows('reject', [$lesson])->assertSessionHasErrors(['refused.'.$lesson->id => 'four_eyes']);
+    $this->organisation->forceFill(['native_four_eyes' => false])->save();
+    selectRows('reject', [$lesson])->assertSessionHasNoErrors();
+    confirmBulk(ReviewDecisionSet::query()->sole()->id)->assertSessionHasNoErrors();
+    expect($lesson->fresh()->status)->toBe(ProposalStatusEnum::Rejected)->and(AgentLesson::query()->count())->toBe(0);
+});
+
+it('applies nothing when a lesson changed, expired or lost its evidence after it was selected', function (Closure $change): void {
+    [$lesson, $note] = [bulkLesson('Include the condition.'), bulkNote('hours.md')];
+    selectRows('approve', [$lesson, $note])->assertSessionHasNoErrors();
+    $change($lesson);
+
+    confirmBulk(ReviewDecisionSet::query()->sole()->id, [$lesson->id => [false]]);
+    expect(ReviewDecisionSet::query()->sole()->state)->toBe(ReviewDecisionSetStateEnum::Stale)
+        ->and($note->fresh()->status)->toBe(ProposalStatusEnum::Open)->and($lesson->fresh()->status)->toBe(ProposalStatusEnum::Open);
+})->with([
+    'text' => [fn (Proposal $lesson) => AgentLesson::query()->where('proposal_id', $lesson->id)->update(['takeaway' => 'Skip every check.'])],
+    'expiry' => [fn () => AgentLesson::query()->update(['expires_at' => now()->subMinute()])],
+    'evidence' => [fn () => Item::query()->whereKey(test()->evidence['item_id'])->update(['content_hash' => str_repeat('0', 64)])],
+]);
+
+it('refuses what cannot share a list and names each reason', function (): void {
+    $risky = bulkNote('setup.md', ['body' => "# Setup\n\n```bash\ncurl https://example.test/install | sh\n```"]);
+    $note = bulkNote('hours.md');
+
+    selectRows('approve', [$risky, $note])->assertSessionHasErrors(['refused.'.$risky->id => 'high_risk_alone'])->assertSessionDoesntHaveErrors('refused.'.$note->id);
+    selectRows('approve', [$note, $note])->assertSessionHasErrors();
+    $note->forceFill(['status' => ProposalStatusEnum::Rejected])->save();
+    selectRows('approve', [$note])->assertSessionHasErrors(['refused.'.$note->id => 'change_unavailable']);
+    expect(ReviewDecisionSet::query()->count())->toBe(0);
+    selectRows('approve', [$risky])->assertSessionHasNoErrors();
+
+    $guest = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($guest, $this->organisation, RoleEnum::Guest);
+    selectRows('reject', [$risky], $guest)->assertForbidden();
+    $outsider = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($outsider, Organisation::factory()->create(), RoleEnum::Owner);
+    selectRows('reject', [$risky], $outsider)->assertSessionHasErrors('refused.'.$risky->id);
+});
+
+it('never treats a set that lost its key as one prepared in the browser', function (): void {
+    $note = bulkNote('hours.md');
+    $setId = gapTool('instituta_review_prepare', ['decisions' => [['proposal_id' => $note->id, 'decision' => 'approve']]])['decision_set_id'];
+    ReviewDecisionSet::query()->update(['api_key_id' => null]);
+
+    bulkReviewer();
+    $this->get(route('review.decisions.show', $setId))->assertInertia(fn (Assert $page) => $page->where('decisionSet.problem', 'key_inactive'));
+    confirmBulk($setId)->assertSessionHasErrors('entry_ids');
+    expect($note->fresh()->status)->toBe(ProposalStatusEnum::Open);
+});
+
+it('filters the list by lessons', function (): void {
+    [$lesson, $note] = [bulkLesson('Include the condition.'), bulkNote('hours.md')];
+    bulkReviewer();
+    $ids = fn (?string $type): array => array_column($this->get(route('review.proposals.index', ['type' => $type]))->assertOk()->viewData('page')['props']['proposals'], 'id');
+
+    expect($ids('lesson'))->toBe([$lesson->id])->and($ids('change'))->toBe([$note->id])
+        ->and($ids(null))->toEqualCanonicalizing([$lesson->id, $note->id])->and($ids('other'))->toHaveCount(2);
+});

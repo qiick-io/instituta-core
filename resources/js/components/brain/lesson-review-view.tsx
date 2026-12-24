@@ -255,9 +255,12 @@ function LessonGroupView({
 }
 
 export function LessonCheckChoice({
+    id = 'lesson_check',
     value,
     onChange,
 }: {
+    /** Set it when a page asks about several lessons. */
+    id?: string;
     value: boolean | null;
     onChange: (value: boolean | null) => void;
 }) {
@@ -265,14 +268,14 @@ export function LessonCheckChoice({
 
     return (
         <Field>
-            <FieldLabel htmlFor="lesson_check">
+            <FieldLabel htmlFor={id}>
                 {t('brain.proposals.lesson.removesCheck')}
             </FieldLabel>
             <Select
                 value={value === null ? '' : String(value)}
                 onValueChange={(selected) => onChange(selected === 'true')}
             >
-                <SelectTrigger id="lesson_check">
+                <SelectTrigger id={id}>
                     <SelectValue
                         placeholder={t('brain.proposals.lesson.chooseCheck')}
                     />
@@ -291,7 +294,7 @@ export function LessonCheckChoice({
 }
 
 /** Shows the exact lesson fields as evidence for human review. */
-function LessonReviewView({ lesson }: { lesson: LessonReview }) {
+export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
     const { t } = useTranslation();
 
     return (

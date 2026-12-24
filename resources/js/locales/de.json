@@ -1582,6 +1582,12 @@
                 "hint": "Sendet die Zusammenfassung und die geänderten Zeilen an den KI-Anbieter dieser Instanz. Die Antwort kann falsch sein und ändert weder das Risiko noch deine Entscheidung.",
                 "action": "Mit KI erklären",
                 "loading": "Erkläre…"
+            },
+            "type": {
+                "label": "Typ",
+                "all": "Alle Typen",
+                "lesson": "Lernhinweise",
+                "change": "Andere Änderungen"
             }
         },
         "graph": {
@@ -2397,7 +2403,8 @@
                 "invite_user": "Einladung",
                 "change_user_roles": "Rollen einer Person",
                 "change_role_permissions": "Berechtigungen einer Rolle",
-                "shorten_retention": "Kürzeres Aktivitätsprotokoll"
+                "shorten_retention": "Kürzeres Aktivitätsprotokoll",
+                "lesson": "Lernhinweis"
             },
             "decision": {
                 "approve": "Annehmen",
@@ -2436,12 +2443,15 @@
                 "changed": "Seit deiner Auswahl geändert, entschieden oder entfernt.",
                 "four_eyes": "Das wurde mit deinem eigenen Schlüssel vorgeschlagen. Eine andere Person muss entscheiden.",
                 "permission": "Du darfst diesen Vorschlag nicht entscheiden.",
-                "expired": "Dieses Dokumentpaket ist abgelaufen. Es kann nur abgelehnt werden.",
+                "expired": "Abgelaufen. Der Eintrag kann nur abgelehnt werden.",
                 "high_risk_alone": "Hohes Risiko. Entscheide es einzeln, in einer eigenen Liste.",
                 "forbidden": "Die Änderung kann mit dem aktuellen Zugriff nicht mehr angewendet werden, etwa weil der vorschlagende Schlüssel widerrufen wurde.",
                 "stale_base": "Das Dokument wurde inzwischen geändert.",
                 "other": "Der Eintrag konnte nicht angewendet werden und bleibt offen. Öffne ihn unter Prüfung für Details.",
-                "change_unavailable": "Instituta kann diese Änderung hier nicht vollständig zeigen. Entscheide sie auf der Vorschlagsseite oder im Repository."
+                "change_unavailable": "Instituta kann diese Änderung hier nicht vollständig zeigen. Entscheide sie auf der Vorschlagsseite oder im Repository.",
+                "lesson_issuer": "Ihr eigener Schlüssel hat diesen Lernhinweis vorgeschlagen, und eine andere Person kann ihn freigeben. Ablehnen können Sie ihn trotzdem.",
+                "conflicting_change": "Ein anderer Eintrag dieser Liste ändert dasselbe Dokument.",
+                "too_many_documents": "Die Liste enthielte mehr als 20 Dokumente. Wählen Sie weniger aus."
             },
             "admin": {
                 "title": "Änderungen bestätigen",
@@ -2502,7 +2512,27 @@
                 "purgeAtLeast": "Die nächsten Bereinigungen würden jetzt mindestens {{entries}} Einträge löschen. Das Höchstalter reicht zurück bis {{date}}.",
                 "purgeUnknown": "Die Zahl der zu löschenden Einträge konnte nicht rechtzeitig ermittelt werden.",
                 "retentionEffect": "Das betrifft die ganze Instanz und lässt sich nicht rückgängig machen. Sicherheitseinträge bleiben mindestens 730 Tage, Einträge unter Aufbewahrungspflicht bleiben erhalten. Erhaltene Einträge, die älter als das Höchstalter und als 730 Tage sind, verlieren außerdem dauerhaft IP-Adresse, User-Agent und Anmeldekennung."
-            }
+            },
+            "own": {
+                "title": "Entscheidungen bestätigen",
+                "description": "Prüfen Sie jede Änderung so, wie Instituta sie beschreibt, entfernen Sie das Häkchen bei allem, was Sie nicht möchten, und bestätigen Sie einmal mit Ihrem Passkey oder mit Passwort und Authenticator-Code.",
+                "closedDescription": "Entscheidungen, die Sie unter Prüfung ausgewählt haben.",
+                "notice": {
+                    "expired": "Diese Liste ist abgelaufen, und es wurde nichts angewendet. Wählen Sie die Vorschläge unter Prüfung erneut aus.",
+                    "stale": "Nach Ihrer Auswahl hat sich etwas geändert, daher wurde nichts angewendet. Wählen Sie die Vorschläge unter Prüfung erneut aus.",
+                    "changed": "Eine Änderung unten ist nicht mehr die, die Sie ausgewählt haben. Prüfen Sie die markierten Einträge und wählen Sie die Vorschläge unter Prüfung erneut aus.",
+                    "blocked": "Sie können diese Liste so nicht bestätigen. Die markierten Einträge nennen den Grund. Wählen Sie die übrigen unter Prüfung erneut aus.",
+                    "access_lost": "Sie können in diesem Bereich keine Vorschläge mehr entscheiden."
+                }
+            },
+            "answerLessons": "Für jeden Lernhinweis antworten",
+            "lessonHint": "Lesen Sie den Lernhinweis, öffnen Sie seine Aufgabendatensätze und setzen Sie dann das Häkchen. Agenten erhalten seine Erkenntnis nur, wenn Sie ihn annehmen.",
+            "lessonNote": "Welche Prüfung oder welchen Schritt entfernt er, und warum ist das richtig?"
+        },
+        "bulk": {
+            "approve": "Annehmen",
+            "reject": "Ablehnen",
+            "failed": "Es wurde keine Liste erstellt. Diese Einträge können nicht gemeinsam entschieden werden:"
         }
     },
     "groups": {

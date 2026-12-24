@@ -1582,6 +1582,12 @@
                 "hint": "Sends the summary and the changed lines to the AI provider of this instance. The answer can be wrong and does not change the risk or your decision.",
                 "action": "Explain with AI",
                 "loading": "Explaining…"
+            },
+            "type": {
+                "label": "Type",
+                "all": "All types",
+                "lesson": "Lessons",
+                "change": "Other changes"
             }
         },
         "graph": {
@@ -2397,7 +2403,8 @@
                 "invite_user": "Invitation",
                 "change_user_roles": "Roles of a person",
                 "change_role_permissions": "Permissions of a role",
-                "shorten_retention": "Shorter activity log"
+                "shorten_retention": "Shorter activity log",
+                "lesson": "Agent lesson"
             },
             "decision": {
                 "approve": "Approve",
@@ -2436,12 +2443,15 @@
                 "changed": "Changed, decided or removed since you chose it.",
                 "four_eyes": "Your own key proposed this. Another person must decide it.",
                 "permission": "You may not decide this proposal.",
-                "expired": "This document batch expired. It can only be rejected.",
+                "expired": "This expired. It can only be rejected.",
                 "high_risk_alone": "High risk. Decide it alone, in a set of its own.",
                 "forbidden": "The change can no longer be applied with the current access, for example because the proposing key was revoked.",
                 "stale_base": "The document changed in the meantime.",
                 "other": "The entry could not be applied and stays open. Open it under Review for details.",
-                "change_unavailable": "Instituta cannot show this change completely here. Decide it on its proposal page or in the repository."
+                "change_unavailable": "Instituta cannot show this change completely here. Decide it on its proposal page or in the repository.",
+                "lesson_issuer": "Your own key proposed this lesson and someone else can approve it. You can still reject it.",
+                "conflicting_change": "Another entry in this list changes the same document.",
+                "too_many_documents": "The list would hold more than 20 documents. Select fewer."
             },
             "admin": {
                 "title": "Confirm changes",
@@ -2502,7 +2512,27 @@
                 "purgeAtLeast": "The next purges would delete at least {{entries}} entries now. The maximum age reaches back to {{date}}.",
                 "purgeUnknown": "The number of entries that would be deleted could not be counted in time.",
                 "retentionEffect": "This affects the whole instance and cannot be undone. Security entries are kept for at least 730 days, and entries under a legal hold stay. Kept entries older than both the maximum age and 730 days also lose their IP address, user agent and sign-in identifier for good."
-            }
+            },
+            "own": {
+                "title": "Confirm decisions",
+                "description": "Check each change as Instituta describes it, untick what you do not want, then confirm once with your passkey, or your password and an authenticator code.",
+                "closedDescription": "Decisions you selected under Review.",
+                "notice": {
+                    "expired": "This list expired and nothing was applied. Select the proposals again under Review.",
+                    "stale": "Something changed after you selected these proposals, so nothing was applied. Select them again under Review.",
+                    "changed": "A change below is no longer the one you selected. Check the marked entries, then select the proposals again under Review.",
+                    "blocked": "You cannot confirm this list as it is. The marked entries say why. Select the others again under Review.",
+                    "access_lost": "You can no longer decide proposals in this scope."
+                }
+            },
+            "answerLessons": "Answer for each lesson",
+            "lessonHint": "Read the lesson and open its task records, then tick it. Agents receive its takeaway only if you approve it.",
+            "lessonNote": "Which check or step does it remove, and why is that right?"
+        },
+        "bulk": {
+            "approve": "Approve",
+            "reject": "Reject",
+            "failed": "No list was created. These entries cannot be decided together:"
         }
     },
     "groups": {

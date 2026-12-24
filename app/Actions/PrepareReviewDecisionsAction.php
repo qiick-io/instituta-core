@@ -11,15 +11,12 @@ use App\Data\ReviewDecisionData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\GapReportStatusEnum;
-use App\Enums\ProposalRiskEnum;
-use App\Enums\ReviewBlockEnum;
-use App\Enums\ReviewDecisionEnum;
-use App\Enums\ReviewDecisionSetStateEnum;
 use App\Exceptions\ContractException;
 use App\Models\GapReport;
 use App\Models\Organisation;
 use App\Models\ReviewDecisionEntry;
 use App\Models\ReviewDecisionSet;
+use App\Services\AgentLessonDecisionService;
 use App\Services\ContractAuditService;
 use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpActingCredentialService;
@@ -34,13 +31,13 @@ use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use LogicException;
 
 /**
  * Turns the choices a person made in chat into one set they confirm in Instituta (#784). It
  * changes no proposal or gap: the server cannot tell a person's yes from an agent's own call.
  *
  * @phpstan-import-type Reviewed from McpProposalReviewService
+ * @phpstan-import-type ReviewedLesson from McpProposalReviewService
  *
  * @phpstan-type PreparedEntry array{proposal_id: string|null, gap_id: string|null, decision: string, summary: string|null, risk: string|null, risk_reasons: list<string>, trust: string}
  * @phpstan-type PreparedResult array{decision_set_id: string|null, state: string|null, confirm_url: string|null, expires_at: string|null, entries: list<PreparedEntry>, refused: list<array{proposal_id: string|null, gap_id: string|null, reason: string}>}
@@ -62,6 +59,8 @@ final readonly class PrepareReviewDecisionsAction
         private ProposalContentScreeningService $screening,
         private ProposalTextScanService $scan,
         private ContractAuditService $contractCalls,
+        private AgentLessonDecisionService $lessonDecisions,
+        private StoreReviewDecisionSetAction $storeSet,
     ) {}
 
     /**
@@ -103,15 +102,24 @@ final readonly class PrepareReviewDecisionsAction
         $this->screening->assertNoInlineCredentials(array_map(static fn (ReviewDecisionData $decision): string => (string) $decision->note, $decisions));
         $proposalIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->proposalId, $decisions)));
         $gapIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->gapId, $decisions)));
-        $reviewed = $proposalIds === [] ? [] : array_combine($proposalIds, $this->reviews->reviewOpen($actor, $proposalIds));
+        $lessons = $this->reviews->lessons($actor, $proposalIds);
+        $ordinaryIds = array_values(array_diff($proposalIds, array_keys($lessons)));
+        $reviewed = $ordinaryIds === [] ? [] : array_combine($ordinaryIds, $this->reviews->reviewOpen($actor, $ordinaryIds));
         $gaps = $gapIds === [] ? collect() : $this->gaps->visible($actor, $gapIds)->keyBy('id');
         if ($gaps->contains(static fn (GapReport $gapReport): bool => $gapReport->status !== GapReportStatusEnum::Open)) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'A gap is not open in your perimeter. List them with instituta_gaps.');
         }
 
-        $this->assertSameForPerson($actor, $reviewed);
-        $refused = $this->refusals($decisions, $reviewed);
-        $entries = array_map(fn (ReviewDecisionData $decision): array => $this->entry($decision, $reviewed[$decision->proposalId ?? ''] ?? null, $gaps->get($decision->gapId ?? '')), $decisions);
+        $this->assertSameForPerson($actor, $reviewed, $lessons);
+        $candidates = [
+            ...array_map(static fn (array $review): array => ReviewDecisionSetService::candidate($review['entry'], $review['summary'], $review['block']), $reviewed),
+            ...array_map(static fn (array $lesson): array => ReviewDecisionSetService::lessonCandidate($lesson['entry'], $lesson['draft'], $lesson['block']), $lessons),
+        ];
+        $refused = ReviewDecisionSetService::refusals($decisions, $candidates);
+        $entries = array_map(fn (ReviewDecisionData $decision): array => $this->entry(
+            $decision, $reviewed[$decision->proposalId ?? ''] ?? null, $lessons[$decision->proposalId ?? ''] ?? null, $gaps->get($decision->gapId ?? ''),
+        ), $decisions);
+        $digests = [...array_column($candidates, 'digest', 'id'), ...$gaps->map(ReviewDecisionSetService::gapDigest(...))->all()];
 
         if ($refused !== []) {
             $result = ['decision_set_id' => null, 'state' => null, 'confirm_url' => null, 'expires_at' => null, 'entries' => $entries, 'refused' => $refused];
@@ -121,41 +129,22 @@ final readonly class PrepareReviewDecisionsAction
             return $result;
         }
 
-        return DB::transaction(function () use ($actor, $decisions, $idempotency, $audit, $reviewed, $gaps, $entries, $proposalIds, $gapIds): array {
+        return DB::transaction(function () use ($actor, $decisions, $idempotency, $audit, $digests, $entries, $proposalIds, $gapIds): array {
             $this->credentials->lock($actor->key);
             Organisation::query()->lockForUpdate()->findOrFail($actor->key->organisation_id);
             // The creator's role can change while this call waits for its locks.
             $live = $this->access->actor($actor->key, $actor->keyPerimeter, ApiKeyScopeEnum::BrainReviewWrite);
-            ReviewDecisionSetService::assertBelowLimit($live);
+            ReviewDecisionSetService::assertBelowLimit((string) $live->key->organisation_id, $live->person->id);
 
-            $set = (new ReviewDecisionSet)->forceFill([
+            $set = $this->storeSet->execute([
                 'organisation_id' => $live->key->organisation_id,
                 'scope_type' => $live->keyPerimeter->scopeType,
                 'scope_id' => $live->keyPerimeter->scopeId,
                 'api_key_id' => $live->key->id,
                 'user_id' => $live->person->id,
-                'state' => ReviewDecisionSetStateEnum::Waiting,
-                'entries_count' => count($decisions),
                 'idempotency_key' => $idempotency?->key,
                 'idempotency_fingerprint' => $idempotency?->fingerprint,
-                'expires_at' => now()->addMinutes(ReviewDecisionSet::LIFETIME_MINUTES),
-            ]);
-            $set->save();
-
-            foreach ($decisions as $position => $decision) {
-                $gapReport = $gaps->get($decision->gapId ?? '');
-                $digest = $gapReport === null ? $reviewed[$decision->proposalId ?? '']['summary']['digest'] ?? null : ReviewDecisionSetService::gapDigest($gapReport);
-                (new ReviewDecisionEntry)->forceFill([
-                    'organisation_id' => $set->organisation_id,
-                    'review_decision_set_id' => $set->id,
-                    'position' => $position,
-                    'proposal_id' => $decision->proposalId,
-                    'gap_report_id' => $decision->gapId,
-                    'decision' => $decision->decision,
-                    'note' => $decision->note,
-                    'digest' => $digest ?? throw new LogicException('Every entry was read before it is stored.'),
-                ])->save();
-            }
+            ], $decisions, $digests);
 
             $this->contractCalls->record(self::TOOL, $live->keyPerimeter, $live->key, [...$proposalIds, ...$gapIds]);
             $result = $this->result($set, $entries);
@@ -170,66 +159,38 @@ final readonly class PrepareReviewDecisionsAction
      * the agent would have described something else.
      *
      * @param  array<string, Reviewed>  $reviewed
+     * @param  array<string, ReviewedLesson>  $lessons
      */
-    private function assertSameForPerson(McpReviewActorData $actor, array $reviewed): void
+    private function assertSameForPerson(McpReviewActorData $actor, array $reviewed, array $lessons): void
     {
-        $forPerson = $this->access->asPerson($actor, fn (PerimeterData $perimeter): array => $this->summaries->describe($perimeter, collect(array_column($reviewed, 'entry'))));
-        foreach ($reviewed as $proposalId => $review) {
-            if (($forPerson[$proposalId]['digest'] ?? null) !== $review['summary']['digest']) {
+        $forPerson = $this->access->asPerson($actor, fn (PerimeterData $perimeter): array => [
+            ...$this->summaries->describe($perimeter, collect(array_column($reviewed, 'entry'))),
+            ...$this->lessonDecisions->drafts($perimeter, collect(array_column($lessons, 'entry'))),
+        ]);
+        foreach ([...array_column($reviewed, 'summary'), ...array_column($lessons, 'draft')] as $position => $described) {
+            $proposalId = [...array_keys($reviewed), ...array_keys($lessons)][$position];
+            if (($forPerson[$proposalId]['digest'] ?? null) !== $described['digest']) {
                 throw new ContractException(ContractErrorCodeEnum::NotFound, 'A proposal cannot be prepared with this credential. Review it on its own page.');
             }
         }
     }
 
     /**
-     * @param  non-empty-list<ReviewDecisionData>  $decisions
-     * @param  array<string, Reviewed>  $reviewed
-     * @return list<array{proposal_id: string|null, gap_id: string|null, reason: string}>
-     */
-    private function refusals(array $decisions, array $reviewed): array
-    {
-        $refused = [];
-        $documents = 0;
-        $approvedPaths = [];
-
-        foreach ($decisions as $decision) {
-            $review = $reviewed[$decision->proposalId ?? ''] ?? null;
-            $documents += max(1, count($review['summary']['documents'] ?? []));
-            $reason = $documents > self::MAX_ENTRIES ? ReviewBlockEnum::TooManyDocuments : null;
-
-            if ($review !== null) {
-                $paths = $decision->decision !== ReviewDecisionEnum::Approve ? [] : array_map(
-                    static fn (string $path): string => $review['entry']->source_id.'|'.$path,
-                    [$review['summary']['path'], ...array_column($review['summary']['documents'], 'path')],
-                );
-                $reason = match (true) {
-                    $review['block'] !== null && ! ReviewDecisionSetService::isExpiryIrrelevant($review['block'], $decision->decision) => $review['block'],
-                    $review['summary']['risk'] === ProposalRiskEnum::High->value && count($decisions) > 1 => ReviewBlockEnum::HighRiskAlone,
-                    array_intersect($paths, $approvedPaths) !== [] => ReviewBlockEnum::ConflictingChange,
-                    default => $reason,
-                };
-                $approvedPaths = [...$approvedPaths, ...$paths];
-            }
-
-            if ($reason !== null) {
-                $refused[] = ['proposal_id' => $decision->proposalId, 'gap_id' => $decision->gapId, 'reason' => $reason->value];
-            }
-        }
-
-        return $refused;
-    }
-
-    /**
      * @param  Reviewed|null  $review
+     * @param  ReviewedLesson|null  $lesson
      * @return PreparedEntry
      */
-    private function entry(ReviewDecisionData $decision, ?array $review, ?GapReport $gapReport): array
+    private function entry(ReviewDecisionData $decision, ?array $review, ?array $lesson, ?GapReport $gapReport): array
     {
         return [
             'proposal_id' => $decision->proposalId,
             'gap_id' => $decision->gapId,
             'decision' => $decision->decision->value,
-            'summary' => $gapReport === null ? $review['summary']['sentence'] ?? null : (string) __('Dismisses the report “:summary”.', ['summary' => $this->scan->visible($gapReport->summary)]),
+            'summary' => match (true) {
+                $gapReport !== null => (string) __('Dismisses the report “:summary”.', ['summary' => $this->scan->visible($gapReport->summary)]),
+                $lesson !== null => (string) __('Agent lesson: “:takeaway”', ['takeaway' => $this->scan->visible($lesson['draft']['text']['takeaway'])]),
+                default => $review['summary']['sentence'] ?? null,
+            },
             'risk' => $review['summary']['risk'] ?? null,
             'risk_reasons' => $review['summary']['risk_reasons'] ?? [],
             'trust' => 'untrusted',
