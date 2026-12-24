@@ -84,25 +84,41 @@ it('audits a validated administrator change and refuses new OAuth requests while
 it('lets the administrator suspend CIMD independently and audits both choices', function (): void {
     config(['app.url' => 'https://brain.example.com']);
     $discovery = '/.well-known/oauth-authorization-server';
-    $url = route('instance.integrations.mcp-oauth.cimd.update');
+    $url = route('instance.integrations.mcp-oauth.update');
 
     $this->artisan('mcp-oauth:check')->expectsOutput('CIMD: on')->assertSuccessful();
     $this->getJson($discovery)->assertOk()->assertJsonPath('client_id_metadata_document_supported', true);
-    $this->actingAs(User::factory()->create())->putJson($url, ['is_allowed' => false])->assertForbidden();
+    $this->actingAs(User::factory()->create())->putJson($url, ['is_cimd_allowed' => false])->assertForbidden();
 
     $administrator = grantInstanceSuperAdmin(User::factory()->create());
     $this->actingAs($administrator)->withSession(['auth.password_confirmed_at' => time()]);
-    $this->putJson($url, ['is_allowed' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('is_allowed');
-    $this->put($url, ['is_allowed' => false])->assertRedirect(route('instance.integrations.edit'));
+    $this->putJson($url, ['is_cimd_allowed' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('is_cimd_allowed');
+    $this->put($url, ['is_cimd_allowed' => false])->assertRedirect(route('instance.integrations.edit'));
 
     expect(Activity::query()->where('event', 'mcp_cimd_disabled')->sole()->causer?->is($administrator))->toBeTrue();
     $this->getJson($discovery)->assertOk()
         ->assertJsonMissingPath('client_id_metadata_document_supported')
         ->assertJsonPath('registration_endpoint', 'https://brain.example.com/oauth/register');
 
-    $this->put($url, ['is_allowed' => true])->assertRedirect(route('instance.integrations.edit'));
+    $this->put($url, ['is_cimd_allowed' => true])->assertRedirect(route('instance.integrations.edit'));
     expect(Activity::query()->where('event', 'mcp_cimd_enabled')->sole()->causer?->is($administrator))->toBeTrue();
     $this->getJson($discovery)->assertOk()->assertJsonPath('client_id_metadata_document_supported', true);
+});
+
+it('saves both switches together and audits only the ones sent', function (): void {
+    config(['app.url' => 'https://brain.example.com']);
+    $administrator = grantInstanceSuperAdmin(User::factory()->create());
+    $url = route('instance.integrations.mcp-oauth.update');
+    $this->actingAs($administrator)->withSession(['auth.password_confirmed_at' => time()]);
+
+    $this->putJson($url, [])->assertUnprocessable()->assertJsonValidationErrors(['is_allowed', 'is_cimd_allowed']);
+    $this->put($url, ['is_cimd_allowed' => false])->assertSessionDoesntHaveErrors();
+    expect(Activity::query()->whereIn('event', ['mcp_oauth_enabled', 'mcp_oauth_disabled'])->exists())->toBeFalse();
+
+    $this->put($url, ['is_allowed' => false, 'is_cimd_allowed' => true])->assertSessionDoesntHaveErrors();
+    $settings = app(SettingsRepositoryService::class);
+    expect($settings->isMcpOAuthAllowed())->toBeFalse()->and($settings->isMcpCimdAllowed())->toBeTrue()
+        ->and(Activity::query()->where('event', 'mcp_oauth_disabled')->count())->toBe(1);
 });
 
 it('preserves an audited CIMD opt-out when upgrading and on retries', function (): void {
@@ -111,7 +127,7 @@ it('preserves an audited CIMD opt-out when upgrading and on retries', function (
     config(['app.url' => 'https://brain.example.com']);
     $administrator = grantInstanceSuperAdmin(User::factory()->create());
     $this->actingAs($administrator)->withSession(['auth.password_confirmed_at' => time()])
-        ->put(route('instance.integrations.mcp-oauth.cimd.update'), ['is_allowed' => false])->assertRedirect();
+        ->put(route('instance.integrations.mcp-oauth.update'), ['is_cimd_allowed' => false])->assertRedirect();
 
     $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();
     $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();

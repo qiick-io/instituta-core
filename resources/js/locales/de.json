@@ -162,7 +162,8 @@
         "deletePermanently": "Dauerhaft löschen",
         "pageOf": "Seite {{page}} von {{total}}",
         "export": "Exportieren",
-        "emailAddressPlaceholder": "z. B. email@example.com"
+        "emailAddressPlaceholder": "z. B. email@example.com",
+        "requiredHint": "Mit * markierte Felder sind erforderlich."
     },
     "confirmDestructive": {
         "typeToConfirm": "Tippe „{{name}}“ zur Bestätigung"
@@ -289,8 +290,8 @@
             "passkeysEmpty": "Noch keine Passkeys registriert.",
             "description": "Verwalte dein Passwort, deine Passkeys und die Zwei-Faktor-Authentifizierung.",
             "savePassword": "Passwort speichern",
-            "passkeyNamePlaceholder": "z. B. MacBook Pro, iPhone",
-            "passkeyRemoveFailed": "Der Passkey konnte nicht entfernt werden."
+            "passkeyRemoveFailed": "Der Passkey konnte nicht entfernt werden.",
+            "passkeyNameHint": "Ein Name hilft dir, diesen Passkey später zu erkennen."
         },
         "connectedApps": {
             "description": "Prüfe, welchen Apps du Zugriff auf Instituta erteilt hast.",
@@ -1354,7 +1355,6 @@
             "publishing": {
                 "requests": "Anfragen zur nativen Quellenrichtlinie",
                 "password": "Aktuelles Passwort",
-                "sourceName": "Gib {{name}} ein, um höheres Vertrauen zu bestätigen",
                 "share": "Freigabe aktivieren",
                 "unshare": "Freigabe deaktivieren",
                 "rejectPolicy": "Anfrage ablehnen",
@@ -1543,13 +1543,19 @@
                         "promoted_to_rule": "Eine Regel hat diesen Lernhinweis ersetzt. Er wird nicht mehr abgerufen. Abgeschlossen am (UTC):",
                         "fixed_at_source": "Die Ursache wurde an der Quelle behoben. Dieser Lernhinweis wird nicht mehr abgerufen. Abgeschlossen am (UTC):"
                     },
-                    "soleReviewer": "Von der einzigen prüfberechtigten Person abgeschlossen, ohne die Vorgabe zweier Verantwortlicher."
+                    "soleReviewer": "Von der einzigen prüfberechtigten Person abgeschlossen, ohne die Vorgabe zweier Verantwortlicher.",
+                    "how": "Wie er endet",
+                    "description": "Halte fest, was diesen Lernhinweis ersetzt, oder melde, dass er einer Regel widerspricht."
                 },
                 "repeats": {
                     "title": "Veröffentlichte Lernhinweise zu einer ähnlichen Situation",
                     "hint": "Beschreibt dieser Entwurf denselben Fehler, zählen Sie seine Aufgaben als Wiederholung. Der Entwurf wird abgelehnt und sein Text gelöscht.",
                     "count": "Ablehnen und als Wiederholung zählen",
                     "countLabel": "Diesen Entwurf ablehnen und als Wiederholung zählen von: {{takeaway}}"
+                },
+                "resume": {
+                    "open": "Abruf fortsetzen",
+                    "description": "Beim Fortsetzen genehmigst du den Lernhinweis erneut, sodass Agenten ihn erhalten können."
                 }
             },
             "citationsHeading": "Zitierte Quellen",
@@ -2005,7 +2011,10 @@
             "editTitle": "Rolle bearbeiten",
             "editHead": "{{name}} bearbeiten",
             "readOnlyHint": "Integrierte Rolle, schreibgeschützt: Ihre Berechtigungen kommen mit Excubia.",
-            "adminPermissions": "Admin-Berechtigungen"
+            "adminPermissions": "Admin-Berechtigungen",
+            "allPermissions": "Alle Berechtigungen dieser Gruppe",
+            "save": "Rolle speichern",
+            "create": "Rolle erstellen"
         }
     },
     "permissions": {
@@ -2596,7 +2605,9 @@
             "brainAccess": "Gehirn-Zugriff",
             "noBrainAccess": "Kein Gehirn-Zugriff",
             "brainRole": "Rolle im Gehirn",
-            "brainAccessHint": "Jedes Mitglied erhält diesen Zugriff auf die Organisation oder den Kunden. Ein eigener Zugriff der Person bleibt und addiert sich dazu."
+            "brainAccessHint": "Jedes Mitglied erhält diesen Zugriff auf die Organisation oder den Kunden. Ein eigener Zugriff der Person bleibt und addiert sich dazu.",
+            "save": "Gruppe speichern",
+            "create": "Gruppe erstellen"
         }
     },
     "filterBar": {

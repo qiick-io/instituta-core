@@ -2,6 +2,7 @@ import { useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import BrainAreasController from '@/actions/App/Http/Controllers/Brain/BrainAreasController';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -70,16 +71,7 @@ export function ManageAreasDialog({ organisation_id, areas }: ManageableAreas) {
                 </Button>
             </DialogTrigger>
             <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>
-                        {t('dashboard.manageAreas.title')}
-                    </DialogTitle>
-                    <DialogDescription>
-                        {t('dashboard.manageAreas.description')}
-                    </DialogDescription>
-                </DialogHeader>
                 <form
-                    className="grid gap-6"
                     noValidate
                     onSubmit={(event) => {
                         event.preventDefault();
@@ -98,6 +90,14 @@ export function ManageAreasDialog({ organisation_id, areas }: ManageableAreas) {
                         );
                     }}
                 >
+                    <DialogHeader>
+                        <DialogTitle>
+                            {t('dashboard.manageAreas.title')}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {t('dashboard.manageAreas.description')}
+                        </DialogDescription>
+                    </DialogHeader>
                     <FieldGroup className="gap-4">
                         <Field>
                             <FieldLabel htmlFor="manage_area_key">
@@ -163,18 +163,15 @@ export function ManageAreasDialog({ organisation_id, areas }: ManageableAreas) {
                         </Field>
                     </FieldGroup>
                     <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => changeOpen(false)}
-                        >
-                            {t('common.cancel')}
-                        </Button>
-                        <Button type="submit" disabled={form.processing}>
-                            {isNew
-                                ? t('dashboard.manageAreas.create')
-                                : t('dashboard.manageAreas.rename')}
-                        </Button>
+                        <FormFooterActions
+                            primaryLabel={
+                                isNew
+                                    ? t('dashboard.manageAreas.create')
+                                    : t('dashboard.manageAreas.rename')
+                            }
+                            isProcessing={form.processing}
+                            onCancel={() => changeOpen(false)}
+                        />
                     </DialogFooter>
                 </form>
             </DialogContent>

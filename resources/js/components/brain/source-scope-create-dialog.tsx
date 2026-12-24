@@ -3,7 +3,7 @@ import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import ClientsController from '@/actions/App/Http/Controllers/Brain/ClientsController';
 import ClientProductsController from '@/actions/App/Http/Controllers/Brain/ClientProductsController';
-import { Button } from '@/components/ui/button';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import {
     Dialog,
     DialogContent,
@@ -97,14 +97,6 @@ export function SourceScopeCreateDialog({
                 onOpenAutoFocus={onOpenAutoFocus}
                 onCloseAutoFocus={onCloseAutoFocus}
             >
-                <DialogHeader>
-                    <DialogTitle>{t(`${group}.createTitle`)}</DialogTitle>
-                    <DialogDescription>
-                        {t(`${group}.createDescription`, {
-                            client: company?.name,
-                        })}
-                    </DialogDescription>
-                </DialogHeader>
                 <form
                     onSubmit={(event) => {
                         event.preventDefault();
@@ -114,6 +106,14 @@ export function SourceScopeCreateDialog({
                         }
                     }}
                 >
+                    <DialogHeader>
+                        <DialogTitle>{t(`${group}.createTitle`)}</DialogTitle>
+                        <DialogDescription>
+                            {t(`${group}.createDescription`, {
+                                client: company?.name,
+                            })}
+                        </DialogDescription>
+                    </DialogHeader>
                     <FieldGroup>
                         <Field
                             data-invalid={
@@ -179,18 +179,12 @@ export function SourceScopeCreateDialog({
                             </FieldError>
                         </Field>
                     </FieldGroup>
-                    <DialogFooter className="mt-4">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            disabled={form.processing}
-                            onClick={onClose}
-                        >
-                            {t('common.cancel')}
-                        </Button>
-                        <Button type="submit" disabled={form.processing}>
-                            {t(`${group}.saveCreate`)}
-                        </Button>
+                    <DialogFooter>
+                        <FormFooterActions
+                            primaryLabel={t(`${group}.saveCreate`)}
+                            isProcessing={form.processing}
+                            onCancel={onClose}
+                        />
                     </DialogFooter>
                 </form>
             </DialogContent>

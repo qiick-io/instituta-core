@@ -2,6 +2,7 @@ import { useForm } from '@inertiajs/react';
 import { Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import { Button } from '@/components/ui/button';
 import {
     DrawerBody,
@@ -514,13 +515,12 @@ export function ProposeChangeDrawer({
                     </FieldGroup>
                 </DrawerBody>
 
-                <DrawerFooter className="flex flex-row justify-end gap-2">
-                    <Button type="button" variant="outline" onClick={onCancel}>
-                        {t('common.cancel')}
-                    </Button>
-                    <Button type="submit" disabled={form.processing}>
-                        {t('brain.propose.submit')}
-                    </Button>
+                <DrawerFooter>
+                    <FormFooterActions
+                        primaryLabel={t('brain.propose.submit')}
+                        isProcessing={form.processing}
+                        onCancel={onCancel}
+                    />
                 </DrawerFooter>
             </form>
         </DrawerContent>
