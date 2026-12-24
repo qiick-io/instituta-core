@@ -24,7 +24,7 @@ use Illuminate\Database\Eloquent\Collection;
  */
 final readonly class AgentLessonSettingsService
 {
-    public function __construct(private BrainGrantService $grants) {}
+    public function __construct(private BrainGrantService $grants, private PerimeterScopeColumnsService $scopeColumns) {}
 
     /** @return list<string> Every lesson setting key. */
     public static function keys(): array
@@ -48,19 +48,19 @@ final readonly class AgentLessonSettingsService
 
     public function forProduct(string $organisationId, string $productId): AgentLessonSettingsData
     {
-        $product = $this->product($organisationId, $productId);
+        $chain = $this->productChain($organisationId, $productId);
 
         // A product outside the organisation never falls back to defaults that are on.
-        return AgentLessonSettingsData::fromValues($product === null
+        return AgentLessonSettingsData::fromValues($chain === null
             ? array_fill_keys(self::switches(), false)
-            : array_column($this->resolve($product), 'value', 'key'));
+            : array_column($this->resolveChain($chain), 'value', 'key'));
     }
 
     public function isEnabled(string $organisationId, string $productId, string $key): bool
     {
-        $product = $this->product($organisationId, $productId);
+        $chain = $this->productChain($organisationId, $productId);
 
-        return $product !== null && $this->resolve($product)[$key]['value'] === true;
+        return $chain !== null && $this->resolveChain($chain)[$key]['value'] === true;
     }
 
     /**
@@ -70,9 +70,17 @@ final readonly class AgentLessonSettingsService
      */
     public function resolve(Organisation|Company|Product $scope): array
     {
-        $chain = $this->chain($scope);
+        return $this->resolveChain($this->chain($scope));
+    }
+
+    /**
+     * @param  non-empty-list<string>  $chain  Scope IDs, nearest first. The last one is the organisation.
+     * @return array<string, array{key: string, value: bool|int, is_inherited: bool}>
+     */
+    private function resolveChain(array $chain): array
+    {
         $stored = [];
-        foreach ($this->stored(self::organisationId($scope))->whereIn('scope_id', $chain)->get(['scope_id', 'key', 'value']) as $setting) {
+        foreach ($this->stored(array_last($chain))->whereIn('scope_id', $chain)->get(['scope_id', 'key', 'value']) as $setting) {
             $stored[$setting->scope_id][$setting->key] = $setting->value;
         }
 
@@ -90,7 +98,7 @@ final readonly class AgentLessonSettingsService
                     break;
                 }
             }
-            $resolved[$key] = ['key' => $key, 'value' => $value, 'is_inherited' => ! isset($stored[$scope->id][$key])];
+            $resolved[$key] = ['key' => $key, 'value' => $value, 'is_inherited' => ! isset($stored[$chain[0]][$key])];
         }
 
         return $resolved;
@@ -194,13 +202,15 @@ final readonly class AgentLessonSettingsService
         ];
     }
 
-    private function product(string $organisationId, string $productId): ?Product
+    /** @return non-empty-list<string>|null Null for a product outside the organisation. */
+    private function productChain(string $organisationId, string $productId): ?array
     {
-        return Product::query()->useWritePdo()->whereKey($productId)
-            ->whereIn('company_id', Company::query()->select('id')->where('organisation_id', $organisationId))->first();
+        [$owner, $companyId] = $this->scopeColumns->remembered(ScopeTypeEnum::Product, $productId);
+
+        return $owner === $organisationId && $companyId !== null ? [$productId, $companyId, $owner] : null;
     }
 
-    /** @return list<string> Scope IDs, nearest first. UUIDs, so they cannot collide between scope types. */
+    /** @return non-empty-list<string> Scope IDs, nearest first. UUIDs, so they cannot collide between scope types. */
     private function chain(Organisation|Company|Product $scope): array
     {
         return match (true) {

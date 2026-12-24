@@ -10,10 +10,13 @@ import {
 
 /** The answer a reviewer must give before a lesson can be recalled. */
 export function LessonCheckChoice({
+    id = 'lesson_check',
     value,
     onChange,
     error,
 }: {
+    /** Set it when a page asks about several lessons. */
+    id?: string;
     value: boolean | null;
     onChange: (value: boolean | null) => void;
     error?: string;
@@ -22,7 +25,7 @@ export function LessonCheckChoice({
 
     return (
         <Field data-invalid={error ? true : undefined}>
-            <FieldLabel htmlFor="lesson_check">
+            <FieldLabel htmlFor={id}>
                 {t('brain.proposals.lesson.removesCheck')} *
             </FieldLabel>
             <Select
@@ -31,9 +34,9 @@ export function LessonCheckChoice({
                 onValueChange={(selected) => onChange(selected === 'true')}
             >
                 <SelectTrigger
-                    id="lesson_check"
+                    id={id}
                     aria-invalid={Boolean(error)}
-                    aria-describedby={error ? 'lesson-check-error' : undefined}
+                    aria-describedby={error ? `${id}-error` : undefined}
                 >
                     <SelectValue
                         placeholder={t('brain.proposals.lesson.chooseCheck')}
@@ -48,7 +51,7 @@ export function LessonCheckChoice({
                     </SelectItem>
                 </SelectContent>
             </Select>
-            <FieldError id="lesson-check-error">{error}</FieldError>
+            <FieldError id={`${id}-error`}>{error}</FieldError>
         </Field>
     );
 }

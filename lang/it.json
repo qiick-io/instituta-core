@@ -82,5 +82,9 @@
     "Invites one person to :scope with the roles: :roles.": "Invita una persona in :scope con i ruoli: :roles.",
     "Changes the roles of :name from “:before” to “:after”.": "Cambia i ruoli di :name da “:before” a “:after”.",
     "Changes the permissions of the role “:role”. Adds: :added. Removes: :removed.": "Cambia i permessi del ruolo “:role”. Aggiunge: :added. Rimuove: :removed.",
-    "Shortens the activity log and deletes older entries for good: :changes.": "Accorcia il registro attività ed elimina definitivamente le voci più vecchie: :changes."
+    "Shortens the activity log and deletes older entries for good: :changes.": "Accorcia il registro attività ed elimina definitivamente le voci più vecchie: :changes.",
+    "Agent lesson: “:takeaway”": "Lezione degli agenti: “:takeaway”",
+    "Select at most :max proposals at once.": "Seleziona al massimo :max proposte alla volta.",
+    "Say for each lesson you approve whether it removes a check or step, and explain any removal.": "Indica per ogni lezione che approvi se elimina un controllo o un passaggio e spiega ogni eliminazione.",
+    "You can no longer decide proposals in this scope.": "Non puoi più decidere sulle proposte in questo ambito."
 }

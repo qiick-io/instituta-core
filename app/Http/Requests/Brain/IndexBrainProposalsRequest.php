@@ -30,6 +30,7 @@ final class IndexBrainProposalsRequest extends FormRequest
             'status' => ['nullable', 'string', 'max:32'],
             'search' => ['nullable', 'string'],
             'risk' => ['nullable', 'string', 'max:32'],
+            'type' => ['nullable', 'string', 'max:32'],
         ];
     }
 
@@ -45,6 +46,16 @@ final class IndexBrainProposalsRequest extends FormRequest
         }
 
         return ProposalStatusEnum::Open;
+    }
+
+    /** True for lessons only, false for everything else, null for both. */
+    public function lessonFilter(): ?bool
+    {
+        return match ($this->string('type')->toString()) {
+            'lesson' => true,
+            'change' => false,
+            default => null,
+        };
     }
 
     /** Risk describes a waiting change, so the filter applies to open proposals only. */

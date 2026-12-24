@@ -89,7 +89,7 @@ final readonly class McpAgentBriefingService
         }
 
         // The switches are cached for the product, but what can be saved depends on this key.
-        $duties['how'] = rtrim($duties['how'].' '.$this->records->help($perimeter));
+        $duties['how'] = rtrim($duties['how'].' '.$this->records->saveHelp($perimeter));
 
         return $duties;
     }

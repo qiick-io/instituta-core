@@ -100,7 +100,7 @@ final readonly class PrepareAdminChangesAction
             return $open;
         }
 
-        ReviewDecisionSetService::assertBelowLimit($actor);
+        ReviewDecisionSetService::assertBelowLimit((string) $actor->key->organisation_id, $actor->person->id);
         $set = (new ReviewDecisionSet)->forceFill([
             'organisation_id' => $actor->key->organisation_id,
             'scope_type' => $actor->keyPerimeter->scopeType,

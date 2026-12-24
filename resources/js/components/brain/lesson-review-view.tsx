@@ -249,7 +249,7 @@ function LessonGroupView({
 }
 
 /** Shows the exact lesson fields as evidence for human review. */
-function LessonReviewView({ lesson }: { lesson: LessonReview }) {
+export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
     const { t } = useTranslation();
 
     return (

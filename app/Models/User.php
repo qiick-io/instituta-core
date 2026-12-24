@@ -99,8 +99,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public const array NAME_RULES = ['string', 'max:255', 'not_regex:/[\p{Cc}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u'];
 
     /**
-     * Records when the email and username became this account's. Pending invitations this user issued
-     * die with the account (R3 / R4).
+     * Records when the email and username became this account's, and asks to verify a changed email.
+     * Pending invitations this user issued die with the account (R3 / R4).
      */
     protected static function booted(): void
     {
@@ -113,7 +113,19 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             }
         });
 
+        // Every write path: the new address is unproven until its owner opens the link sent there.
+        static::updating(function (User $user): void {
+            if ($user->isDirty('email')) {
+                $user->email_verified_at = null;
+            }
+        });
+
         static::updated(function (User $user): void {
+            if ($user->wasChanged('email')) {
+                // The change is saved: a mail server that is down must not turn it into an error.
+                $user->getConnection()->afterCommit(fn () => rescue(fn () => $user->sendEmailVerificationNotification()));
+            }
+
             if ($user->wasChanged(['first_name', 'last_name'])) {
                 $user->principals()->where('type', Principal::HUMAN_TYPE)->get()
                     ->each(static fn (Principal $principal): bool => $principal->update(['name' => $user->name]));

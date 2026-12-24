@@ -33,6 +33,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_23_090000_add_brain_value_dashboard.php',
         '2026_12_23_140000_add_resumable_account_erasure.php',
         '2026_12_23_180000_add_admin_changes_to_review_decisions.php',
+        '2026_12_24_110000_add_browser_origin_to_review_decision_sets.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
