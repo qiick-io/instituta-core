@@ -112,7 +112,7 @@ final readonly class ApplyMcpSettingsChangeAction
             }
 
             $current = $field === null ? $instance[$change['key']] : $before[$target][$change['key']]['value'];
-            if (! $isReplay && $current !== $change['value'] && $current !== $change['expected_value'] && ! self::isAlreadyInherited($change, $before[$target] ?? [])) {
+            if (! $isReplay && $current !== $change['expected_value'] && ! ($field === null ? $current === $change['value'] : $this->isInPlace($change, $before[$target][$change['key']], $scopes[$target]))) {
                 throw new ContractException(ContractErrorCodeEnum::StaleBase, 'A setting changed since it was read. Read the settings again with instituta_admin.');
             }
         }
@@ -174,14 +174,17 @@ final readonly class ApplyMcpSettingsChangeAction
     }
 
     /**
-     * A repeated reset finds nothing to do, whatever value the agent expected.
+     * A repeated change finds nothing to write, whatever value the agent expected. Storing a value that
+     * was only inherited, or removing values below, is a write and needs the current value.
      *
      * @param  SettingChange  $change
-     * @param  array<string, array{key: string, value: bool|int, is_inherited: bool}>  $before
+     * @param  array{key: string, value: bool|int, is_inherited: bool}  $before
      */
-    private static function isAlreadyInherited(array $change, array $before): bool
+    private function isInPlace(array $change, array $before, Organisation|Company|Product $scope): bool
     {
-        return $change['value'] === null && ($before[$change['key']]['is_inherited'] ?? false);
+        $isStored = $change['value'] === null ? $before['is_inherited'] : ! $before['is_inherited'] && $before['value'] === $change['value'];
+
+        return $isStored && (! ($change['apply_below'] ?? false) || $this->lessons->overridesBelow($scope)->where('key', $change['key'])->isEmpty());
     }
 
     /** @return array<string, bool|int|string|null> */

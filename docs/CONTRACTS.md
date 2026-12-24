@@ -391,7 +391,7 @@ A new lesson draft returns `quota_exceeded` at any of these limits, with or with
 | Drafts in 24 hours, per submitter or key issuer in all products | 10 |
 | Drafts in 24 hours, per organisation | 20 |
 
-The prose filter rejects known patterns such as overt policy overrides and role markers. It also refuses a credential quoted inside a sentence, such as `API_KEY=…`, `password: …` or a bearer token. API keys of Instituta, Excubia, Signaculum and Externa and common vendor tokens are refused in every proposal. Mask the value as `[redacted]` or `***`. Mandatory human review is the security boundary for the lesson's meaning. See the [lesson capture threat model](threat-model.md#agent-lesson-capture).
+The prose filter rejects known patterns such as overt policy overrides and role markers. It also refuses words that mix Latin letters with Cyrillic or look-alike Greek ones, blank Braille patterns and private-use characters. Whole words in another script are fine. It also refuses a credential quoted inside a sentence, such as `API_KEY=…`, `password: …` or a bearer token. API keys of Instituta, Excubia, Signaculum and Externa and common vendor tokens are refused in every proposal. Mask the value as `[redacted]` or `***`. Mandatory human review is the security boundary for the lesson's meaning. See the [lesson capture threat model](threat-model.md#agent-lesson-capture).
 
 **Lesson endings.** A signed-in reviewer can close a published lesson in the web review: a rule replaces it, or its cause was fixed at the source. A closed lesson leaves context and exact reads from the next request, including pinned sessions and historical versions, and cannot be reopened. No API key, MCP tool or REST endpoint can close a lesson or write its rule.
 
@@ -624,7 +624,7 @@ It returns `kind`, `id` (null for an area), `name`, `slug`, `previous_name`, `al
 
 **Both tools**
 
-- `expected_name` or `expected_value` that no longer matches returns `stale_base` and changes nothing. A value that is already in place succeeds.
+- `expected_name` or `expected_value` that no longer matches returns `stale_base` and changes nothing. A change that has nothing left to write succeeds. Storing a value that was only inherited, or `apply_below` with own values below, is a write and needs the current value.
 - An `Idempotency-Key` header with a UUID makes a call retryable for that credential. A retry returns the current state and never applies the change again. Different arguments return `idempotency_payload_mismatch`. Without the header, an identical `create` by the same credential within 24 hours returns the record with `already_exists: true`.
 - Limits, for each key and each creator: 10 calls per minute per tool, and 50 `create` calls per day. A limit returns `rate_limited`.
 - The change, its activity entry and its retry binding are saved together or not at all. Refused calls are recorded too. An entry has the tool, outcome, credential, creator, record IDs and setting keys, and never submitted text.
