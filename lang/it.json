@@ -87,5 +87,6 @@
     "Select at most :max proposals at once.": "Seleziona al massimo :max proposte alla volta.",
     "Say for each lesson you approve whether it removes a check or step, and explain any removal.": "Indica per ogni lezione che approvi se elimina un controllo o un passaggio e spiega ogni eliminazione.",
     "You can no longer decide proposals in this scope.": "Non puoi più decidere sulle proposte in questo ambito.",
-    "The settings changed after you opened this page. Reload the page, check the values and save again.": "Le impostazioni sono cambiate dopo che hai aperto questa pagina. Ricarica la pagina, controlla i valori e salva di nuovo."
+    "The settings changed after you opened this page. Reload the page, check the values and save again.": "Le impostazioni sono cambiate dopo che hai aperto questa pagina. Ricarica la pagina, controlla i valori e salva di nuovo.",
+    "Open Instituta to check the prepared decisions. Nothing is applied until you confirm there.": "Apri Instituta per controllare le decisioni preparate. Nulla viene applicato finché non confermi lì."
 }

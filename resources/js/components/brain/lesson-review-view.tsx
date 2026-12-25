@@ -1,6 +1,7 @@
 import { Form, Link, router } from '@inertiajs/react';
 import { Pause } from 'lucide-react';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     LessonEndingDrawer,
@@ -41,6 +42,31 @@ type PublishedLesson = Pick<LessonReview, 'situation' | 'takeaway'> & {
     id: string;
 };
 
+/** What agents receive once the lesson is approved, set apart from the rest of its text. */
+export function LessonTakeaway({
+    id,
+    takeaway,
+}: {
+    id?: string;
+    takeaway: string;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <div className="rounded-lg bg-muted px-3 py-2 text-sm">
+            <p className="text-xs text-muted-foreground">
+                {t('brain.proposals.lesson.recall')}
+            </p>
+            <blockquote
+                id={id}
+                className="font-medium wrap-anywhere whitespace-pre-wrap"
+            >
+                {takeaway}
+            </blockquote>
+        </div>
+    );
+}
+
 /** The stored lesson text, always quoted. */
 function LessonFields({
     lesson,
@@ -48,62 +74,58 @@ function LessonFields({
     lesson: Omit<LessonReview, 'evidence' | 'review_hash'>;
 }) {
     const { t } = useTranslation();
+    const facts: [label: string, value: ReactNode][] = [
+        [
+            t('brain.proposals.lesson.activity'),
+            t(`brain.proposals.lesson.activities.${lesson.activity_type}`),
+        ],
+        [
+            t('brain.proposals.lesson.outcome'),
+            t(`brain.proposals.lesson.outcomes.${lesson.outcome_kind}`),
+        ],
+        [
+            t('brain.proposals.lesson.product'),
+            lesson.product_name ?? lesson.scope.product_id,
+        ],
+        [
+            t('brain.proposals.lesson.expiry'),
+            <time key="expiry" dateTime={lesson.expires_at}>
+                {formatDateTime(lesson.expires_at)}
+            </time>,
+        ],
+    ];
+    const quotes: [label: string, text: string][] = [
+        [t('brain.proposals.lesson.situation'), lesson.situation],
+        [t('brain.proposals.lesson.whatHappened'), lesson.what_happened],
+    ];
 
     return (
-        <dl className="space-y-3 text-sm">
-            <div>
-                <dt>{t('brain.proposals.lesson.activity')}</dt>
-                <dd>
-                    {t(
-                        `brain.proposals.lesson.activities.${lesson.activity_type}`,
-                    )}
-                </dd>
-            </div>
-            <div>
-                <dt>{t('brain.proposals.lesson.outcome')}</dt>
-                <dd>
-                    {t(
-                        `brain.proposals.lesson.outcomes.${lesson.outcome_kind}`,
-                    )}
-                </dd>
-            </div>
-            <div>
-                <dt>{t('brain.proposals.lesson.product')}</dt>
-                <dd>{lesson.product_name ?? lesson.scope.product_id}</dd>
-            </div>
-            <div>
-                <dt>{t('brain.proposals.lesson.expiry')}</dt>
-                <dd>
-                    <time dateTime={lesson.expires_at}>
-                        {formatDateTime(lesson.expires_at)}
-                    </time>
-                </dd>
-            </div>
-            <div>
-                <dt>{t('brain.proposals.lesson.situation')}</dt>
-                <dd>
-                    <blockquote className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap">
-                        {lesson.situation}
-                    </blockquote>
-                </dd>
-            </div>
-            <div>
-                <dt>{t('brain.proposals.lesson.whatHappened')}</dt>
-                <dd>
-                    <blockquote className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap">
-                        {lesson.what_happened}
-                    </blockquote>
-                </dd>
-            </div>
-            <div>
-                <dt>{t('brain.proposals.lesson.recall')}</dt>
-                <dd>
-                    <blockquote className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap">
-                        {lesson.takeaway}
-                    </blockquote>
-                </dd>
-            </div>
-        </dl>
+        <div className="space-y-3 text-sm">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 lg:grid-cols-4">
+                {facts.map(([label, value]) => (
+                    <div key={label} className="min-w-0">
+                        <dt className="text-xs text-muted-foreground">
+                            {label}
+                        </dt>
+                        <dd className="wrap-anywhere">{value}</dd>
+                    </div>
+                ))}
+            </dl>
+            <dl className="grid gap-x-4 gap-y-3 md:grid-cols-2">
+                {quotes.map(([label, text]) => (
+                    <div key={label} className="min-w-0">
+                        <dt className="text-xs text-muted-foreground">
+                            {label}
+                        </dt>
+                        <dd>
+                            <blockquote className="wrap-anywhere whitespace-pre-wrap">
+                                {text}
+                            </blockquote>
+                        </dd>
+                    </div>
+                ))}
+            </dl>
+        </div>
     );
 }
 
@@ -128,6 +150,7 @@ function SimilarLessons({ similar }: { similar: LessonGroup['similar'] }) {
                         className="space-y-3 rounded-xl border border-sidebar-border/70 p-3 dark:border-sidebar-border"
                     >
                         <LessonFields lesson={draft} />
+                        <LessonTakeaway takeaway={draft.takeaway} />
                         <Button asChild variant="outline" size="sm">
                             <Link
                                 href={show(draft.proposal_id)}
@@ -250,32 +273,23 @@ function LessonGroupView({
     );
 }
 
-/** Shows the exact lesson fields as evidence for human review. */
-export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
+/** Everything about a lesson except its takeaway, with the records that support it. */
+export function LessonDetails({ lesson }: { lesson: LessonReview }) {
     const { t } = useTranslation();
 
     return (
-        <section
-            className="space-y-2"
-            aria-label={t('brain.proposals.lesson.review')}
-        >
-            <h2 className="text-sm font-medium">
-                {t('brain.proposals.lesson.review')}
-            </h2>
-            <p className="text-xs text-muted-foreground">
-                {t('brain.proposals.lesson.evidence')}
-            </p>
+        <>
             <LessonFields lesson={lesson} />
             {lesson.evidence ? (
-                <div className="space-y-1 text-sm">
-                    <p className="font-medium">
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                    <p className="text-muted-foreground">
                         {t('brain.proposals.lesson.taskRecords')}
                     </p>
-                    <ul className="space-y-1">
+                    <ul className="flex flex-wrap gap-x-3 gap-y-1">
                         {lesson.evidence.map((record) => (
                             <li key={record.href}>
                                 <a
-                                    className="underline underline-offset-4"
+                                    className="wrap-anywhere underline underline-offset-4"
                                     href={record.href}
                                     target="_blank"
                                     rel="noreferrer"
@@ -287,6 +301,27 @@ export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
                     </ul>
                 </div>
             ) : null}
+        </>
+    );
+}
+
+/** Shows the exact lesson fields as evidence for human review. */
+export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
+    const { t } = useTranslation();
+
+    return (
+        <section
+            className="space-y-3"
+            aria-label={t('brain.proposals.lesson.review')}
+        >
+            <h2 className="text-sm font-medium">
+                {t('brain.proposals.lesson.review')}
+            </h2>
+            <LessonTakeaway takeaway={lesson.takeaway} />
+            <LessonDetails lesson={lesson} />
+            <p className="text-xs text-muted-foreground">
+                {t('brain.proposals.lesson.evidence')}
+            </p>
         </section>
     );
 }

@@ -46,6 +46,10 @@ it('confirms what the agent prepared with one second factor', function (string $
 
     $page->assertSee('Approve 2, reject 1, and dismiss 1')
         ->assertSee('Creates “hours.md”.')
+        ->assertSee('4 of 4 selected')
+        // The line says what happens. The text and the agent's note open under it.
+        ->assertDontSee('Note prepared by the agent')
+        ->click('li:has-text("hours.md") button:has-text("Details")')
         ->assertSee('Medium risk')
         ->assertSee('https://hours.example.test')
         ->assertSee('Note prepared by the agent')

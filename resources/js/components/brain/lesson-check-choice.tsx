@@ -11,14 +11,17 @@ import {
 /** The answer a reviewer must give before a lesson can be recalled. */
 export function LessonCheckChoice({
     id = 'lesson_check',
+    label,
     value,
     onChange,
     error,
 }: {
     /** Set it when a page asks about several lessons. */
     id?: string;
+    /** Set it when one answer covers several lessons. */
+    label?: string;
     value: boolean | null;
-    onChange: (value: boolean | null) => void;
+    onChange: (value: boolean) => void;
     error?: string;
 }) {
     const { t } = useTranslation();
@@ -26,7 +29,7 @@ export function LessonCheckChoice({
     return (
         <Field data-invalid={error ? true : undefined}>
             <FieldLabel htmlFor={id}>
-                {t('brain.proposals.lesson.removesCheck')} *
+                {label ?? t('brain.proposals.lesson.removesCheck')} *
             </FieldLabel>
             <Select
                 required

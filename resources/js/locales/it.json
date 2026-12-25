@@ -2651,8 +2651,14 @@
                 }
             },
             "answerLessons": "Rispondi per ogni lezione",
-            "lessonHint": "Leggi la lezione e apri i suoi record, poi spuntala. Gli agenti ricevono la sua indicazione solo se la approvi.",
-            "lessonNote": "Quale controllo o passaggio elimina, e perché è giusto?"
+            "lessonNote": "Quale controllo o passaggio elimina, e perché è giusto?",
+            "details": "Dettagli",
+            "selected": "{{selected}} di {{total}} selezionate",
+            "allLessonsCheck": "Le lezioni che approvi eliminano una verifica o un passaggio?",
+            "allLessonsHint": "Vale per ogni lezione selezionata senza una risposta propria. Le lezioni segnalate dal tuo agente richiedono una risposta propria. Apri i dettagli di una lezione per rispondere solo per quella.",
+            "lessonFor": "Lezione degli agenti per {{product}}",
+            "explainCheck": "Spiega il controllo eliminato",
+            "markedRemovingCheck": "Il tuo agente dice che elimina un controllo"
         },
         "bulk": {
             "approve": "Approva",
