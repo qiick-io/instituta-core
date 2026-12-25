@@ -692,7 +692,7 @@
                 "review_by": "2027-03-01"
             },
             "F25": {
-                "reason": "Permanent exception for URL::forceHttps(app()->isProduction()): the Docker quick start runs with APP_ENV=production on http://localhost:8080, and forced https links would break it. Behind a TLS proxy, APP_URL and TRUSTED_PROXIES give https URLs. The review date is the end of 1.x support; the checker needs one. Still open and not covered by the exception: the test setup does not call Process::preventStrayProcesses() (instituta-core#488).",
+                "reason": "Permanent exception for URL::forceHttps(app()->isProduction()): the Docker quick start runs with APP_ENV=production on http://localhost:8080, and forced https links would break it. Behind a TLS proxy, APP_URL and TRUSTED_PROXIES give https URLs. The review date is the end of 1.x support; the checker needs one. The other F25 calls are in place.",
                 "decision": "knowledge/decisions/2026-12-25-excubia-1-0-choices",
                 "review_by": "2028-03-17"
             },
