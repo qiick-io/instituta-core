@@ -14,6 +14,10 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## MariaDB
+
+MariaDB is not supported for search and context until after 1.0, because it has no keyword search driver. The upgrade runs, but search and `instituta_context` keep answering `search_unsupported`. Lessons can be approved there but do not arrive with the context. Run `php artisan instituta:check` to see whether this applies to your connection. For search and context, use SQLite, PostgreSQL or MySQL.
+
 ## Editor and trash folders
 
 Syncs no longer read `.obsidian/`, `.trash/` and the settings folders of other editors. The first sync after the upgrade removes their live items, but the text stays in the history. After that sync, run `php artisan instituta:purge-skipped-folders` to list what came from [the skipped folders](FORMAT.md#21-what-is-never-ingested). It asks before it removes the items, their history and their entries in the change feed. In a console without prompts it only lists, and `--force` removes. The files in the repositories stay as they are. Copies of images and documents stay in the private file storage, where no page links to them. Revoke any key or token that was in a listed file.

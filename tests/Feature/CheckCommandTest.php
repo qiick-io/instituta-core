@@ -116,3 +116,17 @@ it('rejects a MariaDB JSON column replaced with unchecked longtext', function ()
         ->expectsOutputToContain('Column [proposals.frontmatter_changes] has type [longtext], expected [json].')
         ->assertFailed();
 });
+
+it('warns that search and context are not supported on MariaDB only', function (): void {
+    $connection = DB::connection();
+    $warning = 'MariaDB is not supported for search and context until after 1.0';
+    $command = $this->artisan('instituta:check');
+
+    if ($connection instanceof MySqlConnection && $connection->isMaria()) {
+        $command->expectsOutputToContain($warning);
+    } else {
+        $command->doesntExpectOutputToContain($warning);
+    }
+
+    $command->assertSuccessful();
+});

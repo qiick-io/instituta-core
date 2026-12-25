@@ -86,6 +86,8 @@ Submit writes through **proposals** with `brain:write` on the key. Eligible nati
 | `pgsql`  | `tsvector` + GIN   | Reference driver (PostgreSQL 17 in CI)                                                                                                      |
 | MySQL    | Word-prefix scan   | Keyword search ranks eligible sections by how many distinct query terms match. An indexed FULLTEXT driver is tracked for a later milestone. |
 
+**MariaDB is not supported for search and context until after 1.0.** It has no keyword search driver, so search and `instituta_context` answer `search_unsupported`. Lessons can be approved there but do not arrive with the context. Use SQLite, PostgreSQL or MySQL. See the [installation requirements](docs/installation.md#requirements).
+
 ## Security and tenancy
 
 Every read and write is scoped to an organisation perimeter (grants + API key scope). Cross-tenant isolation is covered by Pest; a never-ingest denylist, set by the instance super-admin in Settings → Authentication & security, refuses matching organisations on name, remote URL and path. Do not expose a public install until HTTP security headers and a legal name clearance (`#76`) are settled.
