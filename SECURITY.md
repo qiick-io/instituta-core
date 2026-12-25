@@ -2,14 +2,16 @@
 
 ## Supported versions
 
-| Version                            | Supported                                                            | Supported until                 |
-| ---------------------------------- | -------------------------------------------------------------------- | ------------------------------- |
-| 1.x (latest minor)                 | Yes: security fixes ship as a patch release of the latest 1.x minor  | 2028-03-17                      |
-| 1.x (older minors)                 | No: upgrade to the latest 1.x minor (no breaking changes within 1.x) | Ended when the next minor ships |
-| 1.0.0 betas and release candidates | Until 1.0.0 is released, the latest pre-release only                 | 1.0.0                           |
-| 0.x and earlier                    | No                                                                   | Ended                           |
+| Version                            | Supported                                                            | Supported until                             |
+| ---------------------------------- | -------------------------------------------------------------------- | ------------------------------------------- |
+| 1.x (latest minor)                 | Yes: security fixes ship as a patch release of the latest 1.x minor  | 6 months after the next major version ships |
+| 1.x (older minors)                 | No: upgrade to the latest 1.x minor (no breaking changes within 1.x) | Ended when the next minor ships             |
+| 1.0.0 betas and release candidates | Until 1.0.0 is released, the latest pre-release only                 | 1.0.0                                       |
+| 0.x and earlier                    | No                                                                   | Ended                                       |
 
-1.x runs on Laravel 13, whose security fixes end on 2028-03-17. After that day Instituta could not fix a flaw in the framework under it, so 1.x ends on the same day instead of after the usual five years. The date is never moved to an earlier day (Cyber Resilience Act, Art. 13(8)). A later major version on a newer Laravel gets its own date.
+One major line supports several Laravel versions for as long as that is easy. Instituta 1.x runs on Laravel 13 today, and Laravel 14 is added in a minor release when it ships. When keeping the oldest Laravel version becomes a burden, a new major version requires a newer one. There are never two full lines.
+
+The current major version gets every fix. When the next one ships, the previous major version gets security fixes only, for 6 months and never past the end of [security support](https://laravel.com/docs/releases#support-policy) of the newest Laravel version it supports. The table then gives that end as a calendar date, which is never moved to an earlier day.
 
 Run the latest release of the 1.x line: the Docker image tag and `composer.json` carry the version, and the sidebar shows it.
 
@@ -26,6 +28,10 @@ Set `INSTITUTA_API_KEY` for indexed client export and API-key listing. The crede
 Please do not open a public issue. Use GitHub's private vulnerability reporting ("Report a vulnerability" on the Security tab of `qiick-io/instituta-core`). We aim to acknowledge reports within 72 hours.
 
 Fixes ship as a patch release of the latest minor, with a security advisory on GitHub and a post on the Qiick blog (https://qiick.io/en/blog/tag/security).
+
+## Security updates
+
+From 1.0.0, a security fix ships free of charge as a separate release: a patch of the latest minor, without new features, with a `Security` entry in the [changelog](CHANGELOG.md). A previous major version that is still supported gets the same fix as a patch. Each fix is published in a GitHub security advisory with a CVE ID, requested before the advisory is published, and announced on the [Qiick blog](https://qiick.io/en/blog/tag/security). To hear of a fix on the day it ships, watch the releases and security advisories of this repository.
 
 ## What leaves the server
 
