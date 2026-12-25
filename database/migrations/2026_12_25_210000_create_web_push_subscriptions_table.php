@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create('web_push_subscriptions', function (Blueprint $table): void {
             $table->uuid('id')->primary();
-            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->foreignId('user_id')->index()->constrained('users')->cascadeOnDelete();
             // Encrypted: whoever knows them could try to send to the phone.
             $table->text('endpoint');
             $table->text('p256dh');
