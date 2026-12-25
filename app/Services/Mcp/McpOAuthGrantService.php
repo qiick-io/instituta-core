@@ -292,6 +292,7 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
     /**
      * Locks the matching credential rows in the global order (CredentialLockService) and revokes
      * those still active as last committed, so it never waits in a cycle with a deactivation.
+     * Without a successor, matching grants that were replaced earlier lose the one that took over.
      *
      * @param  Builder<ApiKey>  $credentials
      * @param  ApiKey|null  $successor  The grant that takes over the open proposals of the ones it replaces.
@@ -304,7 +305,11 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
             $ids = array_values($credentials->pluck('id')->all());
             $active = app(CredentialLockService::class)->lock([], $ids)['keys']->whereNull('revoked_at')->modelKeys();
 
-            if ($successor !== null) {
+            if ($successor === null) {
+                // A replaced grant that is now revoked for its own sake hands nothing over. The new reason also keeps the upgrade from linking it again.
+                $this->credentials()->whereKey($ids)->where('oauth_revocation_reason', RevocationReasonEnum::Reconsent->value)
+                    ->update(['replaced_by_api_key_id' => null, 'oauth_revocation_reason' => $reason->value]);
+            } else {
                 // Keep one step from any earlier grant to the live one. These rows are among the locked ones.
                 $this->credentials()->whereKey($ids)->whereIn('replaced_by_api_key_id', $active)->update(['replaced_by_api_key_id' => $successor->id]);
             }

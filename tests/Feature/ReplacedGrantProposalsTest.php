@@ -164,6 +164,21 @@ it('stops the drafts and says why when no live grant with the needed access took
         approveAgain();
     }, 'proposer_key_revoked'],
     'replaced, then the new grant revoked' => [fn () => app(McpOAuthGrantService::class)->revoke(approveAgain()->id, null, RevocationReasonEnum::Reuse), 'proposer_key_revoked'],
+    'replaced, then the old grant revoked for reuse' => [function (ApiKey $grant): void {
+        approveAgain();
+        app(McpOAuthGrantService::class)->revoke($grant->id, null, RevocationReasonEnum::Reuse);
+        app(LinkReplacedOAuthGrantsAction::class)->execute();
+    }, 'proposer_key_revoked'],
+    'replaced, then the old grant revoked by the person' => [function (ApiKey $grant): void {
+        approveAgain();
+        app(McpOAuthGrantService::class)->revoke($grant->id, null, RevocationReasonEnum::User);
+    }, 'proposer_key_revoked'],
+    'replaced, then the old grant revoked before the upgrade linked it' => [function (ApiKey $grant): void {
+        approveAgain();
+        forgetLinks();
+        app(McpOAuthGrantService::class)->revoke($grant->id, null, RevocationReasonEnum::User);
+        app(LinkReplacedOAuthGrantsAction::class)->execute();
+    }, 'proposer_key_revoked'],
     'replaced without write access' => [fn () => approveAgain(['brain:read']), 'proposer_key_replaced'],
     'replaced before the upgrade linked it' => [function (): void {
         approveAgain();

@@ -36,13 +36,20 @@ final readonly class LinkReplacedOAuthGrantsAction
                 continue;
             }
 
-            $successorId = $this->proposers->current($next)->id;
-            $isLinked = DB::transaction(function () use ($key, $successorId): bool {
-                $this->locks->lock([], [$key->id, $successorId]);
+            $successorId = DB::transaction(function () use ($key, $next): ?string {
+                // Read under the locks: another approval or a revocation can commit while the upgrade runs.
+                $replacement = $this->locks->lock([], [$key->id, $next->id])['keys']->get($next->id);
+                if ($replacement === null) {
+                    return null;
+                }
 
-                return ApiKey::query()->whereKey($key->id)->whereNull('replaced_by_api_key_id')->update(['replaced_by_api_key_id' => $successorId]) === 1;
+                $successorId = $this->proposers->current($replacement)->id;
+                $isLinked = ApiKey::query()->whereKey($key->id)->whereNull('replaced_by_api_key_id')
+                    ->where('oauth_revocation_reason', RevocationReasonEnum::Reconsent->value)->update(['replaced_by_api_key_id' => $successorId]) === 1;
+
+                return $isLinked ? $successorId : null;
             });
-            if ($isLinked) {
+            if ($successorId !== null) {
                 $linked[(string) $key->organisation_id][$key->id] = $successorId;
             }
         }

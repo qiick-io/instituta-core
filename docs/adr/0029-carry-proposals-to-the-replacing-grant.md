@@ -16,7 +16,8 @@ An approval of a native proposal or lesson checks the key that proposed it again
 
 - When the same person approves the same app again in the same organisation, the earlier grant records the new one in `replaced_by_api_key_id`. Earlier links move along, so a grant always points at the last one of its line.
 - The approval of an open proposal uses the replacing grant when the earlier one ended with the reason `reconsent`. The replacing grant must be active and must itself allow the change: scopes, role, visibility, areas and folders are those of the new consent. The person's current access is checked as before.
-- A revocation for any other reason, by a person, an administrator, a security event, the client or token reuse, leaves no link. Revoking the replacing grant stops the proposals of the whole line.
+- A grant that expired without being revoked is carried over in the same way when the person approves the app again.
+- A revocation for any other reason, by a person, an administrator, a security event, the client or token reuse, leaves no link, and removes it when the grant had already been replaced. Revoking the replacing grant stops the proposals of the whole line.
 - The link never authenticates a request. The proposal keeps the grant that submitted it as its author.
 - The review lists, the proposal page and the approval share one check, which names the key and says whether it was revoked, expired or replaced.
 - `instituta:upgrade` adds the links of earlier replacements. The replacing grant is the first one issued in the line after the revoked grant and before its revocation.

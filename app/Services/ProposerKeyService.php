@@ -25,6 +25,7 @@ final readonly class ProposerKeyService
     public function __construct(
         private CredentialLockService $locks,
         private PerimeterScopeColumnsService $scopeColumns,
+        private ProposalTextScanService $scan,
     ) {}
 
     /** The grant that replaced this key, or the key itself. Never use it to authenticate a request. */
@@ -136,7 +137,7 @@ final readonly class ProposerKeyService
             return;
         }
 
-        $key = 'The key “'.$refusal['key_name'].'” that proposed this';
+        $key = 'The key “'.$this->scan->visible((string) $refusal['key_name']).'” that proposed this';
         $since = $refusal['since'] === null ? '' : Carbon::parse($refusal['since'])->utc()->format('Y-m-d H:i').' UTC';
         throw new ProposerRefusedException($refusal['block'], match ($refusal['block']) {
             ReviewBlockEnum::ProposerKeyRevoked => $key.' was revoked on '.$since.'.',
