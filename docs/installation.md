@@ -56,6 +56,8 @@ docker compose exec app php artisan instituta:setup-link
 
 The Dockerfile supplies a patched PHP 8.4 runtime. If you override the `PHP_VERSION` build argument, use a supported PHP release at or above 8.4.
 
+Instituta does not force `https` on the links it generates, also in production: the Docker quick start runs in production mode at `http://localhost:8080`, and forced `https` links would break it. This is a permanent exception to the fleet rule F25 (`qiick-standards.json`). For a public installation, set `APP_URL` to the `https://` address and `TRUSTED_PROXIES` to the addresses of your TLS proxy: requests get `https` links through the trusted proxy, and mails and jobs from the queue get them from `APP_URL`.
+
 See the README Docker section and `docker-bake.hcl`. Image publish to GHCR is maintainer-only on a `v*` tag.
 
 ## Laravel Cloud

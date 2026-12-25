@@ -2,12 +2,14 @@
 
 ## Supported versions
 
-| Version                            | Supported                                                            |
-| ---------------------------------- | -------------------------------------------------------------------- |
-| 1.x (latest minor)                 | Yes: security fixes ship as a patch release of the latest 1.x minor  |
-| 1.x (older minors)                 | No: upgrade to the latest 1.x minor (no breaking changes within 1.x) |
-| 1.0.0 betas and release candidates | Until 1.0.0 is released, the latest pre-release only                 |
-| 0.x and earlier                    | No                                                                   |
+| Version                            | Supported                                                            | Supported until                 |
+| ---------------------------------- | -------------------------------------------------------------------- | ------------------------------- |
+| 1.x (latest minor)                 | Yes: security fixes ship as a patch release of the latest 1.x minor  | 2028-03-17                      |
+| 1.x (older minors)                 | No: upgrade to the latest 1.x minor (no breaking changes within 1.x) | Ended when the next minor ships |
+| 1.0.0 betas and release candidates | Until 1.0.0 is released, the latest pre-release only                 | 1.0.0                           |
+| 0.x and earlier                    | No                                                                   | Ended                           |
+
+1.x runs on Laravel 13, whose security fixes end on 2028-03-17. After that day Instituta could not fix a flaw in the framework under it, so 1.x ends on the same day instead of after the usual five years. The date is never moved to an earlier day (Cyber Resilience Act, Art. 13(8)). A later major version on a newer Laravel gets its own date.
 
 Run the latest release of the 1.x line: the Docker image tag and `composer.json` carry the version, and the sidebar shows it.
 
