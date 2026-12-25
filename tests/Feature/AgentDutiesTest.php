@@ -383,8 +383,8 @@ it('offers no review without the right to review now', function (): void {
 it('still returns the context when the switches cannot be read', function (): void {
     $reads = 0;
     DB::beforeExecuting(static function (string $query) use (&$reads): void {
-        // The first read decides on recall, before the briefing.
-        throw_if(str_contains($query, 'select "scope_id", "key", "value" from "settings"') && ++$reads > 1, RuntimeException::class, 'too slow');
+        // The briefing reads the switches first, because its size counts against the budget. Recall reads them again.
+        throw_if(str_contains($query, 'select "scope_id", "key", "value" from "settings"') && ++$reads === 1, RuntimeException::class, 'too slow');
     });
 
     expect(dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'returns']])->json('result.structuredContent'))

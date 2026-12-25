@@ -56,6 +56,9 @@ function mcpOAuthCall(string $method, array $parameters): array
     return ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters];
 }
 
+// Client registration opens with the first account of the install.
+beforeEach(fn () => User::factory()->create());
+
 it('requires a dated CI API key on MCP and keeps REST key lifetime compatibility', function (): void {
     $this->app->instance(AdminSwitchContract::class, new FakeAdminSwitch(false));
     $organisation = Organisation::factory()->create();
