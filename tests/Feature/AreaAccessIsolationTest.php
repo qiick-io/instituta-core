@@ -28,6 +28,7 @@ use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Models\VaultVersion;
 use App\Notifications\ProposalOpenedNotification;
 use App\Services\ActivityLogQueryService;
 use App\Services\Authorization\BrainGrantGovernanceService;
@@ -480,4 +481,56 @@ it('stores grant area and path limits as lists', function (): void {
     $stored = brainGrantsFor($this->developerPrincipal)->firstWhere('publicId', $grant->publicId);
     expect($stored?->areas)->toBe(['rules'])
         ->and($stored?->pathPrefixes)->toBe(['rules/engineering']);
+});
+
+describe('Obsidian syntax (#371)', function (): void {
+    beforeEach(function (): void {
+        File::append($this->brainPath.'/rules/handbook.md', "\nRead [[voice#^deep]] and [[handbook#Own part]]. #shared-tag\n\n## Own part\n\nText.\n");
+        File::append($this->brainPath.'/style/voice.md', "\n#shared-tag #hidden-tag\n\n## Quiet corner\n\nDeep text. ^deep\n");
+        app(SourceSyncService::class)->sync($this->source->fresh());
+
+        $this->filtered = function (string $path, string $tag, array $query = []): TestResponse {
+            return $this->withHeaders($this->apiHeaders)->getJson("/api/v1/{$path}?".http_build_query(['scope' => $this->organisation->id, 'tag' => $tag, ...$query]))->assertOk();
+        };
+    });
+
+    it('filters by tag inside the areas, live and pinned', function (array $pin): void {
+        $list = ($this->filtered)('items', 'shared-tag', $pin);
+        assertNothingOfTheHiddenItem($list);
+
+        expect($list->json('items.*.id'))->toBe([$this->visibleItem->id])
+            ->and(($this->filtered)('items', 'hidden-tag', $pin)->json('items'))->toBe([]);
+
+        if (DB::getDriverName() !== 'mysql') {
+            $search = ($this->filtered)('search', 'shared-tag', ['q' => 'teal', 'mode' => 'keyword', ...$pin]);
+            assertNothingOfTheHiddenItem($search);
+
+            expect(array_unique($search->json('results.*.id')))->toBe([$this->visibleItem->id])
+                ->and(($this->filtered)('search', 'hidden-tag', ['q' => 'teal', 'mode' => 'keyword', ...$pin])->json('results'))->toBe([]);
+        }
+    })->with(['live' => [[]], 'pinned' => [['as_of' => 'instituta@v2']]]);
+
+    it('does not answer for the new tags of an item that is leaving the areas', function (): void {
+        // A sync in progress: readers still get the published revision, while the live item has already moved.
+        VaultVersion::query()->create(['organisation_id' => $this->organisation->id, 'label' => 'sync:'.$this->source->id, 'sync_source_id' => $this->source->id, 'source_commits' => []]);
+        $this->visibleItem->forceFill(['area' => 'style', 'frontmatter' => ['all_tags' => ['new-tag']]])->save();
+
+        expect($this->withHeaders($this->apiHeaders)->getJson('/api/v1/items?scope='.$this->organisation->id)->json('items.*.id'))->toBe([$this->visibleItem->id])
+            ->and(($this->filtered)('items', 'new-tag')->json('items'))->toBe([]);
+    });
+
+    it('names a linked section only inside the areas', function (): void {
+        $graph = $this->withHeaders($this->apiHeaders)->getJson("/api/v1/items/{$this->visibleItem->id}/neighbours")->assertOk();
+        $page = $this->actingAs($this->developer)->get(route('explorer.show', ['item' => $this->visibleItem->id]))->assertOk();
+
+        expect($graph->json('edges.*.to_section'))->toBe(['rules-handbook/own-part'])
+            ->and((string) $page->getContent())->toContain('rules-handbook\/own-part');
+        foreach ([$graph, $page] as $response) {
+            assertNothingOfTheHiddenItem($response);
+            expect((string) $response->getContent())->not->toContain('quiet-corner');
+        }
+
+        $ownerPage = $this->actingAs($this->admin)->get(route('explorer.show', ['item' => $this->visibleItem->id]))->assertOk();
+        expect((string) $ownerPage->getContent())->toContain('quiet-corner');
+    });
 });

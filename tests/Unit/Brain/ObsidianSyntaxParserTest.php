@@ -44,5 +44,14 @@ it('leaves code as written and escapes callout titles', function (): void {
         ->and($render("> [!<b>] Title\n> Body\n"))->toContain('<blockquote>')
         ->and($render("> [!note] <script>x</script> ![[pic.png]]\n> Body\n"))->not->toContain('<script>')
         ->and($render("![[Missing note]]\n"))->toBe('<p>Missing note</p>')
-        ->and($render("![x](/embed-card:javascript:alert)\n"))->not->toContain('javascript:');
+        ->and($render("![x](javascript:alert)\n"))->not->toContain('javascript:');
+});
+
+it('makes a card only from a resolved wiki embed', function (): void {
+    $render = fn (string $markdown): string => (new SectionHtmlRendererService)->render($markdown, ['Plan' => '/explorer/plan']);
+
+    expect($render('![[Plan]]'))->toContain('data-embed="card"')
+        ->and($render('![x](/embed-card:https://evil.example/a)'))->not->toContain('data-embed')->not->toContain('href="https://evil.example')
+        ->and($render('![x](https://evil.example/a)'))->not->toContain('data-embed')
+        ->and($render('![[https://evil.example/a]]'))->not->toContain('data-embed');
 });

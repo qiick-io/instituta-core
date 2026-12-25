@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Brain\Readers\AssetReader;
 use App\Brain\Support\IndexStringService;
 use App\Brain\Support\ObsidianSyntaxParser;
+use Illuminate\Support\Str;
 use League\CommonMark\Extension\CommonMark\Node\Block\BlockQuote;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
@@ -24,9 +25,6 @@ use League\CommonMark\Renderer\HtmlRenderer;
  */
 final class SectionHtmlRendererService
 {
-    /** Marks an embed that is not a picture between the wiki replacement and the parsed document. */
-    private const string CARD_PREFIX = '/embed-card:';
-
     private ?GithubFlavoredMarkdownConverter $converter = null;
 
     /**
@@ -41,8 +39,10 @@ final class SectionHtmlRendererService
 
         $markdown = preg_replace('/\A#{1,6}[^\n]*\n?/', '', ltrim($markdown, "\n")) ?? $markdown;
         $markdown = self::withoutComments($markdown);
+        // Marks the cards of this render until the document is parsed. A note cannot write a marker it cannot guess.
+        $cardPrefix = '/embed-card-'.Str::random(32).':';
         $markdown = self::outsideFences($markdown, fn (string $prose): string => $this->replaceWikiLinks(
-            ObsidianSyntaxParser::withoutBlockMarkers($prose), $urlsByLinkTarget, $anchorsByLinkTarget,
+            ObsidianSyntaxParser::withoutBlockMarkers($prose), $urlsByLinkTarget, $anchorsByLinkTarget, $cardPrefix,
         ));
 
         $environment = $this->converter()->getEnvironment();
@@ -64,8 +64,8 @@ final class SectionHtmlRendererService
             }
 
             // Requiring a click prevents a Markdown author from observing which readers open the page.
-            $isCard = str_starts_with($url, self::CARD_PREFIX);
-            $link = new Link($isCard ? substr($url, strlen(self::CARD_PREFIX)) : $url, $node->getTitle());
+            $isCard = str_starts_with($url, $cardPrefix);
+            $link = new Link($isCard ? substr($url, strlen($cardPrefix)) : $url, $node->getTitle());
             $link->data->set('attributes/rel', 'noreferrer');
             if ($isCard) {
                 $link->data->set('attributes/data-embed', 'card');
@@ -158,9 +158,9 @@ final class SectionHtmlRendererService
      * @param  array<string, string>  $urlsByLinkTarget
      * @param  array<string, string>  $anchorsByLinkTarget
      */
-    private function replaceWikiLinks(string $markdown, array $urlsByLinkTarget, array $anchorsByLinkTarget): string
+    private function replaceWikiLinks(string $markdown, array $urlsByLinkTarget, array $anchorsByLinkTarget, string $cardPrefix): string
     {
-        return preg_replace_callback('/(`+)(?!`)(?:(?!\n\h*\n).)*?(?<!`)\1(?!`)(*SKIP)(*F)|(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/s', static function (array $matches) use ($urlsByLinkTarget, $anchorsByLinkTarget): string {
+        return preg_replace_callback('/(`+)(?!`)(?:(?!\n\h*\n).)*?(?<!`)\1(?!`)(*SKIP)(*F)|(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/s', static function (array $matches) use ($urlsByLinkTarget, $anchorsByLinkTarget, $cardPrefix): string {
             $isEmbed = $matches[2] === '!';
             $target = trim($matches[3]);
             [$base, $fragment] = [...explode('#', $target, 2), ''];
@@ -179,7 +179,7 @@ final class SectionHtmlRendererService
                 $url === null => $escapedLabel,
                 ! $isEmbed => '['.$escapedLabel.']('.$url.')',
                 str_starts_with(AssetReader::mimeType($base) ?? '', 'image/') => '!['.$escapedLabel.']('.explode('#', $url)[0].')',
-                default => '!['.$escapedLabel.']('.self::CARD_PREFIX.$url.')',
+                default => '!['.$escapedLabel.']('.$cardPrefix.$url.')',
             };
         }, $markdown) ?? $markdown;
     }

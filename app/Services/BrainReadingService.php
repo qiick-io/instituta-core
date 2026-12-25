@@ -11,6 +11,7 @@ use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
 use App\Models\StructuredTable;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Human reading payload for one brain item inside the session perimeter.
@@ -27,7 +28,7 @@ final class BrainReadingService
     public function item(PerimeterData $perimeter, Item $item): array
     {
         $item->load(['sections', 'structuredTables.rows', 'source:id,name']);
-        [$urlsByLinkTarget, $anchorsByLinkTarget] = $this->linkTargets($perimeter, $item);
+        [$urlsByLinkTarget, $anchorsByLinkTarget] = $this->linkTargets($perimeter, $item, $item->sections);
         $revisionId = $item->citation()['revision_id'] ?? null;
 
         return [
@@ -96,9 +97,9 @@ final class BrainReadingService
      */
     public function preview(PerimeterData $perimeter, Item $item, int $sections = 4): array
     {
-        [$urlsByLinkTarget, $anchorsByLinkTarget] = $this->linkTargets($perimeter, $item);
         $previewSections = $item->sections()->orderBy('position')->limit($sections + 1)
             ->get(['anchor', 'heading', 'level', 'markdown', 'body']);
+        [$urlsByLinkTarget, $anchorsByLinkTarget] = $this->linkTargets($perimeter, $item, $previewSections);
 
         $asset = self::isAsset($item) && is_array($item->frontmatter['asset'] ?? null) ? $item->frontmatter['asset'] : null;
 
@@ -140,9 +141,10 @@ final class BrainReadingService
      * perimeter: a link to an item outside it (another area, #334) stays plain text, so the page
      * never carries that item's id. A target with a heading or a block also gets its section's anchor.
      *
+     * @param  Collection<int, ItemSection>  $shownSections
      * @return array{array<string, string>, array<string, string>} Reading URLs and section anchors by link target.
      */
-    private function linkTargets(PerimeterData $perimeter, Item $item): array
+    private function linkTargets(PerimeterData $perimeter, Item $item, Collection $shownSections): array
     {
         $targets = Item::query()->withinPerimeter($perimeter)
             ->join('item_links', 'item_links.to_item_id', '=', 'items.id')
@@ -155,7 +157,7 @@ final class BrainReadingService
         }
 
         // Links to a heading of the same note are not edges, so they come from its own text.
-        preg_match_all('/\[\[(#[^\]|]+)/', $item->loadMissing('sections')->sections->pluck('markdown')->implode("\n"), $ownTargets);
+        preg_match_all('/\[\[(#[^\]|]+)/', $shownSections->pluck('markdown')->implode("\n"), $ownTargets);
         foreach ($ownTargets[1] as $target) {
             $links[trim($target)] = [trim($target), $item->id];
         }

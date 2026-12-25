@@ -179,7 +179,7 @@ final class IndexedContractService
             if ($status !== null) {
                 $query->where('status', $status->value);
             }
-            $this->onlyTagged($query, $tag, $read);
+            $this->onlyTagged($query, $tag, $read, $perimeter);
             if ($cursor !== null && $cursor !== '') {
                 $query->where($itemKey, '>', $cursor);
             }
@@ -209,15 +209,23 @@ final class IndexedContractService
 
     /**
      * shortcut: a pinned read filters by the tags the item has now, add a tags column to revisions when callers need the tags of that time.
+     * Those tags count only while the reader may see the current item.
      *
      * @param  Builder<Item>|Builder<ItemRevision>  $items
      */
-    private function onlyTagged(Builder $items, ?string $tag, VaultReadData $read): void
+    private function onlyTagged(Builder $items, ?string $tag, VaultReadData $read, PerimeterData $perimeter): void
     {
         $tag = ltrim($tag ?? '', '#');
 
-        if ($tag !== '') {
-            $items->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', Item::query()->whereJsonContains('frontmatter->'.Item::TAGS_KEY, $tag)->select('id'));
+        if ($tag === '') {
+            return;
+        }
+
+        $column = 'frontmatter->'.Item::TAGS_KEY;
+        if ($read->usesLiveIndex()) {
+            $items->whereJsonContains($column, $tag);
+        } else {
+            $items->whereIn('item_id', Item::query()->withinPerimeter($perimeter)->whereJsonContains($column, $tag)->select('id'));
         }
     }
 
@@ -285,7 +293,7 @@ final class IndexedContractService
             }
 
             $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct);
-            $this->onlyTagged($items, $tag, $read);
+            $this->onlyTagged($items, $tag, $read, $perimeter);
             $policyRanking = $productId === null ? null : $this->policyRanking(
                 $productId, $visibleProduct === null ? [] : ($this->resolvedEntries(
                     $perimeter, $productId, $area, false, $read, shouldResolveOnlyPolicies: true, visibleProduct: $visibleProduct,
