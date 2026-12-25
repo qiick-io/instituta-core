@@ -75,6 +75,28 @@ final readonly class AgentLessonDecisionService
     }
 
     /**
+     * Why drafts() left out these entries. It gives away no text.
+     *
+     * @param  Collection<int, Proposal>  $entries
+     * @return array<string, ReviewBlockEnum> By proposal ID.
+     */
+    public function undecidableReasons(Collection $entries): array
+    {
+        $lessons = $entries->isEmpty() ? collect() : AgentLesson::query()->useWritePdo()->whereIn('proposal_id', $entries->pluck('id')->all())->get()->keyBy('proposal_id');
+
+        return $entries->mapWithKeys(function (Proposal $entry) use ($lessons): array {
+            $lesson = $lessons->get($entry->id);
+
+            return [$entry->id => match (true) {
+                // The removal of a published lesson has no draft to show.
+                $entry->action !== ProposalActionEnum::Create => ReviewBlockEnum::ChangeUnavailable,
+                $lesson !== null && $this->lessons->isOriginGone($lesson) => ReviewBlockEnum::LessonRecordDeleted,
+                default => ReviewBlockEnum::LessonRecordUnavailable,
+            }];
+        })->all();
+    }
+
+    /**
      * Call it as the person. Null means that they may approve the draft.
      *
      * @param  Collection<int, Proposal>  $entries
