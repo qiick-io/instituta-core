@@ -329,7 +329,7 @@ final readonly class ProposalSummaryService
         }
 
         $parsed = $this->frontmatter->parse(ltrim((string) $proposal->body));
-        $current = array_diff_key($item->frontmatter ?? [], ['observations' => true]);
+        $current = array_diff_key($item->frontmatter ?? [], ['observations' => true, Item::TAGS_KEY => true]);
         foreach ([...$parsed['frontmatter'], ...array_fill_keys(array_keys(array_diff_key($current, $parsed['frontmatter'])), null)] as $key => $value) {
             if (json_encode($value) !== json_encode($current[$key] ?? null)) {
                 $fields[$key] ??= $value;

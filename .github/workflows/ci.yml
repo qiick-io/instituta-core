@@ -335,7 +335,9 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/AgentLessonReviewScopeTest.php
+        run: |
+          php artisan test --compact tests/Feature/AgentLessonReviewScopeTest.php
+          php artisan test --compact tests/Feature/AgentLessonCaptureTest.php --filter='previous release'
 
       - name: Pest perimeter, search and conversation scope on PostgreSQL
         env:
@@ -524,7 +526,7 @@ jobs:
           DB_PASSWORD: secret
         run: |
           php artisan test --compact tests/Feature/AgentLessonCaptureTest.php \
-            --filter='delivers zero|withholds lesson metadata|open review|frozen vault|erases lesson prose|quarantines|approved prose'
+            --filter='delivers zero|withholds lesson metadata|open review|frozen vault|erases lesson prose|quarantines|approved prose|previous release'
           php artisan test --compact tests/Feature/AgentLessonEndingTest.php tests/Feature/AgentLessonReviewScopeTest.php
 
       # The risk and wording tests do not depend on the database.

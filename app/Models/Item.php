@@ -101,6 +101,22 @@ class Item extends Model
 
     protected $attributes = ['trust_level' => 'untrusted', 'personal_data_consent_id' => null];
 
+    /** Stored frontmatter without the tags the sync derives. Text without them comes back byte for byte. */
+    public static function authoredFrontmatter(?string $frontmatter): ?string
+    {
+        // The sync stores frontmatter without fields as null, so nothing left after the removal is null too.
+        if ($frontmatter === null || $frontmatter === '{}') {
+            return null;
+        }
+        $fields = json_decode($frontmatter, true, flags: JSON_THROW_ON_ERROR);
+        if (! array_key_exists(self::TAGS_KEY, $fields)) {
+            return $frontmatter;
+        }
+        unset($fields[self::TAGS_KEY]);
+
+        return $fields === [] ? null : json_encode($fields, JSON_THROW_ON_ERROR);
+    }
+
     public function hasPersonalData(): bool
     {
         // Historical or partial projections can omit the marker.
