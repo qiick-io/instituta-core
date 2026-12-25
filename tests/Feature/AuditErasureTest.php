@@ -23,6 +23,7 @@ use App\Services\PendingErasureMaskService;
 use App\Services\PersonalDataExportService;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -108,6 +109,8 @@ it('finishes the erasure of held entries, including agent rows and names in free
 });
 
 it('keeps an entry of a deleted person masked when the purge has only removed its visitor details', function (): void {
+    // The package defaults, also when a developer's own .env keeps the visitor details.
+    config(['audit.retention' => []]);
     Queue::fake();
     useSharedLockStore();
     app(SettingsRepositoryService::class)->save(['activity_max_rows' => null]);
@@ -202,6 +205,19 @@ it('revokes access at once and leaves the activity to batches that resume after 
         ->and(erasurePendingAt($this->person))->toBeNull();
     Queue::assertPushed(EraseActivityJob::class, 2);
     $this->artisan('audit:verify')->assertSuccessful();
+});
+
+it('reports a deadlock inside a batch without the names it was erasing', function (): void {
+    Queue::fake();
+    app(DeleteUserAction::class)->execute($this->person);
+    DB::listen(function (QueryExecuted $query): void {
+        if (preg_match('/^update .activity_log./', $query->sql) === 1) {
+            throw new QueryException('sqlite', $query->sql, ['Zelda Quill'], new PDOException('Deadlock found when trying to get lock'));
+        }
+    });
+
+    expect(fn () => app(EraseActivityBatchAction::class)->execute(ErasureRequest::query()->sole()->id))
+        ->toThrow(RuntimeException::class, 'The activity erasure could not complete a database operation.');
 });
 
 it('never takes the lock of access changes while it erases activity', function (): void {

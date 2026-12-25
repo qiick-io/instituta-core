@@ -46,7 +46,7 @@ it('preserves the shared rendered UI contract', function (string $scenario, stri
     $page->page()->locator('[data-test="api-key-create-open"]')->first()->click();
     $page->page()->locator($root)->waitFor();
     // The initial live region is mounted before its preview request settles.
-    $page->page()->locator($root.' [data-test="api-key-section-permissions"] [role="status"]:has(p):not(:has(p[aria-hidden="true"]))')->waitFor();
+    $page->page()->locator($root.' [data-test="api-key-section-permissions"] [role="status"][aria-busy="false"]')->waitFor();
 
     $parity->assertRendered($page->page(), $scenario, $root);
 })->with([
