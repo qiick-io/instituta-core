@@ -7,6 +7,7 @@ use App\Actions\DeleteUserAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\PublishNativeProposalAction;
+use App\Actions\PublishVaultSnapshotAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -294,6 +295,47 @@ it('keeps approvals of the previous release when a sync adds derived tags, and d
         "tags: [returns, area/other]\naliases: [Résumé]\nurl: https://example.test/a\nweight: 1.50\nwhole: 2.0\nnested: {b: 1, a: [x, {c: null}]}\n",
     ],
     'tags in the text only' => ['', "effective_date: 2026-12-01\n"],
+]);
+
+it('keeps evidence of the previous release when a sync adds derived data, and drops it when the record changes', function (string $from, string $to): void {
+    $vault = storage_path('framework/testing/lesson-records-'.uniqid());
+    $record = "---\ntags: [returns, area/help]\naliases: [Résumé]\nweight: 1.5\n---\n\n# Return handoff\n\nThe reply missed a step. #handoff\n\n> [!note] Check\n> Ask first.\n";
+    try {
+        File::ensureDirectoryExists($vault.'/task-records');
+        File::put($vault.'/task-records/handoff.md', $record);
+        $source = app(SourceRegistryService::class)->add($this->organisation, 'Records', SourceProviderEnum::Local, localPath: $vault,
+            scopeType: ScopeTypeEnum::Product, companyId: $this->company->id, productId: $this->product->id);
+        $sync = static fn (): array => app(SourceSyncService::class)->sync($source->fresh());
+        $sync();
+
+        // The previous release stored the same record without derived tags, callouts and search terms.
+        $item = Item::query()->where('source_id', $source->id)->sole();
+        $item->forceFill(['frontmatter' => Arr::except($item->frontmatter, 'all_tags'), 'commit' => 'previous'])->save();
+        $item->sections()->update(['body' => 'The reply missed a step.', 'blocks' => null]);
+        $snapshot = VaultVersion::query()->where('organisation_id', $this->organisation->id)->whereNotNull('sequence')->orderByDesc('sequence')->firstOrFail();
+        app(PublishVaultSnapshotAction::class)->writeRevisions($snapshot, [$item->id]);
+        $pin = static fn (): string => DB::table('vault_version_items')->join('vault_versions', 'vault_versions.id', '=', 'vault_version_id')
+            ->where('item_id', $item->id)->whereNotNull('sequence')->orderByDesc('sequence')->value('item_revision_id');
+        $pinned = $pin();
+
+        $lesson = approveLessonForRecall(['evidence' => [['item_id' => $item->id, 'revision_id' => $pinned]]]);
+        app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+        $task = ['q' => 'Check the return reply against the product help article.'];
+        $sync();
+        expect($pin())->not->toBe($pinned)
+            ->and($item->refresh()->frontmatter['all_tags'])->toContain('handoff');
+        lessonContext($task)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+
+        File::put($vault.'/task-records/handoff.md', str_replace($from, $to, $record));
+        $sync();
+        lessonContext($task)->assertJsonPath('result.structuredContent.lessons', []);
+    } finally {
+        File::deleteDirectory($vault);
+    }
+})->with([
+    'text' => ['missed a step', 'missed two steps'],
+    'declared tags' => ['area/help', 'area/other'],
+    'access' => ['weight: 1.5', "weight: 1.5\nvisibility: restricted"],
 ]);
 
 it('refuses inaccessible, duplicated and incorrectly pinned task records without revealing their details', function (): void {
