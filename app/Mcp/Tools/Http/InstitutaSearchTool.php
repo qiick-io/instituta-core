@@ -46,6 +46,7 @@ class InstitutaSearchTool extends Tool
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
             'product_id' => $schema->string()->description('Optional product UUID from instituta://me.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
+            'tag' => $schema->string()->description('Optional tag filter, written as in the file, such as area/topic')->nullable(),
             'limit' => $schema->integer()->description('Max hits (default 20, max 50)')->nullable(),
             'mode' => $schema->string()->description('hybrid (default: words and meaning when embeddings are on), keyword or semantic')->nullable(),
         ];
@@ -80,6 +81,7 @@ class InstitutaSearchTool extends Tool
     {
         $query = $request->get('q', $request->get('query'));
         $area = $request->get('area');
+        $tag = $request->get('tag');
         $mode = $request->get('mode') ?? HybridSearchService::MODE_HYBRID;
         $limit = $request->get('limit');
         $productId = $request->get('product_id');
@@ -88,8 +90,8 @@ class InstitutaSearchTool extends Tool
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a string.'));
         }
 
-        if (! is_string($query) || trim($query) === '' || ($area !== null && ! is_string($area))) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send non-empty text in q (or query) and an optional string area.'));
+        if (! is_string($query) || trim($query) === '' || ($area !== null && ! is_string($area)) || ($tag !== null && ! is_string($tag))) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send non-empty text in q (or query) and an optional string area and tag.'));
         }
 
         if (! in_array($mode, [HybridSearchService::MODE_HYBRID, HybridSearchService::MODE_KEYWORD, HybridSearchService::MODE_SEMANTIC], true)) {
@@ -112,6 +114,7 @@ class InstitutaSearchTool extends Tool
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
                 shouldValidateProduct: true,
+                tag: $tag,
             ));
         } catch (ContractException|JsonRpcException|McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;

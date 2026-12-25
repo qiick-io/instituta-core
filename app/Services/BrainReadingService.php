@@ -27,7 +27,7 @@ final class BrainReadingService
     public function item(PerimeterData $perimeter, Item $item): array
     {
         $item->load(['sections', 'structuredTables.rows', 'source:id,name']);
-        $urlsByLinkTarget = $this->urlsByLinkTarget($perimeter, $item);
+        [$urlsByLinkTarget, $anchorsByLinkTarget] = $this->linkTargets($perimeter, $item);
         $revisionId = $item->citation()['revision_id'] ?? null;
 
         return [
@@ -69,7 +69,7 @@ final class BrainReadingService
                     'position' => $section->position,
                     'body' => $section->body,
                     'markdown' => $section->markdown,
-                    'html' => $this->sectionHtml->render($section->markdown, $urlsByLinkTarget),
+                    'html' => $this->sectionHtml->render($section->markdown, $urlsByLinkTarget, $anchorsByLinkTarget),
                     'section_hash' => ItemSection::hashOf($section->markdown),
                     'blocks' => $section->blocks ?? [],
                 ])
@@ -96,7 +96,7 @@ final class BrainReadingService
      */
     public function preview(PerimeterData $perimeter, Item $item, int $sections = 4): array
     {
-        $urlsByLinkTarget = $this->urlsByLinkTarget($perimeter, $item);
+        [$urlsByLinkTarget, $anchorsByLinkTarget] = $this->linkTargets($perimeter, $item);
         $previewSections = $item->sections()->orderBy('position')->limit($sections + 1)
             ->get(['anchor', 'heading', 'level', 'markdown', 'body']);
 
@@ -119,7 +119,7 @@ final class BrainReadingService
                     'anchor' => $section->anchor,
                     'heading' => $section->heading,
                     'level' => $section->level,
-                    'html' => $this->sectionHtml->render($section->markdown, $urlsByLinkTarget),
+                    'html' => $this->sectionHtml->render($section->markdown, $urlsByLinkTarget, $anchorsByLinkTarget),
                     'body' => $section->body,
                 ])
                 ->all(),
@@ -138,22 +138,36 @@ final class BrainReadingService
     /**
      * Links the sync resolved open the target's reading view (#241). Only targets inside the
      * perimeter: a link to an item outside it (another area, #334) stays plain text, so the page
-     * never carries that item's id.
+     * never carries that item's id. A target with a heading or a block also gets its section's anchor.
      *
-     * @return array<string, string>
+     * @return array{array<string, string>, array<string, string>} Reading URLs and section anchors by link target.
      */
-    private function urlsByLinkTarget(PerimeterData $perimeter, Item $item): array
+    private function linkTargets(PerimeterData $perimeter, Item $item): array
     {
-        return Item::query()->withinPerimeter($perimeter)
+        $targets = Item::query()->withinPerimeter($perimeter)
             ->join('item_links', 'item_links.to_item_id', '=', 'items.id')
             ->where('item_links.from_item_id', $item->id)
-            ->get(['items.id', 'items.path', 'items.frontmatter', 'item_links.target as link_target'])
-            ->mapWithKeys(static fn (Item $target): array => [
+            ->get(['items.id', 'items.path', 'items.frontmatter', 'item_links.target as link_target']);
+
+        $links = [];
+        foreach ($targets as $target) {
+            $links[(string) $target->getAttribute('link_target')] = [(string) $target->getAttribute('link_target'), $target->id];
+        }
+
+        // Links to a heading of the same note are not edges, so they come from its own text.
+        preg_match_all('/\[\[(#[^\]|]+)/', $item->loadMissing('sections')->sections->pluck('markdown')->implode("\n"), $ownTargets);
+        foreach ($ownTargets[1] as $target) {
+            $links[trim($target)] = [trim($target), $item->id];
+        }
+
+        return [
+            $targets->mapWithKeys(static fn (Item $target): array => [
                 (string) $target->getAttribute('link_target') => self::isAsset($target)
                     ? route('brain.assets.show', $target->id, absolute: false)
                     : route('explorer.show', $target->id, absolute: false),
-            ])
-            ->all();
+            ])->all(),
+            app(LinkSectionService::class)->anchors($links),
+        ];
     }
 
     /**

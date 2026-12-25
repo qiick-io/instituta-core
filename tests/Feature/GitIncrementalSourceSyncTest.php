@@ -533,3 +533,29 @@ it('re-screens unchanged Git blobs when the index settings or manifest change or
         File::deleteDirectory($mirror);
     }
 });
+
+it('updates links from unchanged notes when a Git sync adds or removes an alias', function (): void {
+    $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test/brain.git', 'path' => null]);
+    [$first, $second, $third] = [str_repeat('a', 40), str_repeat('b', 40), str_repeat('c', 40)];
+    $head = $first;
+    $plain = ['links.md' => "# Links\n\n[[Go-live plan]] and ![[Go-live plan#Risks]]", 'plan.md' => "# Launch plan\n\n## Risks\n\nNone."];
+    $aliased = [...$plain, 'plan.md' => "---\naliases: [Go-live plan]\n---\n".$plain['plan.md']];
+    $mirror = fakeIncrementalGitCheckout($source, [$first => $plain, $second => $aliased, $third => $plain], [$second => $first, $third => $second], $head);
+    $targets = static fn (): array => ItemLink::query()->orderBy('relation')->pluck('to_item_id', 'relation')->all();
+
+    try {
+        app(SourceSyncService::class)->sync($source);
+        $plan = Item::query()->where('path', 'plan.md')->sole()->id;
+        expect($targets())->toBe(['embeds' => null, 'links_to' => null]);
+
+        $head = $second;
+        expect(app(SourceSyncService::class)->sync($source))->toMatchArray(['git_sync_mode' => 'incremental', 'files_read' => 1])
+            ->and($targets())->toBe(['embeds' => $plan, 'links_to' => $plan]);
+
+        $head = $third;
+        app(SourceSyncService::class)->sync($source);
+        expect($targets())->toBe(['embeds' => null, 'links_to' => null]);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});

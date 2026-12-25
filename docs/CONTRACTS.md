@@ -150,7 +150,7 @@ The MCP resource adds `limits`, a list of `topic` (`products`, `propose` or `les
 
 ### 3.2 Catalog resource / `GET /items`
 
-**Query:** `scope` (required), `area`, `type`, `cursor`, `limit` (default 25, max 100).
+**Query:** `scope` (required), `area`, `tag`, `type`, `cursor`, `limit` (default 25, max 100). `tag` matches one whole tag as written, such as `area/topic`. A pinned read uses the tags the item has now.
 
 **Returns:** cursor-paginated item summaries. **No bodies.**
 
@@ -217,7 +217,7 @@ For exact MCP reads, pass the delivered path or item ID with anchor `lesson` to 
 
 For MCP, send the search text as `q` or its alias `query`. If both are present, `q` takes precedence. Generated Markdown summaries use the first descriptive paragraph, including prose in lists and blockquotes. They skip code-only lines and fall back to the document title if there is no descriptive prose. Keyword and semantic snippets retain the text inside inline code. Existing summaries and snippets pick up this behavior when their documents are synced or republished.
 
-**Query:** `scope` (required), `q` (required), `product_id`, `area`, `limit` (default 20, max 50), `mode` (`hybrid` default, `keyword`, `semantic`).
+**Query:** `scope` (required), `q` (required), `product_id`, `area`, `tag` (as in the item list), `limit` (default 20, max 50), `mode` (`hybrid` default, `keyword`, `semantic`).
 
 Apply the perimeter before optional product and area filters. MCP product selection and validation follow §3.2.1. REST returns no results for an unknown or inaccessible UUID. Product-scoped search and context include accessible fleet policy and filter out policies scoped to other products. Search and context sections report `policy_scope` (`fleet`, `product` or null) and `overridden_for_product`. When active authoritative product policy overrides a matching fleet entry, the product hit ranks ahead and the fleet hit carries `authority: evidence`. The flag is local to the selected product and leaves the fleet entry's lifecycle status intact. Unscoped search can show both without applying a product override. Context applies the override for a product named in the task (§3.2.1).
 
@@ -291,7 +291,7 @@ When applicable product policies tie within the same layer, the last entry in as
 
 **Query:** `depth` (default 1, max 2 in the MVP).
 
-**Returns:** nodes `{id, title, area}` and edges `{from, to, relation}` inside the perimeter. No hairball: start from the selected node.
+**Returns:** nodes `{id, title, area}` and edges `{from, to, to_section, relation}` inside the perimeter. `to_section` is the anchor of the section a link names by heading or block, or null. No hairball: start from the selected node.
 
 ### 3.10 `instituta_propose` / `POST /proposals`
 

@@ -45,6 +45,7 @@ final class SearchController extends Controller
                     $validated['mode'] ?? HybridSearchService::MODE_HYBRID,
                     $validated['product_id'] ?? null,
                     $this->snapshot($request),
+                    tag: $validated['tag'] ?? null,
                 ),
             ))->response();
         } catch (RuntimeException $exception) {

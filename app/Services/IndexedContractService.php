@@ -162,8 +162,9 @@ final class IndexedContractService
         int $limit = 25,
         ?VaultVersion $snapshot = null,
         ?ItemStatusEnum $status = null,
+        ?string $tag = null,
     ): array {
-        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $area, $type, $cursor, $limit, $status): array {
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $area, $type, $cursor, $limit, $status, $tag): array {
             $limit = max(1, min(100, $limit));
 
             $itemKey = $read->usesLiveIndex() ? 'id' : 'item_id';
@@ -178,6 +179,7 @@ final class IndexedContractService
             if ($status !== null) {
                 $query->where('status', $status->value);
             }
+            $this->onlyTagged($query, $tag, $read);
             if ($cursor !== null && $cursor !== '') {
                 $query->where($itemKey, '>', $cursor);
             }
@@ -203,6 +205,20 @@ final class IndexedContractService
                 ...$this->freezeMeta($read->freeze),
             ];
         });
+    }
+
+    /**
+     * shortcut: a pinned read filters by the tags the item has now, add a tags column to revisions when callers need the tags of that time.
+     *
+     * @param  Builder<Item>|Builder<ItemRevision>  $items
+     */
+    private function onlyTagged(Builder $items, ?string $tag, VaultReadData $read): void
+    {
+        $tag = ltrim($tag ?? '', '#');
+
+        if ($tag !== '') {
+            $items->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', Item::query()->whereJsonContains('frontmatter->'.Item::TAGS_KEY, $tag)->select('id'));
+        }
     }
 
     /**
@@ -257,17 +273,19 @@ final class IndexedContractService
         ?VaultVersion $snapshot = null,
         ?int $embeddingTimeoutSeconds = null,
         bool $shouldValidateProduct = false,
+        ?string $tag = null,
     ): array {
         $shouldValidateProduct = $shouldValidateProduct && $productId !== null;
         $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
 
-        return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $mode, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $area, $limit, $mode, $productId, $shouldValidateProduct): array {
+        return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $mode, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $area, $limit, $mode, $productId, $shouldValidateProduct, $tag): array {
             $visibleProduct = $productId === null ? null : $this->visibleProduct($perimeter, $productId);
             if ($shouldValidateProduct && $visibleProduct === null) {
                 throw new ContractException(ContractErrorCodeEnum::ValidationFailed, app(McpCredentialGuidanceService::class)->productSelector($perimeter));
             }
 
             $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct);
+            $this->onlyTagged($items, $tag, $read);
             $policyRanking = $productId === null ? null : $this->policyRanking(
                 $productId, $visibleProduct === null ? [] : ($this->resolvedEntries(
                     $perimeter, $productId, $area, false, $read, shouldResolveOnlyPolicies: true, visibleProduct: $visibleProduct,
@@ -1822,6 +1840,11 @@ final class IndexedContractService
                     $neighbours = (clone $visibleItems)
                         ->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', $links->pluck('to_item_id')->unique()->all())
                         ->get()->map($this->readItem(...))->keyBy('id');
+                    $anchors = app(LinkSectionService::class)->anchors(
+                        $links->filter(static fn (ItemLink $link): bool => $link->to_item_id !== null && $neighbours->has($link->to_item_id))
+                            ->mapWithKeys(static fn (ItemLink $link): array => [$link->from_item_id.$link->target => [$link->target, (string) $link->to_item_id]])->all(),
+                        $read->usesLiveIndex() ? null : $neighbours,
+                    );
 
                     foreach ($links as $link) {
                         $neighbour = $neighbours->get($link->to_item_id);
@@ -1838,6 +1861,7 @@ final class IndexedContractService
                         $edges[] = [
                             'from' => $link->from_item_id,
                             'to' => $neighbour->id,
+                            'to_section' => $anchors[$link->from_item_id.$link->target] ?? null,
                             'relation' => $link->relation,
                             'origin' => $link->origin,
                             'trust' => $nodes[$link->from_item_id]['trust'],
@@ -1876,7 +1900,7 @@ final class IndexedContractService
 
         foreach (array_chunk(array_keys($frontier), self::GRAPH_BATCH_SIZE) as $itemIds) {
             yield from ItemLink::query()->whereIn('from_item_id', $itemIds)->whereNotNull('to_item_id')
-                ->select(['id', 'from_item_id', 'to_item_id', 'relation', 'origin'])
+                ->select(['id', 'from_item_id', 'to_item_id', 'target', 'relation', 'origin'])
                 ->lazyById(self::GRAPH_BATCH_SIZE)->chunk(self::GRAPH_BATCH_SIZE);
         }
     }

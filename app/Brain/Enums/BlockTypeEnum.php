@@ -11,4 +11,5 @@ enum BlockTypeEnum: string
     case Table = 'table';
     case DataTable = 'data-table';
     case Code = 'code';
+    case Callout = 'callout';
 }

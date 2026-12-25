@@ -42,6 +42,7 @@ final class ItemController extends Controller
                 $validated['cursor'] ?? null,
                 isset($validated['limit']) ? (int) $validated['limit'] : 25,
                 $this->snapshot($request),
+                tag: $validated['tag'] ?? null,
             ),
         ))->response();
     }

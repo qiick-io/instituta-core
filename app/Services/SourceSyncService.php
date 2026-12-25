@@ -1357,7 +1357,7 @@ final class SourceSyncService
             'git_sidecar_sha' => $plan !== null ? GitSourceSyncPlanData::sidecarSha($plan->blobs, $itemData->citation->path) : null,
             'git_link_keys' => $plan !== null ? $this->gitLinks->keys($itemData) : null,
             'token_estimate' => $itemData->tokenEstimate(),
-            'frontmatter' => $itemData->frontmatter === [] ? null : $itemData->frontmatter,
+            'frontmatter' => ($itemData->tags === [] ? $itemData->frontmatter : [...$itemData->frontmatter, Item::TAGS_KEY => $itemData->tags]) ?: null,
             'decision_date' => $itemData->decisionDate,
             'effective_date' => $itemData->effectiveDate,
             'review_date' => $itemData->reviewDate,
@@ -1492,8 +1492,8 @@ final class SourceSyncService
     }
 
     /**
-     * Lower-cased names a link may use for an item (#242): its title, stable key and file name
-     * without `.md`. Wiki links usually name the title (`[[Knowledge Base]]`), which the file name
+     * Lower-cased names a link may use for an item (#242): its title, stable key, file name
+     * without `.md` and aliases. Wiki links usually name the title (`[[Knowledge Base]]`), which the file name
      * alone does not match. On a clash the first item read keeps the name.
      *
      * @param  array<string, string>  $pathToItemId
@@ -1510,12 +1510,8 @@ final class SourceSyncService
                 continue;
             }
 
-            foreach ([$itemData->title, IndexStringService::fit($itemData->title), $itemData->stableKey, IndexStringService::fit($itemData->stableKey), basename($itemData->path, '.md')] as $name) {
-                $key = mb_strtolower(trim($name));
-
-                if ($key !== '' && ! isset($keysToItemId[$key])) {
-                    $keysToItemId[$key] = $itemId;
-                }
+            foreach ($this->gitLinks->keys($itemData) as $key) {
+                $keysToItemId[$key] ??= $itemId;
             }
         }
 
@@ -1655,7 +1651,7 @@ final class SourceSyncService
 
         $key = mb_strtolower(preg_replace('/\.md$/i', '', $normalized) ?? $normalized);
 
-        return $keysToItemId[$key] ?? $keysToItemId[mb_strtolower(basename($key))] ?? null;
+        return GitSourceLinkService::named($key, $keysToItemId);
     }
 
     /**

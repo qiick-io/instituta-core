@@ -62,6 +62,7 @@ paths:
                   in: query
                   schema:
                       type: string
+                - $ref: '#/components/parameters/Tag'
                 - name: type
                   in: query
                   schema:
@@ -533,6 +534,7 @@ paths:
                   in: query
                   schema:
                       type: string
+                - $ref: '#/components/parameters/Tag'
                 - name: limit
                   in: query
                   schema:
@@ -944,6 +946,12 @@ components:
             description: Select a product inside the caller's perimeter. Defaults to the credential's product when product-scoped. Results include accessible fleet policy and prefer applicable product policy for a shared resolution_key.
             schema:
                 type: string
+        Tag:
+            name: tag
+            in: query
+            description: Only items with this tag, declared in the file or written in its text. Matches the whole tag as written, such as area/topic. A pinned read uses the tags the item has now.
+            schema:
+                type: string
         SnapshotSession:
             name: session
             in: query
@@ -1234,6 +1242,9 @@ components:
                                 type: string
                             to:
                                 type: string
+                            to_section:
+                                type: ['string', 'null']
+                                description: Anchor of the section the link names by heading or block, null for a link to the whole item.
                             relation:
                                 type: string
         ProposeRequest:

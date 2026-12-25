@@ -96,6 +96,9 @@ class Item extends Model
     /** @use HasFactory<ItemFactory> */
     use AppliesPerimeterScopeTrait, HasFactory, HasUuids, MatchesItemReferenceTrait;
 
+    /** Frontmatter key the sync writes: the declared tags of the file and those in its text. */
+    public const string TAGS_KEY = 'all_tags';
+
     protected $attributes = ['trust_level' => 'untrusted', 'personal_data_consent_id' => null];
 
     public function hasPersonalData(): bool

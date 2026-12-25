@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Data\ItemData;
 use App\Brain\Support\IndexStringService;
+use App\Brain\Support\ObsidianSyntaxParser;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\Source;
@@ -19,12 +20,16 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class GitSourceLinkService
 {
+    /** Wiki targets cannot contain a pipe, so this prefix keeps aliases behind every title and file name. */
+    private const string ALIAS_PREFIX = '|';
+
     /** Preserve the original lookup names even when a title is shortened or a stable key moves.
      * @return list<string>
      */
     public function keys(ItemData $item): array
     {
-        $names = [$item->title, IndexStringService::fit($item->title), $item->stableKey, IndexStringService::fit($item->stableKey), basename($item->path, '.md')];
+        $names = [$item->title, IndexStringService::fit($item->title), $item->stableKey, IndexStringService::fit($item->stableKey), basename($item->path, '.md'),
+            ...array_map(static fn (string $alias): string => self::ALIAS_PREFIX.$alias, ObsidianSyntaxParser::names($item->frontmatter['aliases'] ?? null))];
 
         return array_values(array_unique(array_filter(
             array_map(static fn (string $name): string => mb_strtolower(trim($name)), $names),
@@ -201,9 +206,17 @@ final readonly class GitSourceLinkService
         return $lookup['paths'][$path]
             ?? $lookup['paths'][IndexStringService::fitPath($path)]
             ?? $lookup['suffixes'][$path]
-            ?? $lookup['names'][$name]
-            ?? $lookup['names'][basename($name)]
-            ?? null;
+            ?? self::named($name, $lookup['names']);
+    }
+
+    /**
+     * Resolve a lower-cased name by title, stable key or file name, then by alias.
+     *
+     * @param  array<string, string>  $names
+     */
+    public static function named(string $name, array $names): ?string
+    {
+        return $names[$name] ?? $names[basename($name)] ?? $names[self::ALIAS_PREFIX.$name] ?? null;
     }
 
     /** Remove Markdown or wiki-link decoration before looking for a path or name. */

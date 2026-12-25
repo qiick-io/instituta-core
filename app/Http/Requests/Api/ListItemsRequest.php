@@ -27,6 +27,7 @@ final class ListItemsRequest extends FormRequest
         return [
             'scope' => ['required', 'string'],
             'area' => ['nullable', 'string'],
+            'tag' => ['nullable', 'string'],
             'type' => ['nullable', 'string'],
             'cursor' => ['nullable', 'uuid'],
             'limit' => ['nullable', 'integer', 'min:1', 'max:100'],

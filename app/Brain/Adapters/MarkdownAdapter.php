@@ -11,6 +11,7 @@ use App\Brain\Data\LinkEdgeData;
 use App\Brain\Data\ManifestData;
 use App\Brain\Data\ReadRequestData;
 use App\Brain\Data\RuleApplicabilityData;
+use App\Brain\Data\SectionData;
 use App\Brain\Data\ValidationIssueData;
 use App\Brain\Enums\ItemRelationEnum;
 use App\Brain\Enums\ItemRelationOriginEnum;
@@ -18,6 +19,7 @@ use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Support\FrontmatterParser;
 use App\Brain\Support\MarkdownStructureParser;
+use App\Brain\Support\ObsidianSyntaxParser;
 use App\Brain\Support\PathHelper;
 use InvalidArgumentException;
 
@@ -94,14 +96,8 @@ class MarkdownAdapter implements BrainAdapterContract
         $type = $this->stringField($frontmatter, 'type') ?? 'note';
         $area = $this->stringField($frontmatter, 'area') ?? $this->areaFromPath($relativePath);
 
-        $tags = [];
-        if (isset($frontmatter['tags']) && is_array($frontmatter['tags'])) {
-            foreach ($frontmatter['tags'] as $tag) {
-                if (is_string($tag) && $tag !== '') {
-                    $tags[] = $tag;
-                }
-            }
-        }
+        $declaredTags = array_map(static fn (string $tag): string => ltrim($tag, '#'), ObsidianSyntaxParser::names($frontmatter['tags'] ?? null));
+        $aliases = ObsidianSyntaxParser::names($frontmatter['aliases'] ?? null);
 
         try {
             $applicability = RuleApplicabilityData::fromFrontmatter($frontmatter);
@@ -131,9 +127,9 @@ class MarkdownAdapter implements BrainAdapterContract
             decisionDate: $this->stringField($frontmatter, 'decision_date'),
             effectiveDate: $this->stringField($frontmatter, 'effective_date'),
             reviewDate: $this->stringField($frontmatter, 'review_date'),
-            tags: $tags,
+            tags: array_values(array_unique([...$declaredTags, ...$structure['tags']])),
             frontmatter: $frontmatter,
-            sections: $structure['sections'],
+            sections: $this->withSearchTerms($structure['sections'], $aliases, $declaredTags),
             tables: [],
             edges: [...$explicitLinks, ...$structure['edges']],
             body: $body,
@@ -146,6 +142,41 @@ class MarkdownAdapter implements BrainAdapterContract
             'skipped' => [],
             'issues' => $issues,
         ];
+    }
+
+    /**
+     * Search reads section text, so aliases and frontmatter tags join the opening section. Its markdown stays as written.
+     *
+     * @param  list<SectionData>  $sections
+     * @param  list<string>  $aliases
+     * @param  list<string>  $tags
+     * @return list<SectionData>
+     */
+    private function withSearchTerms(array $sections, array $aliases, array $tags): array
+    {
+        $terms = array_filter([
+            $aliases === [] ? null : 'Aliases: '.implode(', ', $aliases),
+            $tags === [] ? null : 'Tags: '.implode(', ', $tags),
+        ]);
+
+        if ($sections === [] || $terms === []) {
+            return $sections;
+        }
+
+        $opening = $sections[0];
+        $sections[0] = new SectionData(
+            anchor: $opening->anchor,
+            heading: $opening->heading,
+            level: $opening->level,
+            position: $opening->position,
+            body: trim($opening->body."\n".implode("\n", $terms)),
+            blocks: $opening->blocks,
+            markdown: $opening->markdown,
+            startLine: $opening->startLine,
+            endLine: $opening->endLine,
+        );
+
+        return $sections;
     }
 
     /**
