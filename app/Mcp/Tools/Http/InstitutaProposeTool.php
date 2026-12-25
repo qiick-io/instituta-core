@@ -76,7 +76,7 @@ class InstitutaProposeTool extends Tool
         ];
 
         return [
-            'kind' => $schema->string()->enum(['lesson'])->description('Submit a lesson with only the supported lesson fields. Omit for ordinary proposals.'),
+            'kind' => $schema->string()->enum(['lesson'])->description('lesson submits a lesson. Send it with the fields marked Lesson only and product_id, and leave out every other field: a lesson with action, title, path or body is refused. Omit kind for ordinary proposals.'),
             'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Lesson only. The activity in which the outcome occurred.'),
             'outcome_kind' => $schema->string()->enum(AgentLessonData::OUTCOMES)->description('Lesson only. Whether the submission records a mistake or a success.'),
             'situation' => $schema->string()->description('Lesson only. Task and relevant conditions in up to 280 plain-text characters. Describe the process and omit names.'),
@@ -95,10 +95,10 @@ class InstitutaProposeTool extends Tool
             'session' => $schema->string()->description('Lesson only, optional with signal. The instituta_context session of the task. It lets a reviewer see whether a published lesson had reached that task.')->nullable(),
             'documents' => $schema->array()->min(1)->max(ProposeNativeBatchAction::MAX_DOCUMENTS)
                 ->items($schema->object($document))->description('Batch of native creates. Omit other arguments. An optional HTTP Idempotency-Key UUID makes the batch retryable.'),
-            'action' => $schema->string()->description('create|update|delete|restore. Required for a single proposal.'),
+            'action' => $schema->string()->description('create|update|delete|restore. Required for a single proposal. Not for a lesson.'),
             'stable_key' => $schema->string()->description('Stable item key. Native creates generate a key.'),
-            'title' => $schema->string()->description('Title. Required for a single proposal.'),
-            'path' => $schema->string()->description('Relative path. Required for a single proposal. Native creates normalize it to lowercase.'),
+            'title' => $schema->string()->description('Title. Required for a single proposal. Not for a lesson.'),
+            'path' => $schema->string()->description('Relative path. Required for a single proposal. Not for a lesson. Native creates normalize it to lowercase.'),
             ...Arr::only($document, ['type', 'trust', 'severity']),
             'area' => $schema->string()->description('Optional area')->nullable(),
             'body' => $schema->string()->description('Proposed markdown: the whole file, or with section_anchor the new markdown of that section, heading line included (not audited)')->nullable(),
