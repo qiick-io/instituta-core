@@ -1507,7 +1507,6 @@
                 "recallLegacy": "Diese Freigabe stammt aus der Zeit vor fixierten Aufgabennachweisen. Reiche einen neuen Entwurf mit aktuellen Nachweisen ein.",
                 "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt.",
                 "hidden": "Der Text ist ausgeblendet, weil Sie den zugrunde liegenden Aufgabeneintrag nicht lesen können. Nur Personen mit Zugriff darauf können diesen Lernhinweis prüfen.",
-                "draftedFrom": "Von einem Agenten entworfen, Auslöser: {{signal}}.",
                 "signals": {
                     "user_correction": "Korrektur durch Nutzer",
                     "reopened_ticket": "wieder geöffnetes Ticket",
@@ -1554,8 +1553,8 @@
                     "close": "Lernhinweis abschließen",
                     "report": "Widerspruch melden",
                     "ended": {
-                        "promoted_to_rule": "Eine Regel hat diesen Lernhinweis ersetzt. Er wird nicht mehr abgerufen. Abgeschlossen am (UTC):",
-                        "fixed_at_source": "Die Ursache wurde an der Quelle behoben. Dieser Lernhinweis wird nicht mehr abgerufen. Abgeschlossen am (UTC):"
+                        "promoted_to_rule": "Eine Regel hat diesen Lernhinweis ersetzt. Er wird nicht mehr abgerufen. Abgeschlossen am:",
+                        "fixed_at_source": "Die Ursache wurde an der Quelle behoben. Dieser Lernhinweis wird nicht mehr abgerufen. Abgeschlossen am:"
                     },
                     "soleReviewer": "Von der einzigen prüfberechtigten Person abgeschlossen, ohne die Vorgabe zweier Verantwortlicher.",
                     "how": "Wie er endet",
@@ -1570,6 +1569,29 @@
                 "resume": {
                     "open": "Abruf fortsetzen",
                     "description": "Beim Fortsetzen genehmigst du den Lernhinweis erneut, sodass Agenten ihn erhalten können."
+                },
+                "signal": "Auslöser des Entwurfs",
+                "decision": "Ihre Entscheidung",
+                "expiresWhen": "Läuft {{when}} ab",
+                "expiredWhen": "{{when}} abgelaufen",
+                "recallState": {
+                    "available": "Abruf aktiv",
+                    "disabled": "Abruf deaktiviert",
+                    "ended": "Abgeschlossen",
+                    "expired": "Abgelaufen",
+                    "legacy": "Neuer Entwurf nötig",
+                    "suspended": "Abruf ausgesetzt",
+                    "needs_review": "Erneute Prüfung nötig",
+                    "evidence_unavailable": "Nachweise nicht verfügbar"
+                },
+                "history": {
+                    "title": "Verlauf",
+                    "proposed": "Vorgeschlagen",
+                    "approved": "Genehmigt",
+                    "deliveries": "Auslieferungen an Agenten",
+                    "repeats": "Gemeldete Wiederholungen",
+                    "newMistakes": "Gemeldete neue Fehler",
+                    "technical": "Technische Details"
                 }
             },
             "citationsHeading": "Zitierte Quellen",
