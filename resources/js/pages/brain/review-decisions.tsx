@@ -1,10 +1,12 @@
 import { Head, router } from '@inertiajs/react';
 import { useId, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
     isApprovedLesson,
     isLessonAnswered,
     LessonAnswerFields,
+    lessonNoteId,
     ReviewDecisionEntry,
 } from '@/components/brain/review-decision-entry';
 import type {
@@ -52,12 +54,22 @@ export default function ReviewDecisions({ decisionSet }: Props) {
     // The person confirms what was prepared as one list, so everything starts ticked.
     const [untickedIds, setUntickedIds] = useState<string[]>([]);
     const [sharedAnswer, setSharedAnswer] = useState<LessonAnswer>({
-        isRemovingCheck: false,
+        isRemovingCheck: null,
         note: '',
     });
-    // Lessons answered on their own keep that answer when the shared one changes.
+    // Lessons answered on their own keep that answer when the shared one changes. One that the
+    // agent marked is among them from the start, so the shared answer never covers it.
     const [ownAnswers, setOwnAnswers] = useState<Record<string, LessonAnswer>>(
-        {},
+        () =>
+            Object.fromEntries(
+                entries
+                    .filter(
+                        (entry) =>
+                            isApprovedLesson(entry) &&
+                            entry.is_marked_removing_check,
+                    )
+                    .map(({ id }) => [id, { isRemovingCheck: true, note: '' }]),
+            ),
     );
     const answerFor = (id: string): LessonAnswer =>
         ownAnswers[id] ?? sharedAnswer;
@@ -66,16 +78,27 @@ export default function ReviewDecisions({ decisionSet }: Props) {
     const ticked = entries.filter((entry) => !untickedIds.includes(entry.id));
     const isAdmin = decisionSet.purpose === 'admin';
     const approvedLessons = ticked.filter(isApprovedLesson);
-    const isAnswered = approvedLessons.every(({ id }) =>
-        isLessonAnswered(answerFor(id)),
+    const unanswered = approvedLessons.filter(
+        ({ id }) => !isLessonAnswered(answerFor(id)),
     );
-    // Access, deletions and high risk are never behind a click, and neither is a single entry.
-    const openIds = entries
-        .filter(
-            ({ summary }) =>
-                isAdmin || entries.length === 1 || summary?.risk === 'high',
-        )
-        .map(({ id }) => id);
+    // Every open question has a choice, and only an explanation is missing.
+    const missingNote = unanswered.every(
+        ({ id }) => answerFor(id).isRemovingCheck,
+    )
+        ? unanswered[0]
+        : undefined;
+    // Access, deletions, high risk and marked lessons are never behind a click, and neither is a single entry.
+    const [openIds, setOpenIds] = useState<string[]>(() =>
+        entries
+            .filter(
+                (entry) =>
+                    isAdmin ||
+                    entries.length === 1 ||
+                    entry.summary?.risk === 'high' ||
+                    (isApprovedLesson(entry) && entry.is_marked_removing_check),
+            )
+            .map(({ id }) => id),
+    );
     // Admin changes say what they do, and no agent took part in a selection under Review.
     const words = isAdmin
         ? 'review.decisions.admin'
@@ -100,6 +123,19 @@ export default function ReviewDecisions({ decisionSet }: Props) {
         minute: '2-digit',
     }).format(new Date(decisionSet.expires_at));
     const notice = problem ?? (state === 'waiting' ? null : state);
+
+    /** Leads to the empty explanation, and opens its card first. */
+    const showMissingNote = (id: string): void => {
+        const isOwn = id in ownAnswers;
+        if (isOwn) {
+            flushSync(() =>
+                setOpenIds((current) => [...new Set([...current, id])]),
+            );
+        }
+        document
+            .getElementById(lessonNoteId(isOwn ? id : `${selectAllId}-lessons`))
+            ?.focus();
+    };
 
     const submit = (): void => {
         setError(undefined);
@@ -139,15 +175,25 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                     <Button
                         type="button"
                         disabled={
-                            isProcessing || ticked.length === 0 || !isAnswered
+                            isProcessing ||
+                            ticked.length === 0 ||
+                            (unanswered.length > 0 && !missingNote)
                         }
-                        onClick={submit}
+                        onClick={() =>
+                            missingNote
+                                ? showMissingNote(missingNote.id)
+                                : submit()
+                        }
                     >
                         {ticked.length === 0
                             ? t('review.decisions.nothingSelected')
-                            : isAnswered
+                            : unanswered.length === 0
                               ? effect
-                              : t('review.decisions.answerLessons')}
+                              : t(
+                                    missingNote
+                                        ? 'review.decisions.explainCheck'
+                                        : 'review.decisions.answerLessons',
+                                )}
                     </Button>
                 ) : undefined
             }
@@ -201,8 +247,17 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                         </Alert>
                     ) : null}
                     {error ? <FieldError>{error}</FieldError> : null}
+                    {entries.some(({ lesson }) => lesson) ? (
+                        <p className="text-sm text-muted-foreground">
+                            {t('brain.proposals.lesson.evidence')}
+                        </p>
+                    ) : null}
                     {canConfirm &&
-                    entries.filter(isApprovedLesson).length > 1 ? (
+                    entries.some(
+                        (entry) =>
+                            isApprovedLesson(entry) &&
+                            !entry.is_marked_removing_check,
+                    ) ? (
                         <div className="space-y-2">
                             <LessonAnswerFields
                                 id={`${selectAllId}-lessons`}
@@ -219,6 +274,7 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                         <div className="flex items-center gap-3 px-4">
                             <Checkbox
                                 id={selectAllId}
+                                aria-describedby={`${selectAllId}-count`}
                                 checked={
                                     ticked.length === entries.length ||
                                     (ticked.length > 0 && 'indeterminate')
@@ -234,7 +290,10 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                             <label htmlFor={selectAllId} className="text-sm">
                                 {t('a11y.selectAll')}
                             </label>
-                            <span className="text-sm text-muted-foreground">
+                            <span
+                                id={`${selectAllId}-count`}
+                                className="text-sm text-muted-foreground"
+                            >
                                 {t('review.decisions.selected', {
                                     selected: ticked.length,
                                     total: entries.length,
@@ -242,7 +301,12 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                             </span>
                         </div>
                     ) : null}
-                    <Accordion type="multiple" defaultValue={openIds} asChild>
+                    <Accordion
+                        type="multiple"
+                        value={openIds}
+                        onValueChange={setOpenIds}
+                        asChild
+                    >
                         <ul className="space-y-3">
                             {entries.map((entry) => (
                                 <ReviewDecisionEntry

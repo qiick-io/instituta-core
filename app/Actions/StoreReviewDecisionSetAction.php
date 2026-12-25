@@ -36,6 +36,7 @@ final readonly class StoreReviewDecisionSetAction
                 'gap_report_id' => $decision->gapId,
                 'decision' => $decision->decision,
                 'note' => $decision->note,
+                'is_marked_removing_check' => $decision->isMarkedRemovingCheck ?: null,
                 'digest' => $digests[$decision->proposalId ?? $decision->gapId ?? ''],
             ])->save();
         }

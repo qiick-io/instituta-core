@@ -2582,13 +2582,15 @@
                     "access_lost": "Sie können in diesem Bereich keine Vorschläge mehr entscheiden."
                 }
             },
-            "answerLessons": "Entfernte Prüfung begründen",
+            "answerLessons": "Für jeden Lernhinweis antworten",
             "lessonNote": "Welche Prüfung oder welchen Schritt entfernt er, und warum ist das richtig?",
             "details": "Details",
             "selected": "{{selected}} von {{total}} ausgewählt",
             "allLessonsCheck": "Entfernen die Lernhinweise, die Sie annehmen, eine Prüfung oder einen Schritt?",
-            "allLessonsHint": "Gilt für jeden ausgewählten Lernhinweis ohne eigene Antwort. Öffnen Sie die Details eines Lernhinweises, um nur für ihn zu antworten.",
-            "lessonFor": "Lernhinweis für {{product}}"
+            "allLessonsHint": "Gilt für jeden ausgewählten Lernhinweis ohne eigene Antwort. Lernhinweise, die Ihr Agent markiert hat, brauchen eine eigene Antwort. Öffnen Sie die Details eines Lernhinweises, um nur für ihn zu antworten.",
+            "lessonFor": "Lernhinweis für {{product}}",
+            "explainCheck": "Entfernte Prüfung begründen",
+            "markedRemovingCheck": "Laut Ihrem Agenten entfernt er eine Prüfung"
         },
         "bulk": {
             "approve": "Annehmen",

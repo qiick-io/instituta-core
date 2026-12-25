@@ -301,9 +301,6 @@ export function LessonDetails({ lesson }: { lesson: LessonReview }) {
                     </ul>
                 </div>
             ) : null}
-            <p className="text-xs text-muted-foreground">
-                {t('brain.proposals.lesson.evidence')}
-            </p>
         </>
     );
 }
@@ -322,6 +319,9 @@ export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
             </h2>
             <LessonTakeaway takeaway={lesson.takeaway} />
             <LessonDetails lesson={lesson} />
+            <p className="text-xs text-muted-foreground">
+                {t('brain.proposals.lesson.evidence')}
+            </p>
         </section>
     );
 }

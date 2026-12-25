@@ -183,8 +183,7 @@ class HttpBrainServer extends Server
 
             $inputRequired = request()->attributes->get(self::INPUT_REQUIRED);
 
-            // Earlier protocol versions have no such answer, so their clients get the result itself.
-            return is_array($inputRequired) && ! $request->isLegacy() ? JsonRpcResponse::result($request->id, $inputRequired) : $response;
+            return is_array($inputRequired) ? JsonRpcResponse::result($request->id, $inputRequired) : $response;
         } catch (Throwable $exception) {
             $message = self::databaseErrorMessage($exception);
 

@@ -39,7 +39,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Collects a person's choices into one set they confirm in Instituta with their second factor (#784). */
 #[Name('instituta_review_prepare')]
-#[Description('Turn the choices a person just made into one decision set. Call it only after the person told you what to approve, reject or dismiss. It decides nothing. Send confirm_url to the person right away, as a link they can open, also when their client already offered to open it: there they check the same list and confirm it once with a passkey, or their password and an authenticator code, within 30 minutes. Then read the results with instituta_reviews and decision_set_id. If any entry is refused, no set is created and refused says why: tell the person and prepare the rest again if they agree. A high-risk proposal needs a set of its own. Lesson drafts of different products can be in one set: each one is quoted there with its full text and your note. Every entry starts selected and every lesson starts as keeping existing checks, and the person can untick or change any of them. You cannot send that answer: tell the person which lessons remove a check or step, so that they change it and explain why. A set cannot be edited, and a new choice creates a new set. Needs brain-review:write, and the person who created the key must own the scope. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
+#[Description('Turn the choices a person just made into one decision set. Call it only after the person told you what to approve, reject or dismiss. It decides nothing. Send confirm_url to the person right away, as a link they can open, also when their client already offered to open it: there they check the same list and confirm it once with a passkey, or their password and an authenticator code, within 30 minutes. Then read the results with instituta_reviews and decision_set_id. If any entry is refused, no set is created and refused says why: tell the person and prepare the rest again if they agree. A high-risk proposal needs a set of its own. Lesson drafts of different products can be in one set: each one is quoted there with its full text and your note. Every entry starts selected, and the person can untick any of them. They answer once for all lessons whether these remove a check or step, and you cannot send that answer. Send removes_check: true for each lesson that does or may remove one, and tell the person: they then answer for that lesson on its own. A set cannot be edited, and a new choice creates a new set. Needs brain-review:write, and the person who created the key must own the scope. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -70,7 +70,8 @@ class InstitutaReviewPrepareTool extends Tool
                 'proposal_id' => $schema->string()->format('uuid')->description('An open proposal or lesson draft from instituta_reviews. Send this or gap_id.'),
                 'gap_id' => $schema->string()->format('uuid')->description('An open gap from instituta_gaps, only to dismiss it.'),
                 'decision' => $schema->string()->enum(ReviewDecisionEnum::class)->description('approve or reject for a proposal, dismiss for a gap.')->required(),
-                'note' => $schema->string()->max(self::MAX_NOTE_CHARACTERS)->description('Optional reason. The person sees it as prepared by the agent, and it is stored with the decision.'),
+                'note' => $schema->string()->max(self::MAX_NOTE_CHARACTERS)->description('Optional reason. The person sees it as prepared by the agent, and it is stored with the decision. For an approved lesson it is not stored as the reason of the approval.'),
+                'removes_check' => $schema->boolean()->enum([true])->description('Only for a lesson to approve: true when it removes a check or step, or may do so. Omit it otherwise. The person must then answer for this lesson on its own.'),
             ])->withoutAdditionalProperties())->min(1)->max(PrepareReviewDecisionsAction::MAX_ENTRIES)
                 ->description('What the person chose, in the order to apply it. At most '.PrepareReviewDecisionsAction::MAX_DOCUMENTS.' documents of ordinary proposals and gaps. Lessons do not count towards that.')->required(),
         ];
@@ -198,11 +199,13 @@ class InstitutaReviewPrepareTool extends Tool
     {
         return [
             'decisions' => ['required', 'array', 'list', 'min:1', 'max:'.PrepareReviewDecisionsAction::MAX_ENTRIES],
-            'decisions.*' => ['required', 'array:proposal_id,gap_id,decision,note'],
+            'decisions.*' => ['required', 'array:proposal_id,gap_id,decision,note,removes_check'],
             'decisions.*.proposal_id' => ['required_without:decisions.*.gap_id', 'prohibits:decisions.*.gap_id', 'nullable', 'string', 'uuid'],
             'decisions.*.gap_id' => ['required_without:decisions.*.proposal_id', 'nullable', 'string', 'uuid'],
             'decisions.*.decision' => ['required', 'string', Rule::enum(ReviewDecisionEnum::class)],
             'decisions.*.note' => ['nullable', 'string', 'max:'.self::MAX_NOTE_CHARACTERS, self::VISIBLE_TEXT],
+            // Only a warning can be sent. Whether a lesson keeps every check is for the person to say.
+            'decisions.*.removes_check' => ['nullable', 'boolean:strict', Rule::in([true])],
         ];
     }
 }

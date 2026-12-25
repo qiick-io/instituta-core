@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Data;
 
-/** The answer about one lesson that a person confirms with a decision set. The page suggests that it keeps every check. */
+/** What a person answers about a lesson before they approve it in a decision set, alone or for several at once. */
 final readonly class LessonDecisionAnswerData
 {
     public function __construct(

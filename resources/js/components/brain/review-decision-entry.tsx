@@ -45,6 +45,7 @@ export type ReviewDecisionEntryData = {
         | 'shorten_retention';
     decision: 'approve' | 'reject' | 'dismiss';
     note: string | null;
+    is_marked_removing_check: boolean;
     result: 'applied' | 'failed' | 'unticked' | null;
     reason: string | null;
     block: string | null;
@@ -57,20 +58,28 @@ export type ReviewDecisionEntryData = {
     purge: PurgePreviewData | null;
 };
 
-/** What the person answers about a lesson they approve. */
-export type LessonAnswer = { isRemovingCheck: boolean; note: string };
+/** What the person answers about a lesson they approve. Null until they choose. */
+export type LessonAnswer = { isRemovingCheck: boolean | null; note: string };
+
+/** The explanation field of one lesson, so the page can lead the person to it. */
+export function lessonNoteId(id: string): string {
+    return `${id}-note`;
+}
 
 /** Only an approved lesson reaches agents, so only that one needs an answer. */
 export function isApprovedLesson(entry: ReviewDecisionEntryData): boolean {
     return entry.kind === 'lesson' && entry.decision === 'approve';
 }
 
-/** Nobody but the person can say why a removed check is right, so that has no default. */
+/** Only the person can say whether a check is removed and why that is right, so neither has a default. */
 export function isLessonAnswered({
     isRemovingCheck,
     note,
 }: LessonAnswer): boolean {
-    return !isRemovingCheck || note.trim() !== '';
+    return (
+        isRemovingCheck === false ||
+        (isRemovingCheck === true && note.trim() !== '')
+    );
 }
 
 /** Whether a lesson removes a check, and why if so: for one lesson, or for all that have no answer of their own. */
@@ -99,11 +108,11 @@ export function LessonAnswerFields({
             />
             {answer.isRemovingCheck ? (
                 <Field>
-                    <FieldLabel htmlFor={`${id}-note`}>
+                    <FieldLabel htmlFor={lessonNoteId(id)}>
                         {t('review.decisions.lessonNote')} *
                     </FieldLabel>
                     <Textarea
-                        id={`${id}-note`}
+                        id={lessonNoteId(id)}
                         value={answer.note}
                         onChange={(event) =>
                             onChange({ ...answer, note: event.target.value })
@@ -160,8 +169,12 @@ export function ReviewDecisionEntry({
     );
 
     return (
-        <AccordionItem value={entry.id} asChild>
-            <li className="rounded-xl border border-sidebar-border/70 px-4 last:border-b dark:border-sidebar-border">
+        <AccordionItem
+            value={entry.id}
+            className="rounded-xl border border-sidebar-border/70 px-4 last:border-b dark:border-sidebar-border"
+            asChild
+        >
+            <li>
                 <div className="flex items-start gap-3 py-3">
                     {onTickedChange ? (
                         <Checkbox
@@ -214,7 +227,15 @@ export function ReviewDecisionEntry({
                             {entry.summary ? (
                                 <ProposalRiskBadge risk={entry.summary.risk} />
                             ) : null}
-                            {needsAnswer && answer.isRemovingCheck ? (
+                            {isApprovedLesson(entry) &&
+                            entry.is_marked_removing_check ? (
+                                <Badge variant="destructive">
+                                    {t('review.decisions.markedRemovingCheck')}
+                                </Badge>
+                            ) : null}
+                            {needsAnswer &&
+                            !entry.is_marked_removing_check &&
+                            answer.isRemovingCheck ? (
                                 <Badge variant="outline">
                                     {t('brain.proposals.lesson.removesChecks')}
                                 </Badge>
@@ -272,7 +293,7 @@ export function ReviewDecisionEntry({
                         <EntryDetails entry={entry} />
                         {needsAnswer ? (
                             <LessonAnswerFields
-                                id={checkboxId}
+                                id={entry.id}
                                 answer={answer}
                                 onChange={onAnswerChange}
                             />

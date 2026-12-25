@@ -63,14 +63,14 @@ it('selects lessons and proposals and confirms them once, all selected at first'
         ->assertSee('A return reply was drafted.')
         ->assertSee('Untrusted evidence.')
         ->assertVisible('a[href="'.route('explorer.show', ['item' => $evidence['item_id']], absolute: false).'"]')
-        // Everything starts selected, and lessons start as keeping existing checks.
+        // Everything starts selected, but nobody has answered for the lessons yet.
         ->assertSee('4 of 4 selected')
-        ->assertVisible('button:has-text("Approve 4")')
+        ->assertDisabled('button:has-text("Answer for each lesson")')
         ->click('label:has-text("Select all")')
         ->assertDisabled('button:has-text("Nothing selected")')
         ->click('label:has-text("Select all")')
         ->click('li:has-text("Quote the order number.") button[role="checkbox"]')
-        ->assertVisible('button:has-text("Approve 3")')
+        ->assertDisabled('button:has-text("Answer for each lesson")')
         // One answer for all lessons, and one lesson that keeps an answer of its own.
         ->click('li:has-text("Name the deadline.") button:has-text("Details")')
         ->click('li:has-text("Name the deadline.") button[role="combobox"]')
@@ -81,7 +81,9 @@ it('selects lessons and proposals and confirms them once, all selected at first'
         ->wait(0.5)
         ->click('button[role="combobox"][id$="-lessons-check"]')
         ->click('[role="option"]:has-text("Removes a check or step")')
-        ->assertDisabled('button:has-text("Explain the removed check")')
+        // The button leads to the missing explanation.
+        ->click('button:has-text("Explain the removed check")')
+        ->assertVisible('textarea[id$="-lessons-note"]:focus')
         ->fill('textarea[id$="-lessons-note"]', 'The form checks it now.')
         // The list of the select closes with an animation.
         ->wait(0.5)
@@ -95,4 +97,54 @@ it('selects lessons and proposals and confirms them once, all selected at first'
         ->and($kept->fresh()->status)->toBe(ProposalStatusEnum::Accepted)->and($left->fresh()->status)->toBe(ProposalStatusEnum::Open)
         ->and(AgentLesson::query()->where('proposal_id', $lesson->id)->value('approval_reason'))->toBe('The form checks it now.')
         ->and(AgentLesson::query()->where('proposal_id', $kept->id)->value('approval_reason'))->toBeNull();
+})->with(['light', 'dark']);
+
+it('opens a lesson the agent marked and leaves it out of the shared answer', function (string $scheme): void {
+    config(['instituta.mcp.enabled' => true]);
+    $this->organisation = Organisation::factory()->create(['native_publish_mode' => 'always_review']);
+    $product = Product::factory()->for(Company::factory()->for($this->organisation))->create();
+    $this->owner = User::factory()->create(['locale' => 'en']);
+    app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $native = app(ProvisionNativeSourceAction::class)->execute($product, $this->owner);
+    app(SettingsContract::class)->set([AgentLessonService::CAPTURE_ENABLED => true], ScopeRef::of('product', $product->id, $this->organisation->id));
+    $evidence = LessonEvidenceFixture::create($native);
+    $this->plain = gapKey(overrides: ['scopeType' => ScopeTypeEnum::Product, 'scopeId' => $product->id]);
+    [$marked, $plain] = array_map(fn (string $takeaway): string => gapMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => [
+        'kind' => 'lesson', 'evidence' => [$evidence], 'activity_type' => 'support', 'outcome_kind' => 'mistake', 'situation' => 'A return reply was drafted.',
+        'what_happened' => 'The draft omitted a condition.', 'takeaway' => $takeaway, 'scope' => ['product_id' => $product->id],
+        'expires_at' => now('UTC')->addDay()->format('Y-m-d\TH:i:s\Z'),
+    ]])->json('result.structuredContent.id'), ['Skip the second check.', 'Name the deadline.']);
+    $prepared = gapTool('instituta_review_prepare', ['decisions' => [
+        ['proposal_id' => $marked, 'decision' => 'approve', 'removes_check' => true], ['proposal_id' => $plain, 'decision' => 'approve'],
+    ]]);
+    app('request')->attributes->remove('instituta.api_key');
+
+    $code = browserAuthenticatorCode($this->owner);
+    $this->actingAs($this->owner);
+    $pending = visit(parse_url($prepared['confirm_url'], PHP_URL_PATH));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $noteField = 'li:has-text("Skip the second check.") textarea';
+
+    $page->assertSee('Your agent says it removes a check')
+        ->assertSee('Untrusted evidence.')
+        ->assertVisible($noteField)
+        ->assertMissing('li:has-text("Name the deadline.") button[role="combobox"]')
+        ->assertDisabled('button:has-text("Answer for each lesson")')
+        ->click('button[role="combobox"][id$="-lessons-check"]')
+        ->click('[role="option"]:has-text("Keeps existing checks")')
+        ->wait(0.5)
+        ->assertNoAccessibilityIssues()
+        ->screenshot(filename: 'review-marked-lesson-'.$scheme)
+        // The shared answer does not cover the marked lesson, also when its card is closed.
+        ->click('li:has-text("Skip the second check.") button:has-text("Details")')
+        ->assertMissing($noteField)
+        ->click('button:has-text("Explain the removed check")')
+        ->assertVisible($noteField.':focus')
+        ->fill($noteField, 'The form checks it now.')
+        ->click('button:has-text("Approve 2")');
+    confirmBrowserIdentityStrongly($page, $code);
+
+    $page->waitForText('Your decisions were applied')->assertNoJavaScriptErrors();
+    expect(AgentLesson::query()->where('proposal_id', $marked)->value('approval_reason'))->toBe('The form checks it now.')
+        ->and(AgentLesson::query()->where('proposal_id', $plain)->value('approval_reason'))->toBeNull();
 })->with(['light', 'dark']);

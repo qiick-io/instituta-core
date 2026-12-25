@@ -9,7 +9,7 @@ use App\Data\LessonDecisionAnswerData;
 use App\Models\ReviewDecisionSet;
 use Illuminate\Foundation\Http\FormRequest;
 
-/** The entries a person left ticked. The decisions themselves come from the stored set, and the answers about lessons from the page, where the person can change them. */
+/** The entries a person left ticked. The decisions themselves come from the stored set, and the answers about lessons from the person. */
 final class ConfirmReviewDecisionsRequest extends FormRequest
 {
     public function authorize(): bool
