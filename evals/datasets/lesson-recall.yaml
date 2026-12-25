@@ -1,4 +1,6 @@
-# Synthetic labelled task/lesson pairs. Positive and adjacent negative cases are balanced.
+# Synthetic labelled task/lesson pairs. The coding cases are worded like the calls of real agents: a task,
+# then a short focus before a step or after a failed check. `is_known_gap` marks a case that shares too few
+# or too many words with a lesson for keyword matching. It still counts in the rates.
 lessons:
     returns:
         activity_type: support
@@ -35,6 +37,46 @@ lessons:
         outcome_kind: success
         situation: "Rispondere all'utente sull'esito dell'ordine."
         takeaway: Controllare lo stato prima di rispondere.
+    other-folder:
+        activity_type: coding
+        outcome_kind: mistake
+        situation: "Changing a limit or an answer field that existing tests assert, after a focused local run that covered only one test folder."
+        takeaway: "Search every test folder for the old expectation before pushing."
+    drift:
+        activity_type: coding
+        outcome_kind: mistake
+        situation: "Adopting a package release that needs a wider database column on MySQL, in a product that compares live column types with its create migrations."
+        takeaway: "Declare the wider type in the create migration as well as in the altering one."
+    constants:
+        activity_type: coding
+        outcome_kind: mistake
+        situation: "Adding private class constants to a package class that a per-class mutation gate measures."
+        takeaway: "Return the values from a private method, because coverage does not count constant lines."
+    redundant:
+        activity_type: coding
+        outcome_kind: mistake
+        situation: "The mutation gate of a package fell below its minimum after new code with early returns and clean-up calls."
+        takeaway: "Remove code whose removal changes no result before writing more tests."
+    static:
+        activity_type: coding
+        outcome_kind: mistake
+        situation: "Writing a test that changes a static property of a library while the whole suite runs in one process."
+        takeaway: "Restore the old value right after the request."
+    inactive:
+        activity_type: coding
+        outcome_kind: mistake
+        situation: "Writing a regression test for behaviour that applies only when a mode such as SSO-only is active."
+        takeaway: "Confirm that the test fails without the fix before trusting it."
+    parity:
+        activity_type: coding
+        outcome_kind: mistake
+        situation: "Adding an MCP tool or ability that changes the text of pages covered by the rendered UI parity check."
+        takeaway: "Update the declared parity text in the same change."
+    exit:
+        activity_type: coding
+        outcome_kind: mistake
+        situation: "Proving a finding with a failing test that asserts only the exit code of a console command."
+        takeaway: "Assert the output line that only the fixed behaviour prints."
 tasks:
     - task: Review the return reply against the product help article.
       expected: [returns]
@@ -63,4 +105,106 @@ tasks:
     - task: Die Anleitung für den neuen Kollegen mit der Post schreiben.
       expected: []
     - task: "Scrivere all'agenzia sull'affitto dell'ufficio."
+      expected: []
+    - task: "Change the draft limit per key and update the tests that cover it"
+      expected: [other-folder]
+      is_known_gap: true
+    - task: "Return a reason when the lessons list is empty"
+      focus: "Focused tests pass locally in one folder, about to push a changed answer field"
+      expected: [other-folder]
+    - task: "Return a reason when the lessons list is empty"
+      focus: "CI failed: an existing test in another folder still asserts the old field"
+      expected: [other-folder]
+    - task: "Adopt the new release candidates of the shared packages"
+      expected: [drift]
+    - task: "Adopt laravel-audit rc.8 in the product"
+      focus: "Adding a migration that widens a column on MySQL"
+      expected: [drift]
+    - task: "Adopt laravel-audit rc.8 in the product"
+      focus: "MySQL job failed: schema drift, column type differs from the create migration"
+      expected: [drift]
+    - task: "Limit the HTTP options of laravel-outbound with default values"
+      focus: "Mutation gate failed at 93%, class constants reported as uncovered"
+      expected: [constants]
+    - task: "Move the default limits into private constants of the package class"
+      expected: [constants]
+    - task: "Fix the second-pass findings of laravel-oidc"
+      focus: "Mutation gate below 95 percent after my change"
+      expected: [redundant]
+    - task: "Raise the mutation score of a package class that fell below the gate"
+      expected: [redundant]
+    - task: "Answer OAuth errors in JSON"
+      focus: "New test passes alone but another test in the suite fails after a static property was changed"
+      expected: [static]
+    - task: "Write a test that points the token library at an empty key folder via its static property"
+      expected: [static]
+    - task: "Refuse a correct password like a wrong one in SSO-only mode"
+      expected: [inactive]
+    - task: "Uniform sign-in refusal"
+      focus: "Writing the regression test for SSO-only mode"
+      expected: [inactive]
+    - task: "Add an MCP tool that lists alert mutes"
+      expected: [parity]
+    - task: "List alert mutes and maintenance windows"
+      focus: "Accessibility check failed: rendered parity text differs after adding a tool"
+      expected: [parity]
+    - task: "Test the api keys package and write failing tests for the findings"
+      expected: [exit]
+      is_known_gap: true
+    - task: "Second test night of laravel-api-keys"
+      focus: "Asserting the exit code of the deploy check command"
+      expected: [exit]
+    - task: "Draft replies for customers who want to return a product"
+      expected: [returns]
+    - task: "Prepare the handoffs for the renewals with approved discounts"
+      expected: [handoff]
+    - task: "Review the contract amendments for liability changes"
+      expected: [amendment]
+    - task: "Run migrations on the SQLite database of this worktree"
+      expected: [migration]
+    - task: "Verificare un rimborso oltre il limite di acquisto"
+      expected: [refund-it]
+    - task: "Rückerstattung für einen Kauf ohne Quittung prüfen"
+      expected: [refund-de]
+    - task: "Update the README badges and the documentation links"
+      expected: []
+    - task: "Add a dark mode toggle to the settings page"
+      focus: "Lint failed on an unused import"
+      expected: []
+    - task: "Fix the pagination of the activity export"
+      expected: []
+    - task: "Review the pull request that bumps the npm packages"
+      expected: []
+    - task: "Fix a failing test in the notification module"
+      expected: []
+    - task: "Prepare the release notes for the next beta"
+      expected: []
+    - task: "Add a new column to the export CSV and update the tests"
+      expected: []
+    - task: "Write a runbook for the backup restore drill"
+      expected: []
+    - task: "Check the rate limit headers of the REST API"
+      expected: []
+    - task: "Translate the new settings page into German and Italian"
+      focus: "About to push, all checks are green"
+      expected: []
+    - task: "Remove an unused class from the package"
+      expected: []
+    - task: "Speed up the search query on large vaults"
+      focus: "PHPStan failed: return type mismatch in a new method"
+      expected: []
+    - task: "Fix the CI workflow that builds the Docker image"
+      focus: "Docker build failed: npm ci could not find the lock file"
+      expected: []
+    - task: "Add a console command that prunes old sessions"
+      expected: []
+      is_known_gap: true
+    - task: "Write a policy for product returns in the shop footer"
+      expected: []
+    - task: "Upgrade the MySQL server version in CI"
+      expected: []
+    # A long brief: the subject comes after more than 32 other words.
+    - task: "You are a worker in the storefront repository. Read the standards first, keep the diff small, explain your plan in a short note, ask when something is unclear, never merge, never publish, never touch production data, use only your own database and report the head commit when you finish. The work itself: adopt the audit package release and widen the description column on MySQL."
+      expected: [drift]
+    - task: "You are a worker in the storefront repository. Read the standards first, keep the diff small, explain your plan in a short note, ask when something is unclear, never merge, never publish, never touch production data, use only your own database and report the head commit when you finish. The work itself: replace the icons in the navigation menu."
       expected: []

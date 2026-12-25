@@ -516,11 +516,11 @@ it('measures lesson recall precision and recall on labelled tasks without activi
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
     $truePositives = $falsePositives = $falseNegatives = $correctCases = 0;
     foreach ($dataset['tasks'] as $case) {
-        $pack = lessonContext(['q' => $case['task']])->assertJsonPath('result.isError', false)->json('result.structuredContent');
+        $pack = lessonContext(['q' => $case['task'], 'lesson_focus' => $case['focus'] ?? null])->assertJsonPath('result.isError', false)->json('result.structuredContent');
         $actual = array_column($pack['lessons'] ?? [], 'lesson_id');
         $expected = array_map(fn (string $label) => $lessonIds[$label], $case['expected']);
-        if ($expected === []) {
-            expect($actual)->toBe([], $case['task']);
+        if (! ($case['is_known_gap'] ?? false)) {
+            expect($actual)->toBe($expected, $case['task'].' / '.($case['focus'] ?? ''));
         }
         $truePositives += count(array_intersect($expected, $actual));
         $falsePositives += count(array_diff($actual, $expected));
@@ -531,6 +531,18 @@ it('measures lesson recall precision and recall on labelled tasks without activi
     expect($truePositives / max(1, $truePositives + $falsePositives))->toBeGreaterThanOrEqual(0.8)
         ->and($truePositives / max(1, $truePositives + $falseNegatives))->toBeGreaterThanOrEqual(0.8)
         ->and($correctCases / count($dataset['tasks']))->toBeGreaterThanOrEqual(0.8);
+});
+
+it('puts the lesson of the described step before the lesson of the task', function (): void {
+    $task = approveLessonForRecall(['situation' => 'Adopting a package release that widens a database column on MySQL.']);
+    $step = approveLessonForRecall(['situation' => 'Rendered parity text differs after a new tool.']);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $call = ['q' => 'Adopt the release that widens the database columns', 'lesson_focus' => 'Parity check failed on rendered text'];
+
+    // Both have one issuer, so one call delivers one of them and the next call the other.
+    $session = lessonContext($call)->assertJsonCount(1, 'result.structuredContent.lessons')
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $step->id)->json('result.structuredContent.session');
+    lessonContext([...$call, 'session' => $session])->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $task->id);
 });
 
 it('recalls exact quoted evidence on demand and records each session delivery once', function (): void {
