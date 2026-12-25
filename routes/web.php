@@ -55,6 +55,7 @@ use App\Http\Controllers\Settings\ApiKeyScopeOptionsController;
 use App\Http\Controllers\Settings\GitCredentialsController;
 use App\Http\Controllers\Settings\KeysController;
 use App\Http\Controllers\Settings\PreviewApiKeyAccessController;
+use App\Http\Controllers\WebAppManifestController;
 use App\Http\Middleware\EnsureAiAssistantEnabledMiddleware;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -68,6 +69,8 @@ Route::get('/', function () {
 Route::get('branding/{asset}', [BrandingController::class, 'show'])
     ->where('asset', 'logo|logo-dark|favicon')
     ->name('branding.show');
+
+Route::get('manifest.webmanifest', WebAppManifestController::class)->name('web-app-manifest');
 
 Route::get('setup', [SetupController::class, 'show'])->name('setup.show');
 Route::middleware('throttle:10,1,setup:')->group(function (): void {

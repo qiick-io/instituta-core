@@ -65,6 +65,8 @@ export function IdentityConfirmation() {
                 return t('stepUp.revokeSessionsDescription');
             case 'review.decisions.confirm':
                 return t('stepUp.confirmDecisionsDescription');
+            case 'phones.store':
+                return t('stepUp.registerPhoneDescription');
             default:
                 return t('stepUp.continueDescription');
         }

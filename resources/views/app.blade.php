@@ -48,6 +48,8 @@
             <link rel="apple-touch-icon" href="/apple-touch-icon.png">
         @endif
 
+        <link rel="manifest" href="{{ route('web-app-manifest', absolute: false) }}">
+
         @fonts
 
         @viteReactRefresh

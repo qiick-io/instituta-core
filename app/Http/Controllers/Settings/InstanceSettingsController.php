@@ -12,6 +12,7 @@ use App\Http\Requests\Settings\UpdateInstanceSettingsRequest;
 use App\Services\ActivityRetentionService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
+use App\Services\WebPush\WebPushService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -30,6 +31,7 @@ final class InstanceSettingsController extends Controller
         private readonly SettingsRepositoryService $settings,
         private readonly SessionPerimeterService $sessions,
         private readonly ActivityRetentionService $retention,
+        private readonly WebPushService $push,
     ) {}
 
     public function edit(Request $request): Response
@@ -41,7 +43,9 @@ final class InstanceSettingsController extends Controller
                 'app_name',
                 'description',
                 'report_bug_url',
+                SettingsRepositoryService::PUSH_ENABLED,
             ]) + $this->settings->activityRetention(),
+            'isPushConfigured' => $this->push->isConfigured(),
             'activityRetention' => $this->retention->floors() + ['lastPurge' => $this->retention->lastPurge()],
             'activityRetentionReadiness' => Inertia::defer(fn (): array => $this->retention->readiness()),
         ]);

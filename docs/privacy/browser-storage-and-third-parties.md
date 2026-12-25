@@ -30,9 +30,13 @@ A PR that adds a cookie, a browser-storage key or an outbound browser request up
 
 None.
 
+### Service worker and push subscription
+
+A person who registers a phone for notifications installs the service worker `/sw.js` and a push subscription in that browser. This runs a feature the person asked for. The service worker shows notifications and opens their page. It caches nothing. **Remove** in the profile deletes both from the current phone. After signing out, or when the server ended the registration, the browser deletes them the next time someone signs in there.
+
 ## Third-party origins the browser contacts
 
-None by default. Fonts, realtime and all scripts are served from the operator's own infrastructure (see below); the browser contacts no third-party origin unless the operator configures one.
+None by default. A browser that a person registered for notifications keeps its own connection to the push service of its maker, as for every website. Fonts, realtime and all scripts are served from the operator's own infrastructure (see below); the browser contacts no third-party origin unless the operator configures one.
 
 Server-side destinations (the AI provider when the assistant is on, and the source webhooks and Git remotes the operator sets up) are described in [privacy.md](privacy.md); they are not browser requests.
 

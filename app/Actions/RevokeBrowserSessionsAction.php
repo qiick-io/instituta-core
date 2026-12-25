@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Enums\WebPushEndReasonEnum;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\StepUp\SessionConfirmationRevocationService;
@@ -21,6 +22,7 @@ final readonly class RevokeBrowserSessionsAction
     public function __construct(
         private RevokeMcpOAuthAfterAccountChangeAction $revokeOAuth,
         private ActivityEventLoggerService $audit,
+        private EndWebPushSubscriptionsAction $endPhones,
     ) {}
 
     public function execute(User $user, ?string $currentSessionId, User $actor): bool
@@ -32,6 +34,7 @@ final readonly class RevokeBrowserSessionsAction
 
             $user->setRememberToken(Str::random(60));
             $user->save();
+            $this->endPhones->execute($user, WebPushEndReasonEnum::SessionsRevoked);
             $this->audit->logDurably('auth', 'browser_sessions_revoked', 'Browser sessions revoked', $actor, [
                 'reason' => $reason->value,
             ], $user);
@@ -53,6 +56,7 @@ final readonly class RevokeBrowserSessionsAction
             $user->browser_session_version = (string) Str::uuid();
             $user->setRememberToken(Str::random(60));
             $user->save();
+            $this->endPhones->execute($user, WebPushEndReasonEnum::SessionsRevoked);
         });
     }
 

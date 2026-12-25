@@ -14,6 +14,7 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `sessions`: `user_id`, `ip_address`, `user_agent`                                                                                                   | Signed-in sessions, listed in Settings → Sessions                              | Session lifetime, or erasure                                   |
 | `password_reset_tokens`: `email`                                                                                                                    | A pending password reset                                                       | 60 minutes, or erasure                                         |
 | `passkeys`                                                                                                                                          | Passkey credentials and their names                                            | Erasure (deleted)                                              |
+| `web_push_subscriptions`: `label`, `endpoint`, `p256dh`, `auth`, `endpoint_hash`, `last_success_at` | A phone or browser the person registered for notifications: its name, the address and keys that a push service gave it (encrypted), a keyed hash of the address, and the last delivery | Until the person removes it or signs out on it, a push service reports it gone, the sessions or factors of the account are revoked or reset, or erasure |
 | `access_step_up_states`, `user_recovery_code_generations` | Encrypted identity confirmation state under a keyed account hash, and the version of the account's recovery codes | Minutes to one session lifetime (`access:prune-step-up`), or erasure |
 | `organisation_invitations`: `email` | Lets the invitee accept a membership invitation | Account erasure, or invitation removal |
 | `notifications`                                                                                                                                     | In-app notifications                                                           | 30 days (`instituta:prune-notifications`), or erasure          |
@@ -60,6 +61,11 @@ Git credential to the allowlisted remote host. Incoming source webhooks present 
 Instituta checks against the stored verifier. The verifier is shared with the sender when the
 operator sets up that route. Git credentials, push verifiers and their ciphertext are excluded from
 personal-data exports.
+When a person registers a phone, notifications go through the push service of the browser maker:
+Google (`fcm.googleapis.com`), Apple (`push.apple.com`), Mozilla (`push.services.mozilla.com`) or
+Microsoft (`notify.windows.com`). It sees a technical address, the time and size of a message and
+the address of the server. The text is encrypted for the phone, and contains no content from the
+brain, name or email address. Nothing is sent before a person registers a phone.
 Have I Been Pwned (`api.pwnedpasswords.com`) is contacted only when an admin turns on **Reject
 passwords found in known data breaches** in Settings → Authentication & security. It then receives
 the first five characters of a new password's SHA-1 hash (k-anonymity range request, padded),
@@ -78,6 +84,7 @@ transfer outside the EEA that their hosting or AI provider causes.
 | Approved repository ingestion   | Make authorised source material available to staff   | The controller determines its legal basis           | People named in source files: emails, phone numbers, IBANs and postal addresses       | People granted Restricted access        | Live index until source removal or the next sync after approval is withdrawn; retained history and attachments until their purge or source erasure |
 | Audit trail (`activity_log`)     | Accountability and security investigation            | Legitimate interest (Art. 6(1)(f))                  | Staff: actions, sign-in attempts                                                       | None                                    | At least 365 days for general activity and 730 days for security activity; the newest entries of each log longer, without visitor details once past the longer of the maximum age and 730 days; legal holds unchanged until they end                                               |
 | AI assistant                     | Answer questions about the brain                     | Legitimate interest or consent (operator's choice)  | Staff: questions typed into the assistant                                              | The AI provider the operator configures | User deletion, erasure, or configured inactivity retention                                                |
+| Phone notifications | Tell a person that something waits for them | Consent (the person registers the phone) | Staff: name of the phone, push address and keys, last delivery | The push service of the browser maker | Until removed, signed out or erased |
 | Personal data export and erasure | Answer GDPR access, portability and erasure requests | Legal obligation (Art. 6(1)(c))                     | Staff: everything above                                                                | The person who asked                    | The `personal_data.exported` audit entry follows the audit retention                       |
 
 ## Privacy by default
@@ -92,7 +99,8 @@ Out of the box (Art. 25):
 - **Retention:** the data retention setting governs general activity, with a 365-day minimum. Security activity is kept for the longer of that setting or 730 days. The newest entries of each log are kept past these ages, without their IP address, user agent and sign-in identifier once older than both the maximum age and 730 days; set **Latest entries kept per log** to `0` to turn that off. Notifications are pruned
   after 30 days and password resets expire on their own.
 - **Nothing leaves the server unless configured:** no telemetry; only the AI provider, the
-  source remotes and, when turned on, Have I Been Pwned are contacted.
+  source remotes, the push services of registered phones and, when turned on, Have I Been Pwned
+  are contacted.
 
 ## Personal data in imported repositories
 
@@ -159,7 +167,7 @@ Left out, and why:
 
 - **Secrets and internal digests:** password hash, two-factor secret and recovery codes, the
   remember token, session ids and payloads, password reset and API key hashes, passkey
-  credentials. A secret the person set appears only as a presence row
+  credentials, and the address and keys of a registered phone. A secret the person set appears only as a presence row
   (`{"field": "password", "value": null, "is_secret": true}`).
 - **Other people's data:** a record the person only acted on for somebody else (a gap report they
   decided, a key they issued for another principal) is a reference: which record, which

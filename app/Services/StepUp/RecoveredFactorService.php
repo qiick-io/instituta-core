@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services\StepUp;
 
 use App\Actions\ConsumeSavedRecoveryCodeAction;
+use App\Actions\EndWebPushSubscriptionsAction;
 use App\Actions\RevokeMcpOAuthAfterAccountChangeAction;
+use App\Enums\WebPushEndReasonEnum;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
@@ -30,9 +32,13 @@ final readonly class RecoveredFactorService
         return $user->getConnection()->transaction(function () use ($request, $user, $code): ?string {
             $locked = $user->newQuery()->lockForUpdate()->findOrFail($user->id);
 
-            return app(ConsumeSavedRecoveryCodeAction::class)->execute($locked, $code)
-                ? $this->product->factors($request, $locked)->credentialVersion
-                : null;
+            if (! app(ConsumeSavedRecoveryCodeAction::class)->execute($locked, $code)) {
+                return null;
+            }
+            // Someone else may have used the account and registered their own phone.
+            app(EndWebPushSubscriptionsAction::class)->execute($locked, WebPushEndReasonEnum::Recovered);
+
+            return $this->product->factors($request, $locked)->credentialVersion;
         });
     }
 
@@ -69,6 +75,7 @@ final readonly class RecoveredFactorService
             abort_unless($this->isEligible($request, $locked), 403);
             $enroll($locked);
             app(GenerateNewRecoveryCodes::class)($locked);
+            app(EndWebPushSubscriptionsAction::class)->execute($locked, WebPushEndReasonEnum::Recovered);
             $this->product->audit($request, 'recovery.factor_restored', $method);
 
             return array_values($locked->recoveryCodes());
