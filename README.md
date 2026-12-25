@@ -22,7 +22,7 @@ Private beta toward the first beta tag. Decide fit: [Is Instituta right for me?]
 
 ## Install and upgrade (self-hosted)
 
-Instituta requires PHP 8.4 or newer. See the [installation requirements](docs/installation.md) for runtime setup.
+Instituta requires PHP 8.4 or newer. See the [installation requirements](docs/installation.md) for runtime setup. Use SQLite, PostgreSQL or MySQL: MariaDB is [not supported for search and context until after 1.0](#search-drivers).
 
 Day-to-day local development uses Laravel Herd (`https://instituta-core.test` after `herd link` / `herd secure`) and `composer run dev`.
 
