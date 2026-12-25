@@ -153,7 +153,7 @@ final readonly class AgentLessonDraftGroupService
     /** @return list<string> */
     private function words(string $text): array
     {
-        // Compare the terms recall matches on. Text made of common words only keeps all its words.
+        // Compare the full words, not the stems recall matches on, so near drafts stay apart. Text made of common words only keeps all its words.
         return AgentLessonRecallService::matchingTerms($text) ?: array_values(array_unique(explode(' ', AgentLessonDraftIntakeService::normalise($text))));
     }
 

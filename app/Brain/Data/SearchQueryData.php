@@ -42,7 +42,8 @@ final readonly class SearchQueryData
             static fn (string $term): bool => mb_strlen($term) > 1 && preg_match('/^\p{N}+$/u', $term) !== 1));
 
         if ($additionalStopWords !== null) {
-            return array_slice($distinctive, 0, self::MAX_TERMS);
+            // Recall compares in memory, so a long task keeps all its words. The cap bounds keyword probes.
+            return $distinctive;
         }
 
         $prefixes = array_unique(array_map(self::wordPrefix(...), $distinctive === [] ? $terms : $distinctive));
@@ -75,7 +76,7 @@ final readonly class SearchQueryData
      * Trim common English plural and past-tense suffixes for prefix search.
      * Keep compound identifiers and words outside the English alphabet intact.
      */
-    private static function wordPrefix(string $word): string
+    public static function wordPrefix(string $word): string
     {
         if (preg_match('/\A[a-z]{4,}\z/', $word) !== 1 || in_array($word, self::COMMON_WORDS, true)) {
             return $word;

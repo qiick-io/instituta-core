@@ -73,6 +73,11 @@ final class CreateMigrationSchemaService
                     $expectedTypes = $this->typeNames($connection, $column);
                     $liveType = $liveColumn['type_name'];
 
+                    // A later migration widens it on MySQL and MariaDB, and audit:check fails while it is narrow.
+                    if ($qualifiedName === 'activity_log.description') {
+                        $expectedTypes = [...$expectedTypes, 'mediumtext', 'longtext'];
+                    }
+
                     if ($expectedTypes === ['json'] && $liveType === 'longtext' && $connection instanceof MySqlConnection && $connection->isMaria()) {
                         $legacyJsonColumns ??= $this->mariaDbJsonColumnNames($connection, $table);
 
