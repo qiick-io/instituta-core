@@ -4,23 +4,23 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Actions\PurgeVaultFolderItemsAction;
+use App\Actions\PurgeSkippedFolderItemsAction;
 use App\Models\Source;
 use Illuminate\Console\Command;
 
-/** Lists, then on confirmation removes, items indexed from `.obsidian/` and `.trash/` before the reader skipped them. */
-final class InstitutaPurgeVaultFoldersCommand extends Command
+/** Lists, then on confirmation removes, items indexed from editor and trash folders before the reader skipped them. */
+final class InstitutaPurgeSkippedFoldersCommand extends Command
 {
-    protected $signature = 'instituta:purge-vault-folders {--force : Remove the listed items without asking}';
+    protected $signature = 'instituta:purge-skipped-folders {--force : Remove the listed items without asking}';
 
-    protected $description = 'List and remove items and history indexed from .obsidian/ and .trash/ folders';
+    protected $description = 'List and remove items and history indexed from editor and trash folders, such as .obsidian/ and .trash/';
 
-    public function handle(PurgeVaultFolderItemsAction $purge): int
+    public function handle(PurgeSkippedFolderItemsAction $purge): int
     {
         $matches = $purge->matches();
 
         if ($matches->isEmpty()) {
-            $this->info('No indexed item or history comes from an .obsidian/ or .trash/ folder.');
+            $this->info('No indexed item or history comes from a skipped editor or trash folder.');
 
             return self::SUCCESS;
         }

@@ -28,7 +28,7 @@ A never-ingest denylist (the instance setting `ingest_denylist`, edited in Setti
 
 Also skipped by hygiene rules (minimal MVP scanner + path rules): `vendor/`, `node_modules/`, generated build output, chat dumps, binaries other than the assets of §7 (and assets over 20 MB, `asset_too_large`), and files that look like secrets / PII (private keys, API tokens, `.env` bodies, passwords in URLs, emails and phone numbers in bodies). Matches are never stored; the sync report records only that a file was skipped and why.
 
-Folders where editors keep settings, plugin data or deleted notes are skipped at any depth before their files are read: `.obsidian/`, `.trash/`, `.vscode/`, `.idea/`, `.vs/`, `.fleet/`, `.zed/` and `.history/`. The sync report lists each file with the reason `path_hygiene:<folder>/`.
+Folders where editors keep settings, plugin data or deleted notes are skipped at any depth before their files are read: `.obsidian/`, `.trash/`, `.vscode/`, `.idea/`, `.vs/`, `.fleet/`, `.zed/` and `.history/`. Names that continue `.obsidian` or `.trash`, such as `.obsidian-mobile/` and `.Trash-1000/`, count too. The sync report lists each file with the reason `path_hygiene:<folder>/`.
 
 ## 3. Manifest (`instituta.json`)
 

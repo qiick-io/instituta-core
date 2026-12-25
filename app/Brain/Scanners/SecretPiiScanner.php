@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Brain\Scanners;
 
 use App\Brain\Data\SensitiveContentData;
-use Illuminate\Support\Arr;
 
 /**
  * Detects secrets and personal data independently so source approval can only affect the latter.
@@ -162,9 +161,10 @@ final class SecretPiiScanner
     /**
      * Folders where editors keep settings, plugin data and deleted notes. Plugin data can hold keys and tokens.
      */
-    private const array TOOL_FOLDERS = [
-        '.obsidian', '.trash', '.vscode', '.idea', '.vs', '.fleet', '.zed', '.history',
-    ];
+    public const array TOOL_FOLDERS = ['.vscode', '.idea', '.vs', '.fleet', '.zed', '.history'];
+
+    /** Tool folders whose name can continue, such as `.obsidian-mobile` and `.Trash-1000`. */
+    public const array TOOL_FOLDER_PREFIXES = ['.obsidian', '.trash'];
 
     /**
      * Path hygiene rules (basename / path segment).
@@ -185,9 +185,12 @@ final class SecretPiiScanner
     {
         $normalized = str_replace('\\', '/', strtolower($relativePath));
 
-        $toolFolder = Arr::first(array_intersect(array_slice(explode('/', $normalized), 0, -1), self::TOOL_FOLDERS));
-        if ($toolFolder !== null) {
-            return 'path_hygiene:'.$toolFolder.'/';
+        foreach (array_slice(explode('/', $normalized), 0, -1) as $folder) {
+            $toolFolder = in_array($folder, self::TOOL_FOLDERS, true) ? $folder
+                : array_find(self::TOOL_FOLDER_PREFIXES, static fn (string $prefix): bool => str_starts_with($folder, $prefix));
+            if ($toolFolder !== null) {
+                return 'path_hygiene:'.$toolFolder.'/';
+            }
         }
 
         foreach ($this->pathRules as $rule) {

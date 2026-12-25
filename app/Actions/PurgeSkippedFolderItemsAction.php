@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Brain\Scanners\SecretPiiScanner;
 use App\Enums\SourceProviderEnum;
 use App\Models\Item;
 use App\Models\ItemAlias;
@@ -19,13 +20,11 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Removes what earlier syncs indexed from the settings and trash folders of an Obsidian vault.
+ * Removes what earlier syncs indexed from the editor and trash folders that the reader now skips.
  * The next sync drops the live items by itself, but their text would stay readable in the history.
  */
-final class PurgeVaultFolderItemsAction
+final class PurgeSkippedFolderItemsAction
 {
-    private const array FOLDERS = ['.obsidian', '.trash'];
-
     public function __construct(
         private readonly SearchIndexWriterService $searchIndex = new SearchIndexWriterService,
         private readonly SourceSyncService $sync = new SourceSyncService,
@@ -40,7 +39,7 @@ final class PurgeVaultFolderItemsAction
     {
         $matches = [];
 
-        foreach ([[true, $this->inVaultFolders(Item::query())], [false, $this->inVaultFolders(ItemRevision::query())]] as [$isLive, $records]) {
+        foreach ([[true, $this->inSkippedFolders(Item::query())], [false, $this->inSkippedFolders(ItemRevision::query())]] as [$isLive, $records]) {
             foreach ($records->get(['source_id', 'path', 'personal_data_consent_id']) as $record) {
                 $key = $record->source_id.'|'.$record->path;
                 $match = $matches[$key] ?? ['source_id' => $record->source_id, 'path' => $record->path, 'is_live' => false, 'revisions' => 0];
@@ -61,7 +60,7 @@ final class PurgeVaultFolderItemsAction
     /**
      * @return bool False when a sync holds the source and nothing was removed.
      *
-     * @side-effect Deletes index, search and history rows; logs `source.vault_folders_purged`.
+     * @side-effect Deletes index, search and history rows; logs `source.skipped_folders_purged`.
      */
     public function execute(string $sourceId): bool
     {
@@ -78,23 +77,23 @@ final class PurgeVaultFolderItemsAction
                 Organisation::query()->lockForUpdate()->findOrFail($source->organisation_id);
 
                 /** @var list<string> $itemIds */
-                $itemIds = $this->inVaultFolders(Item::query(), $sourceId)->pluck('id')->all();
+                $itemIds = $this->inSkippedFolders(Item::query(), $sourceId)->pluck('id')->all();
                 foreach (array_chunk($itemIds, 500) as $ids) {
                     $this->searchIndex->deleteByItemIds($ids);
                     Item::query()->whereKey($ids)->delete();
                 }
 
-                $revisions = $this->inVaultFolders(ItemRevision::query(), $sourceId)->delete();
-                $this->inVaultFolders(ItemChange::query(), $sourceId)->delete();
-                $this->inVaultFolders(ItemAlias::query(), $sourceId)->delete();
+                $revisions = $this->inSkippedFolders(ItemRevision::query(), $sourceId)->delete();
+                $this->inSkippedFolders(ItemChange::query(), $sourceId)->delete();
+                $this->inSkippedFolders(ItemAlias::query(), $sourceId)->delete();
                 WithdrawUnsupportedGapDraftsAction::afterRemoval();
 
-                activity('ingest')->performedOn($source)->event('source.vault_folders_purged')
+                activity('ingest')->performedOn($source)->event('source.skipped_folders_purged')
                     ->withProperties([
                         'organisation_id' => $source->organisation_id,
                         'items_removed' => count($itemIds),
                         'revisions_removed' => $revisions,
-                    ])->log('source.vault_folders_purged');
+                    ])->log('source.skipped_folders_purged');
             }, attempts: 3);
         } finally {
             $lock->release();
@@ -111,13 +110,14 @@ final class PurgeVaultFolderItemsAction
      * @param  Builder<TRecord>  $records
      * @return Builder<TRecord>
      */
-    private function inVaultFolders(Builder $records, ?string $sourceId = null): Builder
+    private function inSkippedFolders(Builder $records, ?string $sourceId = null): Builder
     {
         return $records->useWritePdo()
             ->when($sourceId !== null, static fn (Builder $query) => $query->where('source_id', $sourceId))
             ->whereIn('source_id', Source::query()->select('id')->where('provider', '!=', SourceProviderEnum::Native))
             ->where(static function (Builder $paths): void {
-                foreach (self::FOLDERS as $folder) {
+                $folders = [...SecretPiiScanner::TOOL_FOLDERS, ...array_map(static fn (string $prefix): string => $prefix.'%', SecretPiiScanner::TOOL_FOLDER_PREFIXES)];
+                foreach ($folders as $folder) {
                     $paths->orWhereRaw('lower(path) like ?', [$folder.'/%'])->orWhereRaw('lower(path) like ?', ['%/'.$folder.'/%']);
                 }
             });
