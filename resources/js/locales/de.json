@@ -2603,8 +2603,14 @@
                 }
             },
             "answerLessons": "Für jeden Lernhinweis antworten",
-            "lessonHint": "Lesen Sie den Lernhinweis, öffnen Sie seine Aufgabendatensätze und setzen Sie dann das Häkchen. Agenten erhalten seine Erkenntnis nur, wenn Sie ihn annehmen.",
-            "lessonNote": "Welche Prüfung oder welchen Schritt entfernt er, und warum ist das richtig?"
+            "lessonNote": "Welche Prüfung oder welchen Schritt entfernt er, und warum ist das richtig?",
+            "details": "Details",
+            "selected": "{{selected}} von {{total}} ausgewählt",
+            "allLessonsCheck": "Entfernen die Lernhinweise, die Sie annehmen, eine Prüfung oder einen Schritt?",
+            "allLessonsHint": "Gilt für jeden ausgewählten Lernhinweis ohne eigene Antwort. Lernhinweise, die Ihr Agent markiert hat, brauchen eine eigene Antwort. Öffnen Sie die Details eines Lernhinweises, um nur für ihn zu antworten.",
+            "lessonFor": "Lernhinweis für {{product}}",
+            "explainCheck": "Entfernte Prüfung begründen",
+            "markedRemovingCheck": "Laut Ihrem Agenten entfernt er eine Prüfung"
         },
         "bulk": {
             "approve": "Annehmen",
