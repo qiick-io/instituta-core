@@ -18,7 +18,9 @@ use Illuminate\Support\Facades\DB;
 /** Repairs native live indexes after the anchor change, using their published Markdown. */
 final readonly class ReindexNativeSectionAnchorsAction
 {
-    private const array MARKER = ['scope' => 'instance', 'scope_id' => '', 'group' => 'upgrades', 'key' => 'native_section_anchors_reindexed'];
+    public const string MARKER_KEY = 'native_section_anchors_reindexed';
+
+    private const array MARKER = ['scope' => 'instance', 'scope_id' => '', 'group' => 'upgrades', 'key' => self::MARKER_KEY];
 
     public function __construct(
         private MarkdownStructureParser $markdown,
