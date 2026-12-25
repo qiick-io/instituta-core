@@ -30,6 +30,8 @@ final readonly class McpAgentBriefingService
 
     private const string LESSON_ON_REQUEST = 'Propose a lesson with instituta_propose and kind "lesson" only when the person asks for one. Leave signal out. A person reviews every lesson.';
 
+    private const string LESSON_LIMIT_REACHED = 'Do not propose a lesson or save a task record for one in this task.';
+
     private const string LESSON_NEEDS_PRODUCT = 'This connection covers more than one product, and a lesson belongs to one. When the task is about a product in instituta://me, call instituta_context with its product_id and without session: the answer brings its approved lessons and lists its lesson duties.';
 
     private const string LESSON_PRODUCT = 'Send product_id %s with the lesson, with its task record and when you report a lesson outcome.';
@@ -41,6 +43,7 @@ final readonly class McpAgentBriefingService
         private AgentLessonSettingsService $lessonSettings,
         private BrainWriteGateService $writeGate,
         private AgentLessonTaskRecordService $records,
+        private AgentLessonDraftIntakeService $drafts,
         private PerimeterScopeColumnsService $scopes,
     ) {}
 
@@ -102,6 +105,12 @@ final readonly class McpAgentBriefingService
         });
         if ($duties === []) {
             return $duties;
+        }
+
+        // A draft over the limit is refused, so tell the agent before it saves a record for it.
+        $problem = $this->drafts->capacityProblem($perimeter->principalId, $key, $key->organisation_id, $perimeter->scopeId, $duties['limits']['drafts_per_day']);
+        if ($problem !== null) {
+            return [...$duties, 'propose_lesson_after' => [], 'how' => $problem.' '.self::LESSON_LIMIT_REACHED];
         }
 
         // The switches are cached for the product, but what can be saved depends on this key.
