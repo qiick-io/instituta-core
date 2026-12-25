@@ -455,6 +455,6 @@ it('reads the lesson switches of a product with one query per check', function (
     // The client was looked up twice for each check, although the scope of the call already names it.
     $clients = array_filter($queries, static fn (array $query): bool => str_starts_with($query[0], 'select * from "companies" where "companies"."id" = ?'));
 
-    // Recall and duties each check once.
-    expect($answer)->toHaveKey('agent_duties')->and($switches)->toHaveCount(2)->and($clients)->toBeEmpty();
+    // Recall and duties each check once, and the draft limits of the organisation are read once.
+    expect($answer)->toHaveKey('agent_duties')->and($switches)->toHaveCount(3)->and($clients)->toBeEmpty();
 });

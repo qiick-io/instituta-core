@@ -138,6 +138,47 @@ function loopbackAuthorization(): array
     return [$client, $authorize, $verifier, $callback];
 }
 
+it('keeps the consent page still while the access summary reloads', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $owner = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
+    $this->actingAs($owner);
+    [, $authorize] = loopbackAuthorization();
+
+    $page = visit($authorize)->waitForText('This client can read the brain and report gaps.');
+    // Holds the next preview until the test releases it, and records every height the form takes.
+    $page->script(<<<'JS'
+        () => {
+            const form = document.querySelector('[data-test="mcp-oauth-consent"]');
+            const fetch = window.fetch.bind(window);
+            const held = new Promise((resolve) => { window.releasePreview = resolve; });
+            window.fetch = async (input, options) => {
+                if (new URL(input, location.origin).pathname === '/oauth/authorize/effective-access') await held;
+                return fetch(input, options);
+            };
+            window.formHeights = new Set([form.offsetHeight]);
+            new ResizeObserver(() => window.formHeights.add(form.offsetHeight)).observe(form);
+        }
+        JS);
+
+    $summary = '[data-test="mcp-oauth-consent"] [aria-live="polite"]';
+    $page->check('input[id$="-admin:read"]')
+        ->assertAttribute($summary, 'aria-busy', 'true')
+        ->assertSeeIn($summary, 'This client can read the brain and report gaps.');
+
+    $page->script('() => window.releasePreview()');
+    $page->waitForText('It can read the organisation’s clients, products, members, settings, health and activity log')
+        ->assertAttribute($summary, 'aria-busy', 'false')
+        // The longer text overflows, so the box is a keyboard stop.
+        ->assertScript("() => document.querySelector('{$summary}').parentElement.tabIndex", 0);
+
+    $none = Selector::getByRoleSelector('option', ['name' => 'No access', 'exact' => true]);
+    $page->uncheck('input[id$="-admin:read"]')
+        ->click('[data-test="api-key-set-all"]')->click($none)
+        ->assertSeeIn($summary, 'No access')
+        ->assertScript('() => window.formHeights.size', 1);
+});
+
 it('confirms consent and returns a code the loopback client exchanges for a token', function (bool $hasTotp): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $owner = User::factory()->create();

@@ -9,4 +9,4 @@
 
 ### Upgrade notes
 
-- No migration. The first purge after the upgrade (daily at 03:00 UTC) removes these details from old entries. Rolling back the code does not bring them back, only a database backup taken before that purge does. To keep them, set `'retention' => ['context_keys' => []]` in `config/audit.php` in the same deployment. See the [upgrade guide](docs/upgrade.md#qiick-package-release-candidates).
+- No migration. The first purge after the upgrade (daily at 03:00 UTC) removes these details from old entries. Rolling back the code does not bring them back, only a database backup taken before that purge does. To keep them, set `AUDIT_KEEP_VISITOR_DETAILS=true` in the environment before you upgrade. See the [upgrade guide](docs/upgrade.md#qiick-package-release-candidates).

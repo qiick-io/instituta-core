@@ -16,7 +16,6 @@ use App\Models\Product;
 use App\Models\Setting;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ActivityRetentionService;
-use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
 use App\Services\AgentLessonSettingsService;
 use App\Services\Authorization\BrainPerimeterQueryService;
@@ -258,6 +257,11 @@ final readonly class ApplyMcpSettingsChangeAction
         $seen = [];
 
         foreach ($changes as $change) {
+            // They bound what agents may submit, so an agent must not raise them.
+            if (in_array($change['key'], AgentLessonSettingsService::ORGANISATION_KEYS, true)) {
+                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'The lesson draft limits of a person and of the organisation cannot be changed over MCP. An owner of the organisation changes them in Instituta: '.route('agent-lessons.edit'));
+            }
+
             $isLessonSetting = in_array($change['key'], AgentLessonSettingsService::keys(), true);
             $targets = array_filter([$change['product_id'] ?? null, $change['client_id'] ?? null, $change['organisation_id'] ?? null], static fn (?string $id): bool => $id !== null);
 
@@ -294,7 +298,7 @@ final readonly class ApplyMcpSettingsChangeAction
             'default_language' => is_string($value) && array_key_exists($value, config()->array('i18n.available_locales')),
             'default_appearance' => in_array($value, SettingsRepositoryService::APPEARANCES, true),
             'theme_preset' => in_array($value, ThemePresetEnum::values(), true),
-            AgentLessonService::DAILY_DRAFT_LIMIT => is_int($value) && $value >= 1 && $value <= AgentLessonDraftIntakeService::MAX_DAILY_PER_ORGANISATION,
+            AgentLessonService::DAILY_DRAFT_LIMIT => is_int($value) && $value >= 1 && $value <= AgentLessonService::MAX_DAILY_DRAFT_LIMIT,
             default => is_bool($value),
         };
     }

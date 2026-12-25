@@ -109,6 +109,8 @@ it('finishes the erasure of held entries, including agent rows and names in free
 });
 
 it('keeps an entry of a deleted person masked when the purge has only removed its visitor details', function (): void {
+    // The package defaults, also when a developer's own .env keeps the visitor details.
+    config(['audit.retention' => []]);
     Queue::fake();
     useSharedLockStore();
     app(SettingsRepositoryService::class)->save(['activity_max_rows' => null]);

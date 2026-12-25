@@ -488,7 +488,7 @@ it('limits open drafts of one issuer', function (): void {
 it('limits drafts across the organisation', function (): void {
     $template = Proposal::query()->findOrFail(submittedDraft()->proposal_id);
     $other = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Member);
-    foreach (range(1, AgentLessonDraftIntakeService::MAX_DAILY_PER_ORGANISATION - 1) as $number) {
+    foreach (range(1, AgentLessonService::DEFAULT_ORGANISATION_DRAFT_LIMIT - 1) as $number) {
         $copy = $template->replicate()->forceFill([
             'stable_key' => 'other-'.$number, 'path' => 'agent-lessons/other-'.$number.'.md', 'api_key_id' => null, 'proposed_by_principal_id' => $other->id,
         ]);
@@ -496,14 +496,17 @@ it('limits drafts across the organisation', function (): void {
     }
     submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded] No more lesson drafts can be opened with this connection for now.', false)
         ->assertDontSee('rganisation', false);
-    submitDraft(['takeaway' => 'Check one more condition.'], draftKeyForOrganisation())->assertSee('The organisation reached its limit', false);
+    submitDraft(['takeaway' => 'Check one more condition.'], draftKeyForOrganisation())->assertSee('The organisation reached its limit of 20', false);
+
+    app(SettingsContract::class)->set([AgentLessonService::ORGANISATION_DRAFT_LIMIT => 21], ScopeRef::of('organisation', $this->organisation->id, $this->organisation->id));
+    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.structuredContent.status', 'open');
 });
 
 it('leaves room for others when one issuer drafts in many products', function (): void {
     $template = Proposal::query()->findOrFail(submittedDraft()->proposal_id);
     $sibling = draftProduct();
     // Decided drafts of the same person in another product, sent with another key.
-    foreach (range(1, AgentLessonDraftIntakeService::MAX_DAILY_PER_ISSUER - 1) as $number) {
+    foreach (range(1, AgentLessonService::DEFAULT_PERSON_DRAFT_LIMIT - 1) as $number) {
         $template->replicate()->forceFill([
             'stable_key' => 'own-'.$number, 'path' => 'agent-lessons/own-'.$number.'.md', 'status' => ProposalStatusEnum::Rejected,
             'product_id' => $sibling->id, 'scope_id' => $sibling->id, 'source_id' => Source::query()->where('product_id', $sibling->id)->sole()->id,
@@ -512,7 +515,12 @@ it('leaves room for others when one issuer drafts in many products', function ()
     submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)
         ->assertSee('[quota_exceeded] No more lesson drafts can be opened with this connection for now.', false)->assertDontSee('share', false);
     submitDraft(['takeaway' => 'Check one more condition.'], draftKeyForOrganisation())
-        ->assertSee('their share of '.AgentLessonDraftIntakeService::MAX_DAILY_PER_ISSUER, false);
+        ->assertSee('their share of '.AgentLessonService::DEFAULT_PERSON_DRAFT_LIMIT, false);
+
+    $limit = static fn (int $value) => app(SettingsContract::class)->set([AgentLessonService::PERSON_DRAFT_LIMIT => $value], ScopeRef::of('organisation', test()->organisation->id, test()->organisation->id));
+    $limit(AgentLessonService::DEFAULT_PERSON_DRAFT_LIMIT + 1);
+    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.structuredContent.status', 'open');
+    $limit(AgentLessonService::DEFAULT_PERSON_DRAFT_LIMIT);
 
     $this->owner = User::factory()->create();
     $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);

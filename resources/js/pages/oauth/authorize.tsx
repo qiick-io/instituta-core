@@ -155,7 +155,7 @@ export default function OAuthAuthorize({
                         approval.clearErrors('organisation');
                     }}
                     effectiveAccess={
-                        previewUrl ? (
+                        options.effectiveAccessUrl ? (
                             <ApiKeyEffectiveAccessPreview
                                 url={previewUrl}
                                 debounceMilliseconds={

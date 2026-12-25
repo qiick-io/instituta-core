@@ -39,6 +39,8 @@ it('chooses the product in the settings page without a product in the header', f
         ->click('[data-test="agent-lesson-settings-save"]')
         ->waitForText('must be between 1 and 20')
         ->fill('#daily_draft_limit', '5')
+        ->assertDontSee('must be between 1 and 20')
+        ->assertAttributeMissing('#daily_draft_limit', 'aria-invalid')
         ->click('[data-test="agent-lesson-settings-save"]')
         ->waitForText('Saved')
         ->assertNoAccessibilityIssues()
@@ -52,6 +54,8 @@ it('chooses the product in the settings page without a product in the header', f
     $page->click('#agent_lesson_scope')
         ->click('[role="option"]:has-text("Harbor Coffee: defaults for its products")')
         ->waitForText('1 product has its own settings')
+        ->assertSee('Save and apply to all products of Harbor Coffee')
+        ->assertSee('Save changes only these defaults.')
         ->click('[data-test="agent-lesson-apply"]')
         ->waitForText('removes the separate settings of 1 product')
         // The dialog fades in, and axe measures the contrast of what is painted.

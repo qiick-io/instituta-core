@@ -23,6 +23,8 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Services\Mcp\McpCredentialGuidanceService;
 use App\Services\StepUp\InstitutaStepUpService;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -47,6 +49,21 @@ final readonly class AgentLessonService
     public const string DAILY_DRAFT_LIMIT = 'agent_lesson_daily_draft_limit';
 
     public const int DEFAULT_DAILY_DRAFT_LIMIT = 3;
+
+    public const int MAX_DAILY_DRAFT_LIMIT = 20;
+
+    /** For all credentials of one person together, across the organisation. */
+    public const string PERSON_DRAFT_LIMIT = 'agent_lesson_person_draft_limit';
+
+    public const int DEFAULT_PERSON_DRAFT_LIMIT = 10;
+
+    public const int MAX_PERSON_DRAFT_LIMIT = 50;
+
+    public const string ORGANISATION_DRAFT_LIMIT = 'agent_lesson_organisation_draft_limit';
+
+    public const int DEFAULT_ORGANISATION_DRAFT_LIMIT = 20;
+
+    public const int MAX_ORGANISATION_DRAFT_LIMIT = 100;
 
     public const string CAPTURE_OFF = 'Lesson proposals are off for this product. A product owner can turn on "Let agents propose lessons" in Settings → Agent lessons. Until then skip the lesson and tell the person.';
 
@@ -304,14 +321,21 @@ final readonly class AgentLessonService
     /** @param list<string> $policies */
     public function hasLiveApproval(AgentLesson $lesson, array $policies): bool
     {
+        return $this->matchesApproval($lesson, $policies)
+            && Principal::query()->useWritePdo()->active()->whereKey($lesson->approved_by_principal_id)
+                ->where('type', Principal::HUMAN_TYPE)->whereHas('user', fn ($query) => $query->where('is_active', true))->exists();
+    }
+
+    /** @param list<string> $policies */
+    private function matchesApproval(AgentLesson $lesson, array $policies): bool
+    {
         if ($lesson->approval_fingerprint === null || $lesson->approved_at === null || $lesson->approved_by_principal_id === null) {
             return false;
         }
 
         foreach ($this->signingKeys() as $index => $key) {
             if (isset($policies[$index]) && hash_equals($lesson->approval_fingerprint, $this->approvalFingerprint($lesson, $policies[$index], $key))) {
-                return Principal::query()->useWritePdo()->active()->whereKey($lesson->approved_by_principal_id)
-                    ->where('type', Principal::HUMAN_TYPE)->whereHas('user', fn ($query) => $query->where('is_active', true))->exists();
+                return true;
             }
         }
 
@@ -343,11 +367,41 @@ final readonly class AgentLessonService
     }
 
     /**
-     * Product policy changes invalidate review even if the changed rule is absent from the pack.
+     * The rules and decisions an approval depends on: those the lesson cites, others on the same topic, and
+     * those in the areas of its records. A change to one of them asks for a new review, even if it is absent
+     * from the pack. Other rules of the product leave the approval in place.
      *
      * @return list<string>
      */
     public function policyFingerprints(AgentLesson $lesson): array
+    {
+        $cited = Item::query()->useWritePdo()->where('organisation_id', $lesson->organisation_id)
+            ->whereIn('id', array_column($lesson->evidence ?? [], 'item_id'))->toBase()->get(['id', 'area', 'resolution_key']);
+
+        return $this->signPolicies($lesson, static fn (Builder $policies): Builder => $policies->where(fn (Builder $related) => $related
+            ->whereIn('items.id', $cited->pluck('id'))
+            ->orWhereIn('items.area', $cited->pluck('area')->filter()->unique())
+            ->orWhereIn('items.resolution_key', $cited->pluck('resolution_key')->filter()->unique())));
+    }
+
+    /**
+     * Approvals once depended on every rule of the product. Sign one that is still valid on those terms again,
+     * so that it survives the upgrade. One that is not valid keeps asking for a review.
+     * shortcut: only the upgrade migration calls this, remove both once the first stable release folds the migrations.
+     */
+    public function rebindApproval(AgentLesson $lesson): void
+    {
+        $policy = $this->policyFingerprints($lesson)[0] ?? null;
+        if ($policy !== null && $this->matchesApproval($lesson, $this->signPolicies($lesson))) {
+            $lesson->forceFill(['approval_fingerprint' => $this->approvalFingerprint($lesson, $policy, $this->signingKeys()[0])])->save();
+        }
+    }
+
+    /**
+     * @param  (Closure(Builder<Item>): Builder<Item>)|null  $narrow
+     * @return list<string>
+     */
+    private function signPolicies(AgentLesson $lesson, ?Closure $narrow = null): array
     {
         $product = Product::query()->useWritePdo()->find($lesson->product_id);
         if ($product === null) {
@@ -361,6 +415,9 @@ final readonly class AgentLessonService
                     ->where(fn ($company) => $company->whereNull('items.company_id')->orWhere('items.company_id', $product->company_id))));
         ProductPolicyScopeService::policies($policies);
         ProductPolicyScopeService::matchProduct($policies, $product);
+        if ($narrow !== null) {
+            $narrow($policies);
+        }
         // Approvals sign the stored text. MySQL formats JSON its own way, so there the query removes the key.
         $isMysql = $policies->getModel()->getConnection()->getDriverName() === 'mysql';
         $rows = $policies->join('sources', 'sources.id', '=', 'items.source_id')
