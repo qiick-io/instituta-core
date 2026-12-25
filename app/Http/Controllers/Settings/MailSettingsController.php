@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Settings\Concerns\LogsInstanceSettingsUpdateTrait;
+use App\Http\Controllers\Settings\Concerns\SavesSettingsFormTrait;
 use App\Http\Requests\Settings\UpdateInstanceEmailTemplatesRequest;
 use App\Services\EmailTemplateService;
 use App\Services\SettingsRepositoryService;
@@ -20,6 +21,7 @@ use Inertia\Response;
 final class MailSettingsController extends Controller
 {
     use LogsInstanceSettingsUpdateTrait;
+    use SavesSettingsFormTrait;
 
     public function __construct(
         private readonly SettingsRepositoryService $settings,
@@ -31,6 +33,7 @@ final class MailSettingsController extends Controller
         $tab = $request->query('tab') === 'delivery' ? 'delivery' : 'templates';
 
         return Inertia::render('settings/mail', [
+            'settingsRevision' => $this->settings->revision(),
             'templates' => $this->emailTemplates->forEdit(),
             'defaults' => $this->emailTemplates->defaultsForEdit(),
             'placeholders' => $this->emailTemplates->placeholdersForEdit(),
@@ -42,7 +45,7 @@ final class MailSettingsController extends Controller
     public function update(UpdateInstanceEmailTemplatesRequest $request): RedirectResponse
     {
         $values = $request->settings();
-        $this->settings->save($values);
+        $this->saveSettingsForm($request, $this->settings, $values);
         $this->logInstanceSettingsUpdate($request, 'email-templates', $values);
 
         return to_route('instance.mail.edit');

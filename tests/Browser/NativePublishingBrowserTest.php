@@ -34,9 +34,11 @@ it('edits the native publishing rule in the drawer', function (string $scheme): 
         ->assertSee('Require another person to review')
         ->click('#publishing_four_eyes');
 
-    // Escape with a draft asks first, and the draft survives.
+    // Escape with a draft asks first, and the draft survives. The closing dialog returns the focus after its
+    // animation, which would close a picker that is already open.
     $page->keys('#publishing_four_eyes', 'Escape')
         ->press('Keep editing')
+        ->assertNotPresent('[role="alertdialog"]')
         ->assertAttribute('#publishing_four_eyes', 'aria-checked', 'true')
         ->click('[role="combobox"][aria-label="Areas that always require review"]')
         ->click('[role="option"]:has-text("Decisions")')

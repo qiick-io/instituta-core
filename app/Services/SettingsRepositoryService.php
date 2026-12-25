@@ -17,6 +17,7 @@ use Qiick\Access\Passwords\PasswordPolicyService;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
+use Qiick\Settings\StaleSettingException;
 
 /**
  * Instance settings stored in the `settings` table, merged over defaults, with typed getters
@@ -219,13 +220,26 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     }
 
     /**
-     * Saves the given keys in one transaction.
+     * The revision of the instance settings, for a settings form. Read it before the values, so a change
+     * in between makes the form stale instead of going unnoticed.
+     */
+    public function revision(): int
+    {
+        $this->values = null;
+
+        return app(SettingsContract::class)->revision(self::GROUP_APP);
+    }
+
+    /**
+     * Saves the given keys in one transaction, only at the expected revision when one is given.
      *
      * @param  array<string, mixed>  $values
+     *
+     * @throws StaleSettingException when the settings are no longer at the expected revision
      */
-    public function save(array $values): void
+    public function save(array $values, ?int $expectedRevision = null): void
     {
-        $this->setMany($values);
+        $this->setMany($values, $expectedRevision);
     }
 
     /** Read the primary on every OAuth request so another replica's change takes effect immediately. */
@@ -290,9 +304,9 @@ final class SettingsRepositoryService implements SettingsSchemaContract
      *
      * @param  array<string, mixed>  $values
      */
-    public function setMany(array $values): void
+    public function setMany(array $values, ?int $expectedRevision = null): void
     {
-        app(SettingsContract::class)->set($values);
+        app(SettingsContract::class)->set($values, expectedRevision: $expectedRevision);
 
         $this->values = null;
     }

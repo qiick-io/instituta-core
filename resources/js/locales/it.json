@@ -172,7 +172,8 @@
         "pageOf": "Pagina {{page}} di {{total}}",
         "export": "Esporta",
         "emailAddressPlaceholder": "es. email@example.com",
-        "requiredHint": "I campi contrassegnati con * sono obbligatori."
+        "requiredHint": "I campi contrassegnati con * sono obbligatori.",
+        "retry": "Riprova"
     },
     "confirmDestructive": {
         "typeToConfirm": "Digita \"{{name}}\" per confermare"

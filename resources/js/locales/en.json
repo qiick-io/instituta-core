@@ -163,7 +163,8 @@
         "pageOf": "Page {{page}} of {{total}}",
         "export": "Export",
         "emailAddressPlaceholder": "e.g. email@example.com",
-        "requiredHint": "Fields marked with * are required."
+        "requiredHint": "Fields marked with * are required.",
+        "retry": "Retry"
     },
     "confirmDestructive": {
         "typeToConfirm": "Type \"{{name}}\" to confirm"
