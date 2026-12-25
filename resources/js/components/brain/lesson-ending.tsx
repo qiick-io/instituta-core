@@ -2,6 +2,7 @@ import { Form, useForm } from '@inertiajs/react';
 import { CircleCheck } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ExternalLink } from '@/components/external-link';
 import { FormFooterActions } from '@/components/form-footer-actions';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -36,6 +37,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { UnsavedChangesGuard } from '@/components/unsaved-changes-guard';
 import { useFocusFirstInvalid } from '@/hooks/use-focus-first-invalid';
 import { useReturnFocus } from '@/hooks/use-return-focus';
+import { formatDateTime } from '@/lib/format';
 import { store } from '@/routes/review/proposals';
 import { end } from '@/routes/review/proposals/lesson';
 
@@ -81,18 +83,18 @@ export function LessonEndingView({ ending }: { ending: LessonEnding }) {
         >
             <p role="status">
                 {t(`brain.proposals.lesson.ending.ended.${ending.ending}`)}{' '}
-                <time dateTime={ending.ended_at}>{ending.ended_at}</time>
+                <time dateTime={ending.ended_at}>
+                    {formatDateTime(ending.ended_at)}
+                </time>
             </p>
             {ending.reference ? (
                 <p>
-                    <a
-                        className="underline underline-offset-4"
+                    <ExternalLink
+                        className="text-foreground underline"
                         href={ending.reference.href}
-                        target="_blank"
-                        rel="noreferrer"
                     >
                         {ending.reference.title}
-                    </a>
+                    </ExternalLink>
                 </p>
             ) : null}
             {ending.note ? (
@@ -319,7 +321,7 @@ export function LessonEndingDrawer({
                     <>
                         <Button
                             type="button"
-                            variant="primary-outline"
+                            variant="outline"
                             onClick={() => setIsOpen(true)}
                         >
                             <CircleCheck aria-hidden="true" />

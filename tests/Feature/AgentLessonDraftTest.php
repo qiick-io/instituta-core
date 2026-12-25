@@ -375,7 +375,9 @@ it('shows and delivers a lesson only to readers of its task record', function ()
     $url = route('review.proposals.show', $id);
     $hash = draftReviewHash($hidden);
     $this->get($url)->assertDontSee($hash)->assertDontSee($hidden->takeaway)->assertInertia(fn (Assert $page) => $page
-        ->where('lesson', null)->where('lessonGroup', null)->where('isLessonHidden', true)->where('canDecide', false)->etc());
+        ->where('lesson', null)->where('lessonGroup', null)->where('isLessonHidden', true)->where('canDecide', false)
+        // Who proposed it is as private as the text. Only the kind of account stays.
+        ->where('proposal.proposed_by', ['name' => null, 'type' => 'person', 'key_name' => null])->etc());
     $this->get(route('review.proposals.show', $open->proposal_id))->assertInertia(fn (Assert $page) => $page
         ->where('lessonGroup.similar', [])->where('lesson.takeaway', $open->takeaway)->etc());
     $this->get(route('review.proposals.index'))->assertInertia(fn (Assert $page) => $page->where('similarLessonCounts', [$open->proposal_id => 0])->etc());
@@ -412,7 +414,7 @@ it('shows and delivers a lesson only to readers of its task record', function ()
     $task->delete();
     $context($restrictedKey)->assertJsonPath('result.structuredContent.lessons', []);
     $this->get($url)->assertInertia(fn (Assert $page) => $page
-        ->where('lesson', null)->where('isLessonHidden', true)->where('lessonRemoval.base_revision_id', $hidden->native_revision_id)->etc());
+        ->where('lesson', null)->where('isLessonHidden', true)->where('lessonHistory', null)->where('lessonRemoval.base_revision_id', $hidden->native_revision_id)->etc());
 });
 
 it('lets a reviewer only discard a draft whose task record is gone', function (): void {

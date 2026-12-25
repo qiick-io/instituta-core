@@ -295,7 +295,7 @@ it('lets a sole owner replace a lesson with a rule after three cases and a bette
     foreach (array_slice($cases, 0, 2) as $case) {
         endingReport($lesson, $case);
     }
-    $old = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.snapshot');
+    ['snapshot' => $old, 'session' => $session] = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent');
     endLesson($lesson, promotion($rule, $cases, $better))->assertSessionHasErrors(['decision' => 'Choose at least three separate cases of this lesson that you can read.']);
     endingReport($lesson, $cases[2]);
     foreach ([
@@ -309,8 +309,11 @@ it('lets a sole owner replace a lesson with a rule after three cases and a bette
     }
     endLesson($lesson, [...promotion($rule, $cases, $better), 'is_verified' => false])->assertSessionHasErrors('is_verified');
     $this->assertDatabaseEmpty('agent_lesson_endings');
+    endingReport($lesson, endingTask('over-cautious'), ['session' => $session, 'was_delivered_first' => true, 'outcome' => 'new_mistake'])
+        ->assertJsonPath('result.isError', false);
     $this->get(route('review.proposals.show', $lesson->proposal_id))->assertInertia(fn (Assert $page) => $page
-        ->has('lessonEndingOptions.cases', 3)->where('lessonEndingOptions.needs_two_operators', false)->where('lessonEnding', null)->etc());
+        ->has('lessonEndingOptions.cases', 3)->where('lessonEndingOptions.needs_two_operators', false)->where('lessonEnding', null)
+        ->where('lessonHistory', ['approved_at' => $lesson->approved_at?->toIso8601String(), 'deliveries' => 1, 'repeats' => 3, 'new_mistakes' => 1])->etc());
 
     endLesson($lesson, promotion($rule, $cases, $better))->assertSessionHasNoErrors();
     $this->get(route('review.proposals.show', $lesson->proposal_id))->assertInertia(fn (Assert $page) => $page
