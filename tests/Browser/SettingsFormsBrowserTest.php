@@ -87,3 +87,22 @@ it('uses the shared footer in the client drawer and the areas dialog', function 
         ->assertNoJavaScriptErrors();
     expect(BrainArea::query()->sole()->name)->toBe('Legal');
 })->with(['light', 'dark']);
+
+it('keeps refusing a stale settings form until the page is reloaded', function (): void {
+    $settings = app(SettingsRepositoryService::class);
+    $refusal = 'The settings changed after you opened this page.';
+    $save = 'main form button[type="submit"]';
+    $page = visit(route('instance.edit', absolute: false))->fill('#app_name', 'First')->click($save)->waitForText('Saved');
+
+    // The form adopts the revision of its own save. An invalid save must not adopt a later one.
+    $settings->save(['app_name' => 'Saved by someone else']);
+    $page->fill('#app_name', 'Mine')->fill('#report_bug_url', 'not a url')->click($save)->wait(1)->assertDontSee($refusal)
+        ->fill('#report_bug_url', '')->click($save)->waitForText($refusal)
+        ->assertNoAccessibilityIssues()
+        ->click($save)->wait(1)->assertSee($refusal);
+    expect($settings->revision())->toBe(2);
+
+    $page->refresh()->assertValue('#app_name', 'Saved by someone else')->fill('#app_name', 'Mine')->click($save)->waitForText('Saved')
+        ->assertDontSee($refusal)->assertNoJavaScriptErrors();
+    expect($settings->revision())->toBe(3);
+});

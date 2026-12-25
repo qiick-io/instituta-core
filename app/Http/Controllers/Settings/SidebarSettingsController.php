@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Settings\Concerns\LogsInstanceSettingsUpdateTrait;
+use App\Http\Controllers\Settings\Concerns\SavesSettingsFormTrait;
 use App\Http\Requests\Settings\UpdateAppearanceSidebarSettingsRequest;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Http\RedirectResponse;
@@ -18,12 +19,14 @@ use Inertia\Response;
 final class SidebarSettingsController extends Controller
 {
     use LogsInstanceSettingsUpdateTrait;
+    use SavesSettingsFormTrait;
 
     public function __construct(private readonly SettingsRepositoryService $settings) {}
 
     public function edit(): Response
     {
         return Inertia::render('settings/sidebar', [
+            'settingsRevision' => $this->settings->revision(),
             'project' => ['sidebar_modules' => $this->settings->sidebarModules()],
         ]);
     }
@@ -31,7 +34,7 @@ final class SidebarSettingsController extends Controller
     public function update(UpdateAppearanceSidebarSettingsRequest $request): RedirectResponse
     {
         $values = $request->settings();
-        $this->settings->save($values);
+        $this->saveSettingsForm($request, $this->settings, $values);
         $this->logInstanceSettingsUpdate($request, 'sidebar', $values);
 
         return to_route('instance.sidebar.edit');
