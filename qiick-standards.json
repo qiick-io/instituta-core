@@ -692,9 +692,9 @@
                 "review_by": "2027-03-01"
             },
             "F25": {
-                "reason": "URL::forceHttps and Http/Process preventStray* are not wired in every test path yet; strict-Laravel pass is a follow-up.",
-                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
-                "review_by": "2027-03-01"
+                "reason": "Permanent exception for URL::forceHttps(app()->isProduction()): the Docker quick start runs with APP_ENV=production on http://localhost:8080, and forced https links would break it. Behind a TLS proxy, APP_URL and TRUSTED_PROXIES give https URLs. The review date is the end of 1.x support; the checker needs one. The other F25 calls are in place.",
+                "decision": "knowledge/decisions/2026-12-25-excubia-1-0-choices",
+                "review_by": "2028-03-17"
             },
             "F26": {
                 "reason": "qiick/excubia-core is not required yet; observability adoption is a follow-up.",
