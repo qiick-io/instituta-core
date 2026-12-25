@@ -1,6 +1,5 @@
 import { AppAssistantPanel } from '@/components/ai/app-assistant-panel';
 import { FlashToasts } from '@/components/flash-toasts';
-import { PhoneRegistrationCheck } from '@/components/phone-registration-check';
 import AppLayoutTemplate from '@/layouts/app/app-sidebar-layout';
 import type { AppLayoutProps } from '@/types';
 
@@ -18,7 +17,6 @@ export default function AppLayout({
             headerActions={headerActions}
         >
             <FlashToasts />
-            <PhoneRegistrationCheck />
             {children}
             <AppAssistantPanel />
         </AppLayoutTemplate>

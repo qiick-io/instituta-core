@@ -1,22 +1,24 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasLostRegistration } from '@/lib/phone-notifications';
 import { toast } from '@/lib/toast';
 import { edit } from '@/routes/profile';
 
-let hasChecked = false;
-
-/** Once per start: tells the person when this phone silently stopped getting notifications. */
+/**
+ * Tells the person when this phone silently stopped getting notifications. It stays mounted between
+ * pages, so it runs once per start and again after each sign-in in the same window: the new session
+ * has to learn which phone it is, or signing out would not end its notifications.
+ */
 export function PhoneRegistrationCheck() {
     const { t } = useTranslation();
+    const userId = usePage().props.auth?.user?.id;
 
     useEffect(() => {
-        if (hasChecked) {
+        if (userId === undefined) {
             return;
         }
 
-        hasChecked = true;
         hasLostRegistration()
             .then((isLost) => {
                 if (isLost) {
@@ -33,7 +35,7 @@ export function PhoneRegistrationCheck() {
             })
             // Offline, or a browser that blocks service workers: nothing to tell.
             .catch(() => undefined);
-    }, [t]);
+    }, [t, userId]);
 
     return null;
 }

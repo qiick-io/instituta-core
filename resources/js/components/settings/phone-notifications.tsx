@@ -3,6 +3,7 @@ import { BellRing, Smartphone } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import Heading from '@/components/heading';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -123,10 +124,12 @@ function RegisterPhone({
     const { t } = useTranslation();
     const [label, setLabel] = useState(suggestedLabel);
     const [error, setError] = useState<string | null>(null);
+    const [labelError, setLabelError] = useState<string | null>(null);
     const [isRegistering, setIsRegistering] = useState(false);
 
     async function register() {
         setError(null);
+        setLabelError(null);
         setIsRegistering(true);
 
         try {
@@ -148,13 +151,17 @@ function RegisterPhone({
                     onSuccess: () => {
                         isRegistered = true;
                     },
-                    onError: (errors) =>
+                    onError: ({ label: refusedLabel, ...others }) => {
+                        setLabelError(refusedLabel ?? null);
                         setError(
-                            firstInertiaError(
-                                errors,
-                                t('settings.phoneNotifications.failed'),
-                            ),
-                        ),
+                            refusedLabel
+                                ? null
+                                : firstInertiaError(
+                                      others,
+                                      t('settings.phoneNotifications.failed'),
+                                  ),
+                        );
+                    },
                     onFinish: () => {
                         setIsRegistering(false);
 
@@ -179,7 +186,7 @@ function RegisterPhone({
                 void register();
             }}
         >
-            <Field data-invalid={error ? true : undefined}>
+            <Field data-invalid={labelError ? true : undefined}>
                 <FieldLabel htmlFor="phone_label">
                     {t('settings.phoneNotifications.label')}
                 </FieldLabel>
@@ -189,16 +196,21 @@ function RegisterPhone({
                     maxLength={MAX_LABEL_LENGTH}
                     required
                     onChange={(event) => setLabel(event.target.value)}
-                    aria-invalid={error ? true : undefined}
+                    aria-invalid={labelError ? true : undefined}
                     aria-describedby={
-                        error ? 'phone-label-error' : 'phone-label-hint'
+                        labelError ? 'phone-label-error' : 'phone-label-hint'
                     }
                 />
                 <FieldDescription id="phone-label-hint">
                     {t('settings.phoneNotifications.hint')}
                 </FieldDescription>
-                <FieldError id="phone-label-error">{error}</FieldError>
+                <FieldError id="phone-label-error">{labelError}</FieldError>
             </Field>
+            {error ? (
+                <Alert variant="destructive">
+                    <AlertDescription>{error}</AlertDescription>
+                </Alert>
+            ) : null}
             <Button
                 type="submit"
                 disabled={isRegistering}

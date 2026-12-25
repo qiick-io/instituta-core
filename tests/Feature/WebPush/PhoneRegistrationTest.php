@@ -12,10 +12,13 @@ use App\Models\WebPushSubscription;
 use App\Notifications\PhoneNotificationsChangedNotification;
 use App\Services\PersonalDataExportService;
 use App\Services\SettingsRepositoryService;
+use App\Services\StepUp\InstitutaStepUpService;
 use App\Services\WebPush\VapidKeyService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
@@ -24,6 +27,7 @@ use Laravel\Fortify\Fortify;
 use Laravel\Passkeys\Events\PasskeyDeleted;
 use Laravel\Passkeys\Events\PasskeyRegistered;
 use Laravel\Passkeys\Passkey;
+use PragmaRX\Google2FA\Google2FA;
 
 require_once __DIR__.'/../../Support/web-push-helpers.php';
 
@@ -70,6 +74,12 @@ it('refuses API credentials on every phone route', function (): void {
         $this->json($method, $url, phonePayload(), ['Authorization' => 'Bearer ins_test'])->assertUnauthorized();
     }
     $this->actingAs($this->user)->postJson(route('phones.store'), phonePayload(), ['Authorization' => 'Bearer ins_test'])->assertForbidden();
+});
+
+it('refuses an impersonated session', function (): void {
+    $this->actingAs($this->user)->withSession([InstitutaStepUpService::IMPERSONATOR_SESSION_KEY => 1])
+        ->postJson(route('phones.store'), phonePayload())->assertForbidden();
+    expect(WebPushSubscription::query()->count())->toBe(0);
 });
 
 it('accepts only addresses of known push services', function (string $endpoint): void {
@@ -169,6 +179,12 @@ it('ends every phone when what protected the account changes', function (Closure
         $test->post(route('two-factor.login.store'), ['recovery_code' => $user->refresh()->recoveryCodes()[0]])->assertRedirect();
     }],
     'passkey removed' => [fn ($test, User $user) => event(new PasskeyDeleted($user, new Passkey))],
+    'lost passkey replaced' => [function ($test, User $user): void {
+        $request = Request::create(route('passkey.store'), 'POST', ['replace_lost_passkey' => true]);
+        $request->setRouteResolver(static fn () => Route::getRoutes()->getByName('passkey.store'));
+        app()->instance('request', $request);
+        event(new PasskeyRegistered($user, new Passkey));
+    }],
     'authenticator removed' => [fn ($test, User $user) => event(new TwoFactorAuthenticationDisabled($user))],
     'authenticator replaced' => [function ($test, User $user): void {
         $user->forceFill(['two_factor_secret' => 'old'])->save();
@@ -176,6 +192,21 @@ it('ends every phone when what protected the account changes', function (Closure
         event(new TwoFactorAuthenticationEnabled($user));
     }],
 ]);
+
+it('ends a phone that was added between a recovery sign-in and the restored factor', function (): void {
+    $this->freezeSecond();
+    $this->user->forceFill(['two_factor_secret' => Fortify::currentEncrypter()->encrypt('JBSWY3DPEHPK3PXP'), 'two_factor_confirmed_at' => now()])->save();
+    app(GenerateNewRecoveryCodes::class)($this->user);
+    $this->post(route('login.store'), ['email' => $this->user->email, 'password' => 'password']);
+    $this->post(route('two-factor.login.store'), ['recovery_code' => $this->user->refresh()->recoveryCodes()[0]])->assertRedirect();
+    registeredPhone($this->user);
+
+    $secret = $this->postJson(route('identity-confirmation.begin-recovered-totp'))->assertOk()->json('secret_key');
+    expect(WebPushSubscription::query()->count())->toBe(1);
+    $this->postJson(route('identity-confirmation.complete-recovered-totp'), ['code' => (new Google2FA)->oathTotp($secret, intdiv(now()->getTimestamp(), 30))])->assertOk();
+
+    expect(WebPushSubscription::query()->count())->toBe(0);
+});
 
 it('keeps the phones when a first passkey or authenticator is added', function (): void {
     registeredPhone($this->user);
