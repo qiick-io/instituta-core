@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ad3fc77039128380d0a71accf2a7f464",
+    "content-hash": "0bb4616c10b88a524025997a8fc10e01",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -5917,16 +5917,16 @@
         },
         {
             "name": "qiick/laravel-audit",
-            "version": "v1.0.0-rc.9",
+            "version": "v1.0.0-rc.11",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-audit.git",
-                "reference": "23525dceb5d86ec7674b531d69200c1092978b4d"
+                "reference": "3736a0f579c10189efb5a4a2f30d3e9fffb1df39"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-audit/zipball/23525dceb5d86ec7674b531d69200c1092978b4d",
-                "reference": "23525dceb5d86ec7674b531d69200c1092978b4d",
+                "url": "https://api.github.com/repos/qiick-io/laravel-audit/zipball/3736a0f579c10189efb5a4a2f30d3e9fffb1df39",
+                "reference": "3736a0f579c10189efb5a4a2f30d3e9fffb1df39",
                 "shasum": ""
             },
             "require": {
@@ -5935,7 +5935,7 @@
                 "ext-mbstring": "*",
                 "illuminate/console": "^12.0 || ^13.0",
                 "illuminate/contracts": "^12.0 || ^13.0",
-                "illuminate/database": "^12.0 || ^13.0",
+                "illuminate/database": "^12.10 || ^13.0",
                 "illuminate/http": "^12.0 || ^13.0",
                 "illuminate/support": "^12.0 || ^13.0",
                 "php": "^8.4",
@@ -5991,8 +5991,8 @@
                 "issues": "https://github.com/qiick-io/laravel-audit/issues",
                 "source": "https://github.com/qiick-io/laravel-audit"
             },
-            "time": "2026-12-23T20:35:52+00:00",
-            "published-time": "2026-12-23T21:11:38+00:00"
+            "time": "2026-12-25T02:37:58+00:00",
+            "published-time": "2026-12-25T02:38:07+00:00"
         },
         {
             "name": "qiick/laravel-http-basics",
@@ -6163,16 +6163,16 @@
         },
         {
             "name": "qiick/laravel-outbound",
-            "version": "1.0.0-rc.4",
+            "version": "1.0.0-rc.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-outbound.git",
-                "reference": "0f4b7376711244e2594e0ad1edd746d6ee6063cb"
+                "reference": "c9dac5702cf2c7eb7ef6997135d67e188c34e359"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-outbound/zipball/0f4b7376711244e2594e0ad1edd746d6ee6063cb",
-                "reference": "0f4b7376711244e2594e0ad1edd746d6ee6063cb",
+                "url": "https://api.github.com/repos/qiick-io/laravel-outbound/zipball/c9dac5702cf2c7eb7ef6997135d67e188c34e359",
+                "reference": "c9dac5702cf2c7eb7ef6997135d67e188c34e359",
                 "shasum": ""
             },
             "require": {
@@ -6243,8 +6243,8 @@
                 "issues": "https://github.com/qiick-io/laravel-outbound/issues",
                 "source": "https://github.com/qiick-io/laravel-outbound"
             },
-            "time": "2026-12-22T15:52:33+00:00",
-            "published-time": "2026-12-22T15:52:42+00:00"
+            "time": "2026-12-25T11:31:27+00:00",
+            "published-time": "2026-12-25T11:31:35+00:00"
         },
         {
             "name": "qiick/laravel-settings",

@@ -9,10 +9,10 @@ use App\Models\ErasureRequest;
 use App\Models\User;
 use App\Services\ActivityErasureBatchService;
 use App\Services\ActivityEventLoggerService;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use PDOException;
 use RuntimeException;
 
 /**
@@ -37,8 +37,8 @@ final readonly class EraseActivityBatchAction
     {
         try {
             return DB::transaction(fn (): bool => $this->eraseNext($requestId), self::TRANSACTION_ATTEMPTS);
-        } catch (QueryException $exception) {
-            // Its message holds the names and addresses that are being erased.
+        } catch (PDOException $exception) {
+            // Not only QueryException: a deadlock inside the batch arrives as DeadlockException. The message holds the names and addresses that are being erased.
             throw new RuntimeException('The activity erasure could not complete a database operation.', (int) ($exception->errorInfo[1] ?? 0));
         }
     }
@@ -60,13 +60,13 @@ final readonly class EraseActivityBatchAction
 
         $step = $request->steps[ActivityErasureBatchService::STEP] ?? ['last_id' => 0, 'anonymised' => 0, 'held_until' => null];
         $batch = $this->batches->erase($subject, $step['last_id']);
-        $anonymised = $step['anonymised'] + $batch->anonymised;
+        $anonymised = $step['anonymised'] + $batch->anonymisedRows;
         $heldUntil = min(array_filter([$step['held_until'], $batch->heldUntil?->toDateTimeString()]) ?: [null]);
         $progress = fn (string $status, int $lastId, ?string $heldUntil): array => [
             ...$request->steps, ActivityErasureBatchService::STEP => ['status' => $status, 'last_id' => $lastId, 'anonymised' => $anonymised, 'held_until' => $heldUntil],
         ];
 
-        if ($batch->hasMore) {
+        if ($batch->hasMoreRows) {
             $request->forceFill([
                 'status' => ErasureRequestStatusEnum::Running, 'last_error_code' => null, 'resume_after' => null,
                 'steps' => $progress('pending', $batch->lastId, $heldUntil),
