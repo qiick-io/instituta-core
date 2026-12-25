@@ -12,11 +12,12 @@ use App\Models\WebPushSubscription;
 use App\Notifications\DecisionsPreparedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\WebPush\WebPushService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Tells the person who must confirm a set that it waits. Call it in the transaction that stores the
- * set, which holds the organisation lock: the jobs start only after the commit.
+ * set, which holds the organisation lock. Nothing is queued before the commit.
  */
 final readonly class NotifyPreparedDecisionsAction
 {
@@ -29,8 +30,6 @@ final readonly class NotifyPreparedDecisionsAction
 
     public function execute(ReviewDecisionSet $set, User $person): DecisionNotificationEnum
     {
-        $person->notify(new DecisionsPreparedNotification($set));
-
         $phoneIds = $this->push->isAvailable()
             ? WebPushSubscription::query()->useWritePdo()->where('user_id', $person->id)->orderBy('id')->pluck('id')->all()
             : null;
@@ -41,11 +40,13 @@ final readonly class NotifyPreparedDecisionsAction
             default => DecisionNotificationEnum::Queued,
         };
 
-        if ($outcome === DecisionNotificationEnum::Queued) {
-            foreach ($phoneIds as $phoneId) {
+        // The set is stored by then: a queue that is down must not turn it into an error.
+        DB::afterCommit(static fn () => rescue(static function () use ($set, $person, $outcome, $phoneIds): void {
+            foreach ($outcome === DecisionNotificationEnum::Queued ? $phoneIds : [] as $phoneId) {
                 SendWebPushJob::dispatch($phoneId, $set->id);
             }
-        }
+            $person->notify(new DecisionsPreparedNotification($set));
+        }));
 
         $this->audit->log('brain', 'review.decisions_notified', 'review.decisions_notified', $person, null, [
             'organisation_id' => $set->organisation_id,

@@ -21,6 +21,8 @@ use App\Notifications\DecisionsPreparedNotification;
 use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -81,7 +83,7 @@ it('queues one message for each phone of the person, and only for a new set', fu
     expect($prepared)->toMatchArray(['notification' => 'queued', 'reference' => strtoupper(substr($prepared['decision_set_id'], -4))]);
     Queue::assertPushed(SendWebPushJob::class, 2);
     Queue::assertPushed(SendWebPushJob::class, fn (SendWebPushJob $job): bool => in_array($job->subscriptionId, $phones, true)
-        && $job->decisionSetId === $prepared['decision_set_id'] && $job->afterCommit === true);
+        && $job->decisionSetId === $prepared['decision_set_id']);
 
     // A retry returns the same set and sends nothing.
     expect(prepareForPhone([$note->id => 'approve'], headers: $headers))
@@ -91,6 +93,29 @@ it('queues one message for each phone of the person, and only for a new set', fu
     expect(prepareForPhone([$note->id => 'approve']))->toMatchArray(['decision_set_id' => null, 'reference' => null, 'notification' => null]);
     Queue::assertPushed(SendWebPushJob::class, 2);
     Notification::assertSentToTimes($this->owner, DecisionsPreparedNotification::class, 1);
+});
+
+it('queues nothing before the set is committed, and nothing after a rollback', function (): void {
+    registeredPhone($this->owner);
+    prepareForPhone([waitingNote()->id => 'approve']);
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    Notification::fake();
+
+    DB::beginTransaction();
+    expect(app(NotifyPreparedDecisionsAction::class)->execute($set, $this->owner)->value)->toBe('queued');
+    DB::rollBack();
+
+    Queue::assertNothingPushed();
+    Notification::assertNothingSent();
+});
+
+it('keeps the set when the queue is down', function (): void {
+    registeredPhone($this->owner);
+    $note = waitingNote();
+    Bus::shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down.'));
+
+    expect(prepareForPhone([$note->id => 'approve']))->toMatchArray(['state' => 'waiting', 'notification' => 'queued']);
 });
 
 it('sends nothing for a list the person prepares in the browser', function (): void {
