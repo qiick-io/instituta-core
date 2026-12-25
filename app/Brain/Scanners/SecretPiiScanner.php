@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Brain\Scanners;
 
 use App\Brain\Data\SensitiveContentData;
+use Illuminate\Support\Arr;
 
 /**
  * Detects secrets and personal data independently so source approval can only affect the latter.
@@ -159,6 +160,13 @@ final class SecretPiiScanner
     ];
 
     /**
+     * Folders where editors keep settings, plugin data and deleted notes. Plugin data can hold keys and tokens.
+     */
+    private const array TOOL_FOLDERS = [
+        '.obsidian', '.trash', '.vscode', '.idea', '.vs', '.fleet', '.zed', '.history',
+    ];
+
+    /**
      * Path hygiene rules (basename / path segment).
      *
      * @var list<string>
@@ -176,6 +184,11 @@ final class SecretPiiScanner
     public function skipReasonForPath(string $relativePath): ?string
     {
         $normalized = str_replace('\\', '/', strtolower($relativePath));
+
+        $toolFolder = Arr::first(array_intersect(array_slice(explode('/', $normalized), 0, -1), self::TOOL_FOLDERS));
+        if ($toolFolder !== null) {
+            return 'path_hygiene:'.$toolFolder.'/';
+        }
 
         foreach ($this->pathRules as $rule) {
             if ($normalized === rtrim($rule, '/') || str_contains($normalized, $rule) || str_ends_with($normalized, '/'.rtrim($rule, '/'))) {

@@ -131,6 +131,49 @@ it('skips vendor paths via path hygiene', function (): void {
     @rmdir($root);
 });
 
+it('never reads editor and trash folders and reports each file as skipped', function (string $folder): void {
+    $root = sys_get_temp_dir().'/instituta-tools-'.uniqid();
+    File::ensureDirectoryExists($root.'/'.$folder.'/plugins/sync');
+    File::put($root.'/note.md', "# Kept\n");
+    File::put($root.'/about-'.trim(basename($folder), '.').'.md', "# Also kept\n");
+    File::put($root.'/'.$folder.'/plugins/sync/README.md', "# Plugin\n");
+    File::put($root.'/'.$folder.'/plugins/sync/data.json', '{"value":"synthetic"}');
+    File::put($root.'/'.$folder.'/plugins/sync/registry.json', '{"items":[{"name":"card"}]}');
+    File::put($root.'/'.$folder.'/logo.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
+
+    try {
+        $result = BrainReader::withDefaults()->read(new ReadRequestData(path: $root));
+    } finally {
+        File::deleteDirectory($root);
+    }
+
+    $reason = 'path_hygiene:'.strtolower(basename($folder)).'/';
+    expect(collect($result->items)->pluck('title')->sort()->values()->all())->toBe(['Also kept', 'Kept'])
+        ->and($result->filesRead)->toBe(2)
+        ->and(collect($result->skipped)->pluck('reason', 'path')->all())->toBe([
+            $folder.'/logo.svg' => $reason,
+            $folder.'/plugins/sync/README.md' => $reason,
+            $folder.'/plugins/sync/data.json' => $reason,
+            $folder.'/plugins/sync/registry.json' => $reason,
+        ]);
+})->with(['.obsidian', '.trash', 'team/.Obsidian', '.vscode', '.idea', '.vs', '.fleet', '.zed', '.history']);
+
+it('indexes no item from credential file types', function (): void {
+    $root = sys_get_temp_dir().'/instituta-secret-types-'.uniqid();
+    File::ensureDirectoryExists($root);
+    foreach (['server.pem', 'server.key', 'store.p12', 'id_ed25519', '.npmrc', '.netrc', '.DS_Store', 'auth.json', 'credentials.json', 'secrets.yml', 'token.txt'] as $name) {
+        File::put($root.'/'.$name, 'synthetic');
+    }
+
+    try {
+        $result = BrainReader::withDefaults()->read(new ReadRequestData(path: $root));
+    } finally {
+        File::deleteDirectory($root);
+    }
+
+    expect($result->items)->toBeEmpty();
+});
+
 it('parses fenced code blocks and wiki links in structure parser', function (): void {
     $parser = new MarkdownStructureParser;
     $parsed = $parser->parse(<<<'MD'
