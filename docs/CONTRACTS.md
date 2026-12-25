@@ -622,7 +622,6 @@ It returns `kind`, `id` (null for an area), `name`, `slug`, `previous_name`, `al
 | Settings | The creator also needs |
 |---|---|
 | `is_agent_lesson_capture_enabled`, `is_agent_lesson_recall_enabled`, the draft switch of each signal, `agent_lesson_daily_draft_limit` | To be an owner of the product, or of the whole organisation for a client or the organisation, as on the settings page |
-| `agent_lesson_person_draft_limit`, `agent_lesson_organisation_draft_limit` | To be an owner of the whole organisation. Only with `organisation_id` |
 | `default_language`, `default_appearance`, `theme_preset` | Super-admin |
 | `activity_retention_days`, `activity_keep_latest`, `activity_max_rows` | Super-admin. **Only the same or more.** `null` for `activity_max_rows` means no limit and is the most. |
 
@@ -630,6 +629,7 @@ It returns `kind`, `id` (null for an area), `name`, `slug`, `previous_name`, `al
 - `apply_below: true`, with `client_id` or `organisation_id`, also removes the own value of this key from every client and product below. `removed_overrides` lists each with its `previous_value`, which is enough to undo it. A retry with the same `Idempotency-Key` returns that list empty, and the activity log has an entry with the old value for each product. A change for one product in the same call is applied last and stays.
 - These settings never remove the review. Every lesson waits for a person, in every publishing mode.
 - Shorter retention deletes entries for good, so it returns `forbidden`. [`instituta_admin_prepare`](#3137-instituta_admin_prepare) prepares it for a person. One value that shrinks refuses the whole call.
+- `agent_lesson_person_draft_limit` and `agent_lesson_organisation_draft_limit` return `forbidden`. They bound what agents can submit, so only an owner of the organisation changes them, on the settings page. `instituta_admin` shows them with `change_via: "web"`.
 - Every other setting returns `forbidden` with a link.
 - Values keep their JSON type. `"true"` is not `true`.
 
