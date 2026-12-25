@@ -361,16 +361,40 @@ final readonly class AgentLessonService
                     ->where(fn ($company) => $company->whereNull('items.company_id')->orWhere('items.company_id', $product->company_id))));
         ProductPolicyScopeService::policies($policies);
         ProductPolicyScopeService::matchProduct($policies, $product);
+        $isMysql = $policies->getModel()->getConnection()->getDriverName() === 'mysql';
         $rows = $policies->join('sources', 'sources.id', '=', 'items.source_id')
             ->where('items.trust_level', TrustLevelEnum::Authoritative->value)
             ->orderBy('items.id')
             ->toBase()->get([
-                'items.id', 'items.revision_generation', 'items.content_hash', 'items.visibility', 'items.frontmatter',
+                'items.id', 'items.revision_generation', 'items.content_hash', 'items.visibility',
+                $isMysql ? DB::raw("JSON_REMOVE(items.frontmatter, '$.".Item::TAGS_KEY."') as frontmatter") : 'items.frontmatter',
                 'items.severity', 'items.effective_date', 'items.applies_to', 'sources.trust_level as source_trust', 'sources.maximum_trust_level',
                 'sources.default_visibility', 'sources.scope_rewrite_id',
-            ]);
+            ])
+            ->each(function (object $row): void {
+                $row->frontmatter = $this->authoredFrontmatter($row->frontmatter);
+            });
 
         return array_map(fn (string $key): string => $this->fingerprint($rows->all(), $key), $this->signingKeys());
+    }
+
+    /**
+     * Drops the tags the sync derives. Approvals sign the stored text, so every other byte must stay the same.
+     * MySQL formats JSON its own way and removes the key in the query. The other engines keep the text PHP wrote.
+     */
+    private function authoredFrontmatter(?string $frontmatter): ?string
+    {
+        // The sync stores frontmatter without fields as null, so nothing left after the removal is null too.
+        if ($frontmatter === null || $frontmatter === '{}') {
+            return null;
+        }
+        $fields = json_decode($frontmatter, true, flags: JSON_THROW_ON_ERROR);
+        if (! array_key_exists(Item::TAGS_KEY, $fields)) {
+            return $frontmatter;
+        }
+        unset($fields[Item::TAGS_KEY]);
+
+        return $fields === [] ? null : json_encode($fields, JSON_THROW_ON_ERROR);
     }
 
     private function approvalFingerprint(AgentLesson $lesson, string $policy, #[\SensitiveParameter] string $key): string
