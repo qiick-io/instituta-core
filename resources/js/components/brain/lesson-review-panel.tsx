@@ -1,5 +1,6 @@
 import { Form } from '@inertiajs/react';
 import { Pause, ShieldAlert } from 'lucide-react';
+import { Fragment } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CollapsibleSection } from '@/components/collapsible-section';
@@ -26,6 +27,7 @@ import {
 } from '@/components/brain/lesson-review-view';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { formatDateTime, formatNumber, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { update } from '@/routes/review/proposals/lesson';
@@ -100,31 +102,29 @@ export function LessonHeaderFacts({
     );
 }
 
-/** What a reviewer can do with a published lesson, in the page header like every decision. */
+/** What a reviewer can do with a published lesson, in the page header like every decision. The bar scrolls on phones, so recall comes first there. */
 export function LessonPublishedActions({
     proposalId,
     reviewHash,
     recallStatus,
     isSuspended,
     endingOptions,
+    removal,
 }: {
     proposalId: string;
     reviewHash: string | undefined;
     recallStatus: LessonRecallStatus | null;
     isSuspended: boolean;
     endingOptions: LessonEndingOptions | null;
+    /** The form that proposes the removal, if this person may. */
+    removal: ReactNode;
 }) {
     const { t } = useTranslation();
+    const isMobile = useIsMobile();
     const hasRecall = recallStatus !== null && recallStatus !== 'ended';
 
-    return (
-        <>
-            {endingOptions ? (
-                <LessonEndingDrawer
-                    proposalId={proposalId}
-                    options={endingOptions}
-                />
-            ) : null}
+    const recall = (
+        <Fragment key="recall">
             {hasRecall && !isSuspended ? (
                 <Form
                     action={update(proposalId)}
@@ -148,8 +148,22 @@ export function LessonPublishedActions({
                     reviewHash={reviewHash}
                 />
             ) : null}
-        </>
+        </Fragment>
     );
+    const others = (
+        <Fragment key="others">
+            {removal}
+            {endingOptions ? (
+                <LessonEndingDrawer
+                    proposalId={proposalId}
+                    options={endingOptions}
+                />
+            ) : null}
+        </Fragment>
+    );
+
+    // Moved in the document, not with CSS, so the keyboard follows what is on screen.
+    return isMobile ? [recall, others] : [others, recall];
 }
 
 /** The recall state in words. */

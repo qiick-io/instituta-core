@@ -175,6 +175,7 @@ final readonly class AgentLessonCaseService
 
         return [
             'approved_at' => $lesson->approved_at?->toIso8601String(),
+            // shortcut: brain_item_days is pruned after 25 months, keep a total on the lesson if one lives longer.
             'deliveries' => (int) DB::table('brain_item_days')->where('item_id', $lesson->item_id)->sum('lesson_deliveries'),
             'repeats' => (int) ($outcomes[AgentLessonOutcomeEnum::Repeated->value] ?? 0),
             'new_mistakes' => (int) ($outcomes[AgentLessonOutcomeEnum::NewMistake->value] ?? 0),

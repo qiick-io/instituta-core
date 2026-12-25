@@ -315,22 +315,22 @@ export default function BrainProposalShow({
                         attempt={retryAttempt}
                     />
                 ) : lessonRemoval || lessonRecallStatus ? (
-                    <>
-                        {lessonRemoval ? (
-                            <LessonRemovalForm
-                                lessonRemoval={lessonRemoval}
-                                proposal={proposal}
-                                onError={setDecisionError}
-                            />
-                        ) : null}
-                        <LessonPublishedActions
-                            proposalId={proposal.id}
-                            reviewHash={lesson?.review_hash}
-                            recallStatus={lessonRecallStatus}
-                            isSuspended={isLessonSuspended}
-                            endingOptions={lessonEndingOptions}
-                        />
-                    </>
+                    <LessonPublishedActions
+                        proposalId={proposal.id}
+                        reviewHash={lesson?.review_hash}
+                        recallStatus={lessonRecallStatus}
+                        isSuspended={isLessonSuspended}
+                        endingOptions={lessonEndingOptions}
+                        removal={
+                            lessonRemoval ? (
+                                <LessonRemovalForm
+                                    lessonRemoval={lessonRemoval}
+                                    proposal={proposal}
+                                    onError={setDecisionError}
+                                />
+                            ) : null
+                        }
+                    />
                 ) : undefined
             }
         >

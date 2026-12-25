@@ -414,7 +414,7 @@ it('shows and delivers a lesson only to readers of its task record', function ()
     $task->delete();
     $context($restrictedKey)->assertJsonPath('result.structuredContent.lessons', []);
     $this->get($url)->assertInertia(fn (Assert $page) => $page
-        ->where('lesson', null)->where('isLessonHidden', true)->where('lessonRemoval.base_revision_id', $hidden->native_revision_id)->etc());
+        ->where('lesson', null)->where('isLessonHidden', true)->where('lessonHistory', null)->where('lessonRemoval.base_revision_id', $hidden->native_revision_id)->etc());
 });
 
 it('lets a reviewer only discard a draft whose task record is gone', function (): void {

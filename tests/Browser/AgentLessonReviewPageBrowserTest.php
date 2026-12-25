@@ -100,6 +100,7 @@ it('shows one lesson as a review screen before and after its approval', function
     // As after a change of the rules the approval was bound to. Markup in a lesson is text to read, never markup of the page.
     $markup = 'Quote the <b>current</b> eligibility condition in the first paragraph.';
     DB::table('agent_lessons')->where('id', $lesson->id)->update(['approval_fingerprint' => str_repeat('0', 64), 'takeaway' => $markup]);
+    $headerButtons = '() => [...document.querySelectorAll("header button")].map((button) => button.textContent.trim()).filter((label) => /lesson/.test(label)).join("|")';
     $page->navigate(route('review.proposals.show', $proposal, absolute: false))
         ->waitForText('Needs a new review')
         ->assertSeeIn('h2:has-text("Takeaway for recall") + blockquote', $markup)
@@ -113,5 +114,13 @@ it('shows one lesson as a review screen before and after its approval', function
         ->assertSee($lesson->id)
         ->assertNoAccessibilityIssues()
         ->screenshot(false, 'lesson-review-published-'.$scheme)
+        ->assertScript($headerButtons, 'Propose lesson removal|Close this lesson|Suspend lesson recall')
+        ->resize(390, 844)
+        // The header bar scrolls on a phone, so the control that stops recall comes first and can be tapped without scrolling.
+        ->assertScript($headerButtons, 'Suspend lesson recall|Propose lesson removal|Close this lesson')
+        ->assertScript('() => { const button = [...document.querySelectorAll("header button")].find((item) => item.textContent.includes("Suspend lesson recall")); const { left, top, width, height } = button.getBoundingClientRect(); return button.contains(document.elementFromPoint(left + width / 2, top + height / 2)); }')
+        ->assertScript($fitsWidth)
+        ->assertNoAccessibilityIssues()
+        ->screenshot(false, 'lesson-review-published-phone-'.$scheme)
         ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);
