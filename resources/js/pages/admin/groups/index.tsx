@@ -1,6 +1,6 @@
 import type { ColumnDef, RowSelectionState } from '@tanstack/react-table';
 import { Head, router } from '@inertiajs/react';
-import { Plus, Trash2, UsersRound } from 'lucide-react';
+import { Plus, RotateCcw, Trash2, UsersRound } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -494,54 +494,52 @@ export default function AdminGroupsIndex({
                             onClearAll={clearAllFilters}
                             selectedCount={selectedIds.length}
                             onClearSelection={() => setRowSelection({})}
-                            bulkActions={
-                                <>
-                                    {!isTrashed &&
-                                        can(PermissionEnum.CanDeleteGroups) && (
-                                            <Button
-                                                type="button"
-                                                variant="destructive-outline"
-                                                onClick={() =>
-                                                    setPendingBulkAction(
-                                                        'delete',
-                                                    )
-                                                }
-                                            >
-                                                {t('common.delete')}
-                                            </Button>
-                                        )}
-                                    {isTrashed &&
-                                        can(
-                                            PermissionEnum.CanRestoreGroups,
-                                        ) && (
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                onClick={() =>
-                                                    runBulkAction('restore')
-                                                }
-                                            >
-                                                {t('common.restore')}
-                                            </Button>
-                                        )}
-                                    {isTrashed &&
-                                        can(
-                                            PermissionEnum.CanForceDeleteGroups,
-                                        ) && (
-                                            <Button
-                                                type="button"
-                                                variant="destructive-outline"
-                                                onClick={() =>
-                                                    setPendingBulkAction(
-                                                        'force_delete',
-                                                    )
-                                                }
-                                            >
-                                                {t('common.deletePermanently')}
-                                            </Button>
-                                        )}
-                                </>
-                            }
+                            bulkActions={[
+                                ...(!isTrashed &&
+                                can(PermissionEnum.CanDeleteGroups)
+                                    ? [
+                                          {
+                                              id: 'delete',
+                                              label: t('common.delete'),
+                                              icon: Trash2,
+                                              onSelect: () =>
+                                                  setPendingBulkAction(
+                                                      'delete',
+                                                  ),
+                                              isDestructive: true,
+                                          },
+                                      ]
+                                    : []),
+                                ...(isTrashed &&
+                                can(PermissionEnum.CanRestoreGroups)
+                                    ? [
+                                          {
+                                              id: 'restore',
+                                              label: t('common.restore'),
+                                              icon: RotateCcw,
+                                              onSelect: () =>
+                                                  runBulkAction('restore'),
+                                          },
+                                      ]
+                                    : []),
+                                ...(isTrashed &&
+                                can(PermissionEnum.CanForceDeleteGroups)
+                                    ? [
+                                          {
+                                              id: 'force-delete',
+                                              label: t(
+                                                  'common.deletePermanently',
+                                              ),
+                                              icon: Trash2,
+                                              onSelect: () =>
+                                                  setPendingBulkAction(
+                                                      'force_delete',
+                                                  ),
+                                              isDestructive: true,
+                                          },
+                                      ]
+                                    : []),
+                            ]}
                         />
                     }
                 >
