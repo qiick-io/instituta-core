@@ -467,7 +467,7 @@
             "title": "Phone notifications",
             "description": "Get a notification when something you must confirm waits for you. It only opens the page: you still confirm there with your passkey, or your password and an authenticator code.",
             "off": "Phone notifications are turned off for this instance. An administrator can turn them on in the General settings.",
-            "notConfigured": "Phone notifications are not set up on this instance yet. Ask your administrator.",
+            "notConfigured": "Phone notifications cannot be used right now. Ask your administrator.",
             "unsupported": "This browser does not support notifications. Open Instituta in the browser of your phone.",
             "homeScreen": {
                 "intro": "On iPhone and iPad, notifications work only from the Home Screen:",
@@ -492,7 +492,7 @@
                 "description": "People can register a phone in their profile to hear when something waits for them.",
                 "label": "Send notifications to registered phones",
                 "hint": "Nothing is sent until a person registers a phone. Messages go through the push service of the browser maker, encrypted.",
-                "missingKeys": "Set INSTITUTA_VAPID_PUBLIC_KEY and INSTITUTA_VAPID_PRIVATE_KEY on the server first. Until then nobody can register a phone."
+                "missingKeys": "The stored key pair cannot be read, so nothing is sent. Check APP_PREVIOUS_KEYS, or run php artisan instituta:rotate-push-keys on the server."
             }
         },
         "repositories": {

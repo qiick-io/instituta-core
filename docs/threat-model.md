@@ -133,7 +133,7 @@ A registered phone gets a Web Push notification that opens a page of Instituta. 
 | A fake or changed message opens a hostile page | A message never carries an address. The service worker accepts only the ID of a decision list and builds the path itself. Declarative messages, which a browser opens without the service worker, are not used | None known |
 | The push service reads or changes messages | They are encrypted and authenticated for the phone (RFC 8291) | It sees time, size and the server's address, and can drop messages |
 | A hostile push address makes the server call an internal service | Only HTTPS on port 443 of the Apple, Google, Mozilla and Microsoft push services, checked when a phone is registered and again for every message, through the outbound guard and without redirects | None known |
-| The database or a log leaks | The address and keys of a phone are encrypted. Logs and failed jobs hold only IDs, status codes and fixed texts. The VAPID private key is an environment secret | Someone with the application key and the VAPID key could send notifications. They still approve nothing |
+| The database or a log leaks | The address and keys of a phone are encrypted. Logs and failed jobs hold only IDs, status codes and fixed texts. The VAPID private key is encrypted in the database and never shown | Someone with the application key and the database could send notifications. They still approve nothing |
 
 ## Changing the administration from an agent
 

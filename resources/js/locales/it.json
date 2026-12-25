@@ -477,7 +477,7 @@
             "title": "Notifiche sul telefono",
             "description": "Ricevi una notifica quando qualcosa aspetta la tua conferma. La notifica apre solo la pagina: confermi lì con la passkey, oppure con la password e un codice dell’app di autenticazione.",
             "off": "Le notifiche sul telefono sono disattivate per questa istanza. Un amministratore può attivarle nelle impostazioni Generali.",
-            "notConfigured": "Le notifiche sul telefono non sono ancora configurate su questa istanza. Chiedi al tuo amministratore.",
+            "notConfigured": "Le notifiche sul telefono non sono utilizzabili al momento. Chiedi al tuo amministratore.",
             "unsupported": "Questo browser non supporta le notifiche. Apri Instituta nel browser del telefono.",
             "homeScreen": {
                 "intro": "Su iPhone e iPad le notifiche funzionano solo dalla schermata Home:",
@@ -502,7 +502,7 @@
                 "description": "Ogni persona può registrare un telefono nel proprio profilo per sapere quando qualcosa la aspetta.",
                 "label": "Invia notifiche ai telefoni registrati",
                 "hint": "Non viene inviato nulla finché una persona non registra un telefono. I messaggi passano cifrati dal servizio push del produttore del browser.",
-                "missingKeys": "Imposta prima INSTITUTA_VAPID_PUBLIC_KEY e INSTITUTA_VAPID_PRIVATE_KEY sul server. Fino ad allora nessuno può registrare un telefono."
+                "missingKeys": "La coppia di chiavi salvata non è leggibile, quindi non viene inviato nulla. Controlla APP_PREVIOUS_KEYS oppure esegui php artisan instituta:rotate-push-keys sul server."
             }
         },
         "repositories": {

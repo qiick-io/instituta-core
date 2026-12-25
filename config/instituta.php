@@ -93,21 +93,4 @@ return [
         'ttl_days' => max(1, (int) env('INSTITUTA_INVITATION_TTL_DAYS', 7)),
     ],
 
-    /*
-    |--------------------------------------------------------------------------
-    | Phone notifications (Web Push)
-    |--------------------------------------------------------------------------
-    |
-    | The VAPID key pair identifies this instance to the push services (RFC 8292).
-    | Without it no phone can register. Replacing it means that every phone must
-    | register again. The subject is an https or mailto address, APP_URL by default.
-    |
-    */
-
-    'web_push' => [
-        'public_key' => env('INSTITUTA_VAPID_PUBLIC_KEY'),
-        'private_key' => env('INSTITUTA_VAPID_PRIVATE_KEY'),
-        'subject' => env('INSTITUTA_VAPID_SUBJECT'),
-    ],
-
 ];
