@@ -92,6 +92,7 @@ Operator hashes use `APP_KEY`. Keep the previous key in `APP_PREVIOUS_KEYS` duri
 
 - **MySQL and MariaDB:** the upgrade widens `activity_log.description`. It copies the whole table, and every request or job that logs an event waits until the copy ends. Externa measured 85 seconds on MySQL with 1.9 million entries. Deploy in a quiet period if your log is large. If the migration cannot get its lock within 5 seconds it stops. Run the upgrade again.
 - `php artisan audit:check` fails on MySQL and MariaDB until that column is widened.
+- If you roll back on MySQL or MariaDB, `instituta:check` of the previous version reports the widened column as `beta schema drift`, and its `instituta:upgrade` stops. The previous version works with the wider column: **do not reset the database.**
 
 **24 December candidates: before you deploy, run `php artisan settings:verify` on the version you have now.** The new Settings package no longer reads secrets in the formats of its betas (`v2` and `laravel-v1`). If it reports secrets without row binding, run `php artisan settings:reencrypt` and verify again, still on the old version. Do not deploy while it reports any.
 
