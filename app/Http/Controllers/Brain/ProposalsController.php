@@ -28,6 +28,7 @@ use App\Models\Item;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonDecisionService;
 use App\Services\AgentLessonDraftGroupService;
 use App\Services\AgentLessonEndingService;
@@ -77,6 +78,7 @@ final class ProposalsController extends Controller
         private readonly LessonReviewScopeService $lessonScope,
         private readonly AgentLessonDecisionService $lessonDecisions,
         private readonly ReviewDecisionSetService $decisionSets,
+        private readonly AgentLessonCaseService $lessonCases,
     ) {}
 
     public function index(IndexBrainProposalsRequest $request): Response
@@ -217,6 +219,12 @@ final class ProposalsController extends Controller
             ? $this->lessonGroup($request, $perimeter, $model, $lesson, $canDecide)
             : null;
 
+        $isLessonWithheld = $isLessonEvidenceUnavailable && $lesson?->evidence !== null;
+        if ($isLessonHidden || $isLessonWithheld) {
+            // Who proposed a lesson can hint at the text this reviewer may not see.
+            $row['proposed_by'] = [...$row['proposed_by'], 'name' => null, 'key_name' => null];
+        }
+
         $diff = $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter);
         $summary = $model?->status !== ProposalStatusEnum::Open || $isLesson ? null
             : $this->summaries->describe($perimeter, collect([$model]))[$model->id] ?? null;
@@ -225,7 +233,7 @@ final class ProposalsController extends Controller
             'proposal' => $row,
             'summary' => $summary,
             'diff' => $diff === null ? null : [...$diff, 'lines' => $this->diffs->visibleLines($diff['lines'])],
-            'lesson' => $isLessonEvidenceUnavailable && $lesson?->evidence !== null ? null : $review,
+            'lesson' => $isLessonWithheld ? null : $review,
             'isLessonEvidenceUnavailable' => $isLessonEvidenceUnavailable,
             'lessonRecallStatus' => $lessonRecallStatus,
             'isLessonSuspended' => $isLessonSuspended,
@@ -236,6 +244,7 @@ final class ProposalsController extends Controller
             ],
             'lessonGroup' => $lessonGroup,
             'lessonEnding' => $ending,
+            'lessonHistory' => $closable === null ? null : $this->lessonCases->history($closable),
             'lessonEndingOptions' => $closable !== null && $ending === null && $person instanceof User && $this->lessonEndings->isEnabled($closable)
                 ? $this->lessonEndings->options($closable, $model, $perimeter, $person)
                 : null,

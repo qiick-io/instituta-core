@@ -1508,7 +1508,6 @@
                 "recallSuspended": "Lesson recall is suspended.",
                 "hidden": "The text is hidden because the task record it came from was deleted, or because you cannot read it. If the record was deleted, the lesson can only be rejected.",
                 "hiddenBadge": "Decide on its page",
-                "draftedFrom": "Drafted by an agent from: {{signal}}.",
                 "signals": {
                     "user_correction": "user correction",
                     "reopened_ticket": "reopened ticket",
@@ -1555,8 +1554,8 @@
                     "close": "Close lesson",
                     "report": "Report contradiction",
                     "ended": {
-                        "promoted_to_rule": "A rule replaced this lesson. It is no longer delivered. Closed at (UTC):",
-                        "fixed_at_source": "The cause was fixed at the source. This lesson is no longer delivered. Closed at (UTC):"
+                        "promoted_to_rule": "A rule replaced this lesson. It is no longer delivered. Closed at:",
+                        "fixed_at_source": "The cause was fixed at the source. This lesson is no longer delivered. Closed at:"
                     },
                     "soleReviewer": "Closed by the only eligible reviewer, without the requirement of a second operator.",
                     "how": "How it ends",
@@ -1571,6 +1570,29 @@
                 "resume": {
                     "open": "Resume recall",
                     "description": "Resuming approves the lesson again, so agents can receive it."
+                },
+                "signal": "Drafted from",
+                "decision": "Your decision",
+                "expiresWhen": "Expires {{when}}",
+                "expiredWhen": "Expired {{when}}",
+                "recallState": {
+                    "available": "Recall on",
+                    "disabled": "Recall off",
+                    "ended": "Closed",
+                    "expired": "Expired",
+                    "legacy": "Needs a new draft",
+                    "suspended": "Recall suspended",
+                    "needs_review": "Needs a new review",
+                    "evidence_unavailable": "Records unavailable"
+                },
+                "history": {
+                    "title": "History",
+                    "proposed": "Proposed",
+                    "approved": "Approved",
+                    "deliveries": "Times delivered to agents",
+                    "repeats": "Repeats reported",
+                    "newMistakes": "New mistakes reported",
+                    "technical": "Technical details"
                 }
             },
             "citationsHeading": "Cited sources",
