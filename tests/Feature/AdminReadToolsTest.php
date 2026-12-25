@@ -275,8 +275,8 @@ it('fails when a setting is added without deciding whether an agent may read it'
     $returned = [
         ...array_column(adminTool(['view' => 'settings'], superAdminKey())['settings'], 'key'),
         ...array_column(adminTool(['view' => 'settings', 'product_id' => $this->product->id])['settings'], 'key'),
-        // Internal markers, one of which holds the pending setup link.
-        'first_owner', 'legacy_source_sharing_reset',
+        // Internal markers. The first one holds the pending setup link.
+        'first_owner', 'legacy_source_sharing_reset', 'native_section_anchors_reindexed',
     ];
 
     expect($returned)->toEqualCanonicalizing(array_map(static fn (Definition $definition): string => $definition->key, app(SettingsRepositoryService::class)->definitions()));

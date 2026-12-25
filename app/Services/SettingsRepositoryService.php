@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\ReindexNativeSectionAnchorsAction;
 use App\Actions\ResetLegacySourceSharingAction;
 use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
@@ -158,6 +159,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         $definitions[] = Definition::json(SetupTokenService::SETTING_KEY)->in('setup')
             ->version(2, static fn (mixed $value): mixed => $value === true ? ['is_closed' => true] : $value);
         $definitions[] = Definition::bool(ResetLegacySourceSharingAction::MARKER_KEY)->in('upgrades');
+        $definitions[] = Definition::bool(ReindexNativeSectionAnchorsAction::MARKER_KEY)->in('upgrades');
         // A product follows its client, and a client its organisation: AgentLessonSettingsService resolves that.
         foreach (AgentLessonSettingsService::keys() as $key) {
             $definition = $key === AgentLessonService::DAILY_DRAFT_LIMIT ? Definition::int($key) : Definition::bool($key);
