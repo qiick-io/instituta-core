@@ -13,6 +13,8 @@ import { TruncatedText } from '@/components/admin/truncated-text';
 import { AdjacentPageLinks } from '@/components/layout/adjacent-page-links';
 import type { AdjacentPages } from '@/components/layout/adjacent-page-links';
 import { PageLayout } from '@/components/layout/page-layout';
+import { LeftOutEntries } from '@/components/brain/left-out-entries';
+import type { LeftOutEntry } from '@/components/brain/left-out-entries';
 import { NativePublishingSettings } from '@/components/brain/native-publishing-settings';
 import type { NativePublishingSettingsData } from '@/components/brain/native-publishing-settings';
 import { NativeSourcePolicyRequests } from '@/components/brain/native-source-policy-requests';
@@ -43,6 +45,8 @@ type ProposalRow = {
     path: string;
     /** Only for lessons. */
     product_name: string | null;
+    /** A lesson without readable text cannot be decided in a list. */
+    is_text_hidden: boolean;
     area: string | null;
     materialisation_status: string | null;
     created_at: string | null;
@@ -52,6 +56,8 @@ type Props = {
     pagination: AdjacentPages;
     proposals: ProposalRow[];
     similarLessonCounts: Record<string, number>;
+    /** What the last selection could not turn into a list. */
+    leftOut: LeftOutEntry[];
     /** By proposal ID, for open proposals. */
     risks: Record<string, ProposalRisk>;
     riskFilter: ProposalRisk | null;
@@ -102,47 +108,13 @@ function BulkDecisionActions({ proposalIds }: { proposalIds: string[] }) {
     );
 }
 
-/** Why the last selection could not become one list, with the reason for each proposal. */
-function BulkRefusals({ proposals }: { proposals: ProposalRow[] }) {
-    const { t } = useTranslation();
-    const { errors } = usePage().props;
-    const refused = proposals.flatMap((proposal) => {
-        const reason = errors[`refused.${proposal.id}`];
-
-        return reason ? [{ ...proposal, reason }] : [];
-    });
-
-    if (refused.length === 0 && !errors.proposal_ids) {
-        return null;
-    }
-
-    return (
-        <Alert variant="warning" className="mb-3">
-            <AlertDescription>
-                {errors.proposal_ids ?? (
-                    <>
-                        <p>{t('review.bulk.failed')}</p>
-                        <ul className="list-disc ps-5">
-                            {refused.map(({ id, title, reason }) => (
-                                <li key={id}>
-                                    {title}:{' '}
-                                    {t(`review.decisions.reason.${reason}`)}
-                                </li>
-                            ))}
-                        </ul>
-                    </>
-                )}
-            </AlertDescription>
-        </Alert>
-    );
-}
-
 /**
  * Write proposals index: status filter, DataTable, row opens the detail page.
  */
 export default function BrainProposals({
     proposals,
     similarLessonCounts,
+    leftOut,
     risks,
     riskFilter,
     typeFilter,
@@ -156,6 +128,7 @@ export default function BrainProposals({
     publishingScopeId,
 }: Props) {
     const { t } = useTranslation();
+    const { errors } = usePage().props;
     const searchFromUrl =
         typeof window === 'undefined'
             ? ''
@@ -279,6 +252,12 @@ export default function BrainProposals({
                                 </p>
                             ) : null}
                         </div>
+                        {row.original.is_text_hidden &&
+                        row.original.status === 'open' ? (
+                            <Badge variant="outline">
+                                {t('brain.proposals.lesson.hiddenBadge')}
+                            </Badge>
+                        ) : null}
                         {similarCount > 0 ? (
                             <Badge variant="outline">
                                 {t('brain.proposals.lesson.similarBadge', {
@@ -399,7 +378,16 @@ export default function BrainProposals({
                         scopeId={publishingScopeId}
                     />
                 )}
-                <BulkRefusals proposals={proposals} />
+                <div className="mb-3 empty:hidden">
+                    <LeftOutEntries entries={leftOut} hasList={false} />
+                </div>
+                {errors.proposal_ids ? (
+                    <Alert variant="warning" className="mb-3">
+                        <AlertDescription>
+                            {errors.proposal_ids}
+                        </AlertDescription>
+                    </Alert>
+                ) : null}
                 {isRiskPartial ? (
                     <p className="mb-3 text-sm text-muted-foreground">
                         {t('brain.proposals.risk.partial')}

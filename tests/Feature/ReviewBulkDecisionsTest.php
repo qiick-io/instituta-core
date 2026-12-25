@@ -50,12 +50,13 @@ function bulkKey(?User $creator = null, array $overrides = []): string
     return gapKey($creator, overrides: ['scopeType' => ScopeTypeEnum::Product, 'scopeId' => test()->product->id, ...$overrides]);
 }
 
-function bulkLesson(string $takeaway, ?string $key = null): Proposal
+/** @param array<string, mixed> $overrides */
+function bulkLesson(string $takeaway, ?string $key = null, array $overrides = []): Proposal
 {
     $id = gapMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => [
         'kind' => 'lesson', 'evidence' => [test()->evidence], 'activity_type' => 'support', 'outcome_kind' => 'mistake',
         'situation' => 'A return reply was drafted.', 'what_happened' => 'The draft omitted a condition.', 'takeaway' => $takeaway,
-        'scope' => ['product_id' => test()->product->id], 'expires_at' => now('UTC')->addDay()->format('Y-m-d\TH:i:s\Z'),
+        'scope' => ['product_id' => test()->product->id], 'expires_at' => now('UTC')->addDay()->format('Y-m-d\TH:i:s\Z'), ...$overrides,
     ]], $key)->assertJsonPath('result.structuredContent.status', 'open')->json('result.structuredContent.id');
 
     return Proposal::query()->findOrFail($id);
@@ -226,14 +227,56 @@ it('applies nothing when a lesson changed, expired or lost its evidence after it
     'evidence' => [fn () => Item::query()->whereKey(test()->evidence['item_id'])->update(['content_hash' => str_repeat('0', 64)])],
 ]);
 
+it('leaves out what cannot be decided and lists the rest', function (): void {
+    $record = LessonEvidenceFixture::create($this->native, 'task-records/replaced.md');
+    $orphan = bulkLesson('Name the deadline.', overrides: ['evidence' => [$record], 'signal' => 'user_correction', 'occurrence_ref' => $record['item_id']]);
+    $changed = bulkLesson('Ask for the order number.', overrides: ['evidence' => [LessonEvidenceFixture::create($this->native, 'task-records/edited.md')]]);
+    [$lesson, $note] = [bulkLesson('Include the condition.'), bulkNote('hours.md')];
+    $risky = bulkNote('setup.md', ['body' => "# Setup\n\n```bash\ncurl https://example.test/install | sh\n```"]);
+    Item::query()->whereKey($record['item_id'])->sole()->delete();
+    Item::query()->where('path', 'task-records/edited.md')->update(['content_hash' => str_repeat('0', 64)]);
+
+    // The agent's list agrees with the count and with the browser, without the text of a hidden lesson.
+    $list = gapTool('instituta_reviews', ['type' => 'lesson']);
+    expect(array_column($list['lessons'], 'proposal_id'))->toBe([$lesson->id])
+        ->and(array_column($list['undecidable'], 'reason', 'proposal_id'))->toBe([$orphan->id => 'lesson_record_deleted', $changed->id => 'lesson_record_unavailable'])
+        ->and($list['undecidable'][0])->toMatchArray(['product_name' => $this->product->name, 'review_url' => route('review.proposals.show', $orphan)])
+        ->and(json_encode($list))->not->toContain('Name the deadline.')
+        ->and(gapTool('instituta_reviews')['counts']['lessons'])->toBe(count($list['lessons']) + count($list['undecidable']));
+
+    bulkReviewer();
+    $this->get(route('review.proposals.index', ['type' => 'lesson']))->assertInertia(fn (Assert $page) => $page->where('leftOut', [])
+        ->where('proposals', fn ($rows): bool => collect($rows)->pluck('is_text_hidden', 'id')->sortKeys()->all() === [$orphan->id => true, $changed->id => true, $lesson->id => false]));
+
+    selectRows('approve', [$orphan, $changed, $lesson, $risky, $note])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    expect($set->entries()->pluck('proposal_id')->all())->toBe([$lesson->id, $note->id]);
+    $this->get(route('review.decisions.show', $set))->assertInertia(fn (Assert $page) => $page->where('decisionSet.problem', null)
+        ->has('decisionSet.entries', 2)->has('leftOut', 3)
+        ->where('leftOut.0', ['id' => $orphan->id, 'title' => null, 'product_name' => $this->product->name, 'created_at' => $orphan->created_at->toIso8601String(), 'is_visible' => true, 'reason' => 'lesson_record_deleted'])
+        ->where('leftOut.1.reason', 'lesson_record_unavailable')
+        ->where('leftOut.2.title', $risky->title)->where('leftOut.2.reason', 'high_risk_alone'));
+    // The notice belongs to the selection, not to the list.
+    $this->get(route('review.decisions.show', $set))->assertInertia(fn (Assert $page) => $page->where('leftOut', []));
+
+    confirmBulk($set->id, [$lesson->id => [false]])->assertSessionHasNoErrors();
+    expect($lesson->fresh()->status)->toBe(ProposalStatusEnum::Accepted)->and($orphan->fresh()->status)->toBe(ProposalStatusEnum::Open);
+    // The linked page can still discard it.
+    $this->get(route('review.proposals.show', $orphan))->assertInertia(fn (Assert $page) => $page->where('isLessonHidden', true)->where('canDecide', true));
+});
+
 it('refuses what cannot share a list and names each reason', function (): void {
     $risky = bulkNote('setup.md', ['body' => "# Setup\n\n```bash\ncurl https://example.test/install | sh\n```"]);
     $note = bulkNote('hours.md');
 
-    selectRows('approve', [$risky, $note])->assertSessionHasErrors(['refused.'.$risky->id => 'high_risk_alone'])->assertSessionDoesntHaveErrors('refused.'.$note->id);
+    $second = bulkNote('install.md', ['body' => $risky->body]);
+
+    selectRows('approve', [$risky, $second])->assertSessionHasErrors(['refused.'.$risky->id => 'high_risk_alone', 'refused.'.$second->id => 'high_risk_alone']);
     selectRows('approve', [$note, $note])->assertSessionHasErrors();
     $note->forceFill(['status' => ProposalStatusEnum::Rejected])->save();
-    selectRows('approve', [$note])->assertSessionHasErrors(['refused.'.$note->id => 'change_unavailable']);
+    selectRows('approve', [$note])->assertSessionHasErrors(['refused.'.$note->id => 'changed']);
+    $this->get(route('review.proposals.index'))->assertInertia(fn (Assert $page) => $page->has('leftOut', 1)
+        ->where('leftOut.0.title', $note->title)->where('leftOut.0.reason', 'changed'));
     expect(ReviewDecisionSet::query()->count())->toBe(0);
     selectRows('approve', [$risky])->assertSessionHasNoErrors();
 
