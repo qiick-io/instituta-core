@@ -415,6 +415,9 @@ jobs:
           php artisan test --compact tests/Feature/ConnectorSchemaTest.php tests/Feature/IndexKeyLengthTest.php tests/Mysql/ActivityLogMigrationTest.php
           php artisan test --compact tests/Feature/CheckCommandTest.php --filter='MariaDB JSON'
 
+      - name: Product policies and exact lesson reads on MariaDB
+        run: php artisan test --compact tests/Feature/AgentLessonCaptureTest.php --filter='by exact read'
+
   mysql-search:
     name: MySQL 8.4 search
     runs-on: ubuntu-latest
