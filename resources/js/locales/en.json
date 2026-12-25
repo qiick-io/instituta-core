@@ -372,7 +372,7 @@
             "title": "Activity log retention",
             "description": "How long Instituta keeps activity log entries. The purge runs daily at 03:00 UTC.",
             "keepLatest": "Latest entries kept per log",
-            "keepLatestHint": "The newest entries of each log stay even past the maximum age. Once older than both that age and {{days}} days, they permanently lose the IP address, user agent and sign-in identifier, unless under a legal hold. This cannot be undone. Enter 0 to apply the maximum age to every entry.",
+            "keepLatestHint": "The newest entries of each log stay even past the maximum age. Once older than both that age and {{days}} days, they permanently lose the IP address, user agent and sign-in identifier, unless under a legal hold or with AUDIT_KEEP_VISITOR_DETAILS=true. This cannot be undone. Enter 0 to apply the maximum age to every entry.",
             "maximumAge": "Maximum age (days)",
             "maximumAgeHint": "Older entries are deleted. At least {{days}} days.",
             "maximumEntries": "Maximum entries",
@@ -2568,7 +2568,7 @@
                 "purge": "The next purges would delete {{entries}} entries now. The maximum age reaches back to {{date}}.",
                 "purgeAtLeast": "The next purges would delete at least {{entries}} entries now. The maximum age reaches back to {{date}}.",
                 "purgeUnknown": "The number of entries that would be deleted could not be counted in time.",
-                "retentionEffect": "This affects the whole instance and cannot be undone. Security entries are kept for at least 730 days, and entries under a legal hold stay. Kept entries older than both the maximum age and 730 days also lose their IP address, user agent and sign-in identifier for good."
+                "retentionEffect": "This affects the whole instance and cannot be undone. Security entries are kept for at least 730 days, and entries under a legal hold stay. Kept entries older than both the maximum age and 730 days also lose their IP address, user agent and sign-in identifier for good, unless AUDIT_KEEP_VISITOR_DETAILS=true."
             },
             "own": {
                 "title": "Confirm decisions",
