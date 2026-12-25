@@ -31,7 +31,8 @@ use Qiick\Settings\StaleSettingException;
  * Setting keys keep the externa-core / Excubia names (`project_color`, `project_logo`, …) so the
  * apps read the same way; in Instituta "project" means this instance.
  *
- * Registered as a singleton; values are read once per instance and reloaded after a write.
+ * Registered as scoped: a request or a queued job reads the values once, reloads them after a write and
+ * never keeps them for the next one.
  */
 final class SettingsRepositoryService implements SettingsSchemaContract
 {
@@ -247,7 +248,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         return $this->isSwitchOn(self::MCP_OAUTH_ALLOWED);
     }
 
-    /** Read from the primary: a queue worker keeps this singleton, and turning it off must stop the next call. */
+    /** Read from the primary: a running job keeps the values it read, and turning it off must stop the next call. */
     public function isAiAssistantEnabled(): bool
     {
         return $this->isSwitchOn(self::AI_ASSISTANT_ENABLED, false);
@@ -272,8 +273,8 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     }
 
     /**
-     * Never-ingest tokens, read from the primary on every call: the settings singleton lives
-     * across jobs in a queue worker, and a token an admin just added must stop the next sync.
+     * Never-ingest tokens, read from the primary on every call: a running sync keeps
+     * the values it read, and a token an admin just added must stop the next sync.
      * A database error propagates, so ingest fails closed.
      *
      * @return list<string>
