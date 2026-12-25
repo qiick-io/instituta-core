@@ -22,7 +22,7 @@ Private beta toward the first beta tag. Decide fit: [Is Instituta right for me?]
 
 ## Install and upgrade (self-hosted)
 
-Instituta requires PHP 8.4 or newer. See the [installation requirements](docs/installation.md) for runtime setup.
+Instituta requires PHP 8.4 or newer. See the [installation requirements](docs/installation.md) for runtime setup. Use SQLite, PostgreSQL or MySQL: MariaDB is [not supported for search and context until after 1.0](#search-drivers).
 
 Day-to-day local development uses Laravel Herd (`https://instituta-core.test` after `herd link` / `herd secure`) and `composer run dev`.
 
@@ -85,6 +85,8 @@ Submit writes through **proposals** with `brain:write` on the key. Eligible nati
 | `sqlite` | FTS5 virtual table | Default install and Pest                                                                                                                    |
 | `pgsql`  | `tsvector` + GIN   | Reference driver (PostgreSQL 17 in CI)                                                                                                      |
 | MySQL    | Word-prefix scan   | Keyword search ranks eligible sections by how many distinct query terms match. An indexed FULLTEXT driver is tracked for a later milestone. |
+
+**MariaDB is not supported for search and context until after 1.0.** It has no keyword search driver, so search and `instituta_context` answer `search_unsupported`. Lessons can be approved there but do not arrive with the context. Use SQLite, PostgreSQL or MySQL. See the [installation requirements](docs/installation.md#requirements).
 
 ## Security and tenancy
 
