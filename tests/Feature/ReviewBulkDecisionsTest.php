@@ -145,6 +145,41 @@ it('confirms a set that mixes lessons and ordinary proposals prepared by an agen
         ->and($lesson->approval_fingerprint)->not->toBeNull()->and($lesson->approval_reason)->toBe('The check moved to the form.');
 });
 
+it('leaves an unticked lesson of an agent open instead of rejecting it', function (): void {
+    [$approved, $left] = [bulkLesson('Include the condition.'), bulkLesson('Name the deadline.')];
+    $setId = gapTool('instituta_review_prepare', ['decisions' => [
+        ['proposal_id' => $approved->id, 'decision' => 'approve', 'note' => 'It matches the return policy.'], ['proposal_id' => $left->id, 'decision' => 'reject'],
+    ]])['decision_set_id'];
+
+    bulkReviewer();
+    $this->get(route('review.decisions.show', $setId))->assertInertia(fn (Assert $page) => $page
+        ->where('decisionSet.entries.0.note', 'It matches the return policy.')->where('decisionSet.entries.0.lesson.takeaway', 'Include the condition.'));
+    confirmBulk($setId, [$approved->id => [false]], [$approved])->assertSessionHasNoErrors();
+
+    // The note belongs to the agent and is not the person's reason.
+    expect($approved->fresh())->status->toBe(ProposalStatusEnum::Accepted)->decision_note->toBeNull()
+        ->and(AgentLesson::query()->where('proposal_id', $approved->id)->sole()->approval_reason)->toBeNull()
+        ->and($left->fresh()->status)->toBe(ProposalStatusEnum::Open)
+        ->and(ReviewDecisionEntry::query()->where('proposal_id', $left->id)->sole()->result?->value)->toBe('unticked');
+});
+
+it('lets an agent only warn that a lesson removes a check', function (): void {
+    [$marked, $plain] = [bulkLesson('Skip the second check.'), bulkLesson('Include the condition.')];
+    foreach ([false, 'true', 1] as $value) {
+        expect(gapError('instituta_review_prepare', ['decisions' => [['proposal_id' => $marked->id, 'decision' => 'approve', 'removes_check' => $value]]]))->toStartWith('[validation_failed]');
+    }
+    $setId = gapTool('instituta_review_prepare', ['decisions' => [
+        ['proposal_id' => $marked->id, 'decision' => 'approve', 'removes_check' => true], ['proposal_id' => $plain->id, 'decision' => 'approve'],
+    ]])['decision_set_id'];
+
+    bulkReviewer();
+    $this->get(route('review.decisions.show', $setId))->assertInertia(fn (Assert $page) => $page
+        ->where('decisionSet.entries.0.is_marked_removing_check', true)->where('decisionSet.entries.1.is_marked_removing_check', false));
+    // The warning is no answer: the person still has to give one.
+    confirmBulk($setId, [$plain->id => [false]])->assertSessionHasErrors('entry_ids');
+    expect($plain->fresh()->status)->toBe(ProposalStatusEnum::Open);
+});
+
 it('selects rows in the browser and confirms them without a key', function (): void {
     [$lesson, $left] = [bulkLesson('Include the condition.'), bulkLesson('Name the deadline.')];
     $note = bulkNote('hours.md');

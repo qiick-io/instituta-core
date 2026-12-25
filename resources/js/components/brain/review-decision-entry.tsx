@@ -7,7 +7,8 @@ import type {
 } from '@/components/brain/admin-change-details';
 import { LessonCheckChoice } from '@/components/brain/lesson-check-choice';
 import {
-    LessonReviewView,
+    LessonDetails,
+    LessonTakeaway,
     type LessonReview,
 } from '@/components/brain/lesson-review-view';
 import { ProposalDiffView } from '@/components/brain/proposal-diff-view';
@@ -27,6 +28,7 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 
 /** A short change is shown at once. A high-risk one always is. */
 const MAX_OPEN_DIFF_LINES = 40;
@@ -43,6 +45,7 @@ export type ReviewDecisionEntryData = {
         | 'shorten_retention';
     decision: 'approve' | 'reject' | 'dismiss';
     note: string | null;
+    is_marked_removing_check: boolean;
     result: 'applied' | 'failed' | 'unticked' | null;
     reason: string | null;
     block: string | null;
@@ -55,113 +58,259 @@ export type ReviewDecisionEntryData = {
     purge: PurgePreviewData | null;
 };
 
-/** What the person answers about a lesson before approving it. */
+/** What the person answers about a lesson they approve. Null until they choose. */
 export type LessonAnswer = { isRemovingCheck: boolean | null; note: string };
 
-/** A lesson to approve needs its answer, and an explanation when it removes a check. */
-export function isLessonAnswered(
-    entry: ReviewDecisionEntryData,
-    answer?: LessonAnswer,
-): boolean {
+/** The explanation field of one lesson, so the page can lead the person to it. */
+export function lessonNoteId(id: string): string {
+    return `${id}-note`;
+}
+
+/** Only an approved lesson reaches agents, so only that one needs an answer. */
+export function isApprovedLesson(entry: ReviewDecisionEntryData): boolean {
+    return entry.kind === 'lesson' && entry.decision === 'approve';
+}
+
+/** Only the person can say whether a check is removed and why that is right, so neither has a default. */
+export function isLessonAnswered({
+    isRemovingCheck,
+    note,
+}: LessonAnswer): boolean {
     return (
-        entry.kind !== 'lesson' ||
-        entry.decision !== 'approve' ||
-        answer?.isRemovingCheck === false ||
-        (answer?.isRemovingCheck === true && answer.note.trim() !== '')
+        isRemovingCheck === false ||
+        (isRemovingCheck === true && note.trim() !== '')
     );
 }
 
-/** One prepared decision with the server's description of it, its diff and, later, its result. */
+/** Whether a lesson removes a check, and why if so: for one lesson, or for all that have no answer of their own. */
+export function LessonAnswerFields({
+    id,
+    label,
+    answer,
+    onChange,
+}: {
+    id: string;
+    label?: string;
+    answer: LessonAnswer;
+    onChange: (answer: LessonAnswer) => void;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <div className="max-w-md space-y-3">
+            <LessonCheckChoice
+                id={`${id}-check`}
+                label={label}
+                value={answer.isRemovingCheck}
+                onChange={(isRemovingCheck) =>
+                    onChange({ ...answer, isRemovingCheck })
+                }
+            />
+            {answer.isRemovingCheck ? (
+                <Field>
+                    <FieldLabel htmlFor={lessonNoteId(id)}>
+                        {t('review.decisions.lessonNote')} *
+                    </FieldLabel>
+                    <Textarea
+                        id={lessonNoteId(id)}
+                        value={answer.note}
+                        onChange={(event) =>
+                            onChange({ ...answer, note: event.target.value })
+                        }
+                        maxLength={2000}
+                        required
+                    />
+                </Field>
+            ) : null}
+        </div>
+    );
+}
+
+/**
+ * One prepared decision as a card. Closed, it says what the decision does in the server's words,
+ * and for a lesson quotes what agents would receive. The rest opens under it.
+ */
 export function ReviewDecisionEntry({
     entry,
     isTicked,
     onTickedChange,
-    answer = { isRemovingCheck: null, note: '' },
+    answer,
     onAnswerChange,
 }: {
     entry: ReviewDecisionEntryData;
     isTicked: boolean;
     /** Absent when nothing can be confirmed. */
     onTickedChange?: (isTicked: boolean) => void;
-    answer?: LessonAnswer;
+    answer: LessonAnswer;
     onAnswerChange: (answer: LessonAnswer) => void;
 }) {
     const { t } = useTranslation();
     const checkboxId = useId();
     const title =
+        entry.summary?.sentence ??
         entry.label ??
         entry.gap?.summary ??
+        (entry.lesson?.product_name
+            ? t('review.decisions.lessonFor', {
+                  product: entry.lesson.product_name,
+              })
+            : null) ??
         t(`review.decisions.kind.${entry.kind}`);
     const isReview = ['proposal', 'lesson', 'gap'].includes(entry.kind);
     const needsAnswer =
-        onTickedChange !== undefined &&
-        isTicked &&
-        entry.kind === 'lesson' &&
-        entry.decision === 'approve';
+        onTickedChange !== undefined && isTicked && isApprovedLesson(entry);
     const reason = entry.block ?? entry.reason;
+    const hasDetails = Boolean(
+        entry.summary ||
+        entry.lesson ||
+        entry.gap?.question ||
+        entry.change ||
+        entry.note,
+    );
 
     return (
-        <li className="space-y-3 rounded-xl border border-sidebar-border/70 p-4 dark:border-sidebar-border">
-            <div className="flex flex-wrap items-center gap-2">
-                {onTickedChange ? (
-                    <Checkbox
-                        id={checkboxId}
-                        checked={isTicked}
-                        onCheckedChange={(value) =>
-                            onTickedChange(value === true)
-                        }
-                    />
-                ) : null}
-                <label
-                    htmlFor={onTickedChange ? checkboxId : undefined}
-                    className="min-w-0 text-sm font-medium break-words"
-                >
-                    {isReview ? (
-                        <span className="sr-only">
-                            {t(`review.decisions.decision.${entry.decision}`)}
-                            :{' '}
-                        </span>
+        <AccordionItem
+            value={entry.id}
+            className="rounded-xl border border-sidebar-border/70 px-4 last:border-b dark:border-sidebar-border"
+            asChild
+        >
+            <li>
+                <div className="flex items-start gap-3 py-3">
+                    {onTickedChange ? (
+                        <Checkbox
+                            id={checkboxId}
+                            className="mt-1"
+                            aria-labelledby={
+                                entry.lesson
+                                    ? `${checkboxId}-title ${checkboxId}-takeaway`
+                                    : undefined
+                            }
+                            checked={isTicked}
+                            onCheckedChange={(value) =>
+                                onTickedChange(value === true)
+                            }
+                        />
                     ) : null}
-                    {title}
-                </label>
-                {isReview ? (
-                    <Badge
-                        aria-hidden="true"
-                        variant={
-                            entry.decision === 'approve'
-                                ? 'default'
-                                : 'secondary'
-                        }
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <label
+                                id={`${checkboxId}-title`}
+                                htmlFor={
+                                    onTickedChange ? checkboxId : undefined
+                                }
+                                className="min-w-0 text-sm font-medium wrap-anywhere"
+                            >
+                                {isReview ? (
+                                    <span className="sr-only">
+                                        {t(
+                                            `review.decisions.decision.${entry.decision}`,
+                                        )}
+                                        :{' '}
+                                    </span>
+                                ) : null}
+                                {title}
+                            </label>
+                            {isReview ? (
+                                <Badge
+                                    aria-hidden="true"
+                                    variant={
+                                        entry.decision === 'approve'
+                                            ? 'default'
+                                            : 'secondary'
+                                    }
+                                >
+                                    {t(
+                                        `review.decisions.decision.${entry.decision}`,
+                                    )}
+                                </Badge>
+                            ) : null}
+                            {entry.summary ? (
+                                <ProposalRiskBadge risk={entry.summary.risk} />
+                            ) : null}
+                            {isApprovedLesson(entry) &&
+                            entry.is_marked_removing_check ? (
+                                <Badge variant="destructive">
+                                    {t('review.decisions.markedRemovingCheck')}
+                                </Badge>
+                            ) : null}
+                            {needsAnswer &&
+                            !entry.is_marked_removing_check &&
+                            answer.isRemovingCheck ? (
+                                <Badge variant="outline">
+                                    {t('brain.proposals.lesson.removesChecks')}
+                                </Badge>
+                            ) : null}
+                            {entry.result ? (
+                                <Badge
+                                    variant={
+                                        entry.result === 'failed'
+                                            ? 'destructive'
+                                            : 'outline'
+                                    }
+                                >
+                                    {t(
+                                        `review.decisions.result.${entry.result}`,
+                                    )}
+                                </Badge>
+                            ) : null}
+                        </div>
+                        {reason ? (
+                            <p className="text-sm text-destructive">
+                                {t(
+                                    isReview
+                                        ? `review.decisions.reason.${reason}`
+                                        : `review.decisions.admin.reason.${reason}`,
+                                    t('review.decisions.reason.other'),
+                                )}
+                            </p>
+                        ) : null}
+                        {entry.lesson ? (
+                            <LessonTakeaway
+                                id={`${checkboxId}-takeaway`}
+                                takeaway={entry.lesson.takeaway}
+                            />
+                        ) : null}
+                    </div>
+                    {hasDetails ? (
+                        <AccordionTrigger className="flex-none py-0.5">
+                            <span>
+                                {t('review.decisions.details')}
+                                <span className="sr-only">
+                                    : {entry.lesson?.takeaway ?? title}
+                                </span>
+                            </span>
+                        </AccordionTrigger>
+                    ) : null}
+                </div>
+                {hasDetails ? (
+                    <AccordionContent
+                        className={cn(
+                            'space-y-3',
+                            // In line with the title, next to the checkbox.
+                            onTickedChange && 'ps-7',
+                        )}
                     >
-                        {t(`review.decisions.decision.${entry.decision}`)}
-                    </Badge>
+                        <EntryDetails entry={entry} />
+                        {needsAnswer ? (
+                            <LessonAnswerFields
+                                id={entry.id}
+                                answer={answer}
+                                onChange={onAnswerChange}
+                            />
+                        ) : null}
+                    </AccordionContent>
                 ) : null}
-                {entry.summary ? (
-                    <ProposalRiskBadge risk={entry.summary.risk} />
-                ) : null}
-                {entry.result ? (
-                    <Badge
-                        variant={
-                            entry.result === 'failed'
-                                ? 'destructive'
-                                : 'outline'
-                        }
-                    >
-                        {t(`review.decisions.result.${entry.result}`)}
-                    </Badge>
-                ) : null}
-            </div>
+            </li>
+        </AccordionItem>
+    );
+}
 
-            {reason ? (
-                <p className="text-sm text-destructive">
-                    {t(
-                        isReview
-                            ? `review.decisions.reason.${reason}`
-                            : `review.decisions.admin.reason.${reason}`,
-                        t('review.decisions.reason.other'),
-                    )}
-                </p>
-            ) : null}
+/** The full text of an entry, the agent's note and every changed line. */
+function EntryDetails({ entry }: { entry: ReviewDecisionEntryData }) {
+    const { t } = useTranslation();
+
+    return (
+        <>
             {entry.change ? (
                 <AdminChangeDetails
                     kind={entry.kind}
@@ -169,45 +318,10 @@ export function ReviewDecisionEntry({
                     purge={entry.purge}
                 />
             ) : null}
-            {entry.summary ? <ProposalSummary summary={entry.summary} /> : null}
-            {entry.lesson ? (
-                <>
-                    <p className="text-sm text-muted-foreground">
-                        {t('review.decisions.lessonHint')}
-                    </p>
-                    <LessonReviewView lesson={entry.lesson} />
-                </>
+            {entry.summary ? (
+                <ProposalSummary summary={entry.summary} hasSentence={false} />
             ) : null}
-            {needsAnswer ? (
-                <div className="max-w-md space-y-3">
-                    <LessonCheckChoice
-                        id={`${checkboxId}-check`}
-                        value={answer.isRemovingCheck}
-                        onChange={(isRemovingCheck) =>
-                            onAnswerChange({ ...answer, isRemovingCheck })
-                        }
-                    />
-                    {answer.isRemovingCheck ? (
-                        <Field>
-                            <FieldLabel htmlFor={`${checkboxId}-note`}>
-                                {t('review.decisions.lessonNote')} *
-                            </FieldLabel>
-                            <Textarea
-                                id={`${checkboxId}-note`}
-                                value={answer.note}
-                                onChange={(event) =>
-                                    onAnswerChange({
-                                        ...answer,
-                                        note: event.target.value,
-                                    })
-                                }
-                                maxLength={2000}
-                                required
-                            />
-                        </Field>
-                    ) : null}
-                </div>
-            ) : null}
+            {entry.lesson ? <LessonDetails lesson={entry.lesson} /> : null}
             {entry.gap?.question ? (
                 <p className="text-sm whitespace-pre-wrap text-muted-foreground">
                     {entry.gap.question}
@@ -253,6 +367,6 @@ export function ReviewDecisionEntry({
                     ))}
                 </Accordion>
             ) : null}
-        </li>
+        </>
     );
 }

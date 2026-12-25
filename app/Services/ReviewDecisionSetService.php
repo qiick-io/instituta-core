@@ -272,7 +272,7 @@ final readonly class ReviewDecisionSetService
     }
 
     /**
-     * A lesson has no risk level: the person reads and ticks each one.
+     * A lesson has no risk level: the person sees what agents would receive from each one and answers for it.
      *
      * @param  LessonDraft  $draft
      * @return Candidate
@@ -444,6 +444,7 @@ final readonly class ReviewDecisionSetService
             'kind' => $entry->kind->value ?? ($entry->gap_report_id === null ? 'proposal' : 'gap'),
             'decision' => $entry->decision->value,
             'note' => $entry->note === null ? null : $this->scan->visible($entry->note),
+            'is_marked_removing_check' => $entry->is_marked_removing_check === true,
             'result' => $entry->result?->value,
             'reason' => $entry->reason,
         ];

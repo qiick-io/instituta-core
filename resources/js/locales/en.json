@@ -2600,8 +2600,14 @@
                 }
             },
             "answerLessons": "Answer for each lesson",
-            "lessonHint": "Read the lesson and open its task records, then tick it. Agents receive its takeaway only if you approve it.",
-            "lessonNote": "Which check or step does it remove, and why is that right?"
+            "lessonNote": "Which check or step does it remove, and why is that right?",
+            "details": "Details",
+            "selected": "{{selected}} of {{total}} selected",
+            "allLessonsCheck": "Do the lessons you approve remove a check or step?",
+            "allLessonsHint": "Applies to every selected lesson without an answer of its own. Lessons that your agent marked need their own answer. Open a lesson under Details to answer for it alone.",
+            "lessonFor": "Agent lesson for {{product}}",
+            "explainCheck": "Explain the removed check",
+            "markedRemovingCheck": "Your agent says it removes a check"
         },
         "bulk": {
             "approve": "Approve",

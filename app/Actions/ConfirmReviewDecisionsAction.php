@@ -267,8 +267,8 @@ final readonly class ConfirmReviewDecisionsAction
         // The decision itself refuses a proposal outside the perimeter it gets.
         $this->decideProposal->execute($this->lessonScope->perimeterOf($perimeter, $proposal) ?? $perimeter, $proposal, new UpdateProposalStatusData(
             status: $isApproval ? ProposalStatusEnum::Accepted : ProposalStatusEnum::Rejected,
-            // The person's own reason counts more than the note an agent prepared.
-            note: $answer->note ?? $entry->note,
+            // The reason a lesson was approved is the person's own. An agent's note never stands for it.
+            note: $isApproval && $lesson !== null ? $answer?->note : $entry->note,
             lessonReviewHash: $isApproval ? $lesson['review_hash'] ?? null : null,
             isLessonRemovingCheck: $isApproval ? $answer?->isRemovingCheck : null,
         ), $person);
