@@ -7,6 +7,7 @@ use App\Actions\DeleteUserAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\PublishNativeProposalAction;
+use App\Actions\PublishVaultSnapshotAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -15,6 +16,7 @@ use App\Brain\Support\MarkdownStructureParser;
 use App\Data\BrainCallUsageData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\AgentLesson;
 use App\Models\Company;
@@ -34,13 +36,17 @@ use App\Services\AgentLessonService;
 use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
+use App\Services\SourceRegistryService;
+use App\Services\SourceSyncService;
 use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -242,6 +248,95 @@ it('preserves a signed approval during rotation until the previous app key is re
     lessonContext($task)->assertJsonPath('result.structuredContent.lessons', []);
     $this->get($show)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'needs_review')->etc());
 });
+
+it('keeps approvals of the previous release when a sync adds derived tags, and drops them when the rule changes', function (string $fields, string $change): void {
+    $vault = storage_path('framework/testing/lesson-rules-'.uniqid());
+    $rule = static fn (string $extra): string => "---\ntype: rule\nseverity: must\n{$extra}---\n\n# State return eligibility\n\nCheck it first. #returns\n";
+    try {
+        File::ensureDirectoryExists($vault.'/rules');
+        File::put($vault.'/rules/returns.md', $rule($fields));
+        File::put($vault.'/rules/plain.md', "# Plain\n\nNo fields here. #plain\n");
+        $rules = app(SourceRegistryService::class)->add($this->organisation, 'Rules', SourceProviderEnum::Local, localPath: $vault, isShared: true);
+        $rules->forceFill(['trust_level' => TrustLevelEnum::Authoritative, 'maximum_trust_level' => TrustLevelEnum::Authoritative])->save();
+        $sync = static fn (): array => app(SourceSyncService::class)->sync($rules->fresh());
+        $sync();
+
+        // The previous release stored the same rows without the derived tags and signed their stored text.
+        $items = Item::query()->where('source_id', $rules->id)->get();
+        expect($items->pluck('frontmatter.all_tags')->filter())->toHaveCount(2);
+        $items->each(fn (Item $item) => $item->forceFill(['frontmatter' => Arr::except($item->frontmatter, 'all_tags') ?: null])->save());
+        $lesson = approveLessonForRecall([]);
+        $signed = DB::table('items')->join('sources', 'sources.id', '=', 'items.source_id')
+            ->where('items.type', 'rule')->where('items.source_id', $rules->id)->orderBy('items.id')->get([
+                'items.id', 'items.revision_generation', 'items.content_hash', 'items.visibility', 'items.frontmatter',
+                'items.severity', 'items.effective_date', 'items.applies_to', 'sources.trust_level as source_trust', 'sources.maximum_trust_level',
+                'sources.default_visibility', 'sources.scope_rewrite_id',
+            ]);
+        $previous = hash_hmac('sha256', json_encode($signed->all(), JSON_THROW_ON_ERROR), config()->string('app.key'));
+        expect($signed)->toHaveCount(1)
+            ->and(app(AgentLessonService::class)->policyFingerprints($lesson))->toBe([$previous]);
+
+        app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+        $task = ['q' => 'Check the return reply against the product help article.'];
+        $sync();
+        expect(Item::query()->where('source_id', $rules->id)->get()->pluck('frontmatter.all_tags')->filter())->toHaveCount(2)
+            ->and(app(AgentLessonService::class)->policyFingerprints($lesson))->toBe([$previous]);
+        lessonContext($task)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+
+        File::put($vault.'/rules/returns.md', $rule($change));
+        $sync();
+        lessonContext($task)->assertJsonPath('result.structuredContent.lessons', []);
+    } finally {
+        File::deleteDirectory($vault);
+    }
+})->with([
+    'declared tags, links, accents and numbers' => [
+        "tags: [returns, area/help]\naliases: [Résumé]\nurl: https://example.test/a\nweight: 1.50\nwhole: 2.0\nnested: {b: 1, a: [x, {c: null}]}\n",
+        "tags: [returns, area/other]\naliases: [Résumé]\nurl: https://example.test/a\nweight: 1.50\nwhole: 2.0\nnested: {b: 1, a: [x, {c: null}]}\n",
+    ],
+    'tags in the text only' => ['', "effective_date: 2026-12-01\n"],
+]);
+
+it('keeps evidence of the previous release when a sync adds derived data, and drops it when the record changes', function (string $from, string $to): void {
+    $vault = storage_path('framework/testing/lesson-records-'.uniqid());
+    $record = "---\ntags: [returns, area/help]\naliases: [Résumé]\nweight: 1.5\n---\n\n# Return handoff\n\nThe reply missed a step. #handoff\n\n> [!note] Check\n> Ask first.\n";
+    try {
+        File::ensureDirectoryExists($vault.'/task-records');
+        File::put($vault.'/task-records/handoff.md', $record);
+        $source = app(SourceRegistryService::class)->add($this->organisation, 'Records', SourceProviderEnum::Local, localPath: $vault,
+            scopeType: ScopeTypeEnum::Product, companyId: $this->company->id, productId: $this->product->id);
+        $sync = static fn (): array => app(SourceSyncService::class)->sync($source->fresh());
+        $sync();
+
+        // The previous release stored the same record without derived tags, callouts and search terms.
+        $item = Item::query()->where('source_id', $source->id)->sole();
+        $item->forceFill(['frontmatter' => Arr::except($item->frontmatter, 'all_tags'), 'commit' => 'previous'])->save();
+        $item->sections()->update(['body' => 'The reply missed a step.', 'blocks' => null]);
+        $snapshot = VaultVersion::query()->where('organisation_id', $this->organisation->id)->whereNotNull('sequence')->orderByDesc('sequence')->firstOrFail();
+        app(PublishVaultSnapshotAction::class)->writeRevisions($snapshot, [$item->id]);
+        $pin = static fn (): string => DB::table('vault_version_items')->join('vault_versions', 'vault_versions.id', '=', 'vault_version_id')
+            ->where('item_id', $item->id)->whereNotNull('sequence')->orderByDesc('sequence')->value('item_revision_id');
+        $pinned = $pin();
+
+        $lesson = approveLessonForRecall(['evidence' => [['item_id' => $item->id, 'revision_id' => $pinned]]]);
+        app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+        $task = ['q' => 'Check the return reply against the product help article.'];
+        $sync();
+        expect($pin())->not->toBe($pinned)
+            ->and($item->refresh()->frontmatter['all_tags'])->toContain('handoff');
+        lessonContext($task)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+
+        File::put($vault.'/task-records/handoff.md', str_replace($from, $to, $record));
+        $sync();
+        lessonContext($task)->assertJsonPath('result.structuredContent.lessons', []);
+    } finally {
+        File::deleteDirectory($vault);
+    }
+})->with([
+    'text' => ['missed a step', 'missed two steps'],
+    'declared tags' => ['area/help', 'area/other'],
+    'access' => ['weight: 1.5', "weight: 1.5\nvisibility: restricted"],
+]);
 
 it('refuses inaccessible, duplicated and incorrectly pinned task records without revealing their details', function (): void {
     $sibling = Product::factory()->for($this->company)->create();

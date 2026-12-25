@@ -19,6 +19,9 @@ use Illuminate\Support\Facades\DB;
 /** Evidence pins require access to both the exact revision and its current item. */
 final readonly class AgentLessonEvidenceService
 {
+    /** What the sync computes for an item. The frontmatter is compared without its derived tags. */
+    private const array DERIVED_ITEM_FIELDS = ['commit', 'token_estimate', 'frontmatter'];
+
     public function __construct(private BrainPerimeterQueryService $perimeters) {}
 
     /**
@@ -59,10 +62,13 @@ final readonly class AgentLessonEvidenceService
         $revisions = $this->perimeters->restrict(ItemRevision::query(), $perimeter, shouldUseRecordLookup: true, recordIds: $revisionIds)
             ->where('organisation_id', $organisationId)->whereIn('id', $revisionIds)
             ->whereNull('withdrawn_at')->whereNull('personal_data_consent_id')->get()->keyBy('id');
+        $newerIds = $currentPins->diff($revisionIds)->values()->all();
+        $current = $newerIds === [] ? $revisions : $revisions->union(ItemRevision::query()->where('organisation_id', $organisationId)
+            ->whereIn('id', $newerIds)->whereNull('withdrawn_at')->get()->keyBy('id'));
 
         $records = [];
         foreach ($sets as $key => $references) {
-            $records[$key] = isset($valid[$key]) ? $this->records($references, $items, $revisions, $currentPins) : null;
+            $records[$key] = isset($valid[$key]) ? $this->records($references, $items, $revisions, $currentPins, $current) : null;
         }
 
         return $records;
@@ -73,9 +79,10 @@ final readonly class AgentLessonEvidenceService
      * @param  Collection<array-key, Item>  $items  Readable ones, by ID.
      * @param  Collection<array-key, ItemRevision>  $revisions  Readable ones, by ID.
      * @param  Collection<array-key, mixed>  $currentPins  Current revision ID, by item ID.
+     * @param  Collection<array-key, ItemRevision>  $current  Current revisions, by ID.
      * @return list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null
      */
-    private function records(array $references, Collection $items, Collection $revisions, Collection $currentPins): ?array
+    private function records(array $references, Collection $items, Collection $revisions, Collection $currentPins, Collection $current): ?array
     {
         $records = [];
         foreach ($references as $reference) {
@@ -83,7 +90,7 @@ final readonly class AgentLessonEvidenceService
             $revision = $revisions->get($reference['revision_id']);
             $anchor = $reference['anchor'] ?? null;
             if ($item === null || $revision === null
-                || $currentPins->get($item->id) !== $revision->id
+                || ! $this->hasSameContent($revision, $current->get($currentPins->get($item->id)))
                 || $revision->item_id !== $item->id || $revision->getRawOriginal('source_id') !== $item->source_id
                 || (int) $revision->getRawOriginal('revision_generation') !== (int) $item->getRawOriginal('revision_generation')
                 || ($revision->metadata['item']['content_hash'] ?? null) !== $item->content_hash
@@ -95,6 +102,34 @@ final readonly class AgentLessonEvidenceService
         }
 
         return $records;
+    }
+
+    /** A sync also writes a new revision when only the data it derives changed. The record then still says what was reviewed. */
+    private function hasSameContent(ItemRevision $pinned, ?ItemRevision $current): bool
+    {
+        return $current !== null && ($current->id === $pinned->id || $this->authoredContent($current) === $this->authoredContent($pinned));
+    }
+
+    /**
+     * The text, frontmatter and access of a record. Section text for search, blocks and resolved links are derived from these.
+     *
+     * @return array<string, mixed>
+     */
+    private function authoredContent(ItemRevision $revision): array
+    {
+        $item = array_diff_key($revision->metadata['item'], array_flip(self::DERIVED_ITEM_FIELDS));
+        ksort($item);
+        $frontmatter = Item::authoredFrontmatter($revision->metadata['item']['frontmatter'] ?? null);
+
+        return [
+            'item' => $item,
+            // Decoded, because only the text that lost its tags was formatted by PHP.
+            'frontmatter' => $frontmatter === null ? null : json_decode($frontmatter, true, flags: JSON_THROW_ON_ERROR),
+            'sections' => array_map(static fn (array $section): array => [
+                $section['anchor'], $section['heading'], $section['level'], $section['position'], $section['markdown'] ?? $section['body'],
+            ], $revision->metadata['sections']),
+            'tables' => $revision->metadata['tables'],
+        ];
     }
 
     /**

@@ -361,14 +361,20 @@ final readonly class AgentLessonService
                     ->where(fn ($company) => $company->whereNull('items.company_id')->orWhere('items.company_id', $product->company_id))));
         ProductPolicyScopeService::policies($policies);
         ProductPolicyScopeService::matchProduct($policies, $product);
+        // Approvals sign the stored text. MySQL formats JSON its own way, so there the query removes the key.
+        $isMysql = $policies->getModel()->getConnection()->getDriverName() === 'mysql';
         $rows = $policies->join('sources', 'sources.id', '=', 'items.source_id')
             ->where('items.trust_level', TrustLevelEnum::Authoritative->value)
             ->orderBy('items.id')
             ->toBase()->get([
-                'items.id', 'items.revision_generation', 'items.content_hash', 'items.visibility', 'items.frontmatter',
+                'items.id', 'items.revision_generation', 'items.content_hash', 'items.visibility',
+                $isMysql ? DB::raw("JSON_REMOVE(items.frontmatter, '$.".Item::TAGS_KEY."') as frontmatter") : 'items.frontmatter',
                 'items.severity', 'items.effective_date', 'items.applies_to', 'sources.trust_level as source_trust', 'sources.maximum_trust_level',
                 'sources.default_visibility', 'sources.scope_rewrite_id',
-            ]);
+            ])
+            ->each(static function (object $row): void {
+                $row->frontmatter = Item::authoredFrontmatter($row->frontmatter);
+            });
 
         return array_map(fn (string $key): string => $this->fingerprint($rows->all(), $key), $this->signingKeys());
     }
