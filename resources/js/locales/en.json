@@ -463,6 +463,38 @@
             "notificationsHint": "Plays only for live notifications when the drawer is closed.",
             "test": "Test sound"
         },
+        "phoneNotifications": {
+            "title": "Phone notifications",
+            "description": "Get a notification when something you must confirm waits for you. It only opens the page: you still confirm there with your passkey, or your password and an authenticator code.",
+            "off": "Phone notifications are turned off for this instance. An administrator can turn them on in the General settings.",
+            "notConfigured": "Phone notifications are not set up on this instance yet. Ask your administrator.",
+            "unsupported": "This browser does not support notifications. Open Instituta in the browser of your phone.",
+            "homeScreen": {
+                "intro": "On iPhone and iPad, notifications work only from the Home Screen:",
+                "share": "Tap Share in Safari.",
+                "add": "Choose Add to Home Screen.",
+                "open": "Open Instituta from the new icon, sign in and come back to this page."
+            },
+            "label": "Name of this phone",
+            "hint": "Your browser asks for permission, then you confirm your identity.",
+            "register": "Get notifications on this phone",
+            "denied": "Your browser blocks notifications for Instituta. Allow them in the settings of the browser or phone, then try again.",
+            "failed": "This phone could not be registered. Try again.",
+            "dates": "Added {{added}}. Last notification {{delivered}}.",
+            "never": "never",
+            "test": "Send a test",
+            "testLabel": "Send a test to {{phone}}",
+            "remove": "Remove",
+            "removeLabel": "Remove {{phone}}",
+            "lost": "This phone no longer gets notifications from Instituta. Register it again if you want them.",
+            "lostAction": "Open settings",
+            "instance": {
+                "description": "People can register a phone in their profile to hear when something waits for them.",
+                "label": "Send notifications to registered phones",
+                "hint": "Nothing is sent until a person registers a phone. Messages go through the push service of the browser maker, encrypted.",
+                "missingKeys": "Set INSTITUTA_VAPID_PUBLIC_KEY and INSTITUTA_VAPID_PRIVATE_KEY on the server first. Until then nobody can register a phone."
+            }
+        },
         "repositories": {
             "description": "The folders and Git repositories the brain is read from, and when they sync."
         },
@@ -772,6 +804,14 @@
             "freezeActivated": {
                 "title": "Context freeze activated",
                 "body": "{{reason}}"
+            },
+            "phoneAdded": {
+                "title": "Phone added",
+                "body": "{{phone}} now gets your notifications."
+            },
+            "phoneTakenOver": {
+                "title": "Phone notifications ended",
+                "body": "Another account registered {{phone}}, so it no longer gets your notifications."
             },
             "gapReported": {
                 "title": "Gap reported",
@@ -3113,7 +3153,8 @@
         },
         "passkeyName": "Passkey name",
         "deleteAccountDescription": "Confirm to permanently delete your account. This cannot be undone.",
-        "confirmDecisionsDescription": "Confirm once to apply the selected decisions."
+        "confirmDecisionsDescription": "Confirm once to apply the selected decisions.",
+        "registerPhoneDescription": "Confirm to get notifications on this phone."
     },
     "managePasskeys": {
         "title": "Passkeys",

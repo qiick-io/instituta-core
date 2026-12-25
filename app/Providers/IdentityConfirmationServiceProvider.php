@@ -6,6 +6,8 @@ namespace App\Providers;
 
 use App\Actions\ConfirmTwoFactorAuthenticationAction;
 use App\Actions\DeletePasskeyAction;
+use App\Actions\EndWebPushSubscriptionsAction;
+use App\Enums\WebPushEndReasonEnum;
 use App\Http\Controllers\Settings\SavedRecoveryCodesController;
 use App\Http\Controllers\Settings\TwoFactorSignInController;
 use App\Http\Middleware\ConfirmLegacyIdentityMiddleware;
@@ -16,7 +18,10 @@ use App\Notifications\AccountConfirmationChangedNotification;
 use App\Services\StepUp\InstitutaStepUpService;
 use App\Services\StepUp\SessionConfirmationRevocationService;
 use App\Services\StepUp\StepUpActionService;
+use App\Services\WebPush\WebPushService;
+use Illuminate\Auth\Events\CurrentDeviceLogout;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +35,7 @@ use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Events\RecoveryCodesGenerated;
 use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
 use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
+use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
 use Laravel\Fortify\Fortify;
 use Laravel\Fortify\Http\Controllers\RecoveryCodeController;
 use Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController;
@@ -149,6 +155,35 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
                 }
             },
         );
+
+        // A phone registered before the account's factors changed must be registered again.
+        Event::listen(
+            [PasskeyDeleted::class, PasskeyRegistered::class, TwoFactorAuthenticationDisabled::class, TwoFactorAuthenticationEnabled::class],
+            static function (object $event): void {
+                if (! isset($event->user) || ! $event->user instanceof User) {
+                    return;
+                }
+
+                // Adding a first passkey or authenticator app resets nothing.
+                $isReset = match (true) {
+                    $event instanceof PasskeyRegistered => app(Request::class)->routeIs('passkey.store') && app(Request::class)->boolean('replace_lost_passkey'),
+                    $event instanceof TwoFactorAuthenticationEnabled => ($event->user->getPrevious()['two_factor_secret'] ?? null) !== null,
+                    default => true,
+                };
+                if ($isReset) {
+                    app(EndWebPushSubscriptionsAction::class)->execute($event->user, WebPushEndReasonEnum::FactorReset);
+                }
+            },
+        );
+
+        // Signing out on a phone ends its notifications. A session that only timed out keeps them.
+        Event::listen([Logout::class, CurrentDeviceLogout::class], static function (Logout|CurrentDeviceLogout $event): void {
+            $request = app(Request::class);
+            $phoneId = $request->hasSession() ? $request->session()->get(WebPushService::SESSION_KEY) : null;
+            if ($event->guard === 'web' && $event->user instanceof User && is_string($phoneId)) {
+                app(EndWebPushSubscriptionsAction::class)->execute($event->user, WebPushEndReasonEnum::SignedOut, $phoneId);
+            }
+        });
 
         Event::listen(TwoFactorAuthenticationDisabled::class, static function (TwoFactorAuthenticationDisabled $event): void {
             if ($event->user->passkeys()->exists()) {

@@ -463,6 +463,38 @@
             "notificationsHint": "Nur bei Live-Benachrichtigungen, wenn die Schublade geschlossen ist.",
             "test": "Ton testen"
         },
+        "phoneNotifications": {
+            "title": "Benachrichtigungen auf dem Telefon",
+            "description": "Erhalten Sie eine Benachrichtigung, wenn etwas auf Ihre Bestätigung wartet. Sie öffnet nur die Seite: Dort bestätigen Sie mit Ihrem Passkey oder mit Passwort und Authenticator-Code.",
+            "off": "Benachrichtigungen auf dem Telefon sind für diese Instanz ausgeschaltet. Ein Administrator kann sie in den allgemeinen Einstellungen einschalten.",
+            "notConfigured": "Benachrichtigungen auf dem Telefon sind auf dieser Instanz noch nicht eingerichtet. Fragen Sie Ihren Administrator.",
+            "unsupported": "Dieser Browser unterstützt keine Benachrichtigungen. Öffnen Sie Instituta im Browser Ihres Telefons.",
+            "homeScreen": {
+                "intro": "Auf iPhone und iPad funktionieren Benachrichtigungen nur vom Home-Bildschirm:",
+                "share": "Tippen Sie in Safari auf Teilen.",
+                "add": "Wählen Sie Zum Home-Bildschirm.",
+                "open": "Öffnen Sie Instituta über das neue Symbol, melden Sie sich an und kehren Sie zu dieser Seite zurück."
+            },
+            "label": "Name dieses Telefons",
+            "hint": "Ihr Browser fragt nach der Erlaubnis, danach bestätigen Sie Ihre Identität.",
+            "register": "Benachrichtigungen auf diesem Telefon erhalten",
+            "denied": "Ihr Browser blockiert Benachrichtigungen von Instituta. Erlauben Sie sie in den Einstellungen des Browsers oder Telefons und versuchen Sie es erneut.",
+            "failed": "Dieses Telefon konnte nicht registriert werden. Versuchen Sie es erneut.",
+            "dates": "Hinzugefügt: {{added}}. Letzte Benachrichtigung: {{delivered}}.",
+            "never": "nie",
+            "test": "Test senden",
+            "testLabel": "Test an {{phone}} senden",
+            "remove": "Entfernen",
+            "removeLabel": "{{phone}} entfernen",
+            "lost": "Dieses Telefon erhält keine Benachrichtigungen von Instituta mehr. Registrieren Sie es erneut, wenn Sie welche möchten.",
+            "lostAction": "Einstellungen öffnen",
+            "instance": {
+                "description": "Jede Person kann im Profil ein Telefon registrieren und erfährt so, wenn etwas auf sie wartet.",
+                "label": "Benachrichtigungen an registrierte Telefone senden",
+                "hint": "Es wird nichts gesendet, bis eine Person ein Telefon registriert. Nachrichten gehen verschlüsselt über den Push-Dienst des Browserherstellers.",
+                "missingKeys": "Setzen Sie zuerst INSTITUTA_VAPID_PUBLIC_KEY und INSTITUTA_VAPID_PRIVATE_KEY auf dem Server. Bis dahin kann niemand ein Telefon registrieren."
+            }
+        },
         "repositories": {
             "description": "Die Ordner und Git-Repositories, aus denen das Gehirn gelesen wird, und wann sie synchronisieren."
         },
@@ -772,6 +804,14 @@
             "freezeActivated": {
                 "title": "Kontext-Freeze aktiviert",
                 "body": "{{reason}}"
+            },
+            "phoneAdded": {
+                "title": "Telefon hinzugefügt",
+                "body": "{{phone}} erhält jetzt Ihre Benachrichtigungen."
+            },
+            "phoneTakenOver": {
+                "title": "Benachrichtigungen auf dem Telefon beendet",
+                "body": "Ein anderes Konto hat {{phone}} registriert. Es erhält Ihre Benachrichtigungen nicht mehr."
             },
             "gapReported": {
                 "title": "Lücke gemeldet",
@@ -3113,7 +3153,8 @@
         },
         "passkeyName": "Passkey-Name",
         "deleteAccountDescription": "Bestätigen Sie, um Ihr Konto endgültig zu löschen. Dies kann nicht rückgängig gemacht werden.",
-        "confirmDecisionsDescription": "Bestätige einmal, um die ausgewählten Entscheidungen anzuwenden."
+        "confirmDecisionsDescription": "Bestätige einmal, um die ausgewählten Entscheidungen anzuwenden.",
+        "registerPhoneDescription": "Bestätigen Sie, um Benachrichtigungen auf diesem Telefon zu erhalten."
     },
     "managePasskeys": {
         "title": "Passkeys",

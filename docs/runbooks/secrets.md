@@ -7,6 +7,8 @@ Every secret this product uses: where it lives, what it protects, how to rotate 
 | `APP_KEY`     | the server's `.env` (sealed) | sessions, signed URLs, encrypted casts and stored secrets | new key in `APP_KEY`, the old one first in `APP_PREVIOUS_KEYS` | nothing while the old key is listed, except brain usage by section (see below) | on leak |
 | `DB_PASSWORD` | the server's `.env`          | the database                                              | change the database user's password, then `.env`, then restart | connections until the restart       | yearly  |
 | `PASSKEYS_USER_HANDLE_SECRET` | the server's sealed environment | stable WebAuthn user handles across app-key rotations | keep it stable during routine rotation and coordinate passkey re-enrolment if compromised | existing passkeys may need re-enrolment | on leak |
+| `INSTITUTA_VAPID_PRIVATE_KEY` | the server's sealed environment | the sender identity of phone notifications | create a new pair ([how](../configuration.md#phone-notifications)), set both variables, then restart | every phone must be registered again | on leak |
+| `INSTITUTA_VAPID_PUBLIC_KEY` | the server's sealed environment | nothing by itself: browsers receive it | together with the private key | as the private key | with the private key |
 | `ANTHROPIC_API_KEY` | the server's sealed environment | Anthropic calls and quota | Anthropic console, then redeploy | calls using the revoked key | on leak |
 | `AZURE_OPENAI_API_KEY` | the server's sealed environment | Azure OpenAI calls and quota | Azure resource keys, then redeploy | calls using the revoked key | on leak |
 | `AWS_BEARER_TOKEN_BEDROCK` | the server's sealed environment | Bedrock calls and quota | Bedrock API key console, then redeploy | calls using the revoked token | on leak |
@@ -41,3 +43,7 @@ The activity log is sealed with a key derived from `APP_KEY`, unless `AUDIT_CHAI
 Usage per section is stored under a hash keyed with `APP_KEY`. A new key starts new section histories, even while the old key is listed in `APP_PREVIOUS_KEYS`. The old rows stay until their retention ends, but no longer match a section. Totals per item, product and day continue.
 
 Views by section must show the days before the rotation as missing history, never as zero use. Note the rotation date.
+
+## Phones after an `APP_KEY` rotation
+
+The address and keys of a registered phone are encrypted with `APP_KEY`, and a keyed hash finds the phone again. Keep the old key in `APP_PREVIOUS_KEYS` so that existing phones keep getting notifications. The hash does not match after the rotation, so the next time a person opens Instituta on that phone, it asks them to register it again.

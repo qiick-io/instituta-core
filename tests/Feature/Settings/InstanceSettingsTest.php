@@ -489,3 +489,16 @@ it('keeps a contrast-safe focus ring for a low-contrast brand colour', function 
     expect($themeCss['light']['ring'])->toBe('#0F172A')
         ->and($themeCss['dark']['ring'])->toBe('var(--color-teal-400)');
 });
+
+it('keeps phone notifications on until an administrator turns them off', function (): void {
+    $settings = app(SettingsRepositoryService::class);
+    $this->actingAs(instanceSettingsSuperAdmin());
+
+    $this->get(route('instance.edit'))->assertInertia(fn (Assert $page) => $page
+        ->where('instance.is_push_enabled', true)->where('isPushConfigured', false));
+    // A form without the switch leaves it as it is.
+    $this->put(route('instance.update'), generalSettingsPayload())->assertSessionHasNoErrors();
+    expect($settings->isPushEnabled())->toBeTrue();
+    $this->put(route('instance.update'), generalSettingsPayload(['is_push_enabled' => '0']))->assertSessionHasNoErrors();
+    expect($settings->isPushEnabled())->toBeFalse();
+});

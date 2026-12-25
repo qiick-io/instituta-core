@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\EndWebPushSubscriptionsAction;
 use App\Actions\RevokePendingOrganisationInvitationsForInviteeAction;
 use App\Actions\RevokePendingOrganisationInvitationsForInviterAction;
 use App\Concerns\UsernameValidationRules;
+use App\Enums\WebPushEndReasonEnum;
 use App\Services\Authorization\PermissionsTeamContextService;
 use App\Traits\LogsApplicationActivityTrait;
 use App\Traits\NormalisesUserEmailTrait;
@@ -134,6 +136,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             if ($user->wasChanged('is_active') && $user->is_active === false) {
                 app(RevokePendingOrganisationInvitationsForInviterAction::class)->execute($user);
                 app(RevokePendingOrganisationInvitationsForInviteeAction::class)->execute((string) $user->email);
+                app(EndWebPushSubscriptionsAction::class)->execute($user, WebPushEndReasonEnum::Deactivated);
             }
         });
     }

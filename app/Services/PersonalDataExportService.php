@@ -116,6 +116,14 @@ final class PersonalDataExportService
                     'created_at' => $this->instant($passkey->created_at),
                     'last_used_at' => $this->instant($passkey->last_used_at),
                 ])->all()),
+            // The address and keys of a phone let someone send to it: the name and the stamps only.
+            'web_push_subscriptions' => $this->store(self::PROVIDED, DB::table('web_push_subscriptions')->where('user_id', $user->id)
+                ->orderBy('created_at')->orderBy('id')->get(['label', 'created_at', 'last_success_at'])
+                ->map(fn (object $phone): array => [
+                    'label' => $phone->label,
+                    'created_at' => $this->instant($phone->created_at),
+                    'last_success_at' => $this->instant($phone->last_success_at),
+                ])->all()),
             'notifications' => $this->store(self::OBSERVED, DB::table('notifications')->where('notifiable_type', $user->getMorphClass())->where('notifiable_id', $user->id)->orderBy('created_at')->get()
                 ->map(function (object $notification) use ($user): array {
                     $payload = json_decode((string) $notification->data, true);

@@ -9,6 +9,8 @@ import DeleteUser from '@/components/delete-user';
 import ExportPersonalData from '@/components/export-personal-data';
 import Heading from '@/components/heading';
 import { PersonalAppearance } from '@/components/settings/personal-appearance';
+import { PhoneNotifications } from '@/components/settings/phone-notifications';
+import type { PhoneNotificationSettings } from '@/components/settings/phone-notifications';
 import { SettingsFormActions } from '@/components/settings-form-actions';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -57,10 +59,12 @@ export default function Profile({
     mustVerifyEmail,
     status,
     timezones,
+    phoneNotifications,
 }: {
     mustVerifyEmail: boolean;
     status?: string;
     timezones: string[];
+    phoneNotifications: PhoneNotificationSettings;
 }) {
     const { t } = useTranslation();
     const layoutProps = {
@@ -517,6 +521,10 @@ export default function Profile({
                             )}
                         </Form>
                     </div>
+
+                    <Separator />
+
+                    <PhoneNotifications {...phoneNotifications} />
 
                     <Separator />
 

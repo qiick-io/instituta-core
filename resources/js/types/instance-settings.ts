@@ -24,6 +24,7 @@ export type InstanceSettingsForm = {
     activity_keep_latest: number;
     activity_retention_days: number;
     activity_max_rows: number | null;
+    is_push_enabled: boolean;
     default_language: string;
     default_appearance: DefaultAppearance;
     login_max_attempts: number;

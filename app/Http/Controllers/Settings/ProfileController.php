@@ -12,6 +12,8 @@ use App\Http\Requests\Settings\ProfileUpdateRequest;
 use App\Models\User;
 use App\Notifications\AccountConfirmationChangedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\BrowserSessionService;
+use App\Services\WebPush\WebPushService;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -31,12 +33,19 @@ class ProfileController extends Controller
     /**
      * Show the user's profile settings page.
      */
-    public function edit(Request $request): Response
+    public function edit(Request $request, WebPushService $push, BrowserSessionService $browsers): Response
     {
+        $user = $request->user();
+        abort_unless($user instanceof User, 403);
+
         return Inertia::render('settings/profile', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
             'timezones' => timezone_identifiers_list(),
+            'phoneNotifications' => [
+                ...$push->settingsFor($user, $request->session()->get(WebPushService::SESSION_KEY)),
+                'suggestedLabel' => $browsers->deviceName((string) $request->userAgent()),
+            ],
         ]);
     }
 

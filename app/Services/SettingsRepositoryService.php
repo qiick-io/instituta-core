@@ -50,6 +50,9 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     /** The in-app assistant: off until an administrator turns it on, so no provider is called before. */
     public const string AI_ASSISTANT_ENABLED = 'is_ai_assistant_enabled';
 
+    /** Notifications to registered phones. Nothing is sent until a person registers one. */
+    public const string PUSH_ENABLED = 'is_push_enabled';
+
     public const string ACTIVITY_RETENTION_DAYS = 'activity_retention_days';
 
     /** Newest activity entries kept in each log, even past the maximum age. */
@@ -134,6 +137,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             self::MCP_OAUTH_ALLOWED => true,
             self::MCP_CIMD_ALLOWED => true,
             self::AI_ASSISTANT_ENABLED => false,
+            self::PUSH_ENABLED => true,
             // Empty by default: installs that must refuse named organisations add them in the UI.
             self::INGEST_DENYLIST => [],
             'activity_retention_days' => max(self::MIN_ACTIVITY_RETENTION_DAYS, (int) config('instituta.activity_retention.max_age_days')),
@@ -256,6 +260,12 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     public function isAiAssistantEnabled(): bool
     {
         return $this->isSwitchOn(self::AI_ASSISTANT_ENABLED, false);
+    }
+
+    /** Read from the primary: turning it off must stop messages that are already queued. */
+    public function isPushEnabled(): bool
+    {
+        return $this->isSwitchOn(self::PUSH_ENABLED);
     }
 
     /** CIMD decisions use the primary even if the request has loaded settings earlier. */

@@ -88,5 +88,17 @@
     "Say for each lesson you approve whether it removes a check or step, and explain any removal.": "Gib für jeden Lernhinweis, den du freigibst, an, ob er eine Prüfung oder einen Schritt entfernt, und begründe jede Entfernung.",
     "You can no longer decide proposals in this scope.": "Du kannst in diesem Bereich keine Vorschläge mehr entscheiden.",
     "The settings changed after you opened this page. Reload the page, check the values and save again.": "Die Einstellungen wurden geändert, nachdem du diese Seite geöffnet hast. Lade die Seite neu, prüfe die Werte und speichere erneut.",
-    "Open Instituta to check the prepared decisions. Nothing is applied until you confirm there.": "Öffnen Sie Instituta, um die vorbereiteten Entscheidungen zu prüfen. Nichts wird angewendet, bis Sie dort bestätigen."
+    "Open Instituta to check the prepared decisions. Nothing is applied until you confirm there.": "Öffnen Sie Instituta, um die vorbereiteten Entscheidungen zu prüfen. Nichts wird angewendet, bis Sie dort bestätigen.",
+    "Notifications work on this phone": "Benachrichtigungen funktionieren auf diesem Telefon",
+    "Tap to open your notification settings.": "Tippen Sie, um Ihre Benachrichtigungseinstellungen zu öffnen.",
+    "A phone was added to your Instituta account": "Ein Telefon wurde Ihrem Instituta-Konto hinzugefügt",
+    "A phone no longer gets your Instituta notifications": "Ein Telefon erhält Ihre Instituta-Benachrichtigungen nicht mehr",
+    "\":phone\" now gets notifications when something waits for you.": "„:phone“ erhält jetzt Benachrichtigungen, wenn etwas auf Sie wartet.",
+    "Another account registered \":phone\", so it no longer gets your notifications.": "Ein anderes Konto hat „:phone“ registriert. Es erhält Ihre Benachrichtigungen nicht mehr.",
+    "If you did not add it, remove it in your settings and change your password.": "Wenn Sie es nicht hinzugefügt haben, entfernen Sie es in Ihren Einstellungen und ändern Sie Ihr Passwort.",
+    "Open notification settings": "Benachrichtigungseinstellungen öffnen",
+    "This browser uses a push service that Instituta does not support.": "Dieser Browser verwendet einen Push-Dienst, den Instituta nicht unterstützt.",
+    "This phone is registered. A test notification is on its way.": "Dieses Telefon ist registriert. Eine Testbenachrichtigung ist unterwegs.",
+    "The phone no longer gets notifications.": "Das Telefon erhält keine Benachrichtigungen mehr.",
+    "A test notification is on its way.": "Eine Testbenachrichtigung ist unterwegs."
 }
