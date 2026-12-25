@@ -2634,9 +2634,13 @@
                     "access_lost": "Non puoi più decidere sulle proposte in questo ambito."
                 }
             },
-            "answerLessons": "Rispondi per ogni lezione",
-            "lessonHint": "Leggi la lezione e apri i suoi record, poi spuntala. Gli agenti ricevono la sua indicazione solo se la approvi.",
-            "lessonNote": "Quale controllo o passaggio elimina, e perché è giusto?"
+            "answerLessons": "Spiega il controllo eliminato",
+            "lessonNote": "Quale controllo o passaggio elimina, e perché è giusto?",
+            "details": "Dettagli",
+            "selected": "{{selected}} di {{total}} selezionate",
+            "allLessonsCheck": "Le lezioni che approvi eliminano una verifica o un passaggio?",
+            "allLessonsHint": "Vale per ogni lezione selezionata senza una risposta propria. Apri i dettagli di una lezione per rispondere solo per quella.",
+            "lessonFor": "Lezione degli agenti per {{product}}"
         },
         "bulk": {
             "approve": "Approva",

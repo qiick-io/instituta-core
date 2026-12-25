@@ -1,8 +1,10 @@
 import { Head, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+    isApprovedLesson,
     isLessonAnswered,
+    LessonAnswerFields,
     ReviewDecisionEntry,
 } from '@/components/brain/review-decision-entry';
 import type {
@@ -10,9 +12,11 @@ import type {
     ReviewDecisionEntryData,
 } from '@/components/brain/review-decision-entry';
 import { PageLayout } from '@/components/layout/page-layout';
+import { Accordion } from '@/components/ui/accordion';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { FieldError } from '@/components/ui/field';
 import AppLayout from '@/layouts/app-layout';
 import { appLocale } from '@/lib/format';
@@ -44,18 +48,34 @@ export default function ReviewDecisions({ decisionSet }: Props) {
     const { t, i18n } = useTranslation();
     const { entries, state, problem } = decisionSet;
     const canConfirm = state === 'waiting' && problem === null;
-    // A lesson starts unticked: the person reads and ticks each one.
-    const [untickedIds, setUntickedIds] = useState<string[]>(() =>
-        entries.filter(({ kind }) => kind === 'lesson').map(({ id }) => id),
+    const selectAllId = useId();
+    // The person confirms what was prepared as one list, so everything starts ticked.
+    const [untickedIds, setUntickedIds] = useState<string[]>([]);
+    const [sharedAnswer, setSharedAnswer] = useState<LessonAnswer>({
+        isRemovingCheck: false,
+        note: '',
+    });
+    // Lessons answered on their own keep that answer when the shared one changes.
+    const [ownAnswers, setOwnAnswers] = useState<Record<string, LessonAnswer>>(
+        {},
     );
-    const [answers, setAnswers] = useState<Record<string, LessonAnswer>>({});
+    const answerFor = (id: string): LessonAnswer =>
+        ownAnswers[id] ?? sharedAnswer;
     const [isProcessing, setIsProcessing] = useState(false);
     const [error, setError] = useState<string>();
     const ticked = entries.filter((entry) => !untickedIds.includes(entry.id));
     const isAdmin = decisionSet.purpose === 'admin';
-    const isAnswered = ticked.every((entry) =>
-        isLessonAnswered(entry, answers[entry.id]),
+    const approvedLessons = ticked.filter(isApprovedLesson);
+    const isAnswered = approvedLessons.every(({ id }) =>
+        isLessonAnswered(answerFor(id)),
     );
+    // Access, deletions and high risk are never behind a click, and neither is a single entry.
+    const openIds = entries
+        .filter(
+            ({ summary }) =>
+                isAdmin || entries.length === 1 || summary?.risk === 'high',
+        )
+        .map(({ id }) => id);
     // Admin changes say what they do, and no agent took part in a selection under Review.
     const words = isAdmin
         ? 'review.decisions.admin'
@@ -87,18 +107,15 @@ export default function ReviewDecisions({ decisionSet }: Props) {
             confirm.url(decisionSet.id),
             {
                 entry_ids: ticked.map((entry) => entry.id),
-                lesson_answers: ticked
-                    .filter(
-                        ({ kind, decision }) =>
-                            kind === 'lesson' && decision === 'approve',
-                    )
-                    .map(({ id }) => ({
+                lesson_answers: approvedLessons.map(({ id }) => {
+                    const { isRemovingCheck, note } = answerFor(id);
+
+                    return {
                         entry_id: id,
-                        is_removing_check: answers[id]?.isRemovingCheck,
-                        note: answers[id]?.isRemovingCheck
-                            ? answers[id].note
-                            : null,
-                    })),
+                        is_removing_check: isRemovingCheck,
+                        note: isRemovingCheck ? note : null,
+                    };
+                }),
             },
             {
                 onStart: () => setIsProcessing(true),
@@ -184,35 +201,82 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                         </Alert>
                     ) : null}
                     {error ? <FieldError>{error}</FieldError> : null}
-                    <ul className="space-y-4">
-                        {entries.map((entry) => (
-                            <ReviewDecisionEntry
-                                key={entry.id}
-                                entry={entry}
-                                isTicked={!untickedIds.includes(entry.id)}
-                                answer={answers[entry.id]}
-                                onAnswerChange={(answer) =>
-                                    setAnswers((current) => ({
-                                        ...current,
-                                        [entry.id]: answer,
-                                    }))
+                    {canConfirm &&
+                    entries.filter(isApprovedLesson).length > 1 ? (
+                        <div className="space-y-2">
+                            <LessonAnswerFields
+                                id={`${selectAllId}-lessons`}
+                                label={t('review.decisions.allLessonsCheck')}
+                                answer={sharedAnswer}
+                                onChange={setSharedAnswer}
+                            />
+                            <p className="text-xs text-muted-foreground">
+                                {t('review.decisions.allLessonsHint')}
+                            </p>
+                        </div>
+                    ) : null}
+                    {canConfirm && entries.length > 1 ? (
+                        <div className="flex items-center gap-3 px-4">
+                            <Checkbox
+                                id={selectAllId}
+                                checked={
+                                    ticked.length === entries.length ||
+                                    (ticked.length > 0 && 'indeterminate')
                                 }
-                                onTickedChange={
-                                    canConfirm
-                                        ? (isTicked) =>
-                                              setUntickedIds((current) =>
-                                                  isTicked
-                                                      ? current.filter(
-                                                            (id) =>
-                                                                id !== entry.id,
-                                                        )
-                                                      : [...current, entry.id],
-                                              )
-                                        : undefined
+                                onCheckedChange={(value) =>
+                                    setUntickedIds(
+                                        value === true
+                                            ? []
+                                            : entries.map(({ id }) => id),
+                                    )
                                 }
                             />
-                        ))}
-                    </ul>
+                            <label htmlFor={selectAllId} className="text-sm">
+                                {t('a11y.selectAll')}
+                            </label>
+                            <span className="text-sm text-muted-foreground">
+                                {t('review.decisions.selected', {
+                                    selected: ticked.length,
+                                    total: entries.length,
+                                })}
+                            </span>
+                        </div>
+                    ) : null}
+                    <Accordion type="multiple" defaultValue={openIds} asChild>
+                        <ul className="space-y-3">
+                            {entries.map((entry) => (
+                                <ReviewDecisionEntry
+                                    key={entry.id}
+                                    entry={entry}
+                                    isTicked={!untickedIds.includes(entry.id)}
+                                    answer={answerFor(entry.id)}
+                                    onAnswerChange={(answer) =>
+                                        setOwnAnswers((current) => ({
+                                            ...current,
+                                            [entry.id]: answer,
+                                        }))
+                                    }
+                                    onTickedChange={
+                                        canConfirm
+                                            ? (isTicked) =>
+                                                  setUntickedIds((current) =>
+                                                      isTicked
+                                                          ? current.filter(
+                                                                (id) =>
+                                                                    id !==
+                                                                    entry.id,
+                                                            )
+                                                          : [
+                                                                ...current,
+                                                                entry.id,
+                                                            ],
+                                                  )
+                                            : undefined
+                                    }
+                                />
+                            ))}
+                        </ul>
+                    </Accordion>
                 </div>
             </PageLayout>
         </AppLayout>

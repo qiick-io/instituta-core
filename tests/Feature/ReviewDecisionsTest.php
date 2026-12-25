@@ -38,6 +38,8 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
+use Laravel\Mcp\Enums\MetaKey;
+use Laravel\Mcp\Enums\ProtocolVersion;
 use Symfony\Component\Yaml\Yaml;
 
 require_once __DIR__.'/../Support/gap-review-helpers.php';
@@ -629,6 +631,43 @@ it('leaves no trace of hidden entries in counts, pages and cursors', function ()
     foreach ([[['cursor' => $cursor], null], [['cursor' => $cursor, 'risk' => 'medium'], $narrow], [['cursor' => $first->id], $narrow]] as [$arguments, $key]) {
         expect(gapError('instituta_reviews', $arguments, $key))->toStartWith('[validation_failed]');
     }
+});
+
+it('offers the link to a client that can open it, and decides nothing with the answer', function (): void {
+    $proposal = openProposal('hours.md');
+    $decisions = [['proposal_id' => $proposal->id, 'decision' => 'approve']];
+    $call = fn (array $capabilities, array $parameters = [], ?string $key = null, ?array $arguments = null): TestResponse => gapMcp('tools/call', [
+        'name' => 'instituta_review_prepare', 'arguments' => $arguments ?? ['decisions' => $decisions], ...$parameters,
+        '_meta' => [MetaKey::PROTOCOL_VERSION->value => ProtocolVersion::LATEST->value, MetaKey::CLIENT_CAPABILITIES->value => $capabilities === [] ? new stdClass : $capabilities],
+    ], $key, ['MCP-Protocol-Version' => ProtocolVersion::LATEST->value, 'Mcp-Method' => 'tools/call', 'Mcp-Name' => 'instituta_review_prepare',
+        // Some clients send a new key with every request.
+        ...(isset($parameters['requestState']) ? ['Idempotency-Key' => (string) Str::uuid7()] : [])]);
+    $opensLinks = ['elicitation' => ['url' => new stdClass]];
+
+    // A client that only shows forms, or nothing, gets the link in the result.
+    foreach ([[], ['elicitation' => new stdClass], ['elicitation' => ['form' => new stdClass]]] as $capabilities) {
+        $call($capabilities)->assertJsonPath('result.resultType', 'complete')->assertJsonPath('result.structuredContent.state', 'waiting');
+        ReviewDecisionSet::query()->delete();
+    }
+
+    $offer = $call($opensLinks)->assertJsonPath('result.resultType', 'input_required')->json('result');
+    $set = ReviewDecisionSet::query()->sole();
+    expect($offer['inputRequests'])->toBe(['confirm_decisions' => ['method' => 'elicitation/create', 'params' => [
+        'mode' => 'url', 'url' => route('review.decisions.show', $set), 'message' => 'Open Instituta to check the prepared decisions. Nothing is applied until you confirm there.',
+    ]]])->and($offer)->not->toHaveKey('structuredContent')->and($offer['requestState'])->not->toContain($set->id);
+
+    foreach (['accept', 'decline', 'cancel'] as $action) {
+        $call($opensLinks, ['requestState' => $offer['requestState'], 'inputResponses' => ['confirm_decisions' => ['action' => $action]]])
+            ->assertJsonPath('result.resultType', 'complete')->assertJsonPath('result.structuredContent.decision_set_id', $set->id)
+            ->assertJsonPath('result.structuredContent.state', 'waiting')->assertJsonPath('result.structuredContent.confirm_url', route('review.decisions.show', $set));
+    }
+    expect($proposal->fresh()->status)->toBe(ProposalStatusEnum::Open)->and(ReviewDecisionSet::query()->count())->toBe(1);
+
+    // The state belongs to this key and these decisions.
+    $call($opensLinks, ['requestState' => 'forged'])->assertJsonPath('result.isError', true);
+    $call($opensLinks, ['requestState' => $offer['requestState']], gapKey())->assertJsonPath('result.isError', true);
+    $call($opensLinks, ['requestState' => $offer['requestState']], arguments: ['decisions' => [['proposal_id' => $proposal->id, 'decision' => 'reject']]])->assertJsonPath('result.isError', true);
+    expect(ReviewDecisionSet::query()->count())->toBe(1);
 });
 
 it('hides a decision set whose entries are no longer readable, also from a retry', function (): void {

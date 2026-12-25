@@ -124,10 +124,11 @@ trait RunsReviewToolTrait
      * The retry key of a write, bound to its exact arguments.
      *
      * @param  array<string, mixed>  $arguments
+     * @param  string|null  $serverKey  A key the server made. It wins over the header, which can differ on a repeated call.
      */
-    protected function idempotency(#[\SensitiveParameter] array $arguments): ?IdempotencyKeyData
+    protected function idempotency(#[\SensitiveParameter] array $arguments, ?string $serverKey = null): ?IdempotencyKeyData
     {
-        $header = trim((string) request()->header(IdempotencyKeyService::HEADER));
+        $header = $serverKey ?? trim((string) request()->header(IdempotencyKeyService::HEADER));
         if ($header === '') {
             return null;
         }

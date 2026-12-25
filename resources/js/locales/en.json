@@ -2582,9 +2582,13 @@
                     "access_lost": "You can no longer decide proposals in this scope."
                 }
             },
-            "answerLessons": "Answer for each lesson",
-            "lessonHint": "Read the lesson and open its task records, then tick it. Agents receive its takeaway only if you approve it.",
-            "lessonNote": "Which check or step does it remove, and why is that right?"
+            "answerLessons": "Explain the removed check",
+            "lessonNote": "Which check or step does it remove, and why is that right?",
+            "details": "Details",
+            "selected": "{{selected}} of {{total}} selected",
+            "allLessonsCheck": "Do the lessons you approve remove a check or step?",
+            "allLessonsHint": "Applies to every selected lesson without an answer of its own. Open a lesson under Details to answer for it alone.",
+            "lessonFor": "Agent lesson for {{product}}"
         },
         "bulk": {
             "approve": "Approve",

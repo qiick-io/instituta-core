@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mcp\Tools\Http;
 
 use App\Actions\PrepareReviewDecisionsAction;
+use App\Data\IdempotencyKeyData;
 use App\Data\McpReviewActorData;
 use App\Data\ReviewDecisionData;
 use App\Enums\ApiKeyScopeEnum;
@@ -15,10 +16,16 @@ use App\Enums\ReviewDecisionEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use App\Exceptions\ContractException;
 use App\Mcp\Concerns\RunsReviewToolTrait;
+use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Support\HttpBrainContext;
+use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpActingCredentialService;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use JsonException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -32,7 +39,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Collects a person's choices into one set they confirm in Instituta with their second factor (#784). */
 #[Name('instituta_review_prepare')]
-#[Description('Turn the choices a person just made into one decision set. Call it only after the person told you what to approve, reject or dismiss. It decides nothing: give them confirm_url, where they check the same list and confirm it once with a passkey, or their password and an authenticator code, within 30 minutes. Then read the results with instituta_reviews and decision_set_id. If any entry is refused, no set is created and refused says why: tell the person and prepare the rest again if they agree. A high-risk proposal needs a set of its own. Lesson drafts of different products can be in one set: the person reads each one there, ticks it and says whether it removes a check, so do not answer that for them. A set cannot be edited, and a new choice creates a new set. Needs brain-review:write, and the person who created the key must own the scope. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
+#[Description('Turn the choices a person just made into one decision set. Call it only after the person told you what to approve, reject or dismiss. It decides nothing. Send confirm_url to the person right away, as a link they can open, also when their client already offered to open it: there they check the same list and confirm it once with a passkey, or their password and an authenticator code, within 30 minutes. Then read the results with instituta_reviews and decision_set_id. If any entry is refused, no set is created and refused says why: tell the person and prepare the rest again if they agree. A high-risk proposal needs a set of its own. Lesson drafts of different products can be in one set: each one is quoted there with its full text and your note. Every entry starts selected and every lesson starts as keeping existing checks, and the person can untick or change any of them. You cannot send that answer: tell the person which lessons remove a check or step, so that they change it and explain why. A set cannot be edited, and a new choice creates a new set. Needs brain-review:write, and the person who created the key must own the scope. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -44,6 +51,9 @@ class InstitutaReviewPrepareTool extends Tool
     private const int CALLS_PER_MINUTE = 10;
 
     private const int MAX_NOTE_CHARACTERS = 500;
+
+    /** The client capability to show the person a link from the server and open it when they agree. */
+    private const string OPENS_LINKS = 'elicitation.url';
 
     /** Visible text with ordinary line breaks: no control or direction-changing characters. */
     private const string VISIBLE_TEXT = 'regex:/\A(?:[^\p{C}\p{Zl}\p{Zp}]|[\n\t])+\z/u';
@@ -76,7 +86,7 @@ class InstitutaReviewPrepareTool extends Tool
         return [
             'decision_set_id' => $schema->string()->nullable()->description('Null when an entry was refused.')->required(),
             'state' => $schema->string()->enum([...array_column(ReviewDecisionSetStateEnum::cases(), 'value'), null])->nullable()->description('waiting for a new set. A retry returns the current state.')->required(),
-            'confirm_url' => $schema->string()->nullable()->description('Give this link to the person. Only they can open it.')->required(),
+            'confirm_url' => $schema->string()->nullable()->description('Send this link to the person right away. Only they can open it, and only they can confirm.')->required(),
             'expires_at' => $schema->string()->nullable()->required(),
             'entries' => $schema->array()->items($schema->object([
                 ...$identifiers,
@@ -95,7 +105,7 @@ class InstitutaReviewPrepareTool extends Tool
 
     public function handle(Request $request, HttpBrainContext $brain): Response|ResponseFactory
     {
-        return $this->runReviewTool($request, function (McpReviewActorData $actor, array $arguments) use ($brain): array {
+        return $this->runReviewTool($request, function (McpReviewActorData $actor, array $arguments) use ($brain, $request): array {
             // Both limits, so neither another person's key nor a rotated one raises them.
             foreach (['key:'.$actor->key->id, 'creator:'.$actor->person->id] as $subject) {
                 $this->credentials->hitLimit('mcp-review-prepare:'.$subject, self::CALLS_PER_MINUTE, 'Too many decision sets.');
@@ -105,12 +115,58 @@ class InstitutaReviewPrepareTool extends Tool
             $decisions = array_map(ReviewDecisionData::fromInput(...), $arguments['decisions']);
             $this->assertChoices($decisions);
 
-            return $this->prepare->execute($actor, $decisions, $this->idempotency($arguments), fn (array $result) => $this->auditCall(
+            $resumed = $this->resumedKey($actor);
+            $opensLinks = $request->clientSupports(self::OPENS_LINKS);
+            $idempotency = $this->idempotency($arguments, $resumed ?? ($opensLinks && blank(request()->header(IdempotencyKeyService::HEADER)) ? (string) Str::uuid7() : null));
+
+            $prepared = $this->prepare->execute($actor, $decisions, $idempotency, fn (array $result) => $this->auditCall(
                 $brain, $result['decision_set_id'] === null ? 'refused' : 'ok',
                 array_values(array_filter(array_column($result['entries'], 'gap_id'))),
                 reviewed: ['proposal_ids' => array_values(array_filter(array_column($result['entries'], 'proposal_id'))), 'decision_set_id' => $result['decision_set_id']],
             ));
+            if ($opensLinks && $resumed === null && $idempotency !== null && $prepared['state'] === ReviewDecisionSetStateEnum::Waiting->value) {
+                $this->offerLink($actor, $idempotency, (string) $prepared['confirm_url']);
+            }
+
+            return $prepared;
         });
+    }
+
+    /**
+     * Asks the client to show the person a button for the link (MCP 2026-07-28, URL mode elicitation).
+     * The client then repeats the call with the state and gets the set. Its answer is never read:
+     * opening a page decides nothing.
+     */
+    private function offerLink(McpReviewActorData $actor, IdempotencyKeyData $idempotency, string $url): void
+    {
+        request()->attributes->set(HttpBrainServer::INPUT_REQUIRED, [
+            'resultType' => 'input_required',
+            'inputRequests' => ['confirm_decisions' => ['method' => 'elicitation/create', 'params' => [
+                'mode' => 'url',
+                'url' => $url,
+                'message' => (string) __('Open Instituta to check the prepared decisions. Nothing is applied until you confirm there.'),
+            ]]],
+            'requestState' => Crypt::encryptString(json_encode(['api_key_id' => $actor->key->id, 'idempotency_key' => $idempotency->key], JSON_THROW_ON_ERROR)),
+        ]);
+    }
+
+    /** The retry key of the set that an earlier answer offered. The same arguments are checked with it. */
+    private function resumedKey(McpReviewActorData $actor): ?string
+    {
+        $state = request()->input('params.requestState');
+        if ($state === null) {
+            return null;
+        }
+
+        try {
+            $offered = is_string($state) ? json_decode(Crypt::decryptString($state), true, flags: JSON_THROW_ON_ERROR) : [];
+        } catch (DecryptException|JsonException) {
+            $offered = [];
+        }
+
+        return is_array($offered) && ($offered['api_key_id'] ?? null) === $actor->key->id && is_string($offered['idempotency_key'] ?? null)
+            ? $offered['idempotency_key']
+            : throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'The requestState does not belong to this call. Call the tool again without it.');
     }
 
     /** @param list<ReviewDecisionData> $decisions */

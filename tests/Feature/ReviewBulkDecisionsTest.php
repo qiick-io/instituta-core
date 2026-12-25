@@ -144,6 +144,21 @@ it('confirms a set that mixes lessons and ordinary proposals prepared by an agen
         ->and($lesson->approval_fingerprint)->not->toBeNull()->and($lesson->approval_reason)->toBe('The check moved to the form.');
 });
 
+it('leaves an unticked lesson of an agent open instead of rejecting it', function (): void {
+    [$approved, $left] = [bulkLesson('Include the condition.'), bulkLesson('Name the deadline.')];
+    $setId = gapTool('instituta_review_prepare', ['decisions' => [
+        ['proposal_id' => $approved->id, 'decision' => 'approve', 'note' => 'It matches the return policy.'], ['proposal_id' => $left->id, 'decision' => 'reject'],
+    ]])['decision_set_id'];
+
+    bulkReviewer();
+    $this->get(route('review.decisions.show', $setId))->assertInertia(fn (Assert $page) => $page
+        ->where('decisionSet.entries.0.note', 'It matches the return policy.')->where('decisionSet.entries.0.lesson.takeaway', 'Include the condition.'));
+    confirmBulk($setId, [$approved->id => [false]], [$approved])->assertSessionHasNoErrors();
+
+    expect($approved->fresh()->status)->toBe(ProposalStatusEnum::Accepted)->and($left->fresh()->status)->toBe(ProposalStatusEnum::Open)
+        ->and(ReviewDecisionEntry::query()->where('proposal_id', $left->id)->sole()->result?->value)->toBe('unticked');
+});
+
 it('selects rows in the browser and confirms them without a key', function (): void {
     [$lesson, $left] = [bulkLesson('Include the condition.'), bulkLesson('Name the deadline.')];
     $note = bulkNote('hours.md');
