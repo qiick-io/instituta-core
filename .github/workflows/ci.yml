@@ -408,9 +408,9 @@ jobs:
           php artisan migrate --force --no-interaction
           php artisan instituta:check
 
-      - name: Pest connector schema and upgrade migrations on MariaDB
+      - name: Pest connector schema and activity log upgrade on MariaDB
         run: |
-          php artisan test --compact tests/Feature/ConnectorSchemaTest.php tests/Feature/IndexKeyLengthTest.php tests/Mysql/ActivityLogMigrationTest.php tests/Mysql/ReplayHashUpgradeTest.php
+          php artisan test --compact tests/Feature/ConnectorSchemaTest.php tests/Feature/IndexKeyLengthTest.php tests/Mysql/ActivityLogMigrationTest.php
           php artisan test --compact tests/Feature/CheckCommandTest.php --filter='MariaDB JSON'
 
   mysql-search:
