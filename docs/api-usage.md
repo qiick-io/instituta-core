@@ -72,7 +72,7 @@ Submit up to 10 documents at a time. Paths are saved in lowercase. The result st
 
 Remote clients can connect using OAuth 2.1 with PKCE S256 and RFC 8707 resource binding. In **Settings → Instance → Integrations**, copy the MCP URL and follow the instructions for Claude.ai, ChatGPT, or Claude Code. The public issuer is the HTTPS `APP_URL`. Access tokens are scoped to `APP_URL/mcp` and expire after 15 minutes by default.
 
-OAuth connections are enabled by default. Instance administrators can turn them off from the same page. While off, Instituta blocks authorization, refresh, and access-token use. Unexpired credentials can work again when connections are re-enabled. Revoke a grant to disconnect it permanently.
+OAuth connections are enabled by default. On a new install, clients can register only after the first owner account exists; until then `POST /oauth/register` answers 404. Instance administrators can turn them off from the same page. While off, Instituta blocks authorization, refresh, and access-token use. Unexpired credentials can work again when connections are re-enabled. Revoke a grant to disconnect it permanently.
 
 After deploying and migrating, run `php artisan mcp-oauth:check` to verify the issuer and signing keys. Without configured Passport keys, the check or first request provisions a key encrypted in the shared database. Existing Passport keys still take precedence.
 
