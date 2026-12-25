@@ -7,12 +7,23 @@ namespace Tests;
 use App\Services\AppBuildService;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Laravel\Fortify\Features;
 use Tests\Support\ConfirmsIdentityTrait;
 
 abstract class TestCase extends BaseTestCase
 {
     use ConfirmsIdentityTrait;
+
+    /** A test that forgot its fake fails instead of calling the network or running a binary (F25). */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Http::preventStrayRequests();
+        Process::preventStrayProcesses();
+    }
 
     public function createApplication(): Application
     {
