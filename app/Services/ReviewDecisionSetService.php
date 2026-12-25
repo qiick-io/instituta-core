@@ -17,6 +17,7 @@ use App\Enums\ReviewBlockEnum;
 use App\Enums\ReviewDecisionEnum;
 use App\Enums\ReviewDecisionPurposeEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
+use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\GapReport;
@@ -28,6 +29,7 @@ use App\Models\User;
 use App\Services\Mcp\McpActingCredentialService;
 use App\Services\Mcp\McpGapReviewService;
 use App\Services\Mcp\McpReviewAccessService;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Reads a decision set as the person who must confirm it sees it now (#784): every entry is
@@ -58,6 +60,7 @@ final readonly class ReviewDecisionSetService
         private McpGapReviewService $gaps,
         private AdminChangeService $changes,
         private AgentLessonDecisionService $lessons,
+        private ProposerKeyService $proposers,
     ) {}
 
     /**
@@ -150,10 +153,10 @@ final readonly class ReviewDecisionSetService
         })->all());
     }
 
-    /** An expired entry, or a lesson from the person's own key, cannot be approved here but can still be rejected. */
+    /** An expired entry, one whose proposer lost access, or a lesson from the person's own key, cannot be approved here but can still be rejected. */
     public static function isRejectableDespite(ReviewBlockEnum $block, ReviewDecisionEnum $decision): bool
     {
-        return $decision === ReviewDecisionEnum::Reject && in_array($block, [ReviewBlockEnum::Expired, ReviewBlockEnum::LessonIssuer], true);
+        return $decision === ReviewDecisionEnum::Reject && (in_array($block, [ReviewBlockEnum::Expired, ReviewBlockEnum::LessonIssuer], true) || $block->isProposerGone());
     }
 
     /**
@@ -305,7 +308,8 @@ final readonly class ReviewDecisionSetService
             ! $hasAccess => 'access_lost',
             ! $set->is_prepared_in_browser && ! $this->isKeyActive($key) => 'key_inactive',
             count($live) !== $set->entries_count || in_array(ReviewBlockEnum::Changed, array_column($live, 'block'), true) => 'changed',
-            array_filter(array_column($live, 'block')) !== [] => 'blocked',
+            // An entry whose proposer lost access fails alone, so the others can still be confirmed.
+            array_any($live, static fn (array $entry): bool => $entry['block'] !== null && ! $entry['block']->isProposerGone()) => 'blocked',
             default => null,
         };
 
@@ -318,8 +322,32 @@ final readonly class ReviewDecisionSetService
             'key_name' => $key === null ? null : $this->scan->visible($key->name),
             'expires_at' => $set->expires_at->toIso8601String(),
             'problem' => $problem,
-            'entries' => $live !== [] ? array_map($this->liveRow(...), $live) : $this->storedRows($set, $perimeter),
+            'entries' => $this->withProposerRefusals($set, $hasAccess ? $perimeter : null, $live !== [] ? array_map($this->liveRow(...), $live) : $this->storedRows($set, $perimeter)),
         ];
+    }
+
+    /**
+     * Which key stopped an entry and when. An entry refused before the reason was recorded gets the reason that applies now.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function withProposerRefusals(ReviewDecisionSet $set, ?PerimeterData $perimeter, array $rows): array
+    {
+        $proposalIds = $set->entries()->whereNotNull('proposal_id')->pluck('proposal_id', 'id');
+        $refusals = $perimeter === null || $proposalIds->isEmpty() ? []
+            : $this->proposers->refusals(Proposal::query()->reviewableIn($perimeter, array_values($proposalIds->all()))->open()
+                ->whereHas('source', static fn (Builder $source) => $source->where('provider', SourceProviderEnum::Native))->get()->toBase());
+
+        return array_map(function (array $row) use ($proposalIds, $refusals): array {
+            $refusal = $refusals[$proposalIds->get($row['id'])] ?? null;
+            if ($refusal !== null && $row['reason'] === ContractErrorCodeEnum::Forbidden->value) {
+                $row['reason'] = $refusal['block']->value;
+            }
+            $isShown = $refusal !== null && $refusal['key_name'] !== null && $refusal['block']->value === ($row['block'] ?? $row['reason']);
+
+            return [...$row, 'proposer_key' => $isShown ? ['name' => $this->scan->visible($refusal['key_name']), 'since' => $refusal['since']] : null];
+        }, $rows);
     }
 
     /**

@@ -27,6 +27,7 @@ final readonly class ReviewEligibilityService
         private BrainPerimeterQueryService $perimeters,
         private ProposalQueryService $proposals,
         private NativePublishingPolicyService $policy,
+        private ProposerKeyService $proposers,
     ) {}
 
     /**
@@ -52,6 +53,7 @@ final readonly class ReviewEligibilityService
         $openBatches = DB::table('proposal_batches')->useWritePdo()->whereIn('id', $entries->pluck('batch_id')->filter()->all())
             ->where('status', ProposalStatusEnum::Open->value)->where('expires_at', '>', now())->pluck('id')->all();
         $fourEyes = $entries->pluck('source')->filter()->unique('id')->mapWithKeys(fn (Source $source): array => [$source->id => $this->policy->rule($source)['fourEyes']]);
+        $refusals = $this->proposers->refusals($entries->filter(static fn (Proposal $entry): bool => $entry->source?->provider === SourceProviderEnum::Native));
 
         $blocks = [];
         foreach ($entries as $entry) {
@@ -67,6 +69,7 @@ final readonly class ReviewEligibilityService
                 ! $isAllowed => ReviewBlockEnum::Permission,
                 // Instituta adds no second reviewer to a repository change: its pull request is the review.
                 $isNative && $fourEyes->get($entry->source_id) === true && ($authorId === null || $authorId === $person->id) => ReviewBlockEnum::FourEyes,
+                isset($refusals[$entry->id]) => $refusals[$entry->id]['block'],
                 $entry->batch_id !== null && ! in_array($entry->batch_id, $openBatches, true) => ReviewBlockEnum::Expired,
                 default => null,
             };

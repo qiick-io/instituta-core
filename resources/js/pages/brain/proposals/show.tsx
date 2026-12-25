@@ -22,6 +22,10 @@ import type { DiffLine } from '@/components/brain/proposal-diff-view';
 import { ProposalRiskBadge } from '@/components/brain/proposal-summary';
 import type { ProposalSummaryData } from '@/components/brain/proposal-summary';
 import { ProposalSummarySection } from '@/components/brain/proposal-summary-section';
+import {
+    DecisionReason,
+    type ProposerKeyData,
+} from '@/components/brain/review-decision-entry';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -97,6 +101,10 @@ type Props = {
     canDecide: boolean;
     /** Why this person can reject the lesson but not approve it. */
     lessonApprovalBlock: string | null;
+    proposerRefusal: {
+        block: string;
+        key: ProposerKeyData | null;
+    } | null;
     isLessonHidden: boolean;
     retryAttempt: number | null;
 };
@@ -284,6 +292,7 @@ export default function BrainProposalShow({
     lessonRemoval,
     canDecide,
     lessonApprovalBlock,
+    proposerRefusal,
     isLessonHidden,
     retryAttempt,
 }: Props) {
@@ -306,10 +315,11 @@ export default function BrainProposalShow({
     const [isRemovingCheck, setIsRemovingCheck] = useState<boolean | null>(
         null,
     );
+    const approvalBlock = proposerRefusal?.block ?? lessonApprovalBlock;
     const isApprovingLesson =
         Boolean(lesson?.review_hash) && proposal.action === 'create';
     const isApproveDisabled =
-        lessonApprovalBlock !== null ||
+        approvalBlock !== null ||
         (isLessonEvidenceUnavailable && proposal.action === 'create') ||
         (isApprovingLesson &&
             (isRemovingCheck === null ||
@@ -552,9 +562,12 @@ export default function BrainProposalShow({
                     </div>
                 )}
 
-                {canDecide && lessonApprovalBlock !== null ? (
+                {canDecide && approvalBlock !== null ? (
                     <p className="mt-6 text-sm text-muted-foreground">
-                        {t(`review.decisions.reason.${lessonApprovalBlock}`)}
+                        <DecisionReason
+                            reason={approvalBlock}
+                            proposerKey={proposerRefusal?.key}
+                        />
                     </p>
                 ) : null}
                 {decisionError && <FieldError>{decisionError}</FieldError>}

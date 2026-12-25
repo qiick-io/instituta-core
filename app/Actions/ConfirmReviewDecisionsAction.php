@@ -17,6 +17,7 @@ use App\Enums\ReviewDecisionPurposeEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\ReviewEntryResultEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\ProposerRefusedException;
 use App\Models\ApiKey;
 use App\Models\GapReport;
 use App\Models\Organisation;
@@ -162,10 +163,12 @@ final readonly class ConfirmReviewDecisionsAction
         $keyIds = Proposal::query()->useWritePdo()
             ->where(static fn (Builder $documents) => $documents->whereKey($proposalIds)->orWhereIn('batch_id', $proposalIds))
             ->whereNotNull('api_key_id')->distinct()->pluck('api_key_id')->push($set->api_key_id)->filter()->unique()->values()->all();
+        // Also the grants that took over from them, which vouch for their proposals now.
+        $keyIds = array_values(array_unique([...$keyIds, ...ApiKey::query()->useWritePdo()->whereKey($keyIds)->whereNotNull('replaced_by_api_key_id')->pluck('replaced_by_api_key_id')->all()]));
         $owners = ApiKey::query()->useWritePdo()->whereKey($keyIds)->pluck('owner_principal_id')->unique()->all();
         $chains = array_map($this->locks->ownerChain(...), array_values($owners));
         $own = $person->principals()->useWritePdo()->where('type', Principal::HUMAN_TYPE)->where('organisation_id', $set->organisation_id)->pluck('id')->all();
-        $locked = $this->locks->lock(array_values(array_unique(array_merge($own, ...$chains))), array_values($keyIds));
+        $locked = $this->locks->lock(array_values(array_unique(array_merge($own, ...$chains))), $keyIds);
 
         return $locked['keys']->filter(fn (ApiKey $key): bool => $this->locks->isChainActive($key->owner_principal_id, $locked['principals']))->all();
     }
@@ -228,7 +231,8 @@ final readonly class ConfirmReviewDecisionsAction
             $isReadable = $entry->kind !== null || in_array($entry->proposal_id ?? $entry->gap_report_id, $readable, true);
             $reason = $isReadable ? $block : ReviewBlockEnum::Changed;
             $isTicked = in_array($entry->id, array_map(static fn (array $candidate): string => $candidate['entry']->id, $ticked), true);
-            if ($reason !== null && ($isTicked || $reason === ReviewBlockEnum::Changed)) {
+            // Without its proposer's access an entry is refused on its own and the others go through.
+            if ($reason !== null && ! $reason->isProposerGone() && ($isTicked || $reason === ReviewBlockEnum::Changed)) {
                 $entry->forceFill(['reason' => $reason->value])->save();
                 $isStale = true;
             }
@@ -252,6 +256,8 @@ final readonly class ConfirmReviewDecisionsAction
                 $entry->gap_report_id === null => $this->decide($perimeter, $entry, $person, $lesson, $answer),
                 default => $this->decideGap->execute(GapReport::query()->lockForUpdate()->findOrFail($entry->gap_report_id), $person),
             });
+        } catch (ProposerRefusedException $exception) {
+            return ['result' => ReviewEntryResultEnum::Failed, 'reason' => $exception->block->value];
         } catch (InvalidArgumentException $exception) {
             return ['result' => ReviewEntryResultEnum::Failed, 'reason' => ContractException::codeOf($exception)->value];
         }

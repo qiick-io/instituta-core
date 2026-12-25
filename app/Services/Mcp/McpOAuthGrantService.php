@@ -8,6 +8,7 @@ use App\Actions\CreateApiKeyAction;
 use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Proposal;
 use App\Models\User;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\EffectivePermissionResolverService;
@@ -127,7 +128,7 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
 
         $this->revokeMatching($this->credentials()->where('oauth_client_id', $decision->clientId)
             ->where('organisation_id', $decision->organisationId)->where('created_by', $decision->userIdentifier)
-            ->whereKeyNot($credential->id), RevocationReasonEnum::Reconsent);
+            ->whereKeyNot($credential->id), RevocationReasonEnum::Reconsent, $credential);
 
         return $this->record($credential);
     }
@@ -145,9 +146,11 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
     public function purgeRevokedBefore(DateTimeImmutable $cutoff): int
     {
         $deleted = 0;
-        $this->credentials()->where('revoked_at', '<', $cutoff)->chunkById(100, function ($credentials) use (&$deleted): void {
-            $deleted += $this->credentials()->whereKey($credentials->modelKeys())->delete();
-        });
+        // A replaced grant stays while it links an open proposal to the grant that took over.
+        $this->credentials()->where('revoked_at', '<', $cutoff)->where(static fn (Builder $grants) => $grants->whereNull('replaced_by_api_key_id')
+            ->orWhereNotIn('id', Proposal::query()->open()->whereNotNull('api_key_id')->select('api_key_id')))->chunkById(100, function ($credentials) use (&$deleted): void {
+                $deleted += $this->credentials()->whereKey($credentials->modelKeys())->delete();
+            });
 
         return $deleted;
     }
@@ -291,16 +294,25 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
      * those still active as last committed, so it never waits in a cycle with a deactivation.
      *
      * @param  Builder<ApiKey>  $credentials
+     * @param  ApiKey|null  $successor  The grant that takes over the open proposals of the ones it replaces.
      * @return int how many credentials this call moved from active to revoked
      */
-    private function revokeMatching(Builder $credentials, RevocationReasonEnum $reason): int
+    private function revokeMatching(Builder $credentials, RevocationReasonEnum $reason, ?ApiKey $successor = null): int
     {
-        return DB::transaction(function () use ($credentials, $reason): int {
+        return DB::transaction(function () use ($credentials, $reason, $successor): int {
             /** @var list<string> $ids */
             $ids = array_values($credentials->pluck('id')->all());
             $active = app(CredentialLockService::class)->lock([], $ids)['keys']->whereNull('revoked_at')->modelKeys();
 
-            return $this->credentials()->whereKey($active)->whereNull('revoked_at')->update(['revoked_at' => now(), 'oauth_revocation_reason' => $reason->value]);
+            if ($successor !== null) {
+                // Keep one step from any earlier grant to the live one. These rows are among the locked ones.
+                $this->credentials()->whereKey($ids)->whereIn('replaced_by_api_key_id', $active)->update(['replaced_by_api_key_id' => $successor->id]);
+            }
+
+            return $this->credentials()->whereKey($active)->whereNull('revoked_at')->update([
+                'revoked_at' => now(), 'oauth_revocation_reason' => $reason->value,
+                ...($successor === null ? [] : ['replaced_by_api_key_id' => $successor->id]),
+            ]);
         });
     }
 

@@ -22,6 +22,14 @@ MariaDB is not supported for search and context until after 1.0, because it has 
 
 Syncs no longer read `.obsidian/`, `.trash/` and the settings folders of other editors. The first sync after the upgrade removes their live items, but the text stays in the history. After that sync, run `php artisan instituta:purge-skipped-folders` to list what came from [the skipped folders](FORMAT.md#21-what-is-never-ingested). It asks before it removes the items, their history and their entries in the change feed. In a console without prompts it only lists, and `--force` removes. The files in the repositories stay as they are. Copies of images and documents stay in the private file storage, where no page links to them. Revoke any key or token that was in a listed file.
 
+## Proposals of an app you connected again
+
+Before this release, connecting an agent again, for example to add permissions, stopped every proposal and lesson draft it had left open. Approving one failed with "current access".
+
+Run the normal upgrade. The migration adds the empty column `replaced_by_api_key_id` to `api_keys`. Then `php artisan instituta:upgrade` records which connection replaced each earlier one of the same person and app, and says how many it linked. Those proposals can be approved again without a new submission. The step fills only empty links, writes an activity entry (`oauth_grant.replacements_linked`) with the affected proposals, and does nothing on later runs. With `--no-migrate`, run the migration first.
+
+Proposals of a connection or key that you revoked yourself stay stopped. Reject them, or ask the agent to propose them again. The previous release ignores the new column, so a rollback needs no schema change.
+
 ## Activity log retention
 
 Run the normal upgrade. The migration adds the `qiick/laravel-audit` columns and indexes to `activity_log` and keeps every row. On MySQL the current release can keep writing meanwhile. On PostgreSQL the indexes are built without blocking writes, but adding one generated column rewrites the table and blocks it for that step. If a long transaction holds the table, the migration stops after five seconds instead of blocking writes. Run the upgrade again to continue.
