@@ -23,6 +23,7 @@ use App\Models\ContractCall;
 use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\ItemRevision;
+use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
@@ -655,6 +656,54 @@ it('limits delivery count, issuer slots and the available pack budget', function
         ->and(array_sum(array_column($pack['lessons'], 'token_estimate')))->toBeLessThanOrEqual(260)
         ->and($pack['token_estimate'])->toBeLessThanOrEqual(2600);
     $this->assertDatabaseCount('agent_lesson_deliveries', 2);
+});
+
+it('fits the whole answer in the budget and keeps room for a lesson beside many resolved entries', function (int $budget): void {
+    $policies = Source::factory()->create(['organisation_id' => $this->organisation->id, 'trust_level' => TrustLevelEnum::Authoritative]);
+    foreach (range(1, 40) as $number) {
+        Item::factory()->create([
+            'source_id' => $policies->id, 'company_id' => null, 'product_id' => null, 'trust_level' => TrustLevelEnum::Authoritative,
+            'resolution_key' => 'policy.entry-'.$number, 'title' => 'Policy entry '.$number, 'summary' => str_repeat('Keep the shared default. ', 8),
+        ]);
+    }
+    $lesson = approveLessonForRecall([]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+
+    $pack = lessonContext(['q' => 'Check the return reply against the product help article.', 'budget' => $budget], lessonKey([]))
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)->json('result.structuredContent');
+
+    expect($pack['response_token_estimate'])->toBeLessThanOrEqual($budget)->toBeGreaterThan(intdiv($budget, 2))
+        ->and($pack['token_estimate'])->toBeLessThan($pack['response_token_estimate'])
+        ->and($pack)->toHaveKey('agent_duties')
+        ->and($pack['resolved'])->not->toBeEmpty()
+        ->and($pack['omitted_count'])->toBe(40 - count($pack['resolved']));
+})->with([3000, 4000]);
+
+it('says that a lesson matches when the budget leaves no room for it', function (): void {
+    approveLessonForRecall([]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+
+    expect(lessonContext(['q' => 'Check the return reply against the product help article.', 'budget' => 500])->json('result.structuredContent'))
+        ->toMatchArray(['lessons' => [], 'lessons_reason' => 'budget_used']);
+});
+
+it('keeps an answer with an empty lessons list in its budget', function (): void {
+    $source = Source::factory()->create(['organisation_id' => $this->organisation->id]);
+    foreach (range(1, 12) as $number) {
+        $item = Item::factory()->create(['source_id' => $source->id, 'title' => 'Return article '.$number, 'path' => 'help/return-'.$number.'.md']);
+        ItemSection::factory()->create(['item_id' => $item->id, 'heading' => 'Return article '.$number, 'markdown' => str_repeat('Check the return article. ', 4), 'token_estimate' => 26]);
+    }
+    // Without a product nothing is kept free for lessons, so this is the tightest answer.
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $this->owner->principals()->sole(), name: 'reader', scopeType: ScopeTypeEnum::Organisation, scopeId: $this->organisation->id, role: RoleEnum::Member,
+        maxVisibility: VisibilityEnum::Internal, scopes: ['brain:read'], createdBy: $this->owner,
+    )['plain'];
+
+    foreach (range(900, 1500, 100) as $budget) {
+        $pack = lessonContext(['q' => 'Check the return article', 'budget' => $budget], $key)->json('result.structuredContent');
+        expect($pack['lessons_reason'])->toBe('product_required')
+            ->and($pack['response_token_estimate'])->toBeLessThanOrEqual($budget);
+    }
 });
 
 it('requires approval and enforces the credential filters and live recall lifecycle', function (): void {

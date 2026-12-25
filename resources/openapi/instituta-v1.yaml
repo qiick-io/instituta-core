@@ -335,7 +335,7 @@ paths:
                       type: string
                 - name: budget
                   in: query
-                  description: Token budget (estimates as in CONTRACTS.md §2.3.1)
+                  description: Token budget for the whole answer (estimates as in CONTRACTS.md §2.3.1)
                   schema:
                       type: integer
                       minimum: 500

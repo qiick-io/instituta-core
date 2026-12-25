@@ -433,6 +433,16 @@ it('lists a resolved entry that does not fit the budget as omitted', function ()
         ->and(array_column($pack['omitted'], 'resolution_key'))->toContain('rules.handbook');
 });
 
+it('counts citations and omissions against the budget', function (int $budget): void {
+    skipUnlessKeywordSearchSupported();
+
+    $pack = contextPack(['q' => 'teal', 'product_id' => $this->product->id, 'budget' => $budget]);
+
+    expect($pack['response_token_estimate'])->toBeLessThanOrEqual($budget)
+        ->and($pack['sections'])->not->toBeEmpty()
+        ->and($pack['omitted'])->not->toBeEmpty();
+})->with([500, 1500, 2000]);
+
 it('keeps relevant must rules even when their statements exceed the full budget', function (): void {
     skipUnlessKeywordSearchSupported();
 
