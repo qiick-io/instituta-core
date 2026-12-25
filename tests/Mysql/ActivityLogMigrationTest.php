@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\CreateMigrationSchemaService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\MySqlConnection;
 use Illuminate\Support\Facades\DB;
@@ -53,3 +54,19 @@ it('completes the activity log after a stopped upgrade, online where the databas
             ->and(DB::scalar("select contype from pg_constraint where conrelid = 'activity_log'::regclass and conname = 'activity_log_chain_position_unique'"))->toBe('u');
     }
 });
+
+it('widens the description without changing its other attributes, never shrinks it and restores the lock limit', function (string $type, string $widened): void {
+    if (! DB::connection() instanceof MySqlConnection) {
+        $this->markTestSkipped('Only MySQL and MariaDB limit a TEXT column to 65,535 bytes.');
+    }
+
+    $describe = static fn (): array => array_column(Schema::getColumns('activity_log'), null, 'name')['description'];
+    $lockTimeout = DB::scalar('select @@session.lock_wait_timeout');
+    DB::statement("alter table activity_log modify description {$type} character set utf8mb4 collate utf8mb4_bin not null comment 'kept'");
+
+    (require database_path('migrations/2026_12_25_100000_widen_activity_log_description.php'))->up();
+
+    expect($describe())->toMatchArray(['type_name' => $widened, 'nullable' => false, 'collation' => 'utf8mb4_bin', 'comment' => 'kept'])
+        ->and(DB::scalar('select @@session.lock_wait_timeout'))->toBe($lockTimeout)
+        ->and(app(CreateMigrationSchemaService::class)->problems(DB::getFacadeRoot()))->toBe([]);
+})->with([['text', 'mediumtext'], ['longtext', 'longtext']]);

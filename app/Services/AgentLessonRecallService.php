@@ -45,7 +45,16 @@ final readonly class AgentLessonRecallService
 
     private const int MAX_TRIGGER_TERMS = 24;
 
-    private const float MIN_TRIGGER_COVERAGE = 0.34;
+    private const int MAX_TASK_TERMS = 200;
+
+    private const float MIN_COVERAGE = 0.34;
+
+    /** Stems that fit almost any task. They need company from words that name the subject. */
+    private const array GENERIC_STEMS = [
+        'add', 'after', 'against', 'another', 'apply', 'before', 'change', 'check', 'code', 'cover', 'existing', 'fail', 'file', 'fix',
+        'issue', 'local', 'locally', 'make', 'new', 'old', 'one', 'only', 'package', 'pass', 'product', 'pull', 'push', 'request', 'review',
+        'run', 'still', 'such', 'task', 'test', 'update', 'while', 'work', 'write',
+    ];
 
     // Apply the same function-word filter to the task and situation, even in a mixed-language pack.
     private const array ADDITIONAL_STOP_WORDS = [
@@ -104,7 +113,9 @@ final readonly class AgentLessonRecallService
 
         /** @var string $task */
         $task = $pack['q'];
-        $terms = self::matchingTerms($recall->focus ?? $task);
+        $focusTerms = self::subjectStems($recall->focus ?? '');
+        // The focus names the step and the task names the subject, so a lesson may need words from both.
+        $terms = array_slice(array_values(array_unique([...$focusTerms, ...self::subjectStems($task)])), 0, self::MAX_TASK_TERMS);
         if (count($terms) < self::MIN_MATCHED_TERMS) {
             return AgentLessonRecallReasonEnum::NoneMatched;
         }
@@ -138,10 +149,11 @@ final readonly class AgentLessonRecallService
                 continue;
             }
 
-            $trigger = array_slice(self::matchingTerms($lesson->situation), 0, self::MAX_TRIGGER_TERMS);
+            $trigger = array_slice(self::subjectStems($lesson->situation), 0, self::MAX_TRIGGER_TERMS);
             $matches = count(array_intersect($trigger, $terms));
-            if ($matches >= self::MIN_MATCHED_TERMS && $matches >= count($trigger) * self::MIN_TRIGGER_COVERAGE) {
-                $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => $matches];
+            // A short task cannot repeat a third of a long situation, so the shorter text sets the share.
+            if ($matches >= self::MIN_MATCHED_TERMS && $matches >= min(count($trigger), count($terms)) * self::MIN_COVERAGE) {
+                $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => [count(array_intersect($trigger, $focusTerms)), $matches]];
             }
         }
         usort($ranked, static fn (array $left, array $right): int => ($right['score'] <=> $left['score']) ?: strcmp($left['lesson']->id, $right['lesson']->id));
@@ -177,7 +189,7 @@ final readonly class AgentLessonRecallService
                 $selected[] = new AgentLessonDeliveryData($lesson, [...$evidence, 'token_estimate' => $estimate]);
             } elseif (! $hasMatch) {
                 // Never hint at a lesson that this credential could not receive with a larger budget.
-                $hasMatch = $this->isStillEligible($lesson, $perimeter, $this->lessons->policyFingerprints($lesson));
+                $hasMatch = $this->isStillEligible($lesson, $perimeter);
             }
         }
 
@@ -201,16 +213,12 @@ final readonly class AgentLessonRecallService
         $delivered = [];
         $submitters = [];
         $issuers = [];
-        $policies = $this->lessons->policyFingerprints($selected[0]->lesson);
-        if ($policies === []) {
-            return;
-        }
         foreach ($selected as $candidate) {
             $submitter = $candidate->lesson->getAttribute('submitter');
             $issuer = $candidate->lesson->getAttribute('issuer');
             $estimate = $candidate->evidence['token_estimate'];
             if ($estimate > $remaining || ($submitter !== null && isset($submitters[$submitter]))
-                || ($issuer !== null && isset($issuers[$issuer])) || ! $this->isStillEligible($candidate->lesson, $perimeter, $policies)
+                || ($issuer !== null && isset($issuers[$issuer])) || ! $this->isStillEligible($candidate->lesson, $perimeter)
                 || ! $this->deliveries->execute($candidate->lesson, $session)) {
                 continue;
             }
@@ -236,26 +244,18 @@ final readonly class AgentLessonRecallService
         }
     }
 
-    /**
-     * A historical selection cannot authorize a delivery after the vault transaction closes.
-     *
-     * @param  list<string>  $policies
-     */
-    private function isStillEligible(AgentLesson $selected, PerimeterData $perimeter, array $policies): bool
+    /** A historical selection cannot authorize a delivery after the vault transaction closes. */
+    private function isStillEligible(AgentLesson $selected, PerimeterData $perimeter): bool
     {
         $live = AgentLesson::query()->useWritePdo()->find($selected->id);
 
         return $live !== null && $live->approval_fingerprint === $selected->approval_fingerprint
             && $live->native_revision_id === $selected->native_revision_id
-            && $this->status($live, $perimeter, $policies) === AgentLessonRecallStatusEnum::Available;
+            && $this->status($live, $perimeter) === AgentLessonRecallStatusEnum::Available;
     }
 
-    /**
-     * Explain the same live eligibility that the delivery path applies to a published lesson.
-     *
-     * @param  list<string>|null  $policies
-     */
-    public function status(AgentLesson $lesson, PerimeterData $perimeter, ?array $policies = null): AgentLessonRecallStatusEnum
+    /** Explain the same live eligibility that the delivery path applies to a published lesson. */
+    public function status(AgentLesson $lesson, PerimeterData $perimeter): AgentLessonRecallStatusEnum
     {
         if ($this->lessons->isEnded($lesson)) {
             return AgentLessonRecallStatusEnum::Ended;
@@ -269,7 +269,7 @@ final readonly class AgentLessonRecallService
         if ($lesson->evidence === null) {
             return AgentLessonRecallStatusEnum::Legacy;
         }
-        if (! $this->lessons->hasLiveApproval($lesson, $policies ?? $this->lessons->policyFingerprints($lesson))
+        if (! $this->lessons->hasLiveApproval($lesson, $this->lessons->policyFingerprints($lesson))
             || ! $this->hasCurrentPublishedRevision($lesson, $perimeter) || ! $this->lessons->isSafeForRecall($lesson)) {
             return AgentLessonRecallStatusEnum::NeedsReview;
         }
@@ -324,7 +324,7 @@ final readonly class AgentLessonRecallService
         $lesson = $this->lessons->forRevision($item->organisation_id, $item->source_id, $item->stable_key, $citation['revision_id'] ?? null);
         $boundActivity = $key->metadata['lesson_activity_type'] ?? null;
         if ($lesson === null || $lesson->item_id !== $item->id || ($boundActivity !== null && $boundActivity !== $lesson->activity_type)
-            || ! $this->isStillEligible($lesson, $perimeter, $this->lessons->policyFingerprints($lesson))) {
+            || ! $this->isStillEligible($lesson, $perimeter)) {
             return null;
         }
 
@@ -361,6 +361,32 @@ final readonly class AgentLessonRecallService
         $content = preg_replace("/(?<![\p{L}\p{N}])(?:all|dall|dell|nell|sull|coll|quell|quest|un|d|l)['’](?=\p{L}{2})/iu", '', $text);
 
         return SearchQueryData::terms($content ?? $text, additionalStopWords: self::ADDITIONAL_STOP_WORDS);
+    }
+
+    /**
+     * The subject words of a text, with English endings removed so that "migrations" meets "running a migration".
+     *
+     * @return list<string>
+     */
+    private static function subjectStems(#[\SensitiveParameter] string $text): array
+    {
+        $stems = array_map(self::stem(...), self::matchingTerms($text));
+
+        return array_values(array_unique(array_diff($stems, array_map(self::stem(...), self::GENERIC_STEMS))));
+    }
+
+    private static function stem(string $word): string
+    {
+        $stem = SearchQueryData::wordPrefix($word);
+        if (preg_match('/\A[a-z]{3,}ing\z/', $stem) === 1) {
+            $stem = substr($stem, 0, -3);
+        }
+        if ($stem !== $word) {
+            // "running" and "dropped" double the last letter of the verb.
+            $stem = (string) preg_replace('/(?<=[a-z]{2})([bdgmnprt])\1\z/', '$1', $stem);
+        }
+
+        return preg_match('/\A[a-z]{3,}e\z/', $stem) === 1 ? substr($stem, 0, -1) : $stem;
     }
 
     /** @return Collection<int, AgentLesson> */

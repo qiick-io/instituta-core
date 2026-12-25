@@ -372,7 +372,7 @@
             "title": "Aufbewahrung des Aktivitätsprotokolls",
             "description": "Wie lange Instituta Einträge des Aktivitätsprotokolls aufbewahrt. Die Bereinigung läuft täglich um 03:00 Uhr UTC.",
             "keepLatest": "Neueste Einträge je Protokoll",
-            "keepLatestHint": "Die neuesten Einträge jedes Protokolls bleiben auch über das Höchstalter hinaus erhalten. Sind sie älter als dieses Alter und als {{days}} Tage, verlieren sie dauerhaft die IP-Adresse, den User-Agent und die Anmeldekennung, außer bei einer rechtlichen Sperre. Das lässt sich nicht rückgängig machen. Mit 0 gilt das Höchstalter für alle Einträge.",
+            "keepLatestHint": "Die neuesten Einträge jedes Protokolls bleiben auch über das Höchstalter hinaus erhalten. Sind sie älter als dieses Alter und als {{days}} Tage, verlieren sie dauerhaft die IP-Adresse, den User-Agent und die Anmeldekennung, außer bei einer rechtlichen Sperre oder mit AUDIT_KEEP_VISITOR_DETAILS=true. Das lässt sich nicht rückgängig machen. Mit 0 gilt das Höchstalter für alle Einträge.",
             "maximumAge": "Höchstalter (Tage)",
             "maximumAgeHint": "Ältere Einträge werden gelöscht. Mindestens {{days}} Tage.",
             "maximumEntries": "Höchstzahl der Einträge",
@@ -2582,7 +2582,7 @@
                 "purge": "Die nächsten Bereinigungen würden jetzt {{entries}} Einträge löschen. Das Höchstalter reicht zurück bis {{date}}.",
                 "purgeAtLeast": "Die nächsten Bereinigungen würden jetzt mindestens {{entries}} Einträge löschen. Das Höchstalter reicht zurück bis {{date}}.",
                 "purgeUnknown": "Die Zahl der zu löschenden Einträge konnte nicht rechtzeitig ermittelt werden.",
-                "retentionEffect": "Das betrifft die ganze Instanz und lässt sich nicht rückgängig machen. Sicherheitseinträge bleiben mindestens 730 Tage, Einträge unter Aufbewahrungspflicht bleiben erhalten. Erhaltene Einträge, die älter als das Höchstalter und als 730 Tage sind, verlieren außerdem dauerhaft IP-Adresse, User-Agent und Anmeldekennung."
+                "retentionEffect": "Das betrifft die ganze Instanz und lässt sich nicht rückgängig machen. Sicherheitseinträge bleiben mindestens 730 Tage, Einträge unter Aufbewahrungspflicht bleiben erhalten. Erhaltene Einträge, die älter als das Höchstalter und als 730 Tage sind, verlieren außerdem dauerhaft IP-Adresse, User-Agent und Anmeldekennung, außer mit AUDIT_KEEP_VISITOR_DETAILS=true."
             },
             "own": {
                 "title": "Entscheidungen bestätigen",
