@@ -52,7 +52,7 @@ final class InstitutaMcpOAuthServiceProvider extends ServiceProvider
             $this->app->bind($contract, McpOAuthCredentialService::class);
         }
 
-        $this->app->singleton(AdminSwitchContract::class, fn (): AdminSwitchContract => new class($this->app->make(SettingsRepositoryService::class)) implements AdminSwitchContract
+        $this->app->bind(AdminSwitchContract::class, fn (): AdminSwitchContract => new class($this->app->make(SettingsRepositoryService::class)) implements AdminSwitchContract
         {
             public function __construct(private readonly SettingsRepositoryService $settings) {}
 
