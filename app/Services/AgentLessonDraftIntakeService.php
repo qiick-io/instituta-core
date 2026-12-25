@@ -31,11 +31,6 @@ final readonly class AgentLessonDraftIntakeService
 {
     public const int MAX_OPEN_PER_SUBMITTER = 5;
 
-    public const int MAX_DAILY_PER_ORGANISATION = 20;
-
-    /** Half of the organisation's drafts, so the keys of one person never use up the day of everyone else. */
-    public const int MAX_DAILY_PER_ISSUER = 10;
-
     public const int MAX_OCCURRENCES = 100;
 
     private const string WIDER_LIMIT_REACHED = 'No more lesson drafts can be opened with this connection for now.';
@@ -170,6 +165,7 @@ final readonly class AgentLessonDraftIntakeService
                 ->when($key->created_by !== null, static fn (Builder $query): Builder => $query->orWhereIn('api_key_id', ApiKey::query()->where('created_by', $key->created_by)->select('id'))));
 
         $daily = $dailyLimit ?? $this->lessons->dailyDraftLimit($organisationId, $productId);
+        [$perPerson, $perOrganisation] = app(AgentLessonSettingsService::class)->sharedDraftLimits($organisationId);
 
         // A key for one product or client must not learn how active the rest of the organisation is.
         $describe = static fn (string $limit): string => $key->scope_type === ScopeTypeEnum::Organisation ? $limit : self::WIDER_LIMIT_REACHED;
@@ -177,8 +173,8 @@ final readonly class AgentLessonDraftIntakeService
         return match (true) {
             (clone $today)->where('product_id', $productId)->where('api_key_id', $key->id)->count() >= $daily => 'This connection reached its limit of '.$daily.' lesson drafts in 24 hours for this product.',
             $byIssuer($drafts->where('product_id', $productId)->where('status', ProposalStatusEnum::Open))->count() >= self::MAX_OPEN_PER_SUBMITTER => 'The limit of '.self::MAX_OPEN_PER_SUBMITTER.' open lesson drafts for this product is reached. A person has to review some first.',
-            $byIssuer(clone $today)->count() >= self::MAX_DAILY_PER_ISSUER => $describe('The person who created this connection reached their share of '.self::MAX_DAILY_PER_ISSUER.' lesson drafts in 24 hours, across all their connections and products.'),
-            $today->count() >= self::MAX_DAILY_PER_ORGANISATION => $describe('The organisation reached its limit of '.self::MAX_DAILY_PER_ORGANISATION.' lesson drafts in 24 hours.'),
+            $byIssuer(clone $today)->count() >= $perPerson => $describe('The person who created this connection reached their share of '.$perPerson.' lesson drafts in 24 hours, across all their connections and products.'),
+            $today->count() >= $perOrganisation => $describe('The organisation reached its limit of '.$perOrganisation.' lesson drafts in 24 hours.'),
             default => null,
         };
     }

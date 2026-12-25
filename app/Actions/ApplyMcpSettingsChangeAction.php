@@ -16,7 +16,6 @@ use App\Models\Product;
 use App\Models\Setting;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ActivityRetentionService;
-use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
 use App\Services\AgentLessonSettingsService;
 use App\Services\Authorization\BrainPerimeterQueryService;
@@ -59,7 +58,7 @@ final readonly class ApplyMcpSettingsChangeAction
      */
     public static function keys(): array
     {
-        return [...self::INSTANCE_KEYS, ...AgentLessonSettingsService::keys()];
+        return [...self::INSTANCE_KEYS, ...AgentLessonSettingsService::keys(), ...AgentLessonSettingsService::ORGANISATION_KEYS];
     }
 
     /**
@@ -258,7 +257,8 @@ final readonly class ApplyMcpSettingsChangeAction
         $seen = [];
 
         foreach ($changes as $change) {
-            $isLessonSetting = in_array($change['key'], AgentLessonSettingsService::keys(), true);
+            $isOrganisationLimit = in_array($change['key'], AgentLessonSettingsService::ORGANISATION_KEYS, true);
+            $isLessonSetting = $isOrganisationLimit || in_array($change['key'], AgentLessonSettingsService::keys(), true);
             $targets = array_filter([$change['product_id'] ?? null, $change['client_id'] ?? null, $change['organisation_id'] ?? null], static fn (?string $id): bool => $id !== null);
 
             if (! $isLessonSetting && ! in_array($change['key'], self::INSTANCE_KEYS, true)) {
@@ -267,6 +267,10 @@ final readonly class ApplyMcpSettingsChangeAction
 
             if (count($targets) !== ($isLessonSetting ? 1 : 0)) {
                 throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send exactly one of product_id, client_id or organisation_id with a lesson setting, and only there.');
+            }
+
+            if ($isOrganisationLimit && ! isset($change['organisation_id'])) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send '.$change['key'].' with organisation_id. All products share it.');
             }
 
             if ((bool) ($change['apply_below'] ?? false) && (! $isLessonSetting || isset($change['product_id']))) {
@@ -294,7 +298,9 @@ final readonly class ApplyMcpSettingsChangeAction
             'default_language' => is_string($value) && array_key_exists($value, config()->array('i18n.available_locales')),
             'default_appearance' => in_array($value, SettingsRepositoryService::APPEARANCES, true),
             'theme_preset' => in_array($value, ThemePresetEnum::values(), true),
-            AgentLessonService::DAILY_DRAFT_LIMIT => is_int($value) && $value >= 1 && $value <= AgentLessonDraftIntakeService::MAX_DAILY_PER_ORGANISATION,
+            AgentLessonService::DAILY_DRAFT_LIMIT => is_int($value) && $value >= 1 && $value <= AgentLessonService::MAX_DAILY_DRAFT_LIMIT,
+            AgentLessonService::PERSON_DRAFT_LIMIT => is_int($value) && $value >= 1 && $value <= AgentLessonService::MAX_PERSON_DRAFT_LIMIT,
+            AgentLessonService::ORGANISATION_DRAFT_LIMIT => is_int($value) && $value >= 1 && $value <= AgentLessonService::MAX_ORGANISATION_DRAFT_LIMIT,
             default => is_bool($value),
         };
     }

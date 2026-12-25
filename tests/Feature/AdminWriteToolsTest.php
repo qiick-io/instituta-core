@@ -21,6 +21,7 @@ use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\AgentLessonService;
+use App\Services\AgentLessonSettingsService;
 use App\Services\Mcp\McpAdminReadService;
 use App\Services\Mcp\McpOAuthConsentService;
 use App\Services\SessionPerimeterService;
@@ -488,8 +489,21 @@ it('refuses every setting that is not on the list, also for a super-admin', func
     }
     expect(adminState())->toBe($before);
 
-    $listed = collect([...adminTool(['view' => 'settings'], $key)['settings'], ...adminTool(['view' => 'settings', 'product_id' => $this->product->id], $key)['settings']]);
+    $listed = collect([...adminTool(['view' => 'settings'], $key)['settings'], ...adminTool(['view' => 'settings', 'organisation_id' => $this->organisation->id], $key)['settings']]);
     expect($listed->where('change_via', 'mcp')->pluck('key')->all())->toEqualCanonicalizing(ApplyMcpSettingsChangeAction::keys());
+});
+
+it('changes the shared draft limits only for the organisation and within their range', function (): void {
+    $limit = AgentLessonService::PERSON_DRAFT_LIMIT;
+    $change = fn (int $value, int $expected): array => [...settingChange($limit, $value, $expected), 'organisation_id' => $this->organisation->id];
+    $result = adminTool(['changes' => [$change(30, 10)]], tool: SETTINGS)['settings'][0];
+    expect($result)->toMatchArray(['key' => $limit, 'previous_value' => 10, 'was_inherited' => true, 'value' => 30])
+        ->and(app(AgentLessonSettingsService::class)->sharedDraftLimits($this->organisation->id))->toBe([30, 20]);
+
+    foreach ([settingChange($limit, 20, 30, $this->product->id), $change(51, 30)] as $refused) {
+        expect(adminError(['changes' => [$refused]], tool: SETTINGS))->toStartWith('[validation_failed]');
+    }
+    expect(array_column(adminTool(['view' => 'settings', 'product_id' => $this->product->id])['settings'], 'key'))->not->toContain($limit);
 });
 
 it('replays a settings change with the current values', function (): void {

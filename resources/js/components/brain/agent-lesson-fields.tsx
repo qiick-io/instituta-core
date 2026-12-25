@@ -18,6 +18,14 @@ const SIGNALS = [
     'review_comment',
 ] as const;
 
+/** Limits that all products share. Only an organisation has them. */
+const SHARED_LIMITS = [
+    'person_draft_limit',
+    'organisation_draft_limit',
+] as const;
+
+type SharedLimit = (typeof SHARED_LIMITS)[number];
+
 type LessonSwitches = {
     is_capture_enabled: boolean;
     is_recall_enabled: boolean;
@@ -40,13 +48,17 @@ export type AgentLessonSettings = {
     /** Clients and products below that have their own settings. */
     overrideCount: number;
     maximumDailyDrafts: number;
+    sharedLimits: Record<
+        SharedLimit,
+        { value: number; maximum: number }
+    > | null;
 };
 
 type LessonFormValues = Omit<LessonSwitches, 'daily_draft_limit'> & {
     is_inheriting: boolean;
     // Text, so the field can be empty while typing.
     daily_draft_limit: string;
-};
+} & Partial<Record<SharedLimit, string>>;
 
 function formValues(
     switches: LessonSwitches,
@@ -62,10 +74,20 @@ function formValues(
 /** Holds the edited switches until they are saved. */
 export function useAgentLessonForm(lessons: AgentLessonSettings) {
     const initialValues = useMemo(
-        () => formValues(lessons.settings, lessons.isInheriting),
-        [lessons.settings, lessons.isInheriting],
+        () => ({
+            ...formValues(lessons.settings, lessons.isInheriting),
+            ...(lessons.sharedLimits !== null && {
+                person_draft_limit: String(
+                    lessons.sharedLimits.person_draft_limit.value,
+                ),
+                organisation_draft_limit: String(
+                    lessons.sharedLimits.organisation_draft_limit.value,
+                ),
+            }),
+        }),
+        [lessons.settings, lessons.isInheriting, lessons.sharedLimits],
     );
-    const [values, setValues] = useState(initialValues);
+    const [values, setValues] = useState<LessonFormValues>(initialValues);
 
     return {
         values,
@@ -116,6 +138,48 @@ function SwitchField({
     );
 }
 
+function LimitField({
+    id,
+    label,
+    description,
+    maximum,
+    value,
+    disabled = false,
+    onChange,
+    error,
+}: {
+    id: string;
+    label: string;
+    description: string;
+    maximum: number;
+    value: string;
+    disabled?: boolean;
+    onChange: (value: string) => void;
+    error?: string;
+}) {
+    return (
+        <Field data-invalid={error ? true : undefined}>
+            <FieldLabel htmlFor={id}>{label}</FieldLabel>
+            <Input
+                id={id}
+                type="number"
+                min={1}
+                max={maximum}
+                required
+                disabled={disabled}
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={
+                    error ? `${id}-error ${id}-hint` : `${id}-hint`
+                }
+            />
+            <FieldDescription id={`${id}-hint`}>{description}</FieldDescription>
+            <FieldError id={`${id}-error`}>{error}</FieldError>
+        </Field>
+    );
+}
+
 /**
  * The lesson switches of a product, or the defaults of a client or organisation, shared by the
  * settings page and the drawer in a client's product list. A scope that follows the one above
@@ -126,6 +190,7 @@ export function AgentLessonFields({
     values,
     setValues,
     errors,
+    clearErrors,
 }: {
     lessons: AgentLessonSettings;
     values: LessonFormValues;
@@ -133,13 +198,22 @@ export function AgentLessonFields({
         update: (current: LessonFormValues) => LessonFormValues,
     ) => void;
     errors: Record<string, string | undefined>;
+    clearErrors: (...fields: string[]) => void;
 }) {
     const { t } = useTranslation();
-    const { defaults, parentName, scope, maximumDailyDrafts } = lessons;
+    const { defaults, parentName, scope, maximumDailyDrafts, sharedLimits } =
+        lessons;
     const isDisabled = values.is_inheriting;
-    const change = (changed: Partial<LessonFormValues>) =>
+    const change = (changed: Partial<LessonFormValues>) => {
         setValues((current) => ({ ...current, ...changed }));
-    const limitError = errors.daily_draft_limit;
+        // An error is about the value that was sent, so it goes as soon as that value changes.
+        const outdated = Object.keys(errors).filter(
+            (field) => field.split('.')[0] in changed,
+        );
+        if (outdated.length > 0) {
+            clearErrors(...outdated);
+        }
+    };
 
     return (
         <div className="space-y-12">
@@ -218,39 +292,38 @@ export function AgentLessonFields({
                             error={errors[`signals.${signal}`]}
                         />
                     ))}
-                    <Field data-invalid={limitError ? true : undefined}>
-                        <FieldLabel htmlFor="daily_draft_limit">
-                            {t('settings.agentLessons.dailyLimit')}
-                        </FieldLabel>
-                        <Input
-                            id="daily_draft_limit"
-                            type="number"
-                            min={1}
-                            max={maximumDailyDrafts}
-                            required
-                            disabled={isDisabled}
-                            value={values.daily_draft_limit}
-                            onChange={(event) =>
-                                change({
-                                    daily_draft_limit: event.target.value,
-                                })
-                            }
-                            aria-invalid={limitError ? true : undefined}
-                            aria-describedby={
-                                limitError
-                                    ? 'daily_draft_limit-error daily_draft_limit-hint'
-                                    : 'daily_draft_limit-hint'
-                            }
-                        />
-                        <FieldDescription id="daily_draft_limit-hint">
-                            {t('settings.agentLessons.dailyLimitHint', {
-                                maximum: maximumDailyDrafts,
-                            })}
-                        </FieldDescription>
-                        <FieldError id="daily_draft_limit-error">
-                            {limitError}
-                        </FieldError>
-                    </Field>
+                    <LimitField
+                        id="daily_draft_limit"
+                        label={t('settings.agentLessons.dailyLimit')}
+                        description={t('settings.agentLessons.dailyLimitHint', {
+                            maximum: maximumDailyDrafts,
+                        })}
+                        maximum={maximumDailyDrafts}
+                        value={values.daily_draft_limit}
+                        disabled={isDisabled}
+                        onChange={(value) =>
+                            change({ daily_draft_limit: value })
+                        }
+                        error={errors.daily_draft_limit}
+                    />
+                    {sharedLimits !== null &&
+                        SHARED_LIMITS.map((limit) => (
+                            <LimitField
+                                key={limit}
+                                id={limit}
+                                label={t(
+                                    `settings.agentLessons.sharedLimits.${limit}.label`,
+                                )}
+                                description={t(
+                                    `settings.agentLessons.sharedLimits.${limit}.hint`,
+                                    { maximum: sharedLimits[limit].maximum },
+                                )}
+                                maximum={sharedLimits[limit].maximum}
+                                value={values[limit] ?? ''}
+                                onChange={(value) => change({ [limit]: value })}
+                                error={errors[limit]}
+                            />
+                        ))}
                 </FieldGroup>
             </div>
         </div>

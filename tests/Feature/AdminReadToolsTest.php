@@ -274,7 +274,7 @@ it('shows instance settings to a super-admin only and product settings to the ow
 it('fails when a setting is added without deciding whether an agent may read it', function (): void {
     $returned = [
         ...array_column(adminTool(['view' => 'settings'], superAdminKey())['settings'], 'key'),
-        ...array_column(adminTool(['view' => 'settings', 'product_id' => $this->product->id])['settings'], 'key'),
+        ...array_column(adminTool(['view' => 'settings', 'organisation_id' => $this->organisation->id])['settings'], 'key'),
         // Internal markers. The first one holds the pending setup link.
         'first_owner', 'legacy_source_sharing_reset', 'native_section_anchors_reindexed',
     ];

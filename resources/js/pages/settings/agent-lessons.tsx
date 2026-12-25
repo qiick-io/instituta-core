@@ -123,19 +123,27 @@ function ApplyBelow({
                 }
             />
             {overrideCount > 0 && (
-                <Button
-                    type="button"
-                    variant="outline"
-                    data-test="agent-lesson-apply"
-                    onClick={() => {
-                        setError(null);
-                        setIsOpen(true);
-                    }}
-                >
-                    {t(`settings.agentLessons.${context}.action`, {
-                        name: scope.name,
-                    })}
-                </Button>
+                <Field className="items-start">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        aria-describedby="agent_lesson_apply-hint"
+                        data-test="agent-lesson-apply"
+                        onClick={() => {
+                            setError(null);
+                            setIsOpen(true);
+                        }}
+                    >
+                        {t(`settings.agentLessons.${context}.action`, {
+                            name: scope.name,
+                        })}
+                    </Button>
+                    <FieldDescription id="agent_lesson_apply-hint">
+                        {t(`settings.agentLessons.${context}.hint`, {
+                            count: overrideCount,
+                        })}
+                    </FieldDescription>
+                </Field>
             )}
             <ConfirmDestructiveDialog
                 open={isOpen}
@@ -171,7 +179,12 @@ function LessonSettingsForm({ lessons }: { lessons: AgentLessonSettings }) {
                     className="space-y-12"
                     noValidate
                 >
-                    {({ errors, processing, recentlySuccessful }) => (
+                    {({
+                        errors,
+                        processing,
+                        recentlySuccessful,
+                        clearErrors,
+                    }) => (
                         <>
                             <div className="space-y-6">
                                 <Heading
@@ -195,6 +208,7 @@ function LessonSettingsForm({ lessons }: { lessons: AgentLessonSettings }) {
                                     values={values}
                                     setValues={setValues}
                                     errors={errors}
+                                    clearErrors={clearErrors}
                                 />
                             </div>
 

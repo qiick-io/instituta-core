@@ -398,8 +398,8 @@ A new lesson draft returns `quota_exceeded` at any of these limits, with or with
 | --- | --- |
 | Drafts in 24 hours, per credential in one product | Product setting `agent_lesson_daily_draft_limit`, 3 by default |
 | Open drafts, per submitter or key issuer in one product | 5 |
-| Drafts in 24 hours, per submitter or key issuer in all products | 10 |
-| Drafts in 24 hours, per organisation | 20 |
+| Drafts in 24 hours, per submitter or key issuer in all products | Organisation setting `agent_lesson_person_draft_limit`, 10 by default, at most 50 |
+| Drafts in 24 hours, per organisation | Organisation setting `agent_lesson_organisation_draft_limit`, 20 by default, at most 100 |
 
 The prose filter rejects known patterns such as overt policy overrides and role markers. It also refuses words that mix Latin letters with Cyrillic or look-alike Greek ones, blank Braille patterns and private-use characters. Whole words in another script are fine. It also refuses a credential quoted inside a sentence, such as `API_KEY=…`, `password: …` or a bearer token. API keys of Instituta, Excubia, Signaculum and Externa and common vendor tokens are refused in every proposal. Mask the value as `[redacted]` or `***`. Mandatory human review is the security boundary for the lesson's meaning. See the [lesson capture threat model](threat-model.md#agent-lesson-capture).
 
@@ -622,6 +622,7 @@ It returns `kind`, `id` (null for an area), `name`, `slug`, `previous_name`, `al
 | Settings | The creator also needs |
 |---|---|
 | `is_agent_lesson_capture_enabled`, `is_agent_lesson_recall_enabled`, the draft switch of each signal, `agent_lesson_daily_draft_limit` | To be an owner of the product, or of the whole organisation for a client or the organisation, as on the settings page |
+| `agent_lesson_person_draft_limit`, `agent_lesson_organisation_draft_limit` | To be an owner of the whole organisation. Only with `organisation_id` |
 | `default_language`, `default_appearance`, `theme_preset` | Super-admin |
 | `activity_retention_days`, `activity_keep_latest`, `activity_max_rows` | Super-admin. **Only the same or more.** `null` for `activity_max_rows` means no limit and is the most. |
 
