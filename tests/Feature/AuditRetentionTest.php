@@ -12,6 +12,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\WithConsoleEvents;
+use Illuminate\Support\Env;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
@@ -91,6 +92,33 @@ it('removes the visitor details from kept entries past the longer of the maximum
     }
     expect(app(ActivityRetentionService::class)->lastPurge())->toMatchArray(['deletedRows' => 0, 'clearedRows' => 2]);
 })->with(['the 730 days' => [365, 700, 760], 'a longer maximum age' => [1000, 900, 1100]]);
+
+it('keeps the visitor details of old entries only when AUDIT_KEEP_VISITOR_DETAILS is true', function (?string $value, array $remaining): void {
+    $environment = Env::getRepository();
+    if ($value !== null) {
+        $environment->set('AUDIT_KEEP_VISITOR_DETAILS', $value);
+    }
+
+    try {
+        config(['audit.retention' => (require config_path('audit.php'))['retention']]);
+    } finally {
+        $environment->clear('AUDIT_KEEP_VISITOR_DETAILS');
+    }
+    app(SettingsRepositoryService::class)->save(['activity_max_rows' => null]);
+    loggedActivity('auth', 760);
+    DB::table('activity_log')->where('description', 'auth-760')->update(['properties' => json_encode([
+        'ip' => '192.0.2.1', 'user_agent' => 'Browser', 'identifier' => 'typed-name', 'reason' => 'kept',
+    ])]);
+
+    app(PurgeActivityAction::class)->execute();
+
+    $properties = DB::table('activity_log')->where('description', 'auth-760')->value('properties');
+    expect(array_keys(json_decode((string) $properties, true)))->toEqualCanonicalizing($remaining);
+})->with([
+    'unset' => [null, ['reason']],
+    'false' => ['false', ['reason']],
+    'true' => ['true', ['ip', 'user_agent', 'identifier', 'reason']],
+]);
 
 it('gives no preview when the count fails, and restores the configuration', function (): void {
     $configured = config('audit');
