@@ -2567,7 +2567,7 @@
                 "reason": {
                     "permission": "Du darfst diese Änderung nicht vornehmen.",
                     "changed": "Hat sich geändert, seit dein Agent es vorbereitet hat.",
-                    "high_risk_alone": "Diese Änderung braucht eine eigene Liste.",
+                    "high_risk_alone": "Der Eintrag hat ein hohes Risiko und braucht deshalb eine eigene Liste. Wähle nur diesen Eintrag aus.",
                     "forbidden": "Du darfst diese Änderung nicht vornehmen.",
                     "invalid_change": "Diese Änderung ist nicht mehr möglich.",
                     "own_access": "Deine eigenen Rollen kannst du hier nicht ändern.",
