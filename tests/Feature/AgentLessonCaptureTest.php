@@ -190,7 +190,7 @@ it('delivers zero expired or changed lessons on the next live and historical req
         'evidence_visibility' => Item::query()->whereKey($this->evidence['item_id'])->update(['visibility' => VisibilityEnum::Restricted->value]),
         'evidence_withdrawal' => DB::table('item_revisions')->where('id', $this->evidence['revision_id'])->update(['withdrawn_at' => now()]),
         'policy' => Item::factory()->for($this->source)->create([
-            'company_id' => $this->company->id, 'product_id' => $this->product->id, 'area' => 'rules',
+            'company_id' => $this->company->id, 'product_id' => $this->product->id, 'area' => 'notes',
             'type' => 'rule', 'status' => 'active', 'trust_level' => TrustLevelEnum::Authoritative,
         ]),
     };
@@ -252,7 +252,7 @@ it('preserves a signed approval during rotation until the previous app key is re
 
 it('keeps approvals of the previous release when a sync adds derived tags, and drops them when the rule changes', function (string $fields, string $change): void {
     $vault = storage_path('framework/testing/lesson-rules-'.uniqid());
-    $rule = static fn (string $extra): string => "---\ntype: rule\nseverity: must\n{$extra}---\n\n# State return eligibility\n\nCheck it first. #returns\n";
+    $rule = static fn (string $extra): string => "---\ntype: rule\narea: notes\nseverity: must\n{$extra}---\n\n# State return eligibility\n\nCheck it first. #returns\n";
     try {
         File::ensureDirectoryExists($vault.'/rules');
         File::put($vault.'/rules/returns.md', $rule($fields));
@@ -339,6 +339,71 @@ it('keeps evidence of the previous release when a sync adds derived data, and dr
     'access' => ['weight: 1.5', "weight: 1.5\nvisibility: restricted"],
 ]);
 
+/** @param array<string, mixed> $fields */
+function lessonRule(array $fields = []): Item
+{
+    return Item::factory()->for(test()->source)->create([
+        'company_id' => test()->company->id, 'product_id' => test()->product->id, 'area' => 'release',
+        'type' => 'rule', 'severity' => 'should', 'status' => 'active', 'trust_level' => TrustLevelEnum::Authoritative, ...$fields,
+    ]);
+}
+
+it('keeps a lesson when an unrelated rule changes and withdraws it when a rule it depends on does', function (Closure $change): void {
+    $record = LessonEvidenceFixture::create($this->source, 'task-records/return-rule.md');
+    $cited = Item::query()->findOrFail($record['item_id']);
+    $cited->forceFill(['type' => 'rule', 'severity' => 'should', 'trust_level' => TrustLevelEnum::Authoritative, 'area' => 'returns', 'resolution_key' => 'returns.eligibility'])->save();
+    $unrelated = lessonRule(['resolution_key' => 'release.version']);
+    $lesson = approveLessonForRecall(['evidence' => [$this->evidence, $record]]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $task = ['q' => 'Check the return reply against the product help article.'];
+
+    $unrelated->forceFill(['content_hash' => hash('sha256', 'Changed'), 'severity' => 'must'])->save();
+    lessonRule();
+    $unrelated->delete();
+    lessonContext($task)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+
+    $change($cited);
+    lessonContext($task)->assertJsonPath('result.structuredContent.lessons', []);
+    lessonReviewSession();
+    $this->get(route('review.proposals.show', $lesson->proposal_id))
+        ->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'needs_review')->etc());
+})->with([
+    'the cited rule' => [fn (Item $cited) => $cited->forceFill(['severity' => 'must'])->save()],
+    'a new rule in the area of a record' => [fn () => lessonRule(['area' => 'returns'])],
+    'a new exception on the topic of the cited rule' => [fn () => lessonRule(['resolution_key' => 'returns.eligibility'])],
+]);
+
+it('keeps valid approvals of the previous release on the narrower terms and leaves withdrawn ones alone', function (): void {
+    $rule = lessonRule(['frontmatter' => ['product' => 'fleet', 'note' => 'Résumé']]);
+    $lesson = approveLessonForRecall([]);
+    $withdrawn = approveLessonForRecall(['situation' => 'Preparing a warehouse inventory handoff.', 'takeaway' => 'Count the pallets first.']);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $task = ['q' => 'Check the return reply against the product help article.'];
+
+    // The previous release signed every rule of the product into the approval.
+    $signed = DB::table('items')->join('sources', 'sources.id', '=', 'items.source_id')->where('items.id', $rule->id)->get([
+        'items.id', 'items.revision_generation', 'items.content_hash', 'items.visibility', 'items.frontmatter',
+        'items.severity', 'items.effective_date', 'items.applies_to', 'sources.trust_level as source_trust', 'sources.maximum_trust_level',
+        'sources.default_visibility', 'sources.scope_rewrite_id',
+    ])->all();
+    $sign = static fn (array $values): string => hash_hmac('sha256', json_encode($values, JSON_THROW_ON_ERROR), config()->string('app.key'));
+    $lesson->forceFill(['approval_fingerprint' => $sign([
+        $lesson->id, $lesson->proposal_id, $lesson->organisation_id, $lesson->product_id, $lesson->source_id,
+        $lesson->item_id, $lesson->native_revision_id, $lesson->approved_by_principal_id, $lesson->approved_at->getTimestamp(),
+        $lesson->scope, $lesson->activity_type, $lesson->outcome_kind, $lesson->situation, $lesson->what_happened,
+        $lesson->takeaway, $lesson->evidence, $lesson->expires_at->getTimestamp(), $sign($signed),
+    ])])->save();
+    $withdrawn->forceFill(['approval_fingerprint' => hash('sha256', 'Signed over an older rule')])->save();
+    lessonContext($task)->assertJsonPath('result.structuredContent.lessons', []);
+
+    (require database_path('migrations/2026_12_25_170000_bind_lesson_approvals_to_cited_rules.php'))->up();
+
+    expect($withdrawn->refresh()->approval_fingerprint)->toBe(hash('sha256', 'Signed over an older rule'));
+    $rule->forceFill(['content_hash' => hash('sha256', 'Changed')])->save();
+    lessonContext($task)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    lessonContext(['q' => 'Prepare the warehouse inventory handoff'])->assertJsonPath('result.structuredContent.lessons', []);
+});
+
 it('refuses inaccessible, duplicated and incorrectly pinned task records without revealing their details', function (): void {
     $sibling = Product::factory()->for($this->company)->create();
     $siblingSource = app(ProvisionNativeSourceAction::class)->execute($sibling, $this->owner);
@@ -389,7 +454,7 @@ it('delivers an approved lesson by exact read and follows only the rules of its 
     $read = fn (): TestResponse => lessonMcp(['id' => $lesson->item_id, 'anchor' => AgentLessonService::ANCHOR], tool: 'instituta_read');
     $rule = function (?array $appliesTo, array $frontmatter): string {
         $item = Item::factory()->for($this->source)->create([
-            'company_id' => $this->company->id, 'product_id' => $this->product->id, 'area' => 'rules', 'type' => 'rule', 'status' => 'active',
+            'company_id' => $this->company->id, 'product_id' => $this->product->id, 'area' => 'notes', 'type' => 'rule', 'status' => 'active',
             'trust_level' => TrustLevelEnum::Authoritative, 'applies_to' => $appliesTo, 'frontmatter' => $frontmatter,
         ]);
 
