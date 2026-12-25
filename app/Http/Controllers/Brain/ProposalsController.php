@@ -43,6 +43,7 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalDiffService;
 use App\Services\ProposalQueryService;
 use App\Services\ProposalSummaryService;
+use App\Services\ReviewDecisionSetService;
 use App\Services\SessionPerimeterService;
 use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Http\RedirectResponse;
@@ -76,6 +77,7 @@ final class ProposalsController extends Controller
         private readonly AgentLessonEndingService $lessonEndings,
         private readonly LessonReviewScopeService $lessonScope,
         private readonly AgentLessonDecisionService $lessonDecisions,
+        private readonly ReviewDecisionSetService $decisionSets,
         private readonly AgentLessonCaseService $lessonCases,
     ) {}
 
@@ -103,6 +105,7 @@ final class ProposalsController extends Controller
             'similarLessonCounts' => $perimeter !== null && $status === ProposalStatusEnum::Open && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
                 ? $this->lessonGroups->similarCounts($perimeter)
                 : [],
+            'leftOut' => $perimeter === null ? [] : $this->decisionSets->leftOut($perimeter, $request->session()->get(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, [])),
             'pagination' => ['previous' => $page?->previousPageUrl(), 'next' => $page?->nextPageUrl()],
             'hasPerimeter' => $perimeter !== null,
             'statusFilter' => $status->value,
@@ -125,6 +128,7 @@ final class ProposalsController extends Controller
 
         return array_values(array_map(static fn (array $row): array => [
             ...$row, 'title' => $labels[$row['id']]['takeaway'] ?? $row['title'], 'product_name' => $labels[$row['id']]['product_name'] ?? null,
+            'is_text_hidden' => isset($labels[$row['id']]) && $labels[$row['id']]['takeaway'] === null,
         ], $rows));
     }
 

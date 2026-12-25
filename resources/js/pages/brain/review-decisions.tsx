@@ -13,6 +13,8 @@ import type {
     LessonAnswer,
     ReviewDecisionEntryData,
 } from '@/components/brain/review-decision-entry';
+import { LeftOutEntries } from '@/components/brain/left-out-entries';
+import type { LeftOutEntry } from '@/components/brain/left-out-entries';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Accordion } from '@/components/ui/accordion';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -37,6 +39,8 @@ type Props = {
         problem: 'access_lost' | 'key_inactive' | 'changed' | 'blocked' | null;
         entries: ReviewDecisionEntryData[];
     };
+    /** Rows this person selected that are not in the set. */
+    leftOut: LeftOutEntry[];
 };
 
 const DECISIONS = ['approve', 'reject', 'dismiss'] as const;
@@ -46,7 +50,7 @@ const DECISIONS = ['approve', 'reject', 'dismiss'] as const;
  * proposals they selected under Review. Everything here comes from
  * the server's own reading of each change. The agent's words appear only as its note.
  */
-export default function ReviewDecisions({ decisionSet }: Props) {
+export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
     const { t, i18n } = useTranslation();
     const { entries, state, problem } = decisionSet;
     const canConfirm = state === 'waiting' && problem === null;
@@ -232,6 +236,7 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                 scrollContent
             >
                 <div className="space-y-4">
+                    <LeftOutEntries entries={leftOut} hasList />
                     {notice ? (
                         <Alert
                             variant={
