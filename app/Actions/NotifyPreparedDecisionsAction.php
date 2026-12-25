@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\WebPushSubscription;
 use App\Notifications\DecisionsPreparedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\SettingsRepositoryService;
 use App\Services\WebPush\WebPushService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
@@ -26,16 +27,16 @@ final readonly class NotifyPreparedDecisionsAction
 
     private const int WINDOW_SECONDS = 3600;
 
-    public function __construct(private WebPushService $push, private ActivityEventLoggerService $audit) {}
+    public function __construct(private SettingsRepositoryService $settings, private WebPushService $push, private ActivityEventLoggerService $audit) {}
 
     public function execute(ReviewDecisionSet $set, User $person): DecisionNotificationEnum
     {
-        $phoneIds = $this->push->isAvailable()
-            ? WebPushSubscription::query()->useWritePdo()->where('user_id', $person->id)->orderBy('id')->pluck('id')->all()
-            : null;
+        $phoneIds = WebPushSubscription::query()->useWritePdo()->where('user_id', $person->id)->orderBy('id')->pluck('id')->all();
         $outcome = match (true) {
-            $phoneIds === null => DecisionNotificationEnum::Off,
+            ! $this->settings->isPushEnabled() => DecisionNotificationEnum::Off,
+            // Before the keys are read: without a phone there is nothing to create them for.
             $phoneIds === [] => DecisionNotificationEnum::NoDevice,
+            ! $this->push->isAvailable() => DecisionNotificationEnum::Off,
             ! RateLimiter::attempt('decision-push:'.$person->id, self::MAX_MESSAGES_PER_HOUR, static fn (): bool => true, self::WINDOW_SECONDS) => DecisionNotificationEnum::Limited,
             default => DecisionNotificationEnum::Queued,
         };

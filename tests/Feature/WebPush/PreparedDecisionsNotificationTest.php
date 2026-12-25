@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Notifications\DecisionsPreparedNotification;
 use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\InstitutaStepUpService;
+use App\Services\WebPush\VapidKeyService;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -142,9 +143,9 @@ it('tells the agent why no message was sent', function (string $expected, Closur
         registeredPhone($owner);
         app(SettingsRepositoryService::class)->setMany([SettingsRepositoryService::PUSH_ENABLED => false]);
     }],
-    'no keys' => ['off', function (User $owner): void {
+    'unreadable keys' => ['off', function (User $owner): void {
         registeredPhone($owner);
-        config(['instituta.web_push.public_key' => null]);
+        DB::table('settings')->where('key', VapidKeyService::SETTING_KEY)->update(['value' => json_encode('unreadable')]);
     }],
 ]);
 
