@@ -119,7 +119,7 @@ The Laravel AI live stream validates named providers before connecting, but the 
 
 A person can register a phone in **Settings → Profile → Phone notifications**, and Instituta then sends notifications to it with [Web Push](https://www.w3.org/TR/push-api/). A notification only opens a page. It never contains content from the brain and cannot approve anything.
 
-There is nothing to configure. Instituta creates the key pair that identifies it to the push services ([RFC 8292](https://www.rfc-editor.org/rfc/rfc8292)) the first time it is needed, and stores it encrypted with `APP_KEY` in the database. The private key is never shown. `APP_URL` is the contact address a push service sees.
+There is nothing to configure. Instituta creates the key pair that identifies it to the push services ([RFC 8292](https://www.rfc-editor.org/rfc/rfc8292)) the first time it is needed, and stores it encrypted with `APP_KEY` in the database. The private key is never shown. `APP_URL` is the contact address (the VAPID subject) in every message. It must be the public HTTPS address of the instance: Apple refuses messages when it uses `http` or `localhost`.
 
 - **On by default.** Nothing is sent until a person registers a phone. A super-admin can turn it off in **Settings → General → Phone notifications**.
 - **What it needs.** HTTPS, a running queue worker, and outbound HTTPS to `fcm.googleapis.com`, `*.push.apple.com`, `*.push.services.mozilla.com` and `*.notify.windows.com`. No other host is contacted. The phone must reach the instance itself.
