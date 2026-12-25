@@ -194,3 +194,52 @@ it('toggles structured tables from the keyboard and keeps a wide table scrollabl
 
     File::deleteDirectory($sourcePath);
 });
+
+it('shows a callout and an embedded image, and opens a linked section', function (string $scheme): void {
+    Queue::fake();
+    $sourcePath = storage_path('framework/testing/browser-obsidian-'.uniqid());
+    File::copyDirectory(base_path('tests/Unit/Brain/Fixtures/obsidian'), $sourcePath);
+    // Enough text above the linked section to make the page scroll.
+    File::append($sourcePath.'/projects/Launch plan.md', "\n## Last step\n\nThe end of the plan. ^last\n");
+    File::put($sourcePath.'/projects/Launch plan.md', str_replace('## Risks'."\n", str_repeat("Filler paragraph.\n\n", 80)."## Risks\n", File::get($sourcePath.'/projects/Launch plan.md')));
+    File::append($sourcePath.'/Home.md', "\nGo to [[Launch plan#^last|the last step]].\n");
+
+    $organisation = Organisation::factory()->create();
+    $source = app(SourceRegistryService::class)->add($organisation, 'Browser fixture', SourceProviderEnum::Local, localPath: $sourcePath, isShared: true);
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $owner = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $this->actingAs($owner);
+
+    $pending = visit(route('explorer.show', Item::query()->where('path', 'Home.md')->sole()->id, absolute: false));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    // Below the outline breakpoint, so the accessibility check covers the text and not the neighbourhood graph.
+    $page->resize(1200, 900)
+        ->assertSee('Check the date')
+        ->assertVisible('[data-callout="warning"]')
+        ->assertDontSee('Ask the team.')
+        ->click('summary:has-text("More help")')
+        ->assertSee('Ask the team.')
+        ->assertVisible('a[data-embed="card"]')
+        ->assertScript('document.querySelector("article img").naturalWidth', 240)
+        ->assertScript('getComputedStyle(document.querySelector("[data-callout=warning]")).backgroundColor !== getComputedStyle(document.querySelector("[data-callout=info]")).backgroundColor')
+        ->assertNoAccessibilityIssues()
+        ->screenshot(filename: 'obsidian-'.$scheme);
+
+    $page->click('a:has-text("the last step")')
+        ->assertSee('The end of the plan.')
+        ->assertScript(<<<'JS'
+            () => new Promise((resolve) => {
+                const check = (attempts) => {
+                    const box = document.getElementById('launch-plan/last-step')?.getBoundingClientRect();
+                    const isInView = box !== undefined && box.top >= 0 && box.top < window.innerHeight;
+                    isInView || attempts === 0 ? resolve(isInView) : setTimeout(() => check(attempts - 1), 100);
+                };
+                check(30);
+            })
+            JS)
+        ->assertNoJavaScriptErrors();
+
+    File::deleteDirectory($sourcePath);
+})->with(['light', 'dark']);

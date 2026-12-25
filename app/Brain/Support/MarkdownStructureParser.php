@@ -10,6 +10,7 @@ use App\Brain\Data\SectionData;
 use App\Brain\Enums\BlockTypeEnum;
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
+use League\CommonMark\Extension\CommonMark\Node\Block\BlockQuote;
 use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use League\CommonMark\Extension\CommonMark\Node\Block\Heading;
 use League\CommonMark\Extension\CommonMark\Node\Block\ListBlock;
@@ -40,12 +41,13 @@ final class MarkdownStructureParser
     }
 
     /**
-     * @return array{sections: list<SectionData>, edges: list<LinkEdgeData>, issues: list<array{path: string, code: string, message: string}>, superseded_by: string|null}
+     * @return array{sections: list<SectionData>, edges: list<LinkEdgeData>, issues: list<array{path: string, code: string, message: string}>, superseded_by: string|null, tags: list<string>}
      */
     public function parse(string $body, string $path): array
     {
         $document = $this->parser->parse($body);
         $headings = $this->headings($document);
+        $tags = $this->inlineTags($document);
 
         $sections = [];
         $edges = [];
@@ -135,6 +137,16 @@ final class MarkdownStructureParser
                 $currentBlocks,
                 $pendingText,
             );
+
+            $callout = $child instanceof BlockQuote ? ObsidianSyntaxParser::detachCallout($child) : null;
+            if ($callout !== null) {
+                $this->flushPendingText($pendingText, $currentBlocks);
+                $currentBlocks[] = new BlockData(BlockTypeEnum::Callout, [
+                    'kind' => $callout['kind'],
+                    'title' => $callout['title'],
+                    'text' => implode("\n\n", array_filter(array_map(fn (Node $part): string => trim($this->nodeSourceHint($part)), [...$child->children()]))),
+                ]);
+            }
         }
 
         $this->flushSection(
@@ -150,11 +162,11 @@ final class MarkdownStructureParser
         $this->recordSectionStart($sections, $sectionStartLines, $currentStartLine);
         $sections = $this->withSourceMarkdown($sections, $sectionStartLines, $body);
 
-        foreach ($this->wikiLinks($body) as $target) {
+        foreach ($this->wikiLinks($body) as [$target, $relation]) {
             $edges[] = new LinkEdgeData(
                 fromPath: $path,
                 target: $target,
-                relation: 'links_to',
+                relation: $relation,
             );
         }
 
@@ -163,6 +175,7 @@ final class MarkdownStructureParser
             'edges' => $this->uniqueEdges($edges),
             'issues' => $issues,
             'superseded_by' => $successor,
+            'tags' => $tags,
         ];
     }
 
@@ -488,14 +501,40 @@ final class MarkdownStructureParser
     }
 
     /**
-     * @return list<string>
+     * `![[Target]]` embeds and `[[Target]]` links. A link to a heading of the same note is not an edge.
+     *
+     * @return list<array{string, 'embeds'|'links_to'}>
      */
     private function wikiLinks(string $body): array
     {
-        preg_match_all('/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/', $body, $matches);
-        $targets = $matches[1];
+        preg_match_all('/(!?)\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/', $body, $matches, PREG_SET_ORDER);
+        $links = [];
 
-        return array_values(array_unique(array_map(trim(...), $targets)));
+        foreach ($matches as [, $mark, $target]) {
+            $target = trim($target);
+            if (! str_starts_with($target, '#')) {
+                $links[] = [$target, $mark === '!' ? 'embeds' : 'links_to'];
+            }
+        }
+
+        return $links;
+    }
+
+    /**
+     * Tags in prose. Code is left out, and each block is read alone so that text of two blocks never joins.
+     *
+     * @return list<string>
+     */
+    private function inlineTags(Node $document): array
+    {
+        $tags = [];
+        $this->walk($document, function (Node $node) use (&$tags): void {
+            if ($node instanceof Paragraph || $node instanceof Heading) {
+                array_push($tags, ...ObsidianSyntaxParser::tags($this->plainText($node, includeCode: false)));
+            }
+        });
+
+        return array_values(array_unique($tags));
     }
 
     /**

@@ -33,6 +33,12 @@ final class BrainReader
 {
     private const SUPPORTED_MANIFEST_VERSION = 1;
 
+    /** Files that people expect to find in the brain, reported instead of ignored. */
+    private const array UNSUPPORTED_EXTENSIONS = [
+        'canvas' => 'unsupported:obsidian-canvas',
+        'base' => 'unsupported:obsidian-base',
+    ];
+
     /** @var list<BrainAdapterContract> */
     private array $adapters;
 
@@ -135,6 +141,13 @@ final class BrainReader
             }
 
             if (AssetReader::isSidecar($relative) || $relative === 'instituta.json') {
+                continue;
+            }
+
+            $unsupported = self::UNSUPPORTED_EXTENSIONS[PathHelper::extension($relative)] ?? null;
+            if ($unsupported !== null) {
+                $skipped[] = new SkippedFileData($reportPath, $unsupported);
+
                 continue;
             }
 

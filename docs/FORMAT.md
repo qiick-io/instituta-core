@@ -89,7 +89,8 @@ Native and Basic Memory notes use YAML frontmatter. Recognised fields (all optio
 | `sections` | Map from section anchor to `status` and optional `superseded_by`. A section successor may use `stable_key#anchor`. A section cannot override an inactive item. |
 | `canonical_key` | Stable key of the canonical note for a mirror. Search checks section text and scope before merging the two results. |
 | `product` | Product slug or UUID that narrows an accessible parent note to a product. Omit it or use `fleet` for a fleet default in an organisation or company source. Sync reports an `unregistered_product` warning for a selector with no matching product in the source's organisation or company scope. |
-| `tags` | List of strings |
+| `tags` | List of strings, or one comma-separated string. See [Obsidian vaults](#81-obsidian-vaults) for tags in the text |
+| `aliases` | Other names for the note, as a list or one comma-separated string. Wiki-links and search find the note by them |
 | `severity` | `must`, `should`, or `may` for a rule |
 | `applies_to` | Optional map of `products` (product UUIDs), `paths` (source-relative globs), `languages` and `tasks`. Each value is a list of strings. |
 | `relations` | Optional list of explicit edges with `relation` and `target` |
@@ -141,6 +142,7 @@ Markdown bodies are split on headings. Each section has:
 | `table` | Narrative table (rendered as UI table) |
 | `data-table` | Reference to a structured table key (§6) |
 | `code` | Language + source |
+| `callout` | `kind` in lower case (`note`, `warning`, `tip`, or any other word), `title` or null, and `text` |
 
 ## 6. Structured tables
 
@@ -187,6 +189,26 @@ The graph is **derived from the filesystem** at each sync, not hand-edited in th
 - Unresolved targets keep `target` text and nullable `to_item_id` until a later sync resolves them.
 - Plain links and embedded assets create derived `links_to` and `embeds` edges.
 - Native frontmatter `relations` can name a target path or stable key. The closed vocabulary is `links_to`, `embeds`, `supersedes`, `implements`, `applies_to`, `contradicts`, `depends_on`, `references`, `clarifies` and `related`. Unknown explicit predicates are reported and skipped. Graph payloads identify edge `origin` as `explicit` or `derived`.
+
+### 8.1 Obsidian vaults
+
+An Obsidian vault works as a source as it is. The `markdown`, `instituta` and `basic-memory` adapters read this syntax:
+
+| Syntax | Behaviour |
+|---|---|
+| `[[Note]]`, `[[Note\|label]]` | A `links_to` edge. The target is a path, title, stable key, file name or alias, in any letter case. A title or file name wins over an alias |
+| `![[Note]]`, `![[image.png]]` | An `embeds` edge. The reading view shows an image, and a card that links to any other file. Text of an embedded note is not copied in. A display size such as `\|300` is ignored |
+| `![[image.png]]` in any folder | A bare attachment name matches a file with that name anywhere in the source. A file at the same relative path comes first, then the first match |
+| `[[Note#Heading]]`, `[[Note#Parent#Heading]]`, `[[Note#^block-id]]` | The edge keeps the full target. The reading view opens the section, and graph edges give its anchor as `to_section`. If no section matches, the link opens the note |
+| `[[#Heading]]` | A link inside the same note, without an edge |
+| `^block-id` at the end of a line | Hidden in the reading view |
+| `aliases` | See [frontmatter](#42-frontmatter-yaml) |
+| `tags` and `#tag`, `#area/topic` in the text | All become tags of the item, as written. Tags in code are left out, and a tag needs a character that is not a digit. The index lists them under the `all_tags` frontmatter key |
+| `> [!kind] Title`, with `+` or `-` | A callout in the reading view and a `callout` block (§5.1). `+` and `-` make it foldable |
+
+The `body` of a note's first section ends with its aliases and frontmatter tags, so search finds them. The `markdown` of the section stays as written.
+
+Not read: `.obsidian/` and `.trash/` (§2.1), canvas files (`unsupported:obsidian-canvas`) and Bases files (`unsupported:obsidian-base`). The sync report lists each one. Dataview queries and the syntax of community plugins stay plain text. Proposals write plain markdown.
 
 ## 9. Adapters
 

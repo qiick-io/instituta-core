@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Brain\Readers\AssetReader;
 use App\Brain\Support\IndexStringService;
+use App\Brain\Support\ObsidianSyntaxParser;
+use Illuminate\Support\Str;
+use League\CommonMark\Extension\CommonMark\Node\Block\BlockQuote;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\GithubFlavoredMarkdownConverter;
@@ -25,8 +29,9 @@ final class SectionHtmlRendererService
 
     /**
      * @param  array<string, string>  $urlsByLinkTarget  Link targets as the sync stored them (`[[Title]]` text or a relative path), mapped to the reading URL of the item they resolved to.
+     * @param  array<string, string>  $anchorsByLinkTarget  Section anchors for link targets that name a heading or a block.
      */
-    public function render(?string $markdown, array $urlsByLinkTarget = []): string
+    public function render(?string $markdown, array $urlsByLinkTarget = [], array $anchorsByLinkTarget = []): string
     {
         if ($markdown === null || trim($markdown) === '') {
             return '';
@@ -34,16 +39,24 @@ final class SectionHtmlRendererService
 
         $markdown = preg_replace('/\A#{1,6}[^\n]*\n?/', '', ltrim($markdown, "\n")) ?? $markdown;
         $markdown = self::withoutComments($markdown);
-        $markdown = $this->replaceWikiLinks($markdown, $urlsByLinkTarget);
+        // Marks the cards of this render until the document is parsed. A note cannot write a marker it cannot guess.
+        $cardPrefix = '/embed-card-'.Str::random(32).':';
+        $markdown = self::outsideFences($markdown, fn (string $prose): string => $this->replaceWikiLinks(
+            ObsidianSyntaxParser::withoutBlockMarkers($prose), $urlsByLinkTarget, $anchorsByLinkTarget, $cardPrefix,
+        ));
 
         $environment = $this->converter()->getEnvironment();
         $document = (new MarkdownParser($environment))->parse($markdown);
         foreach (iterator_to_array($document->iterator(), preserve_keys: false) as $node) {
+            if ($node instanceof BlockQuote) {
+                $node->data->set(CalloutRendererService::DATA_KEY, ObsidianSyntaxParser::detachCallout($node));
+            }
+
             if (! $node instanceof Image) {
                 continue;
             }
 
-            $url = self::resolvedUrl($node->getUrl(), $urlsByLinkTarget) ?? $node->getUrl();
+            $url = self::resolvedUrl($node->getUrl(), $urlsByLinkTarget, $anchorsByLinkTarget) ?? $node->getUrl();
             if (preg_match('~\A/brain-assets/[a-f0-9-]{36}\z~i', $url) === 1) {
                 $node->setUrl($url);
 
@@ -51,8 +64,13 @@ final class SectionHtmlRendererService
             }
 
             // Requiring a click prevents a Markdown author from observing which readers open the page.
-            $link = new Link($url, $node->getTitle());
+            $isCard = str_starts_with($url, $cardPrefix);
+            $link = new Link($isCard ? substr($url, strlen($cardPrefix)) : $url, $node->getTitle());
             $link->data->set('attributes/rel', 'noreferrer');
+            if ($isCard) {
+                $link->data->set('attributes/data-embed', 'card');
+            }
+
             foreach ($node->children() as $child) {
                 $link->appendChild($child);
             }
@@ -61,9 +79,9 @@ final class SectionHtmlRendererService
         $html = (string) (new HtmlRenderer($environment))->renderDocument($document);
 
         // Use the original markup to recover fragments even when the indexed target was shortened.
-        $html = preg_replace_callback('/\b(href)="([^"]*)"/', static function (array $matches) use ($urlsByLinkTarget): string {
+        $html = preg_replace_callback('/\b(href)="([^"]*)"/', static function (array $matches) use ($urlsByLinkTarget, $anchorsByLinkTarget): string {
             $target = html_entity_decode($matches[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            $url = self::resolvedUrl($target, $urlsByLinkTarget);
+            $url = self::resolvedUrl($target, $urlsByLinkTarget, $anchorsByLinkTarget);
 
             if ($url === null && str_starts_with($target, '#')) {
                 $fragment = rawurldecode(substr($target, 1));
@@ -84,6 +102,12 @@ final class SectionHtmlRendererService
      */
     public static function withoutComments(string $markdown): string
     {
+        return self::outsideFences($markdown, static fn (string $prose): string => preg_replace('/<!--.*?-->[ \t]*\n?/s', '', $prose) ?? $prose);
+    }
+
+    /** @param  callable(string): string  $change */
+    private static function outsideFences(string $markdown, callable $change): string
+    {
         $parts = preg_split('/(^(?:```|~~~)[^\n]*$)/m', $markdown, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$markdown];
         $inFence = false;
 
@@ -95,7 +119,7 @@ final class SectionHtmlRendererService
             }
 
             if (! $inFence) {
-                $parts[$index] = preg_replace('/<!--.*?-->[ \t]*\n?/s', '', $part) ?? $part;
+                $parts[$index] = $change($part);
             }
         }
 
@@ -128,24 +152,43 @@ final class SectionHtmlRendererService
 
     /**
      * `[[Target]]` and `[[Target|Label]]` become markdown links when the target resolved, their
-     * label as plain text otherwise.
+     * label as plain text otherwise. `![[Target]]` shows an image, or a card that links to anything
+     * else. Inline code stays as written.
      *
      * @param  array<string, string>  $urlsByLinkTarget
+     * @param  array<string, string>  $anchorsByLinkTarget
      */
-    private function replaceWikiLinks(string $markdown, array $urlsByLinkTarget): string
+    private function replaceWikiLinks(string $markdown, array $urlsByLinkTarget, array $anchorsByLinkTarget, string $cardPrefix): string
     {
-        return preg_replace_callback('/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/', static function (array $matches) use ($urlsByLinkTarget): string {
-            $target = trim($matches[1]);
-            $label = trim($matches[2] ?? '') !== '' ? trim($matches[2]) : trim(explode('#', $target, 2)[0]);
-            $escapedLabel = str_replace(['[', ']'], ['\[', '\]'], $label);
-            $url = self::resolvedUrl($target, $urlsByLinkTarget, shouldMatchBase: true);
+        return preg_replace_callback('/(`+)(?!`)(?:(?!\n\h*\n).)*?(?<!`)\1(?!`)(*SKIP)(*F)|(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/s', static function (array $matches) use ($urlsByLinkTarget, $anchorsByLinkTarget, $cardPrefix): string {
+            $isEmbed = $matches[2] === '!';
+            $target = trim($matches[3]);
+            [$base, $fragment] = [...explode('#', $target, 2), ''];
+            $label = trim($matches[4] ?? '');
+            // An embed's label can be a display size (`|300` or `|300x200`), which is not a name.
+            if ($label === '' || ($isEmbed && preg_match('/\A\d+(?:x\d+)?\z/', $label) === 1)) {
+                $label = trim($base) !== '' ? trim($base) : ltrim($fragment, '^');
+            }
 
-            return $url === null ? $escapedLabel : '['.$escapedLabel.']('.$url.')';
+            $escapedLabel = str_replace(['[', ']'], ['\[', '\]'], $label);
+            $url = $base === '' && isset($anchorsByLinkTarget[$target])
+                ? '#'.self::encodeFragment($anchorsByLinkTarget[$target])
+                : self::resolvedUrl($target, $urlsByLinkTarget, $anchorsByLinkTarget, shouldMatchBase: true);
+
+            return match (true) {
+                $url === null => $escapedLabel,
+                ! $isEmbed => '['.$escapedLabel.']('.$url.')',
+                str_starts_with(AssetReader::mimeType($base) ?? '', 'image/') => '!['.$escapedLabel.']('.explode('#', $url)[0].')',
+                default => '!['.$escapedLabel.']('.$cardPrefix.$url.')',
+            };
         }, $markdown) ?? $markdown;
     }
 
-    /** @param  array<string, string>  $urlsByLinkTarget */
-    private static function resolvedUrl(string $target, array $urlsByLinkTarget, bool $shouldMatchBase = false): ?string
+    /**
+     * @param  array<string, string>  $urlsByLinkTarget
+     * @param  array<string, string>  $anchorsByLinkTarget
+     */
+    private static function resolvedUrl(string $target, array $urlsByLinkTarget, array $anchorsByLinkTarget, bool $shouldMatchBase = false): ?string
     {
         $parts = explode('#', $target, 2);
         $base = $parts[0];
@@ -157,7 +200,7 @@ final class SectionHtmlRendererService
             return $url;
         }
 
-        return $url.'#'.self::encodeFragment(IndexStringService::fit(rawurldecode($fragment)));
+        return $url.'#'.self::encodeFragment($anchorsByLinkTarget[IndexStringService::fit($target)] ?? IndexStringService::fit(rawurldecode($fragment)));
     }
 
     private static function encodeFragment(string $fragment): string
@@ -167,10 +210,15 @@ final class SectionHtmlRendererService
 
     private function converter(): GithubFlavoredMarkdownConverter
     {
-        return $this->converter ??= new GithubFlavoredMarkdownConverter([
-            'html_input' => 'escape',
-            'allow_unsafe_links' => false,
-            'max_nesting_level' => 50,
-        ]);
+        if ($this->converter === null) {
+            $this->converter = new GithubFlavoredMarkdownConverter([
+                'html_input' => 'escape',
+                'allow_unsafe_links' => false,
+                'max_nesting_level' => 50,
+            ]);
+            $this->converter->getEnvironment()->addRenderer(BlockQuote::class, new CalloutRendererService, 10);
+        }
+
+        return $this->converter;
     }
 }
