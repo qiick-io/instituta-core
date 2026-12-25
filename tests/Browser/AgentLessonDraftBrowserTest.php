@@ -70,7 +70,8 @@ it('reviews similar drafts individually and allows removal after an origin disap
     $this->identityProof('recent');
     $pending = visit(route('review.proposals.show', $proposals[0], absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
-    $page->assertSee('Drafted by an agent from: reopened ticket.')
+    $page->assertSee('Drafted from')
+        ->assertSee('reopened ticket')
         ->assertSee('Reported from 2 separate tasks.')
         ->assertSee('1 similar draft waiting for review')
         ->assertSee('Link the current article in the reply.')

@@ -1579,8 +1579,8 @@
                 "recallEvidenceUnavailable": "I record delle attività fissati non sono disponibili nel tuo perimetro di accesso attuale.",
                 "recallLegacy": "Questa approvazione precede i record fissati. Invia una nuova bozza con record delle attività aggiornati.",
                 "recallSuspended": "Il richiamo della lezione è sospeso.",
-                "hidden": "Il testo è nascosto perché non puoi leggere la scheda dell’attività da cui proviene. Solo chi può leggerla può esaminare questa lezione.",
-                "draftedFrom": "Bozza creata da un agente a partire da: {{signal}}.",
+                "hidden": "Il testo è nascosto perché il record dell’attività da cui proviene è stato eliminato o perché non puoi leggerlo. Se il record è stato eliminato, la lezione si può solo rifiutare.",
+                "hiddenBadge": "Da decidere nella sua pagina",
                 "signals": {
                     "user_correction": "correzione di un utente",
                     "reopened_ticket": "ticket riaperto",
@@ -1632,8 +1632,8 @@
                     "close": "Chiudi la lezione",
                     "report": "Segnala la contraddizione",
                     "ended": {
-                        "promoted_to_rule": "Una regola ha sostituito questa lezione. Non viene più inviata. Chiusa il (UTC):",
-                        "fixed_at_source": "La causa è stata corretta all'origine. Questa lezione non viene più inviata. Chiusa il (UTC):"
+                        "promoted_to_rule": "Una regola ha sostituito questa lezione. Non viene più inviata. Chiusa il:",
+                        "fixed_at_source": "La causa è stata corretta all'origine. Questa lezione non viene più inviata. Chiusa il:"
                     },
                     "soleReviewer": "Chiusa dall'unico revisore possibile, senza il requisito di un secondo operatore.",
                     "how": "Come si chiude",
@@ -1648,6 +1648,29 @@
                 "resume": {
                     "open": "Riprendi il richiamo",
                     "description": "Riprendendo il richiamo approvi di nuovo la lezione, che gli agenti possono ricevere."
+                },
+                "signal": "Origine della bozza",
+                "decision": "La tua decisione",
+                "expiresWhen": "Scade {{when}}",
+                "expiredWhen": "Scaduta {{when}}",
+                "recallState": {
+                    "available": "Richiamo attivo",
+                    "disabled": "Richiamo disattivato",
+                    "ended": "Chiusa",
+                    "expired": "Scaduta",
+                    "legacy": "Serve una nuova bozza",
+                    "suspended": "Richiamo sospeso",
+                    "needs_review": "Serve una nuova revisione",
+                    "evidence_unavailable": "Record non disponibili"
+                },
+                "history": {
+                    "title": "Cronologia",
+                    "proposed": "Proposta",
+                    "approved": "Approvata",
+                    "deliveries": "Invii agli agenti",
+                    "repeats": "Ripetizioni segnalate",
+                    "newMistakes": "Nuovi errori segnalati",
+                    "technical": "Dettagli tecnici"
                 }
             },
             "citationsHeading": "Fonti citate",
@@ -2616,14 +2639,16 @@
                 "four_eyes": "È stata proposta con una tua chiave. Deve decidere un’altra persona.",
                 "permission": "Non puoi decidere questa proposta.",
                 "expired": "È scaduta. Si può solo rifiutare.",
-                "high_risk_alone": "Rischio alto. Va decisa da sola, in un elenco a parte.",
+                "high_risk_alone": "Ha un rischio alto, quindi richiede un elenco a parte. Seleziona solo questa voce.",
                 "forbidden": "La modifica non può più essere applicata con gli accessi attuali, per esempio perché la chiave che l’ha proposta è stata revocata.",
                 "stale_base": "Il documento è cambiato nel frattempo.",
                 "other": "La voce non è stata applicata e resta aperta. Aprila in Revisione per i dettagli.",
-                "change_unavailable": "Instituta non può mostrare qui la modifica completa. Decidila nella pagina della proposta o nel repository.",
+                "change_unavailable": "La modifica completa non si può mostrare in un elenco. Decidila nella sua pagina o nel repository.",
+                "lesson_record_deleted": "Il record dell’attività da cui proviene questa lezione è stato eliminato. Il testo è nascosto, quindi nessuno può più approvarla. Puoi solo rifiutarla nella sua pagina.",
+                "lesson_record_unavailable": "Un record dell’attività su cui si basa questa lezione è stato modificato o rimosso, oppure non puoi leggerlo. La lezione non si può controllare in un elenco. La sua pagina mostra cosa puoi ancora fare.",
                 "lesson_issuer": "La tua chiave ha proposto questa lezione e un’altra persona può approvarla. Puoi comunque rifiutarla.",
-                "conflicting_change": "Un’altra voce dell’elenco modifica lo stesso documento.",
-                "too_many_documents": "L’elenco conterrebbe più di 20 documenti. Selezionane di meno."
+                "conflicting_change": "Un’altra voce selezionata modifica lo stesso documento. Decidi prima quella.",
+                "too_many_documents": "Un elenco contiene al massimo 20 documenti. Seleziona di nuovo questa voce nel prossimo elenco."
             },
             "admin": {
                 "title": "Conferma modifiche",
@@ -2644,7 +2669,7 @@
                 "reason": {
                     "permission": "Non puoi fare questa modifica.",
                     "changed": "Cambiato da quando il tuo agente l’ha preparato.",
-                    "high_risk_alone": "Questa modifica richiede un elenco a parte.",
+                    "high_risk_alone": "Ha un rischio alto, quindi richiede un elenco a parte. Seleziona solo questa voce.",
                     "forbidden": "Non puoi fare questa modifica.",
                     "invalid_change": "Questa modifica non è più possibile.",
                     "own_access": "Qui non puoi modificare i tuoi ruoli.",
@@ -2719,8 +2744,19 @@
         },
         "bulk": {
             "approve": "Approva",
-            "reject": "Rifiuta",
-            "failed": "Nessun elenco creato. Queste voci non si possono decidere insieme:"
+            "reject": "Rifiuta"
+        },
+        "leftOut": {
+            "title_one": "{{count}} voce selezionata non è in questo elenco",
+            "title_other": "{{count}} voci selezionate non sono in questo elenco",
+            "title_many": "{{count}} di voci selezionate non sono in questo elenco",
+            "noListTitle_one": "Nessun elenco creato. La voce selezionata non si può decidere qui",
+            "noListTitle_other": "Nessun elenco creato. Nessuna delle voci selezionate si può decidere qui",
+            "noListTitle_many": "Nessun elenco creato. Nessuna delle voci selezionate si può decidere qui",
+            "lesson": "Lezione per {{product}} del {{date}}, testo nascosto",
+            "unknown": "Una voce che non puoi più vedere",
+            "open": "Apri e decidi",
+            "openLabel": "Apri e decidi: {{name}}"
         }
     },
     "groups": {

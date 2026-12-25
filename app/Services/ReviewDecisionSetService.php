@@ -44,6 +44,9 @@ final readonly class ReviewDecisionSetService
 {
     public const int MAX_WAITING_SETS = 3;
 
+    /** Reasons by proposal ID, for the page that opens after a person selected rows. */
+    public const string LEFT_OUT_SESSION_KEY = 'review_left_out';
+
     private const int GAP_DIGEST_VERSION = 1;
 
     public function __construct(
@@ -203,6 +206,59 @@ final readonly class ReviewDecisionSetService
     }
 
     /**
+     * Why these proposals are no candidates. Call it as the person.
+     *
+     * @param  list<string>  $proposalIds
+     * @return array<string, string>
+     */
+    public function missingReasons(PerimeterData $perimeter, array $proposalIds): array
+    {
+        if ($proposalIds === []) {
+            return [];
+        }
+
+        [$lessons, $proposals] = Proposal::query()->reviewableIn($perimeter, $proposalIds)->open()->reviewEntries()->get()->toBase()
+            ->partition(static fn (Proposal $proposal): bool => AgentLessonService::isReservedPath($proposal->path))->all();
+
+        return [
+            ...array_fill_keys($proposalIds, ReviewBlockEnum::Changed->value),
+            ...array_fill_keys($proposals->pluck('id')->all(), ReviewBlockEnum::ChangeUnavailable->value),
+            ...array_map(static fn (ReviewBlockEnum $reason): string => $reason->value, $this->lessons->undecidableReasons($lessons->values())),
+        ];
+    }
+
+    /**
+     * Names what a selection left out, as this person may see it now. One they can no longer see keeps only its reason.
+     *
+     * @param  array<string, string>  $reasons  By proposal ID.
+     * @return list<array{id: string, title: string|null, product_name: string|null, created_at: string|null, is_visible: bool, reason: string}>
+     */
+    public function leftOut(PerimeterData $perimeter, array $reasons): array
+    {
+        if ($reasons === []) {
+            return [];
+        }
+
+        $proposals = Proposal::query()->reviewableIn($perimeter, array_keys($reasons))->get()->keyBy('id');
+        $labels = $this->lessons->labels($perimeter, array_values($proposals
+            ->filter(static fn (Proposal $proposal): bool => AgentLessonService::isReservedPath($proposal->path))->pluck('id')->all()));
+
+        return array_map(function (string $id, string $reason) use ($proposals, $labels): array {
+            $proposal = $proposals->get($id);
+
+            return [
+                'id' => $id,
+                // Every lesson has the same stored title, so one with hidden text has none.
+                'title' => isset($labels[$id]) ? $labels[$id]['takeaway'] : ($proposal === null ? null : $this->scan->visible($proposal->title)),
+                'product_name' => $labels[$id]['product_name'] ?? null,
+                'created_at' => $proposal?->created_at?->toIso8601String(),
+                'is_visible' => $proposal !== null,
+                'reason' => $reason,
+            ];
+        }, array_keys($reasons), array_values($reasons));
+    }
+
+    /**
      * @param  Summary  $summary
      * @return Candidate
      */
@@ -241,8 +297,9 @@ final readonly class ReviewDecisionSetService
 
         foreach ($decisions as $decision) {
             $candidate = $candidates[$decision->proposalId ?? ''] ?? null;
-            $documents += $candidate['documents'] ?? 1;
-            $reason = $documents > PrepareReviewDecisionsAction::MAX_DOCUMENTS ? ReviewBlockEnum::TooManyDocuments : null;
+            $total = $documents + ($candidate['documents'] ?? 1);
+            $paths = [];
+            $reason = $total > PrepareReviewDecisionsAction::MAX_DOCUMENTS ? ReviewBlockEnum::TooManyDocuments : null;
 
             if ($candidate !== null) {
                 $paths = $decision->decision === ReviewDecisionEnum::Approve ? $candidate['paths'] : [];
@@ -252,12 +309,17 @@ final readonly class ReviewDecisionSetService
                     array_intersect($paths, $approvedPaths) !== [] => ReviewBlockEnum::ConflictingChange,
                     default => $reason,
                 };
-                $approvedPaths = [...$approvedPaths, ...$paths];
             }
 
             if ($reason !== null) {
                 $refused[] = ['proposal_id' => $decision->proposalId, 'gap_id' => $decision->gapId, 'reason' => $reason->value];
+
+                continue;
             }
+
+            // Only what stays in the list counts against the entries after it.
+            $documents = $total;
+            $approvedPaths = [...$approvedPaths, ...$paths];
         }
 
         return $refused;
