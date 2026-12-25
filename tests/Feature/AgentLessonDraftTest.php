@@ -95,6 +95,14 @@ function draftKey(Product $product, bool $canPublish = false, VisibilityEnum $vi
     )['plain'];
 }
 
+function draftKeyForOrganisation(): string
+{
+    return app(CreateApiKeyAction::class)->execute(
+        principal: test()->principal, name: 'organisation writer', scopeType: ScopeTypeEnum::Organisation, scopeId: test()->organisation->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
+    )['plain'];
+}
+
 /** @param array<string, mixed> $overrides @param array<string, string> $headers */
 function submitDraft(array $overrides = [], ?string $key = null, array $headers = []): TestResponse
 {
@@ -484,7 +492,9 @@ it('limits drafts across the organisation', function (): void {
         ]);
         $copy->save();
     }
-    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)->assertSee('The organisation reached its limit', false);
+    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded] No more lesson drafts can be opened with this connection for now.', false)
+        ->assertDontSee('rganisation', false);
+    submitDraft(['takeaway' => 'Check one more condition.'], draftKeyForOrganisation())->assertSee('The organisation reached its limit', false);
 });
 
 it('leaves room for others when one issuer drafts in many products', function (): void {
@@ -498,6 +508,8 @@ it('leaves room for others when one issuer drafts in many products', function ()
         ])->save();
     }
     submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)
+        ->assertSee('[quota_exceeded] No more lesson drafts can be opened with this connection for now.', false)->assertDontSee('share', false);
+    submitDraft(['takeaway' => 'Check one more condition.'], draftKeyForOrganisation())
         ->assertSee('their share of '.AgentLessonDraftIntakeService::MAX_DAILY_PER_ISSUER, false);
 
     $this->owner = User::factory()->create();
