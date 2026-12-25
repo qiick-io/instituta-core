@@ -156,7 +156,7 @@ final readonly class AgentLessonDraftIntakeService
     }
 
     /** Which limit for lesson drafts is reached in this product, or null. */
-    public function capacityProblem(string $principalId, ApiKey $key, string $organisationId, string $productId): ?string
+    public function capacityProblem(string $principalId, ApiKey $key, string $organisationId, string $productId, ?int $dailyLimit = null): ?string
     {
         $since = now('UTC')->subDay();
         // The proposal stays after a rejection deletes the lesson, so rejected drafts count too.
@@ -169,7 +169,7 @@ final readonly class AgentLessonDraftIntakeService
             ->where(static fn (Builder $query): Builder => $query->where('proposed_by_principal_id', $principalId)
                 ->when($key->created_by !== null, static fn (Builder $query): Builder => $query->orWhereIn('api_key_id', ApiKey::query()->where('created_by', $key->created_by)->select('id'))));
 
-        $daily = $this->lessons->dailyDraftLimit($organisationId, $productId);
+        $daily = $dailyLimit ?? $this->lessons->dailyDraftLimit($organisationId, $productId);
 
         // A key for one product or client must not learn how active the rest of the organisation is.
         $describe = static fn (string $limit): string => $key->scope_type === ScopeTypeEnum::Organisation ? $limit : self::WIDER_LIMIT_REACHED;

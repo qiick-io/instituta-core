@@ -1,6 +1,8 @@
 import { Save } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FormFooterActions } from '@/components/form-footer-actions';
+import { FieldError } from '@/components/ui/field';
+import { useSettingsRevision } from '@/hooks/use-settings-revision';
 
 type SettingsFormActionsProps = {
     processing: boolean;
@@ -13,7 +15,8 @@ type SettingsFormActionsProps = {
 /**
  * Sticky Save bar for settings forms — pinned to the bottom of the
  * settings content scroll pane while the form scrolls underneath. Uses the
- * shared {@link FormFooterActions} button rule (`docs/forms.md`).
+ * shared {@link FormFooterActions} button rule (`docs/forms.md`). Also sends the settings revision
+ * the form was opened with and shows the error when the settings changed since.
  */
 export function SettingsFormActions({
     processing,
@@ -22,9 +25,20 @@ export function SettingsFormActions({
     'data-test': dataTest,
 }: SettingsFormActionsProps) {
     const { t } = useTranslation();
+    const { revision, error } = useSettingsRevision();
 
     return (
         <div className="sticky bottom-0 z-10 -mx-1 border-t border-border/80 bg-background/90 px-1 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md supports-backdrop-filter:bg-background/75">
+            {revision !== undefined && (
+                <input
+                    type="hidden"
+                    name="settings_revision"
+                    value={revision}
+                />
+            )}
+            <FieldError role="alert" className="pb-3">
+                {error}
+            </FieldError>
             <FormFooterActions
                 primaryLabel={t('common.save')}
                 primaryIcon={<Save className="size-4" aria-hidden="true" />}

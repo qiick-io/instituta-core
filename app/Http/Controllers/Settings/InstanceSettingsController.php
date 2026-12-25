@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Settings;
 use App\Actions\RenameOrganisationAction;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Settings\Concerns\LogsInstanceSettingsUpdateTrait;
+use App\Http\Controllers\Settings\Concerns\SavesSettingsFormTrait;
 use App\Http\Requests\Settings\UpdateInstanceSettingsRequest;
 use App\Services\ActivityRetentionService;
 use App\Services\SessionPerimeterService;
@@ -23,6 +24,7 @@ use Inertia\Response;
 final class InstanceSettingsController extends Controller
 {
     use LogsInstanceSettingsUpdateTrait;
+    use SavesSettingsFormTrait;
 
     public function __construct(
         private readonly SettingsRepositoryService $settings,
@@ -33,6 +35,7 @@ final class InstanceSettingsController extends Controller
     public function edit(Request $request): Response
     {
         return Inertia::render('settings/general', [
+            'settingsRevision' => $this->settings->revision(),
             'organisationName' => $this->sessions->homeOrganisation($request)?->name,
             'instance' => $this->settings->forEditOnly([
                 'app_name',
@@ -47,18 +50,21 @@ final class InstanceSettingsController extends Controller
     public function update(UpdateInstanceSettingsRequest $request, RenameOrganisationAction $renameOrganisation): RedirectResponse
     {
         $values = $request->settings();
-        $renamedOrganisation = [];
+        $renamedOrganisation = $request->has('organisation_name')
+            ? ['organisation_name' => $request->string('organisation_name')->toString()]
+            : [];
+        $previousRetention = $this->settings->activityRetention();
 
-        if ($request->has('organisation_name')) {
-            $organisation = $this->sessions->homeOrganisation($request);
-            abort_if($organisation === null, 404);
-            $name = $request->string('organisation_name')->toString();
-            $renameOrganisation->execute($organisation, $name);
-            $renamedOrganisation = ['organisation_name' => $name];
+        $organisation = $renamedOrganisation === [] ? null : $this->sessions->homeOrganisation($request);
+        abort_if($renamedOrganisation !== [] && $organisation === null, 404);
+
+        // First, so a refused save does not leave the new organisation name behind.
+        $this->saveSettingsForm($request, $this->settings, $values);
+
+        if ($organisation !== null) {
+            $renameOrganisation->execute($organisation, $renamedOrganisation['organisation_name']);
         }
 
-        $previousRetention = $this->settings->activityRetention();
-        $this->settings->save($values);
         $retentionChanges = [];
 
         foreach ($this->settings->activityRetention() as $key => $value) {

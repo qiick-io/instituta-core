@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\ReindexNativeSectionAnchorsAction;
 use App\Actions\ResetLegacySourceSharingAction;
 use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
@@ -16,6 +17,7 @@ use Qiick\Access\Passwords\PasswordPolicyService;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
+use Qiick\Settings\StaleSettingException;
 
 /**
  * Instance settings stored in the `settings` table, merged over defaults, with typed getters
@@ -29,7 +31,8 @@ use Qiick\Settings\Definition;
  * Setting keys keep the externa-core / Excubia names (`project_color`, `project_logo`, …) so the
  * apps read the same way; in Instituta "project" means this instance.
  *
- * Registered as a singleton; values are read once per instance and reloaded after a write.
+ * Registered as scoped: a request or a queued job reads the values once, reloads them after a write and
+ * never keeps them for the next one.
  */
 final class SettingsRepositoryService implements SettingsSchemaContract
 {
@@ -158,6 +161,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         $definitions[] = Definition::json(SetupTokenService::SETTING_KEY)->in('setup')
             ->version(2, static fn (mixed $value): mixed => $value === true ? ['is_closed' => true] : $value);
         $definitions[] = Definition::bool(ResetLegacySourceSharingAction::MARKER_KEY)->in('upgrades');
+        $definitions[] = Definition::bool(ReindexNativeSectionAnchorsAction::MARKER_KEY)->in('upgrades');
         // A product follows its client, and a client its organisation: AgentLessonSettingsService resolves that.
         foreach (AgentLessonSettingsService::keys() as $key) {
             $definition = $key === AgentLessonService::DAILY_DRAFT_LIMIT ? Definition::int($key) : Definition::bool($key);
@@ -216,13 +220,26 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     }
 
     /**
-     * Saves the given keys in one transaction.
+     * The revision of the instance settings, for a settings form. Read it before the values, so a change
+     * in between makes the form stale instead of going unnoticed.
+     */
+    public function revision(): int
+    {
+        $this->values = null;
+
+        return app(SettingsContract::class)->revision(self::GROUP_APP);
+    }
+
+    /**
+     * Saves the given keys in one transaction, only at the expected revision when one is given.
      *
      * @param  array<string, mixed>  $values
+     *
+     * @throws StaleSettingException when the settings are no longer at the expected revision
      */
-    public function save(array $values): void
+    public function save(array $values, ?int $expectedRevision = null): void
     {
-        $this->setMany($values);
+        $this->setMany($values, $expectedRevision);
     }
 
     /** Read the primary on every OAuth request so another replica's change takes effect immediately. */
@@ -231,7 +248,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         return $this->isSwitchOn(self::MCP_OAUTH_ALLOWED);
     }
 
-    /** Read from the primary: a queue worker keeps this singleton, and turning it off must stop the next call. */
+    /** Read from the primary: a running job keeps the values it read, and turning it off must stop the next call. */
     public function isAiAssistantEnabled(): bool
     {
         return $this->isSwitchOn(self::AI_ASSISTANT_ENABLED, false);
@@ -256,8 +273,8 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     }
 
     /**
-     * Never-ingest tokens, read from the primary on every call: the settings singleton lives
-     * across jobs in a queue worker, and a token an admin just added must stop the next sync.
+     * Never-ingest tokens, read from the primary on every call: a running sync keeps
+     * the values it read, and a token an admin just added must stop the next sync.
      * A database error propagates, so ingest fails closed.
      *
      * @return list<string>
@@ -287,9 +304,9 @@ final class SettingsRepositoryService implements SettingsSchemaContract
      *
      * @param  array<string, mixed>  $values
      */
-    public function setMany(array $values): void
+    public function setMany(array $values, ?int $expectedRevision = null): void
     {
-        app(SettingsContract::class)->set($values);
+        app(SettingsContract::class)->set($values, expectedRevision: $expectedRevision);
 
         $this->values = null;
     }

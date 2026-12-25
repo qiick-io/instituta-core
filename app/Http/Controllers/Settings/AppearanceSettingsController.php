@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Settings;
 use App\Actions\SaveBrandingFilesAction;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Settings\Concerns\LogsInstanceSettingsUpdateTrait;
+use App\Http\Controllers\Settings\Concerns\SavesSettingsFormTrait;
 use App\Http\Requests\Settings\UpdateAppearanceSettingsRequest;
 use App\Models\Setting;
 use App\Services\SettingsRepositoryService;
@@ -23,6 +24,7 @@ use Inertia\Response;
 final class AppearanceSettingsController extends Controller
 {
     use LogsInstanceSettingsUpdateTrait;
+    use SavesSettingsFormTrait;
 
     public function __construct(
         private readonly SettingsRepositoryService $settings,
@@ -36,6 +38,7 @@ final class AppearanceSettingsController extends Controller
         }
 
         return Inertia::render('settings/appearance', [
+            'settingsRevision' => $this->settings->revision(),
             'appearance' => [
                 'theme_preset' => $this->settings->themePreset(),
                 'project_color' => $this->settings->projectColor(),
@@ -51,7 +54,7 @@ final class AppearanceSettingsController extends Controller
     public function update(UpdateAppearanceSettingsRequest $request, SaveBrandingFilesAction $saveBranding): RedirectResponse
     {
         $values = $request->settings();
-        $this->settings->save($values);
+        $this->saveSettingsForm($request, $this->settings, $values);
         $saveBranding->execute($request->brandingUploads(), $request->brandingRemovals());
         $this->logInstanceSettingsUpdate($request, 'appearance', $values);
 

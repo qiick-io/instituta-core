@@ -156,6 +156,7 @@ export function PaginatedMultiSelect({
     'aria-label': ariaLabel,
 }: PaginatedMultiSelectProps) {
     const { t } = useTranslation();
+    const accessibleName = ariaLabel ?? placeholder ?? t('picker.placeholder');
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -282,9 +283,7 @@ export function PaginatedMultiSelect({
                     variant="outline"
                     role="combobox"
                     aria-expanded={open}
-                    aria-label={
-                        ariaLabel ?? placeholder ?? t('picker.placeholder')
-                    }
+                    aria-label={accessibleName}
                     disabled={disabled}
                     className={cn(
                         'w-full justify-between font-normal focus-visible:ring-offset-0',
@@ -319,6 +318,7 @@ export function PaginatedMultiSelect({
             <PopoverContent
                 className="w-(--radix-popover-trigger-width) p-0"
                 align="start"
+                aria-label={accessibleName}
             >
                 <Command shouldFilter={false}>
                     <CommandInput

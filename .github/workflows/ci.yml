@@ -357,6 +357,62 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/Settings/AgentLessonSettingsTest.php tests/Feature/AdminReadToolsTest.php tests/Feature/AdminWriteToolsTest.php
 
+  mariadb-schema:
+    name: MariaDB 11.4 schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mariadb:
+        image: mirror.gcr.io/library/mariadb:11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
+        env:
+          MARIADB_ROOT_PASSWORD: root-secret
+          MARIADB_DATABASE: instituta_core
+          MARIADB_USER: instituta
+          MARIADB_PASSWORD: secret
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_CONNECTION: mariadb
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: instituta_core
+      DB_USERNAME: instituta
+      DB_PASSWORD: secret
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql
+          coverage: none
+          tools: composer:v2
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --ansi
+
+      - name: Migrate and check a fresh MariaDB database
+        run: |
+          php artisan migrate --force --no-interaction
+          php artisan instituta:check
+
+      - name: Pest connector schema and activity log upgrade on MariaDB
+        run: |
+          php artisan test --compact tests/Feature/ConnectorSchemaTest.php tests/Feature/IndexKeyLengthTest.php tests/Mysql/ActivityLogMigrationTest.php
+          php artisan test --compact tests/Feature/CheckCommandTest.php --filter='MariaDB JSON'
+
   mysql-search:
     name: MySQL 8.4 search
     runs-on: ubuntu-latest

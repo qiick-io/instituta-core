@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Actions\ReindexNativeSectionAnchorsAction;
+use App\Actions\ResetLegacySourceSharingAction;
 use App\Console\Commands\InstallCommand;
 use App\Models\User;
 use App\Services\InitialSuperAdminPasswordService;
@@ -167,6 +169,17 @@ it('runs instituta:upgrade migrate permissions sync and cache clear without crea
 
     expect(is_file($packageManifest))->toBeFalse()
         ->and(is_file($serviceManifest))->toBeFalse();
+});
+
+it('leaves only declared settings behind, so settings:verify passes after an upgrade', function (): void {
+    useSharedLockStore();
+    Process::fake();
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])->assertSuccessful();
+
+    expect(DB::table('settings')->where('group', 'upgrades')->orderBy('key')->pluck('key')->all())
+        ->toBe([ResetLegacySourceSharingAction::MARKER_KEY, ReindexNativeSectionAnchorsAction::MARKER_KEY]);
+    $this->artisan('settings:verify')->assertSuccessful();
 });
 
 it('skips key:generate when APP_KEY is already present on disk', function (): void {

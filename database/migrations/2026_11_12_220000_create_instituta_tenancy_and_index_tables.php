@@ -959,7 +959,9 @@ return new class extends Migration
             $table->uuid('principal_id')->nullable();
             $this->digest($table, 'group_key')->nullable();
             $table->string('principal_key', 36)->storedAs("COALESCE({$uuidAsText('principal_id')}, '')");
-            $this->digest($table, 'group_key_normalized')->storedAs("COALESCE(group_key, '')");
+            // MariaDB refuses a stored expression on a CHAR column unless RTRIM fixes its padding. The other engines keep their SQL.
+            $groupKey = Schema::getConnection()->getDriverName() === 'mariadb' ? 'RTRIM(group_key)' : 'group_key';
+            $this->digest($table, 'group_key_normalized')->storedAs("COALESCE({$groupKey}, '')");
             $table->string('state', 32);
             $table->dateTime('valid_until')->nullable();
 

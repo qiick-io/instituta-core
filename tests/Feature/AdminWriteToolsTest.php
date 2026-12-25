@@ -85,7 +85,8 @@ function adminState(): array
     $tables = ['organisations', 'companies', 'products', 'brain_areas', 'users', 'principals', 'resource_grants', 'model_has_roles', 'role_has_permissions',
         'organisation_invitations', 'settings', 'proposals', 'items', 'sources', 'mcp_admin_changes'];
 
-    return array_combine($tables, array_map(static fn (string $table): string => DB::table($table)->get()->toJson(), $tables));
+    // Rows are compared as a set, because PostgreSQL returns them in any order without an ORDER BY.
+    return array_combine($tables, array_map(static fn (string $table): string => DB::table($table)->get()->map(static fn (stdClass $row): string => (string) json_encode($row))->sort()->values()->toJson(), $tables));
 }
 
 function superAdminWriter(): string

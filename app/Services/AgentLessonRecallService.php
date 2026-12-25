@@ -83,7 +83,7 @@ final readonly class AgentLessonRecallService
      * @param  array<string, mixed>  $pack
      * @return non-empty-list<AgentLessonDeliveryData>|AgentLessonRecallReasonEnum The matches, or why there are none.
      */
-    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, VaultVersion $vault, ?string $area, ?string $session): array|AgentLessonRecallReasonEnum
+    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, VaultVersion $vault, ?string $area, ?string $session, int $remaining): array|AgentLessonRecallReasonEnum
     {
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
             return AgentLessonRecallReasonEnum::ProductRequired;
@@ -104,7 +104,6 @@ final readonly class AgentLessonRecallService
 
         /** @var string $task */
         $task = $pack['q'];
-        $remaining = $this->remainingTokens($pack);
         $terms = self::matchingTerms($recall->focus ?? $task);
         if (count($terms) < self::MIN_MATCHED_TERMS) {
             return AgentLessonRecallReasonEnum::NoneMatched;
@@ -195,11 +194,10 @@ final readonly class AgentLessonRecallService
      * @param  array<string, mixed>  $pack
      * @param  list<AgentLessonDeliveryData>  $selected
      */
-    public function append(array &$pack, string $session, array $selected, PerimeterData $perimeter): void
+    public function append(array &$pack, string $session, array $selected, PerimeterData $perimeter, int $remaining): void
     {
         /** @var int $tokensUsed */
         $tokensUsed = $pack['token_estimate'];
-        $remaining = $this->remainingTokens($pack);
         $delivered = [];
         $submitters = [];
         $issuers = [];
@@ -347,22 +345,10 @@ final readonly class AgentLessonRecallService
         ];
     }
 
-    /** @param array<string, mixed> $pack */
-    private function remainingTokens(array $pack): int
+    /** What a pack of this budget keeps free for lessons. */
+    public static function maximumTokens(int $budget): int
     {
-        /** @var int $budget */
-        $budget = $pack['budget'];
-        /** @var int $tokensUsed */
-        $tokensUsed = $pack['token_estimate'];
-        /** @var list<array{token_estimate: int}> $sections */
-        $sections = $pack['sections'];
-
-        return min(
-            self::MAX_TOKENS,
-            intdiv($budget, self::BUDGET_DIVISOR),
-            $budget - $tokensUsed,
-            IndexedContractService::CONTEXT_RETRIEVAL_MAX_TOKENS - array_sum(array_column($sections, 'token_estimate')),
-        );
+        return min(self::MAX_TOKENS, intdiv($budget, self::BUDGET_DIVISOR));
     }
 
     /**

@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Settings\Concerns\LogsInstanceSettingsUpdateTrait;
+use App\Http\Controllers\Settings\Concerns\SavesSettingsFormTrait;
 use App\Http\Requests\Settings\UpdateInstanceSecuritySettingsRequest;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Http\RedirectResponse;
@@ -21,12 +22,14 @@ use Inertia\Response;
 final class InstanceSecuritySettingsController extends Controller
 {
     use LogsInstanceSettingsUpdateTrait;
+    use SavesSettingsFormTrait;
 
     public function __construct(private readonly SettingsRepositoryService $settings) {}
 
     public function edit(): Response
     {
         return Inertia::render('settings/authentication-security', [
+            'settingsRevision' => $this->settings->revision(),
             'instance' => $this->settings->forEditOnly([
                 'login_max_attempts',
                 'login_lockout_threshold',
@@ -41,7 +44,7 @@ final class InstanceSecuritySettingsController extends Controller
     public function update(UpdateInstanceSecuritySettingsRequest $request): RedirectResponse
     {
         $values = $request->settings();
-        $this->settings->save($values);
+        $this->saveSettingsForm($request, $this->settings, $values);
         $this->logInstanceSettingsUpdate($request, 'security', $values);
 
         return to_route('instance.security.edit');

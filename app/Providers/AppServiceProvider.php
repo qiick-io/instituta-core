@@ -125,9 +125,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->extend(WorkCommand::class, fn (): WorkCommand => new ResilientQueueWorkCommand(
             $this->app->make('queue.worker'), $this->app->make('cache.store'),
         ));
-        $this->app->singleton(SettingsRepositoryService::class);
+        $this->app->scoped(SettingsRepositoryService::class);
         $this->app->tag(SettingsRepositoryService::class, SettingsSchemaContract::class);
-        $this->app->singleton(AccessSupportService::class);
+        // Scoped like the settings it holds.
+        $this->app->scoped(AccessSupportService::class);
         $this->app->bind(AuditActorResolverContract::class, AuditActorResolverService::class);
         $this->app->bind(TeamContextContract::class, SpatieTeamContext::class);
         $this->app->scoped(BrainPerimeterActorResolverService::class);
