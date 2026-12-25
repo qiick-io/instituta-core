@@ -8,7 +8,6 @@ use App\Enums\AgentLessonSignalEnum;
 use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Product;
-use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
 use App\Services\AgentLessonSettingsService;
 use Illuminate\Foundation\Http\FormRequest;
@@ -42,7 +41,10 @@ final class UpdateAgentLessonSettingsRequest extends FormRequest
                 array_map(static fn (AgentLessonSignalEnum $signal): string => 'signals.'.$signal->value, AgentLessonSignalEnum::cases()),
                 ['required', 'boolean'],
             ),
-            'daily_draft_limit' => ['required', 'integer', 'between:1,'.AgentLessonDraftIntakeService::MAX_DAILY_PER_ORGANISATION],
+            'daily_draft_limit' => ['required', 'integer', 'between:1,'.AgentLessonService::MAX_DAILY_DRAFT_LIMIT],
+            // Absent leaves them as they are.
+            'person_draft_limit' => $this->scope() instanceof Organisation ? ['sometimes', 'required', 'integer', 'between:1,'.AgentLessonService::MAX_PERSON_DRAFT_LIMIT] : ['prohibited'],
+            'organisation_draft_limit' => $this->scope() instanceof Organisation ? ['sometimes', 'required', 'integer', 'between:1,'.AgentLessonService::MAX_ORGANISATION_DRAFT_LIMIT] : ['prohibited'],
         ];
     }
 
@@ -58,6 +60,11 @@ final class UpdateAgentLessonSettingsRequest extends FormRequest
             AgentLessonService::RECALL_ENABLED => $this->boolean('is_recall_enabled'),
             AgentLessonService::DAILY_DRAFT_LIMIT => $this->integer('daily_draft_limit'),
         ];
+        foreach (['person_draft_limit' => AgentLessonService::PERSON_DRAFT_LIMIT, 'organisation_draft_limit' => AgentLessonService::ORGANISATION_DRAFT_LIMIT] as $field => $key) {
+            if ($this->has($field)) {
+                $settings[$key] = $this->integer($field);
+            }
+        }
         foreach (AgentLessonSignalEnum::cases() as $signal) {
             $settings[$signal->settingKey()] = $this->boolean('signals.'.$signal->value);
         }

@@ -574,6 +574,16 @@
             },
             "dailyLimit": "Entwürfe pro Tag",
             "dailyLimitHint": "Für jeden Schlüssel und jede verbundene App, in jedem Produkt. Von 1 bis {{maximum}}.",
+            "sharedLimits": {
+                "person_draft_limit": {
+                    "label": "Entwürfe pro Tag für eine Person",
+                    "hint": "Für alle Schlüssel und verbundenen Apps einer Person, in allen Produkten. Von 1 bis {{maximum}}."
+                },
+                "organisation_draft_limit": {
+                    "label": "Entwürfe pro Tag in der Organisation",
+                    "hint": "Für alle Personen zusammen. Die Grenzen darüber gelten ebenfalls. Von 1 bis {{maximum}}."
+                }
+            },
             "scope": "Einstellungen für",
             "scopeHint": "Wählen Sie ein Produkt oder die Standardwerte, denen Produkte ohne eigene Einstellungen folgen.",
             "scopeDefaults": {
@@ -591,17 +601,21 @@
                 "title": "Kunden und Produkte mit eigenen Einstellungen",
                 "count_one": "{{count}} Kunde oder Produkt hat eigene Einstellungen und folgt diesen nicht.",
                 "count_other": "{{count}} Kunden und Produkte haben eigene Einstellungen und folgen diesen nicht.",
-                "action": "Auf alle Produkte von {{name}} anwenden",
+                "action": "Speichern und auf alle Produkte von {{name}} anwenden",
                 "confirm_one": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Kunden oder Produkt. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
-                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Kunden und Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte."
+                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Kunden und Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
+                "hint_one": "Speichern ändert nur diese Standardwerte. Diese Schaltfläche entfernt auch die eigenen Einstellungen von {{count}} Kunden oder Produkt.",
+                "hint_other": "Speichern ändert nur diese Standardwerte. Diese Schaltfläche entfernt auch die eigenen Einstellungen von {{count}} Kunden und Produkten."
             },
             "applyClient": {
                 "title": "Produkte mit eigenen Einstellungen",
                 "count_one": "{{count}} Produkt hat eigene Einstellungen und folgt diesen nicht.",
                 "count_other": "{{count}} Produkte haben eigene Einstellungen und folgen diesen nicht.",
-                "action": "Auf alle Produkte von {{name}} anwenden",
+                "action": "Speichern und auf alle Produkte von {{name}} anwenden",
                 "confirm_one": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Produkt. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
-                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte."
+                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
+                "hint_one": "Speichern ändert nur diese Standardwerte. Diese Schaltfläche entfernt auch die eigenen Einstellungen von {{count}} Produkt.",
+                "hint_other": "Speichern ändert nur diese Standardwerte. Diese Schaltfläche entfernt auch die eigenen Einstellungen von {{count}} Produkten."
             },
             "applyConfirm": "Speichern und anwenden"
         },

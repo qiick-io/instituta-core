@@ -50,6 +50,21 @@ final readonly class AgentLessonService
 
     public const int DEFAULT_DAILY_DRAFT_LIMIT = 3;
 
+    public const int MAX_DAILY_DRAFT_LIMIT = 20;
+
+    /** For all credentials of one person together, across the organisation. */
+    public const string PERSON_DRAFT_LIMIT = 'agent_lesson_person_draft_limit';
+
+    public const int DEFAULT_PERSON_DRAFT_LIMIT = 10;
+
+    public const int MAX_PERSON_DRAFT_LIMIT = 50;
+
+    public const string ORGANISATION_DRAFT_LIMIT = 'agent_lesson_organisation_draft_limit';
+
+    public const int DEFAULT_ORGANISATION_DRAFT_LIMIT = 20;
+
+    public const int MAX_ORGANISATION_DRAFT_LIMIT = 100;
+
     public const string CAPTURE_OFF = 'Lesson proposals are off for this product. A product owner can turn on "Let agents propose lessons" in Settings → Agent lessons. Until then skip the lesson and tell the person.';
 
     public function __construct(

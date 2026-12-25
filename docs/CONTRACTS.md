@@ -398,8 +398,8 @@ A new lesson draft returns `quota_exceeded` at any of these limits, with or with
 | --- | --- |
 | Drafts in 24 hours, per credential in one product | Product setting `agent_lesson_daily_draft_limit`, 3 by default |
 | Open drafts, per submitter or key issuer in one product | 5 |
-| Drafts in 24 hours, per submitter or key issuer in all products | 10 |
-| Drafts in 24 hours, per organisation | 20 |
+| Drafts in 24 hours, per submitter or key issuer in all products | Organisation setting `agent_lesson_person_draft_limit`, 10 by default, at most 50 |
+| Drafts in 24 hours, per organisation | Organisation setting `agent_lesson_organisation_draft_limit`, 20 by default, at most 100 |
 
 The prose filter rejects known patterns such as overt policy overrides and role markers. It also refuses words that mix Latin letters with Cyrillic or look-alike Greek ones, blank Braille patterns and private-use characters. Whole words in another script are fine. It also refuses a credential quoted inside a sentence, such as `API_KEY=…`, `password: …` or a bearer token. API keys of Instituta, Excubia, Signaculum and Externa and common vendor tokens are refused in every proposal. Mask the value as `[redacted]` or `***`. Mandatory human review is the security boundary for the lesson's meaning. See the [lesson capture threat model](threat-model.md#agent-lesson-capture).
 
@@ -629,6 +629,7 @@ It returns `kind`, `id` (null for an area), `name`, `slug`, `previous_name`, `al
 - `apply_below: true`, with `client_id` or `organisation_id`, also removes the own value of this key from every client and product below. `removed_overrides` lists each with its `previous_value`, which is enough to undo it. A retry with the same `Idempotency-Key` returns that list empty, and the activity log has an entry with the old value for each product. A change for one product in the same call is applied last and stays.
 - These settings never remove the review. Every lesson waits for a person, in every publishing mode.
 - Shorter retention deletes entries for good, so it returns `forbidden`. [`instituta_admin_prepare`](#3137-instituta_admin_prepare) prepares it for a person. One value that shrinks refuses the whole call.
+- `agent_lesson_person_draft_limit` and `agent_lesson_organisation_draft_limit` return `forbidden`. They bound what agents can submit, so only an owner of the organisation changes them, on the settings page. `instituta_admin` shows them with `change_via: "web"`.
 - Every other setting returns `forbidden` with a link.
 - Values keep their JSON type. `"true"` is not `true`.
 

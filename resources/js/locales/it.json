@@ -585,6 +585,16 @@
             },
             "dailyLimit": "Bozze al giorno",
             "dailyLimitHint": "Per ogni chiave o app collegata, in ogni prodotto. Da 1 a {{maximum}}.",
+            "sharedLimits": {
+                "person_draft_limit": {
+                    "label": "Bozze al giorno per persona",
+                    "hint": "Per tutte le chiavi e le app collegate create da una persona, in tutti i prodotti. Da 1 a {{maximum}}."
+                },
+                "organisation_draft_limit": {
+                    "label": "Bozze al giorno nell'organizzazione",
+                    "hint": "Per tutte le persone insieme. Valgono anche i limiti precedenti. Da 1 a {{maximum}}."
+                }
+            },
             "scope": "Impostazioni per",
             "scopeHint": "Scegli un prodotto, oppure i valori predefiniti che i prodotti seguono finché non hanno impostazioni proprie.",
             "scopeDefaults": {
@@ -603,20 +613,26 @@
                 "count_one": "{{count}} cliente o prodotto ha impostazioni proprie e non segue queste.",
                 "count_many": "{{count}} clienti e prodotti hanno impostazioni proprie e non seguono queste.",
                 "count_other": "{{count}} clienti e prodotti hanno impostazioni proprie e non seguono queste.",
-                "action": "Applica a tutti i prodotti di {{name}}",
+                "action": "Salva e applica a tutti i prodotti di {{name}}",
                 "confirm_one": "Salva le impostazioni di questa pagina e rimuove quelle proprie di {{count}} cliente o prodotto, che da quel momento segue {{name}}. Il registro attività conserva i valori precedenti.",
                 "confirm_many": "Salva le impostazioni di questa pagina e rimuove quelle proprie di {{count}} clienti e prodotti, che da quel momento seguono {{name}}. Il registro attività conserva i valori precedenti.",
-                "confirm_other": "Salva le impostazioni di questa pagina e rimuove quelle proprie di {{count}} clienti e prodotti, che da quel momento seguono {{name}}. Il registro attività conserva i valori precedenti."
+                "confirm_other": "Salva le impostazioni di questa pagina e rimuove quelle proprie di {{count}} clienti e prodotti, che da quel momento seguono {{name}}. Il registro attività conserva i valori precedenti.",
+                "hint_one": "Salva cambia solo questi valori predefiniti. Questo pulsante rimuove anche le impostazioni proprie di {{count}} cliente o prodotto.",
+                "hint_many": "Salva cambia solo questi valori predefiniti. Questo pulsante rimuove anche le impostazioni proprie di {{count}} clienti e prodotti.",
+                "hint_other": "Salva cambia solo questi valori predefiniti. Questo pulsante rimuove anche le impostazioni proprie di {{count}} clienti e prodotti."
             },
             "applyClient": {
                 "title": "Prodotti con impostazioni proprie",
                 "count_one": "{{count}} prodotto ha impostazioni proprie e non segue queste.",
                 "count_many": "{{count}} prodotti hanno impostazioni proprie e non seguono queste.",
                 "count_other": "{{count}} prodotti hanno impostazioni proprie e non seguono queste.",
-                "action": "Applica a tutti i prodotti di {{name}}",
+                "action": "Salva e applica a tutti i prodotti di {{name}}",
                 "confirm_one": "Salva le impostazioni di questa pagina e rimuove quelle proprie di {{count}} prodotto, che da quel momento segue {{name}}. Il registro attività conserva i valori precedenti.",
                 "confirm_many": "Salva le impostazioni di questa pagina e rimuove quelle proprie di {{count}} prodotti, che da quel momento seguono {{name}}. Il registro attività conserva i valori precedenti.",
-                "confirm_other": "Salva le impostazioni di questa pagina e rimuove quelle proprie di {{count}} prodotti, che da quel momento seguono {{name}}. Il registro attività conserva i valori precedenti."
+                "confirm_other": "Salva le impostazioni di questa pagina e rimuove quelle proprie di {{count}} prodotti, che da quel momento seguono {{name}}. Il registro attività conserva i valori precedenti.",
+                "hint_one": "Salva cambia solo questi valori predefiniti. Questo pulsante rimuove anche le impostazioni proprie di {{count}} prodotto.",
+                "hint_many": "Salva cambia solo questi valori predefiniti. Questo pulsante rimuove anche le impostazioni proprie di {{count}} prodotti.",
+                "hint_other": "Salva cambia solo questi valori predefiniti. Questo pulsante rimuove anche le impostazioni proprie di {{count}} prodotti."
             },
             "applyConfirm": "Salva e applica"
         },

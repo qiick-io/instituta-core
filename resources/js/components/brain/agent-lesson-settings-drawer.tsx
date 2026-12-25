@@ -49,7 +49,7 @@ export function AgentLessonSettingsDrawer({
                 noValidate
                 onSuccess={onSuccess}
             >
-                {({ errors, processing }) => (
+                {({ errors, processing, clearErrors }) => (
                     <>
                         <DrawerBody>
                             <AgentLessonFields
@@ -57,6 +57,7 @@ export function AgentLessonSettingsDrawer({
                                 values={values}
                                 setValues={setValues}
                                 errors={errors}
+                                clearErrors={clearErrors}
                             />
                         </DrawerBody>
                         <DrawerFooter className="flex flex-row justify-end gap-2">
