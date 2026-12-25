@@ -35,7 +35,7 @@ An agent cannot confirm its own work. Approval always happens in a signed-in bro
 
 1. The agent offers to go through what is open. It does not know yet whether anything is.
 2. You say yes. The agent lists the gaps with `instituta_gaps`, and can prepare answers that quote your sources.
-3. For proposals, the agent reads you a summary that Instituta computed from each change, collects your choices and gives you one link. You confirm the whole list once with your passkey, or your password and an authenticator code. Lessons can be on the same list. A key for the organisation or a client reaches the lessons of all your products there. You read each lesson in full there, tick it and say whether it removes a check or step. [Reviewing proposals with your agent](organising-your-brain.md#reviewing-proposals-with-your-agent)
+3. For proposals, the agent reads you a summary that Instituta computed from each change, collects your choices and gives you one link. You confirm the whole list once with your passkey, or your password and an authenticator code. Lessons can be on the same list. A key for the organisation or a client reaches the lessons of all your products there. Everything on the list starts selected: untick what you do not want, and say once for all lessons whether they remove a check or step. [Reviewing proposals with your agent](organising-your-brain.md#reviewing-proposals-with-your-agent)
 4. You check the change itself and confirm in Instituta. The text an agent writes about a change is not evidence. The change and its quoted sources are.
 
 ## Set it up

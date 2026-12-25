@@ -101,8 +101,17 @@ function ChangedFields({
     );
 }
 
-/** What the server computed from the change itself. The proposer's words are never the description. */
-export function ProposalSummary({ summary }: { summary: ProposalSummaryData }) {
+/**
+ * What the server computed from the change itself. The proposer's words are never the description.
+ * The sentence is left out where the page already uses it as the title.
+ */
+export function ProposalSummary({
+    summary,
+    hasSentence = true,
+}: {
+    summary: ProposalSummaryData;
+    hasSentence?: boolean;
+}) {
     const { t } = useTranslation();
     const visibility = (value: string | null) =>
         value === null
@@ -126,7 +135,7 @@ export function ProposalSummary({ summary }: { summary: ProposalSummaryData }) {
 
     return (
         <div className="space-y-3">
-            <p className="text-sm">{summary.sentence}</p>
+            {hasSentence ? <p className="text-sm">{summary.sentence}</p> : null}
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
                 <div>
                     <dt className="text-muted-foreground">

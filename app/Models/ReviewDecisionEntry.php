@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property array<string, mixed>|null $payload The admin change by IDs. Null once the set no longer waits.
  * @property ReviewDecisionEnum $decision
  * @property string|null $note Prepared by the agent and shown as such.
+ * @property bool|null $is_marked_removing_check The agent says this lesson removes a check. Never set to false by one.
  * @property string $digest
  * @property ReviewEntryResultEnum|null $result
  * @property string|null $reason A fixed code, never text.
@@ -36,6 +37,6 @@ final class ReviewDecisionEntry extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['kind' => AdminChangeKindEnum::class, 'payload' => 'encrypted:array', 'decision' => ReviewDecisionEnum::class, 'result' => ReviewEntryResultEnum::class];
+        return ['is_marked_removing_check' => 'boolean', 'kind' => AdminChangeKindEnum::class, 'payload' => 'encrypted:array', 'decision' => ReviewDecisionEnum::class, 'result' => ReviewEntryResultEnum::class];
     }
 }
