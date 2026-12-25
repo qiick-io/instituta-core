@@ -59,8 +59,8 @@ final class ConnectorSchemaGuardService
             'sqlite' => DB::select("select name, sql from sqlite_master where type = 'table' order by name"),
             'pgsql' => DB::select("select conrelid::regclass::text as table_name, conname, pg_get_constraintdef(oid) as definition
                 from pg_constraint where contype = 'c' and connamespace = current_schema()::regnamespace order by table_name, conname"),
-            'mysql' => DB::select('select constraint_name, check_clause from information_schema.check_constraints
-                where constraint_schema = database() order by constraint_name'),
+            'mysql', 'mariadb' => DB::select('select constraint_name, check_clause from information_schema.check_constraints
+                where constraint_schema = database() order by constraint_name, check_clause'),
         };
 
         return $snapshot;
