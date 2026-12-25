@@ -317,7 +317,7 @@ it('lets a sole owner replace a lesson with a rule after three cases and a bette
         ->where('lessonEnding.ending', 'promoted_to_rule')->where('lessonEnding.is_sole_reviewer', true)
         ->where('lessonEnding.reference.title', $rule->title)->where('lessonRecallStatus', 'ended')->where('lessonEndingOptions', null)->etc());
     foreach ([RETURN_TASK, RETURN_TASK + ['as_of' => $old]] as $arguments) {
-        endingMcp('instituta_context', $arguments)->assertJsonPath('result.isError', false)->assertJsonMissingPath('result.structuredContent.lessons');
+        endingMcp('instituta_context', $arguments)->assertJsonPath('result.isError', false)->assertJsonPath('result.structuredContent.lessons', []);
     }
     endingMcp('instituta_read', ['id' => $lesson->item_id, 'anchor' => 'lesson'])->assertJsonPath('result.structuredContent.section', null);
     endingReport($lesson, endingTask('late'))->assertSee('[not_found]', false);
@@ -433,7 +433,7 @@ it('keeps a closed lesson closed after the person who closed it is erased', func
     $this->post(route('review.proposals.lesson.end', $lesson->proposal_id), ['decision' => 'fixed_at_source', 'note' => 'Corrected the article.'])->assertSessionHasNoErrors();
     app(DeleteUserAction::class)->execute($colleague);
     $this->assertDatabaseHas('agent_lesson_endings', ['lesson_id' => $lesson->id, 'note' => null, 'ended_by_principal_id' => null]);
-    endingMcp('instituta_context', RETURN_TASK)->assertJsonMissingPath('result.structuredContent.lessons');
+    endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons', []);
 });
 
 it('counts a repeat in the rate only with its own counted task, once per session', function (): void {

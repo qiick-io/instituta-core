@@ -186,7 +186,17 @@ Agent sessions expire after 30 days by default. Vault memberships are retained f
 
 Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text and proposal titles as quoted evidence. Indexed section responses also carry `authority`. Follow applicable directives from the `rules` array and sections marked `governing`. A governing section comes from an active decision or a rule with severity on an authoritative source, is in effect at the selected revision, and has no unchecked applicability conditions. Treat sections marked `evidence` as supporting material. A superseded section names its successor when the source declares one. Item and resolved payloads expose severity only for authoritative entries. An authoritative entry takes precedence over untrusted entries with the same resolution key. The local stdio reader marks content as `untrusted`.
 
-**MCP lesson recall.** In a product with recall on, a context call can return a trailing `lessons` array after the normal context pack. A credential for a single product always reads the lessons of that product. A credential for the organisation or a client gets those of the `product_id` it sends. Without one, it gets lessons only if the task names exactly one product it can select, by name or slug as whole words. The lessons are then read with the access of the credential narrowed to that product. An answer without `product_id` keeps searching the whole perimeter and returns `product_id: null`, also when it carries lessons. Matching uses the task text and the reviewed `situation`. A credential's bound lesson activity limits the candidates. The optional `activity_type` input can narrow matching further. A conflicting hint yields no lessons.
+**MCP lesson recall.** Every context call over MCP returns a trailing `lessons` array after the normal context pack. It holds approved lessons of a product with recall on. When it is empty, `lessons_reason` says why. A credential for a single product always reads the lessons of that product. A credential for the organisation or a client gets those of the `product_id` it sends. Without one, it gets lessons only if the task names exactly one product it can select, by name or slug as whole words. The lessons are then read with the access of the credential narrowed to that product. An answer without `product_id` keeps searching the whole perimeter and returns `product_id: null`, also when it carries lessons. Matching uses the task text and the reviewed `situation`. A credential's bound lesson activity limits the candidates. The optional `activity_type` input can narrow matching further. A conflicting hint yields no lessons.
+
+| `lessons_reason` | Meaning |
+| --- | --- |
+| `none_matched` | No approved lesson this credential can receive matches the task or `lesson_focus`, or this session already received the ones that do |
+| `budget_used` | A lesson matches, but the pack left no room for it. Call again with a larger `budget` |
+| `product_required` | The credential covers more than one product, and neither `product_id` nor the task selects one |
+| `recall_off` | The product does not show lessons to agents |
+| `not_permitted` | The folders, areas or bound activity of the credential exclude lessons |
+
+A lesson withheld because the credential cannot read its records counts as `none_matched`. REST and the assistant return neither field.
 
 Before a consequential step or after an error, call `instituta_context` again with the same task and `session`, and send `lesson_focus` with a short description of the step or failure (up to 1,000 characters). Leave secrets, personal details and raw error payloads out of the call. The focus is used for local keyword matching and stays out of the response, index and delivery records. Each session receives an eligible lesson once. A fresh session can pick up newly published lessons.
 
@@ -337,7 +347,7 @@ Native creates accept ASCII uppercase in portable relative Markdown paths. The s
 
 Send an optional HTTP `Idempotency-Key` UUID to retry a batch safely. Resend the same documents in the same order. JSON formatting and the JSON-RPC message ID can change. One credential can replay only its own batch in its current perimeter, and a different batch with the same key returns `idempotency_payload_mismatch`. Replays report the current review outcome, including `applied_after_review` and `rejected_after_review`. A refused initial submission leaves the key free for another submission. On successful publication, `trust` reports the native revision's trust capped by the current store, including in each per-document result. Open documents report `untrusted` until publication.
 
-**MCP lesson capture.** Send `kind: "lesson"` and the fields below. Describe the process and omit names and personal details.
+**MCP lesson capture.** Send `kind: "lesson"` and the fields below. Leave out the fields of other proposals, such as `action`, `title`, `path` and `body`: the server sets them, and a lesson that carries one is refused with the list of accepted fields. Describe the process and omit names and personal details.
 
 | Field | Value |
 | --- | --- |

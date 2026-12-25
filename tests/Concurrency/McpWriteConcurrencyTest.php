@@ -99,7 +99,7 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
     ])->assertSessionHasNoErrors();
     $lessonId = AgentLesson::query()->where('proposal_id', $proposalId)->sole()->id;
     $sharedSession = $call('instituta_context', ['q' => 'Plan an office relocation'])
-        ->assertJsonMissingPath('result.structuredContent.lessons')->json('result.structuredContent.session');
+        ->assertJsonPath('result.structuredContent.lessons', [])->json('result.structuredContent.session');
     $recallArguments = ['q' => 'return policy', 'lesson_focus' => 'Check the return reply against the product help article.'];
     app(QuotaEnforcementService::class)->setLimit(ScopeTypeEnum::Organisation, $organisation->id, QuotaMetricEnum::ContractCalls, 1000);
 

@@ -288,7 +288,7 @@ it('gives a broader key the lessons of the product it selects or names, and of n
         ->and($ids($client, ['product_id' => $this->alpha->id]))->toBe([$alpha->id])
         ->and($ids($this->wide, ['product_id' => $this->beta->id]))->toBe([])
         // Without a selection the task has to name exactly one product that the key covers.
-        ->and($ids($this->wide))->toBe([])
+        ->and(broadContext($this->wide))->toMatchArray(['lessons' => [], 'lessons_reason' => 'product_required'])
         ->and($ids($this->wide, ['q' => 'Changing a shared query in Alpha']))->toBe([$alpha->id])
         ->and($ids($this->wide, ['q' => 'Changing a shared query in Alpha and Gamma']))->toBe([])
         ->and($ids($client, ['q' => 'Changing a shared query in Gamma']))->toBe([])
@@ -309,8 +309,8 @@ it('withholds a lesson from a broader key that cannot read its task record', fun
     $limited = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons']);
     $allowed = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons', 'tasks']);
 
-    expect(broadContext($limited, ['product_id' => $this->alpha->id]))->not->toHaveKey('lessons')
-        ->and(broadContext($allowed, ['product_id' => $this->alpha->id]))->toHaveKey('lessons');
+    expect(broadContext($limited, ['product_id' => $this->alpha->id])['lessons'])->toBe([])
+        ->and(broadContext($allowed, ['product_id' => $this->alpha->id])['lessons'])->not->toBeEmpty();
 });
 
 it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {
