@@ -11,6 +11,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\BrainCallUsageData;
 use App\Data\StatsPeriodData;
 use App\Enums\AgentLessonDeliveryStateEnum;
 use App\Enums\AgentLessonOutcomeEnum;
@@ -35,6 +36,7 @@ use App\Services\AgentLessonEffectService;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
+use App\Services\BrainUsageTotalsService;
 use App\Services\Dashboard\BrainReviewMetricsService;
 use App\Services\Evals\LessonReplayService;
 use App\Services\GapReportQueryService;
@@ -309,8 +311,15 @@ it('lets a sole owner replace a lesson with a rule after three cases and a bette
     }
     endLesson($lesson, [...promotion($rule, $cases, $better), 'is_verified' => false])->assertSessionHasErrors('is_verified');
     $this->assertDatabaseEmpty('agent_lesson_endings');
+    foreach ([2, 3] as $daysAgo) {
+        app(BrainUsageTotalsService::class)->addItems([[
+            'item_id' => $lesson->item_id, 'day' => now('UTC')->subDays($daysAgo)->toDateString(), 'section_key' => BrainCallUsageData::WHOLE_ITEM,
+            'organisation_id' => $lesson->organisation_id, ...BrainUsageTotalsService::NO_ITEM_HITS, 'lesson_deliveries' => $daysAgo,
+        ]]);
+    }
     $this->get(route('review.proposals.show', $lesson->proposal_id))->assertInertia(fn (Assert $page) => $page
-        ->has('lessonEndingOptions.cases', 3)->where('lessonEndingOptions.needs_two_operators', false)->where('lessonEnding', null)->etc());
+        ->has('lessonEndingOptions.cases', 3)->where('lessonEndingOptions.needs_two_operators', false)->where('lessonEnding', null)
+        ->where('lessonHistory', ['approved_at' => $lesson->approved_at?->toIso8601String(), 'deliveries' => 5, 'repeats' => 3, 'new_mistakes' => 0])->etc());
 
     endLesson($lesson, promotion($rule, $cases, $better))->assertSessionHasNoErrors();
     $this->get(route('review.proposals.show', $lesson->proposal_id))->assertInertia(fn (Assert $page) => $page

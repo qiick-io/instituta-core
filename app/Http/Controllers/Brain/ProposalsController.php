@@ -28,6 +28,7 @@ use App\Models\Item;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonDecisionService;
 use App\Services\AgentLessonDraftGroupService;
 use App\Services\AgentLessonEndingService;
@@ -75,6 +76,7 @@ final class ProposalsController extends Controller
         private readonly AgentLessonEndingService $lessonEndings,
         private readonly LessonReviewScopeService $lessonScope,
         private readonly AgentLessonDecisionService $lessonDecisions,
+        private readonly AgentLessonCaseService $lessonCases,
     ) {}
 
     public function index(IndexBrainProposalsRequest $request): Response
@@ -232,6 +234,7 @@ final class ProposalsController extends Controller
             ],
             'lessonGroup' => $lessonGroup,
             'lessonEnding' => $ending,
+            'lessonHistory' => $closable === null ? null : $this->lessonCases->history($closable),
             'lessonEndingOptions' => $closable !== null && $ending === null && $person instanceof User && $this->lessonEndings->isEnabled($closable)
                 ? $this->lessonEndings->options($closable, $model, $perimeter, $person)
                 : null,

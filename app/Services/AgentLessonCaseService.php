@@ -164,6 +164,24 @@ final readonly class AgentLessonCaseService
     }
 
     /**
+     * What became of one published lesson, as counts only. No rate: that needs the task totals of the product report.
+     *
+     * @return array{approved_at: string|null, deliveries: int, repeats: int, new_mistakes: int}
+     */
+    public function history(AgentLesson $lesson): array
+    {
+        $outcomes = DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)
+            ->groupBy('outcome')->selectRaw('outcome, count(*) as total')->pluck('total', 'outcome');
+
+        return [
+            'approved_at' => $lesson->approved_at?->toIso8601String(),
+            'deliveries' => (int) DB::table('brain_item_days')->where('item_id', $lesson->item_id)->sum('lesson_deliveries'),
+            'repeats' => (int) ($outcomes[AgentLessonOutcomeEnum::Repeated->value] ?? 0),
+            'new_mistakes' => (int) ($outcomes[AgentLessonOutcomeEnum::NewMistake->value] ?? 0),
+        ];
+    }
+
+    /**
      * @param  bool  $isLocking  Read the last commit inside a decision whose snapshot may be older.
      * @return Collection<int, \stdClass> One row per task record, newest first.
      */

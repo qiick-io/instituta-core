@@ -8,10 +8,15 @@ import {
     type LessonRemoval,
 } from '@/components/brain/lesson-ending';
 import {
+    LessonHeaderFacts,
+    LessonPublishedActions,
     LessonReviewPanel,
+    type LessonHistory,
     type LessonRecallStatus,
-    type LessonGroup,
-    type LessonReview,
+} from '@/components/brain/lesson-review-panel';
+import type {
+    LessonGroup,
+    LessonReview,
 } from '@/components/brain/lesson-review-view';
 import {
     ProposalDecisionActions,
@@ -19,6 +24,13 @@ import {
 } from '@/components/brain/proposal-decision';
 import { ProposalDiffView } from '@/components/brain/proposal-diff-view';
 import type { DiffLine } from '@/components/brain/proposal-diff-view';
+import {
+    ProposalFacts,
+    ProposalIdentity,
+    ProposalMaterialisationDetails,
+    ProposedBy,
+    type ProposalFactsData,
+} from '@/components/brain/proposal-facts';
 import { ProposalRiskBadge } from '@/components/brain/proposal-summary';
 import type { ProposalSummaryData } from '@/components/brain/proposal-summary';
 import { ProposalSummarySection } from '@/components/brain/proposal-summary-section';
@@ -35,31 +47,15 @@ import {
 import AppLayout from '@/layouts/app-layout';
 import { index as reviewIndex } from '@/routes/review';
 
-type ProposalDetail = {
+type ProposalDetail = ProposalFactsData & {
     id: string;
     status: string;
     action: string;
-    stable_key: string;
     title: string;
-    path: string;
-    area: string | null;
     body: string | null;
-    materialisation_status: string | null;
-    remote_branch: string | null;
-    remote_pr_url: string | null;
     materialised_commit: string | null;
-    materialisation_error: string | null;
     created_at: string | null;
-    section_anchor: string | null;
-    decision_note: string | null;
-    base_content_hash: string | null;
-    base_commit: string | null;
     merged_at: string | null;
-    proposed_by: {
-        name: string | null;
-        type: string | null;
-        key_name: string | null;
-    };
     overlapping_open_proposals: string[];
     frontmatter_changes: Record<string, unknown> | null;
     citations: ProposalCitation[];
@@ -92,6 +88,7 @@ type Props = {
     isLessonSuspended: boolean;
     lessonGroup: LessonGroup | null;
     lessonEnding: LessonEnding | null;
+    lessonHistory: LessonHistory | null;
     lessonEndingOptions: LessonEndingOptions | null;
     lessonRemoval: LessonRemoval | null;
     canDecide: boolean;
@@ -201,75 +198,6 @@ function ProposalRetryForm({
     );
 }
 
-/** Shows the materialisation outcome alongside the repository details it produced. */
-function ProposalMaterialisationDetails({
-    proposal,
-}: {
-    proposal: ProposalDetail;
-}) {
-    const { t } = useTranslation();
-
-    return (
-        <>
-            {proposal.materialisation_status ? (
-                <div>
-                    <dt className="text-muted-foreground">
-                        {t('brain.proposals.fieldMaterialisation')}
-                    </dt>
-                    <dd>
-                        <span role="status">
-                            {t(
-                                `brain.proposals.materialisation.${proposal.materialisation_status}`,
-                                {
-                                    defaultValue:
-                                        proposal.materialisation_status,
-                                },
-                            )}
-                        </span>
-                    </dd>
-                </div>
-            ) : null}
-            {proposal.remote_branch ? (
-                <div>
-                    <dt className="text-muted-foreground">
-                        {t('brain.proposals.fieldBranch')}
-                    </dt>
-                    <dd className="font-mono text-xs">
-                        {proposal.remote_branch}
-                    </dd>
-                </div>
-            ) : null}
-            {proposal.remote_pr_url ? (
-                <div className="sm:col-span-2">
-                    <dt className="text-muted-foreground">
-                        {t('brain.proposals.fieldPullRequest')}
-                    </dt>
-                    <dd>
-                        <a
-                            href={proposal.remote_pr_url}
-                            className="underline-offset-4 hover:underline"
-                            rel="noreferrer"
-                            target="_blank"
-                        >
-                            {proposal.remote_pr_url}
-                        </a>
-                    </dd>
-                </div>
-            ) : null}
-            {proposal.materialisation_error ? (
-                <div className="sm:col-span-2">
-                    <dt className="text-muted-foreground">
-                        {t('brain.proposals.fieldMaterialisationError')}
-                    </dt>
-                    <dd className="text-destructive">
-                        {proposal.materialisation_error}
-                    </dd>
-                </div>
-            ) : null}
-        </>
-    );
-}
-
 export default function BrainProposalShow({
     proposal,
     diff,
@@ -278,6 +206,7 @@ export default function BrainProposalShow({
     isLessonEvidenceUnavailable,
     lessonGroup,
     lessonEnding,
+    lessonHistory,
     lessonEndingOptions,
     lessonRecallStatus,
     isLessonSuspended,
@@ -314,6 +243,33 @@ export default function BrainProposalShow({
         (isApprovingLesson &&
             (isRemovingCheck === null ||
                 (isRemovingCheck && !decisionNote.trim())));
+
+    const isLessonPage =
+        lesson !== null ||
+        isLessonHidden ||
+        isLessonEvidenceUnavailable ||
+        lessonRecallStatus !== null ||
+        lessonGroup !== null;
+    const decisionFailure = decisionError ? (
+        <FieldError>{decisionError}</FieldError>
+    ) : null;
+    const decisionFields = (
+        <div className="space-y-3">
+            {lessonApprovalBlock !== null ? (
+                <p className="text-sm text-muted-foreground">
+                    {t(`review.decisions.reason.${lessonApprovalBlock}`)}
+                </p>
+            ) : null}
+            {decisionFailure}
+            <ProposalDecisionFields
+                isApprovingLesson={isApprovingLesson}
+                isRemovingCheck={isRemovingCheck}
+                setIsRemovingCheck={setIsRemovingCheck}
+                decisionNote={decisionNote}
+                setDecisionNote={setDecisionNote}
+            />
+        </div>
+    );
 
     const decide = (status: 'accepted' | 'rejected') => {
         setDecisionError(undefined);
@@ -358,32 +314,57 @@ export default function BrainProposalShow({
                         proposalId={proposal.id}
                         attempt={retryAttempt}
                     />
-                ) : lessonRemoval ? (
-                    <LessonRemovalForm
-                        lessonRemoval={lessonRemoval}
-                        proposal={proposal}
-                        onError={setDecisionError}
-                    />
+                ) : lessonRemoval || lessonRecallStatus ? (
+                    <>
+                        {lessonRemoval ? (
+                            <LessonRemovalForm
+                                lessonRemoval={lessonRemoval}
+                                proposal={proposal}
+                                onError={setDecisionError}
+                            />
+                        ) : null}
+                        <LessonPublishedActions
+                            proposalId={proposal.id}
+                            reviewHash={lesson?.review_hash}
+                            recallStatus={lessonRecallStatus}
+                            isSuspended={isLessonSuspended}
+                            endingOptions={lessonEndingOptions}
+                        />
+                    </>
                 ) : undefined
             }
         >
             <Head title={proposal.title} />
             <PageLayout
-                description={t('brain.proposals.showDescription')}
+                description={
+                    isLessonPage
+                        ? undefined
+                        : t('brain.proposals.showDescription')
+                }
                 subheader={
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="secondary">
                             {t(`brain.proposals.status.${proposal.status}`, {
                                 defaultValue: proposal.status,
                             })}
                         </Badge>
-                        <Badge variant="outline">
-                            {t(`brain.proposals.action.${proposal.action}`, {
-                                defaultValue: proposal.action,
-                            })}
-                        </Badge>
+                        {/* Every lesson is created, so only its removal is worth a badge. */}
+                        {!isLessonPage || proposal.action !== 'create' ? (
+                            <Badge variant="outline">
+                                {t(
+                                    `brain.proposals.action.${proposal.action}`,
+                                    { defaultValue: proposal.action },
+                                )}
+                            </Badge>
+                        ) : null}
                         {summary ? (
                             <ProposalRiskBadge risk={summary.risk} />
+                        ) : null}
+                        {isLessonPage ? (
+                            <LessonHeaderFacts
+                                lesson={lesson}
+                                recallStatus={lessonRecallStatus}
+                            />
                         ) : null}
                     </div>
                 }
@@ -395,86 +376,7 @@ export default function BrainProposalShow({
                         summary={summary}
                     />
                 ) : null}
-                <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                    <div>
-                        <dt className="text-muted-foreground">
-                            {t('brain.proposals.fieldStableKey')}
-                        </dt>
-                        <dd className="font-mono text-xs">
-                            {proposal.stable_key}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt className="text-muted-foreground">
-                            {t('brain.proposals.fieldPath')}
-                        </dt>
-                        <dd className="font-mono text-xs">
-                            {proposal.path}
-                            {proposal.section_anchor
-                                ? ` #${proposal.section_anchor}`
-                                : ''}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt className="text-muted-foreground">
-                            {t('brain.proposals.fieldProposedBy')}
-                        </dt>
-                        <dd>
-                            {proposal.proposed_by.name ?? '—'}
-                            {proposal.proposed_by.type ? (
-                                <Badge variant="outline" className="ml-2">
-                                    {t(
-                                        `brain.proposals.principalType.${proposal.proposed_by.type}`,
-                                        {
-                                            defaultValue:
-                                                proposal.proposed_by.type,
-                                        },
-                                    )}
-                                </Badge>
-                            ) : null}
-                            {proposal.proposed_by.key_name ? (
-                                <span className="ml-2 text-xs text-muted-foreground">
-                                    {t('brain.proposals.viaKey', {
-                                        key: proposal.proposed_by.key_name,
-                                    })}
-                                </span>
-                            ) : null}
-                        </dd>
-                    </div>
-                    {proposal.base_commit || proposal.base_content_hash ? (
-                        <div>
-                            <dt className="text-muted-foreground">
-                                {t('brain.proposals.fieldBase')}
-                            </dt>
-                            <dd className="font-mono text-xs">
-                                {(
-                                    proposal.base_commit ??
-                                    proposal.base_content_hash ??
-                                    ''
-                                ).slice(0, 12)}
-                            </dd>
-                        </div>
-                    ) : null}
-                    {proposal.decision_note ? (
-                        <div className="sm:col-span-2">
-                            <dt className="text-muted-foreground">
-                                {t('brain.proposals.fieldDecisionNote')}
-                            </dt>
-                            <dd className="whitespace-pre-wrap">
-                                {proposal.decision_note}
-                            </dd>
-                        </div>
-                    ) : null}
-                    {proposal.area ? (
-                        <div>
-                            <dt className="text-muted-foreground">
-                                {t('brain.proposals.fieldArea')}
-                            </dt>
-                            <dd>{proposal.area}</dd>
-                        </div>
-                    ) : null}
-                    <ProposalMaterialisationDetails proposal={proposal} />
-                </dl>
+                {!isLessonPage ? <ProposalFacts proposal={proposal} /> : null}
 
                 <OverlappingProposals
                     proposalIds={proposal.overlapping_open_proposals}
@@ -511,21 +413,28 @@ export default function BrainProposalShow({
                     <ProposalCitations citations={proposal.citations} />
                 ) : null}
 
-                {lesson ||
-                isLessonHidden ||
-                isLessonEvidenceUnavailable ||
-                lessonRecallStatus ||
-                lessonGroup ? (
+                {isLessonPage ? (
                     <LessonReviewPanel
-                        proposalId={proposal.id}
+                        proposal={proposal}
+                        proposedBy={
+                            <ProposedBy proposer={proposal.proposed_by} />
+                        }
                         lesson={lesson}
                         isHidden={isLessonHidden}
                         isEvidenceUnavailable={isLessonEvidenceUnavailable}
                         recallStatus={lessonRecallStatus}
-                        isSuspended={isLessonSuspended}
                         group={lessonGroup}
                         ending={lessonEnding}
-                        endingOptions={lessonEndingOptions}
+                        history={lessonHistory}
+                        decision={canDecide ? decisionFields : null}
+                        technicalDetails={
+                            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                                <ProposalIdentity proposal={proposal} />
+                                <ProposalMaterialisationDetails
+                                    proposal={proposal}
+                                />
+                            </dl>
+                        }
                     />
                 ) : (
                     <div className="mt-6 space-y-2">
@@ -552,21 +461,11 @@ export default function BrainProposalShow({
                     </div>
                 )}
 
-                {canDecide && lessonApprovalBlock !== null ? (
-                    <p className="mt-6 text-sm text-muted-foreground">
-                        {t(`review.decisions.reason.${lessonApprovalBlock}`)}
-                    </p>
-                ) : null}
-                {decisionError && <FieldError>{decisionError}</FieldError>}
-                {canDecide ? (
-                    <ProposalDecisionFields
-                        isApprovingLesson={isApprovingLesson}
-                        isRemovingCheck={isRemovingCheck}
-                        setIsRemovingCheck={setIsRemovingCheck}
-                        decisionNote={decisionNote}
-                        setDecisionNote={setDecisionNote}
-                    />
-                ) : null}
+                {isLessonPage && canDecide ? null : (
+                    <div className="mt-6 max-w-2xl empty:hidden">
+                        {canDecide ? decisionFields : decisionFailure}
+                    </div>
+                )}
             </PageLayout>
         </AppLayout>
     );

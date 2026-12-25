@@ -1518,7 +1518,6 @@
                 "recallLegacy": "Questa approvazione precede i record fissati. Invia una nuova bozza con record delle attività aggiornati.",
                 "recallSuspended": "Il richiamo della lezione è sospeso.",
                 "hidden": "Il testo è nascosto perché non puoi leggere la scheda dell’attività da cui proviene. Solo chi può leggerla può esaminare questa lezione.",
-                "draftedFrom": "Bozza creata da un agente a partire da: {{signal}}.",
                 "signals": {
                     "user_correction": "correzione di un utente",
                     "reopened_ticket": "ticket riaperto",
@@ -1570,8 +1569,8 @@
                     "close": "Chiudi la lezione",
                     "report": "Segnala la contraddizione",
                     "ended": {
-                        "promoted_to_rule": "Una regola ha sostituito questa lezione. Non viene più inviata. Chiusa il (UTC):",
-                        "fixed_at_source": "La causa è stata corretta all'origine. Questa lezione non viene più inviata. Chiusa il (UTC):"
+                        "promoted_to_rule": "Una regola ha sostituito questa lezione. Non viene più inviata. Chiusa il:",
+                        "fixed_at_source": "La causa è stata corretta all'origine. Questa lezione non viene più inviata. Chiusa il:"
                     },
                     "soleReviewer": "Chiusa dall'unico revisore possibile, senza il requisito di un secondo operatore.",
                     "how": "Come si chiude",
@@ -1586,6 +1585,29 @@
                 "resume": {
                     "open": "Riprendi il richiamo",
                     "description": "Riprendendo il richiamo approvi di nuovo la lezione, che gli agenti possono ricevere."
+                },
+                "signal": "Origine della bozza",
+                "decision": "La tua decisione",
+                "expiresWhen": "Scade {{when}}",
+                "expiredWhen": "Scaduta {{when}}",
+                "recallState": {
+                    "available": "Richiamo attivo",
+                    "disabled": "Richiamo disattivato",
+                    "ended": "Chiusa",
+                    "expired": "Scaduta",
+                    "legacy": "Serve una nuova bozza",
+                    "suspended": "Richiamo sospeso",
+                    "needs_review": "Serve una nuova revisione",
+                    "evidence_unavailable": "Record non disponibili"
+                },
+                "history": {
+                    "title": "Cronologia",
+                    "proposed": "Proposta",
+                    "approved": "Approvata",
+                    "deliveries": "Invii agli agenti",
+                    "repeats": "Ripetizioni segnalate",
+                    "newMistakes": "Nuovi errori segnalati",
+                    "technical": "Dettagli tecnici"
                 }
             },
             "citationsHeading": "Fonti citate",
