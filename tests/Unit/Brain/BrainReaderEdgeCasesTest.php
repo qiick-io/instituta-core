@@ -131,6 +131,67 @@ it('skips vendor paths via path hygiene', function (): void {
     @rmdir($root);
 });
 
+it('never reads editor and trash folders and reports each file as skipped', function (string $folder, ?string $reported = null): void {
+    $root = sys_get_temp_dir().'/instituta-tools-'.uniqid();
+    File::ensureDirectoryExists($root.'/'.$folder.'/plugins/sync');
+    File::put($root.'/note.md', "# Kept\n");
+    File::put($root.'/about-'.trim(basename($folder), '.').'.md', "# Also kept\n");
+    File::put($root.'/'.$folder.'/plugins/sync/README.md', "# Plugin\n");
+    File::put($root.'/'.$folder.'/plugins/sync/data.json', '{"value":"synthetic"}');
+    File::put($root.'/'.$folder.'/plugins/sync/registry.json', '{"items":[{"name":"card"}]}');
+    File::put($root.'/'.$folder.'/logo.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
+
+    try {
+        $result = BrainReader::withDefaults()->read(new ReadRequestData(path: $root));
+    } finally {
+        File::deleteDirectory($root);
+    }
+
+    $reason = 'path_hygiene:'.($reported ?? $folder).'/';
+    expect(collect($result->items)->pluck('title')->sort()->values()->all())->toBe(['Also kept', 'Kept'])
+        ->and($result->filesRead)->toBe(2)
+        ->and(collect($result->skipped)->pluck('reason', 'path')->all())->toBe([
+            $folder.'/logo.svg' => $reason,
+            $folder.'/plugins/sync/README.md' => $reason,
+            $folder.'/plugins/sync/data.json' => $reason,
+            $folder.'/plugins/sync/registry.json' => $reason,
+        ]);
+})->with([
+    ['.obsidian'], ['.trash'], ['.vscode'], ['.idea'], ['.vs'], ['.fleet'], ['.zed'], ['.history'],
+    ['team/.Obsidian', '.obsidian'], ['.obsidian-mobile', '.obsidian'], ['.Trash-1000', '.trash'],
+]);
+
+it('indexes no item from credential files, whatever they hold', function (string $name, string $contents): void {
+    $root = sys_get_temp_dir().'/instituta-secret-types-'.uniqid();
+    File::ensureDirectoryExists($root);
+    // The same registry under its real name proves that the file type, and not its shape, keeps it out.
+    File::put($root.'/registry.json', '{"items":[{"name":"card"}]}');
+    File::put($root.'/'.$name, $contents);
+
+    try {
+        $result = BrainReader::withDefaults()->read(new ReadRequestData(path: $root));
+    } finally {
+        File::deleteDirectory($root);
+    }
+
+    expect(collect($result->items)->pluck('path')->all())->toBe(['registry.json', 'registry/card'])
+        ->and(json_encode($result))->not->toContain('opaque-sample');
+})->with([
+    // None of these values looks like a secret to the content scanner, so only the file type protects them.
+    'registry-shaped json' => ['credentials.json', '{"items":[{"name":"opaque-sample","type":"registry:ui"}]}'],
+    'composer auth' => ['auth.json', '{"http-basic":{"repo.example.test":{"username":"opaque-sample","value":"opaque-sample"}}}'],
+    'yaml' => ['secrets.yml', "title: opaque-sample\nvalue: opaque-sample\n"],
+    'yaml list' => ['secrets.yaml', "items:\n  - name: opaque-sample\n"],
+    'markdown in text' => ['token.txt', "---\ntitle: opaque-sample\n---\n\n# opaque-sample\n"],
+    'certificate' => ['server.pem', "-----BEGIN CERTIFICATE-----\nopaque-sample\n-----END CERTIFICATE-----\n"],
+    'key' => ['server.key', "# opaque-sample\n"],
+    'key store' => ['store.p12', "\x30\x82opaque-sample"],
+    'ssh key' => ['id_ed25519', "# opaque-sample\n"],
+    'npm' => ['.npmrc', "//registry.example.test/:_auth=opaque-sample\n"],
+    'netrc' => ['.netrc', "machine example.test login sample account opaque-sample\n"],
+    'finder' => ['.DS_Store', "\0\0\0\1Bud1opaque-sample"],
+]);
+
 it('parses fenced code blocks and wiki links in structure parser', function (): void {
     $parser = new MarkdownStructureParser;
     $parsed = $parser->parse(<<<'MD'

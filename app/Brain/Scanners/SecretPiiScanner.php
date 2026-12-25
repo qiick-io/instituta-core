@@ -159,6 +159,14 @@ final class SecretPiiScanner
     ];
 
     /**
+     * Folders where editors keep settings, plugin data and deleted notes. Plugin data can hold keys and tokens.
+     */
+    public const array TOOL_FOLDERS = ['.vscode', '.idea', '.vs', '.fleet', '.zed', '.history'];
+
+    /** Tool folders whose name can continue, such as `.obsidian-mobile` and `.Trash-1000`. */
+    public const array TOOL_FOLDER_PREFIXES = ['.obsidian', '.trash'];
+
+    /**
      * Path hygiene rules (basename / path segment).
      *
      * @var list<string>
@@ -176,6 +184,14 @@ final class SecretPiiScanner
     public function skipReasonForPath(string $relativePath): ?string
     {
         $normalized = str_replace('\\', '/', strtolower($relativePath));
+
+        foreach (array_slice(explode('/', $normalized), 0, -1) as $folder) {
+            $toolFolder = in_array($folder, self::TOOL_FOLDERS, true) ? $folder
+                : array_find(self::TOOL_FOLDER_PREFIXES, static fn (string $prefix): bool => str_starts_with($folder, $prefix));
+            if ($toolFolder !== null) {
+                return 'path_hygiene:'.$toolFolder.'/';
+            }
+        }
 
         foreach ($this->pathRules as $rule) {
             if ($normalized === rtrim($rule, '/') || str_contains($normalized, $rule) || str_ends_with($normalized, '/'.rtrim($rule, '/'))) {

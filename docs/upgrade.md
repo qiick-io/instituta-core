@@ -14,6 +14,10 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## Editor and trash folders
+
+Syncs no longer read `.obsidian/`, `.trash/` and the settings folders of other editors. The first sync after the upgrade removes their live items, but the text stays in the history. After that sync, run `php artisan instituta:purge-skipped-folders` to list what came from [the skipped folders](FORMAT.md#21-what-is-never-ingested). It asks before it removes the items, their history and their entries in the change feed. In a console without prompts it only lists, and `--force` removes. The files in the repositories stay as they are. Copies of images and documents stay in the private file storage, where no page links to them. Revoke any key or token that was in a listed file.
+
 ## Activity log retention
 
 Run the normal upgrade. The migration adds the `qiick/laravel-audit` columns and indexes to `activity_log` and keeps every row. On MySQL the current release can keep writing meanwhile. On PostgreSQL the indexes are built without blocking writes, but adding one generated column rewrites the table and blocks it for that step. If a long transaction holds the table, the migration stops after five seconds instead of blocking writes. Run the upgrade again to continue.
