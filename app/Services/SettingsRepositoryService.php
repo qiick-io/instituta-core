@@ -168,6 +168,10 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             $definitions[] = $definition->in(AgentLessonService::GROUP)->scopes('organisation', 'company', 'product')
                 ->default(AgentLessonSettingsService::defaultValue($key));
         }
+        foreach (AgentLessonSettingsService::ORGANISATION_KEYS as $key) {
+            $definitions[] = Definition::int($key)->in(AgentLessonService::GROUP)->scopes('organisation')
+                ->default(AgentLessonSettingsService::defaultValue($key));
+        }
 
         return $definitions;
     }

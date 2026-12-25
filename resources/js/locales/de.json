@@ -372,7 +372,7 @@
             "title": "Aufbewahrung des Aktivitätsprotokolls",
             "description": "Wie lange Instituta Einträge des Aktivitätsprotokolls aufbewahrt. Die Bereinigung läuft täglich um 03:00 Uhr UTC.",
             "keepLatest": "Neueste Einträge je Protokoll",
-            "keepLatestHint": "Die neuesten Einträge jedes Protokolls bleiben auch über das Höchstalter hinaus erhalten. Sind sie älter als dieses Alter und als {{days}} Tage, verlieren sie dauerhaft die IP-Adresse, den User-Agent und die Anmeldekennung, außer bei einer rechtlichen Sperre. Das lässt sich nicht rückgängig machen. Mit 0 gilt das Höchstalter für alle Einträge.",
+            "keepLatestHint": "Die neuesten Einträge jedes Protokolls bleiben auch über das Höchstalter hinaus erhalten. Sind sie älter als dieses Alter und als {{days}} Tage, verlieren sie dauerhaft die IP-Adresse, den User-Agent und die Anmeldekennung, außer bei einer rechtlichen Sperre oder mit AUDIT_KEEP_VISITOR_DETAILS=true. Das lässt sich nicht rückgängig machen. Mit 0 gilt das Höchstalter für alle Einträge.",
             "maximumAge": "Höchstalter (Tage)",
             "maximumAgeHint": "Ältere Einträge werden gelöscht. Mindestens {{days}} Tage.",
             "maximumEntries": "Höchstzahl der Einträge",
@@ -574,6 +574,16 @@
             },
             "dailyLimit": "Entwürfe pro Tag",
             "dailyLimitHint": "Für jeden Schlüssel und jede verbundene App, in jedem Produkt. Von 1 bis {{maximum}}.",
+            "sharedLimits": {
+                "person_draft_limit": {
+                    "label": "Entwürfe pro Tag für eine Person",
+                    "hint": "Für alle Schlüssel und verbundenen Apps einer Person, in allen Produkten. Von 1 bis {{maximum}}."
+                },
+                "organisation_draft_limit": {
+                    "label": "Entwürfe pro Tag in der Organisation",
+                    "hint": "Für alle Personen zusammen. Die Grenzen darüber gelten ebenfalls. Von 1 bis {{maximum}}."
+                }
+            },
             "scope": "Einstellungen für",
             "scopeHint": "Wählen Sie ein Produkt oder die Standardwerte, denen Produkte ohne eigene Einstellungen folgen.",
             "scopeDefaults": {
@@ -591,17 +601,21 @@
                 "title": "Kunden und Produkte mit eigenen Einstellungen",
                 "count_one": "{{count}} Kunde oder Produkt hat eigene Einstellungen und folgt diesen nicht.",
                 "count_other": "{{count}} Kunden und Produkte haben eigene Einstellungen und folgen diesen nicht.",
-                "action": "Auf alle Produkte von {{name}} anwenden",
+                "action": "Speichern und auf alle Produkte von {{name}} anwenden",
                 "confirm_one": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Kunden oder Produkt. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
-                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Kunden und Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte."
+                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Kunden und Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
+                "hint_one": "Speichern ändert nur diese Standardwerte. Diese Schaltfläche entfernt auch die eigenen Einstellungen von {{count}} Kunden oder Produkt.",
+                "hint_other": "Speichern ändert nur diese Standardwerte. Diese Schaltfläche entfernt auch die eigenen Einstellungen von {{count}} Kunden und Produkten."
             },
             "applyClient": {
                 "title": "Produkte mit eigenen Einstellungen",
                 "count_one": "{{count}} Produkt hat eigene Einstellungen und folgt diesen nicht.",
                 "count_other": "{{count}} Produkte haben eigene Einstellungen und folgen diesen nicht.",
-                "action": "Auf alle Produkte von {{name}} anwenden",
+                "action": "Speichern und auf alle Produkte von {{name}} anwenden",
                 "confirm_one": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Produkt. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
-                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte."
+                "confirm_other": "Speichert die Einstellungen dieser Seite und entfernt die eigenen Einstellungen von {{count}} Produkten. Danach gelten dort die Einstellungen von {{name}}. Das Aktivitätsprotokoll behält die alten Werte.",
+                "hint_one": "Speichern ändert nur diese Standardwerte. Diese Schaltfläche entfernt auch die eigenen Einstellungen von {{count}} Produkt.",
+                "hint_other": "Speichern ändert nur diese Standardwerte. Diese Schaltfläche entfernt auch die eigenen Einstellungen von {{count}} Produkten."
             },
             "applyConfirm": "Speichern und anwenden"
         },
@@ -2568,7 +2582,7 @@
                 "purge": "Die nächsten Bereinigungen würden jetzt {{entries}} Einträge löschen. Das Höchstalter reicht zurück bis {{date}}.",
                 "purgeAtLeast": "Die nächsten Bereinigungen würden jetzt mindestens {{entries}} Einträge löschen. Das Höchstalter reicht zurück bis {{date}}.",
                 "purgeUnknown": "Die Zahl der zu löschenden Einträge konnte nicht rechtzeitig ermittelt werden.",
-                "retentionEffect": "Das betrifft die ganze Instanz und lässt sich nicht rückgängig machen. Sicherheitseinträge bleiben mindestens 730 Tage, Einträge unter Aufbewahrungspflicht bleiben erhalten. Erhaltene Einträge, die älter als das Höchstalter und als 730 Tage sind, verlieren außerdem dauerhaft IP-Adresse, User-Agent und Anmeldekennung."
+                "retentionEffect": "Das betrifft die ganze Instanz und lässt sich nicht rückgängig machen. Sicherheitseinträge bleiben mindestens 730 Tage, Einträge unter Aufbewahrungspflicht bleiben erhalten. Erhaltene Einträge, die älter als das Höchstalter und als 730 Tage sind, verlieren außerdem dauerhaft IP-Adresse, User-Agent und Anmeldekennung, außer mit AUDIT_KEEP_VISITOR_DETAILS=true."
             },
             "own": {
                 "title": "Entscheidungen bestätigen",

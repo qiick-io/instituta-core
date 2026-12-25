@@ -395,7 +395,7 @@ export function McpOAuthConsent({
                             ])
                         }
                     />
-                    {sensitiveOptions.length > 0 && !hasBrainWrite && (
+                    {sensitiveOptions.length > 0 && (
                         <FieldDescription>
                             {t('mcpOAuth.consent.sensitiveRequiresWrite')}
                         </FieldDescription>

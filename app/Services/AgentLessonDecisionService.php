@@ -43,15 +43,13 @@ final readonly class AgentLessonDecisionService
         $products = $this->productNames($entries);
 
         $drafts = [];
-        $policies = [];
         foreach ($entries as $entry) {
             $lesson = $lessons->get($entry->id);
             if ($lesson === null || ! isset($evidence[$lesson->id])) {
                 continue;
             }
 
-            $policies[$lesson->product_id] ??= $this->lessons->policyFingerprints($lesson)[0] ?? null;
-            $text = $this->lessons->review($lesson, $perimeter, $policies[$lesson->product_id], $evidence[$lesson->id]);
+            $text = $this->lessons->review($lesson, $perimeter, evidence: $evidence[$lesson->id]);
             if ($text['evidence'] === null || ! isset($text['review_hash'])) {
                 continue;
             }

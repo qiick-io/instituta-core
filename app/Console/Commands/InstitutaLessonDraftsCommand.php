@@ -7,7 +7,6 @@ namespace App\Console\Commands;
 use App\Actions\UpdateAgentLessonSettingsAction;
 use App\Enums\AgentLessonSignalEnum;
 use App\Models\Product;
-use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
@@ -31,8 +30,8 @@ final class InstitutaLessonDraftsCommand extends Command
         }
 
         $limit = $this->option('daily-limit');
-        if ($limit !== null && filter_var($limit, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => AgentLessonDraftIntakeService::MAX_DAILY_PER_ORGANISATION]]) === false) {
-            $this->error('The daily limit must be a number from 1 to '.AgentLessonDraftIntakeService::MAX_DAILY_PER_ORGANISATION.'.');
+        if ($limit !== null && filter_var($limit, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => AgentLessonService::MAX_DAILY_DRAFT_LIMIT]]) === false) {
+            $this->error('The daily limit must be a number from 1 to '.AgentLessonService::MAX_DAILY_DRAFT_LIMIT.'.');
 
             return self::FAILURE;
         }

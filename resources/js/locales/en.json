@@ -372,7 +372,7 @@
             "title": "Activity log retention",
             "description": "How long Instituta keeps activity log entries. The purge runs daily at 03:00 UTC.",
             "keepLatest": "Latest entries kept per log",
-            "keepLatestHint": "The newest entries of each log stay even past the maximum age. Once older than both that age and {{days}} days, they permanently lose the IP address, user agent and sign-in identifier, unless under a legal hold. This cannot be undone. Enter 0 to apply the maximum age to every entry.",
+            "keepLatestHint": "The newest entries of each log stay even past the maximum age. Once older than both that age and {{days}} days, they permanently lose the IP address, user agent and sign-in identifier, unless under a legal hold or with AUDIT_KEEP_VISITOR_DETAILS=true. This cannot be undone. Enter 0 to apply the maximum age to every entry.",
             "maximumAge": "Maximum age (days)",
             "maximumAgeHint": "Older entries are deleted. At least {{days}} days.",
             "maximumEntries": "Maximum entries",
@@ -574,6 +574,16 @@
             },
             "dailyLimit": "Lesson drafts per day",
             "dailyLimitHint": "For each key or connected app, in each product. From 1 to {{maximum}}.",
+            "sharedLimits": {
+                "person_draft_limit": {
+                    "label": "Lesson drafts per day for one person",
+                    "hint": "For all keys and connected apps that one person created, across all products. From 1 to {{maximum}}."
+                },
+                "organisation_draft_limit": {
+                    "label": "Lesson drafts per day in the organisation",
+                    "hint": "For everyone together. The limits above apply too. From 1 to {{maximum}}."
+                }
+            },
             "scope": "Settings for",
             "scopeHint": "Choose a product, or the defaults that products follow until they have their own settings.",
             "scopeDefaults": {
@@ -591,17 +601,21 @@
                 "title": "Clients and products with their own settings",
                 "count_one": "{{count}} client or product has its own settings and does not follow these.",
                 "count_other": "{{count}} clients and products have their own settings and do not follow these.",
-                "action": "Apply to all products of {{name}}",
+                "action": "Save and apply to all products of {{name}}",
                 "confirm_one": "This saves the settings on this page and removes the separate settings of {{count}} client or product. It then follows {{name}}. The activity log keeps the old values.",
-                "confirm_other": "This saves the settings on this page and removes the separate settings of {{count}} clients and products. They then follow {{name}}. The activity log keeps the old values."
+                "confirm_other": "This saves the settings on this page and removes the separate settings of {{count}} clients and products. They then follow {{name}}. The activity log keeps the old values.",
+                "hint_one": "Save changes only these defaults. This button also removes the separate settings of {{count}} client or product.",
+                "hint_other": "Save changes only these defaults. This button also removes the separate settings of {{count}} clients and products."
             },
             "applyClient": {
                 "title": "Products with their own settings",
                 "count_one": "{{count}} product has its own settings and does not follow these.",
                 "count_other": "{{count}} products have their own settings and do not follow these.",
-                "action": "Apply to all products of {{name}}",
+                "action": "Save and apply to all products of {{name}}",
                 "confirm_one": "This saves the settings on this page and removes the separate settings of {{count}} product. It then follows {{name}}. The activity log keeps the old values.",
-                "confirm_other": "This saves the settings on this page and removes the separate settings of {{count}} products. They then follow {{name}}. The activity log keeps the old values."
+                "confirm_other": "This saves the settings on this page and removes the separate settings of {{count}} products. They then follow {{name}}. The activity log keeps the old values.",
+                "hint_one": "Save changes only these defaults. This button also removes the separate settings of {{count}} product.",
+                "hint_other": "Save changes only these defaults. This button also removes the separate settings of {{count}} products."
             },
             "applyConfirm": "Save and apply"
         },
@@ -2568,7 +2582,7 @@
                 "purge": "The next purges would delete {{entries}} entries now. The maximum age reaches back to {{date}}.",
                 "purgeAtLeast": "The next purges would delete at least {{entries}} entries now. The maximum age reaches back to {{date}}.",
                 "purgeUnknown": "The number of entries that would be deleted could not be counted in time.",
-                "retentionEffect": "This affects the whole instance and cannot be undone. Security entries are kept for at least 730 days, and entries under a legal hold stay. Kept entries older than both the maximum age and 730 days also lose their IP address, user agent and sign-in identifier for good."
+                "retentionEffect": "This affects the whole instance and cannot be undone. Security entries are kept for at least 730 days, and entries under a legal hold stay. Kept entries older than both the maximum age and 730 days also lose their IP address, user agent and sign-in identifier for good, unless AUDIT_KEEP_VISITOR_DETAILS=true."
             },
             "own": {
                 "title": "Confirm decisions",

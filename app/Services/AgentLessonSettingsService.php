@@ -27,7 +27,10 @@ final readonly class AgentLessonSettingsService
 {
     public function __construct(private BrainGrantService $grants, private PerimeterScopeColumnsService $scopeColumns) {}
 
-    /** @return list<string> Every lesson setting key. */
+    /** Limits that all products share, so only the organisation stores them. */
+    public const array ORGANISATION_KEYS = [AgentLessonService::PERSON_DRAFT_LIMIT, AgentLessonService::ORGANISATION_DRAFT_LIMIT];
+
+    /** @return list<string> The keys that a product, a client and the organisation can each store. */
     public static function keys(): array
     {
         return [...self::switches(), AgentLessonService::DAILY_DRAFT_LIMIT];
@@ -44,7 +47,20 @@ final readonly class AgentLessonSettingsService
 
     public static function defaultValue(string $key): bool|int
     {
-        return $key === AgentLessonService::DAILY_DRAFT_LIMIT ? AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT : true;
+        return match ($key) {
+            AgentLessonService::DAILY_DRAFT_LIMIT => AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT,
+            AgentLessonService::PERSON_DRAFT_LIMIT => AgentLessonService::DEFAULT_PERSON_DRAFT_LIMIT,
+            AgentLessonService::ORGANISATION_DRAFT_LIMIT => AgentLessonService::DEFAULT_ORGANISATION_DRAFT_LIMIT,
+            default => true,
+        };
+    }
+
+    /** @return array{0: int, 1: int} Lesson drafts in 24 hours for one person and for the organisation. */
+    public function sharedDraftLimits(string $organisationId): array
+    {
+        $resolved = $this->resolveChain([$organisationId], self::ORGANISATION_KEYS);
+
+        return array_map(static fn (string $key): int => (int) $resolved[$key]['value'], self::ORGANISATION_KEYS);
     }
 
     public function forProduct(string $organisationId, string $productId): AgentLessonSettingsData
@@ -71,14 +87,15 @@ final readonly class AgentLessonSettingsService
      */
     public function resolve(Organisation|Company|Product $scope): array
     {
-        return $this->resolveChain($this->chain($scope));
+        return $this->resolveChain($this->chain($scope), $scope instanceof Organisation ? [...self::keys(), ...self::ORGANISATION_KEYS] : self::keys());
     }
 
     /**
      * @param  non-empty-list<string>  $chain  Scope IDs, nearest first. The last one is the organisation.
+     * @param  list<string>|null  $keys  Those of every scope unless given.
      * @return array<string, array{key: string, value: bool|int, is_inherited: bool}>
      */
-    private function resolveChain(array $chain): array
+    private function resolveChain(array $chain, ?array $keys = null): array
     {
         $stored = [];
         foreach ($this->stored(array_last($chain))->whereIn('scope_id', $chain)->get(['scope_id', 'key', 'value']) as $setting) {
@@ -86,13 +103,13 @@ final readonly class AgentLessonSettingsService
         }
 
         $resolved = [];
-        foreach (self::keys() as $key) {
+        foreach ($keys ?? self::keys() as $key) {
             $value = self::defaultValue($key);
             foreach ($chain as $scopeId) {
                 if (isset($stored[$scopeId][$key])) {
                     // A stored value of the wrong type switches off instead of falling back to on.
                     $value = match (true) {
-                        $key !== AgentLessonService::DAILY_DRAFT_LIMIT => $stored[$scopeId][$key] === true,
+                        is_bool($value) => $stored[$scopeId][$key] === true,
                         is_int($stored[$scopeId][$key]) => $stored[$scopeId][$key],
                         default => $value,
                     };
@@ -208,7 +225,11 @@ final readonly class AgentLessonSettingsService
             'defaults' => $parent === null ? null : AgentLessonSettingsData::fromValues(array_column($this->resolve($parent), 'value', 'key'))->toArray(),
             'isInheriting' => $parent !== null && ! in_array(false, array_column($resolved, 'is_inherited'), true),
             'overrideCount' => $this->overridesBelow($scope)->unique('scope_id')->count(),
-            'maximumDailyDrafts' => AgentLessonDraftIntakeService::MAX_DAILY_PER_ORGANISATION,
+            'maximumDailyDrafts' => AgentLessonService::MAX_DAILY_DRAFT_LIMIT,
+            'sharedLimits' => $scope instanceof Organisation ? [
+                'person_draft_limit' => ['value' => $resolved[AgentLessonService::PERSON_DRAFT_LIMIT]['value'], 'maximum' => AgentLessonService::MAX_PERSON_DRAFT_LIMIT],
+                'organisation_draft_limit' => ['value' => $resolved[AgentLessonService::ORGANISATION_DRAFT_LIMIT]['value'], 'maximum' => AgentLessonService::MAX_ORGANISATION_DRAFT_LIMIT],
+            ] : null,
         ];
     }
 

@@ -21,6 +21,7 @@ use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\AgentLessonService;
+use App\Services\AgentLessonSettingsService;
 use App\Services\Mcp\McpAdminReadService;
 use App\Services\Mcp\McpOAuthConsentService;
 use App\Services\SessionPerimeterService;
@@ -479,7 +480,7 @@ it('refuses every setting that is not on the list, also for a super-admin', func
     $before = adminState();
 
     // A new setting is refused until someone adds it to the list and to this one.
-    expect(ApplyMcpSettingsChangeAction::keys())->toEqualCanonicalizing(array_values(array_filter($keys, static fn (string $name): bool => str_contains($name, 'agent_lesson')
+    expect(ApplyMcpSettingsChangeAction::keys())->toEqualCanonicalizing(array_values(array_filter($keys, static fn (string $name): bool => (str_contains($name, 'agent_lesson') && ! in_array($name, AgentLessonSettingsService::ORGANISATION_KEYS, true))
         || in_array($name, ['activity_retention_days', 'activity_keep_latest', 'activity_max_rows', 'default_language', 'default_appearance', 'theme_preset'], true))));
 
     foreach (array_diff($keys, ApplyMcpSettingsChangeAction::keys()) as $name) {
@@ -488,9 +489,27 @@ it('refuses every setting that is not on the list, also for a super-admin', func
     }
     expect(adminState())->toBe($before);
 
-    $listed = collect([...adminTool(['view' => 'settings'], $key)['settings'], ...adminTool(['view' => 'settings', 'product_id' => $this->product->id], $key)['settings']]);
+    $listed = collect([...adminTool(['view' => 'settings'], $key)['settings'], ...adminTool(['view' => 'settings', 'organisation_id' => $this->organisation->id], $key)['settings']]);
     expect($listed->where('change_via', 'mcp')->pluck('key')->all())->toEqualCanonicalizing(ApplyMcpSettingsChangeAction::keys());
 });
+
+it('shows the shared draft limits and refuses to change them over MCP', function (string $limit): void {
+    $key = superAdminWriter();
+    $before = adminState();
+    foreach ([['organisation_id' => $this->organisation->id], ['product_id' => $this->product->id], []] as $target) {
+        foreach ([1, 50, null] as $value) {
+            $error = adminError(['changes' => [[...settingChange($limit, $value, AgentLessonSettingsService::defaultValue($limit)), ...$target]]], $key, SETTINGS);
+            expect($error)->toStartWith('[forbidden]')->toContain(route('agent-lessons.edit'));
+            $this->travel(1)->minutes();
+        }
+    }
+    // One refused setting stops the others of the call.
+    adminError(['changes' => [settingChange(AgentLessonService::RECALL_ENABLED, false, true, $this->product->id), [...settingChange($limit, 50, 10), 'organisation_id' => $this->organisation->id]]], tool: SETTINGS);
+
+    $listed = collect(adminTool(['view' => 'settings', 'organisation_id' => $this->organisation->id])['settings'])->keyBy('key');
+    expect($listed[$limit])->toMatchArray(['value' => AgentLessonSettingsService::defaultValue($limit), 'change_via' => 'web', 'page_url' => route('agent-lessons.edit', $this->organisation)])
+        ->and(adminState())->toBe($before);
+})->with([AgentLessonService::PERSON_DRAFT_LIMIT, AgentLessonService::ORGANISATION_DRAFT_LIMIT]);
 
 it('replays a settings change with the current values', function (): void {
     $headers = ['Idempotency-Key' => (string) Str::uuid7()];
