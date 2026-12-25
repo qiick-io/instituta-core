@@ -14,7 +14,6 @@ use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -56,16 +55,16 @@ final class InstanceSettingsController extends Controller
             : [];
         $previousRetention = $this->settings->activityRetention();
 
-        // Together, so a refused save does not leave the new organisation name behind.
-        DB::transaction(function () use ($request, $values, $renameOrganisation, $renamedOrganisation): void {
-            if ($renamedOrganisation !== []) {
-                $organisation = $this->sessions->homeOrganisation($request);
-                abort_if($organisation === null, 404);
-                $renameOrganisation->execute($organisation, $renamedOrganisation['organisation_name']);
-            }
+        $organisation = $renamedOrganisation === [] ? null : $this->sessions->homeOrganisation($request);
+        abort_if($renamedOrganisation !== [] && $organisation === null, 404);
 
-            $this->saveSettingsForm($request, $this->settings, $values);
-        });
+        // First, so a refused save does not leave the new organisation name behind.
+        $this->saveSettingsForm($request, $this->settings, $values);
+
+        if ($organisation !== null) {
+            $renameOrganisation->execute($organisation, $renamedOrganisation['organisation_name']);
+        }
+
         $retentionChanges = [];
 
         foreach ($this->settings->activityRetention() as $key => $value) {

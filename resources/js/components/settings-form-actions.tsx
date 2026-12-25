@@ -30,9 +30,15 @@ export function SettingsFormActions({
     return (
         <div className="sticky bottom-0 z-10 -mx-1 border-t border-border/80 bg-background/90 px-1 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md supports-backdrop-filter:bg-background/75">
             {revision !== undefined && (
-                <input type="hidden" name="settings_revision" value={revision} />
+                <input
+                    type="hidden"
+                    name="settings_revision"
+                    value={revision}
+                />
             )}
-            <FieldError className="pb-3">{error}</FieldError>
+            <FieldError role="alert" className="pb-3">
+                {error}
+            </FieldError>
             <FormFooterActions
                 primaryLabel={t('common.save')}
                 primaryIcon={<Save className="size-4" aria-hidden="true" />}
