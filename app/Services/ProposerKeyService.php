@@ -56,13 +56,26 @@ final readonly class ProposerKeyService
     /** A key writes in its own scope. A broader one also creates lessons and their task records in a product it covers. */
     public function isInKeyScope(ApiKey $key, Proposal $proposal): bool
     {
-        if ($key->scope_type === $proposal->scope_type && $key->scope_id === $proposal->scope_id) {
-            return true;
-        }
+        return $this->hasSameScope($key, $proposal)
+            || ($this->isOpenToBroaderKeys($proposal) && $this->scopeColumns->coversProduct($key->scope_type, $key->scope_id, $proposal->scope_id));
+    }
 
+    private function hasSameScope(ApiKey $key, Proposal $proposal): bool
+    {
+        return $key->scope_type === $proposal->scope_type && $key->scope_id === $proposal->scope_id;
+    }
+
+    private function isOpenToBroaderKeys(Proposal $proposal): bool
+    {
         return $proposal->scope_type === ScopeTypeEnum::Product && $proposal->action === ProposalActionEnum::Create
-            && (AgentLessonService::isReservedPath($proposal->path) || AgentLessonTaskRecordService::isTaskRecordPath($proposal->path))
-            && $this->scopeColumns->coversProduct($key->scope_type, $key->scope_id, $proposal->scope_id);
+            && (AgentLessonService::isReservedPath($proposal->path) || AgentLessonTaskRecordService::isTaskRecordPath($proposal->path));
+    }
+
+    /** The stored client and organisation of the proposal save a list one query for each product. The approval reads the live ones. */
+    private function isInStoredScope(ApiKey $key, Proposal $proposal): bool
+    {
+        return $this->hasSameScope($key, $proposal)
+            || ($this->isOpenToBroaderKeys($proposal) && in_array($key->scope_id, [$proposal->company_id, $proposal->organisation_id], true));
     }
 
     /**
@@ -93,7 +106,7 @@ final readonly class ProposerKeyService
                 continue;
             }
 
-            $block = $stopped->get($proposer->id) ?? ($this->isInKeyScope($key, $proposal) ? null : ReviewBlockEnum::ProposerAccess);
+            $block = $stopped->get($proposer->id) ?? ($this->isInStoredScope($key, $proposal) ? null : ReviewBlockEnum::ProposerAccess);
             // A grant that was replaced says so, unless the new one was itself revoked or expired.
             if ($block !== null && $proposer->oauth_revocation_reason === RevocationReasonEnum::Reconsent->value
                 && ($key->is($proposer) || $block === ReviewBlockEnum::ProposerAccess)) {

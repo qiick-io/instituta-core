@@ -52,7 +52,9 @@ final readonly class ReviewEligibilityService
         $deletable = $this->allowed($perimeter, $documentIds, BrainResourceRegistryService::DELETE);
         $openBatches = DB::table('proposal_batches')->useWritePdo()->whereIn('id', $entries->pluck('batch_id')->filter()->all())
             ->where('status', ProposalStatusEnum::Open->value)->where('expires_at', '>', now())->pluck('id')->all();
-        $fourEyes = $entries->pluck('source')->filter()->unique('id')->mapWithKeys(fn (Source $source): array => [$source->id => $this->policy->rule($source)['fourEyes']]);
+        // Only the author of a change can be stopped by four-eyes, so the rule is read for nobody else.
+        $fourEyes = $entries->filter(static fn (Proposal $entry): bool => in_array(self::authorId($entry), [null, $person->id], true))
+            ->pluck('source')->filter()->unique('id')->mapWithKeys(fn (Source $source): array => [$source->id => $this->policy->rule($source)['fourEyes']]);
         $refusals = $this->proposers->refusals($entries->filter(static fn (Proposal $entry): bool => $entry->source?->provider === SourceProviderEnum::Native));
 
         $blocks = [];
@@ -63,7 +65,7 @@ final readonly class ReviewEligibilityService
                 static fn (Proposal $document): bool => in_array($document->id, $reviewable, true)
                     && ($document->action !== ProposalActionEnum::Delete || in_array($document->id, $deletable, true)),
             ));
-            $authorId = $entry->api_key_id === null ? $entry->proposedByPrincipal?->user_id : $entry->apiKey?->created_by;
+            $authorId = self::authorId($entry);
 
             $blocks[$entry->id] = match (true) {
                 ! $isAllowed => ReviewBlockEnum::Permission,
@@ -76,6 +78,11 @@ final readonly class ReviewEligibilityService
         }
 
         return $blocks;
+    }
+
+    private static function authorId(Proposal $entry): ?int
+    {
+        return $entry->api_key_id === null ? $entry->proposedByPrincipal?->user_id : $entry->apiKey?->created_by;
     }
 
     /**
