@@ -264,7 +264,7 @@ it('enforces statement and transaction SQL budgets before dispatching queries', 
 it('reports a failing item, rolls back its move and links and retries it on the same commit', function (): void {
     $workspace = storage_path('framework/testing/sync-item-failure-'.Str::uuid7());
     File::ensureDirectoryExists($workspace.'/.git');
-    Process::fake(['git rev-parse HEAD' => Process::result(output: str_repeat('a', 40)."\n")]);
+    Process::fake(["'git' 'rev-parse' 'HEAD'" => Process::result(output: str_repeat('a', 40)."\n")]);
 
     try {
         File::put($workspace.'/original.md', "---\nstable_key: guide\n---\n# Original\n\n[Keep](remaining.md)");
