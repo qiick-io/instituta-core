@@ -2567,7 +2567,7 @@
                 "reason": {
                     "permission": "You may not make this change.",
                     "changed": "Changed since your agent prepared it.",
-                    "high_risk_alone": "It has a high risk, so it needs a list of its own. Select only this entry.",
+                    "high_risk_alone": "This change needs a list of its own.",
                     "forbidden": "You may not make this change.",
                     "invalid_change": "This change can no longer be made.",
                     "own_access": "You cannot change your own roles here.",
