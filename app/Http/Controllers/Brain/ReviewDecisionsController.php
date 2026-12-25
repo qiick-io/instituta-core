@@ -25,31 +25,36 @@ use Inertia\Response;
 /** The page where a person confirms the decisions their agent prepared (#784) or they selected under Review (#841). The link itself gives no access. */
 final class ReviewDecisionsController extends Controller
 {
-    /** Collects the selected proposals and lessons into a set and opens it. A refused one is named with its reason. */
+    /** Collects the selected proposals and lessons into a set and opens it. The next page names each one left out, with its reason. */
     public function store(StoreReviewDecisionsRequest $request, SessionPerimeterService $sessions, PrepareBrowserReviewDecisionsAction $prepare): RedirectResponse
     {
         $person = $request->user('web');
         abort_unless($person instanceof User, 401);
 
         try {
-            $prepared = $prepare->execute($sessions->requirePerimeter($request), $person, $request->decisions());
+            ['set' => $set, 'left_out' => $leftOut] = $prepare->execute($sessions->requirePerimeter($request), $person, $request->decisions());
         } catch (ContractException $exception) {
             return back()->withErrors(['proposal_ids' => __($exception->getMessage())]);
         }
 
-        return $prepared instanceof ReviewDecisionSet
-            ? to_route('review.decisions.show', $prepared)
-            : back()->withErrors(Arr::prependKeysWith($prepared, 'refused.'));
+        $response = $set === null ? back()->withErrors(Arr::prependKeysWith($leftOut, 'refused.')) : to_route('review.decisions.show', $set);
+
+        return $response->with(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, $leftOut);
     }
 
-    public function show(Request $request, ReviewDecisionSet $decisionSet, ReviewDecisionSetService $sets, InstitutaStepUpService $stepUp): Response
+    public function show(Request $request, ReviewDecisionSet $decisionSet, ReviewDecisionSetService $sets, InstitutaStepUpService $stepUp, SessionPerimeterService $sessions): Response
     {
         $person = $request->user();
         abort_unless($person instanceof User && $decisionSet->user_id === $person->id, 404);
         // Staff acting as this person can neither open nor confirm what their agent prepared.
         abort_unless($stepUp->allowsBrowserSession($request), 403);
 
-        return Inertia::render('brain/review-decisions', ['decisionSet' => $sets->page($decisionSet, $person)]);
+        $perimeter = $sessions->optionalPerimeter($request);
+
+        return Inertia::render('brain/review-decisions', [
+            'decisionSet' => $sets->page($decisionSet, $person),
+            'leftOut' => $perimeter === null ? [] : $sets->leftOut($perimeter, $request->session()->get(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, [])),
+        ]);
     }
 
     public function confirm(ConfirmReviewDecisionsRequest $request, ReviewDecisionSet $decisionSet, ConfirmReviewDecisionsAction $confirm): RedirectResponse

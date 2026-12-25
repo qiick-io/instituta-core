@@ -61,20 +61,21 @@ export function ProposalDecisionFields({
     setDecisionNote: (value: string) => void;
 }) {
     const { t } = useTranslation();
+    const isReasonRequired = isApprovingLesson && isRemovingCheck === true;
 
     return (
-        <div className="mt-6 max-w-2xl space-y-3">
+        <div className="space-y-3">
             {isApprovingLesson ? (
-                <div className="max-w-md">
-                    <LessonCheckChoice
-                        value={isRemovingCheck}
-                        onChange={setIsRemovingCheck}
-                    />
-                </div>
+                <LessonCheckChoice
+                    value={isRemovingCheck}
+                    onChange={setIsRemovingCheck}
+                />
             ) : null}
             <Field>
                 <FieldLabel htmlFor="decision_note">
-                    {t('brain.proposals.fieldDecisionNote')}
+                    {isReasonRequired
+                        ? `${t('brain.proposals.lesson.reviewReason')} *`
+                        : t('brain.proposals.fieldDecisionNote')}
                 </FieldLabel>
                 <Textarea
                     id="decision_note"
@@ -82,7 +83,12 @@ export function ProposalDecisionFields({
                     onChange={(event) => setDecisionNote(event.target.value)}
                     rows={3}
                     maxLength={2000}
-                    placeholder={t('brain.proposals.decisionNotePlaceholder')}
+                    aria-required={isReasonRequired}
+                    placeholder={
+                        isReasonRequired
+                            ? undefined
+                            : t('brain.proposals.decisionNotePlaceholder')
+                    }
                 />
             </Field>
         </div>

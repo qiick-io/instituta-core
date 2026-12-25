@@ -1546,8 +1546,8 @@
                 "recallEvidenceUnavailable": "The pinned task records are unavailable in your current perimeter.",
                 "recallLegacy": "This approval predates pinned evidence. Submit a new draft with current task records.",
                 "recallSuspended": "Lesson recall is suspended.",
-                "hidden": "The text is hidden because you cannot read the task record it came from. Only its readers can review this lesson.",
-                "draftedFrom": "Drafted by an agent from: {{signal}}.",
+                "hidden": "The text is hidden because the task record it came from was deleted, or because you cannot read it. If the record was deleted, the lesson can only be rejected.",
+                "hiddenBadge": "Decide on its page",
                 "signals": {
                     "user_correction": "user correction",
                     "reopened_ticket": "reopened ticket",
@@ -1594,8 +1594,8 @@
                     "close": "Close lesson",
                     "report": "Report contradiction",
                     "ended": {
-                        "promoted_to_rule": "A rule replaced this lesson. It is no longer delivered. Closed at (UTC):",
-                        "fixed_at_source": "The cause was fixed at the source. This lesson is no longer delivered. Closed at (UTC):"
+                        "promoted_to_rule": "A rule replaced this lesson. It is no longer delivered. Closed at:",
+                        "fixed_at_source": "The cause was fixed at the source. This lesson is no longer delivered. Closed at:"
                     },
                     "soleReviewer": "Closed by the only eligible reviewer, without the requirement of a second operator.",
                     "how": "How it ends",
@@ -1610,6 +1610,29 @@
                 "resume": {
                     "open": "Resume recall",
                     "description": "Resuming approves the lesson again, so agents can receive it."
+                },
+                "signal": "Drafted from",
+                "decision": "Your decision",
+                "expiresWhen": "Expires {{when}}",
+                "expiredWhen": "Expired {{when}}",
+                "recallState": {
+                    "available": "Recall on",
+                    "disabled": "Recall off",
+                    "ended": "Closed",
+                    "expired": "Expired",
+                    "legacy": "Needs a new draft",
+                    "suspended": "Recall suspended",
+                    "needs_review": "Needs a new review",
+                    "evidence_unavailable": "Records unavailable"
+                },
+                "history": {
+                    "title": "History",
+                    "proposed": "Proposed",
+                    "approved": "Approved",
+                    "deliveries": "Times delivered to agents",
+                    "repeats": "Repeats reported",
+                    "newMistakes": "New mistakes reported",
+                    "technical": "Technical details"
                 }
             },
             "citationsHeading": "Cited sources",
@@ -2555,14 +2578,16 @@
                 "four_eyes": "Your own key proposed this. Another person must decide it.",
                 "permission": "You may not decide this proposal.",
                 "expired": "This expired. It can only be rejected.",
-                "high_risk_alone": "High risk. Decide it alone, in a set of its own.",
+                "high_risk_alone": "It has a high risk, so it needs a list of its own. Select only this entry.",
                 "forbidden": "The change can no longer be applied with the current access, for example because the proposing key was revoked.",
                 "stale_base": "The document changed in the meantime.",
                 "other": "The entry could not be applied and stays open. Open it under Review for details.",
-                "change_unavailable": "Instituta cannot show this change completely here. Decide it on its proposal page or in the repository.",
+                "change_unavailable": "The whole change cannot be shown in a list. Decide it on its own page or in the repository.",
+                "lesson_record_deleted": "The task record this lesson came from was deleted. Its text is hidden, so nobody can approve it any more. You can only reject it on its own page.",
+                "lesson_record_unavailable": "A task record this lesson is based on was changed or removed, or you may not read it. The lesson cannot be checked in a list. Its own page shows what you can still do.",
                 "lesson_issuer": "Your own key proposed this lesson and someone else can approve it. You can still reject it.",
-                "conflicting_change": "Another entry in this list changes the same document.",
-                "too_many_documents": "The list would hold more than 20 documents. Select fewer."
+                "conflicting_change": "Another selected entry changes the same document. Decide that one first.",
+                "too_many_documents": "A list holds at most 20 documents. Select this entry again in the next list."
             },
             "admin": {
                 "title": "Confirm changes",
@@ -2582,7 +2607,7 @@
                 "reason": {
                     "permission": "You may not make this change.",
                     "changed": "Changed since your agent prepared it.",
-                    "high_risk_alone": "This change needs a list of its own.",
+                    "high_risk_alone": "It has a high risk, so it needs a list of its own. Select only this entry.",
                     "forbidden": "You may not make this change.",
                     "invalid_change": "This change can no longer be made.",
                     "own_access": "You cannot change your own roles here.",
@@ -2648,8 +2673,17 @@
         },
         "bulk": {
             "approve": "Approve",
-            "reject": "Reject",
-            "failed": "No list was created. These entries cannot be decided together:"
+            "reject": "Reject"
+        },
+        "leftOut": {
+            "title_one": "{{count}} selected entry is not in this list",
+            "title_other": "{{count}} selected entries are not in this list",
+            "noListTitle_one": "No list was created. The selected entry cannot be decided here",
+            "noListTitle_other": "No list was created. None of the selected entries can be decided here",
+            "lesson": "Lesson for {{product}} from {{date}}, text hidden",
+            "unknown": "An entry you can no longer see",
+            "open": "Open and decide it",
+            "openLabel": "Open and decide it: {{name}}"
         }
     },
     "groups": {

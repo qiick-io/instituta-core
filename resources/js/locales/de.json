@@ -1546,8 +1546,8 @@
                 "recallEvidenceUnavailable": "Die fixierten Aufgabennachweise sind in deinem aktuellen Zugriffsbereich nicht verfügbar.",
                 "recallLegacy": "Diese Freigabe stammt aus der Zeit vor fixierten Aufgabennachweisen. Reiche einen neuen Entwurf mit aktuellen Nachweisen ein.",
                 "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt.",
-                "hidden": "Der Text ist ausgeblendet, weil Sie den zugrunde liegenden Aufgabeneintrag nicht lesen können. Nur Personen mit Zugriff darauf können diesen Lernhinweis prüfen.",
-                "draftedFrom": "Von einem Agenten entworfen, Auslöser: {{signal}}.",
+                "hidden": "Der Text ist ausgeblendet, weil der zugrunde liegende Aufgabeneintrag gelöscht wurde oder weil du ihn nicht lesen kannst. Wurde der Eintrag gelöscht, kann der Lernhinweis nur abgelehnt werden.",
+                "hiddenBadge": "Auf eigener Seite entscheiden",
                 "signals": {
                     "user_correction": "Korrektur durch Nutzer",
                     "reopened_ticket": "wieder geöffnetes Ticket",
@@ -1594,8 +1594,8 @@
                     "close": "Lernhinweis abschließen",
                     "report": "Widerspruch melden",
                     "ended": {
-                        "promoted_to_rule": "Eine Regel hat diesen Lernhinweis ersetzt. Er wird nicht mehr abgerufen. Abgeschlossen am (UTC):",
-                        "fixed_at_source": "Die Ursache wurde an der Quelle behoben. Dieser Lernhinweis wird nicht mehr abgerufen. Abgeschlossen am (UTC):"
+                        "promoted_to_rule": "Eine Regel hat diesen Lernhinweis ersetzt. Er wird nicht mehr abgerufen. Abgeschlossen am:",
+                        "fixed_at_source": "Die Ursache wurde an der Quelle behoben. Dieser Lernhinweis wird nicht mehr abgerufen. Abgeschlossen am:"
                     },
                     "soleReviewer": "Von der einzigen prüfberechtigten Person abgeschlossen, ohne die Vorgabe zweier Verantwortlicher.",
                     "how": "Wie er endet",
@@ -1610,6 +1610,29 @@
                 "resume": {
                     "open": "Abruf fortsetzen",
                     "description": "Beim Fortsetzen genehmigst du den Lernhinweis erneut, sodass Agenten ihn erhalten können."
+                },
+                "signal": "Auslöser des Entwurfs",
+                "decision": "Ihre Entscheidung",
+                "expiresWhen": "Läuft {{when}} ab",
+                "expiredWhen": "{{when}} abgelaufen",
+                "recallState": {
+                    "available": "Abruf aktiv",
+                    "disabled": "Abruf deaktiviert",
+                    "ended": "Abgeschlossen",
+                    "expired": "Abgelaufen",
+                    "legacy": "Neuer Entwurf nötig",
+                    "suspended": "Abruf ausgesetzt",
+                    "needs_review": "Erneute Prüfung nötig",
+                    "evidence_unavailable": "Nachweise nicht verfügbar"
+                },
+                "history": {
+                    "title": "Verlauf",
+                    "proposed": "Vorgeschlagen",
+                    "approved": "Genehmigt",
+                    "deliveries": "Auslieferungen an Agenten",
+                    "repeats": "Gemeldete Wiederholungen",
+                    "newMistakes": "Gemeldete neue Fehler",
+                    "technical": "Technische Details"
                 }
             },
             "citationsHeading": "Zitierte Quellen",
@@ -2555,14 +2578,16 @@
                 "four_eyes": "Das wurde mit deinem eigenen Schlüssel vorgeschlagen. Eine andere Person muss entscheiden.",
                 "permission": "Du darfst diesen Vorschlag nicht entscheiden.",
                 "expired": "Abgelaufen. Der Eintrag kann nur abgelehnt werden.",
-                "high_risk_alone": "Hohes Risiko. Entscheide es einzeln, in einer eigenen Liste.",
+                "high_risk_alone": "Der Eintrag hat ein hohes Risiko und braucht deshalb eine eigene Liste. Wähle nur diesen Eintrag aus.",
                 "forbidden": "Die Änderung kann mit dem aktuellen Zugriff nicht mehr angewendet werden, etwa weil der vorschlagende Schlüssel widerrufen wurde.",
                 "stale_base": "Das Dokument wurde inzwischen geändert.",
                 "other": "Der Eintrag konnte nicht angewendet werden und bleibt offen. Öffne ihn unter Prüfung für Details.",
-                "change_unavailable": "Instituta kann diese Änderung hier nicht vollständig zeigen. Entscheide sie auf der Vorschlagsseite oder im Repository.",
+                "change_unavailable": "Die vollständige Änderung kann nicht in einer Liste gezeigt werden. Entscheide sie auf ihrer eigenen Seite oder im Repository.",
+                "lesson_record_deleted": "Der Aufgabeneintrag, aus dem dieser Lernhinweis stammt, wurde gelöscht. Der Text ist ausgeblendet, deshalb kann ihn niemand mehr freigeben. Du kannst ihn nur auf seiner eigenen Seite ablehnen.",
+                "lesson_record_unavailable": "Ein Aufgabeneintrag, auf dem dieser Lernhinweis beruht, wurde geändert oder entfernt, oder du darfst ihn nicht lesen. Der Lernhinweis kann nicht in einer Liste geprüft werden. Seine eigene Seite zeigt, was du noch tun kannst.",
                 "lesson_issuer": "Ihr eigener Schlüssel hat diesen Lernhinweis vorgeschlagen, und eine andere Person kann ihn freigeben. Ablehnen können Sie ihn trotzdem.",
-                "conflicting_change": "Ein anderer Eintrag dieser Liste ändert dasselbe Dokument.",
-                "too_many_documents": "Die Liste enthielte mehr als 20 Dokumente. Wählen Sie weniger aus."
+                "conflicting_change": "Ein anderer ausgewählter Eintrag ändert dasselbe Dokument. Entscheide zuerst diesen.",
+                "too_many_documents": "Eine Liste enthält höchstens 20 Dokumente. Wähle diesen Eintrag in der nächsten Liste erneut aus."
             },
             "admin": {
                 "title": "Änderungen bestätigen",
@@ -2582,7 +2607,7 @@
                 "reason": {
                     "permission": "Du darfst diese Änderung nicht vornehmen.",
                     "changed": "Hat sich geändert, seit dein Agent es vorbereitet hat.",
-                    "high_risk_alone": "Diese Änderung braucht eine eigene Liste.",
+                    "high_risk_alone": "Der Eintrag hat ein hohes Risiko und braucht deshalb eine eigene Liste. Wähle nur diesen Eintrag aus.",
                     "forbidden": "Du darfst diese Änderung nicht vornehmen.",
                     "invalid_change": "Diese Änderung ist nicht mehr möglich.",
                     "own_access": "Deine eigenen Rollen kannst du hier nicht ändern.",
@@ -2648,8 +2673,17 @@
         },
         "bulk": {
             "approve": "Annehmen",
-            "reject": "Ablehnen",
-            "failed": "Es wurde keine Liste erstellt. Diese Einträge können nicht gemeinsam entschieden werden:"
+            "reject": "Ablehnen"
+        },
+        "leftOut": {
+            "title_one": "{{count}} ausgewählter Eintrag ist nicht in dieser Liste",
+            "title_other": "{{count}} ausgewählte Einträge sind nicht in dieser Liste",
+            "noListTitle_one": "Es wurde keine Liste erstellt. Der ausgewählte Eintrag kann hier nicht entschieden werden",
+            "noListTitle_other": "Es wurde keine Liste erstellt. Keiner der ausgewählten Einträge kann hier entschieden werden",
+            "lesson": "Lernhinweis für {{product}} vom {{date}}, Text ausgeblendet",
+            "unknown": "Ein Eintrag, den du nicht mehr sehen kannst",
+            "open": "Öffnen und entscheiden",
+            "openLabel": "Öffnen und entscheiden: {{name}}"
         }
     },
     "groups": {
