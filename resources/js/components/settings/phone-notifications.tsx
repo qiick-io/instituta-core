@@ -42,7 +42,7 @@ type Phone = {
 };
 
 export type PhoneNotificationSettings = {
-    /** Null when push is off for the instance or has no keys. */
+    /** Null when push is off for the instance or its keys cannot be read. */
     publicKey: string | null;
     isConfigured: boolean;
     phones: Phone[];

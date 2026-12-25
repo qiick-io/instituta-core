@@ -467,7 +467,7 @@
             "title": "Benachrichtigungen auf dem Telefon",
             "description": "Erhalten Sie eine Benachrichtigung, wenn etwas auf Ihre Bestätigung wartet. Sie öffnet nur die Seite: Dort bestätigen Sie mit Ihrem Passkey oder mit Passwort und Authenticator-Code.",
             "off": "Benachrichtigungen auf dem Telefon sind für diese Instanz ausgeschaltet. Ein Administrator kann sie in den allgemeinen Einstellungen einschalten.",
-            "notConfigured": "Benachrichtigungen auf dem Telefon sind auf dieser Instanz noch nicht eingerichtet. Fragen Sie Ihren Administrator.",
+            "notConfigured": "Benachrichtigungen auf dem Telefon sind derzeit nicht verfügbar. Fragen Sie Ihren Administrator.",
             "unsupported": "Dieser Browser unterstützt keine Benachrichtigungen. Öffnen Sie Instituta im Browser Ihres Telefons.",
             "homeScreen": {
                 "intro": "Auf iPhone und iPad funktionieren Benachrichtigungen nur vom Home-Bildschirm:",
@@ -492,7 +492,7 @@
                 "description": "Jede Person kann im Profil ein Telefon registrieren und erfährt so, wenn etwas auf sie wartet.",
                 "label": "Benachrichtigungen an registrierte Telefone senden",
                 "hint": "Es wird nichts gesendet, bis eine Person ein Telefon registriert. Nachrichten gehen verschlüsselt über den Push-Dienst des Browserherstellers.",
-                "missingKeys": "Setzen Sie zuerst INSTITUTA_VAPID_PUBLIC_KEY und INSTITUTA_VAPID_PRIVATE_KEY auf dem Server. Bis dahin kann niemand ein Telefon registrieren."
+                "missingKeys": "Das gespeicherte Schlüsselpaar kann nicht gelesen werden, daher wird nichts gesendet. Prüfen Sie APP_PREVIOUS_KEYS oder führen Sie auf dem Server php artisan instituta:rotate-push-keys aus."
             }
         },
         "repositories": {

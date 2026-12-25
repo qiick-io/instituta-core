@@ -495,7 +495,7 @@ it('keeps phone notifications on until an administrator turns them off', functio
     $this->actingAs(instanceSettingsSuperAdmin());
 
     $this->get(route('instance.edit'))->assertInertia(fn (Assert $page) => $page
-        ->where('instance.is_push_enabled', true)->where('isPushConfigured', false));
+        ->where('instance.is_push_enabled', true)->where('isPushConfigured', true));
     // A form without the switch leaves it as it is.
     $this->put(route('instance.update'), generalSettingsPayload())->assertSessionHasNoErrors();
     expect($settings->isPushEnabled())->toBeTrue();

@@ -52,6 +52,7 @@ it('selects lessons and proposals and confirms them once, all selected at first'
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
     $page->waitForText('Opening hours')->assertCount('[data-slot="table-body"] > tr', 4)
         ->click('thead button[role="checkbox"]')
+        ->assertCount('[data-test^="bulk-"][data-slot="button"] > svg', 2)
         ->assertNoAccessibilityIssues()
         ->screenshot(filename: 'review-bulk-list-'.$scheme)
         ->click('button:has-text("Approve")')

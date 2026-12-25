@@ -33,6 +33,7 @@ use App\Services\Mcp\McpAdminReadService;
 use App\Services\Mcp\McpOAuthConsentService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
+use App\Services\WebPush\VapidKeyService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Database\Eloquent\Model;
@@ -275,8 +276,8 @@ it('fails when a setting is added without deciding whether an agent may read it'
     $returned = [
         ...array_column(adminTool(['view' => 'settings'], superAdminKey())['settings'], 'key'),
         ...array_column(adminTool(['view' => 'settings', 'organisation_id' => $this->organisation->id])['settings'], 'key'),
-        // Internal markers. The first one holds the pending setup link.
-        'first_owner', 'legacy_source_sharing_reset', 'native_section_anchors_reindexed',
+        // Internal values. The first one holds the pending setup link, and the last one the private push key.
+        'first_owner', 'legacy_source_sharing_reset', 'native_section_anchors_reindexed', VapidKeyService::SETTING_KEY,
     ];
 
     expect($returned)->toEqualCanonicalizing(array_map(static fn (Definition $definition): string => $definition->key, app(SettingsRepositoryService::class)->definitions()));

@@ -6,4 +6,4 @@
 ### Upgrade notes
 
 - Run `composer install` and `php artisan migrate`. It adds the table `web_push_subscriptions`.
-- Set `INSTITUTA_VAPID_PUBLIC_KEY` and `INSTITUTA_VAPID_PRIVATE_KEY` to let people register a phone. The switch in **Settings → General** is on by default. [Setup](docs/configuration.md#phone-notifications)
+- Nothing to configure. The app creates its push keys on first use and stores them encrypted. `php artisan instituta:rotate-push-keys` replaces them. The switch in **Settings → General** is on by default. [Details](docs/configuration.md#phone-notifications)

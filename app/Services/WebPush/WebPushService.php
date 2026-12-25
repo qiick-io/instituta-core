@@ -23,17 +23,17 @@ final readonly class WebPushService
     /** The browser session remembers which phone it is, so signing out can end it. */
     public const string SESSION_KEY = 'web_push.subscription';
 
-    public function __construct(private SettingsRepositoryService $settings, private PushServiceClientService $client) {}
+    public function __construct(private SettingsRepositoryService $settings, private PushServiceClientService $client, private VapidKeyService $keys) {}
 
-    /** Whether the operator set the VAPID key pair. */
+    /** False only while the stored VAPID key pair cannot be read. */
     public function isConfigured(): bool
     {
-        return filled(config('instituta.web_push.public_key')) && filled(config('instituta.web_push.private_key'));
+        return ! $this->settings->isPushEnabled() || $this->keys->pair() !== null;
     }
 
     public function isAvailable(): bool
     {
-        return $this->isConfigured() && $this->settings->isPushEnabled();
+        return $this->settings->isPushEnabled() && $this->keys->pair() !== null;
     }
 
     public static function endpointHash(#[\SensitiveParameter] string $endpoint): string
@@ -48,9 +48,12 @@ final readonly class WebPushService
      */
     public function settingsFor(User $user, mixed $currentId): array
     {
+        $isEnabled = $this->settings->isPushEnabled();
+        $pair = $isEnabled ? $this->keys->pair() : null;
+
         return [
-            'publicKey' => $this->isAvailable() ? (string) config('instituta.web_push.public_key') : null,
-            'isConfigured' => $this->isConfigured(),
+            'publicKey' => $pair['publicKey'] ?? null,
+            'isConfigured' => ! $isEnabled || $pair !== null,
             'phones' => array_values(WebPushSubscription::query()->where('user_id', $user->id)->orderBy('created_at')->orderBy('id')
                 ->get(['id', 'label', 'created_at', 'last_success_at'])
                 ->map(static fn (WebPushSubscription $phone): array => [
@@ -73,11 +76,7 @@ final readonly class WebPushService
         try {
             $factory = new HttpFactory;
             $push = new WebPush(
-                ['VAPID' => [
-                    'subject' => (string) (config('instituta.web_push.subject') ?: config('app.url')),
-                    'publicKey' => (string) config('instituta.web_push.public_key'),
-                    'privateKey' => (string) config('instituta.web_push.private_key'),
-                ]],
+                ['VAPID' => ['subject' => config()->string('app.url'), ...($this->keys->pair() ?? [])]],
                 ['TTL' => $lifetimeSeconds, 'urgency' => 'high'],
                 $this->client,
                 $factory,

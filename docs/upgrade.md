@@ -48,7 +48,7 @@ Failed sign-ins now store a keyed hash of the typed email or username. The hash 
 
 Run `composer install` and `php artisan migrate`. The release adds the library `minishlink/web-push` and the table `web_push_subscriptions`. Existing data does not change.
 
-The switch in **Settings → General** is on, but nobody can register a phone until you set `INSTITUTA_VAPID_PUBLIC_KEY` and `INSTITUTA_VAPID_PRIVATE_KEY`. [How to create them](configuration.md#phone-notifications). Allow the listed push services in your outbound firewall if you filter traffic. If you replaced the content security policy with `SECURITY_CSP`, it must allow the service worker and the manifest: `worker-src 'self'; manifest-src 'self'`.
+There is nothing to configure: the switch in **Settings → General** is on, and the app creates its keys on first use. [Details](configuration.md#phone-notifications). Allow the listed push services in your outbound firewall if you filter traffic. If you replaced the content security policy with `SECURITY_CSP`, it must allow the service worker and the manifest: `worker-src 'self'; manifest-src 'self'`.
 
 ## Brain usage history
 

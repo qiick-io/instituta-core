@@ -12,6 +12,7 @@ use App\Models\WebPushSubscription;
 use App\Notifications\PhoneNotificationsChangedNotification;
 use App\Services\PersonalDataExportService;
 use App\Services\SettingsRepositoryService;
+use App\Services\WebPush\VapidKeyService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -84,17 +85,17 @@ it('accepts only addresses of known push services', function (string $endpoint):
     'an internal address' => 'https://169.254.169.254/latest',
 ]);
 
-it('registers nothing when push is off or has no keys', function (bool $hasKeys): void {
+it('registers nothing when push is off or its keys cannot be read', function (bool $hasKeys): void {
     if ($hasKeys) {
         app(SettingsRepositoryService::class)->setMany([SettingsRepositoryService::PUSH_ENABLED => false]);
     } else {
-        config(['instituta.web_push.private_key' => null]);
+        DB::table('settings')->where('key', VapidKeyService::SETTING_KEY)->update(['value' => json_encode('unreadable')]);
     }
 
     $this->actingAs($this->user)->post(route('phones.store'), phonePayload())->assertNotFound();
     $this->get(route('profile.edit'))->assertInertia(fn (Assert $page) => $page
         ->where('phoneNotifications.publicKey', null)->where('phoneNotifications.isConfigured', $hasKeys));
-})->with(['off' => true, 'no keys' => false]);
+})->with(['off' => true, 'unreadable keys' => false]);
 
 it('moves a browser to the account that registers it and tells the previous owner', function (): void {
     $previousOwner = User::factory()->create();

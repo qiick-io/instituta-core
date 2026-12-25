@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\User;
 use App\Models\WebPushSubscription;
 use App\Services\WebPush\PushServiceClientService;
+use App\Services\WebPush\VapidKeyService;
 use App\Services\WebPush\WebPushService;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
@@ -13,6 +14,7 @@ use Jose\Component\Core\Util\ECKey;
 use Qiick\Outbound\Http\OutboundHttpStackData;
 use Qiick\Outbound\Testing\FakeHostResolver;
 use Qiick\Outbound\Testing\FakeOutboundHttpFactory;
+use Qiick\Settings\Contracts\SettingsContract;
 
 /** The receiver of the example in RFC 8291, appendix A. */
 const PHONE_PUBLIC_KEY = 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4';
@@ -26,9 +28,8 @@ const INSTANCE_PRIVATE_KEY = 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw';
 
 function configureWebPush(): void
 {
-    config(['instituta.web_push' => [
-        'public_key' => INSTANCE_PUBLIC_KEY, 'private_key' => INSTANCE_PRIVATE_KEY, 'subject' => 'https://brain.example',
-    ]]);
+    config(['app.url' => 'https://brain.example']);
+    app(SettingsContract::class)->set([VapidKeyService::SETTING_KEY => json_encode(['publicKey' => INSTANCE_PUBLIC_KEY, 'privateKey' => INSTANCE_PRIVATE_KEY], JSON_THROW_ON_ERROR)]);
 }
 
 /** @return array{endpoint: string, p256dh: string, auth: string, label: string} */

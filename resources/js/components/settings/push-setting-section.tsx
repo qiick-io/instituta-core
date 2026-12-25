@@ -16,7 +16,7 @@ export function PushSettingSection({
     error,
 }: {
     isEnabled: boolean;
-    /** Whether the operator set the keys that identify the instance to push services. */
+    /** False while the stored keys that identify the instance to push services cannot be read. */
     isConfigured: boolean;
     onChange: (isEnabled: boolean) => void;
     error?: string;
