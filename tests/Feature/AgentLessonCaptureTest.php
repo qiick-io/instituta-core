@@ -376,7 +376,8 @@ it('invalidates an open review when a pinned task record changes after preview',
     $hash = lessonReviewHash();
     Item::query()->whereKey($this->evidence['item_id'])->update(['content_hash' => hash('sha256', 'Updated evidence')]);
     $this->get(route('review.proposals.show', $proposalId))->assertInertia(fn (Assert $page) => $page
-        ->where('lesson', null)->where('isLessonEvidenceUnavailable', true)->etc());
+        ->where('lesson', null)->where('isLessonEvidenceUnavailable', true)
+        ->where('proposal.proposed_by.name', null)->where('proposal.proposed_by.key_name', null)->etc());
     $this->patch(route('review.proposals.update', $proposalId), [
         'status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => $hash,
     ])->assertSessionHasErrors('status');

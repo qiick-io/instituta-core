@@ -215,6 +215,12 @@ final class ProposalsController extends Controller
             ? $this->lessonGroup($request, $perimeter, $model, $lesson, $canDecide)
             : null;
 
+        $isLessonWithheld = $isLessonEvidenceUnavailable && $lesson?->evidence !== null;
+        if ($isLessonHidden || $isLessonWithheld) {
+            // Who proposed a lesson can hint at the text this reviewer may not see.
+            $row['proposed_by'] = [...$row['proposed_by'], 'name' => null, 'key_name' => null];
+        }
+
         $diff = $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter);
         $summary = $model?->status !== ProposalStatusEnum::Open || $isLesson ? null
             : $this->summaries->describe($perimeter, collect([$model]))[$model->id] ?? null;
@@ -223,7 +229,7 @@ final class ProposalsController extends Controller
             'proposal' => $row,
             'summary' => $summary,
             'diff' => $diff === null ? null : [...$diff, 'lines' => $this->diffs->visibleLines($diff['lines'])],
-            'lesson' => $isLessonEvidenceUnavailable && $lesson?->evidence !== null ? null : $review,
+            'lesson' => $isLessonWithheld ? null : $review,
             'isLessonEvidenceUnavailable' => $isLessonEvidenceUnavailable,
             'lessonRecallStatus' => $lessonRecallStatus,
             'isLessonSuspended' => $isLessonSuspended,

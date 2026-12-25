@@ -27,6 +27,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatDateTime, formatNumber, formatRelativeTime } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { update } from '@/routes/review/proposals/lesson';
 
 export type LessonRecallStatus =
@@ -308,48 +309,63 @@ export function LessonReviewPanel({
     facts.push([t('brain.proposals.fieldProposedBy'), proposedBy]);
 
     return (
-        <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
-            <div className="min-w-0 flex-1 space-y-6">
-                <section
-                    className="space-y-4"
-                    aria-label={t('brain.proposals.lesson.review')}
-                >
-                    {isHidden ? (
-                        <p className="text-sm text-muted-foreground">
-                            {t('brain.proposals.lesson.hidden')}
-                        </p>
-                    ) : null}
-                    {isEvidenceUnavailable &&
-                    recallStatus !== 'ended' &&
-                    recallStatus !== 'legacy' &&
-                    recallStatus !== 'evidence_unavailable' ? (
-                        <p
-                            className="text-sm text-muted-foreground"
-                            role="status"
-                        >
-                            {t('brain.proposals.lesson.taskRecordsUnavailable')}
-                        </p>
-                    ) : null}
-                    {lesson ? (
-                        <>
-                            <div className="space-y-2">
-                                <LessonTakeaway
-                                    takeaway={lesson.takeaway}
-                                    isProminent
+        <div
+            className={cn(
+                'grid grid-cols-1 gap-6',
+                // The last row takes the height a long decision card needs.
+                decision &&
+                    'xl:grid-cols-[minmax(0,1fr)_20rem] xl:grid-rows-[auto_1fr]',
+            )}
+        >
+            <section
+                className="min-w-0 space-y-4"
+                aria-label={t('brain.proposals.lesson.review')}
+            >
+                {isHidden ? (
+                    <p className="text-sm text-muted-foreground">
+                        {t('brain.proposals.lesson.hidden')}
+                    </p>
+                ) : null}
+                {isEvidenceUnavailable &&
+                recallStatus !== 'ended' &&
+                recallStatus !== 'legacy' &&
+                recallStatus !== 'evidence_unavailable' ? (
+                    <p className="text-sm text-muted-foreground" role="status">
+                        {t('brain.proposals.lesson.taskRecordsUnavailable')}
+                    </p>
+                ) : null}
+                {lesson ? (
+                    <>
+                        <div className="space-y-2">
+                            <LessonTakeaway
+                                takeaway={lesson.takeaway}
+                                isProminent
+                            />
+                            <p className="flex gap-1.5 text-xs text-muted-foreground">
+                                <ShieldAlert
+                                    aria-hidden="true"
+                                    className="size-4 shrink-0"
                                 />
-                                <p className="flex gap-1.5 text-xs text-muted-foreground">
-                                    <ShieldAlert
-                                        aria-hidden="true"
-                                        className="size-4 shrink-0"
-                                    />
-                                    {t('brain.proposals.lesson.evidence')}
-                                </p>
-                            </div>
-                            <LessonAccount lesson={lesson} />
-                        </>
-                    ) : null}
-                    <LessonFactGrid facts={facts} />
+                                {t('brain.proposals.lesson.evidence')}
+                            </p>
+                        </div>
+                        <LessonAccount lesson={lesson} />
+                    </>
+                ) : null}
+                <LessonFactGrid facts={facts} />
+            </section>
+            {decision ? (
+                <section
+                    aria-labelledby="lesson-decision"
+                    className="space-y-3 rounded-xl border bg-card p-4 text-card-foreground xl:sticky xl:top-0 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:self-start"
+                >
+                    <h2 id="lesson-decision" className="text-sm font-medium">
+                        {t('brain.proposals.lesson.decision')}
+                    </h2>
+                    {decision}
                 </section>
+            ) : null}
+            <div className="min-w-0 space-y-6">
                 {lesson?.evidence ? (
                     <section
                         aria-labelledby="lesson-records"
@@ -387,17 +403,6 @@ export function LessonReviewPanel({
                     {technicalDetails}
                 </LessonHistorySection>
             </div>
-            {decision ? (
-                <section
-                    aria-labelledby="lesson-decision"
-                    className="space-y-3 rounded-xl border bg-card p-4 text-card-foreground xl:sticky xl:top-0 xl:w-80 xl:shrink-0"
-                >
-                    <h2 id="lesson-decision" className="text-sm font-medium">
-                        {t('brain.proposals.lesson.decision')}
-                    </h2>
-                    {decision}
-                </section>
-            ) : null}
         </div>
     );
 }

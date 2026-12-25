@@ -77,8 +77,10 @@ it('shows one lesson as a review screen before and after its approval', function
         ->resize(390, 844)
         ->assertScript($fitsWidth)
         ->assertScript('() => { const [first, second] = document.querySelectorAll("dl blockquote"); return first.getBoundingClientRect().bottom < second.getBoundingClientRect().top; }')
+        // The decision comes before the records and the history, without scrolling past them.
+        ->assertScript('() => { const top = (id) => document.getElementById(id).getBoundingClientRect().top; return top("lesson-decision") < top("lesson-records") && top("lesson-decision") < top("lesson-history"); }')
         ->assertNoAccessibilityIssues()
-        ->screenshot(false, 'lesson-review-open-phone-'.$scheme)
+        ->screenshot(true, 'lesson-review-open-phone-'.$scheme)
         ->resize(1440, 1000)
         ->click('#lesson_check')
         ->click('[role="option"]:has-text("Removes a check or step")')
