@@ -413,7 +413,7 @@ jobs:
       - name: Pest connector schema and activity log upgrade on MariaDB
         run: |
           php artisan test --compact tests/Feature/ConnectorSchemaTest.php tests/Feature/IndexKeyLengthTest.php tests/Mysql/ActivityLogMigrationTest.php
-          php artisan test --compact tests/Feature/CheckCommandTest.php --filter='MariaDB JSON'
+          php artisan test --compact tests/Feature/CheckCommandTest.php --filter='MariaDB'
 
       - name: Product policies and exact lesson reads on MariaDB
         run: php artisan test --compact tests/Feature/AgentLessonCaptureTest.php --filter='by exact read'

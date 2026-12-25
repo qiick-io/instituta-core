@@ -31,7 +31,7 @@ Web roles govern administration. Brain grants independently govern access to org
 | `SESSION_DRIVER` | `database` (typical) |
 | `BROADCAST_CONNECTION` | `log` / `null` or `reverb` when Redis stack |
 
-PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sections for word prefixes.
+PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sections for word prefixes. MariaDB has no keyword search driver and is [not supported for search and context until after 1.0](installation.md#requirements).
 
 ## Activity log retention
 
