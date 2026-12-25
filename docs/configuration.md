@@ -117,7 +117,7 @@ The Laravel AI live stream validates named providers before connecting, but the 
 
 ## Phone notifications
 
-A person can register a phone in **Settings → Profile → Phone notifications**, and Instituta then sends notifications to it with [Web Push](https://www.w3.org/TR/push-api/). A notification only opens a page. It never contains content from the brain and cannot approve anything.
+A person can register a phone in **Settings → Profile → Phone notifications**, and Instituta then sends notifications to it with [Web Push](https://www.w3.org/TR/push-api/). A notification only opens a page. It is sent when an agent prepared decisions that this person must confirm, at most six times an hour. It never contains content from the brain and cannot approve anything.
 
 | Variable | Purpose |
 | -------- | ------- |

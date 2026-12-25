@@ -64,8 +64,8 @@ personal-data exports.
 When a person registers a phone, notifications go through the push service of the browser maker:
 Google (`fcm.googleapis.com`), Apple (`push.apple.com`), Mozilla (`push.services.mozilla.com`) or
 Microsoft (`notify.windows.com`). It sees a technical address, the time and size of a message and
-the address of the server. The text is encrypted for the phone, and contains no content from the
-brain, name or email address. Nothing is sent before a person registers a phone.
+the address of the server. The text is encrypted for the phone. It says how many decisions wait and
+a short reference, and contains no content from the brain, name or email address. Nothing is sent before a person registers a phone.
 Have I Been Pwned (`api.pwnedpasswords.com`) is contacted only when an admin turns on **Reject
 passwords found in known data breaches** in Settings → Authentication & security. It then receives
 the first five characters of a new password's SHA-1 hash (k-anonymity range request, padded),

@@ -1,0 +1,58 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions;
+
+use App\Enums\DecisionNotificationEnum;
+use App\Jobs\SendWebPushJob;
+use App\Models\ReviewDecisionSet;
+use App\Models\User;
+use App\Models\WebPushSubscription;
+use App\Notifications\DecisionsPreparedNotification;
+use App\Services\ActivityEventLoggerService;
+use App\Services\WebPush\WebPushService;
+use Illuminate\Support\Facades\RateLimiter;
+
+/**
+ * Tells the person who must confirm a set that it waits. Call it in the transaction that stores the
+ * set, which holds the organisation lock: the jobs start only after the commit.
+ */
+final readonly class NotifyPreparedDecisionsAction
+{
+    /** Across all keys of a person, so an agent cannot wear them down with messages (NIST SP 800-63B-4, 3.1.3). */
+    public const int MAX_MESSAGES_PER_HOUR = 6;
+
+    private const int WINDOW_SECONDS = 3600;
+
+    public function __construct(private WebPushService $push, private ActivityEventLoggerService $audit) {}
+
+    public function execute(ReviewDecisionSet $set, User $person): DecisionNotificationEnum
+    {
+        $person->notify(new DecisionsPreparedNotification($set));
+
+        $phoneIds = $this->push->isAvailable()
+            ? WebPushSubscription::query()->useWritePdo()->where('user_id', $person->id)->orderBy('id')->pluck('id')->all()
+            : null;
+        $outcome = match (true) {
+            $phoneIds === null => DecisionNotificationEnum::Off,
+            $phoneIds === [] => DecisionNotificationEnum::NoDevice,
+            ! RateLimiter::attempt('decision-push:'.$person->id, self::MAX_MESSAGES_PER_HOUR, static fn (): bool => true, self::WINDOW_SECONDS) => DecisionNotificationEnum::Limited,
+            default => DecisionNotificationEnum::Queued,
+        };
+
+        if ($outcome === DecisionNotificationEnum::Queued) {
+            foreach ($phoneIds as $phoneId) {
+                SendWebPushJob::dispatch($phoneId, $set->id);
+            }
+        }
+
+        $this->audit->log('brain', 'review.decisions_notified', 'review.decisions_notified', $person, null, [
+            'organisation_id' => $set->organisation_id,
+            'decision_set_id' => $set->id,
+            'outcome' => $outcome->value,
+        ]);
+
+        return $outcome;
+    }
+}

@@ -13,27 +13,24 @@ import type {
     LessonAnswer,
     ReviewDecisionEntryData,
 } from '@/components/brain/review-decision-entry';
+import {
+    DecisionSetFacts,
+    RevokePreparer,
+} from '@/components/brain/decision-set-facts';
+import type { DecisionSetHead } from '@/components/brain/decision-set-facts';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Accordion } from '@/components/ui/accordion';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FieldError } from '@/components/ui/field';
 import AppLayout from '@/layouts/app-layout';
-import { appLocale } from '@/lib/format';
 import { index as reviewIndex } from '@/routes/review';
 import { confirm, show } from '@/routes/review/decisions';
 
 type Props = {
-    decisionSet: {
-        id: string;
+    decisionSet: DecisionSetHead & {
         purpose: 'review' | 'admin';
-        is_prepared_in_browser: boolean;
-        state: 'waiting' | 'confirmed' | 'expired' | 'stale';
-        scope: string | null;
-        key_name: string | null;
-        expires_at: string;
         problem: 'access_lost' | 'key_inactive' | 'changed' | 'blocked' | null;
         entries: ReviewDecisionEntryData[];
     };
@@ -118,10 +115,6 @@ export default function ReviewDecisions({ decisionSet }: Props) {
     const effect = isAdmin
         ? t('review.decisions.admin.effect', { count: ticked.length })
         : reviewEffect;
-    const expiryTime = new Intl.DateTimeFormat(appLocale(), {
-        hour: '2-digit',
-        minute: '2-digit',
-    }).format(new Date(decisionSet.expires_at));
     const notice = problem ?? (state === 'waiting' ? null : state);
 
     /** Leads to the empty explanation, and opens its card first. */
@@ -206,28 +199,10 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                         : `${words}.closedDescription`,
                 )}
                 subheader={
-                    <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                        <Badge variant="secondary">
-                            {t(`review.decisions.state.${state}`)}
-                        </Badge>
-                        {decisionSet.scope ? (
-                            <span>{decisionSet.scope}</span>
-                        ) : null}
-                        {decisionSet.key_name ? (
-                            <span>
-                                {t('review.decisions.preparedWith', {
-                                    key: decisionSet.key_name,
-                                })}
-                            </span>
-                        ) : null}
-                        {state === 'waiting' ? (
-                            <span>
-                                {t('review.decisions.expiresAt', {
-                                    time: expiryTime,
-                                })}
-                            </span>
-                        ) : null}
-                    </div>
+                    <DecisionSetFacts
+                        decisionSet={decisionSet}
+                        isBusy={isProcessing}
+                    />
                 }
                 scrollContent
             >
@@ -243,6 +218,11 @@ export default function ReviewDecisions({ decisionSet }: Props) {
                                     `${words}.notice.${notice}`,
                                     t(`review.decisions.notice.${notice}`),
                                 )}
+                                {state === 'cancelled' ? (
+                                    <RevokePreparer
+                                        revokeIn={decisionSet.revoke_in}
+                                    />
+                                ) : null}
                             </AlertDescription>
                         </Alert>
                     ) : null}

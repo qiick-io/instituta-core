@@ -835,6 +835,12 @@
             "gapReported": {
                 "title": "Lacuna segnalata",
                 "body": "{{title}}"
+            },
+            "decisionsPrepared": {
+                "title_one": "{{count}} decisione ti aspetta",
+                "title_other": "{{count}} decisioni ti aspettano",
+                "title_many": "{{count}} decisioni ti aspettano",
+                "body": "Il tuo agente ha preparato un elenco. Riferimento {{reference}}."
             }
         },
         "emptyTitle": "Sei in pari",
@@ -2592,7 +2598,8 @@
                 "waiting": "In attesa di te",
                 "confirmed": "Confermata",
                 "expired": "Scaduta",
-                "stale": "Superata"
+                "stale": "Superata",
+                "cancelled": "Annullata"
             },
             "notice": {
                 "confirmed": "Le tue decisioni sono state applicate. Le voci non applicate o lasciate aperte attendono ancora la revisione.",
@@ -2601,7 +2608,8 @@
                 "changed": "Una modifica qui sotto non è più quella che hai scelto. Controlla le voci segnalate e chiedi al tuo agente di preparare di nuovo le decisioni.",
                 "blocked": "Non puoi confermare questo elenco così com’è. Le voci segnalate spiegano il motivo. Chiedi al tuo agente di preparare di nuovo le altre.",
                 "access_lost": "Non sei più owner di questo ambito, quindi non puoi confermare queste decisioni.",
-                "key_inactive": "La chiave che ha preparato queste decisioni non è più attiva. Preparale di nuovo con una chiave attiva."
+                "key_inactive": "La chiave che ha preparato queste decisioni non è più attiva. Preparale di nuovo con una chiave attiva.",
+                "cancelled": "Hai fermato questo elenco e nulla è stato applicato."
             },
             "reason": {
                 "changed": "Modificata, decisa o rimossa dopo la tua scelta.",
@@ -2698,7 +2706,16 @@
             "allLessonsHint": "Vale per ogni lezione selezionata senza una risposta propria. Le lezioni segnalate dal tuo agente richiedono una risposta propria. Apri i dettagli di una lezione per rispondere solo per quella.",
             "lessonFor": "Lezione degli agenti per {{product}}",
             "explainCheck": "Spiega il controllo eliminato",
-            "markedRemovingCheck": "Il tuo agente dice che elimina un controllo"
+            "markedRemovingCheck": "Il tuo agente dice che elimina un controllo",
+            "reference": "Riferimento {{reference}}",
+            "cancel": {
+                "action": "Non l’ho chiesto io",
+                "failed": "Non è stato possibile annullare l’elenco. Ricarica la pagina e riprova.",
+                "api_keys": "Se non sai perché è stato preparato, revoca la chiave che l’ha preparato.",
+                "api_keysAction": "Apri le chiavi API",
+                "connected_apps": "Se non sai perché è stato preparato, scollega l’app che l’ha preparato.",
+                "connected_appsAction": "Apri le app collegate"
+            }
         },
         "bulk": {
             "approve": "Approva",

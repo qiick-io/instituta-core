@@ -311,11 +311,18 @@ final readonly class ReviewDecisionSetService
 
         return [
             'id' => $set->id,
+            'reference' => $set->reference(),
             'purpose' => $set->purpose->value,
             'is_prepared_in_browser' => $set->is_prepared_in_browser,
             'state' => $set->currentState()->value,
             'scope' => $this->sessions->labelForScope($set->scope_type, $set->scope_id),
             'key_name' => $key === null ? null : $this->scan->visible($key->name),
+            // Where the person can revoke what prepared the list, while it still works.
+            'revoke_in' => match (true) {
+                $set->is_prepared_in_browser || ! $this->isKeyActive($key) => null,
+                $key?->oauth_client_id !== null => 'connected_apps',
+                default => 'api_keys',
+            },
             'expires_at' => $set->expires_at->toIso8601String(),
             'problem' => $problem,
             'entries' => $live !== [] ? array_map($this->liveRow(...), $live) : $this->storedRows($set, $perimeter),

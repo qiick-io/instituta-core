@@ -10,6 +10,7 @@ use App\Data\McpReviewActorData;
 use App\Data\ReviewDecisionData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
+use App\Enums\DecisionNotificationEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Exceptions\ContractException;
 use App\Models\GapReport;
@@ -40,7 +41,7 @@ use Illuminate\Support\Facades\DB;
  * @phpstan-import-type ReviewedLesson from McpProposalReviewService
  *
  * @phpstan-type PreparedEntry array{proposal_id: string|null, gap_id: string|null, decision: string, summary: string|null, risk: string|null, risk_reasons: list<string>, trust: string}
- * @phpstan-type PreparedResult array{decision_set_id: string|null, state: string|null, confirm_url: string|null, expires_at: string|null, entries: list<PreparedEntry>, refused: list<array{proposal_id: string|null, gap_id: string|null, reason: string}>}
+ * @phpstan-type PreparedResult array{decision_set_id: string|null, state: string|null, confirm_url: string|null, expires_at: string|null, reference: string|null, notification: string|null, entries: list<PreparedEntry>, refused: list<array{proposal_id: string|null, gap_id: string|null, reason: string}>}
  */
 final readonly class PrepareReviewDecisionsAction
 {
@@ -65,6 +66,7 @@ final readonly class PrepareReviewDecisionsAction
         private ContractAuditService $contractCalls,
         private AgentLessonDecisionService $lessonDecisions,
         private StoreReviewDecisionSetAction $storeSet,
+        private NotifyPreparedDecisionsAction $notify,
     ) {}
 
     /**
@@ -126,7 +128,7 @@ final readonly class PrepareReviewDecisionsAction
         $digests = [...array_column($candidates, 'digest', 'id'), ...$gaps->map(ReviewDecisionSetService::gapDigest(...))->all()];
 
         if ($refused !== []) {
-            $result = ['decision_set_id' => null, 'state' => null, 'confirm_url' => null, 'expires_at' => null, 'entries' => $entries, 'refused' => $refused];
+            $result = ['decision_set_id' => null, 'state' => null, 'confirm_url' => null, 'expires_at' => null, 'reference' => null, 'notification' => null, 'entries' => $entries, 'refused' => $refused];
             $this->contractCalls->recordRead(self::TOOL, $actor->keyPerimeter, $actor->key, [...$proposalIds, ...$gapIds]);
             $audit($result);
 
@@ -151,7 +153,7 @@ final readonly class PrepareReviewDecisionsAction
             ], $decisions, $digests);
 
             $this->contractCalls->record(self::TOOL, $live->keyPerimeter, $live->key, [...$proposalIds, ...$gapIds]);
-            $result = $this->result($set, $entries);
+            $result = $this->result($set, $entries, $this->notify->execute($set, $live->person));
             $audit($result);
 
             return $result;
@@ -243,13 +245,15 @@ final readonly class PrepareReviewDecisionsAction
      * @param  list<PreparedEntry>  $entries
      * @return PreparedResult
      */
-    private function result(ReviewDecisionSet $set, array $entries): array
+    private function result(ReviewDecisionSet $set, array $entries, ?DecisionNotificationEnum $notification = null): array
     {
         return [
             'decision_set_id' => $set->id,
             'state' => $set->currentState()->value,
             'confirm_url' => route('review.decisions.show', $set),
             'expires_at' => $set->expires_at->toIso8601String(),
+            'reference' => $set->reference(),
+            'notification' => $notification?->value,
             'entries' => $entries,
             'refused' => [],
         ];

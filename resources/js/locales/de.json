@@ -816,6 +816,11 @@
             "gapReported": {
                 "title": "Lücke gemeldet",
                 "body": "{{title}}"
+            },
+            "decisionsPrepared": {
+                "title_one": "{{count}} Entscheidung wartet auf dich",
+                "title_other": "{{count}} Entscheidungen warten auf dich",
+                "body": "Dein Agent hat eine Liste vorbereitet. Referenz {{reference}}."
             }
         },
         "emptyTitle": "Sie sind auf dem Laufenden",
@@ -2539,7 +2544,8 @@
                 "waiting": "Wartet auf dich",
                 "confirmed": "Bestätigt",
                 "expired": "Abgelaufen",
-                "stale": "Überholt"
+                "stale": "Überholt",
+                "cancelled": "Abgebrochen"
             },
             "notice": {
                 "confirmed": "Deine Entscheidungen wurden angewendet. Nicht angewendete oder offen gelassene Einträge warten weiter auf die Prüfung.",
@@ -2548,7 +2554,8 @@
                 "changed": "Eine Änderung unten ist nicht mehr die, die du gewählt hast. Prüfe die markierten Einträge und bitte deinen Agenten, die Entscheidungen erneut vorzubereiten.",
                 "blocked": "Du kannst diese Liste so nicht bestätigen. Die markierten Einträge nennen den Grund. Bitte deinen Agenten, die übrigen erneut vorzubereiten.",
                 "access_lost": "Du bist nicht mehr Owner dieses Bereichs und kannst diese Entscheidungen nicht bestätigen.",
-                "key_inactive": "Der Schlüssel, mit dem diese Entscheidungen vorbereitet wurden, ist nicht mehr aktiv. Bereite sie mit einem aktiven Schlüssel erneut vor."
+                "key_inactive": "Der Schlüssel, mit dem diese Entscheidungen vorbereitet wurden, ist nicht mehr aktiv. Bereite sie mit einem aktiven Schlüssel erneut vor.",
+                "cancelled": "Du hast diese Liste gestoppt und nichts wurde angewendet."
             },
             "reason": {
                 "changed": "Seit deiner Auswahl geändert, entschieden oder entfernt.",
@@ -2644,7 +2651,16 @@
             "allLessonsHint": "Gilt für jeden ausgewählten Lernhinweis ohne eigene Antwort. Lernhinweise, die Ihr Agent markiert hat, brauchen eine eigene Antwort. Öffnen Sie die Details eines Lernhinweises, um nur für ihn zu antworten.",
             "lessonFor": "Lernhinweis für {{product}}",
             "explainCheck": "Entfernte Prüfung begründen",
-            "markedRemovingCheck": "Laut Ihrem Agenten entfernt er eine Prüfung"
+            "markedRemovingCheck": "Laut Ihrem Agenten entfernt er eine Prüfung",
+            "reference": "Referenz {{reference}}",
+            "cancel": {
+                "action": "Das habe ich nicht angefragt",
+                "failed": "Die Liste konnte nicht abgebrochen werden. Lade die Seite neu und versuche es erneut.",
+                "api_keys": "Wenn du nicht weißt, warum sie vorbereitet wurde, widerrufe den Schlüssel, der sie vorbereitet hat.",
+                "api_keysAction": "API-Schlüssel öffnen",
+                "connected_apps": "Wenn du nicht weißt, warum sie vorbereitet wurde, trenne die App, die sie vorbereitet hat.",
+                "connected_appsAction": "Verbundene Apps öffnen"
+            }
         },
         "bulk": {
             "approve": "Annehmen",

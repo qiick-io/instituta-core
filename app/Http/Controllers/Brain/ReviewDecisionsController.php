@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Brain;
 
+use App\Actions\CancelReviewDecisionsAction;
 use App\Actions\ConfirmReviewDecisionsAction;
 use App\Actions\PrepareBrowserReviewDecisionsAction;
 use App\Exceptions\ContractException;
@@ -66,6 +67,17 @@ final class ReviewDecisionsController extends Controller
         } catch (ContractException $exception) {
             return back()->withErrors(['entry_ids' => __($exception->getMessage())]);
         }
+
+        return to_route('review.decisions.show', $decisionSet);
+    }
+
+    /** "I did not ask for this": stops the waiting list. Nothing is applied. */
+    public function cancel(Request $request, ReviewDecisionSet $decisionSet, CancelReviewDecisionsAction $cancel, InstitutaStepUpService $stepUp): RedirectResponse
+    {
+        $person = $request->user('web');
+        abort_unless($person instanceof User && $decisionSet->user_id === $person->id, 404);
+        abort_unless($stepUp->allowsBrowserSession($request), 403);
+        $cancel->execute($decisionSet, $person);
 
         return to_route('review.decisions.show', $decisionSet);
     }

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\CancelReviewDecisionsAction;
 use App\Actions\ClearAbandonedAuthenticatorEnrollmentAction;
 use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
@@ -902,6 +903,21 @@ it('applies nothing when the preparing key is revoked while the confirmation wai
     expect($result['outcome'])->toBe('ok:302')->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Open)
         ->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole()->state)->toBe(ReviewDecisionSetStateEnum::Waiting);
 });
+
+it('lets only one of a cancellation and a confirmation win', function (bool $isCancelledFirst): void {
+    [$organisation, $owner, [$one], $prepare] = concurrencyReview();
+    $prepare(0, $one);
+    $set = ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole();
+    $cancel = fn (): string => app(CancelReviewDecisionsAction::class)->execute($set, $owner)->state->value;
+
+    $result = $isCancelledFirst
+        ? raceSessions($cancel, fn (): string => concurrencyConfirm($owner))
+        : raceSessions(fn () => concurrencyConfirm($owner), $cancel);
+
+    expect($result['outcome'])->toBe($isCancelledFirst ? 'ok:302' : 'ok:confirmed')
+        ->and($set->fresh()?->state)->toBe($isCancelledFirst ? ReviewDecisionSetStateEnum::Cancelled : ReviewDecisionSetStateEnum::Confirmed)
+        ->and($one->fresh()?->status)->toBe($isCancelledFirst ? ProposalStatusEnum::Open : ProposalStatusEnum::Accepted);
+})->with(['cancelled first' => true, 'confirmed first' => false]);
 
 it('confirms after another publication that commits while it waits', function (): void {
     [, $owner, [$one], $prepare] = concurrencyReview();

@@ -42,6 +42,8 @@ final class ReviewDecisionSet extends Model
 
     public const int LIFETIME_MINUTES = 30;
 
+    private const int REFERENCE_LENGTH = 4;
+
     private const int RETENTION_DAYS = 30;
 
     /** @var array<string, mixed> */
@@ -83,6 +85,12 @@ final class ReviewDecisionSet extends Model
         return $this->state === ReviewDecisionSetStateEnum::Waiting && $this->expires_at->isPast()
             ? ReviewDecisionSetStateEnum::Expired
             : $this->state;
+    }
+
+    /** Helps a person tell two lists apart. It proves nothing, and the server never accepts it. */
+    public function reference(): string
+    {
+        return strtoupper(substr($this->id, -self::REFERENCE_LENGTH));
     }
 
     public function isWaiting(): bool

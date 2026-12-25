@@ -62,6 +62,8 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **How many drafts can an agent create?** 3 a day in each product for each key or connected app, unless you change it. All keys of one person together can have at most 5 open drafts in a product and create 10 a day in all products. The whole organisation is limited to 20 a day.
 
+**Can I confirm on my phone?** Yes. Register it in **Settings → Profile → Phone notifications**. When an agent prepares a list for you, the phone shows how many decisions wait and a short reference. Tap it, check the list and confirm with your passkey. The notification itself approves nothing. On iPhone, add Instituta to the Home Screen first. The link in the chat always works too.
+
 **The agent never offers a review.** Its key needs **Review with your agent (MCP tools)**, and the creator of the key must still own the scope.
 
 **The agent does not propose lessons.** Check that the key covers the product, has Brain Write, and may use the `agent-lessons` folder, and that neither lesson proposals nor the event is switched off for the product. A key for the organisation or a client also has to send the `product_id` of the product. The agent finds it in `instituta://me`, but it helps to name the product in your request. An app you connected follows the scope that was selected in the header when you approved it. You can also ask the agent to read `instituta://me`. Its `limits` say what is missing: the product, the switch or a limit that is reached.

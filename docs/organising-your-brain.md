@@ -176,8 +176,8 @@ You can review from your own AI agent and open Instituta only to confirm. A conn
 
 1. Ask the agent what is waiting. It tells you how many proposals and gaps are open and groups the proposals by risk.
 2. Go through them. For each proposal the agent reads you one sentence that Instituta wrote from the actual change, and can show the changed lines.
-3. Say what you want, for example "approve the first three, reject the last one". The agent prepares the list and gives you a link.
-4. Open the link while you are signed in. Check the list, untick what you do not want and confirm once with your passkey, or your password and an authenticator code. The link works for 30 minutes and only for you.
+3. Say what you want, for example "approve the first three, reject the last one". The agent prepares the list and gives you a link. If you [registered a phone](configuration.md#phone-notifications) in your profile, it also shows a notification with the same reference.
+4. Open the link or tap the notification while you are signed in. Check the list, untick what you do not want and confirm once with your passkey, or your password and an authenticator code. The link works for 30 minutes and only for you. If you did not ask for the list, choose **I did not ask for this**: nothing is applied, and the page leads you to the key or app that prepared it.
 5. The agent reads the results and tells you what was applied.
 
 Instituta computes the risk from the change, not from what the proposer says:

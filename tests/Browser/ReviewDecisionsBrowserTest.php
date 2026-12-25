@@ -73,3 +73,36 @@ it('confirms what the agent prepared with one second factor', function (string $
         ->and($kept->fresh()->status)->toBe(ProposalStatusEnum::Open)
         ->and(Item::query()->where('path', 'hours.md')->exists())->toBeTrue();
 })->with(['light', 'dark']);
+
+it('stops a list the person did not ask for on a phone', function (string $scheme): void {
+    config(['instituta.mcp.enabled' => true]);
+    $this->organisation = Organisation::factory()->create(['native_publish_mode' => 'always_review']);
+    $this->owner = User::factory()->create(['locale' => 'en']);
+    $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $native = app(ProvisionNativeSourceAction::class)->execute($this->organisation, $this->owner);
+    $this->plain = gapKey();
+    $proposal = Proposal::factory()->for($this->organisation)->for($native)->create([
+        'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'path' => 'a-long-path-for-a-narrow-screen/opening-hours.md', 'area' => 'inbox',
+        'action' => ProposalActionEnum::Create, 'title' => 'Hours', 'body' => "# Opening hours\n\n".str_repeat('Open until 18:00 every day. ', 12),
+        'proposed_by_principal_id' => $this->principal->id, 'client_kind' => 'web', 'frontmatter_changes' => null,
+    ]);
+    $prepared = gapMcp('tools/call', ['name' => 'instituta_review_prepare', 'arguments' => ['decisions' => [['proposal_id' => $proposal->id, 'decision' => 'approve']]]])->json('result.structuredContent');
+    app('request')->attributes->remove('instituta.api_key');
+    $this->actingAs($this->owner);
+
+    $pending = visit(parse_url($prepared['confirm_url'], PHP_URL_PATH));
+    ($scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode())->resize(320, 800)
+        ->assertSee('Reference '.$prepared['reference'])
+        ->assertSee('Open until 18:00')
+        ->assertVisible('button:has-text("Approve 1")')
+        ->assertScript('document.documentElement.scrollWidth <= window.innerWidth')
+        ->assertNoAccessibilityIssues()
+        ->screenshot(filename: 'review-decisions-phone-'.$scheme)
+        ->click('button:has-text("I did not ask for this")')
+        ->waitForText('You stopped this list and nothing was applied.')
+        ->assertVisible('a[href="'.route('api-keys.index', absolute: false).'"]:has-text("Open API keys")')
+        ->assertMissing('button:has-text("Approve 1")')
+        ->assertNoAccessibilityIssues()
+        ->assertNoJavaScriptErrors();
+    expect($proposal->fresh()->status)->toBe(ProposalStatusEnum::Open);
+})->with(['light', 'dark']);

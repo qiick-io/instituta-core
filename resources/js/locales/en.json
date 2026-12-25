@@ -816,6 +816,11 @@
             "gapReported": {
                 "title": "Gap reported",
                 "body": "{{title}}"
+            },
+            "decisionsPrepared": {
+                "title_one": "{{count}} decision waits for you",
+                "title_other": "{{count}} decisions wait for you",
+                "body": "Your agent prepared a list. Reference {{reference}}."
             }
         },
         "emptyTitle": "You’re all caught up",
@@ -2539,7 +2544,8 @@
                 "waiting": "Waiting for you",
                 "confirmed": "Confirmed",
                 "expired": "Expired",
-                "stale": "Outdated"
+                "stale": "Outdated",
+                "cancelled": "Cancelled"
             },
             "notice": {
                 "confirmed": "Your decisions were applied. Entries marked as not applied or left open still wait for review.",
@@ -2548,7 +2554,8 @@
                 "changed": "A change below is no longer the one you chose. Check the marked entries, then ask your agent to prepare the decisions again.",
                 "blocked": "You cannot confirm this list as it is. The marked entries say why. Ask your agent to prepare the others again.",
                 "access_lost": "You are no longer an owner of this scope, so you cannot confirm these decisions.",
-                "key_inactive": "The key that prepared these decisions is no longer active. Prepare them again with an active key."
+                "key_inactive": "The key that prepared these decisions is no longer active. Prepare them again with an active key.",
+                "cancelled": "You stopped this list and nothing was applied."
             },
             "reason": {
                 "changed": "Changed, decided or removed since you chose it.",
@@ -2644,7 +2651,16 @@
             "allLessonsHint": "Applies to every selected lesson without an answer of its own. Lessons that your agent marked need their own answer. Open a lesson under Details to answer for it alone.",
             "lessonFor": "Agent lesson for {{product}}",
             "explainCheck": "Explain the removed check",
-            "markedRemovingCheck": "Your agent says it removes a check"
+            "markedRemovingCheck": "Your agent says it removes a check",
+            "reference": "Reference {{reference}}",
+            "cancel": {
+                "action": "I did not ask for this",
+                "failed": "The list could not be cancelled. Reload the page and try again.",
+                "api_keys": "If you do not know why it was prepared, revoke the key that prepared it.",
+                "api_keysAction": "Open API keys",
+                "connected_apps": "If you do not know why it was prepared, disconnect the app that prepared it.",
+                "connected_appsAction": "Open connected apps"
+            }
         },
         "bulk": {
             "approve": "Approve",
