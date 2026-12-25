@@ -5,12 +5,14 @@ declare(strict_types=1);
 use App\Models\Activity;
 use App\Models\Organisation;
 use App\Models\Setting;
+use App\Models\User;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
+use Qiick\Access\Contracts\TwoFactorPolicyContract;
 use Qiick\Settings\Events\OrganisationSettingsDeletedEvent;
 
 /**
@@ -113,4 +115,21 @@ test('organisation deletion erases its settings and audits only the identifiers 
     expect($audit->properties->get('organisation_id'))->toBe($organisation->id)
         ->and($audit->properties->get('deleted_count'))->toBe(1)
         ->and($audit->properties->toJson())->not->toContain('private setting');
+});
+
+test('a queued job reads the values another process saved after the previous job', function (): void {
+    $settings = app(SettingsRepositoryService::class);
+    $settings->setMany(['app_name' => 'Before', 'two_factor_required' => false]);
+    $user = User::factory()->create();
+
+    expect($settings->appName())->toBe('Before')
+        ->and(app(TwoFactorPolicyContract::class)->isRequired($user))->toBeFalse();
+
+    DB::table('settings')->where('key', 'app_name')->update(['value' => json_encode('After', JSON_THROW_ON_ERROR)]);
+    DB::table('settings')->where('key', 'two_factor_required')->update(['value' => 'true']);
+    // The queue worker does this before every job.
+    app()->forgetScopedInstances();
+
+    expect(app(SettingsRepositoryService::class)->appName())->toBe('After')
+        ->and(app(TwoFactorPolicyContract::class)->isRequired($user))->toBeTrue();
 });
