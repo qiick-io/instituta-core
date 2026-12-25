@@ -38,7 +38,7 @@ final class ProductPolicyScopeService
         if ($isRevision) {
             $declaredProduct = match ($driver) {
                 'pgsql' => "(item_revisions.metadata->'item'->>'frontmatter')::json->>'product'",
-                'mysql' => "JSON_UNQUOTE(JSON_EXTRACT(JSON_UNQUOTE(JSON_EXTRACT(item_revisions.metadata, '$.item.frontmatter')), '$.product'))",
+                'mysql', 'mariadb' => "JSON_UNQUOTE(JSON_EXTRACT(JSON_UNQUOTE(JSON_EXTRACT(item_revisions.metadata, '$.item.frontmatter')), '$.product'))",
                 default => "json_extract(json_extract(item_revisions.metadata, '$.item.frontmatter'), '$.product')",
             };
             $items->whereRaw("COALESCE(NULLIF($declaredProduct, ''), 'fleet') IN (?, ?, ?)", $productKeys);
@@ -49,12 +49,12 @@ final class ProductPolicyScopeService
 
         $products = match ($driver) {
             'pgsql' => ($isRevision ? "(item_revisions.metadata->'item'->>'applies_to')::jsonb" : 'applies_to::jsonb')."->'products'",
-            'mysql' => 'JSON_EXTRACT('.($isRevision ? "JSON_UNQUOTE(JSON_EXTRACT(item_revisions.metadata, '$.item.applies_to'))" : 'applies_to').", '$.products')",
+            'mysql', 'mariadb' => 'JSON_EXTRACT('.($isRevision ? "JSON_UNQUOTE(JSON_EXTRACT(item_revisions.metadata, '$.item.applies_to'))" : 'applies_to').", '$.products')",
             default => 'json_extract('.($isRevision ? "json_extract(item_revisions.metadata, '$.item.applies_to')" : 'applies_to').", '$.products')",
         };
         $predicate = match ($driver) {
             'pgsql' => "$products IS NULL OR $products = '[]'::jsonb OR ($products) @> jsonb_build_array(CAST(? AS text))",
-            'mysql' => "$products IS NULL OR JSON_LENGTH($products) = 0 OR JSON_CONTAINS($products, JSON_QUOTE(?))",
+            'mysql', 'mariadb' => "$products IS NULL OR JSON_LENGTH($products) = 0 OR JSON_CONTAINS($products, JSON_QUOTE(?))",
             default => "$products IS NULL OR json_array_length($products) = 0 OR EXISTS (SELECT 1 FROM json_each($products) WHERE value = ?)",
         };
 

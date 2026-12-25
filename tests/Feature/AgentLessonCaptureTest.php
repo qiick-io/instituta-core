@@ -32,6 +32,7 @@ use App\Models\User;
 use App\Models\VaultVersion;
 use App\Services\AgentLessonService;
 use App\Services\PersonalDataExportService;
+use App\Services\ProductPolicyScopeService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\InstitutaStepUpService;
@@ -241,6 +242,35 @@ it('preserves a signed approval during rotation until the previous app key is re
     config(['app.previous_keys' => []]);
     lessonContext($task)->assertJsonPath('result.structuredContent.lessons', []);
     $this->get($show)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'needs_review')->etc());
+});
+
+it('delivers an approved lesson by exact read and follows only the rules of its product', function (): void {
+    $lesson = approveLessonForRecall([]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $read = fn (): TestResponse => lessonMcp(['id' => $lesson->item_id, 'anchor' => AgentLessonService::ANCHOR], tool: 'instituta_read');
+    $rule = function (?array $appliesTo, array $frontmatter): string {
+        $item = Item::factory()->for($this->source)->create([
+            'company_id' => $this->company->id, 'product_id' => $this->product->id, 'area' => 'rules', 'type' => 'rule', 'status' => 'active',
+            'trust_level' => TrustLevelEnum::Authoritative, 'applies_to' => $appliesTo, 'frontmatter' => $frontmatter,
+        ]);
+
+        return ItemRevision::query()->create([
+            ...$item->only(['source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'visibility', 'type', 'area', 'status', 'trust_level']),
+            'item_id' => $item->id, 'revision_hash' => $item->content_hash, 'created_at' => now(),
+            'metadata' => ['item' => $item->getAttributes(), 'sections' => [], 'tables' => [], 'links' => []],
+        ])->id;
+    };
+    $read()->assertJsonPath('result.structuredContent.section.markdown', '> '.$lesson->takeaway);
+
+    $others = [$rule(['products' => [Str::uuid7()->toString()]], []), $rule(null, ['product' => 'another-product'])];
+    $read()->assertJsonPath('result.structuredContent.section.markdown', '> '.$lesson->takeaway);
+
+    $own = [$rule(['products' => [$this->product->id]], ['product' => $this->product->slug]), $rule(['products' => []], [])];
+    $read()->assertJsonPath('result.structuredContent.section', null);
+
+    $revisions = ItemRevision::query()->whereIn('id', [...$others, ...$own]);
+    ProductPolicyScopeService::matchProduct($revisions, $this->product);
+    expect($revisions->pluck('id')->all())->toEqualCanonicalizing($own);
 });
 
 it('refuses inaccessible, duplicated and incorrectly pinned task records without revealing their details', function (): void {
