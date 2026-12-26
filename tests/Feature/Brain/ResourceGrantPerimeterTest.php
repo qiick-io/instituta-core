@@ -170,6 +170,35 @@ it('rejects stale MySQL perimeter indexes, view projections and columns before u
     }
 });
 
+it('lists companies from their own candidates in every scope', function (ScopeTypeEnum $scope): void {
+    $principal = Principal::factory()->person()->create();
+    $this->actingAs($principal->user);
+    $company = Company::factory()->create(['organisation_id' => $principal->organisation_id]);
+    $sibling = Company::factory()->create(['organisation_id' => $principal->organisation_id]);
+    $product = Product::factory()->for($company)->inheriting()->create();
+    Product::factory()->for($sibling)->create();
+    Product::factory()->create();
+    $scopeId = match ($scope) {
+        ScopeTypeEnum::Organisation => $principal->organisation_id,
+        ScopeTypeEnum::Company => $company->id,
+        ScopeTypeEnum::Product => $product->id,
+    };
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => $scope, 'scope_id' => $scopeId]);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($principal, $scope, $scopeId);
+    $companies = app(BrainPerimeterQueryService::class)->restrict(Company::query(), $perimeter);
+
+    expect($companies->pluck('id')->all())->toEqualCanonicalizing(match ($scope) {
+        ScopeTypeEnum::Organisation => [$company->id, $sibling->id],
+        ScopeTypeEnum::Company => [$company->id],
+        ScopeTypeEnum::Product => [],
+    });
+
+    if (DB::getDriverName() === 'mysql') {
+        // Without them MySQL expands the product membership of every record in the brain.
+        expect(str_contains($companies->toSql(), 'WITH brain_scoped_candidates AS'))->toBeTrue();
+    }
+})->with(ScopeTypeEnum::cases());
+
 it('counts only authorized proposals and gap references in an inheriting product', function (): void {
     $principal = Principal::factory()->person()->create();
     $this->actingAs($principal->user);

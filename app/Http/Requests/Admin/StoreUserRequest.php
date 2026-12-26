@@ -8,6 +8,7 @@ use App\Concerns\UsernameValidationRules;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Rules\RecordIdRule;
 use App\Services\Authorization\RoleGrantService;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -119,11 +120,11 @@ class StoreUserRequest extends FormRequest
                     $fail(__('You cannot assign groups that carry roles you cannot grant.'));
                 }
             }],
-            'group_ids.*' => ['integer', 'distinct', Rule::exists('user_groups', 'id')->whereNull('deleted_at'), function (string $attribute, mixed $groupId, Closure $fail): void {
+            'group_ids.*' => [new RecordIdRule, 'distinct', Rule::exists('user_groups', 'id')->whereNull('deleted_at'), function (string $attribute, mixed $groupId, Closure $fail): void {
                 $actor = $this->user();
 
                 // Only the groups of the actor's organisation (#434), never another organisation's.
-                if (! $actor instanceof User || ! is_numeric($groupId) || ! UserGroup::query()->visibleTo($actor)->whereKey((int) $groupId)->exists()) {
+                if (! $actor instanceof User || RecordIdRule::parse($groupId) === null || ! UserGroup::query()->visibleTo($actor)->whereKey(RecordIdRule::parse($groupId))->exists()) {
                     $fail(__('The selected :attribute is invalid.'));
                 }
             }],

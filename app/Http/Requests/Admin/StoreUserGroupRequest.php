@@ -10,6 +10,7 @@ use App\Http\Requests\Concerns\ValidatesAreaLimitsTrait;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Rules\RecordIdRule;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\Authorization\RoleGrantService;
 use App\Services\GroupBrainScopesService;
@@ -57,7 +58,7 @@ class StoreUserGroupRequest extends FormRequest
             // Only members the actor may see: never a user of another organisation (#434).
             'user_ids.*' => ['uuid', 'distinct', Rule::in($this->visibleUserPublicIds())],
             'role_ids' => ['sometimes', 'array'],
-            'role_ids.*' => ['integer', 'distinct', Rule::in($this->grantableRoleIds())],
+            'role_ids.*' => [new RecordIdRule, 'distinct', Rule::in($this->grantableRoleIds())],
             // Brain access (#258): '' removes it; otherwise a scope the actor owns, with a role.
             'brain_scope' => ['sometimes', 'nullable', 'string', Rule::in(array_column($this->brainScopeOptions(), 'value'))],
             'brain_role' => ['required_with_all:brain_scope', 'nullable', Rule::enum(BrainRoleEnum::class)],

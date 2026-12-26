@@ -50,13 +50,13 @@ checks still run.
 
 ## Results for v3
 
-The six policy scope cases cover search and context for a fleet rule, a product exception that outranks its fleet default, and the same query on a sibling product. Run `v3 --output=build/evals/product-scope` with the same test environment. The cases require the expected first result and scan the complete response for unrelated product content, including resolved and omitted entries.
+The seven policy scope cases cover search and context for a fleet rule, an overriding product exception, and the same query on a sibling product. One context case retrieves the product exception using words found only in the fleet default. Run `v3 --output=build/evals/product-scope` with the same test environment. The cases require the expected first result and scan the complete response for unrelated product content, including resolved and omitted entries.
 
 ## Results for v4
 
 Five native publishing cases check that privileged MCP submissions in both Direct modes queue governing changes, that higher document trust needs review, and that eligible notes and evidence still publish. The cases verify the response and whether it produced a live item and revision.
 
-The seven context cases check answers under budget pressure, product rules declared in an organisation source, sibling product isolation, supersession from three declaration formats, governing sections ahead of evidence, preservation of a relevant `must` over a `should`, and exclusion of a `must` with an incidental keyword match. Run `v4 --output=build/evals/context-ranking` with the same test environment. The two policy budget and relevance cases fail on the original PR head with identical fixture revisions.
+The nine context cases check answers under budget pressure, product rules declared in an organisation source, sibling product isolation, supersession from three declaration formats, governing sections ahead of evidence, preservation of a relevant `must` over a `should`, and omission of a `must` with an incidental keyword match. Two cases exercise one-word queries where the governing rule matches in the body or a stronger match appears in its heading. Run `v4 --output=build/evals/context-ranking` with the same test environment. The two policy budget and relevance cases fail on the original PR head with identical fixture revisions.
 
 | Dataset | Median estimated tokens before review changes | After |
 | ------- | --------------------------------------------: | ----: |

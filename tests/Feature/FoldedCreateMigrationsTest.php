@@ -36,6 +36,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_24_110000_add_browser_origin_to_review_decision_sets.php',
         '2026_12_25_180000_add_removes_check_to_review_decision_entries.php',
         '2026_12_25_190000_add_replaced_by_to_api_keys.php',
+        '2026_12_26_120000_add_brain_item_omission_counts.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();

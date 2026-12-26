@@ -36,7 +36,7 @@ Turn inheritance **off** to isolate the product's own perimeter from its parents
 
 A rule or decision without a product selector is a fleet default. It applies to every product that can read it within the existing perimeter. Put organisation-wide policy in an organisation source. A company source keeps its own access limits and sharing settings.
 
-Put a product exception in that product's source, or set `product` to its slug or UUID in the frontmatter of an accessible parent note. Use the same `resolution_key` for the default and the exception. When both policies are visible and applicable, an active authoritative product exception appears first. The fleet default appears as overridden for that product and still applies elsewhere. A query without a product selection can see both, with their policy scopes labelled. When an agent describes a task with `instituta_context` and names one product, that product's exception applies as if it were selected.
+Put a product exception in that product's source, or set `product` to its slug or UUID in the frontmatter of an accessible parent note. Use the same `resolution_key` for the default and the exception. When both policies are visible and applicable, a context pack for the product includes only the active authoritative exception, even when the task uses the fleet default’s wording. Search and the resolved product view can show the fleet default marked as overridden, and the fleet default still applies elsewhere. A query without a product selection can see both, with their policy scopes labelled. When an agent describes a task with `instituta_context` and names one product, that product's exception applies as if it were selected. A one-word context lookup can find a rule by a term used in its body, such as a provider name, when the term appears in no matching rule title or heading. Use the paths in `omitted` to read governing rule candidates whose relevance was too low for the pack.
 
 Brain health checks for repeated keys within each product scope. A registered product’s slug, UUID and source scope count as the same product. A fleet default and its product exception can share a key.
 
@@ -132,7 +132,7 @@ After you add a source, keep the scheduler and queue worker running so sync stay
 
 ## Reviewing changes
 
-Open **Review → Proposals** to accept or reject a proposal in your scope. You need a signed-in reviewer account. When you submit a Git proposal, Instituta checks its Markdown and metadata for detected secrets, personal data and the ingest denylist. It screens the final Markdown again before creating a review commit. If a check blocks publication, remove the sensitive material and submit the clean change for review.
+Open **Review → Proposals** to accept or reject a proposal in your scope. You need a signed-in reviewer account. When you submit a Git proposal, Instituta checks its Markdown and metadata for detected secrets, personal data and the ingest denylist. It screens the final Markdown again before creating a review commit. If a check blocks publication, remove the sensitive material and submit the clean change for review. International phone numbers and numbers with contact labels are screened even if they resemble trademark registrations.
 
 **Native publishing** shows the rule in force for the active scope. With **Edit publishing rule** an owner can set the active organisation, company or product to **Direct**, **Direct for publishers**, or **Always review**. A child scope uses the closest rule set above it until an owner sets its own. Without a rule at the root, a sole member gets Direct and a multi-member organisation gets Direct for publishers. An authorised operator can require review for the entire native source or for areas chosen from the known ones. To protect a new area before it has content, an organisation owner first creates it with **Manage areas** on the dashboard. Under Always review, the owner can require a second person to decide, including when a key submitted the draft.
 
@@ -343,6 +343,8 @@ A key or connection for the organisation or a client can propose and receive les
 Issue each participant a separate key with `brain:read` and `brain:write`, the `agent-lessons` path prefix and the narrowest prefixes and visibility needed for the supporting task records. Leave native publish, delete and source-management abilities off.
 
 ## Seeing what the brain is worth
+
+Via MCP, `instituta_stats` with `view: items` lists the most opened, unread and most often deferred items in the period. It reports only readable items and contains no activity attributed to a person. See [the usage contract](CONTRACTS.md#3134-instituta_stats).
 
 The Dashboard has two statistics tabs. Everyone with brain access can open them, and each number covers only what that person may read.
 

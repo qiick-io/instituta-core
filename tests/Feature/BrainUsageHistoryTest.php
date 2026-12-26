@@ -90,6 +90,40 @@ function usageRows(string $table): array
     return DB::table($table)->orderBy('day')->get()->map(fn (object $row): array => (array) $row)->all();
 }
 
+it('ranks per-item reads and omissions without exposing items outside the connection', function (): void {
+    $scope = ['organisation_id' => $this->organisation->id, 'company_id' => $this->company->id, 'product_id' => $this->product->id];
+    $source = Source::factory()->create([...$scope, 'scope_type' => ScopeTypeEnum::Product]);
+    $item = fn (string $title, VisibilityEnum $visibility = VisibilityEnum::Internal): Item => Item::factory()->for($source)->create([
+        ...$scope, 'title' => $title, 'visibility' => $visibility, 'created_at' => now()->subDays(20),
+    ]);
+    $read = $item('Opened guidance');
+    $readBefore = $item('Earlier guidance');
+    $omitted = $item('Deferred guidance');
+    $hidden = $item('Hidden guidance', VisibilityEnum::Restricted);
+    foreach ([now()->subDays(10), now()] as $when) {
+        usageCall(['tool_or_endpoint' => 'instituta_get', 'sections' => [$read->id => [''], $hidden->id => ['']], 'called_at' => $when]);
+    }
+    usageCall(['tool_or_endpoint' => 'instituta_get', 'sections' => [$readBefore->id => ['']], 'called_at' => now()->subDays(10)]);
+    usageCall(['omitted_item_ids' => [$omitted->id, $hidden->id], 'called_at' => now()]);
+    expect(rollUpUsage())->toBe(4)->and(rollUpUsage())->toBe(0);
+
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Owner);
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $principal, name: 'Usage fixture', scopeType: ScopeTypeEnum::Product, scopeId: $this->product->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, scopes: [ApiKeyScopeEnum::BrainRead->value],
+    )['plain'];
+    $response = fn (int $days) => $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => [
+        'name' => 'instituta_stats', 'arguments' => ['view' => 'items', 'period_days' => $days, 'product_id' => $this->product->id],
+    ]], ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.$key])->assertOk()->assertJsonPath('result.isError', false);
+
+    $response(7)->assertJsonPath('result.structuredContent.most_read', [['id' => $read->id, 'title' => $read->title, 'count' => 1]])
+        ->assertJsonPath('result.structuredContent.most_omitted', [['id' => $omitted->id, 'title' => $omitted->title, 'count' => 1]])
+        ->assertJsonPath('result.structuredContent.never_read', [['id' => $omitted->id, 'title' => $omitted->title]])
+        ->assertJsonPath('result.structuredContent.first_omission_on', '2026-12-22')
+        ->assertDontSee($hidden->id)->assertDontSee($principal->id);
+    $response(14)->assertJsonPath('result.structuredContent.never_read', null);
+});
+
 it('records what context, search and read returned without storing any text', function (): void {
     $item = usageItem();
     $item->forceFill(['title' => 'Refund handling', 'visibility' => VisibilityEnum::Internal, 'trust_level' => 'authoritative'])->save();
@@ -184,7 +218,7 @@ it('keeps people, keys, sessions and free text out of the daily tables', functio
         'day', 'bucket', 'organisation_id', 'company_id', 'product_id', 'operation', 'client_type', 'activity_type', 'top_visibility',
         'calls', 'tasks', 'governing_calls', 'evidence_calls', 'empty_calls', 'relevance_measured_calls', 'low_relevance_calls',
     ])->and(Schema::getColumnListing('brain_item_days'))->toEqualCanonicalizing([
-        'item_id', 'day', 'section_key', 'organisation_id', 'context_hits', 'search_hits', 'read_hits', 'lesson_deliveries',
+        'item_id', 'day', 'section_key', 'organisation_id', 'context_hits', 'search_hits', 'read_hits', 'lesson_deliveries', 'omitted_hits',
     ]);
 });
 
