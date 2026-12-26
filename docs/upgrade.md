@@ -14,6 +14,10 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## Expired OAuth tokens
+
+A new daily task, `instituta:prune-oauth-tokens`, deletes the OAuth tokens and authorization codes of AI clients 30 days after they expire. Nothing deleted them before, so **the first run after the upgrade (00:00 UTC by default) deletes the whole backlog**. It deletes 500 rows at a time and commits each batch, and an interrupted run continues the next day. To see how many rows will go, run `php artisan instituta:prune-oauth-tokens --dry-run` first. Connected AI clients stay connected. Only a database backup brings the rows back.
+
 ## Package release candidates of 26 December
 
 - **Outbound.** Follow the [one-time Outbound cutover](../UPGRADING.md#outbound-100-rc6) before switching builds. Later upgrades validate existing webhook data with legacy reads disabled.
@@ -153,7 +157,7 @@ API Keys `1.0.0-rc.7` fixes GHSA-q7j7-787f-6jrg and adds no migration. The packa
 
 Audit `1.0.0-rc.8` adds no migration, but **the first purge after the upgrade (daily at 03:00 UTC) permanently removes data from old entries**. Entries that **Latest entries kept per log** keeps lose the IP address, user agent and sign-in identifier once older than both the maximum age and 730 days. Entries under a legal hold are not touched. To keep the values, set `AUDIT_KEEP_VISITOR_DETAILS=true` in the environment before you upgrade (with Docker, in the `.env` of the Compose file). Rolling back the code does not bring the values back. That needs a database backup taken before the purge. Do not deploy between 02:50 and 03:10 UTC. [Retention settings](configuration.md#activity-log-retention)
 
-If an external scheduler runs Passport purges, use `php artisan passport:purge --expired --hours=720` for the default 30-day refresh token lifetime. Set `--hours` to at least 24 times the longest refresh token lifetime still in use, and omit `--revoked` to preserve refresh-token reuse detection. [MCP OAuth upgrade guide](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.7/UPGRADING.md#100-rc7)
+Instituta deletes expired OAuth tokens itself, with the daily `instituta:prune-oauth-tokens`. Remove `passport:purge` from any external scheduler: it deletes everything in one statement, and `--revoked` or a short `--hours` also removes the rows that detect a reused refresh token. [MCP OAuth upgrade guide](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.7/UPGRADING.md#100-rc7)
 
 MCP OAuth and Settings can be upgraded from `1.0.0-rc.1` to `1.0.0-rc.2` in place with `php artisan instituta:upgrade --force`. This update requires no schema changes.
 
