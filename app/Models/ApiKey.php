@@ -72,6 +72,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $oauth_client_id
  * @property array<string, string>|null $oauth_resource_scopes
  * @property string|null $oauth_revocation_reason
+ * @property string|null $replaced_by_api_key_id The grant of a later approval of the same app by the same person.
  * @property Carbon|null $exposed_at
  * @property Carbon|null $revoked_at
  * @property int|null $revoked_by

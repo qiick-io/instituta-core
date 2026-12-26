@@ -1313,8 +1313,10 @@ it('refuses to accept an expired native batch or one whose submitting key was re
         ['title' => 'Second', 'path' => 'second.md', 'body' => 'Second for review.'],
     ]])->assertJsonPath('result.structuredContent.outcome', 'queued_for_review')->json('result.structuredContent.id');
 
+    $this->freezeSecond();
+    $key = Proposal::query()->findOrFail($id)->apiKey()->firstOrFail();
     if ($shouldRevoke) {
-        app(RevokeApiKeyAction::class)->execute(Proposal::query()->findOrFail($id)->apiKey()->firstOrFail());
+        app(RevokeApiKeyAction::class)->execute($key);
     } else {
         DB::table('proposal_batches')->where('id', $id)->update(['expires_at' => now()->subMinute()]);
     }
@@ -1322,7 +1324,7 @@ it('refuses to accept an expired native batch or one whose submitting key was re
     $this->actingAs($this->owner)->patch(route('review.proposals.update', $id), ['status' => 'accepted'])
         ->assertSessionHasErrors([
             'status' => $shouldRevoke
-                ? 'The proposal cannot be published with the current access.'
+                ? 'The key “'.$key->name.'” that proposed this was revoked on '.now()->utc()->format('Y-m-d H:i').' UTC. Reject it, or ask for the change to be proposed again with an active key.'
                 : 'This batch has expired. Submit it again for review.',
         ]);
 

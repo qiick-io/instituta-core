@@ -534,7 +534,7 @@ it('keeps the applied entries when one in the middle is refused', function (): v
     confirmSet($prepared['decision_set_id']);
     $result = gapTool('instituta_reviews', ['decision_set_id' => $prepared['decision_set_id']])['decision_set'];
     expect(array_column($result['entries'], 'result'))->toBe(['applied', 'applied', 'failed', 'applied', 'applied'])
-        ->and($result['entries'][2]['reason'])->toBe('forbidden')
+        ->and($result['entries'][2]['reason'])->toBe('proposer_key_revoked')
         ->and($proposals[2]->fresh()->status)->toBe(ProposalStatusEnum::Open)
         ->and(Item::query()->where('path', 'like', 'batch-%')->count())->toBe(4);
 });

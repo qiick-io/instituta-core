@@ -10,6 +10,11 @@ enum ReviewBlockEnum: string
     case FourEyes = 'four_eyes';
     /** The person's own key proposed the lesson and someone else can approve it. They can still reject it. */
     case LessonIssuer = 'lesson_issuer';
+    /** The key behind the proposal was revoked, expired, replaced by one that may not do this, or lost its access. */
+    case ProposerKeyRevoked = 'proposer_key_revoked';
+    case ProposerKeyExpired = 'proposer_key_expired';
+    case ProposerKeyReplaced = 'proposer_key_replaced';
+    case ProposerAccess = 'proposer_access';
     case Permission = 'permission';
     case Expired = 'expired';
     case HighRiskAlone = 'high_risk_alone';
@@ -26,4 +31,10 @@ enum ReviewBlockEnum: string
     case NoChange = 'no_change';
     case NoRoleLeft = 'no_role_left';
     case NotShorter = 'not_shorter';
+
+    /** Only the proposal lost its proposer. A person can still reject it. */
+    public function isProposerGone(): bool
+    {
+        return in_array($this, [self::ProposerKeyRevoked, self::ProposerKeyExpired, self::ProposerKeyReplaced, self::ProposerAccess], true);
+    }
 }

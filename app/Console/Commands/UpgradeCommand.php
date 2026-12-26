@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\LinkReplacedOAuthGrantsAction;
 use App\Actions\PreserveLegacyMcpOAuthOptOutsAction;
 use App\Actions\ReconcileNativeSourcesAction;
 use App\Actions\ReindexNativeSectionAnchorsAction;
@@ -123,6 +124,11 @@ class UpgradeCommand extends Command
         app(ResetLegacySourceSharingAction::class)->execute();
         app(ReconcileNativeSourcesAction::class)->execute();
         app(ReindexNativeSectionAnchorsAction::class)->execute();
+
+        $linkedGrants = app(LinkReplacedOAuthGrantsAction::class)->execute();
+        if ($linkedGrants > 0) {
+            $this->info("Linked {$linkedGrants} replaced app connections to the ones that took over. Their open proposals can be approved again.");
+        }
 
         if (! $this->option('no-permissions')) {
             $this->info('Running instituta:sync-permissions…');

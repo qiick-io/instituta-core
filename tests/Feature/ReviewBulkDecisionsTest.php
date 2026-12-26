@@ -238,7 +238,13 @@ it('writes out hidden characters in a lesson for the agent and on the page', fun
     DB::table('item_revisions')->where('id', $this->evidence['revision_id'])->update(['metadata->item->title' => "Ticket\u{202E}1"]);
     $shown = ['situation' => 'A\u{200B}b', 'what_happened' => 'C\u{2066}d', 'takeaway' => 'Keep\u{202E} checks'];
 
-    $listed = gapTool('instituta_reviews', ['type' => 'lesson'])['lessons'][0];
+    $this->product->forceFill(['name' => "Desk\u{202E}1"])->save();
+    $hidden = bulkLesson('Name the deadline.');
+    AgentLesson::query()->where('proposal_id', $hidden->id)->update(['evidence' => null]);
+
+    $list = gapTool('instituta_reviews', ['type' => 'lesson']);
+    expect($list['undecidable'][0])->toMatchArray(['proposal_id' => $hidden->id, 'product_name' => 'Desk\u{202E}1']);
+    $listed = $list['lessons'][0];
     expect($listed)->toMatchArray($shown)->and($listed['evidence'][0]['title'])->toBe('Ticket\u{202E}1');
     $prepared = gapTool('instituta_review_prepare', ['decisions' => [['proposal_id' => $lesson->id, 'decision' => 'reject']]]);
     expect($prepared['entries'][0]['summary'])->toContain($shown['takeaway']);

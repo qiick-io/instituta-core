@@ -43,6 +43,7 @@ final readonly class NativePublishingPolicyService
         private BrainPerimeterActorResolverService $actors,
         private CredentialLockService $credentials,
         private BrainAreaService $areaNames,
+        private ProposerKeyService $proposers,
     ) {}
 
     public function canDelegate(?User $creator, ScopeTypeEnum $scopeType, string $scopeId, ApiKeyScopeEnum $ability): bool
@@ -171,6 +172,32 @@ final readonly class NativePublishingPolicyService
         return $current;
     }
 
+    /**
+     * The key that vouches for an open proposal, locked for its approval. It can be the grant that
+     * replaced the proposing one, whose own access then decides.
+     */
+    public function lockProposer(Proposal $proposal, string $reviewerId): ?ApiKey
+    {
+        $proposer = $proposal->apiKey()->useWritePdo()->first();
+        $current = $proposer === null ? null : $this->proposers->current($proposer);
+        if ($current !== null && ! $current->is($proposer)) {
+            // Both rows in one call, in the global order. The approval below then locks only rows it holds.
+            $this->credentials->lock(array_values(array_unique([...$this->credentials->ownerChain($current->owner_principal_id), $reviewerId])), [$proposer->id, $current->id]);
+        }
+
+        try {
+            $locked = $this->lockCredential($current, $reviewerId);
+        } catch (ContractException $refusal) {
+            $this->proposers->assertCanVouch($proposal);
+
+            throw $refusal;
+        }
+        // A revocation or another approval of the app can have committed before the locks were taken.
+        $this->proposers->assertCanVouch($proposal);
+
+        return $locked;
+    }
+
     /** @return array{person: User, perimeter: PerimeterData} */
     public function author(Proposal $proposal, Source $source, ?Item $current, ?ApiKey $key): array
     {
@@ -180,8 +207,8 @@ final readonly class NativePublishingPolicyService
 
         $principal = Principal::query()->useWritePdo()->active()->where('organisation_id', $source->organisation_id)
             ->find($proposal->proposed_by_principal_id);
-        if ($principal === null || ($key !== null && ($key->owner_principal_id !== $principal->id || $key->id !== $proposal->api_key_id
-            || ! $this->isInKeyScope($key, $proposal)))) {
+        if ($principal === null || ($key !== null && ($key->owner_principal_id !== $principal->id || ! $this->proposers->vouchesFor($key, $proposal)
+            || ! $this->proposers->isInKeyScope($key, $proposal)))) {
             throw $this->forbidden();
         }
 
@@ -218,18 +245,6 @@ final readonly class NativePublishingPolicyService
         $this->assertDocumentAuthority($proposal, $source, $current, $key, $person, $selected);
 
         return ['person' => $person, 'perimeter' => $selected];
-    }
-
-    /** A key writes in its own scope. A broader one also creates lessons and their task records in a product it covers. */
-    private function isInKeyScope(ApiKey $key, Proposal $proposal): bool
-    {
-        if ($key->scope_type === $proposal->scope_type && $key->scope_id === $proposal->scope_id) {
-            return true;
-        }
-
-        return $proposal->scope_type === ScopeTypeEnum::Product && $proposal->action === ProposalActionEnum::Create
-            && (AgentLessonService::isReservedPath($proposal->path) || AgentLessonTaskRecordService::isTaskRecordPath($proposal->path))
-            && app(PerimeterScopeColumnsService::class)->coversProduct($key->scope_type, $key->scope_id, $proposal->scope_id);
     }
 
     /**

@@ -43,6 +43,8 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalDiffService;
 use App\Services\ProposalQueryService;
 use App\Services\ProposalSummaryService;
+use App\Services\ProposalTextScanService;
+use App\Services\ProposerKeyService;
 use App\Services\ReviewDecisionSetService;
 use App\Services\SessionPerimeterService;
 use App\Services\StepUp\InstitutaStepUpService;
@@ -251,9 +253,25 @@ final class ProposalsController extends Controller
             'canDecide' => $canDecide,
             'lessonApprovalBlock' => $canDecide && $lesson !== null && $model->action === ProposalActionEnum::Create && $person instanceof User
                 ? $this->lessonApprovalBlock($perimeter, $model, $person) : null,
+            'proposerRefusal' => $canDecide && $isNative ? $this->proposerRefusal($model) : null,
             'isLessonHidden' => $isLessonHidden,
             'retryAttempt' => $retryAttempt,
         ]);
+    }
+
+    /**
+     * The key behind the proposal can no longer vouch for it, so it can only be rejected.
+     *
+     * @return array{block: string, key: array{name: string, since: string|null}|null}|null
+     */
+    private function proposerRefusal(Proposal $proposal): ?array
+    {
+        $refusal = app(ProposerKeyService::class)->refusals(collect([$proposal]))[$proposal->id] ?? null;
+
+        return $refusal === null ? null : [
+            'block' => $refusal['block']->value,
+            'key' => $refusal['key_name'] === null ? null : ['name' => app(ProposalTextScanService::class)->visible($refusal['key_name']), 'since' => $refusal['since']],
+        ];
     }
 
     /** Told before the person tries: someone else has to approve, or the lesson expired. */
