@@ -383,7 +383,9 @@ it('confirms a mixed set once and leaves unticked entries open', function (): vo
     expect($kept->fresh()->status)->toBe(ProposalStatusEnum::Open)
         ->and(Activity::query()->where('event', 'review.decisions_confirmed')->count())->toBe(1);
     $this->get(route('review.decisions.show', $set))->assertInertia(fn (Assert $page) => $page
-        ->where('decisionSet.state', 'confirmed')->where('decisionSet.entries.0.result', 'applied')->where('decisionSet.entries.0.label', 'faq/refunds.md'));
+        ->where('decisionSet.state', 'confirmed')->where('decisionSet.entries.0.result', 'applied')->where('decisionSet.entries.0.label', 'faq/refunds.md')
+        // A dismissed report keeps its text on the closed list.
+        ->where('decisionSet.entries.2.label', 'Dismiss me'));
 });
 
 it('dismisses 94 gaps in one decision set and keeps high-risk proposals separate', function (): void {
