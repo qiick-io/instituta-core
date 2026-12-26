@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Data\BrainCallUsageData;
 use App\Enums\BrainResultKindEnum;
 use App\Enums\OffboardingStatusEnum;
 use App\Services\BrainUsageTotalsService;
@@ -64,7 +65,7 @@ final class RollUpBrainUsageAction
         // Lock by primary key, so new calls are not blocked. An overlapping run finds these already counted.
         $calls = DB::table('contract_calls')->whereIn('id', $ids)->whereNull('rolled_up_at')->orderBy('id')->lockForUpdate()
             ->get(['id', 'called_at', 'tool_or_endpoint', 'organisation_id', 'company_id', 'product_id', 'target_product_id',
-                'client_type', 'activity_type', 'result_kind', 'is_low_relevance', 'top_visibility', 'item_ids', 'sections', 'is_task_start']);
+                'client_type', 'activity_type', 'result_kind', 'is_low_relevance', 'top_visibility', 'item_ids', 'sections', 'omitted_item_ids', 'is_task_start']);
 
         [$callRows, $itemHits] = $this->summarise($calls);
         $this->totals->addCalls($callRows);
@@ -129,6 +130,12 @@ final class RollUpBrainUsageAction
                     $items[$itemId][$day][$sectionKey] ??= BrainUsageTotalsService::NO_ITEM_HITS;
                     $items[$itemId][$day][$sectionKey][$operation.'_hits']++;
                 }
+            }
+
+            $omittedItems = $call->omitted_item_ids === null ? [] : (array) json_decode($call->omitted_item_ids, true);
+            foreach ($omittedItems as $itemId) {
+                $items[$itemId][$day][BrainCallUsageData::WHOLE_ITEM] ??= BrainUsageTotalsService::NO_ITEM_HITS;
+                $items[$itemId][$day][BrainCallUsageData::WHOLE_ITEM]['omitted_hits']++;
             }
         }
 

@@ -106,8 +106,11 @@ it('returns the relevant sections already read, active entries first, within the
         ->and($pack['omitted'][0])->toMatchArray(['kind' => 'section', 'anchor' => 'brand/teal-history']);
 
     $includedItemIds = array_column($pack['sections'], 'item');
+    $record = ContractCall::query()->where('tool_or_endpoint', 'instituta_context')->sole();
     expect(array_intersect($includedItemIds, $this->otherTenantItemIds))->toBe([])
-        ->and(ContractCall::query()->where('tool_or_endpoint', 'instituta_context')->sole()->token_estimate)->toBe($pack['token_estimate']);
+        ->and($record->token_estimate)->toBe($pack['token_estimate'])
+        ->and($record->omitted_item_ids)->toContain($pack['omitted'][0]['item'])
+        ->and($record->omitted_item_ids)->toHaveCount(2);
 });
 
 it('puts a product\'s resolved entries first and fits the larger sections in a larger budget', function (): void {

@@ -78,6 +78,8 @@ final class IndexedContractService
      */
     private const int CONTEXT_CANDIDATE_HITS = 30;
 
+    private const int CONTEXT_TRACKED_OMISSIONS = 100;
+
     public const int CONTEXT_RETRIEVAL_MAX_TOKENS = 1500;
 
     private const float CONTEXT_MIN_RELEVANCE_RATIO = 0.50;
@@ -432,21 +434,27 @@ final class IndexedContractService
     ): array {
         $tokensUsed = 0;
         $resolvedVisibilities = [];
+        $resolvedItemIds = [];
         $resolvedEntries = [];
         $sections = [];
         $omitted = [];
         $omittedCounts = [];
-        $defer = static function (array $entry) use (&$omitted, &$omittedCounts): void {
+        $omittedItemIds = [];
+        $defer = static function (array $entry, ?string $itemId = null) use (&$omitted, &$omittedCounts, &$omittedItemIds): void {
             $kind = $entry['kind'];
             $omittedCounts[$kind] = ($omittedCounts[$kind] ?? 0) + 1;
             if ($omittedCounts[$kind] <= self::CONTEXT_OMITTED_PER_KIND_LIMIT) {
                 $omitted[] = $entry;
             }
+            $itemId ??= $entry['item'] ?? null;
+            if ($itemId !== null && count($omittedItemIds) < self::CONTEXT_TRACKED_OMISSIONS) {
+                $omittedItemIds[$itemId] = true;
+            }
         };
 
-        $deferResolved = static function (array $entry) use ($defer): void {
+        $deferResolved = static function (array $entry, string $itemId) use ($defer): void {
             $defer(['kind' => 'resolved_entry', ...Arr::only($entry, ['trust', 'resolution_key', 'policy_scope', 'overridden_for_product']),
-                'path' => $entry['citation']['path'], 'token_estimate' => TokenEstimator::forText((string) json_encode($entry))]);
+                'path' => $entry['citation']['path'], 'token_estimate' => TokenEstimator::forText((string) json_encode($entry))], $itemId);
         };
         $deferRule = static function (array $rule, string $reason) use ($defer): void {
             $defer([
@@ -544,13 +552,14 @@ final class IndexedContractService
             $cost = TokenEstimator::forText((string) json_encode($oneLiner));
 
             if ($tokensUsed + $cost > $summaryBudget) {
-                $deferResolved($oneLiner);
+                $deferResolved($oneLiner, $productEntry['id']);
 
                 continue;
             }
 
             $tokensUsed += $cost;
             $resolvedEntries[] = $oneLiner;
+            $resolvedItemIds[] = $productEntry['id'];
             $resolvedVisibilities[] = VisibilityEnum::from($productEntry['visibility']);
         }
 
@@ -660,7 +669,7 @@ final class IndexedContractService
         while (self::responseTokens($response()) > $budget - $reservedTokens) {
             if ($resolvedEntries !== []) {
                 array_pop($resolvedVisibilities);
-                $deferResolved(array_pop($resolvedEntries));
+                $deferResolved(array_pop($resolvedEntries), array_pop($resolvedItemIds));
             } elseif (count($omitted) > 1) {
                 array_pop($omitted);
             } elseif (count($sections) > 1) {
@@ -690,6 +699,7 @@ final class IndexedContractService
         $usage = new BrainCallUsageData(
             $usedSections, VisibilityEnum::mostRestricted($visibilities), $visibleProduct?->id, $resultKind,
             $resultKind === BrainResultKindEnum::Empty ? null : $this->isLowRelevance($modeUsed, $hits),
+            omittedItemIds: array_keys($omittedItemIds),
         );
 
         return [$response(), $usage];

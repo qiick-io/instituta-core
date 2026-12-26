@@ -324,6 +324,8 @@ Issue each participant a separate key with `brain:read` and `brain:write`, the `
 
 ## Seeing what the brain is worth
 
+Via MCP, `instituta_stats` with `view: items` lists the most opened, unread and most often deferred items in the period. It reports only readable items and contains no activity attributed to a person. See [the usage contract](CONTRACTS.md#3134-instituta_stats).
+
 The Dashboard has two statistics tabs. Everyone with brain access can open them, and each number covers only what that person may read.
 
 - **Value** shows how often agents call the brain and what context calls return. It also shows lessons by activity, counting only lessons whose task record and pinned evidence you can read. Owners also see gaps, contradictions and review cost. Someone whose access is limited to areas or folders sees no call numbers, because one call can use several areas.

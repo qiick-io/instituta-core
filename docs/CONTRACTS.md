@@ -541,13 +541,19 @@ Every call writes an activity entry with the tool, view, outcome, credential and
 
 Every credential with `brain:read` can ask how much the brain is used. MCP over HTTP only.
 
-It takes `view` (only `usage` for now), `period_days` (7, 14, 30 or 90, default 14) and an optional `product_id`. It returns `period`, `previous_period`, `measured_since` and `metrics`. Each metric has `key`, `value`, `previous`, `unit`, `numerator`, `denominator`, `status` and a one-line `definition`.
+It takes `view` (`usage` or `items`), `period_days` (7, 14, 30 or 90, default 14) and an optional `product_id`. `view: usage` returns `period`, `previous_period`, `measured_since` and `metrics`. Each metric has `key`, `value`, `previous`, `unit`, `numerator`, `denominator`, `status` and a one-line `definition`.
 
 - Metrics: `context_calls`, `search_calls`, `read_calls`, `tasks`, `governing_context_share` and `empty_context_share`.
 - The numbers come from daily totals that hold no person, key or client name. They update every hour. Calls of this tool do not count.
 - They cover the products and visibility levels that the credential can read. Calls from before the usage history have no recorded level, so only a credential that reads Restricted content counts them. A credential limited to areas or folders gets `not_available`, because one call can mix areas.
 - `value` is null, never zero, when `status` is `not_measured`, `not_available` or `insufficient_data`. A share needs at least 20 tasks in the period. `previous` is null when the earlier period was not fully measured or had too few tasks.
 - An unknown or inaccessible `product_id` returns `validation_failed`, as in search and context.
+
+`view: items` returns `period`, `measured_since` (the first recorded exact read of a visible item) and `first_omission_on` (the first recorded omission of a visible item). Its three lists hold up to 20 items each. A product selector limits the lists to items stored in that product. Each item must be readable by the current connection.
+
+- `most_read` ranks `{id, title, count}` by whole-item and section reads during the period.
+- `never_read` lists `{id, title}` for active items that predate the period and had no reads during it. The list is null if the whole period was not measured.
+- `most_omitted` ranks `{id, title, count}` by contexts that deferred material from each item. A context records up to 100 distinct omissions, one per item. Calls from before omission recording contribute no omissions.
 
 ### 3.13.5 `instituta_reviews` and `instituta_review_prepare`
 
