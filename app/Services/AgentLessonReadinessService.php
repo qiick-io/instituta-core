@@ -36,6 +36,9 @@ final readonly class AgentLessonReadinessService
     /** How many lessons with enough evidence that the reader can see one list examines. */
     public const int MAX_SCANNED = 100;
 
+    /** How many lessons one list reads in all, hidden ones included. */
+    public const int MAX_CANDIDATES = 500;
+
     private const int PAGE_SIZE = 25;
 
     public function __construct(
@@ -61,9 +64,8 @@ final readonly class AgentLessonReadinessService
     }
 
     /**
-     * Examines lessons page by page and stops at the first limit it passes. Both limits count only what the
-     * reader can see, so a hidden lesson neither takes a place nor shows in the second value.
-     * shortcut: hidden lessons still cost their page of reads, filter them in the query once a scope has many.
+     * Examines lessons page by page and stops at the first limit it passes. MAX_LISTED and MAX_SCANNED count
+     * only what the reader can see. MAX_CANDIDATES bounds the reads when most lessons are hidden from them.
      *
      * @param  Closure(list<string>): array{0: array<string, ReadyLesson>, 1: list<string>}  $examine  As examine() returns it.
      * @return array{0: array<string, ReadyLesson>, 1: bool}
@@ -75,19 +77,21 @@ final readonly class AgentLessonReadinessService
         }
 
         $lessonIds = array_values($this->open()->whereIn('product_id', $this->reviewScope->products($perimeter))
-            ->get(['id'])->map(static fn (AgentLesson $lesson): string => $lesson->id)->all());
+            ->limit(self::MAX_CANDIDATES + 1)->get(['id'])->map(static fn (AgentLesson $lesson): string => $lesson->id)->all());
         $ready = [];
         $examined = 0;
-        foreach (array_chunk($lessonIds, self::PAGE_SIZE) as $page) {
+        foreach (array_chunk(array_slice($lessonIds, 0, self::MAX_CANDIDATES), self::PAGE_SIZE) as $page) {
             [$found, $visible] = $examine($page);
-            $ready += $found;
-            $examined += count($visible);
-            if (count($ready) > self::MAX_LISTED || $examined > self::MAX_SCANNED) {
+            // A visible lesson past the limit only shows that there are more.
+            $counted = array_slice($visible, 0, self::MAX_SCANNED - $examined);
+            $ready += array_filter($found, static fn (array $lesson): bool => in_array($lesson['lesson']->id, $counted, true));
+            $examined += count($counted);
+            if (count($ready) > self::MAX_LISTED || count($visible) > count($counted)) {
                 return [array_slice($ready, 0, self::MAX_LISTED), true];
             }
         }
 
-        return [$ready, false];
+        return [$ready, count($lessonIds) > self::MAX_CANDIDATES];
     }
 
     /**

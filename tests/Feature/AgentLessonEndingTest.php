@@ -1150,6 +1150,50 @@ it('spends the limits of a list only on lessons the reader can see', function ()
     expect(endingReviews(['type' => 'ready_to_end'], $key))->toBe(['ready_lessons' => [], 'is_partial' => true]);
 });
 
+it('returns no lesson past the first hundred that the reader can see', function (): void {
+    [$lesson] = readyLesson();
+    [$colleague] = endingOwner();
+    // Visible, but not ready without a second operator.
+    for ($number = 2; $number < AgentLessonReadinessService::MAX_SCANNED; $number++) {
+        copyReadyLesson($lesson);
+    }
+    $last = copyReadyLesson($lesson);
+    // Operator keys differ per lesson, so the copied cases count for nobody here.
+    foreach ([$this->owner, $colleague] as $operator) {
+        app(AgentLessonCaseService::class)->record($last->id, endingTask('operator-'.$operator->id), AgentLessonOutcomeEnum::Repeated, AgentLessonDeliveryStateEnum::Unknown, $operator->id, null);
+    }
+    $last->forceFill(['approved_at' => $last->approved_at?->addMinute()])->save();
+    $key = readyKey($this->principal);
+    $answer = endingReviews(['type' => 'ready_to_end'], $key);
+    expect(array_column($answer['ready_lessons'], 'proposal_id'))->toBe([$last->proposal_id])->and($answer['is_partial'])->toBeFalse();
+
+    // One more visible lesson before it moves it to position 101.
+    copyReadyLesson($lesson);
+    expect(endingReviews(['type' => 'ready_to_end'], $key))->toBe(['ready_lessons' => [], 'is_partial' => true])
+        ->and(endingReviews(['rule_brief_for' => $last->proposal_id], $key)['rule_brief']['lesson']['lesson_id'])->toBe($last->id);
+});
+
+it('bounds the reads of a list when every lesson is hidden', function (): void {
+    [$lesson] = readyLesson();
+    $perimeter = app(BrainRequestScopeService::class)->forScope($this->principal, ScopeTypeEnum::Product, $this->product->id);
+    $read = 0;
+    $scan = function () use ($perimeter, &$read): array {
+        $read = 0;
+
+        return app(AgentLessonReadinessService::class)->scan($perimeter, function (array $lessonIds) use (&$read): array {
+            $read += count($lessonIds);
+
+            return [[], []];
+        });
+    };
+    for ($number = 1; $number < AgentLessonReadinessService::MAX_CANDIDATES; $number++) {
+        copyReadyLesson($lesson);
+    }
+    expect($scan())->toBe([[], false])->and($read)->toBe(AgentLessonReadinessService::MAX_CANDIDATES);
+    copyReadyLesson($lesson);
+    expect($scan())->toBe([[], true])->and($read)->toBe(AgentLessonReadinessService::MAX_CANDIDATES);
+});
+
 it('does not let covered lessons use up the recall limit of a reader', function (): void {
     $lesson = endingLesson();
     $rule = endingRule();
