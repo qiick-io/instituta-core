@@ -50,7 +50,7 @@ checks still run.
 
 ## Results for v3
 
-The six policy scope cases cover search and context for a fleet rule, a product exception that outranks its fleet default, and the same query on a sibling product. Run `v3 --output=build/evals/product-scope` with the same test environment. The cases require the expected first result and scan the complete response for unrelated product content, including resolved and omitted entries.
+The seven policy scope cases cover search and context for a fleet rule, an overriding product exception, and the same query on a sibling product. One context case retrieves the product exception using words found only in the fleet default. Run `v3 --output=build/evals/product-scope` with the same test environment. The cases require the expected first result and scan the complete response for unrelated product content, including resolved and omitted entries.
 
 ## Results for v4
 
