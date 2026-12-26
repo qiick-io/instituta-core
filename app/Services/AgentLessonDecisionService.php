@@ -140,7 +140,7 @@ final readonly class AgentLessonDecisionService
             // A lesson from before evidence was required has none to check.
             $isReadable = $lesson !== null && ($lesson->evidence === null || isset($evidence[$lesson->id]));
 
-            return [$entry->id => ['takeaway' => $isReadable ? $this->scan->visible($lesson->takeaway) : null, 'product_name' => (string) $names->get((string) $entry->product_id)]];
+            return [$entry->id => ['takeaway' => $isReadable ? $this->scan->visible($lesson->takeaway) : null, 'product_name' => $this->scan->visible((string) $names->get((string) $entry->product_id))]];
         })->all();
     }
 
