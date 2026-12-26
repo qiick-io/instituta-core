@@ -15,6 +15,7 @@ use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
@@ -111,6 +112,26 @@ it('revokes credentials left on inactive accounts during an upgrade', function (
 
     $this->artisan('instituta:upgrade', ['--no-migrate' => true])->assertSuccessful();
     expect(Activity::query()->where('log_name', 'api-keys')->where('event', 'revoked')->where('subject_id', $key->id)->count())->toBe(1);
+});
+
+it('finishes the upgrade steps before reporting incomplete connected app revocation', function (): void {
+    useSharedLockStore();
+    Process::fake();
+    Bus::fake([RetryAccountMcpOAuthRevocationJob::class]);
+    lifecycleGrant(User::factory()->create(['is_active' => false]), Organisation::factory()->create());
+    $store = Mockery::mock(AccountGrantStoreContract::class);
+    $store->shouldReceive('activeAcrossOrganisationsForUser')->once()->andThrow(new RuntimeException('Store temporarily unavailable'));
+    $this->app->instance(GrantStoreContract::class, $store);
+    Cache::put('upgrade-cache-clear-probe', true);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+        ->expectsOutputToContain('Running instituta:sync-permissions')
+        ->expectsOutputToContain('Clearing caches')
+        ->expectsOutputToContain('Connected app revocation for inactive accounts is incomplete. Run this upgrade again to finish.')
+        ->assertExitCode(4);
+
+    expect(Cache::get('upgrade-cache-clear-probe'))->toBeNull()
+        ->and(Cache::get('illuminate:queue:restart'))->not->toBeNull();
 });
 
 it('reports incomplete session cleanup and queues an OAuth retry', function (): void {

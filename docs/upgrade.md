@@ -16,7 +16,7 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 ## Credentials of deactivated accounts
 
-The normal upgrade revokes any API keys and connected MCP apps left on inactive accounts. If the upgrade reports incomplete revocation, rerun it to finish. Reactivated users create new keys and authorize apps again.
+The normal upgrade revokes any API keys and connected MCP apps left on inactive accounts. If connected app revocation is incomplete, the upgrade finishes the other steps and exits with status `4`. Rerun it to finish revocation. Reactivated users create new keys and authorize apps again.
 
 ## MariaDB
 

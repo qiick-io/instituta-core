@@ -52,7 +52,8 @@ class UpdateUserAction
         ?array $managedGroupIds = null,
     ): User {
         // The OAuth sweep takes its client locks outside the activation transaction.
-        $isOAuthCleanupComplete = ! $isActive || $user->is_active || $this->revokeOAuth->executeForInactiveAccount($user);
+        $isOAuthCleanupComplete = ! $isActive || $user->is_active || ! $this->oauthGrants->hasActiveForUser($user)
+            || $this->revokeOAuth->executeForInactiveAccount($user);
 
         return $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user, $firstName, $lastName, $username, $email, $password, $roles, $isActive, $groupIds, $organisationId, $managedGroupIds, $isOAuthCleanupComplete): User {
             $user->forceFill([

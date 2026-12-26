@@ -325,6 +325,12 @@ it('revokes credentials left on a previously deactivated account before reactiva
 it('keeps an account inactive when connected app revocation cannot finish', function (): void {
     $user = managedUser(attributes: ['is_active' => false]);
     $admin = managedUser(RoleEnum::Admin);
+    ApiKey::factory()->create([
+        'owner_principal_id' => $user->principals()->sole()->id,
+        'created_by' => $user->id,
+        'credential_kind' => CredentialKindEnum::OauthGrant->value,
+        'oauth_client_id' => Str::uuid()->toString(),
+    ]);
     $store = Mockery::mock(AccountGrantStoreContract::class);
     $store->shouldReceive('activeAcrossOrganisationsForUser')->once()->andThrow(new RuntimeException('Store temporarily unavailable'));
     $this->app->instance(GrantStoreContract::class, $store);
@@ -336,6 +342,19 @@ it('keeps an account inactive when connected app revocation cannot finish', func
 
     expect($user->fresh()->is_active)->toBeFalse();
     Bus::assertDispatched(RetryAccountMcpOAuthRevocationJob::class, fn ($job) => $job->userId === $user->id && $job->shouldOnlyRevokeInactiveAccount);
+});
+
+it('reactivates an account without active apps without starting an OAuth sweep', function (): void {
+    $user = managedUser(attributes: ['is_active' => false]);
+    $store = Mockery::mock(AccountGrantStoreContract::class);
+    $store->shouldReceive('activeAcrossOrganisationsForUser')->never();
+    $this->app->instance(GrantStoreContract::class, $store);
+
+    $this->actingAs(managedUser(RoleEnum::Admin))
+        ->put(route('users.update', $user), userPayload(['email' => $user->email, 'password' => '']))
+        ->assertRedirect(route('users.index'));
+
+    expect($user->fresh()->is_active)->toBeTrue();
 });
 
 it('revokes browser sessions when an administrator changes account credentials', function (bool $isActive, string $password): void {
