@@ -11,6 +11,7 @@ use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Brain\Support\MarkdownStructureParser;
 use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
 use App\Data\AgentLessonRecallData;
@@ -787,6 +788,10 @@ final class IndexedContractService
                 'item' => $item->id,
                 'severity' => $severity->value,
                 'statement' => $item->summary ?? $item->title,
+                // Older revisions store the generated summary with its truncation marker only.
+                'is_truncated' => blank($item->frontmatter['summary'] ?? null)
+                    && $item->summary !== null && $item->summary !== $item->title
+                    && MarkdownStructureParser::hasSummaryTruncationMarker($item->summary),
                 'trust' => $trust,
                 'policy_scope' => SectionRetrievalService::policyScope($item),
                 'effective_date' => $item->effective_date?->toDateString(),

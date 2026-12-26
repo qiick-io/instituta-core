@@ -151,6 +151,16 @@ final readonly class AgentLessonDraftIntakeService
     /** Which limit for lesson drafts is reached in this product, or null. */
     public function capacityProblem(string $principalId, ApiKey $key, string $organisationId, string $productId, ?int $dailyLimit = null): ?string
     {
+        return $this->capacity($principalId, $key, $organisationId, $productId, $dailyLimit)['problem'];
+    }
+
+    /**
+     * Read enforcement and remaining capacity together so guidance agrees with submission.
+     *
+     * @return array{problem: string|null, drafts_remaining: int, open_draft_count: int}
+     */
+    public function capacity(string $principalId, ApiKey $key, string $organisationId, string $productId, ?int $dailyLimit = null): array
+    {
         $since = now('UTC')->subDay();
         // The proposal stays after a rejection deletes the lesson, so rejected drafts count too.
         $drafts = Proposal::query()->useWritePdo()->where('organisation_id', $organisationId)->where('action', ProposalActionEnum::Create)
@@ -166,7 +176,8 @@ final readonly class AgentLessonDraftIntakeService
         [$perPerson, $perOrganisation, $openLimit] = app(AgentLessonSettingsService::class)->sharedDraftLimits($organisationId);
 
         // A key for one product or client must not learn how active the rest of the organisation is.
-        $describe = static fn (string $limit): string => $key->scope_type === ScopeTypeEnum::Organisation ? $limit : self::WIDER_LIMIT_REACHED;
+        $isOrganisationKey = $key->scope_type === ScopeTypeEnum::Organisation;
+        $describe = static fn (string $limit): string => $isOrganisationKey ? $limit : self::WIDER_LIMIT_REACHED;
 
         // One statement, because the first context answer of every task asks for all four. A missing row must fail, not count as zero.
         $counts = DB::query()->useWritePdo()
@@ -176,13 +187,22 @@ final readonly class AgentLessonDraftIntakeService
             ->selectSub($today->selectRaw('count(*)'), 'by_organisation')
             ->sole();
 
-        return match (true) {
+        $problem = match (true) {
             (int) $counts->by_connection >= $daily => 'This connection reached its limit of '.$daily.' lesson drafts in 24 hours for this product.',
             (int) $counts->open_by_issuer >= $openLimit => 'The limit of '.$openLimit.' open lesson drafts for this product is reached. A person has to review some first.',
             (int) $counts->by_issuer >= $perPerson => $describe('The person who created this connection reached their share of '.$perPerson.' lesson drafts in 24 hours, across all their connections and products.'),
             (int) $counts->by_organisation >= $perOrganisation => $describe('The organisation reached its limit of '.$perOrganisation.' lesson drafts in 24 hours.'),
             default => null,
         };
+
+        $dailyRemaining = min($daily - (int) $counts->by_connection, $perPerson - (int) $counts->by_issuer);
+        $organisationRemaining = $perOrganisation - (int) $counts->by_organisation;
+
+        return [
+            'problem' => $problem,
+            'drafts_remaining' => max(0, $isOrganisationKey || $organisationRemaining <= 0 ? min($dailyRemaining, $organisationRemaining) : $dailyRemaining),
+            'open_draft_count' => (int) $counts->open_by_issuer,
+        ];
     }
 
     /** Identifies equal lessons regardless of case, spacing and punctuation. */

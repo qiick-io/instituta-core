@@ -28,6 +28,13 @@ use League\CommonMark\Parser\MarkdownParser;
  */
 final class MarkdownStructureParser
 {
+    public const int SUMMARY_MAX_BYTES = 240;
+
+    public const string SUMMARY_TRUNCATION_MARKER = '…';
+
+    // A cut can drop three bytes of an incomplete UTF-8 character and one trailing space.
+    private const int SUMMARY_TRUNCATED_MIN_BYTES = 238;
+
     private MarkdownParser $parser;
 
     public function __construct()
@@ -312,7 +319,7 @@ final class MarkdownStructureParser
         return $withMarkdown;
     }
 
-    public function firstParagraphSummary(string $body, int $maxLength = 240, string $fallback = ''): string
+    public function firstParagraphSummary(string $body, int $maxLength = self::SUMMARY_MAX_BYTES, string $fallback = ''): string
     {
         $walker = $this->parser->parse($body)->walker();
         while (($event = $walker->next()) !== null) {
@@ -331,7 +338,13 @@ final class MarkdownStructureParser
             }
         }
 
-        return strlen($fallback) <= $maxLength ? $fallback : rtrim(mb_strcut($fallback, 0, $maxLength - 1, 'UTF-8')).'…';
+        return strlen($fallback) <= $maxLength ? $fallback : rtrim(mb_strcut($fallback, 0, $maxLength - 1, 'UTF-8')).self::SUMMARY_TRUNCATION_MARKER;
+    }
+
+    /** Existing indexes only retain the marker. A short author-written ellipsis is ordinary prose. */
+    public static function hasSummaryTruncationMarker(string $summary): bool
+    {
+        return strlen($summary) >= self::SUMMARY_TRUNCATED_MIN_BYTES && str_ends_with($summary, self::SUMMARY_TRUNCATION_MARKER);
     }
 
     /**
