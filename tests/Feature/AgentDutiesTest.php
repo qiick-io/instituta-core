@@ -458,3 +458,12 @@ it('reads the lesson switches of a product with one query per check', function (
     // Recall and duties each check once, and the draft limits of the organisation are read once.
     expect($answer)->toHaveKey('agent_duties')->and($switches)->toHaveCount(3)->and($clients)->toBeEmpty();
 });
+
+it('counts the lesson drafts for the four limits with one query', function (): void {
+    $counts = 0;
+    DB::listen(static function (QueryExecuted $query) use (&$counts): void {
+        $counts += (int) (str_contains($query->sql, 'from "proposals"') && str_contains($query->sql, 'count(*)'));
+    });
+
+    expect(dutyContext())->toHaveKey('agent_duties')->and($counts)->toBe(1);
+});

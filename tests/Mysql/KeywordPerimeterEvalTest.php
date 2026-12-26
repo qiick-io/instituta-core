@@ -479,7 +479,8 @@ it('excludes items from a revoked owner grant on the next repeatable read', func
     expect($search())->toBe([$visible->id]);
 });
 
-it('returns a rule crowded out of the shortlist and reads section bodies once', function (): void {
+it('returns a rule crowded out of the shortlist with one read each of bodies, frequencies and index status', function (): void {
+    $this->freezeSecond();
     [$source, $key] = mysqlKeywordEvalScope();
     $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative]);
     $rule = Item::factory()->for($source)->create(['title' => 'Prismatic care', 'type' => 'rule', 'severity' => 'must', 'area' => 'rules',
@@ -490,9 +491,11 @@ it('returns a rule crowded out of the shortlist and reads section bodies once', 
         'anchor' => 'note-'.$sequence->index, 'heading' => 'Prismatic reactor schedule', 'body' => 'Prismatic reactor cooling schedule.', 'token_estimate' => 5,
     ])->create());
 
-    $bodyReads = 0;
-    DB::listen(static function (QueryExecuted $query) use (&$bodyReads): void {
-        $bodyReads += (int) str_contains($query->sql, 'END AS short_body');
+    $reads = ['END AS short_body' => 0, 'from `mysql_keyword_item_frequencies`' => 0, 'from `mysql_keyword_index_status`' => 0];
+    DB::listen(static function (QueryExecuted $query) use (&$reads): void {
+        foreach ($reads as $fragment => $count) {
+            $reads[$fragment] = $count + (int) str_contains($query->sql, $fragment);
+        }
     });
     $context = test()->postJson('/mcp', [
         'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
@@ -501,5 +504,5 @@ it('returns a rule crowded out of the shortlist and reads section bodies once', 
         ->assertOk()->assertJsonPath('result.isError', false)->json('result.structuredContent');
 
     expect(array_column($context['rules'], 'item'))->toBe([$rule->id])
-        ->and($bodyReads)->toBe(1);
+        ->and(array_values($reads))->toBe([1, 1, 1]);
 });
