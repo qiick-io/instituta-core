@@ -129,7 +129,8 @@ final readonly class ReportGapAction
         $itemIds = array_column($related, 'item');
         $live = Item::query()->useWritePdo()->whereIn('id', $itemIds)->orderBy('id')->sharedLock()->pluck('id');
         $open = AgentLesson::query()->useWritePdo()->whereIn('item_id', $itemIds)->orderBy('id')->sharedLock()->pluck('item_id', 'id');
-        $ended = DB::table('agent_lesson_endings')->whereIn('lesson_id', $open->keys())->sharedLock()->pluck('lesson_id');
+        $ended = DB::table('agent_lesson_endings')->whereIn('lesson_id', $open->keys())->sharedLock()->get()
+            ->filter(static fn (\stdClass $ending): bool => app(AgentLessonService::class)->endsFor($ending, $perimeter))->pluck('lesson_id');
         $open = $open->except($ended->all());
         foreach ($related as $index => ['item' => $itemId, 'path' => $path]) {
             $isClosed = AgentLessonService::isReservedPath($path) && ! $open->contains($itemId)

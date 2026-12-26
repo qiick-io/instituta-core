@@ -16,6 +16,8 @@ import type { AdjacentPages } from '@/components/layout/adjacent-page-links';
 import { PageLayout } from '@/components/layout/page-layout';
 import { LeftOutEntries } from '@/components/brain/left-out-entries';
 import type { LeftOutEntry } from '@/components/brain/left-out-entries';
+import { ReadyLessons } from '@/components/brain/ready-lessons';
+import type { ReadyLesson } from '@/components/brain/ready-lessons';
 import { NativePublishingSettings } from '@/components/brain/native-publishing-settings';
 import type { NativePublishingSettingsData } from '@/components/brain/native-publishing-settings';
 import { NativeSourcePolicyRequests } from '@/components/brain/native-source-policy-requests';
@@ -56,6 +58,8 @@ type Props = {
     pagination: AdjacentPages;
     proposals: ProposalRow[];
     similarLessonCounts: Record<string, number>;
+    /** Published lessons with enough cases and a better result. */
+    readyLessons: ReadyLesson[];
     /** What the last selection could not turn into a list. */
     leftOut: LeftOutEntry[];
     /** By proposal ID, for open proposals. */
@@ -111,6 +115,7 @@ function useBulkDecisions(proposalIds: string[]): FilterBarBulkAction[] {
 export default function BrainProposals({
     proposals,
     similarLessonCounts,
+    readyLessons,
     leftOut,
     risks,
     riskFilter,
@@ -375,6 +380,7 @@ export default function BrainProposals({
                 <div className="mb-3 empty:hidden">
                     <LeftOutEntries entries={leftOut} hasList={false} />
                 </div>
+                <ReadyLessons lessons={readyLessons} />
                 {errors.proposal_ids ? (
                     <Alert variant="warning" className="mb-3">
                         <AlertDescription>

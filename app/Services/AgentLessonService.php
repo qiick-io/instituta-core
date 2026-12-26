@@ -9,6 +9,7 @@ use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\AgentLessonData;
+use App\Enums\AgentLessonEndingEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
@@ -349,10 +350,34 @@ final readonly class AgentLessonService
         return false;
     }
 
-    /** A person closed the lesson, so nothing can deliver or resume it. */
-    public function isEnded(AgentLesson $lesson): bool
+    /** Closed at all, or with a reader: closed for them. Nothing can resume a closed lesson. */
+    public function isEnded(AgentLesson $lesson, ?PerimeterData $reader = null): bool
     {
-        return DB::table('agent_lesson_endings')->useWritePdo()->where('lesson_id', $lesson->id)->exists();
+        $ending = $this->ending($lesson);
+
+        return $ending !== null && ($reader === null || $this->endsFor($ending, $reader));
+    }
+
+    public function ending(AgentLesson $lesson): ?\stdClass
+    {
+        return DB::table('agent_lesson_endings')->useWritePdo()->where('lesson_id', $lesson->id)->first();
+    }
+
+    /**
+     * A person who closes a lesson closes it for everyone. A synced rule takes over only from readers who can
+     * read it, so nobody is left without both. Once that rule is gone or inactive, the lesson stays closed.
+     */
+    public function endsFor(\stdClass $ending, PerimeterData $reader): bool
+    {
+        return ! self::isClosedBySync($ending)
+            || ! Item::query()->useWritePdo()->whereKey($ending->reference_item_id)->where('status', ItemStatusEnum::Active->value)->exists()
+            || Item::query()->withinPerimeter($reader)->whereKey($ending->reference_item_id)->exists();
+    }
+
+    /** A manual promotion always stores the better result that a person verified. A sync has none to store. */
+    public static function isClosedBySync(\stdClass $ending): bool
+    {
+        return $ending->ending === AgentLessonEndingEnum::PromotedToRule->value && $ending->improvement === null;
     }
 
     /**
@@ -378,14 +403,16 @@ final readonly class AgentLessonService
      * those in the areas of its records. A change to one of them asks for a new review, even if it is absent
      * from the pack. Other rules of the product leave the approval in place.
      *
+     * @param  string|null  $coveringRuleId  The new rule that closed the lesson for its readers. Its arrival must
+     *                                       not end the approval for the others, who never see it.
      * @return list<string>
      */
-    public function policyFingerprints(AgentLesson $lesson): array
+    public function policyFingerprints(AgentLesson $lesson, ?string $coveringRuleId = null): array
     {
         $cited = Item::query()->useWritePdo()->where('organisation_id', $lesson->organisation_id)
             ->whereIn('id', array_column($lesson->evidence ?? [], 'item_id'))->toBase()->get(['id', 'area', 'resolution_key']);
 
-        return $this->signPolicies($lesson, static fn (Builder $policies): Builder => $policies->where(fn (Builder $related) => $related
+        return $this->signPolicies($lesson, static fn (Builder $policies): Builder => $policies->when($coveringRuleId !== null, static fn (Builder $others) => $others->where('items.id', '<>', $coveringRuleId))->where(fn (Builder $related) => $related
             ->whereIn('items.id', $cited->pluck('id'))
             ->orWhereIn('items.area', $cited->pluck('area')->filter()->unique())
             ->orWhereIn('items.resolution_key', $cited->pluck('resolution_key')->filter()->unique())));

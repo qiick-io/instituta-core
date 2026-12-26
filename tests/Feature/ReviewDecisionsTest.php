@@ -178,7 +178,7 @@ it('starts with counts and groups and opens details on demand', function (): voi
     openGap('Who approves discounts?');
 
     $list = gapTool('instituta_reviews');
-    expect($list['counts'])->toBe(['proposals' => 4, 'lessons' => 0, 'gaps' => 2, 'is_partial' => false])
+    expect($list['counts'])->toBe(['proposals' => 4, 'lessons' => 0, 'gaps' => 2, 'is_partial' => false, 'ready_to_end' => 0])
         ->and(array_map(fn (array $group): array => [$group['risk'], $group['action'], $group['count'], array_column($group['proposals'], 'proposal_id')], $list['groups']))->toBe([
             ['high', 'create', 1, [$rule->id]],
             ['medium', 'create', 2, [$first->id, $second->id]],

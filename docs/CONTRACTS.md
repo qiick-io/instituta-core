@@ -410,6 +410,18 @@ The prose filter rejects known patterns such as overt policy overrides and role 
 
 **Lesson endings.** A signed-in reviewer can close a published lesson in the web review: a rule replaces it, or its cause was fixed at the source. A closed lesson leaves context and exact reads from the next request, including pinned sessions and historical versions, and cannot be reopened. No API key, MCP tool or REST endpoint can close a lesson or write its rule.
 
+**Closing by sync.** A synced rule can close a lesson that it covers. Its front matter names the lesson as `lesson_ending: <lesson ID>`, or as a list of IDs. The merged pull request is the human approval. After each sync, also one without a new commit, Instituta closes the lesson and links the rule when all of these hold:
+
+- The source is a Git repository with trust `authoritative`. Local folders and the native store do not count.
+- The rule is active, authoritative and in effect. It belongs to the organisation of the lesson and governs its product, no product rule overrides it, and the context is not frozen.
+- The lesson is ready to end, as defined in [§3.13.5](#3135-instituta_reviews-and-instituta_review_prepare).
+
+Otherwise nothing changes, and the next sync checks again. The record says only that the rule covers the lesson. It names no cases, no better result and no person, because nobody verified them in Instituta. The activity log has `lesson.promoted_to_rule` with `channel: source_sync`.
+
+Such an ending applies to each reader who can read the rule. A credential whose areas, folders or visibility exclude the rule keeps receiving the lesson, until it expires or is withdrawn, and can still report outcomes for it. The arrival of that rule in the area of the lesson's records does not end the approval for these readers. Any other change to a rule the lesson depends on still does, and so does a marker added to a rule that the approval already covered. If the rule is later deleted or no longer active, the lesson stays closed for everyone. An ending by a person always applies to everyone, and stays available as before.
+
+`instituta_reviews` with `type: "ready_to_end"` says which lessons have proved enough, and `rule_brief_for` gives an agent what it needs to write the rule through the normal workflow. See [§3.13.5](#3135-instituta_reviews-and-instituta_review_prepare).
+
 ### 3.11 Proposals resource / `GET /proposals`
 
 Requires `brain:write` on a key whose principal role may propose (owner or member).
@@ -441,12 +453,12 @@ For an agent that finds something missing or wrong but cannot write the fix (#22
 | `lesson` field | Value |
 | --- | --- |
 | `lesson_id` | The published lesson |
-| `outcome` | `repeated`: the mistake came back. `new_mistake`: following the lesson caused another mistake, excess caution included |
+| `outcome` | `repeated`: the mistake came back. `new_mistake`: following the lesson caused another mistake, excess caution included. `helped`: the lesson arrived first, the agent followed it and the mistake stayed away |
 | `session` | The context session of the task, opened by the same key |
 | `occurrence_ref` | The Instituta record of the parent task, resolved like the one of a signal draft |
-| `was_delivered_first` | Required when that session received the lesson: `true` if it arrived before the mistake |
+| `was_delivered_first` | Required when that session received the lesson: `true` if it arrived before the mistake, or before the step it helped with |
 
-The answer holds the lesson ID and `status`: `recorded`, or `already_counted` when the same task record counts already. The server decides from its own delivery records whether the lesson reached the session. Only the order of events comes from the caller. If the lesson arrives later in the same session, an earlier report changes to delivered after the mistake. `new_mistake` needs a lesson delivered first. A lesson that is missing, unpublished, closed, about another activity or outside the caller's access returns the same `not_found`. A lesson takes at most 1,000 outcomes, then the call returns `quota_exceeded`. Reports never change a lesson, its approval or its ranking.
+The answer holds the lesson ID and `status`: `recorded`, or `already_counted` when the same task record counts already. The server decides from its own delivery records whether the lesson reached the session. Only the order of events comes from the caller. If the lesson arrives later in the same session, an earlier report changes to delivered after the mistake. `new_mistake` and `helped` need a lesson delivered first. A task record is either a repeat or helped: a repeat replaces an earlier `helped`, and a later `helped` returns `already_counted`. A lesson that is missing, unpublished, closed, about another activity or outside the caller's access returns the same `not_found`. A lesson takes at most 1,000 outcomes, then the call returns `quota_exceeded`. Reports never change a lesson, its approval or its ranking.
 
 ### 3.13.1 Retrying a create: `Idempotency-Key` (#379)
 
@@ -564,14 +576,22 @@ It takes `view` (`usage` or `items`), `period_days` (7, 14, 30 or 90, default 14
 
 Owners review open proposals from their own agent (#784). Both tools are MCP only and follow the rules of [§3.13.2](#3132-instituta_gaps-and-instituta_gap_resolve): the credential needs the scope, its creator must currently own the scope, and a record is visible only when both can read it. An unknown, decided or hidden ID refuses the whole call with `not_found`.
 
-**`instituta_reviews`** needs `brain-review:read` and has four forms.
+**`instituta_reviews`** needs `brain-review:read` and has six forms.
 
 | Send | Get |
 |---|---|
-| Nothing, or `risk`, `source_id`, `cursor` and `limit` (1 to 50, default 25) | `counts` of open `proposals`, `lessons` and `gaps` on the first page (`is_partial` when a count stopped at 500), `groups` by risk, action and source with one sentence for each proposal, and `next_cursor` |
+| Nothing, or `risk`, `source_id`, `cursor` and `limit` (1 to 50, default 25) | `counts` of open `proposals`, `lessons` and `gaps` on the first page (`is_partial` when a count stopped at its limit, 500 or 25 for `ready_to_end`), with `ready_to_end`, the published lessons to end, `groups` by risk, action and source with one sentence for each proposal, and `next_cursor` |
 | `type: "lesson"`, `cursor` and `limit` | `lessons` with the `product_id`, `product_name` and full text of each draft (`activity_type`, `outcome_kind`, `situation`, `what_happened`, `takeaway`, `expires_at`, `signal`), its `evidence` (`item_id`, `title`), `can_approve`, `blocked_reason` and `review_url`, `undecidable` (`proposal_id`, `product_id`, `product_name`, `reason`, `review_url`), and `next_cursor`. A key for the organisation or a client lists the drafts of every product it covers whose lessons its creator may review: all of them for an owner of the organisation, otherwise the products they own |
+| `type: "ready_to_end"` | `ready_lessons`, at most 25 published lessons that are ready to end, the oldest approval first, and `is_partial`. Each has the full text, `evidence`, `cases` and `better_results` (`total` and up to 10 `items` with `item_id` and `title`), `repeats`, `new_mistakes`, `deliveries`, `endings` and the `review_url` where the person closes it |
+| `rule_brief_for`, the `proposal_id` of a ready lesson | `rule_brief` with the `lesson` as above, the `steps` to follow, the `marker` for the front matter of the rule and up to five `targets` |
 | `proposal_ids` (1 to 20), and `include_diff` with exactly one ID | `proposals` with the full summary, and `diff` with up to 400 `lines` and `truncated` |
 | `decision_set_id` | `decision_set` with its `state` and the `result` and `reason` of each entry. Only the key that prepared the set can read it, and an entry it or its creator can no longer read is left out |
+
+**Lessons ready to end.** A published lesson is ready when it has at least three separate cases and one task in which it `helped`. If another reviewer is eligible, the cases must come from two operators. Only records that the key and its creator can both read count, except in `deliveries`, which is the total. Suspended, expired and closed lessons, and products with capture off, are left out. `endings` starts with `fixed_at_source`, the first choice: a check, a helper or a safer default beats another rule. `helped` is what an agent reported. The server checks the delivery, and the person verifies one better result when they close the lesson. No count names or separates people.
+
+The list shows at most 25 lessons that are ready, the oldest approval first, in the products of the scope. It examines only the first 100 lessons whose text, three cases and better result both readers can see, ready or not. Lessons hidden from either reader count towards neither limit. To bound the work, one list reads at most the 500 oldest open lessons that have a `helped` report and enough cases, hidden ones included. `is_partial` is true when there was more beyond any of these limits, so more lessons can be ready: close some of these and list again. `counts.ready_to_end` follows the same limits. The review page shows the same list. `rule_brief_for` does not depend on them.
+
+**Rule brief.** The brief writes nothing and holds no finished rule. The agent writes the rule in its own words. `targets` lists the authoritative Git sources that cover the product and that both readers can see as sources, the one with the most rules first: `source_name`, `host`, `branch`, the `folder` that Instituta reads, `path_suggestion` and existing `rule_folders`. The agent adds `marker` to the front matter and opens a pull request there. A person merges it, and the next sync closes the lesson. When the key and the person see no such source, the only target has `kind: "native"`. The answer is the same whether a repository is hidden or absent, and tells the agent to ask the person: if the rules live in a repository, it opens a pull request there, otherwise it proposes the rule with `instituta_propose`, a person approves it, and then closes the lesson at `review_url`. A lesson that is not ready or not visible returns `not_found`.
 
 Start with the counts and groups and open details on demand. Risk is computed on read. A `risk` filter looks at 100 proposals per call, so a page can be empty while `next_cursor` continues. Counts, pages and cursors depend only on entries that the key and its creator can read completely: one hidden document hides its batch. `next_cursor` is opaque and works only for the same key and filters.
 

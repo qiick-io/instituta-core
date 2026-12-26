@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\EndCoveredLessonsAction;
 use App\Actions\PublishVaultSnapshotAction;
 use App\Actions\WithdrawUnsupportedGapDraftsAction;
 use App\Brain\Data\BrainRepositoryData;
@@ -150,7 +151,13 @@ final class SourceSyncService
                     return ['reason' => 'source_moving'];
                 }
 
-                return $this->syncLocked($current, $isForced, $jobId, $shouldRebuild);
+                $report = $this->syncLocked($current, $isForced, $jobId, $shouldRebuild);
+                if (! isset($report['reason'])) {
+                    // Also without a new commit: a lesson can become ready after its rule arrived.
+                    rescue(static fn () => app(EndCoveredLessonsAction::class)->execute($current->id));
+                }
+
+                return $report;
             } finally {
                 try {
                     $lock->release();
