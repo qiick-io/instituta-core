@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use Dotenv\Dotenv;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -30,12 +31,16 @@ it('connects a CIMD client and lists tools as the first owner', function (bool $
     // Copy that baseline so each variant starts before the first owner exists.
     $installed = database_path('mcp-connect-baseline.sqlite');
     expect(is_file($installed))->toBeTrue('Copy the SQLite database from a fresh install and upgrade to database/mcp-connect-baseline.sqlite.');
+    $installedKey = Dotenv::createArrayBacked(base_path())->safeLoad()['APP_KEY'] ?? null;
+    expect($installedKey)->toBeString()->not->toBe('');
     $database = tempnam(database_path(), 'mcp-connect-');
     expect($database)->toBeString();
 
     try {
         expect(copy($installed, $database))->toBeTrue();
         config([
+            // The installed signing keys are encrypted with the installation's application key.
+            'app.key' => $installedKey,
             'database.default' => 'sqlite',
             'database.connections.sqlite.database' => $database,
             'database.connections.sqlite.url' => null,
