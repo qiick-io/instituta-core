@@ -68,13 +68,17 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **The agent does not propose lessons.** Check that the key covers the product, has Brain Write, and may use the `agent-lessons` folder, and that neither lesson proposals nor the event is switched off for the product. A key for the organisation or a client also has to send the `product_id` of the product. The agent finds it in `instituta://me`, but it helps to name the product in your request. An app you connected follows the scope that was selected in the header when you approved it. You can also ask the agent to read `instituta://me`. Its `limits` say what is missing: the product, the switch or a limit that is reached.
 
-**The agent does not receive lessons.** Check that **Show approved lessons to agents** is not switched off for the product. With a key for the organisation or a client, name exactly one product in your request, or ask the agent to send its `product_id`. The key also has to be able to read the task record behind the lesson. When none arrive, `lessons_reason` in the answer of `instituta_context` says why. An unreadable task record shows as `none_matched`.
+**The agent does not receive lessons.** Check that **Show approved lessons to agents** is not switched off for the product. With a key for the organisation or a client, name exactly one product in your request, or ask the agent to send its `product_id`. The key also has to be able to read the task record behind the lesson. When none arrive, `lessons_reason` in the answer of `instituta_context` says why. `none_published` tells a product connection with unrestricted read access that the product snapshot has no approved lessons. `none_matched` also covers lessons the connection cannot read, or that its session already received.
 
 **The agent does not know a field that the documentation describes.** Many apps read the list of tools once, when they connect or start a session. After an upgrade of Instituta, reconnect the app or start a new session. For example, an agent that started before the upgrade does not see `product_id` on `instituta_propose` and saves a task record for the whole organisation.
 
 **The agent cannot select a product.** An agent can select only products inside the scope of its key: all of them for the organisation, those of one client, or a single product. Sharing a source gives other clients its content, not access to the products of its client. Create a key, or connect the app again, with the organisation or the right client selected.
 
 **Do all agents behave the same way?** No. Instituta tells every agent the same thing, but a smaller model may skip a step. You can always ask "what is waiting for my review?" or "propose a lesson from this".
+
+**A previous context session no longer works.** Start a fresh `instituta_context` call without `session`. After a reconnect, the old handle can still belong to the previous connection.
+
+**A section read stops at a heading.** Ask the agent to read the listed child anchors. A mistyped anchor also returns available anchors when the agent can read the note.
 
 ## Related
 
