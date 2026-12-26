@@ -61,6 +61,10 @@ export type ApiKeyScopePickerProps = {
     resources: readonly ApiKeyScopeResource[];
     /** The selected scopes, `<resource>:(read|write)`, one per resource. */
     value: readonly string[];
+    /**
+     * Scope changes. Set all to also reports the chosen preset, so a product
+     * can grant a later row only after an earlier one becomes Write.
+     */
     onChange: (scopes: string[], change?: ApiKeyScopePickerChange) => void;
     /** The server's validation message for the scopes. */
     error?: string;

@@ -5,10 +5,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
 import { ApiKeyEffectiveAccessPreview } from '@/components/api-keys/api-key-effective-access';
-import {
-    ApiKeyForm,
-    focusApiKeyFormError,
-} from '@/components/api-keys/api-key-form';
+import { ApiKeyForm } from '@/components/api-keys/api-key-form';
 import type {
     ApiKeyScopePickerChange,
     ApiKeyScopeResource,
@@ -34,6 +31,7 @@ import {
 import { useReturnFocus } from '@/hooks/use-return-focus';
 import { apiKeyExpiryBounds } from '@/lib/api-key-expiry';
 import { apiKeyAccessLevel, withApiKeyAccessLevel } from '@/lib/api-key-scopes';
+import { scheduleFocusFirstInvalidField } from '@/lib/focus-first-invalid';
 import { effectiveAccess } from '@/routes/api-keys';
 
 type BrainKeyFormValues = ApiKeyFormValues & {
@@ -348,63 +346,17 @@ export function ApiKeyCreateDialog({
         );
     };
 
-    const validate = (): Record<string, string> => {
-        const errors: Record<string, string> = {};
-        if (scope_id === '') {
-            errors.scope_id = t('brain.keys.selectScope');
-        } else if (options === undefined) {
-            errors.scope_id = t('brain.keys.scopeLoading');
-        } else if (options === null) {
-            errors.scope_id = t('brain.keys.scopeUnavailable');
-        }
-
-        if (apiKeyAccessLevel(form.data.scopes, 'brain') === 'none') {
-            errors.scopes = t('brain.keys.scopeRequired');
-        } else if (
-            options &&
-            form.data.scopes.some((scope) => {
-                const resource = resources.find((option) =>
-                    scope.startsWith(`${option.resource}:`),
-                );
-                if (!resource) {
-                    return true;
-                }
-
-                const level = apiKeyAccessLevel(
-                    form.data.scopes,
-                    resource.resource,
-                );
-
-                return (
-                    level !== 'none' &&
-                    resource.disabledActions?.includes(level)
-                );
-            })
-        ) {
-            errors.scopes = t('apiKeys.scopes.unavailableLevel');
-        }
-
-        if (
-            form.data.principal === 'agent' &&
-            form.data.agent_name.trim() === ''
-        ) {
-            errors.agent_name = t('brain.keys.agentNameRequired');
-        }
-
-        return errors;
-    };
-
     const submit = (expiryInstant: Date): void => {
         form.transform((values) => issuePayload(values, expiryInstant));
 
         form.post(KeysController.store.url(), {
             preserveScroll: true,
             onError: (errors) =>
-                focusApiKeyFormError(
-                    CREATE_FORM_ID,
+                scheduleFocusFirstInvalidField({
+                    getRoot: () => document.getElementById(CREATE_FORM_ID),
                     errors,
-                    t('a11y.fixHighlightedFields'),
-                ),
+                    summary: t('a11y.fixHighlightedFields'),
+                }),
             onSuccess: (page) => {
                 hasIssuedKey.current = true;
                 onOpenChange(false);
@@ -495,11 +447,6 @@ export function ApiKeyCreateDialog({
                                     form.clearErrors('scopes');
                                 }}
                                 isProcessing={form.processing}
-                                validate={validate}
-                                onInvalid={(errors) => {
-                                    form.clearErrors();
-                                    form.setError(errors);
-                                }}
                                 resources={resources}
                                 expiry={{
                                     timeZone,

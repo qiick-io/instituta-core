@@ -67,37 +67,3 @@ export function apiKeyExpiryBounds(
         max: expiresIn(maximumDays),
     };
 }
-
-/**
- * Find the instants whose wall time matches the picker. A DST gap has no match.
- * If an offset goes back, the earlier occurrence limits the key's lifetime.
- */
-export function apiKeyExpiryInstant(
-    wallTime: string,
-    timeZone: string,
-): Date | undefined {
-    const wallDateTime = wallTime.includes('T')
-        ? wallTime
-        : `${wallTime}T00:00`;
-    const nominalTimestamp = Date.parse(`${wallDateTime}:00Z`);
-
-    if (!Number.isFinite(nominalTimestamp)) {
-        return undefined;
-    }
-
-    const formatWallTime = expiryWallTimeFormatter(timeZone);
-    const day = 86_400_000;
-    const [previous, next] = [nominalTimestamp - day, nominalTimestamp + day];
-    const matchingInstants = [previous, next]
-        .map((timestamp) => {
-            const wallTimestamp = Date.parse(
-                `${formatWallTime(new Date(timestamp))}:00Z`,
-            );
-
-            return new Date(nominalTimestamp - (wallTimestamp - timestamp));
-        })
-        .filter((instant) => formatWallTime(instant) === wallDateTime)
-        .sort((left, right) => left.getTime() - right.getTime());
-
-    return matchingInstants[0];
-}

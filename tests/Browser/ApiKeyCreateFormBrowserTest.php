@@ -100,7 +100,7 @@ it('starts the create drawer on Name and opens field help by tap at 390px', func
         ->assertNoJavaScriptErrors();
 });
 
-it('explains why creating an agent key is blocked and focuses the missing agent name', function () {
+it('blocks creating an agent key until the agent name is filled', function () {
     $account = User::factory()->create();
     $organisation = Organisation::factory()->create();
     $company = Company::factory()->for($organisation)->create(['name' => 'Header company']);
@@ -130,9 +130,8 @@ it('explains why creating an agent key is blocked and focuses the missing agent 
         ->assertSeeIn('[id$="-brain-delete-description"]', 'Write lets this key request deletion of native documents')
         ->click('[data-test="api-key-create-submit"]');
 
-    $page->assertSeeIn('#api-key-agent-name-error', 'Enter a name for the agent.')
-        ->assertSeeIn('#api-key-create-form-validation-summary', 'Enter a name for the agent.')
-        ->assertScript('() => document.activeElement?.id === "api_key_agent_name"', true);
+    $page->assertScript('() => document.getElementById("api_key_agent_name")?.matches(":invalid") === true', true)
+        ->assertVisible('[data-test="api-key-form"]');
     expect(ApiKey::query()->count())->toBe(0);
 
     $page->fill('#api_key_agent_name', 'Company agent')
