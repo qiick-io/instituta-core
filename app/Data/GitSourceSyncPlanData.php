@@ -14,6 +14,7 @@ final readonly class GitSourceSyncPlanData
      * @param  array<string, string>  $blobs
      * @param  list<string>  $paths
      * @param  array<string, true>  $preservedPaths
+     * @param  list<array{path: string, reason: string}>  $preservedSkips
      */
     public function __construct(
         public array $blobs,
@@ -22,6 +23,7 @@ final readonly class GitSourceSyncPlanData
         public ?ManifestData $cachedManifest,
         public string $fingerprint,
         public bool $isIncremental,
+        public array $preservedSkips = [],
     ) {}
 
     /**
