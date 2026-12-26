@@ -107,6 +107,7 @@ final class HybridSearchService
                     $fused[$key]['score'] += $contribution;
                     $fused[$key]['_relevance'] = max($fused[$key]['_relevance'], $relevance);
                     $fused[$key]['match'] = 'both';
+                    unset($fused[$key]['_has_keyword_coverage']);
 
                     continue;
                 }

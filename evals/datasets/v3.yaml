@@ -44,9 +44,11 @@ cases:
       arguments:
           { q: 'cord tray seal', area: workshop-storage, product: sablekite }
       refusal: false
-      gold: { 'cord-tray-kite.md#cord-tray-seal': 3 }
-      first_section: 'cord-tray-kite.md#cord-tray-seal'
-      rule_paths: [cord-tray-kite.md]
+      gold:
+          {
+              'cord-tray-kite.md#cord-tray-seal': 3,
+              'cord-tray-fleet.md#cord-tray-seal': 1,
+          }
     - id: context-sibling-rule-excluded
       category: retrieval
       actor: owner

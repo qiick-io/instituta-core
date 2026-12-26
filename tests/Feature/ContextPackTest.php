@@ -21,6 +21,7 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
+use App\Services\BrainEmbeddingService;
 use App\Services\BrainRequestScopeService;
 use App\Services\SearchHitHydratorService;
 use App\Services\SourceRegistryService;
@@ -368,9 +369,10 @@ it('returns a rule that a long document on the same topic outscores, and lists r
         ->toContain('rules/kiln-firing.md');
 
     $pack = contextPack(['q' => 'open the kiln vent']);
-    $omitted = array_values(array_filter($pack['omitted'], static fn (array $row): bool => $row['kind'] === 'rule'));
+    $omitted = collect($pack['omitted'])->where('kind', 'rule');
     expect($rulePaths($pack))->toHaveCount(5)
-        ->and(array_column($omitted, 'reason'))->toBe(['rule_limit']);
+        ->and($omitted->where('reason', 'rule_limit'))->toHaveCount(1)
+        ->and($omitted->where('reason', 'relevance')->pluck('path')->all())->toBe(['rules/kiln-firing.md']);
 });
 
 it('gives company and organisation credentials the same named product rules as their sections', function (ScopeTypeEnum $scope): void {
@@ -488,6 +490,27 @@ it('filters incidental rule hits in hybrid context even when only keyword search
         ->and($pack['rules'][0]['citation']['path'])->toBe('rules/frost-tension.md');
 });
 
+it('admits a governing rule supported by both semantic and sparse keyword matches', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    File::copy(base_path('evals/fixtures/v4/asterglen-fleet/loom-cabinet.md'), $this->brainPath.'/rules/loom-cabinet.md');
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
+    Embeddings::fake(fn () => [[1.0, 0.0]]);
+    $rule = Item::query()->where('source_id', $source->id)->where('path', 'rules/loom-cabinet.md')->sole();
+    app(BrainEmbeddingService::class)->embedSection($rule->sections()->sole());
+
+    $query = 'inspection safeguard';
+    $this->getJson('/api/v1/search?'.http_build_query(['scope' => $this->organisation->id, 'q' => $query, 'mode' => 'hybrid']), $this->headers)
+        ->assertOk()->assertJsonPath('results.0.match', 'both');
+    $pack = contextPack(['q' => $query, 'area' => 'loom-service']);
+    expect($pack['mode'])->toBe('hybrid')
+        ->and(array_column($pack['rules'], 'item'))->toBe([$rule->id]);
+});
+
 it('keeps incidental keyword matches out of governing rule statements', function (): void {
     skipUnlessKeywordSearchSupported();
 
@@ -503,9 +526,14 @@ it('keeps incidental keyword matches out of governing rule statements', function
         $arguments = ['q' => $query, 'area' => 'gauges'];
         $pack = contextPack($arguments);
         foreach ([$pack, contextPack([...$arguments, 'session' => $pack['session']])] as $answer) {
-            expect(array_column(array_column($answer['rules'], 'citation'), 'path'))->toBe(['rules/gauge-setting.md']);
+            expect(array_column(array_column($answer['rules'], 'citation'), 'path'))->toBe(['rules/gauge-setting.md'])
+                ->and(collect($answer['omitted'])->where('kind', 'rule')->where('reason', 'relevance')->pluck('path')->all())
+                ->toContain('rules/label-storage.md');
         }
     }
+
+    $pack = contextPack(['q' => 'cabinet', 'area' => 'gauges']);
+    expect(array_column(array_column($pack['rules'], 'citation'), 'path'))->toBe(['rules/label-storage.md']);
 });
 
 it('answers the assistant tool with the pack as JSON', function (): void {

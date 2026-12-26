@@ -482,10 +482,16 @@ final class IndexedContractService
         $hasRelevantRules = ($searchMessage['message'] ?? null) !== self::LOW_RELEVANCE;
         $distinctiveWords = SearchQueryData::terms($q, additionalStopWords: []);
         $singleWord = count($distinctiveWords) === 1 ? SearchQueryData::terms($q) : null;
-        // A lexical match on one word of a longer task can surface evidence but cannot admit a rule.
-        // A deliberate one-word lookup needs a title or heading match.
-        $hasRuleCoverage = static fn (array $hit): bool => $distinctiveWords !== [] && ($hit['_has_keyword_coverage'] ?? true)
-            && ($singleWord === null || SearchQueryData::matches($singleWord, $hit['title'], $hit['heading'], '') !== []);
+        $governingRuleHits = array_filter([...$hits, ...$ruleHits], static fn (array $hit): bool => $hit['authority'] === 'governing'
+            && in_array($hit['type'], ['rule', 'note'], true) && ! ($hit['_navigation'] ?? false));
+        $matchesHeading = static fn (array $hit): bool => $singleWord !== null
+            && SearchQueryData::matches($singleWord, $hit['title'], $hit['heading'], '') !== [];
+        $hasHeadingMatch = array_any($governingRuleHits, $matchesHeading);
+        // A deliberate one-word lookup can match the body when no rule names the topic.
+        // Longer keyword queries require coverage of more than an incidental word.
+        $hasRuleCoverage = static fn (array $hit): bool => $distinctiveWords !== []
+            && (in_array($hit['match'] ?? null, ['semantic', 'both'], true)
+                || (($hit['_has_keyword_coverage'] ?? true) && (! $hasHeadingMatch || $matchesHeading($hit))));
         $authoritativeHits = array_filter($hits, static fn (array $hit): bool => $hit['trust'] === TrustLevelEnum::Authoritative->value);
         $bestScore = max([0.0, ...array_values(array_map(static fn (array $hit): float => $hit['_relevance'] ?? $hit['score'], $authoritativeHits))]);
         $minimumScore = $bestScore * self::CONTEXT_MIN_RELEVANCE_RATIO;
@@ -531,7 +537,14 @@ final class IndexedContractService
 
         $preferredProductItems = array_column(array_filter($productEntries, static fn (array $entry): bool => $entry['policy_scope'] === 'product'), 'id', 'resolution_key');
         $rules = [];
-        foreach ($this->contextRules(clone $items, $policyRanking, $preferredProductItems, $ruleScores, $read) as $rule) {
+        $candidateScores = $ruleScores + array_fill_keys(array_column($governingRuleHits, 'id'), 0.0);
+        foreach ($this->contextRules(clone $items, $policyRanking, $preferredProductItems, $candidateScores, $read) as $rule) {
+            if (! isset($ruleScores[$rule['item']])) {
+                $deferRule($rule, 'relevance');
+
+                continue;
+            }
+
             $cost = TokenEstimator::forText((string) json_encode($rule));
             $hasReachedRuleLimit = count($rules) >= self::CONTEXT_RULE_LIMIT;
             if ($hasReachedRuleLimit || ($rule['severity'] !== RuleSeverityEnum::Must->value && $tokensUsed + $cost > $summaryBudget)) {
@@ -794,7 +807,8 @@ final class IndexedContractService
             if ($severity === null || ! SectionRetrievalService::canProjectWholeRule($item)
                 || ! SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $policyProduct)
                 || isset($policyRanking?->overriddenItems[$item->id])
-                || ($position !== null && ($preferredProductItems[$resolutionKey] ?? null) !== $item->id)) {
+                || ($position !== null && ($preferredProductItems[$resolutionKey] ?? null) !== $item->id
+                    && ($ruleScores[$item->id] === 0.0 || $ruleScores[$rules[$position]['item']] > 0.0))) {
                 continue;
             }
 

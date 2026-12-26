@@ -80,7 +80,26 @@ cases:
       gold: { 'frost-tension.md#frost-tension-inspection': 3 }
       first_section: 'frost-tension.md#frost-tension-inspection'
       rule_paths: [frost-tension.md]
-      omitted_rule_paths: []
+      omitted_rule_paths: [loom-cabinet.md]
+      omitted_rule_reason: relevance
+    - id: context-single-word-finds-governing-rule-by-body
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments: { q: silverwedge, area: loom-service }
+      refusal: false
+      gold: { 'loom-cabinet.md#loom-cabinet-latch': 3 }
+      rule_paths: [loom-cabinet.md]
+    - id: context-single-word-prefers-a-governing-rule-heading
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments: { q: inspection, area: loom-service }
+      refusal: false
+      gold: { 'frost-tension.md#frost-tension-inspection': 3 }
+      rule_paths: [frost-tension.md]
+      omitted_rule_paths: [loom-cabinet.md]
+      omitted_rule_reason: relevance
     - id: direct-governing-rule-awaits-review
       category: publishing
       actor: native_direct
