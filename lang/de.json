@@ -100,5 +100,10 @@
     "This browser uses a push service that Instituta does not support.": "Dieser Browser verwendet einen Push-Dienst, den Instituta nicht unterstützt.",
     "This phone is registered. A test notification is on its way.": "Dieses Telefon ist registriert. Eine Testbenachrichtigung ist unterwegs.",
     "The phone no longer gets notifications.": "Das Telefon erhält keine Benachrichtigungen mehr.",
-    "A test notification is on its way.": "Eine Testbenachrichtigung ist unterwegs."
+    "A test notification is on its way.": "Eine Testbenachrichtigung ist unterwegs.",
+    "approve :count": ":count annehmen",
+    "reject :count": ":count ablehnen",
+    "dismiss :count": ":count verwerfen",
+    ":count decision waits for you|:count decisions wait for you": ":count Entscheidung wartet auf dich|:count Entscheidungen warten auf dich",
+    "Reference :reference.": "Referenz :reference."
 }

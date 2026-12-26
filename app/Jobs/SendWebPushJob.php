@@ -7,12 +7,14 @@ namespace App\Jobs;
 use App\Actions\EndWebPushSubscriptionsAction;
 use App\Enums\WebPushEndReasonEnum;
 use App\Enums\WebPushResultEnum;
+use App\Models\ReviewDecisionSet;
 use App\Models\WebPushSubscription;
+use App\Services\WebPush\DecisionMessageService;
 use App\Services\WebPush\WebPushService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
-/** Sends a test message to one phone. It carries only the ID, so a failed job shows nothing about the phone. */
+/** Sends one message to one phone: about a decision set, or a test. It carries only IDs, so a failed job shows nothing else. */
 final class SendWebPushJob implements ShouldQueue
 {
     use Queueable;
@@ -23,12 +25,12 @@ final class SendWebPushJob implements ShouldQueue
 
     public int $tries = 3;
 
-    public function __construct(public readonly string $subscriptionId)
+    public function __construct(public readonly string $subscriptionId, public readonly ?string $decisionSetId = null)
     {
         $this->afterCommit();
     }
 
-    public function handle(WebPushService $push, EndWebPushSubscriptionsAction $end): void
+    public function handle(WebPushService $push, DecisionMessageService $decisions, EndWebPushSubscriptionsAction $end): void
     {
         $phone = WebPushSubscription::query()->useWritePdo()->with('user')->find($this->subscriptionId);
         if ($phone === null || $phone->user === null || ! $phone->user->is_active || ! $push->isAvailable()) {
@@ -36,10 +38,24 @@ final class SendWebPushJob implements ShouldQueue
         }
 
         $locale = $phone->user->locale;
-        $result = $push->send($phone, [
+        $message = [
             'title' => __('Notifications work on this phone', locale: $locale),
             'body' => __('Tap to open your notification settings.', locale: $locale),
-        ], self::TEST_LIFETIME_SECONDS);
+        ];
+        $lifetime = self::TEST_LIFETIME_SECONDS;
+
+        if ($this->decisionSetId !== null) {
+            $set = ReviewDecisionSet::query()->useWritePdo()->find($this->decisionSetId);
+            if ($set === null || $set->user_id !== $phone->user_id || ! $set->isWaiting()) {
+                return;
+            }
+
+            $message = $decisions->for($set, $locale);
+            // An undelivered message ends with the set.
+            $lifetime = max(1, (int) now()->diffInSeconds($set->expires_at));
+        }
+
+        $result = $push->send($phone, $message, $lifetime);
 
         if ($result === WebPushResultEnum::Sent) {
             $phone->forceFill(['last_success_at' => now()])->save();

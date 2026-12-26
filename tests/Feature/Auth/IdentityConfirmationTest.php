@@ -59,6 +59,8 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'phones.current', 'phones.destroy', 'phones.test',
     'repositories.sync',
     'review.gaps.destroy',
+    // Only stops a waiting set: nothing is applied.
+    'review.decisions.cancel',
     // Collects a selection into a set. Confirming that set asks for the strong step-up.
     'review.decisions.store',
     // Closing a lesson uses the same signed-in review as an ordinary proposal decision.

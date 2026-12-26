@@ -154,6 +154,7 @@ Route::middleware(['auth', 'verified'])->whereUuid([
     Route::get('review/decisions/{decisionSet}', [ReviewDecisionsController::class, 'show'])->name('review.decisions.show');
     Route::post('review/decisions/{decisionSet}', [ReviewDecisionsController::class, 'confirm'])
         ->middleware('throttle:sensitive-action')->name('review.decisions.confirm');
+    Route::post('review/decisions/{decisionSet}/cancel', [ReviewDecisionsController::class, 'cancel'])->name('review.decisions.cancel');
     Route::post('review/proposals/{proposal}/lesson-ending', EndAgentLessonController::class)
         ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.end');
     Route::get('review/gaps', [GapsController::class, 'index'])->name('review.gaps.index');

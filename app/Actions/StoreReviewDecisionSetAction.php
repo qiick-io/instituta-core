@@ -27,19 +27,18 @@ final readonly class StoreReviewDecisionSetAction
         ]);
         $set->save();
 
-        foreach ($decisions as $position => $decision) {
-            (new ReviewDecisionEntry)->forceFill([
-                'organisation_id' => $set->organisation_id,
-                'review_decision_set_id' => $set->id,
-                'position' => $position,
-                'proposal_id' => $decision->proposalId,
-                'gap_report_id' => $decision->gapId,
-                'decision' => $decision->decision,
-                'note' => $decision->note,
-                'is_marked_removing_check' => $decision->isMarkedRemovingCheck ?: null,
-                'digest' => $digests[$decision->proposalId ?? $decision->gapId ?? ''],
-            ])->save();
-        }
+        // One insert, because a set can hold 100 entries.
+        ReviewDecisionEntry::query()->fillAndInsert(array_map(static fn (ReviewDecisionData $decision, int $position): array => [
+            'organisation_id' => $set->organisation_id,
+            'review_decision_set_id' => $set->id,
+            'position' => $position,
+            'proposal_id' => $decision->proposalId,
+            'gap_report_id' => $decision->gapId,
+            'decision' => $decision->decision,
+            'note' => $decision->note,
+            'is_marked_removing_check' => $decision->isMarkedRemovingCheck ?: null,
+            'digest' => $digests[$decision->proposalId ?? $decision->gapId ?? ''],
+        ], $decisions, array_keys($decisions)));
 
         return $set;
     }

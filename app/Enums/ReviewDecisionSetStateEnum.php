@@ -11,4 +11,6 @@ enum ReviewDecisionSetStateEnum: string
     case Confirmed = 'confirmed';
     case Expired = 'expired';
     case Stale = 'stale';
+    /** The person stopped a set they did not ask for. */
+    case Cancelled = 'cancelled';
 }

@@ -4,6 +4,7 @@ import {
     CircleHelp,
     FilePenLine,
     KeyRound,
+    ListChecks,
     Smartphone,
     Snowflake,
     XCircle,
@@ -231,6 +232,18 @@ export function toNotificationItem(
             icon: KeyRound,
             title: i18n.t('notifications.types.gitCredentialExpiring.title', {
                 name: connectionName,
+            }),
+        },
+        decisions_prepared: {
+            icon: ListChecks,
+            title: i18n.t('notifications.types.decisionsPrepared.title', {
+                count: Number(row.data.count ?? 0),
+            }),
+            body: i18n.t('notifications.types.decisionsPrepared.body', {
+                reference:
+                    typeof row.data.reference === 'string'
+                        ? row.data.reference
+                        : '',
             }),
         },
         phone_added: {
