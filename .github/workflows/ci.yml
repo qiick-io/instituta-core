@@ -551,7 +551,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Concurrency
+        run: php artisan test --compact tests/Concurrency tests/Feature/PruneOAuthTokensTest.php
 
       # Root: setting sql_require_primary_key per session and creating the scratch database need it.
       # After the app-user steps: views a root migration defines cannot be dropped by the app user.
