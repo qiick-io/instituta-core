@@ -502,7 +502,7 @@ final class IndexedContractService
         $hitItems = (clone $items)
             ->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', [...array_column($hits, 'id'), ...array_keys($missingWinners)])->get()
             ->map($this->readItem(...))->keyBy('id');
-        $hits = [...$this->contextWinnerHits($hitItems->only(array_keys($missingWinners)), $missingWinners, $policyRanking, $read), ...$hits];
+        $hits = [...$this->contextWinnerHits($hitItems->only(array_keys($missingWinners))->keyBy('id'), $missingWinners, $policyRanking, $read), ...$hits];
         $searchMessage = $this->searchMessage($modeUsed, $hits);
         $hasRelevantRules = ($searchMessage['message'] ?? null) !== self::LOW_RELEVANCE;
         $distinctiveWords = SearchQueryData::terms($q, additionalStopWords: []);
