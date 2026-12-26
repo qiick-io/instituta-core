@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import { useForm } from '@inertiajs/react';
 import { KeyRound } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
 import { ApiKeyEffectiveAccessPreview } from '@/components/api-keys/api-key-effective-access';
@@ -228,6 +229,58 @@ function permissionResources(
     ];
 }
 
+/**
+ * Brain No access and Read both become `can_write: false` on the wire, and the
+ * issuing endpoint always grants at least `brain:read`. Refuse No access here
+ * so the shared form cannot issue a key the picker described as withheld.
+ */
+function createApiKeyFormErrors(
+    values: BrainKeyFormValues,
+    options: ReturnType<typeof useApiKeyScopeOptions>['options'],
+    resources: readonly ApiKeyScopeResource[],
+    t: TFunction,
+): Partial<Record<keyof BrainKeyFormValues, string>> {
+    const errors: Partial<Record<keyof BrainKeyFormValues, string>> = {};
+
+    if (values.scope_id === '') {
+        errors.scope_id = t('brain.keys.selectScope');
+    } else if (options === undefined) {
+        errors.scope_id = t('brain.keys.scopeLoading');
+    } else if (options === null) {
+        errors.scope_id = t('brain.keys.scopeUnavailable');
+    }
+
+    if (apiKeyAccessLevel(values.scopes, 'brain') === 'none') {
+        errors.scopes = t('brain.keys.scopeRequired');
+    } else if (
+        options &&
+        values.scopes.some((scope) => {
+            const resource = resources.find((option) =>
+                scope.startsWith(`${option.resource}:`),
+            );
+
+            if (!resource) {
+                return true;
+            }
+
+            const level = apiKeyAccessLevel(values.scopes, resource.resource);
+
+            return (
+                level !== 'none' &&
+                Boolean(resource.disabledActions?.includes(level))
+            );
+        })
+    ) {
+        errors.scopes = t('apiKeys.scopes.unavailableLevel');
+    }
+
+    if (values.principal === 'agent' && values.agent_name.trim() === '') {
+        errors.agent_name = t('brain.keys.agentNameRequired');
+    }
+
+    return errors;
+}
+
 function issuePayload(values: BrainKeyFormValues, expiryInstant: Date) {
     const access = apiKeyAccessLevel(values.scopes, 'brain');
     const ipAddresses = values.ip_allowlist
@@ -370,6 +423,42 @@ export function ApiKeyCreateDialog({
         Object.entries(form.errors).find(([field]) =>
             field.startsWith('ip_allowlist'),
         )?.[1];
+    const createFormErrorMessages = Object.entries(form.errors).filter(
+        ([, message]) => Boolean(message),
+    );
+
+    const refuseInvalidCreate = (event: FormEvent<HTMLDivElement>): void => {
+        if (
+            !(event.target instanceof HTMLFormElement) ||
+            event.target.id !== CREATE_FORM_ID
+        ) {
+            return;
+        }
+
+        const nextErrors = createApiKeyFormErrors(
+            form.data,
+            options,
+            resources,
+            t,
+        );
+
+        if (Object.keys(nextErrors).length === 0) {
+            return;
+        }
+
+        // The shared form only runs native validity. Product rules such as Brain
+        // No access and the agent name must stop submit before that handler.
+        event.preventDefault();
+        event.stopPropagation();
+        form.clearErrors();
+        form.setError(nextErrors);
+        scheduleFocusFirstInvalidField({
+            getRoot: () => document.getElementById(CREATE_FORM_ID),
+            errors: nextErrors,
+            summary: t('a11y.fixHighlightedFields'),
+            fallbackSelector: `#${CREATE_FORM_ID}-validation-summary`,
+        });
+    };
 
     return (
         <UnsavedChangesGuard
@@ -419,7 +508,25 @@ export function ApiKeyCreateDialog({
                             </DrawerDescription>
                         </DrawerHeader>
 
-                        <DrawerBody>
+                        <DrawerBody onSubmitCapture={refuseInvalidCreate}>
+                            {createFormErrorMessages.length > 0 && (
+                                <div
+                                    id={`${CREATE_FORM_ID}-validation-summary`}
+                                    tabIndex={-1}
+                                    className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+                                >
+                                    <p className="font-medium">
+                                        {t('a11y.fixHighlightedFields')}
+                                    </p>
+                                    <ul className="mt-2 list-disc space-y-1 pl-5">
+                                        {createFormErrorMessages.map(
+                                            ([field, message]) => (
+                                                <li key={field}>{message}</li>
+                                            ),
+                                        )}
+                                    </ul>
+                                </div>
+                            )}
                             <ApiKeyForm
                                 id={CREATE_FORM_ID}
                                 values={form.data}
