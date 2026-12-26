@@ -44,6 +44,8 @@ class UpgradeCommand extends Command
 
     private const int SCHEMA_DRIFT_EXIT_CODE = 3;
 
+    private const int INCOMPLETE_APP_REVOCATION_EXIT_CODE = 4;
+
     private const array PACKAGE_CHECKS = [
         'access:check' => 'Access',
         'ai-conversations:check' => 'AI conversation',
@@ -75,7 +77,7 @@ class UpgradeCommand extends Command
     public function handle(): int
     {
         if (($exitCode = $this->beginUpgradeWithFreshConfiguration()) !== null) {
-            $this->reportSchemaDrift($exitCode);
+            $this->reportUpgradeFailure($exitCode);
 
             return $exitCode;
         }
@@ -110,7 +112,7 @@ class UpgradeCommand extends Command
         }
 
         if ($this->callSilently('instituta:check') !== self::SUCCESS) {
-            $this->reportSchemaDrift(self::SCHEMA_DRIFT_EXIT_CODE);
+            $this->reportUpgradeFailure(self::SCHEMA_DRIFT_EXIT_CODE);
 
             return self::SCHEMA_DRIFT_EXIT_CODE;
         }
@@ -126,11 +128,7 @@ class UpgradeCommand extends Command
         app(ReconcileNativeSourcesAction::class)->execute();
         app(ReindexNativeSectionAnchorsAction::class)->execute();
 
-        if (! app(PrincipalLifecycleService::class)->revokeCredentialsForInactiveUsers()) {
-            $this->error('Connected app revocation for inactive accounts is incomplete. Run this upgrade again to finish.');
-
-            return self::FAILURE;
-        }
+        $isInactiveAccountCleanupComplete = app(PrincipalLifecycleService::class)->revokeCredentialsForInactiveUsers();
 
         $linkedGrants = app(LinkReplacedOAuthGrantsAction::class)->execute();
         if ($linkedGrants > 0) {
@@ -168,6 +166,13 @@ class UpgradeCommand extends Command
         }
 
         $this->call('queue:restart');
+
+        if (! $isInactiveAccountCleanupComplete) {
+            $this->reportUpgradeFailure(self::INCOMPLETE_APP_REVOCATION_EXIT_CODE);
+
+            return self::INCOMPLETE_APP_REVOCATION_EXIT_CODE;
+        }
+
         $this->info('Automated subset done. The deploy pipeline rebuilds the configuration cache.');
 
         return self::SUCCESS;
@@ -192,11 +197,13 @@ class UpgradeCommand extends Command
         }
     }
 
-    /** Report schema drift in either process while preserving the cache worker's silent output contract. */
-    private function reportSchemaDrift(int $exitCode): void
+    /** Report known failures in either process without relaying the worker's output. */
+    private function reportUpgradeFailure(int $exitCode): void
     {
         if ($exitCode === self::SCHEMA_DRIFT_EXIT_CODE) {
             $this->error(CheckCommand::SCHEMA_DRIFT_HINT.'. Run php artisan instituta:check for details.');
+        } elseif ($exitCode === self::INCOMPLETE_APP_REVOCATION_EXIT_CODE) {
+            $this->error('Connected app revocation for inactive accounts is incomplete. Run this upgrade again to finish.');
         }
     }
 }
