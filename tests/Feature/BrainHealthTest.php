@@ -105,6 +105,20 @@ it('is for owners only, and never counts another tenant\'s problems', function (
         ->assertJsonPath('error_count', 0);
 });
 
+it('treats a fleet rule and product exceptions in the same source as separate scopes', function (): void {
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->where('name', 'Fixture')->sole();
+    foreach (['fleet' => 'fleet', 'first' => 'alpha', 'second' => 'beta', 'duplicate' => 'alpha'] as $name => $product) {
+        File::put($this->brainPath.'/rules/retry-'.$name.'.md', "---\ntype: rule\nseverity: must\nproduct: {$product}\nresolution_key: rules.retry\n---\n\n# Retry {$name}\n\nRetry the request once.\n");
+    }
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $issues = $this->getJson('/api/v1/health/brain', ['Authorization' => 'Bearer '.healthKey($this->organisation, RoleEnum::Owner)['plain']])
+        ->assertOk()->json('issues');
+
+    expect(collect($issues)->where('code', 'duplicate_resolution_key')->pluck('path')->filter(fn (string $path): bool => str_starts_with($path, 'rules/retry-'))->sort()->values()->all())
+        ->toBe(['rules/retry-duplicate.md', 'rules/retry-first.md']);
+});
+
 it('gives one answer for a link to a hidden entry and to a missing one', function (): void {
     $source = Source::factory()->create(['organisation_id' => $this->organisation->id]);
     $entry = fn (string $path, VisibilityEnum $visibility): Item => Item::factory()->for($source)->create([

@@ -40,7 +40,7 @@ final class BrainHealthService
     public function check(PerimeterData $perimeter): array
     {
         $items = Item::query()->withinPerimeter($perimeter)->get([
-            'id', 'organisation_id', 'company_id', 'product_id', 'path', 'stable_key', 'status', 'superseded_by', 'resolution_key', 'review_date',
+            'id', 'organisation_id', 'company_id', 'product_id', 'path', 'stable_key', 'status', 'superseded_by', 'resolution_key', 'review_date', 'frontmatter',
         ]);
         $canReadReports = app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope(
             $perimeter, BrainResourceRegistryService::READ,
@@ -190,7 +190,9 @@ final class BrainHealthService
     {
         return array_values($items
             ->filter(static fn (Item $item): bool => $item->status === ItemStatusEnum::Active && ($item->resolution_key ?? '') !== '')
-            ->groupBy(static fn (Item $item): string => implode('|', [$item->organisation_id, $item->company_id, $item->product_id, $item->resolution_key]))
+            ->groupBy(static fn (Item $item): string => implode('|', [
+                $item->organisation_id, $item->company_id, SectionRetrievalService::declaredProduct($item) ?? $item->product_id, $item->resolution_key,
+            ]))
             ->filter(static fn (Collection $group): bool => $group->count() > 1)
             ->flatMap(fn (Collection $group): array => $group->map(fn (Item $item): array => $this->issue(
                 self::CODE_DUPLICATE_RESOLUTION_KEY,

@@ -54,13 +54,13 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **Does Instituta need its own AI provider for this?** No. Your agent does the thinking. Instituta answers its calls.
 
-**Can text in the brain give my agent orders?** Only rules and decisions from sources you marked as authoritative govern the agent. Everything else, including gap reports, proposals and lessons, is marked as quoted evidence.
+**Can text in the brain give my agent orders?** Only rules and decisions from sources you marked as authoritative govern the agent. Everything else, including gap reports, proposals and lessons, is marked as quoted evidence. If a rule statement in context has `is_truncated: true`, the agent can read its citation for the full text.
 
-**What does a lesson contain?** The situation, what happened and what to do next time, in neutral words of up to 280 characters each. The agent is told to leave out names, customer details and secrets, and Instituta refuses text in which it detects them. A person still has to check.
+**What does a lesson contain?** The situation, what happened and what to do next time, in neutral words of up to 280 characters each. The agent is told to leave out names, customer details and secrets, and Instituta refuses text in which it detects them. Each draft needs a UTC expiry within 90 days. A person still has to check.
 
 **What does a task record contain?** Two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. The agent is told to leave out names, contact and customer details, secrets, and text copied from tickets, logs, messages or search results. Instituta refuses what it detects, which is not everything. In a **Direct** scope nobody checks the record before others see it. It is Internal, unless you changed the visibility of the product's native store. Choose **Always review** if you want to. The agent then cannot cite a new record until you accept it, and skips that lesson.
 
-**How many drafts can an agent create?** 3 a day in each product for each key or connected app, unless you change it. All keys of one person together can have at most 5 open drafts in a product and create 10 a day in all products. The whole organisation is limited to 20 a day.
+**How many drafts can an agent create?** 3 a day in each product for each key or connected app, unless you change it. All keys of one person together can have at most 5 open drafts in a product and create 10 a day in all products. The whole organisation is limited to 20 a day. The first context answer shows how many drafts the connection and its issuer can still submit in the rolling 24-hour window, and how many more the issuer can keep open in the product.
 
 **Can I confirm on my phone?** Yes. Register it in **Settings → Profile → Phone notifications**. When an agent prepares a list for you, the phone shows how many decisions wait and a short reference. Tap it, check the list and confirm with your passkey. The notification itself approves nothing. On iPhone, add Instituta to the Home Screen first. The link in the chat always works too.
 
