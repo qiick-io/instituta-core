@@ -9,6 +9,7 @@ use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
 
 /**
@@ -54,7 +55,9 @@ final class InstitutaPruneOAuthTokensCommand extends Command
     }
 
     /**
-     * Walks the primary key once, because expires_at has no index.
+     * Reads each batch of ids without locks, in primary key order, because expires_at has no index.
+     * Then deletes them one id at a time in one short transaction. MySQL can answer a DELETE with a
+     * long id list with a full scan, which locks the whole table against new tokens.
      *
      * @param  Builder<covariant Model>  $rows
      */
@@ -63,7 +66,11 @@ final class InstitutaPruneOAuthTokensCommand extends Command
         $deletedCount = 0;
 
         $rows->select('id')->useWritePdo()->chunkById(self::BATCH_SIZE, function (Collection $batch) use (&$deletedCount): void {
-            $deletedCount += $batch->toQuery()->delete();
+            DB::transaction(function () use ($batch, &$deletedCount): void {
+                foreach ($batch as $row) {
+                    $deletedCount += $row->newQueryWithoutScopes()->whereKey($row->getKey())->delete();
+                }
+            });
         });
 
         return $deletedCount;
