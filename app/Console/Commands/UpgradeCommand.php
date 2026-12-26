@@ -9,8 +9,10 @@ use App\Actions\PreserveLegacyMcpOAuthOptOutsAction;
 use App\Actions\ReconcileNativeSourcesAction;
 use App\Actions\ReindexNativeSectionAnchorsAction;
 use App\Actions\ResetLegacySourceSharingAction;
+use App\Models\Setting;
 use App\Services\ActivityRetentionService;
 use App\Services\PrincipalLifecycleService;
+use App\Services\SettingsRepositoryService;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
@@ -46,13 +48,14 @@ class UpgradeCommand extends Command
 
     private const int INCOMPLETE_APP_REVOCATION_EXIT_CODE = 4;
 
+    private const string OUTBOUND_LEGACY_ENCRYPTION = 'outbound.encryption.should_accept_legacy';
+
     private const array PACKAGE_CHECKS = [
         'access:check' => 'Access',
         'ai-conversations:check' => 'AI conversation',
         'api-keys:check' => 'API keys',
         'audit:check' => 'Audit',
         'http-basics:check' => 'HTTP basics',
-        'outbound:check' => 'Outbound',
         'mcp-oauth:check' => 'MCP OAuth',
     ];
 
@@ -86,6 +89,12 @@ class UpgradeCommand extends Command
 
         if (app()->environment('production') && ! $force) {
             $this->error('Refusing to run in production without --force.');
+
+            return self::FAILURE;
+        }
+
+        if (config(self::OUTBOUND_LEGACY_ENCRYPTION) === true) {
+            $this->error('Remove OUTBOUND_ACCEPT_LEGACY_ENCRYPTION before running this upgrade. See UPGRADING.md.');
 
             return self::FAILURE;
         }
@@ -151,7 +160,11 @@ class UpgradeCommand extends Command
         }
 
         $this->info('Clearing caches…');
-        $this->call('optimize:clear');
+        // The default cache can share storage with the maintenance driver even under a different store name.
+        $clearOptions = config('app.maintenance.driver') === 'cache' && app()->isDownForMaintenance()
+            ? ['--except' => 'cache:clear']
+            : [];
+        $this->call('optimize:clear', $clearOptions);
 
         foreach (self::PACKAGE_CHECKS as $command => $package) {
             if ($this->callSilently($command) !== self::SUCCESS) {
@@ -165,6 +178,14 @@ class UpgradeCommand extends Command
             return self::FAILURE;
         }
 
+        // Let operators retry an incomplete cleanup before committing the one-way Outbound cutover.
+        if ($isInactiveAccountCleanupComplete) {
+            $code = $this->upgradeOutboundEncryption();
+            if ($code !== self::SUCCESS) {
+                return $code;
+            }
+        }
+
         $this->call('queue:restart');
 
         if (! $isInactiveAccountCleanupComplete) {
@@ -174,6 +195,65 @@ class UpgradeCommand extends Command
         }
 
         $this->info('Automated subset done. The deploy pipeline rebuilds the configuration cache.');
+
+        return self::SUCCESS;
+    }
+
+    /** Writes the one-time marker and converted rows together, only after strict Outbound validation passes. */
+    private function upgradeOutboundEncryption(): int
+    {
+        $marker = [
+            'scope' => SettingsRepositoryService::SCOPE_INSTANCE,
+            'scope_id' => SettingsRepositoryService::SCOPE_ID_INSTANCE,
+            'group' => 'upgrades',
+            'key' => SettingsRepositoryService::OUTBOUND_ENCRYPTION_UPGRADED,
+        ];
+
+        if (Setting::query()->useWritePdo()->where($marker)->exists()) {
+            return $this->checkOutbound();
+        }
+
+        $connection = DB::connection();
+        $transactionLevel = $connection->transactionLevel();
+        $connection->beginTransaction();
+
+        try {
+            // The unique setting serializes concurrent upgrades before either can rewrite rows.
+            if (Setting::query()->createOrFirst($marker, ['value' => true])->wasRecentlyCreated) {
+                $this->info('Running outbound:reencrypt…');
+                config([self::OUTBOUND_LEGACY_ENCRYPTION => true]);
+
+                try {
+                    $code = $this->call('outbound:reencrypt');
+                } finally {
+                    config([self::OUTBOUND_LEGACY_ENCRYPTION => false]);
+                }
+
+                if ($code !== self::SUCCESS) {
+                    return $code;
+                }
+            }
+
+            $code = $this->checkOutbound();
+            if ($code === self::SUCCESS) {
+                $connection->commit();
+            }
+
+            return $code;
+        } finally {
+            if ($connection->transactionLevel() > $transactionLevel) {
+                $connection->rollBack($transactionLevel);
+            }
+        }
+    }
+
+    private function checkOutbound(): int
+    {
+        if ($this->callSilently('outbound:check') !== self::SUCCESS) {
+            $this->error('Outbound validation failed. Run php artisan outbound:check for details. See UPGRADING.md.');
+
+            return self::FAILURE;
+        }
 
         return self::SUCCESS;
     }

@@ -7,16 +7,19 @@ use App\Actions\ResetLegacySourceSharingAction;
 use App\Console\Commands\InstallCommand;
 use App\Models\User;
 use App\Services\InitialSuperAdminPasswordService;
+use App\Services\SettingsRepositoryService;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Events\MigrationsStarted;
 use Illuminate\Database\Events\NoPendingMigrations;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
+use Qiick\Outbound\Models\WebhookEndpoint;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -178,8 +181,77 @@ it('leaves only declared settings behind, so settings:verify passes after an upg
     $this->artisan('instituta:upgrade', ['--no-migrate' => true])->assertSuccessful();
 
     expect(DB::table('settings')->where('group', 'upgrades')->orderBy('key')->pluck('key')->all())
-        ->toBe([ResetLegacySourceSharingAction::MARKER_KEY, ReindexNativeSectionAnchorsAction::MARKER_KEY]);
+        ->toBe([ResetLegacySourceSharingAction::MARKER_KEY, ReindexNativeSectionAnchorsAction::MARKER_KEY, SettingsRepositoryService::OUTBOUND_ENCRYPTION_UPGRADED]);
     $this->artisan('settings:verify')->assertSuccessful();
+});
+
+/** @param array<string, string> $headers */
+function legacyOutboundHeaders(array $headers): string
+{
+    $legacyKeyId = substr(hash_hmac('sha256', 'qiick-outbound-key-id', Crypt::getKey()), 0, 16);
+
+    return implode(':', ['v1', config('app.cipher'), $legacyKeyId, Crypt::encryptString(json_encode($headers, JSON_THROW_ON_ERROR))]);
+}
+
+it('re-encrypts rc.5 webhook headers once and refuses legacy values on later upgrades', function (): void {
+    useSharedLockStore();
+    Process::fake();
+
+    $endpoint = WebhookEndpoint::query()->create(['url' => 'https://hooks.example.test']);
+    $headers = ['X-Example' => 'fixture'];
+    $legacyHeaders = legacyOutboundHeaders($headers);
+    $storedEndpoint = DB::table('webhook_endpoints')->where('id', $endpoint->id);
+    $storedEndpoint->update(['headers' => $legacyHeaders]);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])->assertSuccessful();
+
+    expect(config('outbound.encryption.should_accept_legacy'))->toBeFalse()
+        ->and($endpoint->refresh()->headers)->toBe($headers);
+
+    $storedEndpoint->update(['headers' => $legacyHeaders]);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+        ->doesntExpectOutputToContain('Running outbound:reencrypt')
+        ->expectsOutputToContain('Outbound validation failed')
+        ->assertFailed();
+
+    expect(config('outbound.encryption.should_accept_legacy'))->toBeFalse()
+        ->and($storedEndpoint->value('headers'))->toBe($legacyHeaders);
+
+    config(['outbound.encryption.should_accept_legacy' => true]);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+        ->expectsOutputToContain('Remove OUTBOUND_ACCEPT_LEGACY_ENCRYPTION')
+        ->assertFailed();
+
+    expect($storedEndpoint->value('headers'))->toBe($legacyHeaders);
+});
+
+it('rolls back outbound re-encryption and its marker when strict validation fails', function (): void {
+    useSharedLockStore();
+    Process::fake();
+
+    $endpoint = WebhookEndpoint::query()->create(['url' => 'https://hooks.example.test']);
+    $headers = ['X-Example' => 'fixture'];
+    $legacyHeaders = legacyOutboundHeaders($headers);
+    $storedEndpoint = DB::table('webhook_endpoints')->where('id', $endpoint->id);
+    $storedEndpoint->update(['headers' => $legacyHeaders]);
+    config(['outbound.webhooks.scope_column' => 'missing_scope_column']);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+        ->expectsOutputToContain('Re-encrypted 1 rows of webhook_endpoints.headers.')
+        ->expectsOutputToContain('Outbound validation failed')
+        ->assertFailed();
+
+    expect(config('outbound.encryption.should_accept_legacy'))->toBeFalse()
+        ->and($storedEndpoint->value('headers'))->toBe($legacyHeaders)
+        ->and(DB::table('settings')->where('group', 'upgrades')->where('key', SettingsRepositoryService::OUTBOUND_ENCRYPTION_UPGRADED)->exists())->toBeFalse();
+
+    config(['outbound.webhooks.scope_column' => null]);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])->assertSuccessful();
+
+    expect($endpoint->refresh()->headers)->toBe($headers);
 });
 
 it('skips key:generate when APP_KEY is already present on disk', function (): void {
