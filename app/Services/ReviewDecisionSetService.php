@@ -458,15 +458,24 @@ final readonly class ReviewDecisionSetService
     {
         $entries = $set->entries()->get();
         $paths = $perimeter === null ? collect() : Proposal::query()->reviewableIn($perimeter, array_values($entries->pluck('proposal_id')->filter()->all()))->pluck('path', 'id');
+        $gapIds = array_values($entries->pluck('gap_report_id')->filter()->all());
+        // A closed gap keeps its text, so the person can tell the dismissed reports from the ones left open.
+        $gaps = $gapIds === [] || $perimeter?->role !== RoleEnum::Owner ? collect()
+            : $this->gapReports->findManyInPerimeter($perimeter, $gapIds)->keyBy('id');
 
-        return array_values($entries->map(function (ReviewDecisionEntry $entry) use ($paths): array {
+        return array_values($entries->map(function (ReviewDecisionEntry $entry) use ($paths, $gaps): array {
             $path = $paths->get($entry->proposal_id ?? '');
             $isLesson = is_string($path) && AgentLessonService::isReservedPath($path);
+            $gap = $gaps->get($entry->gap_report_id ?? '');
 
             return [
                 ...$this->row($entry), 'block' => null, 'lesson' => null, 'summary' => null, 'files' => [], 'gap' => null, 'change' => null, 'purge' => null,
                 ...($isLesson ? ['kind' => 'lesson'] : []),
-                'label' => is_string($path) && ! $isLesson ? $this->scan->visible($path) : null,
+                'label' => match (true) {
+                    $gap !== null => $this->scan->visible($gap->summary),
+                    is_string($path) && ! $isLesson => $this->scan->visible($path),
+                    default => null,
+                },
             ];
         })->all());
     }
