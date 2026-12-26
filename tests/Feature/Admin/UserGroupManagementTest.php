@@ -6,6 +6,7 @@ use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\Organisation;
+use App\Models\Principal;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
@@ -302,6 +303,36 @@ it('refuses a whole bulk group action when one ID is not an integer', function (
     $this->postJson(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [(string) $group->id]])->assertRedirect();
     expect($group->fresh()?->trashed())->toBeTrue();
 });
+
+it('refuses a whole bulk group action that names a group of another organisation', function (string $action, bool $isSuperAdmin): void {
+    [$manager, $organisationId] = groupManager(allGroupPermissions());
+    if ($isSuperAdmin) {
+        // Super-admin stands alone, so the seat in the organisation carries no role.
+        $manager = grantInstanceSuperAdmin(User::factory()->create());
+        createBrainGrant(['principal_id' => Principal::factory()->create(['organisation_id' => $organisationId, 'user_id' => $manager->id])->id], isOwner: true);
+    }
+    $local = UserGroup::factory()->create(['organisation_id' => $organisationId]);
+    $foreign = UserGroup::factory()->create(['organisation_id' => Organisation::factory()->create()->id]);
+
+    if ($action !== 'delete') {
+        foreach ([$local, $foreign] as $group) {
+            writeGroupFixture($group, fn () => $group->delete());
+        }
+    }
+
+    $this->actingAs($manager);
+    $bulk = fn (array $ids) => $this->postJson(route('groups.bulk-actions'), ['action' => $action, 'ids' => $ids]);
+
+    $bulk([$foreign->id])->assertUnprocessable()->assertJsonValidationErrors('ids.0');
+    $bulk([$local->id, $foreign->id])->assertUnprocessable()->assertJsonValidationErrors('ids.1')->assertJsonMissingValidationErrors('ids.0');
+
+    foreach ([$local, $foreign] as $group) {
+        expect(UserGroup::withTrashed()->find($group->id)?->trashed())->toBe($action !== 'delete');
+    }
+
+    $bulk([$local->id])->assertRedirect();
+    expect(UserGroup::withTrashed()->find($local->id)?->trashed())->toBe(['delete' => true, 'restore' => false, 'force_delete' => null][$action]);
+})->with(['delete', 'restore', 'force_delete'])->with(['group manager' => [false], 'instance super-admin' => [true]]);
 
 it('refuses non-integer group and role IDs in the user and group forms', function (mixed $id): void {
     $organisation = Organisation::factory()->create();

@@ -12,8 +12,10 @@ use App\Services\Authorization\RoleGrantService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 use Illuminate\Validation\Validator;
 use LogicException;
+use Qiick\Access\Contracts\TeamContextContract;
 
 /**
  * Validates bulk delete, restore and permanent delete of user groups.
@@ -52,8 +54,22 @@ class BulkUserGroupActionRequest extends FormRequest
         return [
             'action' => ['required', 'string', Rule::in(self::ACTIONS)],
             'ids' => ['required', 'array', 'min:1'],
-            'ids.*' => ['required', new RecordIdRule, Rule::exists('user_groups', 'id')],
+            'ids.*' => ['required', new RecordIdRule, $this->writableGroupRule()],
         ];
+    }
+
+    /**
+     * The boundary WriteResourceGroupAction enforces, also for an instance super-admin: groups of
+     * the current organisation, and the instance group only for a super-admin. A group outside it
+     * is refused like one that does not exist, before anything is written.
+     */
+    private function writableGroupRule(): Exists
+    {
+        $actor = $this->user();
+        $isSuperAdmin = $actor instanceof User && app(EffectivePermissionResolverService::class)->isSuperAdmin($actor);
+        $groups = Rule::exists('user_groups', 'id')->where('organisation_id', app(TeamContextContract::class)->currentId());
+
+        return $isSuperAdmin ? $groups : $groups->where('is_instance', false);
     }
 
     /**
