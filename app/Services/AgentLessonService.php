@@ -353,9 +353,14 @@ final readonly class AgentLessonService
     /** Closed at all, or with a reader: closed for them. Nothing can resume a closed lesson. */
     public function isEnded(AgentLesson $lesson, ?PerimeterData $reader = null): bool
     {
-        $ending = DB::table('agent_lesson_endings')->useWritePdo()->where('lesson_id', $lesson->id)->first();
+        $ending = $this->ending($lesson);
 
         return $ending !== null && ($reader === null || $this->endsFor($ending, $reader));
+    }
+
+    public function ending(AgentLesson $lesson): ?\stdClass
+    {
+        return DB::table('agent_lesson_endings')->useWritePdo()->where('lesson_id', $lesson->id)->first();
     }
 
     /**
@@ -398,14 +403,16 @@ final readonly class AgentLessonService
      * those in the areas of its records. A change to one of them asks for a new review, even if it is absent
      * from the pack. Other rules of the product leave the approval in place.
      *
+     * @param  string|null  $coveringRuleId  The new rule that closed the lesson for its readers. Its arrival must
+     *                                       not end the approval for the others, who never see it.
      * @return list<string>
      */
-    public function policyFingerprints(AgentLesson $lesson): array
+    public function policyFingerprints(AgentLesson $lesson, ?string $coveringRuleId = null): array
     {
         $cited = Item::query()->useWritePdo()->where('organisation_id', $lesson->organisation_id)
             ->whereIn('id', array_column($lesson->evidence ?? [], 'item_id'))->toBase()->get(['id', 'area', 'resolution_key']);
 
-        return $this->signPolicies($lesson, static fn (Builder $policies): Builder => $policies->where(fn (Builder $related) => $related
+        return $this->signPolicies($lesson, static fn (Builder $policies): Builder => $policies->when($coveringRuleId !== null, static fn (Builder $others) => $others->where('items.id', '<>', $coveringRuleId))->where(fn (Builder $related) => $related
             ->whereIn('items.id', $cited->pluck('id'))
             ->orWhereIn('items.area', $cited->pluck('area')->filter()->unique())
             ->orWhereIn('items.resolution_key', $cited->pluck('resolution_key')->filter()->unique())));

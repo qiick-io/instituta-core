@@ -73,7 +73,7 @@ final readonly class McpReadyLessonService
     /** @return array{0: list<array<string, mixed>>, 1: bool} The lessons, and whether the list may be incomplete. */
     public function list(McpReviewActorData $actor): array
     {
-        [$ready, $isPartial] = $this->readiness->scan($actor->keyPerimeter, fn (array $lessonIds): array => $this->ready($actor, $lessonIds));
+        [$ready, $isPartial] = $this->readiness->scan($actor->keyPerimeter, fn (array $lessonIds): array => $this->examine($actor, $lessonIds));
 
         return [array_values(array_map($this->entry(...), $ready)), $isPartial];
     }
@@ -87,7 +87,7 @@ final readonly class McpReadyLessonService
     {
         $lessonIds = array_values(AgentLesson::query()->useWritePdo()->where('organisation_id', $actor->key->organisation_id)
             ->where('proposal_id', strtolower($proposalId))->get(['id'])->map(static fn (AgentLesson $lesson): string => $lesson->id)->all());
-        $ready = $this->ready($actor, $lessonIds)[strtolower($proposalId)]
+        $ready = $this->examine($actor, $lessonIds)[0][strtolower($proposalId)]
             ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'No lesson with this proposal ID is ready to end in your perimeter. List them with instituta_reviews and type ready_to_end.');
         $lesson = $ready['lesson'];
         $targets = $this->targets($actor, $lesson);
@@ -107,14 +107,13 @@ final readonly class McpReadyLessonService
      * Ready for the credential and for the person, with only the records that both can read.
      *
      * @param  list<string>  $lessonIds
-     * @return array<string, ReadyLesson>
+     * @return array{0: array<string, ReadyLesson>, 1: list<string>} And the IDs of all lessons whose evidence both can see.
      */
-    private function ready(McpReviewActorData $actor, array $lessonIds): array
+    private function examine(McpReviewActorData $actor, array $lessonIds): array
     {
-        $forKey = $this->readiness->ready($actor->keyPerimeter, $actor->person, $lessonIds);
-        $forPerson = $forKey === [] ? [] : $this->access->asPerson($actor, fn (PerimeterData $perimeter): array => $this->readiness->ready(
-            $perimeter, $actor->person, array_values(array_map(static fn (array $ready): string => $ready['lesson']->id, $forKey)),
-        ));
+        [$forKey, $visible] = $this->readiness->examine($actor->keyPerimeter, $actor->person, $lessonIds);
+        [$forPerson, $visible] = $visible === [] ? [[], []]
+            : $this->access->asPerson($actor, fn (PerimeterData $perimeter): array => $this->readiness->examine($perimeter, $actor->person, $visible));
 
         $ready = [];
         foreach (array_intersect_key($forKey, $forPerson) as $id => $lesson) {
@@ -126,7 +125,7 @@ final readonly class McpReadyLessonService
             }
         }
 
-        return $ready;
+        return [$ready, $visible];
     }
 
     /**

@@ -123,12 +123,12 @@ final readonly class AgentLessonRecallService
             return $this->emptyReason($perimeter, $key, $organisationId, $productId, $vault);
         }
 
-        $candidates = $this->candidates($organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session);
+        $candidates = $this->candidatesFor($perimeter, $organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session);
         if ($candidates->isEmpty()) {
             return $this->emptyReason($perimeter, $key, $organisationId, $productId, $vault);
         }
 
-        $candidates = $this->withoutCovered($perimeter, $this->lessons->readable($perimeter, $candidates));
+        $candidates = $this->lessons->readable($perimeter, $candidates);
         $itemIds = [];
         foreach ($candidates as $candidate) {
             if ($candidate->item_id !== null) {
@@ -279,7 +279,8 @@ final readonly class AgentLessonRecallService
     /** Explain the same live eligibility that the delivery path applies to a published lesson. */
     public function status(AgentLesson $lesson, PerimeterData $perimeter): AgentLessonRecallStatusEnum
     {
-        if ($this->lessons->isEnded($lesson, $perimeter)) {
+        $ending = $this->lessons->ending($lesson);
+        if ($ending !== null && $this->lessons->endsFor($ending, $perimeter)) {
             return AgentLessonRecallStatusEnum::Ended;
         }
         if (! $lesson->expires_at->isFuture()) {
@@ -291,7 +292,7 @@ final readonly class AgentLessonRecallService
         if ($lesson->evidence === null) {
             return AgentLessonRecallStatusEnum::Legacy;
         }
-        if (! $this->lessons->hasLiveApproval($lesson, $this->lessons->policyFingerprints($lesson))
+        if (! $this->lessons->hasLiveApproval($lesson, $this->lessons->policyFingerprints($lesson, $ending?->reference_item_id))
             || ! $this->hasCurrentPublishedRevision($lesson, $perimeter) || ! $this->lessons->isSafeForRecall($lesson)) {
             return AgentLessonRecallStatusEnum::NeedsReview;
         }
@@ -411,8 +412,34 @@ final readonly class AgentLessonRecallService
         return preg_match('/\A[a-z]{3,}e\z/', $stem) === 1 ? substr($stem, 0, -1) : $stem;
     }
 
-    /** @return Collection<int, AgentLesson> */
-    private function candidates(string $organisationId, string $productId, ?string $activity, VaultVersion $vault, ?string $session): Collection
+    /**
+     * The lessons that this reader could still receive. Those covered by a rule they can read must not use up
+     * the limit, so a page that holds a covered lesson is read again without them.
+     *
+     * @return Collection<int, AgentLesson>
+     */
+    private function candidatesFor(PerimeterData $perimeter, string $organisationId, string $productId, ?string $activity, VaultVersion $vault, ?string $session): Collection
+    {
+        $candidates = $this->candidates($organisationId, $productId, $activity, $vault, $session);
+        if ($candidates->every(static fn (AgentLesson $lesson): bool => $lesson->getAttribute('covering_rule_id') === null)) {
+            return $candidates;
+        }
+
+        $ruleIds = Item::query()->useWritePdo()->where('status', ItemStatusEnum::Active->value)
+            ->whereIn('id', DB::table('agent_lesson_endings')->join('agent_lessons', 'agent_lessons.id', '=', 'agent_lesson_endings.lesson_id')
+                ->where('agent_lessons.organisation_id', $organisationId)->where('agent_lessons.product_id', $productId)
+                ->where('agent_lesson_endings.ending', AgentLessonEndingEnum::PromotedToRule->value)->whereNull('agent_lesson_endings.improvement')
+                ->select('agent_lesson_endings.reference_item_id'))->pluck('id');
+        $readable = Item::query()->withinPerimeter($perimeter)->whereIn('items.id', $ruleIds)->pluck('items.id');
+
+        return $this->candidates($organisationId, $productId, $activity, $vault, $session, array_values($ruleIds->diff($readable)->all()));
+    }
+
+    /**
+     * @param  list<string>|null  $hiddenRuleIds  Rules this reader cannot read. Null: keep every lesson that a sync closed.
+     * @return Collection<int, AgentLesson>
+     */
+    private function candidates(string $organisationId, string $productId, ?string $activity, VaultVersion $vault, ?string $session, ?array $hiddenRuleIds = null): Collection
     {
         // shortcut: bound the pilot scan to 200 scoped rows. Index reviewed triggers before expanding the pilot.
         $candidates = AgentLesson::query()->useWritePdo()
@@ -443,7 +470,8 @@ final readonly class AgentLessonRecallService
             // A lesson that a synced rule closed stays a candidate for readers without that rule (AgentLessonService::endsFor).
             ->leftJoin('agent_lesson_endings', 'agent_lesson_endings.lesson_id', '=', 'agent_lessons.id')
             ->where(static fn ($endings) => $endings->whereNull('agent_lesson_endings.lesson_id')
-                ->orWhere(static fn ($covered) => $covered->where('agent_lesson_endings.ending', AgentLessonEndingEnum::PromotedToRule->value)->whereNull('agent_lesson_endings.improvement')))
+                ->orWhere(static fn ($covered) => $covered->where('agent_lesson_endings.ending', AgentLessonEndingEnum::PromotedToRule->value)->whereNull('agent_lesson_endings.improvement')
+                    ->when($hiddenRuleIds !== null, static fn ($hidden) => $hidden->whereIn('agent_lesson_endings.reference_item_id', $hiddenRuleIds ?? []))))
             ->whereNull('agent_lessons.suspended_at')->where('agent_lessons.expires_at', '>', now('UTC'))
             ->when($activity !== null, fn ($query) => $query->where('agent_lessons.activity_type', $activity))
             ->orderByDesc('proposals.decided_at')->orderByDesc('agent_lessons.id')->limit(self::MAX_CANDIDATES + 1)
@@ -456,21 +484,6 @@ final readonly class AgentLessonRecallService
         }
 
         return $candidates;
-    }
-
-    /**
-     * @param  Collection<int, AgentLesson>  $candidates
-     * @return Collection<int, AgentLesson> Without the lessons whose covering rule this reader can read.
-     */
-    private function withoutCovered(PerimeterData $perimeter, Collection $candidates): Collection
-    {
-        $ruleIds = $candidates->map(static fn (AgentLesson $lesson): mixed => $lesson->getAttribute('covering_rule_id'))->filter()->unique()->values();
-        if ($ruleIds->isEmpty()) {
-            return $candidates;
-        }
-        $readable = Item::query()->withinPerimeter($perimeter)->whereIn('items.id', $ruleIds)->pluck('items.id')->flip();
-
-        return $candidates->reject(static fn (AgentLesson $lesson): bool => $readable->has($lesson->getAttribute('covering_rule_id') ?? ''))->values();
     }
 
     /**

@@ -33,7 +33,7 @@ final readonly class AgentLessonReadinessService
     /** The oldest approvals first. Closing one makes room for the next. */
     public const int MAX_LISTED = 25;
 
-    /** How many lessons with enough reports one list examines, whether or not the reader may see them. */
+    /** How many lessons with enough evidence that the reader can see one list examines. */
     public const int MAX_SCANNED = 100;
 
     private const int PAGE_SIZE = 25;
@@ -57,35 +57,46 @@ final readonly class AgentLessonReadinessService
      */
     public function list(PerimeterData $perimeter, User $reviewer): array
     {
-        return $this->scan($perimeter, fn (array $lessonIds): array => $this->ready($perimeter, $reviewer, $lessonIds));
+        return $this->scan($perimeter, fn (array $lessonIds): array => $this->examine($perimeter, $reviewer, $lessonIds));
     }
 
     /**
-     * Examines lessons page by page and stops at the first limit it reaches, so a list costs the same
-     * however many lessons there are. One that is not ready takes no place in the list.
+     * Examines lessons page by page and stops at the first limit it passes. Both limits count only what the
+     * reader can see, so a hidden lesson neither takes a place nor shows in the second value.
+     * shortcut: hidden lessons still cost their page of reads, filter them in the query once a scope has many.
      *
-     * @param  Closure(list<string>): array<string, ReadyLesson>  $evaluate
+     * @param  Closure(list<string>): array{0: array<string, ReadyLesson>, 1: list<string>}  $examine  As examine() returns it.
      * @return array{0: array<string, ReadyLesson>, 1: bool}
      */
-    public function scan(PerimeterData $perimeter, Closure $evaluate): array
+    public function scan(PerimeterData $perimeter, Closure $examine): array
     {
-        if ($perimeter->role === RoleEnum::Guest) {
+        if ($perimeter->role === RoleEnum::Guest || $this->lessons->folderProblem($perimeter) !== null) {
             return [[], false];
         }
 
-        $productIds = $this->reviewScope->products($perimeter);
-        $lessonIds = array_values($this->open()->whereIn('product_id', $productIds)
-            ->limit(self::MAX_SCANNED + 1)->get(['id'])->map(static fn (AgentLesson $lesson): string => $lesson->id)->all());
-        $pages = array_chunk(array_slice($lessonIds, 0, self::MAX_SCANNED), self::PAGE_SIZE);
+        $lessonIds = array_values($this->open()->whereIn('product_id', $this->reviewScope->products($perimeter))
+            ->get(['id'])->map(static fn (AgentLesson $lesson): string => $lesson->id)->all());
         $ready = [];
-        foreach ($pages as $position => $page) {
-            $ready += $evaluate($page);
-            if (count($ready) >= self::MAX_LISTED) {
-                return [array_slice($ready, 0, self::MAX_LISTED), count($ready) > self::MAX_LISTED || isset($pages[$position + 1]) || count($lessonIds) > self::MAX_SCANNED];
+        $examined = 0;
+        foreach (array_chunk($lessonIds, self::PAGE_SIZE) as $page) {
+            [$found, $visible] = $examine($page);
+            $ready += $found;
+            $examined += count($visible);
+            if (count($ready) > self::MAX_LISTED || $examined > self::MAX_SCANNED) {
+                return [array_slice($ready, 0, self::MAX_LISTED), true];
             }
         }
 
-        return [$ready, count($lessonIds) > self::MAX_SCANNED];
+        return [$ready, false];
+    }
+
+    /**
+     * @param  list<string>  $lessonIds  A bounded page.
+     * @return array<string, ReadyLesson> By proposal ID.
+     */
+    public function ready(PerimeterData $perimeter, User $reviewer, array $lessonIds): array
+    {
+        return $this->examine($perimeter, $reviewer, $lessonIds)[0];
     }
 
     /**
@@ -93,9 +104,10 @@ final readonly class AgentLessonReadinessService
      *
      * @param  User  $reviewer  Who would close it. With another eligible reviewer, two operators are needed.
      * @param  list<string>  $lessonIds  A bounded page.
-     * @return array<string, ReadyLesson> By proposal ID.
+     * @return array{0: array<string, ReadyLesson>, 1: list<string>} The ready ones by proposal ID, and the IDs of all
+     *                                                               lessons whose evidence the reader can see.
      */
-    public function ready(PerimeterData $perimeter, User $reviewer, array $lessonIds): array
+    public function examine(PerimeterData $perimeter, User $reviewer, array $lessonIds): array
     {
         [$organisationId, , $productId] = $this->scopeColumns->columnsFor($perimeter);
         $lessons = $perimeter->role === RoleEnum::Guest || $lessonIds === [] ? new Collection : $this->open()->whereKey($lessonIds)->where('organisation_id', $organisationId)
@@ -103,7 +115,7 @@ final readonly class AgentLessonReadinessService
         $cases = $lessons->isEmpty() ? new Collection : $this->cases->rowsOf(array_values($lessons->map(static fn (AgentLesson $lesson): string => $lesson->id)->all()));
         $lessons = $lessons->filter(static fn (AgentLesson $lesson): bool => count($cases->get($lesson->id) ?? []) >= AgentLessonEndingService::MIN_CASES);
         if ($lessons->isEmpty()) {
-            return [];
+            return [[], []];
         }
 
         $entries = $this->entries($perimeter, array_values($lessons->map(static fn (AgentLesson $lesson): string => $lesson->proposal_id)->all()));
@@ -117,6 +129,7 @@ final readonly class AgentLessonReadinessService
 
         $operators = $lessons->isEmpty() ? new Collection : $this->cases->operators($lessons->firstOrFail()->organisation_id);
         $ready = [];
+        $visible = [];
         $isEnabled = [];
         $hasColleague = [];
         $outcomes = DB::table('agent_lesson_outcomes')->useWritePdo()->whereIn('lesson_id', $lessons->pluck('id'))
@@ -136,8 +149,11 @@ final readonly class AgentLessonReadinessService
             $better = $reported->where('outcome', AgentLessonOutcomeEnum::Helped->value)->values();
             $source = $sources->get($lesson->source_id);
             $entry = $entries->get($lesson->proposal_id);
-            if ($source === null || $entry === null || $own->count() < AgentLessonEndingService::MIN_CASES || $better->isEmpty()
-                || ! ($isEnabled[$lesson->product_id] ??= $this->endings->isEnabled($lesson))
+            if ($source === null || $entry === null || $own->count() < AgentLessonEndingService::MIN_CASES || $better->isEmpty()) {
+                continue;
+            }
+            $visible[] = $lesson->id;
+            if (! ($isEnabled[$lesson->product_id] ??= $this->endings->isEnabled($lesson))
                 || ($this->cases->operatorCount($lesson, $own, $operators) < AgentLessonEndingService::MIN_OPERATORS
                     // All lessons of a store share its folder and default visibility, so one answer covers them.
                     && ($hasColleague[$source->id] ??= $this->publishing->hasAlternativeReviewer($reviewer, $entry, $source, null, null)))) {
@@ -159,7 +175,7 @@ final readonly class AgentLessonReadinessService
             ];
         }
 
-        return $ready;
+        return [$ready, $visible];
     }
 
     /**

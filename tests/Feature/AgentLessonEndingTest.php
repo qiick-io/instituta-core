@@ -36,7 +36,9 @@ use App\Models\VaultVersion;
 use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonEffectService;
 use App\Services\AgentLessonReadinessService;
+use App\Services\AgentLessonRecallService;
 use App\Services\AgentLessonService;
+use App\Services\Authorization\BrainAuthorizationMemoService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\Dashboard\BrainReviewMetricsService;
@@ -984,9 +986,12 @@ it('ignores the marker outside a Git source and from another organisation', func
 
 it('keeps a lesson closed by sync for the readers who cannot read the rule', function (string $frontmatter, array $limits): void {
     [$lesson] = readyLesson();
+    $area = Item::query()->findOrFail($this->evidence['item_id'])->area;
     $limited = endingKey($this->principal, $limits);
     $full = endingKey($this->principal, ['maxVisibility' => VisibilityEnum::Restricted]);
-    $source = syncedRule($lesson->id, $frontmatter);
+    // The approval depends on the rules in the area of its evidence, and this one is new there.
+    $source = syncedRule($lesson->id, $frontmatter."area: {$area}\n");
+    expect(Item::query()->where('source_id', $source->id)->sole()->area)->toBe($area);
     $this->assertDatabaseCount('agent_lesson_endings', 1);
 
     $exact = ['id' => $lesson->item_id, 'anchor' => 'lesson'];
@@ -996,6 +1001,12 @@ it('keeps a lesson closed by sync for the readers who cannot read the rule', fun
     expect(endingMcp('instituta_read', $exact, $limited)->json('result.structuredContent.section'))->not->toBeNull();
     // They can still say what became of it.
     endingReport($lesson, endingTask('later'), ['session' => $session, 'was_delivered_first' => true], $limited)->assertJsonPath('result.structuredContent.status', 'recorded');
+
+    // Another new rule in that area still ends the approval.
+    $other = endingRule(attributes: ['area' => $area]);
+    endingMcp('instituta_read', $exact, $limited)->assertJsonPath('result.structuredContent.section', null);
+    $other->delete();
+    expect(endingMcp('instituta_read', $exact, $limited)->json('result.structuredContent.section'))->not->toBeNull();
 
     // The lesson does not return once its rule is gone.
     Item::query()->where('source_id', $source->id)->delete();
@@ -1051,10 +1062,14 @@ function copyReadyLesson(AgentLesson $lesson, array $place = []): AgentLesson
 function countReady(ScopeTypeEnum $type, string $scopeId): array
 {
     $perimeter = app(BrainRequestScopeService::class)->forScope(test()->principal, $type, $scopeId);
+    // Authorisation inputs are kept for one second of a request, so a clock tick would add a query.
+    test()->freezeSecond();
+    BrainAuthorizationMemoService::advance(request());
     DB::flushQueryLog();
     DB::enableQueryLog();
     [$ready] = app(BrainPerimeterActorResolverService::class)->forRecipient(test()->owner, fn (): array => app(AgentLessonReadinessService::class)->list($perimeter, test()->owner));
     DB::disableQueryLog();
+    test()->travelBack();
 
     return [count($ready), count(DB::getQueryLog())];
 }
@@ -1062,13 +1077,11 @@ function countReady(ScopeTypeEnum $type, string $scopeId): array
 it('reads many ready lessons without a round of queries for each', function (): void {
     [$lesson] = readyLesson();
     [, $single] = countReady(ScopeTypeEnum::Product, $this->product->id);
-    foreach (range(2, AgentLessonReadinessService::MAX_LISTED + 1) as $number) {
+    foreach (range(2, AgentLessonReadinessService::MAX_LISTED) as $number) {
         copyReadyLesson($lesson);
     }
     [$ready, $many] = countReady(ScopeTypeEnum::Product, $this->product->id);
-    expect($ready)->toBe(AgentLessonReadinessService::MAX_LISTED)
-        // A fixed allowance: on MySQL the longer list took one query more.
-        ->and($many)->toBeLessThanOrEqual($single + 2);
+    expect($ready)->toBe(AgentLessonReadinessService::MAX_LISTED)->and($many)->toBeLessThanOrEqual($single);
 });
 
 it('reads the settings and reviewers of each product once', function (): void {
@@ -1086,7 +1099,7 @@ it('reads the settings and reviewers of each product once', function (): void {
     }
     [$ready, $many] = countReady(...$scope);
     // For each product, two reads for the settings and three for its possible reviewers, however many lessons it has.
-    expect($ready)->toBe(2 * $products - 1)->and($many)->toBeLessThanOrEqual($single + 5 * ($products - 1) + 2);
+    expect($ready)->toBe(2 * $products - 1)->and($many)->toBeLessThanOrEqual($single + 5 * ($products - 1));
 });
 
 it('lists a ready lesson behind many that are not ready for this reader', function (): void {
@@ -1106,24 +1119,46 @@ it('stops a list at its limits and says so', function (): void {
     [$lesson] = readyLesson();
     $key = readyKey($this->principal);
     $list = fn (): array => endingReviews(['type' => 'ready_to_end'], $key);
-    expect($list()['is_partial'])->toBeFalse();
-    for ($number = 0; $number < AgentLessonReadinessService::MAX_LISTED; $number++) {
+    for ($number = 1; $number < AgentLessonReadinessService::MAX_LISTED; $number++) {
         copyReadyLesson($lesson);
     }
+    expect($list()['is_partial'])->toBeFalse();
+    copyReadyLesson($lesson);
     expect($list())->toMatchArray(['is_partial' => true])->and($list()['ready_lessons'])->toHaveCount(AgentLessonReadinessService::MAX_LISTED)
         ->and(endingReviews([], $key)['counts'])->toMatchArray(['ready_to_end' => AgentLessonReadinessService::MAX_LISTED, 'is_partial' => true]);
+});
 
-    // Lessons whose better result nobody can open are examined up to a limit, and the brief does not depend on the list.
+it('spends the limits of a list only on lessons the reader can see', function (): void {
+    [$lesson] = readyLesson();
     $better = DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->where('outcome', 'helped')->value('task_item_id');
     $hidden = endingTask('hidden');
     Item::query()->whereKey($hidden)->update(['visibility' => VisibilityEnum::Restricted->value]);
     DB::table('agent_lesson_outcomes')->where('task_item_id', $better)->update(['task_item_id' => $hidden]);
-    for ($number = AgentLesson::query()->count(); $number < AgentLessonReadinessService::MAX_SCANNED; $number++) {
+    for ($number = 0; $number <= AgentLessonReadinessService::MAX_SCANNED; $number++) {
         copyReadyLesson($lesson);
     }
     $last = copyReadyLesson($lesson);
     DB::table('agent_lesson_outcomes')->where('lesson_id', $last->id)->where('outcome', 'helped')->update(['task_item_id' => $better]);
     $last->forceFill(['approved_at' => $last->approved_at?->addMinute()])->save();
-    expect($list())->toBe(['ready_lessons' => [], 'is_partial' => true])
-        ->and(endingReviews(['rule_brief_for' => $last->proposal_id], $key)['rule_brief']['lesson']['lesson_id'])->toBe($last->id);
+    $key = readyKey($this->principal);
+    $answer = endingReviews(['type' => 'ready_to_end'], $key);
+    expect(array_column($answer['ready_lessons'], 'proposal_id'))->toBe([$last->proposal_id])->and($answer['is_partial'])->toBeFalse();
+
+    // Visible lessons that are not ready count towards the second limit: here a colleague asks for a second operator.
+    Item::query()->whereKey($hidden)->update(['visibility' => VisibilityEnum::Internal->value]);
+    endingOwner();
+    expect(endingReviews(['type' => 'ready_to_end'], $key))->toBe(['ready_lessons' => [], 'is_partial' => true]);
+});
+
+it('does not let covered lessons use up the recall limit of a reader', function (): void {
+    $lesson = endingLesson();
+    $rule = endingRule();
+    $limit = (new ReflectionClassConstant(AgentLessonRecallService::class, 'MAX_CANDIDATES'))->getValue();
+    for ($number = 0; $number <= $limit; $number++) {
+        $copy = copyReadyLesson($lesson);
+        // Recall reads the revision of the item, which these copies share.
+        $copy->forceFill(['item_id' => $lesson->item_id])->save();
+        DB::table('agent_lesson_endings')->insert(['lesson_id' => $copy->id, 'ending' => 'promoted_to_rule', 'reference_item_id' => $rule->id, 'is_sole_reviewer' => false, 'ended_at' => now()]);
+    }
+    endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
 });
