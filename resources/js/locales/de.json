@@ -1581,7 +1581,7 @@
                         "contradicts_rule": "Er widerspricht einer Regel"
                     },
                     "help": {
-                        "promoted_to_rule": "Schreiben und veröffentlichen Sie die Regel zuerst auf dem üblichen Weg. Der Lernhinweis verweist dann auf sie und wird nicht mehr abgerufen. Er lässt sich nicht wieder öffnen.",
+                        "promoted_to_rule": "Fragen Sie zuerst, ob sich stattdessen die Ursache beheben lässt. Die Regel wird auf dem üblichen Weg geschrieben und freigegeben. Der Lernhinweis verweist dann auf sie und wird nicht mehr abgerufen. Er lässt sich nicht wieder öffnen.",
                         "fixed_at_source": "Zum Beispiel ein korrigiertes Skript oder ein korrigierter Hilfeartikel. Der Lernhinweis wird nicht mehr abgerufen. Er lässt sich nicht wieder öffnen.",
                         "contradicts_rule": "Meldet einen Widerspruch unter Lücken und lässt den Lernhinweis unverändert. Bis dahin gilt die Regel. Setzen Sie den Abruf aus, wenn der Hinweis in die Irre führen kann."
                     },
@@ -1597,7 +1597,7 @@
                     "openCaseLabel": "{{title}} öffnen",
                     "improvement": "Aufgabeneintrag eines besseren Ergebnisses: ID, stabiler Schlüssel oder Pfad",
                     "improvementHelp": "Eine spätere Aufgabe, bei der der Lernhinweis geholfen hat. Sie darf keiner der Fälle sein.",
-                    "verified": "Ich habe das bessere Ergebnis im Eintrag geprüft, und ein Mensch hat die Regel geschrieben.",
+                    "verified": "Ich habe das bessere Ergebnis im Eintrag geprüft, und ein Mensch hat die Regel freigegeben.",
                     "note": "Notiz (optional)",
                     "fixNote": "Was behoben wurde",
                     "close": "Lernhinweis abschließen",
@@ -1608,7 +1608,8 @@
                     },
                     "soleReviewer": "Von der einzigen prüfberechtigten Person abgeschlossen, ohne die Vorgabe zweier Verantwortlicher.",
                     "how": "Wie er endet",
-                    "description": "Halte fest, was diesen Lernhinweis ersetzt, oder melde, dass er einer Regel widerspricht."
+                    "description": "Halte fest, was diesen Lernhinweis ersetzt, oder melde, dass er einer Regel widerspricht.",
+                    "reported": "Ein Agent hat diesen Eintrag gemeldet. Bitte öffnen und prüfen:"
                 },
                 "repeats": {
                     "title": "Veröffentlichte Lernhinweise zu einer ähnlichen Situation",
@@ -1639,9 +1640,30 @@
                     "proposed": "Vorgeschlagen",
                     "approved": "Genehmigt",
                     "deliveries": "Auslieferungen an Agenten",
+                    "helped": "Geholfen, laut Agenten",
                     "repeats": "Gemeldete Wiederholungen",
                     "newMistakes": "Gemeldete neue Fehler",
                     "technical": "Technische Details"
+                },
+                "ready": {
+                    "title": "Lernhinweise, die enden können",
+                    "description": "Diese Lernhinweise kamen in mindestens drei getrennten Fällen vor, und Agenten haben gemeldet, dass sie geholfen haben. Beheben Sie die Ursache, wenn es geht. Sonst kann eine Regel den Lernhinweis ersetzen.",
+                    "cases_one": "{{count}} Fall",
+                    "cases_other": "{{count}} Fälle",
+                    "helped_one": "{{count}}-mal geholfen",
+                    "helped_other": "{{count}}-mal geholfen",
+                    "repeats_one": "Fehler {{count}}-mal wiederholt",
+                    "repeats_other": "Fehler {{count}}-mal wiederholt",
+                    "newMistakes_one": "{{count}} neuer Fehler",
+                    "newMistakes_other": "{{count}} neue Fehler",
+                    "end": {
+                        "fixed_at_source": "Ursache beheben",
+                        "promoted_to_rule": "Zur Regel machen"
+                    },
+                    "endLabel": {
+                        "fixed_at_source": "Ursache beheben: {{takeaway}}",
+                        "promoted_to_rule": "Zur Regel machen: {{takeaway}}"
+                    }
                 }
             },
             "citationsHeading": "Zitierte Quellen",

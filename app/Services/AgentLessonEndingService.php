@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\AgentLessonEndingEnum;
+use App\Enums\AgentLessonOutcomeEnum;
 use App\Models\AgentLesson;
 use App\Models\Item;
 use App\Models\Product;
@@ -57,17 +58,22 @@ final readonly class AgentLessonEndingService
         ];
     }
 
-    /** @return array{cases: list<array{id: string, title: string, href: string}>, min_cases: int, needs_two_operators: bool} */
+    /** @return array{cases: list<array{id: string, title: string, href: string}>, better_result: array{id: string, title: string, href: string}|null, min_cases: int, needs_two_operators: bool} */
     public function options(AgentLesson $lesson, Proposal $proposal, PerimeterData $perimeter, User $reviewer): array
     {
         $caseIds = $this->cases->rows($lesson->id)->pluck('task_item_id');
         $items = Item::query()->withinPerimeter($perimeter)->whereIn('items.id', $caseIds)->get()->keyBy('id');
         $source = Source::query()->useWritePdo()->findOrFail($lesson->source_id);
+        $better = Item::query()->withinPerimeter($perimeter)->whereIn('items.id', DB::table('agent_lesson_outcomes')->useWritePdo()
+            ->where('lesson_id', $lesson->id)->where('outcome', AgentLessonOutcomeEnum::Helped->value)->orderByDesc('recorded_on')
+            ->limit(self::MAX_LISTED_CASES)->pluck('task_item_id'))->orderByDesc('items.id')->first();
+        $record = static fn (Item $item): array => [
+            'id' => $item->id, 'title' => $item->title, 'href' => route('explorer.show', ['item' => $item->id], absolute: false),
+        ];
 
         return [
-            'cases' => array_values($items->sortBy(fn (Item $item): int => (int) $caseIds->search($item->id))->take(self::MAX_LISTED_CASES)->map(fn (Item $item): array => [
-                'id' => $item->id, 'title' => $item->title, 'href' => route('explorer.show', ['item' => $item->id], absolute: false),
-            ])->all()),
+            'cases' => array_values($items->sortBy(fn (Item $item): int => (int) $caseIds->search($item->id))->take(self::MAX_LISTED_CASES)->map($record)->all()),
+            'better_result' => $better === null ? null : $record($better),
             'min_cases' => self::MIN_CASES,
             'needs_two_operators' => $this->publishing->hasAlternativeReviewer($reviewer, $proposal, $source, Item::query()->useWritePdo()->find($lesson->item_id), null),
         ];

@@ -78,12 +78,13 @@ final readonly class AgentLessonCaseService
      * with a retired application key, counts as none and never as another person.
      *
      * @param  Collection<int, \stdClass>  $cases
+     * @param  Collection<int, int>|null  $operators  Those of the organisation, already read for a list of lessons.
      */
-    public function operatorCount(AgentLesson $lesson, Collection $cases): int
+    public function operatorCount(AgentLesson $lesson, Collection $cases, ?Collection $operators = null): int
     {
         $known = $cases->pluck('operator_key')->filter()->unique();
 
-        return $this->operators($lesson->organisation_id)
+        return ($operators ?? $this->operators($lesson->organisation_id))
             ->filter(fn (int $userId): bool => $known->intersect($this->operatorKeys($lesson->id, $userId))->isNotEmpty())->count();
     }
 
@@ -111,8 +112,15 @@ final readonly class AgentLessonCaseService
     /** Adds one outcome. False when this task record already counts for the lesson. */
     public function record(string $lessonId, string $taskItemId, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId, ?string $session, ?string $day = null): bool
     {
-        if ($outcome === AgentLessonOutcomeEnum::Repeated
+        if ($outcome !== AgentLessonOutcomeEnum::NewMistake
             && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId)->sharedLock()->exists()) {
+            return false;
+        }
+        // One task cannot both repeat the mistake and avoid it. The mistake wins, whichever report comes first.
+        $sameTask = DB::table('agent_lesson_outcomes')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId);
+        if ($outcome === AgentLessonOutcomeEnum::Repeated) {
+            $sameTask->where('outcome', AgentLessonOutcomeEnum::Helped->value)->delete();
+        } elseif ($outcome === AgentLessonOutcomeEnum::Helped && $sameTask->where('outcome', AgentLessonOutcomeEnum::Repeated->value)->sharedLock()->exists()) {
             return false;
         }
 
@@ -166,7 +174,7 @@ final readonly class AgentLessonCaseService
     /**
      * What became of one published lesson, as counts only. No rate: that needs the task totals of the product report.
      *
-     * @return array{approved_at: string|null, deliveries: int, repeats: int, new_mistakes: int}
+     * @return array{approved_at: string|null, deliveries: int, helped: int, repeats: int, new_mistakes: int}
      */
     public function history(AgentLesson $lesson): array
     {
@@ -177,6 +185,7 @@ final readonly class AgentLessonCaseService
             'approved_at' => $lesson->approved_at?->toIso8601String(),
             // shortcut: brain_item_days is pruned after 25 months, keep a total on the lesson if one lives longer.
             'deliveries' => (int) DB::table('brain_item_days')->where('item_id', $lesson->item_id)->sum('lesson_deliveries'),
+            'helped' => (int) ($outcomes[AgentLessonOutcomeEnum::Helped->value] ?? 0),
             'repeats' => (int) ($outcomes[AgentLessonOutcomeEnum::Repeated->value] ?? 0),
             'new_mistakes' => (int) ($outcomes[AgentLessonOutcomeEnum::NewMistake->value] ?? 0),
         ];
@@ -188,12 +197,23 @@ final readonly class AgentLessonCaseService
      */
     public function rows(string $lessonId, bool $isLocking = false): Collection
     {
-        return DB::table('agent_lesson_occurrences')->useWritePdo()->where('lesson_id', $lessonId)
-            ->when($isLocking, fn ($query) => $query->sharedLock())->get(['task_item_id', 'operator_key', 'recorded_on'])
-            ->concat(DB::table('agent_lesson_outcomes')->useWritePdo()->where('lesson_id', $lessonId)
+        return $this->rowsOf([$lessonId], $isLocking)->get($lessonId) ?? new Collection;
+    }
+
+    /**
+     * @param  list<string>  $lessonIds
+     * @return Collection<string, Collection<int, \stdClass>> The rows of each lesson that has any, by lesson ID.
+     */
+    public function rowsOf(array $lessonIds, bool $isLocking = false): Collection
+    {
+        $columns = ['lesson_id', 'task_item_id', 'operator_key', 'recorded_on'];
+
+        return DB::table('agent_lesson_occurrences')->useWritePdo()->whereIn('lesson_id', $lessonIds)
+            ->when($isLocking, fn ($query) => $query->sharedLock())->get($columns)
+            ->concat(DB::table('agent_lesson_outcomes')->useWritePdo()->whereIn('lesson_id', $lessonIds)
                 ->where('outcome', AgentLessonOutcomeEnum::Repeated->value)
-                ->when($isLocking, fn ($query) => $query->sharedLock())->get(['task_item_id', 'operator_key', 'recorded_on']))
-            ->unique('task_item_id')->sortByDesc('recorded_on')->values();
+                ->when($isLocking, fn ($query) => $query->sharedLock())->get($columns))
+            ->groupBy('lesson_id')->map(static fn (Collection $rows): Collection => $rows->unique('task_item_id')->sortByDesc('recorded_on')->values());
     }
 
     /**
@@ -213,8 +233,8 @@ final readonly class AgentLessonCaseService
         }
     }
 
-    /** @return Collection<int, int> */
-    private function operators(string $organisationId): Collection
+    /** @return Collection<int, int> The user IDs of the people in the organisation. */
+    public function operators(string $organisationId): Collection
     {
         return Principal::query()->useWritePdo()->where('organisation_id', $organisationId)->where('type', Principal::HUMAN_TYPE)
             ->whereNotNull('user_id')->toBase()->pluck('user_id')->map(static fn (mixed $userId): int => (int) $userId)->values();

@@ -32,6 +32,7 @@ use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonDecisionService;
 use App\Services\AgentLessonDraftGroupService;
 use App\Services\AgentLessonEndingService;
+use App\Services\AgentLessonReadinessService;
 use App\Services\AgentLessonRecallService;
 use App\Services\AgentLessonReviewTimerService;
 use App\Services\AgentLessonService;
@@ -81,6 +82,7 @@ final class ProposalsController extends Controller
         private readonly AgentLessonDecisionService $lessonDecisions,
         private readonly ReviewDecisionSetService $decisionSets,
         private readonly AgentLessonCaseService $lessonCases,
+        private readonly AgentLessonReadinessService $readiness,
     ) {}
 
     public function index(IndexBrainProposalsRequest $request): Response
@@ -107,6 +109,9 @@ final class ProposalsController extends Controller
             'similarLessonCounts' => $perimeter !== null && $status === ProposalStatusEnum::Open && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
                 ? $this->lessonGroups->similarCounts($perimeter)
                 : [],
+            'readyLessons' => $perimeter !== null && $person instanceof User && $status === ProposalStatusEnum::Open && $request->lessonFilter() !== false && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
+                ? $this->readyLessons($perimeter, $person)
+                : [],
             'leftOut' => $perimeter === null ? [] : $this->decisionSets->leftOut($perimeter, $request->session()->get(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, [])),
             'pagination' => ['previous' => $page?->previousPageUrl(), 'next' => $page?->nextPageUrl()],
             'hasPerimeter' => $perimeter !== null,
@@ -116,6 +121,20 @@ final class ProposalsController extends Controller
             'nativePolicyRequests' => $perimeter === null || ! $person instanceof User ? [] : $policy->policyRequests($perimeter, $person),
             'publishingScopeId' => $perimeter?->scopeId,
         ]);
+    }
+
+    /** @return list<array{proposal_id: string, takeaway: string, product_name: string, cases: int, helped: int, repeats: int, new_mistakes: int}> */
+    private function readyLessons(PerimeterData $perimeter, User $person): array
+    {
+        return array_values(array_map(static fn (array $ready): array => [
+            'proposal_id' => $ready['lesson']->proposal_id,
+            'takeaway' => app(ProposalTextScanService::class)->visible($ready['lesson']->takeaway),
+            'product_name' => $ready['product_name'],
+            'cases' => count($ready['cases']),
+            'helped' => count($ready['better_results']),
+            'repeats' => $ready['repeats'],
+            'new_mistakes' => $ready['new_mistakes'],
+        ], $this->readiness->ready($perimeter, $person)));
     }
 
     /**

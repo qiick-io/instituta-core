@@ -9,4 +9,6 @@ enum AgentLessonOutcomeEnum: string
 {
     case Repeated = 'repeated';
     case NewMistake = 'new_mistake';
+    /** The lesson arrived first, was followed, and the mistake stayed away. */
+    case Helped = 'helped';
 }

@@ -273,7 +273,7 @@ The goal is a median at least 30% below the manual baseline. Read the sample siz
 
 #### When the same mistake returns
 
-Tell your agents: "If a mistake covered by a published lesson happens again, report it with `instituta_feedback`, `kind: lesson_outcome` and the path of the task record." The [contract](CONTRACTS.md#313-instituta_feedback--post-gaps) lists the fields. An agent that never received the lesson usually submits a new draft instead. Its review page then lists published lessons about a similar situation. Choose **Reject and count as a repeat** when it is the same mistake. The draft's tasks move to the published lesson.
+Tell your agents: "If a mistake covered by a published lesson happens again, report it with `instituta_feedback`, `kind: lesson_outcome` and the path of the task record." The [contract](CONTRACTS.md#313-instituta_feedback--post-gaps) lists the fields. Add: "If a lesson you received kept you from the mistake, report the outcome `helped`." An agent that never received the lesson usually submits a new draft instead. Its review page then lists published lessons about a similar situation. Choose **Reject and count as a repeat** when it is the same mistake. The draft's tasks move to the published lesson.
 
 ```bash
 php artisan instituta:lesson-effect <product-uuid>
@@ -285,7 +285,7 @@ The report divides repeated mistakes by all tasks of the same activity, over equ
 - New mistakes that followed a lesson.
 - How lessons ended, and the share with three or more cases that ended as a rule or a fix within 30 days.
 
-For one lesson, open its proposal. **History** shows whether agents receive it now, when it was approved, how often it was delivered, and how many repeats and new mistakes were reported. These are counts, not rates, and they name nobody.
+For one lesson, open its proposal. **History** shows whether agents receive it now, when it was approved, how often it was delivered, how often agents reported that it helped, and how many repeats and new mistakes were reported. These are counts, not rates, and they name nobody.
 
 Lessons submitted by hand or drafted before this version have no baseline, because nothing counted their cases before approval. For other lessons, cases before approval are counted only from the first draft on, so the earlier rate can be too low. The periods compare different tasks, and a change in reporting changes the rate. For stronger evidence, use the [paired replays](../evals/README.md#lesson-replays). No report has a breakdown by person.
 
@@ -295,11 +295,23 @@ A lesson is temporary. It should end as a rule, as a fix, or by expiring. Open t
 
 | Choice | Use it when | What you need |
 | --- | --- | --- |
-| **A rule replaces it** | The advice should hold every time | The published rule in effect for this product, at least three separate cases and the task record of one better result |
 | **The cause is fixed** | A script, form or help article was corrected | A note on what was fixed, and the corrected entry if it is in Instituta |
+| **A rule replaces it** | The advice should hold every time | The published rule in effect for this product, at least three separate cases and the task record of one better result |
 | **It contradicts a rule** | The rule and the lesson disagree | The rule. This opens a contradiction under **Gaps** and leaves the lesson as it is |
 
-Write and publish the rule yourself first, in the normal workflow. Instituta never turns lesson text into a rule. The rule must govern the lesson's product. A company or fleet rule from a Git source counts too, unless this product overrides it. A rule with a later effective date or further conditions does not count yet, and neither does any rule while the context is frozen. Open each case and the better result before you confirm.
+**Lessons ready to end** at the top of **Review → Proposals** lists the lessons that have at least three separate cases and one task in which an agent reported that the lesson helped. Each line shows these counts and two buttons:
+
+1. **Fix the cause** is the first choice. A CI check, a helper or a safer default needs no one to remember it. Fix it, then close the lesson with a note.
+2. **Promote to a rule** is for advice that nothing can enforce. Prefer a few good rules.
+
+Your agent sees the same list if its key has **Review with your agent (MCP tools)**. Ask it:
+
+- "Which lessons are ready to end? Can we fix the cause?"
+- "Write the rule for the first one and open a pull request."
+
+Instituta gives the agent the lesson, its evidence and a suggested place for the rule. The agent writes the rule as a pull request in your Git source, and you review and merge it. Without a Git source that holds rules, the agent proposes the rule in Instituta and you approve it.
+
+The rule must be approved and published first, in the normal workflow. After a merge, wait for the next sync. Then close the lesson and name the rule. Instituta never turns lesson text into a rule. The rule must govern the lesson's product. A company or fleet rule from a Git source counts too, unless this product overrides it. A rule with a later effective date or further conditions does not count yet, and neither does any rule while the context is frozen. The form fills in the newest better result that an agent reported. Open it and each case before you confirm.
 
 If another reviewer is eligible, the cases must come from at least two operators. An operator is the person who issued the reporting key, so several keys of one person count once. As the only eligible reviewer you can close the lesson with cases from one operator, and the record says so.
 

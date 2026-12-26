@@ -1581,7 +1581,7 @@
                         "contradicts_rule": "It contradicts a rule"
                     },
                     "help": {
-                        "promoted_to_rule": "Write and publish the rule in the normal workflow first. The lesson then links to it and is no longer delivered. You cannot reopen it.",
+                        "promoted_to_rule": "First ask whether the cause can be fixed instead. The rule is written and approved in the normal workflow. The lesson then links to it and is no longer delivered. You cannot reopen it.",
                         "fixed_at_source": "For example, a corrected script or help article. The lesson is no longer delivered. You cannot reopen it.",
                         "contradicts_rule": "This reports a contradiction under Gaps and leaves the lesson as it is. The rule applies meanwhile. Suspend recall if the lesson could mislead."
                     },
@@ -1597,7 +1597,7 @@
                     "openCaseLabel": "Open {{title}}",
                     "improvement": "Task record of one better result: ID, stable key or path",
                     "improvementHelp": "A later task where following the lesson helped. It cannot be one of the cases.",
-                    "verified": "I checked the better result in its record, and a person wrote the rule.",
+                    "verified": "I checked the better result in its record, and a person approved the rule.",
                     "note": "Note (optional)",
                     "fixNote": "What was fixed",
                     "close": "Close lesson",
@@ -1608,7 +1608,8 @@
                     },
                     "soleReviewer": "Closed by the only eligible reviewer, without the requirement of a second operator.",
                     "how": "How it ends",
-                    "description": "Record what replaces this lesson, or report that it contradicts a rule."
+                    "description": "Record what replaces this lesson, or report that it contradicts a rule.",
+                    "reported": "An agent reported this one. Open and check it:"
                 },
                 "repeats": {
                     "title": "Published lessons about a similar situation",
@@ -1639,9 +1640,30 @@
                     "proposed": "Proposed",
                     "approved": "Approved",
                     "deliveries": "Times delivered to agents",
+                    "helped": "Helped, as agents reported",
                     "repeats": "Repeats reported",
                     "newMistakes": "New mistakes reported",
                     "technical": "Technical details"
+                },
+                "ready": {
+                    "title": "Lessons ready to end",
+                    "description": "These lessons came up in at least three separate cases, and agents reported that they helped. Fix the cause if you can. Otherwise a rule can replace the lesson.",
+                    "cases_one": "{{count}} case",
+                    "cases_other": "{{count}} cases",
+                    "helped_one": "helped {{count}} time",
+                    "helped_other": "helped {{count}} times",
+                    "repeats_one": "mistake came back {{count}} time",
+                    "repeats_other": "mistake came back {{count}} times",
+                    "newMistakes_one": "{{count}} new mistake",
+                    "newMistakes_other": "{{count}} new mistakes",
+                    "end": {
+                        "fixed_at_source": "Fix the cause",
+                        "promoted_to_rule": "Promote to a rule"
+                    },
+                    "endLabel": {
+                        "fixed_at_source": "Fix the cause: {{takeaway}}",
+                        "promoted_to_rule": "Promote to a rule: {{takeaway}}"
+                    }
                 }
             },
             "citationsHeading": "Cited sources",
