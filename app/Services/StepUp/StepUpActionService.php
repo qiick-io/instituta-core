@@ -16,6 +16,7 @@ use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Rules\RecordIdRule;
 use App\Services\AgentLessonService;
 use App\Services\BrowserSessionService;
 use App\Services\LessonReviewScopeService;
@@ -340,17 +341,17 @@ final class StepUpActionService
         $bound = collect($request->route()?->parameters() ?? []);
         $organisationId = getPermissionsTeamId();
         $target = $request->route('user');
-        $acted = $request->routeIs('groups.bulk-actions') ? array_values(array_filter((array) $request->input('ids', []), is_scalar(...))) : [];
+        $submittedIds = static fn (string $field): array => array_values(array_filter(array_map(RecordIdRule::parse(...), (array) $request->input($field, []))));
 
         return $this->accessBinding(
             groupIds: [
                 ...$bound->whereInstanceOf(UserGroup::class)->map->getKey()->all(),
-                ...array_filter((array) $request->input('group_ids', []), is_numeric(...)),
-                ...($acted === [] ? [] : UserGroup::withTrashed()->whereIn('public_id', array_map(strval(...), $acted))->pluck('id')->all()),
+                ...$submittedIds('group_ids'),
+                ...($request->routeIs('groups.bulk-actions') ? $submittedIds('ids') : []),
             ],
             roleIds: [
                 ...$bound->whereInstanceOf(Role::class)->map->getKey()->all(),
-                ...array_filter((array) $request->input('role_ids', []), is_numeric(...)),
+                ...$submittedIds('role_ids'),
             ],
             roleNames: array_values(array_filter((array) $request->input('roles', []), is_string(...))),
             organisationId: is_string($organisationId) ? $organisationId : null,

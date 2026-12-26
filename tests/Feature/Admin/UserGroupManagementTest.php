@@ -9,6 +9,7 @@ use App\Models\Organisation;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Services\Authorization\RoleGrantService;
 use App\Services\StepUp\StepUpActionService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
@@ -259,6 +260,71 @@ it('rejects roles the group manager could not grant', function (): void {
         ->assertSessionHasErrors('ids');
 
     expect($superAdminGroup->fresh()?->trashed())->toBeFalse();
+});
+
+it('accepts only integer IDs in bulk group actions, and checks and changes the same groups', function (string $action, mixed $id, string $errorField): void {
+    [$manager, $organisationId] = groupManager(allGroupPermissions());
+    // ID 1 is what a lenient cast makes of true or a nested array.
+    $group = UserGroup::factory()->create(['id' => 1, 'organisation_id' => $organisationId]);
+    writeGroupFixture($group, fn () => $group->roles()->sync([Role::findByName(RoleEnum::SuperAdmin->value)->id]));
+
+    if ($action !== 'delete') {
+        writeGroupFixture($group, fn () => $group->delete());
+    }
+
+    $this->actingAs($manager)
+        ->postJson(route('groups.bulk-actions'), ['action' => $action, 'ids' => [$id]])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors($errorField);
+
+    expect(UserGroup::withTrashed()->find(1)?->trashed())->toBe($action !== 'delete');
+})->with(['delete', 'restore', 'force_delete'])->with([
+    'integer' => [1, 'ids'],
+    'digits' => ['1', 'ids'],
+    'true' => [true, 'ids.0'],
+    'false' => [false, 'ids.0'],
+    'float' => [1.5, 'ids.0'],
+    'decimal string' => ['1.0', 'ids.0'],
+    'nested array' => [[1], 'ids.0'],
+    'null' => [null, 'ids.0'],
+    'empty string' => ['', 'ids.0'],
+]);
+
+it('refuses a whole bulk group action when one ID is not an integer', function (): void {
+    [$manager, $organisationId] = groupManager(allGroupPermissions());
+    $group = UserGroup::factory()->create(['organisation_id' => $organisationId]);
+
+    $this->actingAs($manager)
+        ->postJson(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$group->id, true]])
+        ->assertJsonValidationErrors('ids.1');
+    expect($group->fresh()?->trashed())->toBeFalse();
+
+    $this->postJson(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [(string) $group->id]])->assertRedirect();
+    expect($group->fresh()?->trashed())->toBeTrue();
+});
+
+it('refuses non-integer group and role IDs in the user and group forms', function (mixed $id): void {
+    $organisation = Organisation::factory()->create();
+    $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value, $organisation->id));
+    $target = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value, $organisation->id);
+
+    $this->putJson(route('users.update', $target), ['group_ids' => [$id]])->assertJsonValidationErrors('group_ids.0');
+    $this->postJson(route('groups.store'), ['name' => 'Content', 'role_ids' => [$id]])->assertJsonValidationErrors('role_ids.0');
+    expect(app(RoleGrantService::class)->canGrantGroups(User::factory()->create(), [$id]))->toBeFalse();
+})->with(['true' => [true], 'decimal string' => ['1.0'], 'nested array' => [[1]], 'null' => [null]]);
+
+it('refuses a bulk proof once a named group grants other roles', function (): void {
+    $organisation = Organisation::factory()->create();
+    $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin, $organisation->id));
+    $group = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
+    $this->withoutAutomaticIdentityConfirmation();
+    $request = fn (array $headers = []) => $this->postJson(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$group->id]], $headers);
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($request()->assertStatus(423)->json('context'))['proof']];
+
+    DB::table('user_group_role')->insert(['user_group_id' => $group->id, 'role_id' => Role::findByName(RoleEnum::Reader->value)->id, 'created_at' => now(), 'updated_at' => now()]);
+
+    $request($proof)->assertStatus(423);
+    expect($group->fresh()?->trashed())->toBeFalse();
 });
 
 it('assigns user groups from the user form', function (): void {

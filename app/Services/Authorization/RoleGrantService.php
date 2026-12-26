@@ -7,6 +7,7 @@ namespace App\Services\Authorization;
 use App\Enums\RoleEnum;
 use App\Models\Role;
 use App\Models\User;
+use App\Rules\RecordIdRule;
 use Illuminate\Database\Eloquent\Collection;
 use Spatie\Permission\Models\Permission;
 
@@ -73,16 +74,23 @@ class RoleGrantService
 
     /**
      * Whether the actor may grant every role the given user groups carry (trashed groups
-     * included): joining a group grants its roles, so it follows the same rule.
+     * included): joining a group grants its roles, so it follows the same rule. A list with an
+     * unreadable ID is refused, so the check never covers fewer groups than the write.
      *
      * @param  array<int, mixed>  $groupIds
      */
     public function canGrantGroups(User $actor, array $groupIds): bool
     {
+        $ids = RecordIdRule::parseList($groupIds);
+
+        if ($ids === null) {
+            return false;
+        }
+
         $groupRoleIds = Role::query()
             ->whereIn('id', fn ($query) => $query->select('role_id')
                 ->from('user_group_role')
-                ->whereIn('user_group_id', array_map(intval(...), array_filter($groupIds, is_numeric(...)))))
+                ->whereIn('user_group_id', $ids))
             ->pluck('id')
             ->map(intval(...))
             ->all();
