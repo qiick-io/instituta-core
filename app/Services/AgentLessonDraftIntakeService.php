@@ -29,8 +29,6 @@ use Normalizer;
  */
 final readonly class AgentLessonDraftIntakeService
 {
-    public const int MAX_OPEN_PER_SUBMITTER = 5;
-
     public const int MAX_OCCURRENCES = 100;
 
     private const string WIDER_LIMIT_REACHED = 'No more lesson drafts can be opened with this connection for now.';
@@ -175,7 +173,7 @@ final readonly class AgentLessonDraftIntakeService
                 ->when($key->created_by !== null, static fn (Builder $query): Builder => $query->orWhereIn('api_key_id', ApiKey::query()->where('created_by', $key->created_by)->select('id'))));
 
         $daily = $dailyLimit ?? $this->lessons->dailyDraftLimit($organisationId, $productId);
-        [$perPerson, $perOrganisation] = app(AgentLessonSettingsService::class)->sharedDraftLimits($organisationId);
+        [$perPerson, $perOrganisation, $openLimit] = app(AgentLessonSettingsService::class)->sharedDraftLimits($organisationId);
 
         // A key for one product or client must not learn how active the rest of the organisation is.
         $isOrganisationKey = $key->scope_type === ScopeTypeEnum::Organisation;
@@ -191,7 +189,7 @@ final readonly class AgentLessonDraftIntakeService
 
         $problem = match (true) {
             (int) $counts->by_connection >= $daily => 'This connection reached its limit of '.$daily.' lesson drafts in 24 hours for this product.',
-            (int) $counts->open_by_issuer >= self::MAX_OPEN_PER_SUBMITTER => 'The limit of '.self::MAX_OPEN_PER_SUBMITTER.' open lesson drafts for this product is reached. A person has to review some first.',
+            (int) $counts->open_by_issuer >= $openLimit => 'The limit of '.$openLimit.' open lesson drafts for this product is reached. A person has to review some first.',
             (int) $counts->by_issuer >= $perPerson => $describe('The person who created this connection reached their share of '.$perPerson.' lesson drafts in 24 hours, across all their connections and products.'),
             (int) $counts->by_organisation >= $perOrganisation => $describe('The organisation reached its limit of '.$perOrganisation.' lesson drafts in 24 hours.'),
             default => null,

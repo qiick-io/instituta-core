@@ -112,7 +112,7 @@ class InstitutaContextTool extends Tool
                 'citation' => $schema->object()->required(),
                 'token_estimate' => $schema->integer()->required(),
             ]))->description('Always present. When it is empty, lessons_reason says why.')->required(),
-            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Only with an empty lessons list. none_matched: no approved lesson matches that this session has not received yet. budget_used: one matches, but the pack has no room, so send a larger budget. product_required: send product_id. recall_off: the product does not show lessons to agents. not_permitted: the folders, areas or activity of this key exclude them.'),
+            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Only with an empty lessons list. none_published: no approved lesson in this product snapshot, for a product connection that can read the entire product. none_matched: no approved lesson can be delivered for this call. budget_used: one matches, but the pack has no room, so send a larger budget. product_required: send product_id. recall_off: the product does not show lessons to agents. not_permitted: the folders, areas or activity of this key exclude them.'),
             'agent_duties' => $schema->object([
                 'propose_lesson_after' => $schema->array()->items($schema->string()->enum(AgentLessonSignalEnum::class))->required(),
                 'how' => $schema->string()->required(),

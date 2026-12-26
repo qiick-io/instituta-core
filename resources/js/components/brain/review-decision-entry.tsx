@@ -213,7 +213,12 @@ export function ReviewDecisionEntry({
             asChild
         >
             <li>
-                <div className="flex items-start gap-3 py-3">
+                <div
+                    className={cn(
+                        'flex items-start gap-3',
+                        entry.kind === 'gap' ? 'py-1.5' : 'py-3',
+                    )}
+                >
                     {onTickedChange ? (
                         <Checkbox
                             id={checkboxId}

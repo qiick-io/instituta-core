@@ -23,7 +23,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Exact item and section reads share the same snapshot and access checks.
  */
 #[Name('instituta_read')]
-#[Description('Read by exact item UUID, canonical URI, stable key, or path. Pass id for a whole item, id and anchor for one section, or sections for a batch of up to 20. Use session or as_of to pin reads. Missing or inaccessible content is returned identically.')]
+#[Description('Read by exact item UUID, canonical URI, stable key, or path. Pass id for a whole item, id and anchor for one section, or sections for a batch of up to 20. Use session or as_of to pin reads. Parent sections list child anchors. A wrong anchor lists available anchors when the note can be read.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -60,11 +60,13 @@ class InstitutaReadTool extends Tool
                 'response_token_estimate' => $schema->integer(),
             ])->nullable(),
             'section' => $schema->object($this->sectionOutputSchema($schema))->nullable(),
+            'available_anchors' => $schema->array()->items($schema->string()),
             'sections' => $schema->array()->items($schema->object([
                 'item' => $schema->string()->required(),
                 'anchor' => $schema->string()->required(),
                 'section' => $schema->object($this->sectionOutputSchema($schema)),
                 'error' => $schema->string()->enum(['not_found']),
+                'available_anchors' => $schema->array()->items($schema->string()),
             ])),
         ];
     }
@@ -75,6 +77,7 @@ class InstitutaReadTool extends Tool
         return [
             'id' => $schema->string()->required(),
             'anchor' => $schema->string()->required(),
+            'child_anchors' => $schema->array()->items($schema->string()),
             'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
             'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
             'status' => $schema->string()->required(),
@@ -108,6 +111,7 @@ class InstitutaReadTool extends Tool
                 $this->brain->apiKey(),
                 $requestedSections,
                 $snapshot,
+                shouldIncludeAnchors: true,
             ));
         }
 
@@ -117,6 +121,6 @@ class InstitutaReadTool extends Tool
 
         return $this->brain->readSnapshot($request, fn ($snapshot): array => $anchor === null
             ? ['item' => $this->brain->contract()->get($this->brain->perimeter(), $this->brain->apiKey(), $reference, $snapshot, isMarkdownOnly: $format === 'markdown')]
-            : ['section' => $this->brain->contract()->getSection($this->brain->perimeter(), $this->brain->apiKey(), $reference, $anchor, $snapshot)]);
+            : $this->brain->contract()->getSectionResponse($this->brain->perimeter(), $this->brain->apiKey(), $reference, $anchor, $snapshot));
     }
 }

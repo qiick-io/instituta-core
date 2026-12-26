@@ -178,6 +178,35 @@ it('offers a whole-item read with Markdown as the only section text representati
     expect($default)->toHaveKeys(['body', 'markdown', 'blocks']);
 });
 
+it('offers child and recovery anchors only for readable MCP section requests', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $item = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id, 'product_id' => $seed['product']->id,
+    ]);
+    foreach (['parent', 'parent/child', 'other'] as $position => $anchor) {
+        ItemSection::factory()->for($item)->create(['anchor' => $anchor, 'position' => $position]);
+    }
+    $read = fn (array $arguments): TestResponse => mcpHttpCall($seed['plain'], 'tools/call', [
+        'name' => 'instituta_read', 'arguments' => $arguments,
+    ])->assertOk()->assertJsonPath('result.isError', false);
+
+    $read(['id' => $item->id, 'anchor' => 'parent'])->assertJsonPath('result.structuredContent.section.child_anchors', ['parent/child']);
+    $read(['id' => $item->id, 'anchor' => 'typo'])->assertJsonPath('result.structuredContent.section', null)
+        ->assertJsonPath('result.structuredContent.available_anchors', ['parent', 'parent/child', 'other']);
+
+    $other = Item::factory()->create();
+    ItemSection::factory()->for($other)->create(['anchor' => 'hidden-anchor']);
+    $read(['sections' => [
+        ['item' => $item->id, 'anchor' => 'parent'], ['item' => $item->id, 'anchor' => 'typo'], ['item' => $other->id, 'anchor' => 'typo'],
+    ]])->assertJsonPath('result.structuredContent.sections.0.section.child_anchors', ['parent/child'])
+        ->assertJsonPath('result.structuredContent.sections.1.available_anchors', ['parent', 'parent/child', 'other'])
+        ->assertJsonPath('result.structuredContent.sections.2.error', 'not_found')
+        ->assertJsonMissingPath('result.structuredContent.sections.2.available_anchors')->assertDontSee('hidden-anchor');
+    $read(['id' => $other->id, 'anchor' => 'typo'])->assertJsonPath('result.structuredContent.section', null)
+        ->assertJsonMissingPath('result.structuredContent.available_anchors');
+});
+
 it('reads and retrieves both indexed sections under code-only headings', function (): void {
     config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
     $seed = seedOwnerKey();

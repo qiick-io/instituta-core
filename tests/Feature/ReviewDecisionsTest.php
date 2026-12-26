@@ -386,6 +386,25 @@ it('confirms a mixed set once and leaves unticked entries open', function (): vo
         ->where('decisionSet.state', 'confirmed')->where('decisionSet.entries.0.result', 'applied')->where('decisionSet.entries.0.label', 'faq/refunds.md'));
 });
 
+it('dismisses 94 gaps in one decision set and keeps high-risk proposals separate', function (): void {
+    $decisions = collect(range(1, 94))->mapWithKeys(fn (int $number): array => [openGap('Gap '.$number)->id => 'dismiss'])->all();
+    $high = openProposal('high.md', "# Note\n\nsudo reboot");
+    expect(prepareSet([$high->id => 'approve', ...$decisions])['refused'])->toBe([
+        ['proposal_id' => $high->id, 'gap_id' => null, 'reason' => 'high_risk_alone'],
+    ]);
+
+    $prepared = prepareSet($decisions);
+    expect($prepared['state'])->toBe('waiting')->and($prepared['entries'])->toHaveCount(94)
+        ->and(GapReport::query()->where('status', GapReportStatusEnum::Open)->count())->toBe(94);
+    gapReviewer($this->owner);
+    $this->get($prepared['confirm_url'])->assertInertia(fn (Assert $page) => $page->has('decisionSet.entries', 94));
+
+    confirmSet($prepared['decision_set_id'])->assertRedirect();
+    expect(GapReport::query()->where('status', GapReportStatusEnum::Dismissed)->count())->toBe(94)
+        ->and(Activity::query()->where('event', 'review.decisions_confirmed')->count())->toBe(1)
+        ->and($high->fresh()->status)->toBe(ProposalStatusEnum::Open);
+});
+
 it('accepts a confirmation only from the signed-in person with a second factor', function (): void {
     $proposal = openProposal('a.md');
     $set = ReviewDecisionSet::query()->findOrFail(prepareSet([$proposal->id => 'approve'])['decision_set_id']);

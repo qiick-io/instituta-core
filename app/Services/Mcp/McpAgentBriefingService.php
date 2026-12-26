@@ -99,7 +99,7 @@ final readonly class McpAgentBriefingService
                 'how' => $signals === [] ? self::LESSON_ON_REQUEST : self::LESSON_DUTY,
                 'limits' => [
                     'drafts_per_day' => $settings->dailyDraftLimit,
-                    'open_drafts' => AgentLessonDraftIntakeService::MAX_OPEN_PER_SUBMITTER,
+                    'open_drafts' => $settings->openDraftLimit,
                 ],
             ];
         });
