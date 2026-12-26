@@ -39,7 +39,7 @@ final readonly class BrainItemUsageService
         $hasFullHistory = is_string($measuredSince) && $measuredSince <= $from->toDateString();
         $neverRead = $hasFullHistory
             ? $items->clone()->where('items.status', ItemStatusEnum::Active->value)->where('items.created_at', '<=', $from)
-                ->whereNotIn('items.id', $counts->clone()->where('read_hits', '>', 0)->select('item_id'))
+                ->whereNotExists($history->clone()->whereColumn('brain_item_days.item_id', 'items.id')->where('read_hits', '>', 0))
                 ->orderBy('items.title')->orderBy('items.id')->limit(self::LIST_LIMIT)->get(['items.id', 'items.title'])->all()
             : null;
 

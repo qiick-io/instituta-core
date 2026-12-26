@@ -97,13 +97,15 @@ it('ranks per-item reads and omissions without exposing items outside the connec
         ...$scope, 'title' => $title, 'visibility' => $visibility, 'created_at' => now()->subDays(20),
     ]);
     $read = $item('Opened guidance');
+    $readBefore = $item('Earlier guidance');
     $omitted = $item('Deferred guidance');
     $hidden = $item('Hidden guidance', VisibilityEnum::Restricted);
     foreach ([now()->subDays(10), now()] as $when) {
         usageCall(['tool_or_endpoint' => 'instituta_get', 'sections' => [$read->id => [''], $hidden->id => ['']], 'called_at' => $when]);
     }
+    usageCall(['tool_or_endpoint' => 'instituta_get', 'sections' => [$readBefore->id => ['']], 'called_at' => now()->subDays(10)]);
     usageCall(['omitted_item_ids' => [$omitted->id, $hidden->id], 'called_at' => now()]);
-    expect(rollUpUsage())->toBe(3)->and(rollUpUsage())->toBe(0);
+    expect(rollUpUsage())->toBe(4)->and(rollUpUsage())->toBe(0);
 
     $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Owner);
     $key = app(CreateApiKeyAction::class)->execute(

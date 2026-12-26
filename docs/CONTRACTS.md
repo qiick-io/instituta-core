@@ -554,7 +554,7 @@ It takes `view` (`usage` or `items`), `period_days` (7, 14, 30 or 90, default 14
 `view: items` returns `period`, `measured_since` (the first recorded exact read of a visible item) and `first_omission_on` (the first recorded omission of a visible item). Its three lists hold up to 20 items each. A product selector limits the lists to items stored in that product. Each item must be readable by the current connection.
 
 - `most_read` ranks `{id, title, count}` by whole-item and section reads during the period.
-- `never_read` lists `{id, title}` for active items that predate the period and had no reads during it. The list is null if the whole period was not measured.
+- `never_read` lists `{id, title}` for active items that predate the period and have no reads in retained history. The list is null if the whole period was not measured.
 - `most_omitted` ranks `{id, title, count}` by contexts that deferred material from each item. A context records up to 100 distinct omissions, one per item. Calls from before omission recording contribute no omissions.
 
 ### 3.13.5 `instituta_reviews` and `instituta_review_prepare`
