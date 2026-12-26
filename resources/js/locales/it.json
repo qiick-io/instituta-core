@@ -1612,7 +1612,7 @@
                         "contradicts_rule": "Contraddice una regola"
                     },
                     "help": {
-                        "promoted_to_rule": "Prima scrivi e pubblica la regola con la procedura normale. La lezione rimanda poi alla regola e non viene più inviata. Non puoi riaprirla.",
+                        "promoted_to_rule": "Chiediti prima se si può correggere la causa. La regola si scrive e si approva con la procedura normale. La lezione rimanda poi alla regola e non viene più inviata. Non puoi riaprirla.",
                         "fixed_at_source": "Per esempio uno script o un articolo di aiuto corretto. La lezione non viene più inviata. Non puoi riaprirla.",
                         "contradicts_rule": "Segnala una contraddizione nelle lacune e lascia la lezione com'è. Nel frattempo vale la regola. Sospendi il richiamo se la lezione può trarre in inganno."
                     },
@@ -1630,7 +1630,7 @@
                     "openCaseLabel": "Apri {{title}}",
                     "improvement": "Scheda di un'attività andata meglio: ID, chiave stabile o percorso",
                     "improvementHelp": "Un'attività successiva in cui seguire la lezione è servito. Non può essere uno dei casi.",
-                    "verified": "Ho verificato il risultato migliore nella sua scheda e la regola è stata scritta da una persona.",
+                    "verified": "Ho verificato il risultato migliore nella sua scheda e una persona ha approvato la regola.",
                     "note": "Nota (facoltativa)",
                     "fixNote": "Che cosa è stato corretto",
                     "close": "Chiudi la lezione",
@@ -1641,7 +1641,8 @@
                     },
                     "soleReviewer": "Chiusa dall'unico revisore possibile, senza il requisito di un secondo operatore.",
                     "how": "Come si chiude",
-                    "description": "Registra che cosa sostituisce questa lezione oppure segnala che contraddice una regola."
+                    "description": "Registra che cosa sostituisce questa lezione oppure segnala che contraddice una regola.",
+                    "reported": "Questa scheda è stata segnalata da un agente. Aprila e controllala:"
                 },
                 "repeats": {
                     "title": "Lezioni pubblicate su una situazione simile",
@@ -1672,9 +1673,34 @@
                     "proposed": "Proposta",
                     "approved": "Approvata",
                     "deliveries": "Invii agli agenti",
+                    "helped": "Utile, secondo gli agenti",
                     "repeats": "Ripetizioni segnalate",
                     "newMistakes": "Nuovi errori segnalati",
                     "technical": "Dettagli tecnici"
+                },
+                "ready": {
+                    "title": "Lezioni pronte da chiudere",
+                    "description": "Queste lezioni sono emerse in almeno tre casi distinti e gli agenti hanno segnalato che sono state utili. Se puoi, correggi la causa. Altrimenti una regola può sostituire la lezione.",
+                    "cases_one": "{{count}} caso",
+                    "cases_many": "{{count}} casi",
+                    "cases_other": "{{count}} casi",
+                    "helped_one": "utile {{count}} volta",
+                    "helped_many": "utile {{count}} volte",
+                    "helped_other": "utile {{count}} volte",
+                    "repeats_one": "errore ripetuto {{count}} volta",
+                    "repeats_many": "errore ripetuto {{count}} volte",
+                    "repeats_other": "errore ripetuto {{count}} volte",
+                    "newMistakes_one": "{{count}} nuovo errore",
+                    "newMistakes_many": "{{count}} nuovi errori",
+                    "newMistakes_other": "{{count}} nuovi errori",
+                    "end": {
+                        "fixed_at_source": "Correggi la causa",
+                        "promoted_to_rule": "Promuovi a regola"
+                    },
+                    "endLabel": {
+                        "fixed_at_source": "Correggi la causa: {{takeaway}}",
+                        "promoted_to_rule": "Promuovi a regola: {{takeaway}}"
+                    }
                 }
             },
             "citationsHeading": "Fonti citate",

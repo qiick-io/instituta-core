@@ -46,6 +46,7 @@ export type LessonRecallStatus =
 export type LessonHistory = {
     approved_at: string | null;
     deliveries: number;
+    helped: number;
     repeats: number;
     new_mistakes: number;
 };
@@ -231,6 +232,10 @@ function LessonHistorySection({
             [
                 t('brain.proposals.lesson.history.deliveries'),
                 formatNumber(history.deliveries),
+            ],
+            [
+                t('brain.proposals.lesson.history.helped'),
+                formatNumber(history.helped),
             ],
             [
                 t('brain.proposals.lesson.history.repeats'),

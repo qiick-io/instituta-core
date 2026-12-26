@@ -72,6 +72,9 @@ it('counts a draft as a repeat and closes the lesson with a rule', function (str
     DB::table('agent_lesson_outcomes')->insert(array_map(fn (string $case): array => [
         'lesson_id' => $lesson->id, 'task_item_id' => $case, 'outcome' => 'repeated', 'delivery' => 'not_delivered', 'recorded_on' => now('UTC')->toDateString(),
     ], array_slice($cases, 0, 2)));
+    DB::table('agent_lesson_outcomes')->insert([
+        'lesson_id' => $lesson->id, 'task_item_id' => $cases[3], 'outcome' => 'helped', 'delivery' => 'delivered_before', 'recorded_on' => now('UTC')->toDateString(),
+    ]);
     $draft = $propose('Quote the eligibility condition.', ['signal' => 'reopened_ticket', 'occurrence_ref' => $cases[2]]);
 
     // The approval above gave the account an authenticator, which ended the earlier confirmation.
@@ -82,6 +85,16 @@ it('counts a draft as a repeat and closes the lesson with a rule', function (str
         ->assertNoAccessibilityIssues()
         ->click('Reject and count as a repeat')
         ->waitForText('Rejected')
+        ->navigate(route('review.proposals.index', absolute: false))
+        ->waitForText('Lessons ready to end')
+        ->assertSee('helped 1 time')
+        ->assertNoAccessibilityIssues()
+        ->screenshot(false, 'lesson-ready-'.$scheme)
+        ->click('Promote to a rule')
+        // The drawer opens with that ending, and the better result an agent reported is filled in.
+        ->waitForText('Separate cases you checked (at least 3)')
+        ->assertValue('#lesson_improvement', $cases[3])
+        ->assertSee('An agent reported this one.')
         ->navigate(route('review.proposals.show', $published, absolute: false))
         ->assertNotPresent('#lesson_ending')
         ->press('Close this lesson')

@@ -51,6 +51,8 @@ export type LessonEnding = {
 
 export type LessonEndingOptions = {
     cases: { id: string; title: string; href: string }[];
+    /** The newest task in which an agent reported that the lesson helped. */
+    better_result: { id: string; title: string; href: string } | null;
     min_cases: number;
     needs_two_operators: boolean;
 };
@@ -67,10 +69,20 @@ type EndingForm = {
 };
 
 const DECISIONS: Decision[] = [
-    'promoted_to_rule',
     'fixed_at_source',
+    'promoted_to_rule',
     'contradicts_rule',
 ];
+
+/** The review list links here with the ending the person chose there. */
+function endingFromUrl(): Decision | '' {
+    const ending =
+        typeof window === 'undefined'
+            ? null
+            : new URLSearchParams(window.location.search).get('ending');
+
+    return DECISIONS.find((decision) => decision === ending) ?? '';
+}
 
 /** How a closed lesson ended, with a link to what replaced it. */
 export function LessonEndingView({ ending }: { ending: LessonEnding }) {
@@ -203,6 +215,20 @@ function PromotionFields({
                 />
                 <FieldDescription id="lesson-improvement-hint">
                     {t('brain.proposals.lesson.ending.improvementHelp')}
+                    {options.better_result &&
+                    data.improvement_ref === options.better_result.id ? (
+                        <>
+                            {' '}
+                            {t('brain.proposals.lesson.ending.reported')}{' '}
+                            <a
+                                href={options.better_result.href}
+                                target="_blank"
+                                rel="noreferrer"
+                            >
+                                {options.better_result.title}
+                            </a>
+                        </>
+                    ) : null}
                 </FieldDescription>
                 <FieldError id="lesson-improvement-error">
                     {errors.improvement_ref}
@@ -249,14 +275,15 @@ export function LessonEndingDrawer({
     options: LessonEndingOptions;
 }) {
     const { t } = useTranslation();
-    const [isOpen, setIsOpen] = useState(false);
+    const [requested] = useState(endingFromUrl);
+    const [isOpen, setIsOpen] = useState(requested !== '');
     const returnFocus = useReturnFocus();
     const drawerBody = useRef<HTMLDivElement>(null);
     const form = useForm<EndingForm>({
-        decision: '',
+        decision: requested,
         reference: '',
         case_ids: [],
-        improvement_ref: '',
+        improvement_ref: options.better_result?.id ?? '',
         is_verified: false,
         note: '',
     });

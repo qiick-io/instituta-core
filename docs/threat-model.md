@@ -58,6 +58,8 @@ An outcome report takes identifiers and fixed values only, so it brings no untru
 | --- | --- |
 | An agent closes a lesson, or turns it into a rule | Endings reject keys, bearer tokens and agents. The rule must already be published through its own human review. The ending stores a link and copies no text |
 | Repeated reports make a false lesson look proven | One task record counts once. The reviewer chooses at least three cases they can read and names a better result, which must be a separate record at its current revision |
+| An agent reports `helped` to push a lesson towards a rule | The report needs a delivery that the server recorded, and only makes the lesson appear as ready to end. A person verifies the better result, and the rule needs its own approval |
+| A lesson steers the agent that writes its rule | The brief marks the text as untrusted evidence and tells the agent to write in its own words. The rule reaches agents only after a person merges the pull request or approves the proposal |
 | One person reports through several keys to look like two operators | Operators are counted by the person who issued the key. An unknown issuer, or a hash from a retired application key, counts as none |
 | A team member claims to be the only reviewer | The server checks for other eligible reviewers under the decision lock. Reviewers count even if they cannot read the lesson's evidence at that moment |
 | A report reveals another client's lesson | A missing, unpublished, closed and inaccessible lesson all return the same error. Counts and case lists show only task records the reviewer can read. A gap hides the citation of a lesson, and an ending hides its note, from people without access to the text behind it |

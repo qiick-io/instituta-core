@@ -33,7 +33,7 @@ final readonly class AgentLessonOutcomeData
         if (array_diff(array_keys($fields), self::FIELDS) !== [] || ! is_string($lessonId) || ! Str::isUuid($lessonId) || $outcome === null
             || ! is_string($session) || ! Str::isUuid($session) || $reference === null
             || ($wasDeliveredFirst !== null && ! is_bool($wasDeliveredFirst))) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'For kind lesson_outcome send only lesson: {lesson_id, outcome (repeated or new_mistake), session, occurrence_ref, was_delivered_first}, and product_id when this connection covers more than one product.');
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'For kind lesson_outcome send only lesson: {lesson_id, outcome (repeated, new_mistake or helped), session, occurrence_ref, was_delivered_first}, and product_id when this connection covers more than one product.');
         }
 
         return new self(strtolower($lessonId), $outcome, strtolower($session), $reference, $wasDeliveredFirst);

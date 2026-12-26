@@ -23,8 +23,8 @@ use App\Services\VaultSnapshotService;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Links a follow-up task to a published lesson: the mistake came back, or the lesson caused a new
- * one. It feeds counts and the review page, and never changes the lesson, its approval or ranking.
+ * Links a follow-up task to a published lesson: the mistake came back, the lesson caused a new one,
+ * or it helped. It feeds counts and the review page, and never changes the lesson, its approval or ranking.
  */
 final readonly class ReportAgentLessonOutcomeAction
 {
@@ -75,9 +75,11 @@ final readonly class ReportAgentLessonOutcomeAction
             $delivery = $this->delivery($report, $lesson->id);
             $isRepeat = $report->outcome === AgentLessonOutcomeEnum::Repeated;
             if ($isRepeat ? $lesson->outcome_kind !== 'mistake' : $delivery !== AgentLessonDeliveryStateEnum::Before) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, $isRepeat
-                    ? 'Only a lesson about a mistake can repeat.'
-                    : 'A lesson can cause a new mistake only after it was delivered in this session.');
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, match ($report->outcome) {
+                    AgentLessonOutcomeEnum::Repeated => 'Only a lesson about a mistake can repeat.',
+                    AgentLessonOutcomeEnum::NewMistake => 'A lesson can cause a new mistake only after it was delivered in this session.',
+                    AgentLessonOutcomeEnum::Helped => 'A lesson can help only after it was delivered in this session.',
+                });
             }
             $taskItemId = $this->intake->taskItemId($perimeter, $report->taskReference);
             if (DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->count() >= AgentLessonCaseService::MAX_OUTCOMES) {
@@ -101,7 +103,7 @@ final readonly class ReportAgentLessonOutcomeAction
         return match ($report->wasDeliveredFirst) {
             true => AgentLessonDeliveryStateEnum::Before,
             false => AgentLessonDeliveryStateEnum::After,
-            null => throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'This session received the lesson. Send was_delivered_first: true if it arrived before the mistake, false if after.'),
+            null => throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'This session received the lesson. Send was_delivered_first: true if it arrived before the mistake or the step it helped with, false if after.'),
         };
     }
 }

@@ -1,0 +1,5 @@
+### Added
+
+- **Lessons ready to end.** **Review → Proposals** and `instituta_reviews` with `type: "ready_to_end"` show published lessons with at least three separate cases and a task in which the lesson helped. Each one comes with its evidence and two endings: fix the cause, which is the first choice, or promote it to a rule. You still close the lesson yourself. [User guide](docs/organising-your-brain.md#closing-a-lesson)
+- **Rule brief for agents.** `instituta_reviews` with `rule_brief_for` gives an agent the lesson, its evidence and a suggested source and path, so that it can write the rule as a pull request. Without a Git source that holds rules, the agent proposes the rule in Instituta. Instituta writes no rule, and a person approves it either way. [Contract](docs/CONTRACTS.md#3135-instituta_reviews-and-instituta_review_prepare)
+- **Agents can report that a lesson helped.** `instituta_feedback` with `kind: "lesson_outcome"` accepts the outcome `helped` when the lesson had arrived before the step. [Contract](docs/CONTRACTS.md#313-instituta_feedback--post-gaps)
