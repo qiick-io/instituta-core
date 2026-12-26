@@ -60,14 +60,16 @@ The MySQL memory settings allow internal temporary tables to spill to disk and b
 
 The existing MySQL PR job uses 352 sections, two principals and one workload cycle per surface. Run the same check locally with an empty fixture database, `CACHE_STORE=array`, two PHP workers and `smoke` in place of `full`. The smoke run requires one keyword ranking query per context or search, caps the total queries per tool and requires a session for each pinned batch. The query counter covers Laravel query events. HTTP timing and the slow log include MySQL work outside those events.
 
-The ceilings use the highest query count seen across both surfaces on the indexed 352-section fixture, plus a small allowance for request variation.
+The smoke run uses `CACHE_STORE=array`, and the fixture router then stops the clock for each request. The authorization memo expires with every second, so with a running clock a request that crosses a second repeats up to four lookups. With the clock stopped, repeated runs on a fresh fixture give the same maxima.
+
+The ceilings use the highest query count seen across both surfaces on the indexed 352-section fixture, plus a small allowance. A count above the ceiling comes from a change to the query path, so find the added query before you change the ceiling.
 
 | Tool | Observed maximum | Allowance | Ceiling |
 | --- | ---: | ---: | ---: |
-| Context | 98 | 5 | 103 |
-| Search | 92 | 5 | 97 |
-| Read | 56 | 6 | 62 |
-| Propose | 155 | 5 | 160 |
+| Context | 95 | 3 | 98 |
+| Search | 65 | 3 | 68 |
+| Read | 43 | 3 | 46 |
+| Propose | 118 | 3 | 121 |
 
 After an intentional query-path change, run the smoke test against a fresh fixture and save its JSON output. Inspect each stage's `tools.*.maxQueries` and the per-sample counts to explain the difference. Update the table and `smokeQueryCeilings` in `scripts/performance/load.mjs` together if the new query count needs a different ceiling. Keep the one-ranking-query and pinned-session assertions in place and rerun the smoke test to verify the change.
 

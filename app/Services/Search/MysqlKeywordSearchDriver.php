@@ -190,15 +190,15 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             ];
         }
 
-        $rank = function (array $shortlist) use ($candidates, $terms, $wordCount, $limit): array {
-            $pool = array_values(array_intersect_key($candidates, array_fill_keys($shortlist, true)));
-            $completeGroups = $pool === [] ? [] : $this->completeGroupFrequencies(array_count_values(array_column($pool, 'item_id')));
-
-            return array_slice(app(MysqlKeywordRankingService::class)->rank($terms, $wordCount, $pool, $completeGroups),
-                0, $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2);
-        };
+        $pools = array_map(static fn (array $shortlist): array => array_values(array_intersect_key($candidates, array_fill_keys($shortlist, true))), $shortlists);
+        $counts = array_map(static fn (array $pool): array => array_count_values(array_column($pool, 'item_id')), $pools);
+        $completeGroups = $this->completeGroupFrequencies($counts);
+        $rank = static fn (string $name): array => array_slice(
+            app(MysqlKeywordRankingService::class)->rank($terms, $wordCount, $pools[$name], $completeGroups[$name]),
+            0, $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2,
+        );
         [$hits, $rules] = $this->hits->hydratePools(
-            $perimeter, [$rank($shortlists['hits']), $rank($shortlists['rules'])], $limit, $policyRanking, $wordCount,
+            $perimeter, [$rank('hits'), $rank('rules')], $limit, $policyRanking, $wordCount,
         );
 
         return ['hits' => $hits, 'rules' => $rules];
@@ -503,33 +503,42 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     }
 
     /**
-     * The shortlist already passed the item perimeter. Use a precomputed group only when
+     * The shortlists already passed the item perimeter. Use a precomputed group only when
      * the shortlist contains every document in that group, so its counts cannot include
-     * either hidden material or material outside the bounded ranking corpus.
+     * either hidden material or material outside the bounded ranking corpus. One query
+     * reads the groups of every shortlist.
      *
-     * @param  array<string, int>  $shortlistedCounts
-     * @return array<string, array<string, int>>
+     * @template TName of string
+     *
+     * @param  array<TName, array<string, int>>  $shortlistedCounts  Section counts per item, for each shortlist.
+     * @return array<TName, array<string, array<string, int>>>
      */
     private function completeGroupFrequencies(array $shortlistedCounts): array
     {
         $groups = [];
-        foreach ($shortlistedCounts as $itemId => $sectionCount) {
-            $groups[] = ['item_id' => $itemId, 'documents' => $sectionCount];
+        foreach ($shortlistedCounts as $counts) {
+            foreach ($counts as $itemId => $sectionCount) {
+                $groups[$itemId.':'.$sectionCount] = ['item_id' => $itemId, 'documents' => $sectionCount];
+            }
         }
 
         $shortlisted = DB::query()->fromRaw("JSON_TABLE(?, '$[*]' COLUMNS(item_id CHAR(36) PATH '$.item_id', documents INT PATH '$.documents')) AS picked", [
-            json_encode($groups, JSON_THROW_ON_ERROR),
+            json_encode(array_values($groups), JSON_THROW_ON_ERROR),
         ]);
         $statistics = DB::table('mysql_keyword_item_frequencies')->useWritePdo()
             ->joinSub($shortlisted, 'picked', fn ($join) => $join
                 ->on('picked.item_id', '=', 'mysql_keyword_item_frequencies.item_id')
                 ->on('picked.documents', '=', 'mysql_keyword_item_frequencies.documents'))
-            ->select('mysql_keyword_item_frequencies.item_id', 'mysql_keyword_item_frequencies.frequencies')->get();
-        $complete = [];
+            ->select('mysql_keyword_item_frequencies.item_id', 'mysql_keyword_item_frequencies.documents', 'mysql_keyword_item_frequencies.frequencies')->get();
+        $complete = array_map(static fn (): array => [], $shortlistedCounts);
         foreach ($statistics as $group) {
             /** @var array<string, int> $frequencies */
             $frequencies = json_decode((string) $group->frequencies, true, flags: JSON_THROW_ON_ERROR);
-            $complete[(string) $group->item_id] = $frequencies;
+            foreach ($shortlistedCounts as $name => $counts) {
+                if (($counts[(string) $group->item_id] ?? null) === (int) $group->documents) {
+                    $complete[$name][(string) $group->item_id] = $frequencies;
+                }
+            }
         }
 
         return $complete;

@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\Item;
 use App\Models\ItemSection;
+use App\Services\Authorization\BrainAuthorizationMemoService;
 use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
@@ -43,9 +44,11 @@ final class MysqlKeywordIndexService
             ->where('ready', true)->where('schema_version', self::PROJECTION_VERSION)->exists();
     }
 
+    /** One request asks this at every step of a read, so the status is read once until something is written. */
     public function canSearchLive(): bool
     {
-        return DB::transactionLevel() <= 1 && $this->isReady();
+        return DB::transactionLevel() <= 1
+            && BrainAuthorizationMemoService::remember(['mysql-keyword-index-ready'], fn (): bool => $this->isReady());
     }
 
     /**
