@@ -52,11 +52,16 @@ export type ApiKeyScopeResource = {
     disabledActions?: readonly ApiKeyScopeAction[];
 };
 
+/** Extra detail when a scope change came from Set all to, not from one row. */
+export type ApiKeyScopePickerChange = {
+    preset?: ApiKeyAccessLevel | 'maximum';
+};
+
 export type ApiKeyScopePickerProps = {
     resources: readonly ApiKeyScopeResource[];
     /** The selected scopes, `<resource>:(read|write)`, one per resource. */
     value: readonly string[];
-    onChange: (scopes: string[]) => void;
+    onChange: (scopes: string[], change?: ApiKeyScopePickerChange) => void;
     /** The server's validation message for the scopes. */
     error?: string;
     isDisabled?: boolean;
@@ -162,6 +167,7 @@ export function ApiKeyScopePicker({
                                 value,
                                 nextLevel as QuickSetLevel,
                             ),
+                            { preset: nextLevel as QuickSetLevel },
                         )
                     }
                 >

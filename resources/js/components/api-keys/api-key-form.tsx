@@ -4,7 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { Combobox } from '@/components/admin/combobox';
 import { DatePicker } from '@/components/admin/date-picker';
 import { ApiKeyScopePicker } from '@/components/api-keys/api-key-scope-picker';
-import type { ApiKeyScopeResource } from '@/components/api-keys/api-key-scope-picker';
+import type {
+    ApiKeyScopePickerChange,
+    ApiKeyScopeResource,
+} from '@/components/api-keys/api-key-scope-picker';
 import {
     Field,
     FieldError,
@@ -48,6 +51,15 @@ export type ApiKeyFormProps = {
     onFieldChange: <FieldName extends keyof ApiKeyFormValues>(
         field: FieldName,
         value: ApiKeyFormValues[FieldName],
+    ) => void;
+    /**
+     * Scope changes, including Set all to presets. Products that grant a later
+     * row only after an earlier one is Write need the preset, not a guessed
+     * count of changed rows.
+     */
+    onScopesChange?: (
+        scopes: string[],
+        change?: ApiKeyScopePickerChange,
     ) => void;
     onSubmit: (expiryInstant: Date) => void;
     validate?: () => Record<string, string>;
@@ -393,6 +405,7 @@ export function ApiKeyForm({
     id,
     values,
     onFieldChange,
+    onScopesChange,
     onSubmit,
     validate,
     onInvalid,
@@ -545,7 +558,15 @@ export function ApiKeyForm({
                         value={values.scopes}
                         error={errors.scopes}
                         isDisabled={isProcessing}
-                        onChange={(scopes) => onFieldChange('scopes', scopes)}
+                        onChange={(scopes, change) => {
+                            if (onScopesChange) {
+                                onScopesChange(scopes, change);
+
+                                return;
+                            }
+
+                            onFieldChange('scopes', scopes);
+                        }}
                     />
 
                     {afterPermissions}

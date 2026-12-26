@@ -9,7 +9,10 @@ import {
     ApiKeyForm,
     focusApiKeyFormError,
 } from '@/components/api-keys/api-key-form';
-import type { ApiKeyScopeResource } from '@/components/api-keys/api-key-scope-picker';
+import type {
+    ApiKeyScopePickerChange,
+    ApiKeyScopeResource,
+} from '@/components/api-keys/api-key-scope-picker';
 import type { ApiKeyFormValues } from '@/components/api-keys/api-key-form';
 import {
     ApiKeyCreationScopeField,
@@ -68,29 +71,19 @@ const EMPTY_API_KEY_FORM: BrainKeyFormValues = {
 
 const CREATE_FORM_ID = 'api-key-create-form';
 
-const TRACKED_PERMISSION_RESOURCES = [
-    'brain',
-    'sources',
-    'brain-review',
-    'admin',
-    'brain-publish',
-    'brain-delete',
-] as const;
-
 /**
- * Publish and delete stay disabled until Brain is Write, so the shared picker's
+ * Publish and delete stay disabled until Brain is Write, so the picker's
  * Maximum available pass cannot grant them on the same click that raises Brain.
- * A bulk Set all to change may grant them after Brain is Write. Lowering Brain
- * drops them again. A new form still starts at Brain Read with both grants off.
- * shortcut: treats any change of two or more permission rows as Set all to,
- * because the shared picker does not say whether the change was a preset.
- * Upgrade when the picker can recompute disabledActions from the next scopes.
+ * A Set all to Write or Maximum available preset may grant them after Brain is
+ * Write, and only when the issuer can currently delegate those scopes. Changing
+ * one row never grants them. Lowering Brain drops them again. A new form still
+ * starts at Brain Read with both grants off.
  */
 function scopesAfterPermissionChange(
-    previousScopes: readonly string[],
     nextScopes: readonly string[],
     options: ReturnType<typeof useApiKeyScopeOptions>['options'],
     role: string,
+    change?: ApiKeyScopePickerChange,
 ): string[] {
     if (apiKeyAccessLevel(nextScopes, 'brain') !== 'write') {
         return nextScopes.filter(
@@ -100,15 +93,12 @@ function scopesAfterPermissionChange(
         );
     }
 
-    const changedResourceCount = TRACKED_PERMISSION_RESOURCES.filter(
-        (resource) =>
-            apiKeyAccessLevel(previousScopes, resource) !==
-            apiKeyAccessLevel(nextScopes, resource),
-    ).length;
+    const isGrantingPreset =
+        change?.preset === 'maximum' || change?.preset === 'write';
     const canGrantWrite =
         (options?.canIssueWriteKey ?? false) && role !== 'guest';
 
-    if (changedResourceCount <= 1 || !canGrantWrite) {
+    if (!isGrantingPreset || !canGrantWrite) {
         return [...nextScopes];
     }
 
@@ -488,17 +478,21 @@ export function ApiKeyCreateDialog({
                                 onFieldChange={(field, value) => {
                                     form.setData((current) => ({
                                         ...current,
-                                        [field]:
-                                            field === 'scopes'
-                                                ? scopesAfterPermissionChange(
-                                                      current.scopes,
-                                                      value as string[],
-                                                      options,
-                                                      current.role,
-                                                  )
-                                                : value,
+                                        [field]: value,
                                     }));
                                     form.clearErrors(field);
+                                }}
+                                onScopesChange={(scopes, change) => {
+                                    form.setData((current) => ({
+                                        ...current,
+                                        scopes: scopesAfterPermissionChange(
+                                            scopes,
+                                            options,
+                                            current.role,
+                                            change,
+                                        ),
+                                    }));
+                                    form.clearErrors('scopes');
                                 }}
                                 isProcessing={form.processing}
                                 validate={validate}
