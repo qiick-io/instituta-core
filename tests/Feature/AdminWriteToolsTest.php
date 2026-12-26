@@ -357,6 +357,12 @@ it('changes the lesson settings of a product and says what was there before', fu
         ->and(Activity::query()->where('event', 'lesson.settings_updated')->count())->toBe(2);
 });
 
+it('keeps the open lesson cap out of MCP settings writes', function (): void {
+    $change = [...settingChange(AgentLessonService::OPEN_DRAFT_LIMIT, 12, 5), 'organisation_id' => $this->organisation->id];
+
+    expect(adminError(['changes' => [$change]], tool: SETTINGS))->toStartWith('[forbidden]')->toContain(route('agent-lessons.edit'));
+});
+
 it('sets the lesson defaults of a client or the organisation and applies them to every product', function (): void {
     $sibling = Product::factory()->for($this->client)->create();
     $elsewhere = Product::factory()->for(Company::factory()->for($this->organisation))->create();

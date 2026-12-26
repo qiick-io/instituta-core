@@ -65,6 +65,13 @@ final readonly class AgentLessonService
 
     public const int MAX_ORGANISATION_DRAFT_LIMIT = 100;
 
+    /** For all connections of one person within each product. The organisation sets the cap. */
+    public const string OPEN_DRAFT_LIMIT = 'agent_lesson_open_draft_limit';
+
+    public const int DEFAULT_OPEN_DRAFT_LIMIT = 5;
+
+    public const int MAX_OPEN_DRAFT_LIMIT = 50;
+
     public const string CAPTURE_OFF = 'Lesson proposals are off for this product. A product owner can turn on "Let agents propose lessons" in Settings → Agent lessons. Until then skip the lesson and tell the person.';
 
     public function __construct(

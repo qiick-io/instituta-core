@@ -45,6 +45,7 @@ final class UpdateAgentLessonSettingsRequest extends FormRequest
             // Absent leaves them as they are.
             'person_draft_limit' => $this->scope() instanceof Organisation ? ['sometimes', 'required', 'integer', 'between:1,'.AgentLessonService::MAX_PERSON_DRAFT_LIMIT] : ['prohibited'],
             'organisation_draft_limit' => $this->scope() instanceof Organisation ? ['sometimes', 'required', 'integer', 'between:1,'.AgentLessonService::MAX_ORGANISATION_DRAFT_LIMIT] : ['prohibited'],
+            'open_draft_limit' => $this->scope() instanceof Organisation ? ['sometimes', 'required', 'integer', 'between:1,'.AgentLessonService::MAX_OPEN_DRAFT_LIMIT] : ['prohibited'],
         ];
     }
 
@@ -60,7 +61,11 @@ final class UpdateAgentLessonSettingsRequest extends FormRequest
             AgentLessonService::RECALL_ENABLED => $this->boolean('is_recall_enabled'),
             AgentLessonService::DAILY_DRAFT_LIMIT => $this->integer('daily_draft_limit'),
         ];
-        foreach (['person_draft_limit' => AgentLessonService::PERSON_DRAFT_LIMIT, 'organisation_draft_limit' => AgentLessonService::ORGANISATION_DRAFT_LIMIT] as $field => $key) {
+        foreach ([
+            'person_draft_limit' => AgentLessonService::PERSON_DRAFT_LIMIT,
+            'organisation_draft_limit' => AgentLessonService::ORGANISATION_DRAFT_LIMIT,
+            'open_draft_limit' => AgentLessonService::OPEN_DRAFT_LIMIT,
+        ] as $field => $key) {
             if ($this->has($field)) {
                 $settings[$key] = $this->integer($field);
             }

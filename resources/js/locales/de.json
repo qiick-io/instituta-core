@@ -611,6 +611,10 @@
                     "label": "Entwürfe pro Tag für eine Person",
                     "hint": "Für alle Schlüssel und verbundenen Apps einer Person, in allen Produkten. Von 1 bis {{maximum}}."
                 },
+                "open_draft_limit": {
+                    "label": "Offene Lektionsentwürfe pro Person und Produkt",
+                    "hint": "Für alle Schlüssel und verbundenen Apps einer Person gilt dasselbe Limit je Produkt. Von 1 bis {{maximum}}."
+                },
                 "organisation_draft_limit": {
                     "label": "Entwürfe pro Tag in der Organisation",
                     "hint": "Für alle Personen zusammen. Die Grenzen darüber gelten ebenfalls. Von 1 bis {{maximum}}."

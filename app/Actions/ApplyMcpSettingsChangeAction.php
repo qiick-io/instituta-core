@@ -259,7 +259,7 @@ final readonly class ApplyMcpSettingsChangeAction
         foreach ($changes as $change) {
             // They bound what agents may submit, so an agent must not raise them.
             if (in_array($change['key'], AgentLessonSettingsService::ORGANISATION_KEYS, true)) {
-                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'The lesson draft limits of a person and of the organisation cannot be changed over MCP. An owner of the organisation changes them in Instituta: '.route('agent-lessons.edit'));
+                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'An organisation owner changes the shared lesson draft limits in Instituta: '.route('agent-lessons.edit'));
             }
 
             $isLessonSetting = in_array($change['key'], AgentLessonSettingsService::keys(), true);

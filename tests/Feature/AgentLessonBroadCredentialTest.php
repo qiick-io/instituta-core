@@ -17,7 +17,6 @@ use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
-use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
@@ -231,7 +230,7 @@ it('counts the daily limit per product and per credential, and open drafts per i
         ->and($propose($this->wide, $this->beta, $beta, 1))->toContain('queued_for_review')
         ->and($propose($second, $this->alpha, $alpha, 5))->toContain('queued_for_review')
         ->and($propose($second, $this->alpha, $alpha, 6))->toContain('queued_for_review')
-        ->and($propose($second, $this->alpha, $alpha, 7))->toContain('[quota_exceeded]', 'limit of '.AgentLessonDraftIntakeService::MAX_OPEN_PER_SUBMITTER.' open');
+        ->and($propose($second, $this->alpha, $alpha, 7))->toContain('[quota_exceeded]', 'limit of '.AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT.' open');
 });
 
 it('says in the identity and the first context which product_id is missing', function (): void {
