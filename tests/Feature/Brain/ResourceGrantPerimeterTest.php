@@ -329,14 +329,14 @@ it('requires current unrestricted authority to read aggregate source reports', f
         'last_sync_report' => ['skipped' => [['path' => 'outside/internal-name.md', 'reason' => 'unsupported']]]]);
 
     $headers = ['Authorization' => 'Bearer '.$issued['plain']];
-    $this->getJson('/api/v1/health/brain', $headers)->assertOk()->assertSee('internal-name.md');
+    $this->getJson('/api/v1/health/brain', $headers)->assertOk()->assertJsonPath('skipped_file_count', 1)->assertSee('internal-name.md');
 
     app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteResourceGrantAction::class)
         ->revoke($unrestricted->publicId, $organisationId, 'narrow-source-access'));
     createBrainGrant([...$ownerGrant, 'path_prefixes' => ['allowed']]);
 
     $this->getJson('/api/v1/health/brain', $headers)->assertOk()->assertExactJson([
-        'issues' => [], 'counts' => [], 'error_count' => 0, 'warning_count' => 0,
+        'issues' => [], 'counts' => [], 'error_count' => 0, 'warning_count' => 0, 'skipped_file_count' => null,
     ]);
 });
 
