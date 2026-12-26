@@ -287,7 +287,11 @@ it('pins old sections and their provenance across syncs, checks the credential a
         maxVisibility: VisibilityEnum::Restricted,
     );
     $this->getJson('/api/v1/items/'.$item->id.'?session='.$session, ['Authorization' => 'Bearer '.$secondKey['plain']])
-        ->assertNotFound()->assertJsonPath('error', 'not_found');
+        ->assertNotFound()->assertJsonPath('error', 'not_found')
+        ->assertJsonPath('message', 'Session unknown for this connection. Call instituta_context again without session to start a new one.');
+    $freshSession = $this->getJson('/api/v1/context?scope='.$this->organisation->id.'&q=teal', ['Authorization' => 'Bearer '.$secondKey['plain']])
+        ->assertOk()->json('session');
+    expect($freshSession)->toBeString()->not->toBe($session);
     $this->getJson('/api/v1/items/'.$item->id.'?session=forged', $this->headers)
         ->assertUnprocessable()->assertJsonPath('error', 'validation_failed');
 

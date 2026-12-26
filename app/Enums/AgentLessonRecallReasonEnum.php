@@ -8,6 +8,7 @@ namespace App\Enums;
 enum AgentLessonRecallReasonEnum: string
 {
     case NoneMatched = 'none_matched';
+    case NonePublished = 'none_published';
     case BudgetUsed = 'budget_used';
     case ProductRequired = 'product_required';
     case RecallOff = 'recall_off';
