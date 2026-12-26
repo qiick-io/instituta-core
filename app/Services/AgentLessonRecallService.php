@@ -10,6 +10,7 @@ use App\Brain\Data\SearchQueryData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Data\AgentLessonDeliveryData;
 use App\Data\AgentLessonRecallData;
@@ -26,6 +27,7 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\VaultVersion;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -92,7 +94,7 @@ final readonly class AgentLessonRecallService
      * @param  array<string, mixed>  $pack
      * @return non-empty-list<AgentLessonDeliveryData>|AgentLessonRecallReasonEnum The matches, or why there are none.
      */
-    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, VaultVersion $vault, ?string $area, ?string $session, int $remaining): array|AgentLessonRecallReasonEnum
+    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, ?VaultVersion $vault, ?string $area, ?string $session, int $remaining): array|AgentLessonRecallReasonEnum
     {
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
             return AgentLessonRecallReasonEnum::ProductRequired;
@@ -103,7 +105,7 @@ final readonly class AgentLessonRecallService
         $boundActivity = $key->metadata['lesson_activity_type'] ?? null;
         if ($perimeter->credentialId !== $key->id || $this->lessons->folderProblem($perimeter) !== null
             || ! $this->scopes->coversProduct($key->scope_type, $key->scope_id, $productId)
-            || ($pack['product_id'] ?? $productId) !== $productId || $organisationId === null || $vault->organisation_id !== $organisationId
+            || ($pack['product_id'] ?? $productId) !== $productId || $organisationId === null || ($vault !== null && $vault->organisation_id !== $organisationId)
             || ($boundActivity !== null && $recall->activity !== null && $boundActivity !== $recall->activity)) {
             return AgentLessonRecallReasonEnum::NotPermitted;
         }
@@ -116,13 +118,16 @@ final readonly class AgentLessonRecallService
         $focusTerms = self::subjectStems($recall->focus ?? '');
         // The focus names the step and the task names the subject, so a lesson may need words from both.
         $terms = array_slice(array_values(array_unique([...$focusTerms, ...self::subjectStems($task)])), 0, self::MAX_TASK_TERMS);
-        if (count($terms) < self::MIN_MATCHED_TERMS) {
-            return AgentLessonRecallReasonEnum::NoneMatched;
+        if ($vault === null || count($terms) < self::MIN_MATCHED_TERMS) {
+            return $this->emptyReason($perimeter, $key, $organisationId, $productId, $vault);
         }
 
-        $candidates = $this->lessons->readable(
-            $perimeter, $this->candidates($organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session),
-        );
+        $candidates = $this->candidates($organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session);
+        if ($candidates->isEmpty()) {
+            return $this->emptyReason($perimeter, $key, $organisationId, $productId, $vault);
+        }
+
+        $candidates = $this->lessons->readable($perimeter, $candidates);
         $itemIds = [];
         foreach ($candidates as $candidate) {
             if ($candidate->item_id !== null) {
@@ -198,6 +203,22 @@ final readonly class AgentLessonRecallService
         }
 
         return $hasMatch ? AgentLessonRecallReasonEnum::BudgetUsed : AgentLessonRecallReasonEnum::NoneMatched;
+    }
+
+    /** A restricted view cannot use an empty match to infer that a hidden lesson exists. */
+    private function emptyReason(PerimeterData $perimeter, ApiKey $key, string $organisationId, string $productId, ?VaultVersion $vault): AgentLessonRecallReasonEnum
+    {
+        if ($key->scope_type !== ScopeTypeEnum::Product || $perimeter->isLimited() || $perimeter->maxVisibility !== VisibilityEnum::Restricted
+            || ! $this->perimeters->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ)) {
+            return AgentLessonRecallReasonEnum::NoneMatched;
+        }
+
+        $hasPublished = $vault !== null && AgentLesson::query()->useWritePdo()->where('organisation_id', $organisationId)->where('product_id', $productId)
+            ->whereNotNull('approval_fingerprint')
+            ->whereIn('native_revision_id', DB::table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'))
+            ->exists();
+
+        return $hasPublished ? AgentLessonRecallReasonEnum::NoneMatched : AgentLessonRecallReasonEnum::NonePublished;
     }
 
     /**

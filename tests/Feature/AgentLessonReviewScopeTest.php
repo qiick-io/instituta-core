@@ -19,7 +19,7 @@ use App\Models\Proposal;
 use App\Models\ReviewDecisionEntry;
 use App\Models\Source;
 use App\Models\User;
-use App\Services\AgentLessonDraftIntakeService;
+use App\Services\AgentLessonService;
 use App\Services\ProposalQueryService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Support\Facades\DB;
@@ -117,11 +117,11 @@ it('bounds the open lesson drafts one key can send without a signal', function (
     $key = ($this->key)($this->owner, $this->ownerPrincipal, RoleEnum::Member, ['brain:read', 'brain:write']);
 
     $opened = 0;
-    foreach (range(1, AgentLessonDraftIntakeService::MAX_OPEN_PER_SUBMITTER + 5) as $number) {
+    foreach (range(1, AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT + 5) as $number) {
         $opened += (($this->tool)($key, 'instituta_propose', ($this->lesson)($number))['structuredContent']['status'] ?? null) === 'open' ? 1 : 0;
     }
 
-    expect($opened)->toBeLessThanOrEqual(AgentLessonDraftIntakeService::MAX_OPEN_PER_SUBMITTER);
+    expect($opened)->toBeLessThanOrEqual(AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT);
 });
 
 it('shows no more proposals on a review page than one decision set takes', function (): void {

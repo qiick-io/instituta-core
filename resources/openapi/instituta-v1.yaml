@@ -373,6 +373,9 @@ paths:
                                                     $ref: '#/components/schemas/RuleSeverity'
                                                 statement:
                                                     type: string
+                                                is_truncated:
+                                                    type: boolean
+                                                    description: Whether the generated statement carries the truncation marker. Read the citation for the full rule.
                                                 effective_date:
                                                     type: ['string', 'null']
                                                     format: date

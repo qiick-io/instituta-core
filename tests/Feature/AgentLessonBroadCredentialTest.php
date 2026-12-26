@@ -17,7 +17,6 @@ use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
-use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
@@ -149,7 +148,9 @@ it('lets one organisation key record and propose lessons for two products', func
     broadRecord($this->alpha, 'help/shared-queries.md');
     foreach ([$this->alpha, $this->gamma] as $product) {
         $context = broadTool($this->wide, 'instituta_context', ['q' => 'Change a shared query', 'product_id' => $product->id])['structuredContent'];
-        expect($context['agent_duties'])->toMatchArray(['propose_lesson_after' => array_column(AgentLessonSignalEnum::cases(), 'value'), 'limits' => ['drafts_per_day' => 3, 'open_drafts' => 5]])
+        expect($context['agent_duties'])->toMatchArray(['propose_lesson_after' => array_column(AgentLessonSignalEnum::cases(), 'value'), 'limits' => [
+            'drafts_per_day' => 3, 'open_drafts' => 5, 'drafts_remaining' => 3, 'open_drafts_remaining' => 5,
+        ]])
             ->and($context['agent_duties']['how'])->toContain('Send product_id '.$product->id, 'action create, target native, path tasks/', 'same product_id');
 
         $record = broadTool($this->wide, 'instituta_propose', [
@@ -231,7 +232,7 @@ it('counts the daily limit per product and per credential, and open drafts per i
         ->and($propose($this->wide, $this->beta, $beta, 1))->toContain('queued_for_review')
         ->and($propose($second, $this->alpha, $alpha, 5))->toContain('queued_for_review')
         ->and($propose($second, $this->alpha, $alpha, 6))->toContain('queued_for_review')
-        ->and($propose($second, $this->alpha, $alpha, 7))->toContain('[quota_exceeded]', 'limit of '.AgentLessonDraftIntakeService::MAX_OPEN_PER_SUBMITTER.' open');
+        ->and($propose($second, $this->alpha, $alpha, 7))->toContain('[quota_exceeded]', 'limit of '.AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT.' open');
 });
 
 it('says in the identity and the first context which product_id is missing', function (): void {

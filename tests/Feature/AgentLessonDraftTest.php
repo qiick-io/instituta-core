@@ -23,7 +23,6 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\AgentLessonDraftGroupService;
-use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonReviewTimerService;
 use App\Services\AgentLessonService;
 use App\Services\AgentLessonSettingsService;
@@ -476,13 +475,17 @@ it('limits drafts per product and credential, with and without a signal', functi
 
 it('limits open drafts of one issuer', function (): void {
     $this->artisan('instituta:lesson-drafts', ['product' => $this->product->id, 'signal' => 'user_correction', 'state' => 'on', '--daily-limit' => '20'])->assertSuccessful();
-    foreach (range(1, AgentLessonDraftIntakeService::MAX_OPEN_PER_SUBMITTER) as $number) {
+    foreach (range(1, AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT) as $number) {
         $lesson = submittedDraft(['takeaway' => 'Check condition '.$number.'.']);
     }
     submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
+    app(SettingsContract::class)->set([AgentLessonService::OPEN_DRAFT_LIMIT => 6], ScopeRef::of('organisation', $this->organisation->id, $this->organisation->id));
+    $other = draftKey($this->product);
+    submitDraft(['takeaway' => 'Check one more condition.'], $other)->assertJsonPath('result.structuredContent.status', 'open');
+    submitDraft(['takeaway' => 'Check the final condition.'])->assertJsonPath('result.isError', true)->assertSee('limit of 6 open lesson drafts', false);
     draftReviewSession();
     decideDraft($lesson);
-    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.structuredContent.status', 'open');
+    submitDraft(['takeaway' => 'Check the final condition.'])->assertJsonPath('result.structuredContent.status', 'open');
 });
 
 it('limits drafts across the organisation', function (): void {

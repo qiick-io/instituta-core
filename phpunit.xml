@@ -32,6 +32,8 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!-- Test-only key so focused tests also run in a fresh checkout without .env. -->
+        <env name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <!-- Identity confirmation verifies the password on most sensitive requests: tests hash at the OWASP baseline that access:check accepts. -->
         <env name="ARGON_MEMORY" value="19456"/>

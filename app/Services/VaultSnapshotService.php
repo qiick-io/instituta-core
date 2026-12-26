@@ -63,7 +63,9 @@ final readonly class VaultSnapshotService
         $snapshot = $versions->orderByDesc('sequence')->first();
 
         if ($snapshot === null || $snapshot->pruned_at !== null) {
-            throw new ContractException(ContractErrorCodeEnum::NotFound, 'Snapshot not found in your perimeter.');
+            throw new ContractException(ContractErrorCodeEnum::NotFound, $session === null
+                ? 'Snapshot not found in your perimeter.'
+                : 'Session unknown for this connection. Call instituta_context again without session to start a new one.');
         }
 
         // MCP and REST both select here, once the session is known to belong to this key and scope.

@@ -35,7 +35,7 @@ An agent cannot confirm its own work. Approval always happens in a signed-in bro
 
 1. The agent offers to go through what is open. It does not know yet whether anything is.
 2. You say yes. The agent lists the gaps with `instituta_gaps`, and can prepare answers that quote your sources.
-3. For proposals, the agent reads you a summary that Instituta computed from each change, collects your choices and gives you one link. You confirm the whole list once with your passkey, or your password and an authenticator code. Lessons can be on the same list. A key for the organisation or a client reaches the lessons of all your products there. Everything on the list starts selected: untick what you do not want, and say once for all lessons whether they remove a check or step. [Reviewing proposals with your agent](organising-your-brain.md#reviewing-proposals-with-your-agent)
+3. For proposals, the agent reads you a summary that Instituta computed from each change, collects your choices and gives you one link. You confirm the whole list once with your passkey, or your password and an authenticator code. Lessons and gap dismissals can be on the same list. You can dismiss up to 100 gaps with one confirmation, and **Select all** controls the compact list. A key for the organisation or a client reaches the lessons of all your products there. Everything on the list starts selected: untick what you do not want, and say once for all lessons whether they remove a check or step. [Reviewing proposals with your agent](organising-your-brain.md#reviewing-proposals-with-your-agent)
 4. You check the change itself and confirm in Instituta. The text an agent writes about a change is not evidence. The change and its quoted sources are.
 
 ## Set it up
@@ -54,27 +54,33 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **Does Instituta need its own AI provider for this?** No. Your agent does the thinking. Instituta answers its calls.
 
-**Can text in the brain give my agent orders?** Only rules and decisions from sources you marked as authoritative govern the agent. Everything else, including gap reports, proposals and lessons, is marked as quoted evidence.
+**Can text in the brain give my agent orders?** Only rules and decisions from sources you marked as authoritative govern the agent. Everything else, including gap reports, proposals and lessons, is marked as quoted evidence. If a rule statement in context has `is_truncated: true`, the agent can read its citation for the full text.
 
-**What does a lesson contain?** The situation, what happened and what to do next time, in neutral words of up to 280 characters each. The agent is told to leave out names, customer details and secrets, and Instituta refuses text in which it detects them. A person still has to check.
+**What does a lesson contain?** The situation, what happened and what to do next time, in neutral words of up to 280 characters each. The agent is told to leave out names, customer details and secrets, and Instituta refuses text in which it detects them. Each draft needs a UTC expiry within 90 days. A person still has to check.
 
 **What does a task record contain?** Two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. The agent is told to leave out names, contact and customer details, secrets, and text copied from tickets, logs, messages or search results. Instituta refuses what it detects, which is not everything. In a **Direct** scope nobody checks the record before others see it. It is Internal, unless you changed the visibility of the product's native store. Choose **Always review** if you want to. The agent then cannot cite a new record until you accept it, and skips that lesson.
 
-**How many drafts can an agent create?** 3 a day in each product for each key or connected app, unless you change it. All keys of one person together can have at most 5 open drafts in a product and create 10 a day in all products. The whole organisation is limited to 20 a day.
+**How many drafts can an agent create?** 3 a day in each product for each key or connected app, unless you change it. The defaults are 5 open drafts in each product and 10 new drafts a day across all products for all keys of one person. The organisation defaults to 20 new drafts a day. An organisation owner can change the three shared caps in Settings → Agent lessons.
 
 **Can I confirm on my phone?** Yes. Register it in **Settings → Profile → Phone notifications**. When an agent prepares a list for you, the phone shows how many decisions wait and a short reference. Tap it, check the list and confirm with your passkey. The notification itself approves nothing. On iPhone, add Instituta to the Home Screen first. The link in the chat always works too.
 
 **The agent never offers a review.** Its key needs **Review with your agent (MCP tools)**, and the creator of the key must still own the scope.
 
+**How many more drafts can the connection submit?** The first context answer shows the remaining drafts for the connection and its issuer in the rolling 24-hour window, and how many more the issuer can keep open in the product.
+
 **The agent does not propose lessons.** Check that the key covers the product, has Brain Write, and may use the `agent-lessons` folder, and that neither lesson proposals nor the event is switched off for the product. A key for the organisation or a client also has to send the `product_id` of the product. The agent finds it in `instituta://me`, but it helps to name the product in your request. An app you connected follows the scope that was selected in the header when you approved it. You can also ask the agent to read `instituta://me`. Its `limits` say what is missing: the product, the switch or a limit that is reached.
 
-**The agent does not receive lessons.** Check that **Show approved lessons to agents** is not switched off for the product. With a key for the organisation or a client, name exactly one product in your request, or ask the agent to send its `product_id`. The key also has to be able to read the task record behind the lesson. When none arrive, `lessons_reason` in the answer of `instituta_context` says why. An unreadable task record shows as `none_matched`.
+**The agent does not receive lessons.** Check that **Show approved lessons to agents** is not switched off for the product. With a key for the organisation or a client, name exactly one product in your request, or ask the agent to send its `product_id`. The key also has to be able to read the task record behind the lesson. When none arrive, `lessons_reason` in the answer of `instituta_context` says why. `none_published` tells a product connection with unrestricted read access that the product snapshot has no approved lessons. `none_matched` also covers lessons the connection cannot read, or that its session already received.
 
 **The agent does not know a field that the documentation describes.** Many apps read the list of tools once, when they connect or start a session. After an upgrade of Instituta, reconnect the app or start a new session. For example, an agent that started before the upgrade does not see `product_id` on `instituta_propose` and saves a task record for the whole organisation.
 
 **The agent cannot select a product.** An agent can select only products inside the scope of its key: all of them for the organisation, those of one client, or a single product. Sharing a source gives other clients its content, not access to the products of its client. Create a key, or connect the app again, with the organisation or the right client selected.
 
 **Do all agents behave the same way?** No. Instituta tells every agent the same thing, but a smaller model may skip a step. You can always ask "what is waiting for my review?" or "propose a lesson from this".
+
+**A previous context session no longer works.** Start a fresh `instituta_context` call without `session`. After a reconnect, the old handle can still belong to the previous connection.
+
+**A section read stops at a heading.** Ask the agent to read the listed child anchors. A mistyped anchor also returns available anchors when the agent can read the note.
 
 ## Related
 

@@ -74,7 +74,7 @@ class InstitutaReviewPrepareTool extends Tool
                 'note' => $schema->string()->max(self::MAX_NOTE_CHARACTERS)->description('Optional reason. The person sees it as prepared by the agent, and it is stored with the decision. For an approved lesson it is not stored as the reason of the approval.'),
                 'removes_check' => $schema->boolean()->enum([true])->description('Only for a lesson to approve: true when it removes a check or step, or may do so. Omit it otherwise. The person must then answer for this lesson on its own.'),
             ])->withoutAdditionalProperties())->min(1)->max(PrepareReviewDecisionsAction::MAX_ENTRIES)
-                ->description('What the person chose, in the order to apply it. At most '.PrepareReviewDecisionsAction::MAX_DOCUMENTS.' documents of ordinary proposals and gaps. Lessons do not count towards that.')->required(),
+                ->description('What the person chose, in the order to apply it. A set can dismiss up to '.PrepareReviewDecisionsAction::MAX_ENTRIES.' gaps with one confirmation. Ordinary proposals can cover up to '.PrepareReviewDecisionsAction::MAX_DOCUMENTS.' documents. A high-risk proposal needs its own set.')->required(),
         ];
     }
 

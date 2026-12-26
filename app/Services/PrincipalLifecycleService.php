@@ -5,20 +5,59 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Actions\ForgetIdempotencyKeysAction;
+use App\Actions\RevokeMcpOAuthAfterAccountChangeAction;
 use App\Actions\RevokePendingOrganisationInvitationsForInviteeAction;
 use App\Actions\RevokePendingOrganisationInvitationsForInviterAction;
 use App\Models\Principal;
 use App\Models\User;
+use App\Services\Mcp\McpOAuthGrantService;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\DeactivationReasonEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
+use Qiick\Access\SuperAdminMutex;
 
 /**
  * Deactivation / expiry cascades: owned agent principals and keys stop working.
  */
 final class PrincipalLifecycleService
 {
+    /** Revoke keys across the account's organisations while the activation transaction holds the credential mutex. */
+    public function revokeApiKeysForUser(User $user): void
+    {
+        $principalIds = array_values($user->principals()->where('type', Principal::HUMAN_TYPE)->get(['id'])
+            ->map(static fn (Principal $principal): string => $principal->id)->all());
+
+        if ($principalIds !== []) {
+            app(ForgetIdempotencyKeysAction::class)->forPrincipals($principalIds, isAccountDeactivation: true);
+        }
+    }
+
+    /** Repair existing inactive accounts during upgrade. A rerun only revokes remaining credentials. */
+    public function revokeCredentialsForInactiveUsers(): bool
+    {
+        $connection = DB::connection();
+        SuperAdminMutex::assertCommittedIsolation($connection);
+        $oauthGrants = app(McpOAuthGrantService::class);
+        $revokeOAuth = app(RevokeMcpOAuthAfterAccountChangeAction::class);
+        $isComplete = true;
+
+        foreach (User::query()->where('is_active', false)->lazyById() as $user) {
+            $connection->transaction(function () use ($connection, $user): void {
+                SuperAdminMutex::acquire($connection, shouldAdvance: false);
+                if (User::query()->whereKey($user->id)->where('is_active', false)->exists()) {
+                    $this->revokeApiKeysForUser($user);
+                }
+            });
+
+            if ($oauthGrants->hasActiveForUser($user) && ! $revokeOAuth->executeForInactiveAccount($user)) {
+                $isComplete = false;
+            }
+        }
+
+        return $isComplete;
+    }
+
     public function deactivate(Principal $principal): Principal
     {
         return DB::transaction(function () use ($principal): Principal {

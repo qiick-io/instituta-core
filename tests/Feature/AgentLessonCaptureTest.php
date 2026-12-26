@@ -435,6 +435,20 @@ it('withholds lesson metadata from a credential without access to the pinned rec
         ->assertJsonPath('result.isError', false)->assertDontSee($lesson->id)->assertDontSee($lesson->native_revision_id);
 });
 
+it('distinguishes an empty lesson publication from an unrelated task for an unrestricted product key', function (): void {
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $this->principal, name: 'full product reader', scopeType: ScopeTypeEnum::Product,
+        scopeId: $this->product->id, role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Restricted,
+    )['plain'];
+    $task = ['q' => 'Recheck sediment precipitation controls'];
+
+    lessonContext($task, $key)->assertJsonPath('result.structuredContent.lessons_reason', 'none_published');
+    lessonContext($task)->assertJsonPath('result.structuredContent.lessons_reason', 'none_matched');
+    approveLessonForRecall([]);
+    lessonContext($task, $key)->assertJsonPath('result.structuredContent.lessons_reason', 'none_matched');
+});
+
 it('invalidates an open review when a pinned task record changes after preview', function (): void {
     $proposalId = lessonMcp(lessonArguments())->json('result.structuredContent.id');
     lessonReviewSession();
