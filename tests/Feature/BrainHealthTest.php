@@ -11,10 +11,12 @@ use App\Enums\SourceProviderEnum;
 use App\Mcp\Resources\InstitutaHealthResource;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Models\ApiKey;
+use App\Models\Company;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainRequestScopeService;
@@ -90,7 +92,8 @@ it('finds each kind of problem with its item, path and a suggested fix', functio
         ->and(collect($byCode['reader_issue'])->pluck('path')->all())->toContain('rules/broken.md')
         ->and(collect($byCode['skipped_file'] ?? [])->pluck('message')->filter(fn (string $message): bool => str_contains($message, 'leaked-one.md') || str_contains($message, 'leaked-two.md'))->count())->toBe(1)
         ->and($health['issues'][0]['suggested_fix'])->not->toBe('')
-        ->and($health['error_count'] + $health['warning_count'])->toBe(count($health['issues']));
+        ->and($health['error_count'] + $health['warning_count'])->toBe(count($health['issues']))
+        ->and($health['skipped_file_count'])->toBeGreaterThanOrEqual(2);
 });
 
 it('is for owners only, and never counts another tenant\'s problems', function (): void {
@@ -103,6 +106,48 @@ it('is for owners only, and never counts another tenant\'s problems', function (
         ->assertOk()
         ->assertJsonPath('issues', [])
         ->assertJsonPath('error_count', 0);
+
+    $this->getJson('/api/v1/health/brain', ['Authorization' => 'Bearer '.healthKey($this->organisation, RoleEnum::Owner, VisibilityEnum::Internal)['plain']])
+        ->assertOk()->assertJsonPath('skipped_file_count', null);
+});
+
+it('treats a fleet rule and product exceptions in the same source as separate scopes', function (): void {
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->where('name', 'Fixture')->sole();
+    foreach (['fleet' => 'fleet', 'first' => 'alpha', 'second' => 'beta', 'duplicate' => 'alpha'] as $name => $product) {
+        File::put($this->brainPath.'/rules/retry-'.$name.'.md', "---\ntype: rule\nseverity: must\nproduct: {$product}\nresolution_key: rules.retry\n---\n\n# Retry {$name}\n\nRetry the request once.\n");
+    }
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $issues = $this->getJson('/api/v1/health/brain', ['Authorization' => 'Bearer '.healthKey($this->organisation, RoleEnum::Owner)['plain']])
+        ->assertOk()->json('issues');
+
+    expect(collect($issues)->where('code', 'duplicate_resolution_key')->pluck('path')->filter(fn (string $path): bool => str_starts_with($path, 'rules/retry-'))->sort()->values()->all())
+        ->toBe(['rules/retry-duplicate.md', 'rules/retry-first.md']);
+});
+
+it('groups declarations by slug, UUID and source under the same product resolution key', function (): void {
+    $company = Company::factory()->for($this->organisation)->create();
+    $product = Product::factory()->for($company)->create();
+    $shared = Source::query()->where('organisation_id', $this->organisation->id)->where('name', 'Fixture')->sole();
+    $productSource = Source::factory()->for($this->organisation)->for($company)->for($product)->create([
+        'scope_type' => ScopeTypeEnum::Product,
+    ]);
+
+    foreach (['slug' => [$shared, ['product' => $product->slug]], 'uuid' => [$shared, ['product' => $product->id]], 'source' => [$productSource, []], 'fleet' => [$shared, ['product' => 'fleet']]] as $name => [$source, $frontmatter]) {
+        Item::factory()->for($source)->for($this->organisation)->create([
+            'company_id' => $source->company_id,
+            'product_id' => $source->product_id,
+            'frontmatter' => $frontmatter,
+            'path' => "rules/retry-{$name}.md",
+            'resolution_key' => 'rules.retry',
+        ]);
+    }
+
+    $issues = $this->getJson('/api/v1/health/brain', ['Authorization' => 'Bearer '.healthKey($this->organisation, RoleEnum::Owner)['plain']])
+        ->assertOk()->json('issues');
+
+    expect(collect($issues)->where('code', 'duplicate_resolution_key')->pluck('path')->filter(fn (string $path): bool => str_starts_with($path, 'rules/retry-'))->values()->all())
+        ->toEqualCanonicalizing(['rules/retry-slug.md', 'rules/retry-uuid.md', 'rules/retry-source.md']);
 });
 
 it('gives one answer for a link to a hidden entry and to a missing one', function (): void {

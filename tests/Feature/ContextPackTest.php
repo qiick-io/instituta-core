@@ -489,10 +489,28 @@ it('keeps relevant must rules even when their statements exceed the full budget'
     $omittedRules = array_values(array_filter($pack['omitted'], static fn (array $row): bool => $row['kind'] === 'rule'));
 
     expect(array_column($pack['rules'], 'severity'))->toBe(['must'])
+        ->and($pack['rules'][0]['is_truncated'])->toBeFalse()
         ->and($pack['token_estimate'])->toBeGreaterThan($pack['budget'])
         ->and($pack['sections'])->toBeEmpty()
         ->and($omittedRules)->toHaveCount(1)
         ->and($omittedRules[0])->toMatchArray(['item' => $optionalItem->id, 'reason' => 'budget']);
+});
+
+it('marks a clipped generated rule statement and cites the complete section', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    $rule = str_repeat('Inspect the lathe guard before every run. ', 8).'Stop if the guard is loose.';
+    File::put($this->brainPath.'/rules/lathe-must.md', "---\ntype: rule\nseverity: must\narea: lathe\n---\n\n## Lathe guard\n\n{$rule}\n");
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $pack = contextPack(['q' => 'lathe guard', 'area' => 'lathe', 'budget' => 4000]);
+
+    expect($pack['rules'][0]['is_truncated'])->toBeTrue()
+        ->and($pack['rules'][0]['statement'])->toEndWith('…')
+        ->and($pack['sections'][0]['citation']['path'])->toBe($pack['rules'][0]['citation']['path'])
+        ->and($pack['sections'][0]['markdown'])->toContain($rule);
 });
 
 it('filters incidental rule hits in hybrid context even when only keyword search finds results', function (): void {

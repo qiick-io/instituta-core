@@ -622,6 +622,10 @@
                     "label": "Bozze al giorno per persona",
                     "hint": "Per tutte le chiavi e le app collegate create da una persona, in tutti i prodotti. Da 1 a {{maximum}}."
                 },
+                "open_draft_limit": {
+                    "label": "Bozze di lezione aperte per persona e prodotto",
+                    "hint": "Tutte le chiavi e le app collegate create da una persona condividono questo limite in ciascun prodotto. Da 1 a {{maximum}}."
+                },
                 "organisation_draft_limit": {
                     "label": "Bozze al giorno nell'organizzazione",
                     "hint": "Per tutte le persone insieme. Valgono anche i limiti precedenti. Da 1 a {{maximum}}."

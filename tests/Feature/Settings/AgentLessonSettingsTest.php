@@ -97,21 +97,23 @@ it('sets the draft limits that all products share for the organisation only', fu
     $limits = fn (): array => app(AgentLessonSettingsService::class)->sharedDraftLimits($this->organisation->id);
     $this->actingAs($this->owner)->get(route('agent-lessons.edit', $this->organisation))->assertInertia(fn (Assert $page) => $page->where('lessons.sharedLimits', [
         'person_draft_limit' => ['value' => 10, 'maximum' => 50], 'organisation_draft_limit' => ['value' => 20, 'maximum' => 100],
+        'open_draft_limit' => ['value' => 5, 'maximum' => 50],
     ]));
-    $this->put($url, lessonSwitches(['person_draft_limit' => 50, 'organisation_draft_limit' => 100, 'should_apply_below' => true]))->assertSessionHasNoErrors();
-    expect($limits())->toBe([50, 100]);
+    $this->put($url, lessonSwitches(['person_draft_limit' => 50, 'organisation_draft_limit' => 100, 'open_draft_limit' => 17, 'should_apply_below' => true]))->assertSessionHasNoErrors();
+    expect($limits())->toBe([50, 100, 17]);
     // A form that does not send them leaves them as they are.
     $this->put($url, lessonSwitches())->assertSessionHasNoErrors();
-    expect($limits())->toBe([50, 100]);
+    expect($limits())->toBe([50, 100, 17]);
 
-    foreach ([['person_draft_limit' => 51], ['person_draft_limit' => ''], ['organisation_draft_limit' => 101], ['organisation_draft_limit' => 0]] as $invalid) {
+    foreach ([['person_draft_limit' => 51], ['person_draft_limit' => ''], ['organisation_draft_limit' => 101], ['organisation_draft_limit' => 0], ['open_draft_limit' => 0], ['open_draft_limit' => 51]] as $invalid) {
         $this->put($url, lessonSwitches($invalid))->assertSessionHasErrors(array_key_first($invalid));
     }
     foreach ([$this->product->id, $this->product->company_id] as $below) {
         $this->put(route('agent-lessons.update', $below), lessonSwitches(['person_draft_limit' => 5]))->assertSessionHasErrors('person_draft_limit');
+        $this->put(route('agent-lessons.update', $below), lessonSwitches(['open_draft_limit' => 5]))->assertSessionHasErrors('open_draft_limit');
         $this->get(route('agent-lessons.edit', $below))->assertInertia(fn (Assert $page) => $page->where('lessons.sharedLimits', null));
     }
-    expect($limits())->toBe([50, 100]);
+    expect($limits())->toBe([50, 100, 17]);
 });
 
 it('audits a change made with the console commands', function (): void {

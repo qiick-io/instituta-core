@@ -92,25 +92,28 @@ it('clears a stale config cache and re-runs upgrade in a fresh process before mi
         && str_contains(implode(' ', (array) $process->command), '--no-migrate'));
 });
 
-it('reports beta schema drift when the fresh upgrade worker fails the schema check', function (): void {
+it('reports a known failure from the fresh upgrade worker', function (int $exitCode, string $message): void {
     $cachedConfigurationPath = temporaryCachedConfigurationPath();
     File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");
     $previous = withUpgradeEnvironment(['APP_CONFIG_CACHE' => $cachedConfigurationPath]);
     $this->app->instance('config_loaded_from_cache', true);
     Process::fake(fn (PendingProcess $process): FakeProcessResult => ranConfigClear()($process)
         ? Process::result()
-        : Process::result(output: 'Internal worker output', exitCode: 3));
+        : Process::result(output: 'Internal worker output', exitCode: $exitCode));
 
     try {
         $this->artisan('instituta:upgrade')
-            ->expectsOutputToContain('beta schema drift: reset the database (docs/upgrade.md)')
+            ->expectsOutputToContain($message)
             ->doesntExpectOutputToContain('Internal worker output')
-            ->assertExitCode(3);
+            ->assertExitCode($exitCode);
     } finally {
         restoreUpgradeEnvironment($previous);
         File::delete($cachedConfigurationPath);
     }
-});
+})->with([
+    'beta schema drift' => [3, 'beta schema drift: reset the database (docs/upgrade.md)'],
+    'incomplete app revocation' => [4, 'Connected app revocation for inactive accounts is incomplete. Run this upgrade again to finish.'],
+]);
 
 it('runs the upgrade steps and queue:restart in a fresh worker without rebuilding config', function (): void {
     $previous = withUpgradeEnvironment([UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE => '1']);

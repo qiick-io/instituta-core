@@ -74,6 +74,7 @@ class InstitutaContextTool extends Tool
                 'item' => $schema->string()->required(),
                 'severity' => $schema->string()->enum(['must', 'should', 'may'])->required(),
                 'statement' => $schema->string()->required(),
+                'is_truncated' => $schema->boolean()->description('True when the generated rule statement ends in a truncation marker. Read its citation for the whole rule.')->required(),
                 'trust' => $schema->string()->enum(['authoritative'])->required(),
                 'policy_scope' => $schema->string()->enum(['fleet', 'product'])->required(),
                 'effective_date' => $schema->string()->nullable()->required(),
@@ -111,14 +112,16 @@ class InstitutaContextTool extends Tool
                 'citation' => $schema->object()->required(),
                 'token_estimate' => $schema->integer()->required(),
             ]))->description('Always present. When it is empty, lessons_reason says why.')->required(),
-            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Only with an empty lessons list. none_matched: no approved lesson matches that this session has not received yet. budget_used: one matches, but the pack has no room, so send a larger budget. product_required: send product_id. recall_off: the product does not show lessons to agents. not_permitted: the folders, areas or activity of this key exclude them.'),
+            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Only with an empty lessons list. none_published: no approved lesson in this product snapshot, for a product connection that can read the entire product. none_matched: no approved lesson can be delivered for this call. budget_used: one matches, but the pack has no room, so send a larger budget. product_required: send product_id. recall_off: the product does not show lessons to agents. not_permitted: the folders, areas or activity of this key exclude them.'),
             'agent_duties' => $schema->object([
                 'propose_lesson_after' => $schema->array()->items($schema->string()->enum(AgentLessonSignalEnum::class))->required(),
                 'how' => $schema->string()->required(),
                 'limits' => $schema->object([
                     'drafts_per_day' => $schema->integer()->required(),
                     'open_drafts' => $schema->integer()->required(),
-                ])->description('Per product: drafts_per_day counts for this key, open_drafts for all keys of its issuer.'),
+                    'drafts_remaining' => $schema->integer()->description('Drafts left in the rolling 24-hour window for this connection and its issuer, subject to the organisation limit.')->required(),
+                    'open_drafts_remaining' => $schema->integer()->description('Additional drafts the issuer can keep open in this product.')->required(),
+                ])->description('Per product: drafts_per_day is the cap for this key, open_drafts is the cap across all keys of its issuer.'),
             ])->description('On the first call of a task, when the product collects lessons and this key can propose them. A key for more than one product gets the duties of the product_id it sends, or of the only product its task names.'),
             'pending_review' => $schema->object([
                 'hint' => $schema->string()->required(),

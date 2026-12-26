@@ -614,6 +614,10 @@
                 "organisation_draft_limit": {
                     "label": "Lesson drafts per day in the organisation",
                     "hint": "For everyone together. The limits above apply too. From 1 to {{maximum}}."
+                },
+                "open_draft_limit": {
+                    "label": "Open lesson drafts per person in a product",
+                    "hint": "All keys and connected apps created by one person share this limit in each product. From 1 to {{maximum}}."
                 }
             },
             "scope": "Settings for",

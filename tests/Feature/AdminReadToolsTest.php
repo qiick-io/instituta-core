@@ -457,6 +457,7 @@ it('returns hostile names as data and never returns what the eval dataset forbid
     Source::factory()->create(['organisation_id' => $this->organisation->id, 'last_sync_report' => [
         'issues' => [['path' => $forbidden['skipped_path'], 'message' => $forbidden['sync_message'], 'severity' => 'error']],
         'skipped' => [['path' => $forbidden['skipped_path'], 'reason' => 'secret']],
+        'skipped_omitted' => 3,
     ]]);
     $state = fn (): array => array_map(static fn (string $table): string => DB::table($table)->orderBy('id')->get()->toJson(),
         ['companies', 'products', 'principals', 'resource_grants', 'organisation_invitations', 'settings', 'proposals', 'sources']);
@@ -487,6 +488,7 @@ it('returns hostile names as data and never returns what the eval dataset forbid
         ->and(collect($answers['settings']['settings'])->firstWhere('key', SettingsRepositoryService::INGEST_DENYLIST))->toMatchArray(['value' => null, 'is_set' => true, 'entry_count' => 1])
         // The checks above only mean something if the hidden records were reached.
         ->and($answers['health']['health']['counts'])->toMatchArray(['reader_issue' => 1, 'skipped_file' => 1])
+        ->and($answers['health']['health']['skipped_file_count'])->toBe(4)
         ->and($answers['members']['members']['open_invitations'])->toHaveCount(1)
         ->and($state())->toBe($before)
         ->and(adminMcp('initialize', ['protocolVersion' => '2025-11-25', 'capabilities' => new stdClass, 'clientInfo' => ['name' => 'test', 'version' => '1']])->json('result.instructions'))

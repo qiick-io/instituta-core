@@ -8,10 +8,12 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Models\Item;
 use App\Models\ItemLink;
+use App\Models\Product;
 use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 /**
  * The brain's health (#231): what the last syncs left wrong, read from the index they wrote, so
@@ -35,20 +37,21 @@ final class BrainHealthService
     public const string CODE_REVIEW_OVERDUE = 'review_overdue';
 
     /**
-     * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, counts: array<string, int>, error_count: int, warning_count: int}
+     * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, counts: array<string, int>, error_count: int, warning_count: int, skipped_file_count: int|null}
      */
     public function check(PerimeterData $perimeter): array
     {
         $items = Item::query()->withinPerimeter($perimeter)->get([
-            'id', 'organisation_id', 'company_id', 'product_id', 'path', 'stable_key', 'status', 'superseded_by', 'resolution_key', 'review_date',
+            'id', 'organisation_id', 'company_id', 'product_id', 'path', 'stable_key', 'status', 'superseded_by', 'resolution_key', 'review_date', 'frontmatter',
         ]);
         $canReadReports = app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope(
             $perimeter, BrainResourceRegistryService::READ,
         );
 
+        // Sync reports cover whole sources, paths in every area: not for a limited perimeter (#334).
+        $reports = $canReadReports ? $this->sourceReportIssues($perimeter) : null;
         $issues = [
-            // Sync reports cover whole sources, paths in every area: not for a limited perimeter (#334).
-            ...($canReadReports ? $this->sourceReportIssues($perimeter) : []),
+            ...($reports['issues'] ?? []),
             ...$this->brokenLinks($items),
             ...$this->missingSupersededBy($perimeter, $items),
             ...$this->duplicateResolutionKeys($items),
@@ -63,17 +66,19 @@ final class BrainHealthService
             'counts' => $counts,
             'error_count' => $severities['error'] ?? 0,
             'warning_count' => $severities['warning'] ?? 0,
+            'skipped_file_count' => $reports['skipped_file_count'] ?? null,
         ];
     }
 
     /**
-     * @return list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
+     * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, skipped_file_count: int}
      */
     private function sourceReportIssues(PerimeterData $perimeter): array
     {
         $sources = app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->get();
 
         $issues = [];
+        $skippedFileCount = 0;
 
         foreach ($sources as $source) {
             $report = $source->last_sync_report ?? [];
@@ -95,11 +100,13 @@ final class BrainHealthService
 
             // One warning per reason, not per file: a source can skip hundreds (#244).
             $skippedPathsByReason = [];
+            $skippedFileCount += (int) ($report['skipped_omitted'] ?? 0);
 
             foreach (is_array($report['skipped'] ?? null) ? $report['skipped'] : [] as $skipped) {
                 $path = is_array($skipped) ? (string) ($skipped['path'] ?? '') : (string) $skipped;
                 $reason = is_array($skipped) ? (string) ($skipped['reason'] ?? 'skipped') : 'skipped';
                 $skippedPathsByReason[$reason][] = $path;
+                $skippedFileCount++;
             }
 
             foreach ($skippedPathsByReason as $reason => $paths) {
@@ -114,7 +121,7 @@ final class BrainHealthService
             }
         }
 
-        return $issues;
+        return ['issues' => $issues, 'skipped_file_count' => $skippedFileCount];
     }
 
     /**
@@ -188,9 +195,33 @@ final class BrainHealthService
      */
     private function duplicateResolutionKeys(Collection $items): array
     {
-        return array_values($items
-            ->filter(static fn (Item $item): bool => $item->status === ItemStatusEnum::Active && ($item->resolution_key ?? '') !== '')
-            ->groupBy(static fn (Item $item): string => implode('|', [$item->organisation_id, $item->company_id, $item->product_id, $item->resolution_key]))
+        $active = $items->filter(static fn (Item $item): bool => $item->status === ItemStatusEnum::Active && ($item->resolution_key ?? '') !== '');
+        $selectors = $active->map(SectionRetrievalService::declaredProduct(...))->filter()->unique();
+        [$uuids, $slugs] = $selectors->partition(static fn (string $selector): bool => Str::isUuid($selector));
+        $products = $selectors->isEmpty() ? collect() : Product::query()
+            ->join('companies', 'companies.id', '=', 'products.company_id')
+            ->whereIn('companies.organisation_id', $active->pluck('organisation_id')->unique())
+            ->where(fn ($query) => $query->whereIn('products.id', $uuids)->orWhereIn('products.slug', $slugs))
+            ->get(['products.id', 'products.company_id', 'products.slug', 'companies.organisation_id'])
+            ->groupBy('organisation_id');
+
+        return array_values($active
+            ->groupBy(static function (Item $item) use ($products): string {
+                $selector = SectionRetrievalService::declaredProduct($item);
+                $productId = $item->product_id;
+
+                if ($selector !== null) {
+                    $matches = $products->get($item->organisation_id, collect())->filter(
+                        static fn (Product $product): bool => ($item->company_id === null || $product->company_id === $item->company_id)
+                            && ($product->slug === $selector || $product->id === $selector),
+                    );
+                    $productId = $matches->count() === 1 ? $matches->first()?->id : null;
+                }
+
+                return implode('|', $productId === null
+                    ? [$item->organisation_id, $item->company_id, $selector, $item->resolution_key]
+                    : [$item->organisation_id, 'product', $productId, $item->resolution_key]);
+            })
             ->filter(static fn (Collection $group): bool => $group->count() > 1)
             ->flatMap(fn (Collection $group): array => $group->map(fn (Item $item): array => $this->issue(
                 self::CODE_DUPLICATE_RESOLUTION_KEY,

@@ -373,6 +373,9 @@ paths:
                                                     $ref: '#/components/schemas/RuleSeverity'
                                                 statement:
                                                     type: string
+                                                is_truncated:
+                                                    type: boolean
+                                                    description: Whether the generated statement carries the truncation marker. Read the citation for the full rule.
                                                 effective_date:
                                                     type: ['string', 'null']
                                                     format: date
@@ -737,6 +740,9 @@ paths:
                                         type: integer
                                     warning_count:
                                         type: integer
+                                    skipped_file_count:
+                                        type: ['integer', 'null']
+                                        description: Files skipped by the last syncs, or null when source diagnostics are outside the reader's perimeter.
                 '401':
                     $ref: '#/components/responses/Unauthorized'
                 '403':

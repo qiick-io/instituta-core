@@ -84,7 +84,7 @@ class InstitutaProposeTool extends Tool
             'takeaway' => $schema->string()->description('Lesson only. What worked or what to try next time, with conditions, in up to 280 plain-text characters and 150 estimated tokens.'),
             'product_id' => $schema->string()->format('uuid')->description('Lesson, or the native task record of a lesson. The product it is about, as a UUID from instituta://me. Required when this connection covers the organisation or a client. A connection for one product can leave it out. The product must have lesson proposals on.'),
             'scope' => $schema->object(['product_id' => $schema->string()->format('uuid')->required()])->description('Lesson only. Older form of product_id. Send product_id instead.'),
-            'expires_at' => $schema->string()->format('date-time')->description('Lesson only. UTC expiry with whole seconds and a trailing Z within 90 days.'),
+            'expires_at' => $schema->string()->format('date-time')->description('Required when kind is lesson. Future UTC expiry with whole seconds and a trailing Z, at most 90 days from submission.'),
             'evidence' => $schema->array()->min(1)->max(3)->items($schema->object([
                 'item_id' => $schema->string()->format('uuid')->required(),
                 'revision_id' => $schema->string()->format('uuid')->required(),

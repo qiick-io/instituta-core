@@ -15,12 +15,16 @@ use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
+use Qiick\McpOAuth\Actions\RevokeUserOAuthGrantsAction;
 use Qiick\McpOAuth\Contracts\AccountGrantStoreContract;
 use Qiick\McpOAuth\Contracts\GrantStoreContract;
+use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 use Qiick\McpOAuth\Events\McpRefreshTokenReusedEvent;
 
 function lifecycleGrant(User $user, Organisation $organisation, ?string $client = null): ApiKey
@@ -89,6 +93,47 @@ it('keeps existing grants when the user enrolls their first authenticator', func
     expect($grant->fresh()->revoked_at)->toBeNull();
 });
 
+it('revokes credentials left on inactive accounts during an upgrade', function (): void {
+    useSharedLockStore();
+    Process::fake();
+    $organisation = Organisation::factory()->create();
+    $user = User::factory()->create(['is_active' => false]);
+    $principal = app(GrantOrganisationAccessAction::class)->execute($user, $organisation, RoleEnum::Member);
+    $key = ApiKey::factory()->create(['owner_principal_id' => $principal->id]);
+    $grant = lifecycleGrant($user, $organisation);
+    $activeGrant = lifecycleGrant(User::factory()->create(), $organisation);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])->assertSuccessful();
+    expect($user->fresh()->is_active)->toBeFalse()
+        ->and($key->fresh()->revoked_at)->not->toBeNull()
+        ->and($grant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
+        ->and($activeGrant->fresh()->revoked_at)->toBeNull()
+        ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue();
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])->assertSuccessful();
+    expect(Activity::query()->where('log_name', 'api-keys')->where('event', 'revoked')->where('subject_id', $key->id)->count())->toBe(1);
+});
+
+it('finishes the upgrade steps before reporting incomplete connected app revocation', function (): void {
+    useSharedLockStore();
+    Process::fake();
+    Bus::fake([RetryAccountMcpOAuthRevocationJob::class]);
+    lifecycleGrant(User::factory()->create(['is_active' => false]), Organisation::factory()->create());
+    $store = Mockery::mock(AccountGrantStoreContract::class);
+    $store->shouldReceive('activeAcrossOrganisationsForUser')->once()->andThrow(new RuntimeException('Store temporarily unavailable'));
+    $this->app->instance(GrantStoreContract::class, $store);
+    Cache::put('upgrade-cache-clear-probe', true);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+        ->expectsOutputToContain('Running instituta:sync-permissions')
+        ->expectsOutputToContain('Clearing caches')
+        ->expectsOutputToContain('Connected app revocation for inactive accounts is incomplete. Run this upgrade again to finish.')
+        ->assertExitCode(4);
+
+    expect(Cache::get('upgrade-cache-clear-probe'))->toBeNull()
+        ->and(Cache::get('illuminate:queue:restart'))->not->toBeNull();
+});
+
 it('reports incomplete session cleanup and queues an OAuth retry', function (): void {
     $user = User::factory()->create();
     $this->signInForConfirmation($user)->identityProof('recent');
@@ -101,6 +146,16 @@ it('reports incomplete session cleanup and queues an OAuth retry', function (): 
     $this->get(route('sessions.index'))->assertInertia(fn ($page) => $page
         ->hasFlash('toast', ['type' => 'error', 'message' => 'Browser sessions were revoked. Connected app revocation is incomplete.']));
     Bus::assertDispatched(RetryAccountMcpOAuthRevocationJob::class, fn ($job) => $job->userId === $user->id);
+});
+
+it('preserves new grants when a delayed deactivation retry sees an active account', function (): void {
+    $user = User::factory()->create();
+    $grant = lifecycleGrant($user, Organisation::factory()->create());
+
+    $retry = new RetryAccountMcpOAuthRevocationJob($user->id, RevocationReasonEnum::SessionsRevoked, shouldOnlyRevokeInactiveAccount: true);
+    $retry->handle(app(RevokeUserOAuthGrantsAction::class));
+
+    expect($grant->fresh()->revoked_at)->toBeNull();
 });
 
 it('logs the refresh reuse event without receiving the refresh credential', function (): void {

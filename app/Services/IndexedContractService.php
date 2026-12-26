@@ -11,6 +11,7 @@ use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Brain\Support\MarkdownStructureParser;
 use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
 use App\Data\AgentLessonRecallData;
@@ -64,6 +65,8 @@ final class IndexedContractService
      * The most sections one getSections call reads (#225).
      */
     public const int MAX_REQUESTED_SECTIONS = 20;
+
+    private const int MAX_ANCHOR_HINTS = 30;
 
     /**
      * The context pack's token budget (#224): default, floor and ceiling.
@@ -377,8 +380,6 @@ final class IndexedContractService
             $lessons = match (true) {
                 $lessonRecall === null => [],
                 $apiKey === null, $lessonPerimeter === null => AgentLessonRecallReasonEnum::NotPermitted,
-                // Without a vault version nothing is published yet.
-                $vault === null => AgentLessonRecallReasonEnum::NoneMatched,
                 default => $recall->select($payload, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $lessonRoom($payload)),
             };
 
@@ -900,6 +901,10 @@ final class IndexedContractService
                 'item' => $item->id,
                 'severity' => $severity->value,
                 'statement' => $item->summary ?? $item->title,
+                // Older revisions store the generated summary with its truncation marker only.
+                'is_truncated' => blank($item->frontmatter['summary'] ?? null)
+                    && $item->summary !== null && $item->summary !== $item->title
+                    && MarkdownStructureParser::hasSummaryTruncationMarker($item->summary),
                 'trust' => $trust,
                 'policy_scope' => SectionRetrievalService::policyScope($item),
                 'effective_date' => $item->effective_date?->toDateString(),
@@ -1481,7 +1486,19 @@ final class IndexedContractService
         string $anchor,
         ?VaultVersion $snapshot = null,
     ): ?array {
-        $result = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $anchor): Item|array|null {
+        return $this->getSectionResponse($perimeter, $apiKey, $id, $anchor, $snapshot, shouldIncludeAnchors: false)['section'];
+    }
+
+    /** @return array{section: array<string, mixed>|null, available_anchors?: list<string>} */
+    public function getSectionResponse(
+        PerimeterData $perimeter,
+        ?ApiKey $apiKey,
+        string $id,
+        string $anchor,
+        ?VaultVersion $snapshot = null,
+        bool $shouldIncludeAnchors = true,
+    ): array {
+        $result = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $anchor, $shouldIncludeAnchors): Item|array {
             $item = $this->findItem($perimeter, $id, $read, shouldIncludeLessonShells: true);
             if ($item !== null && $this->isLessonShell($item)) {
                 return $item;
@@ -1494,7 +1511,11 @@ final class IndexedContractService
                     : new BrainCallUsageData(BrainCallUsageData::sectionKeys([[$item->id, $section->anchor]]), $item->visibility),
             );
 
-            return $item === null || $section === null ? null : $this->sectionPayload($item, $section, $read);
+            if ($item === null) {
+                return ['section' => null];
+            }
+
+            return $this->sectionAnswer($item, $section, $read, $shouldIncludeAnchors ? $this->sectionAnchors([$item])[$item->id] ?? [] : null);
         });
 
         if (! $result instanceof Item) {
@@ -1508,7 +1529,7 @@ final class IndexedContractService
                 : new BrainCallUsageData(BrainCallUsageData::sectionKeys([[$result->id, $anchor]]), $result->visibility),
         );
 
-        return $lesson;
+        return ['section' => $lesson];
     }
 
     /**
@@ -1519,9 +1540,9 @@ final class IndexedContractService
      * @param  list<array{item: string, anchor: string}>  $requestedSections
      * @return array{sections: list<array<string, mixed>>}
      */
-    public function getSections(PerimeterData $perimeter, ?ApiKey $apiKey, array $requestedSections, ?VaultVersion $snapshot = null): array
+    public function getSections(PerimeterData $perimeter, ?ApiKey $apiKey, array $requestedSections, ?VaultVersion $snapshot = null, bool $shouldIncludeAnchors = false): array
     {
-        [$answeredSections, $readItemIds, $lessonItems, $readSections, $visibilities] = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $requestedSections): array {
+        [$answeredSections, $readItemIds, $lessonItems, $readSections, $visibilities] = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $requestedSections, $shouldIncludeAnchors): array {
             $references = array_unique(array_column($requestedSections, 'item'));
             $itemsByRequestedId = $this->findSectionItems($perimeter, $read, $references);
             $answeredSections = [];
@@ -1530,6 +1551,9 @@ final class IndexedContractService
             $lessonItems = [];
             $readSections = [];
             $visibilities = [];
+
+            $lessonShells = array_filter($itemsByRequestedId, $this->isLessonShell(...));
+            $anchorsByItem = $shouldIncludeAnchors ? $this->sectionAnchors(array_diff_key($itemsByRequestedId, $lessonShells)) : [];
 
             if ($read->usesLiveIndex()) {
                 foreach ($requestedSections as $index => $request) {
@@ -1543,8 +1567,8 @@ final class IndexedContractService
             $liveSections = $this->readLiveSections($sectionRequests);
             foreach ($requestedSections as $index => $request) {
                 $item = $itemsByRequestedId[$request['item']] ?? null;
-                if ($item !== null && $this->isLessonShell($item)) {
-                    $lessonItems[$index] = $item;
+                if (isset($lessonShells[$request['item']])) {
+                    $lessonItems[$index] = $lessonShells[$request['item']];
                     $item = null;
                 }
                 if ($item !== null) {
@@ -1563,9 +1587,11 @@ final class IndexedContractService
                 $answeredSections[] = [
                     'item' => $request['item'],
                     'anchor' => $request['anchor'],
-                    ...($item === null || $section === null
-                        ? ['error' => ContractErrorCodeEnum::NotFound->value]
-                        : ['section' => $this->sectionPayload($item, $section, $read)]),
+                    ...($item === null ? [] : array_filter(
+                        $this->sectionAnswer($item, $section, $read, $anchorsByItem[$item->id] ?? null),
+                        static fn (mixed $value): bool => $value !== null,
+                    )),
+                    ...($item === null || $section === null ? ['error' => ContractErrorCodeEnum::NotFound->value] : []),
                 ];
             }
 
@@ -1587,6 +1613,54 @@ final class IndexedContractService
         ));
 
         return ['sections' => $answeredSections];
+    }
+
+    /**
+     * Read only the anchor names of already authorised items. Historical items have their own outline loaded.
+     *
+     * @param  array<array-key, Item>  $items
+     * @return array<string, list<string>>
+     */
+    private function sectionAnchors(array $items): array
+    {
+        $anchors = [];
+        $liveItemIds = [];
+        foreach ($items as $item) {
+            if ($item->relationLoaded('sections')) {
+                $anchors[$item->id] = array_values($item->sections->sortBy('position')->map(static fn (ItemSection $section): string => $section->anchor)->all());
+            } else {
+                $liveItemIds[$item->id] = true;
+            }
+        }
+
+        if ($liveItemIds !== []) {
+            foreach (ItemSection::query()->useWritePdo()->whereIn('item_id', array_keys($liveItemIds))->orderBy('position')->get(['item_id', 'anchor']) as $section) {
+                $anchors[$section->item_id][] = $section->anchor;
+            }
+        }
+
+        return $anchors;
+    }
+
+    /**
+     * @param  list<string>|null  $anchors  The outline when the caller asked for anchor hints.
+     * @return array{section: array<string, mixed>|null, available_anchors?: list<string>}
+     */
+    private function sectionAnswer(Item $item, ?ItemSection $section, VaultReadData $read, ?array $anchors): array
+    {
+        if ($section === null) {
+            return ['section' => null, ...($anchors === null ? [] : ['available_anchors' => array_slice($anchors, 0, self::MAX_ANCHOR_HINTS)])];
+        }
+
+        $payload = $this->sectionPayload($item, $section, $read);
+        if ($anchors !== null) {
+            $children = array_values(array_filter($anchors, static fn (string $anchor): bool => str_starts_with($anchor, $section->anchor.'/')));
+            if ($children !== []) {
+                $payload['child_anchors'] = array_slice($children, 0, self::MAX_ANCHOR_HINTS);
+            }
+        }
+
+        return ['section' => $payload];
     }
 
     /**

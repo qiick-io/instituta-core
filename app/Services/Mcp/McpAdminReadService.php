@@ -303,6 +303,7 @@ final readonly class McpAdminReadService
             'health' => [
                 'error_count' => $report['error_count'],
                 'warning_count' => $report['warning_count'],
+                'skipped_file_count' => $report['skipped_file_count'],
                 'counts' => [...array_fill_keys([
                     BrainHealthService::CODE_READER_ISSUE, BrainHealthService::CODE_SKIPPED_FILE, BrainHealthService::CODE_BROKEN_LINK,
                     BrainHealthService::CODE_MISSING_SUPERSEDED_BY, BrainHealthService::CODE_DUPLICATE_RESOLUTION_KEY, BrainHealthService::CODE_REVIEW_OVERDUE,

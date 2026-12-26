@@ -300,7 +300,7 @@ final readonly class ReviewDecisionSetService
 
         foreach ($decisions as $decision) {
             $candidate = $candidates[$decision->proposalId ?? ''] ?? null;
-            $total = $documents + ($candidate['documents'] ?? 1);
+            $total = $documents + ($decision->gapId === null ? ($candidate['documents'] ?? 1) : 0);
             $paths = [];
             $reason = $total > PrepareReviewDecisionsAction::MAX_DOCUMENTS ? ReviewBlockEnum::TooManyDocuments : null;
 

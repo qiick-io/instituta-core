@@ -156,21 +156,22 @@ function dutyProposal(string $path, array $attributes = []): Proposal
 
 it('tells an agent in the server instructions what to do unasked and what only a person decides', function (): void {
     $instructions = (string) dutyMcp('initialize', ['protocolVersion' => '2025-11-25', 'capabilities' => new stdClass, 'clientInfo' => ['name' => 'test', 'version' => '1']])->json('result.instructions');
-    $tools = array_column(dutyMcp('tools/list')->json('result.tools'), 'description', 'name');
+    $tools = array_column(dutyMcp('tools/list')->json('result.tools'), null, 'name');
 
     expect($instructions)->toStartWith('Start a task with instituta_context')
         ->toContain('Without being asked', 'agent_duties', 'corrects you, a task is reopened or a check fails', 'no names', 'If the task has no record and agent_duties tells you to save one', 'published without review')
         ->toContain('pending_review', 'asking the person whether to go through open proposals, gaps and lesson drafts', 'instituta_reviews', 'instituta_review_prepare', 'if these tools are listed')
         ->toContain('The person decides and confirms every item, never you')
-        ->and($tools['instituta_context'])->toContain('agent_duties', 'pending_review')
-        ->and($tools['instituta_propose'])->toContain('agent_duties', 'after a user correction');
+        ->and($tools['instituta_context']['description'])->toContain('agent_duties', 'pending_review')
+        ->and($tools['instituta_propose']['description'])->toContain('agent_duties', 'after a user correction')
+        ->and($tools['instituta_propose']['inputSchema']['properties']['expires_at']['description'])->toContain('Required when kind is lesson');
 });
 
 it('lets an agent propose a lesson from the duties it was given', function (): void {
     $duties = dutyContext()['agent_duties'];
 
     expect($duties['propose_lesson_after'])->toBe(['user_correction'])
-        ->and($duties['limits'])->toBe(['drafts_per_day' => 3, 'open_drafts' => 5])
+        ->and($duties['limits'])->toBe(['drafts_per_day' => 3, 'open_drafts' => 5, 'drafts_remaining' => 3, 'open_drafts_remaining' => 5])
         ->and(dutyLesson($duties['propose_lesson_after'][0])['structuredContent']['status'])->toBe('open')
         // A signal that is not listed is refused, so the block never promises too much.
         ->and(dutyLesson('failed_test')['isError'])->toBeTrue();
@@ -182,10 +183,21 @@ it('tells an agent at the draft limit to save no record and propose no lesson', 
     expect(dutyContext()['agent_duties']['propose_lesson_after'])->toBe(['user_correction']);
     dutyLesson('user_correction');
 
-    expect(dutyContext()['agent_duties'])->toMatchArray(['propose_lesson_after' => [], 'limits' => ['drafts_per_day' => 1, 'open_drafts' => 5]])
+    expect(dutyContext()['agent_duties'])->toMatchArray(['propose_lesson_after' => [], 'limits' => ['drafts_per_day' => 1, 'open_drafts' => 5, 'drafts_remaining' => 0, 'open_drafts_remaining' => 4]])
         ->and(dutyContext()['agent_duties']['how'])->toContain('limit of 1 lesson drafts in 24 hours', 'save a task record')->not->toContain('action create')
         // Every credential has its own day, although the switches are cached for the product.
         ->and(dutyContext(key: $other)['agent_duties']['propose_lesson_after'])->toBe(['user_correction']);
+});
+
+it('reports remaining drafts against the issuers shared quota even on another connection', function (): void {
+    dutySwitches([AgentLessonService::DAILY_DRAFT_LIMIT => 20]);
+    $other = dutyKey();
+
+    expect(dutyContext(key: $other)['agent_duties']['limits']['drafts_remaining'])->toBe(10);
+    expect(dutyLesson('user_correction')['structuredContent']['status'])->toBe('open');
+    expect(dutyContext(key: $other)['agent_duties']['limits'])->toBe([
+        'drafts_per_day' => 20, 'open_drafts' => 5, 'drafts_remaining' => 9, 'open_drafts_remaining' => 4,
+    ]);
 });
 
 it('lets an agent save and cite a record of a task that has none', function (): void {
