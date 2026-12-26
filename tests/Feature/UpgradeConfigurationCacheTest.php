@@ -153,6 +153,22 @@ it('stops before restarting workers when the AI conversation check fails', funct
     expect(Cache::get('illuminate:queue:restart'))->toBeNull();
 });
 
+it('keeps cache-backed maintenance active until the deployment takes the app up', function (): void {
+    Process::fake();
+    config(['app.maintenance.driver' => 'cache', 'app.maintenance.store' => 'database']);
+    $this->artisan('down')->assertSuccessful();
+    $maintenancePayload = $this->app->maintenanceMode()->data();
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])->assertSuccessful();
+
+    expect($this->app->isDownForMaintenance())->toBeTrue()
+        ->and($this->app->maintenanceMode()->data())->toBe($maintenancePayload);
+
+    $this->artisan('up')->assertSuccessful();
+
+    expect($this->app->isDownForMaintenance())->toBeFalse();
+});
+
 it('forwards the process APP_ENV target to config:clear', function (): void {
     $previous = withUpgradeEnvironment([
         UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE => '1',

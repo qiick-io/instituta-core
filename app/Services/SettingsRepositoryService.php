@@ -44,6 +44,8 @@ final class SettingsRepositoryService implements SettingsSchemaContract
 
     public const string GROUP_APP = 'app';
 
+    public const string OUTBOUND_ENCRYPTION_UPGRADED = 'outbound_encryption_upgraded';
+
     public const string MCP_OAUTH_ALLOWED = 'is_mcp_oauth_allowed';
 
     public const string MCP_CIMD_ALLOWED = 'is_mcp_cimd_allowed';
@@ -167,6 +169,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             ->version(2, static fn (mixed $value): mixed => $value === true ? ['is_closed' => true] : $value);
         $definitions[] = Definition::bool(ResetLegacySourceSharingAction::MARKER_KEY)->in('upgrades');
         $definitions[] = Definition::bool(ReindexNativeSectionAnchorsAction::MARKER_KEY)->in('upgrades');
+        $definitions[] = Definition::bool(self::OUTBOUND_ENCRYPTION_UPGRADED)->in('upgrades');
         // The public and private key together, so the two halves can never come from different pairs.
         $definitions[] = Definition::string(VapidKeyService::SETTING_KEY)->in(VapidKeyService::GROUP)->secret();
         // A product follows its client, and a client its organisation: AgentLessonSettingsService resolves that.

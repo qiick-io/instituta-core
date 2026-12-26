@@ -277,7 +277,8 @@ it('fails when a setting is added without deciding whether an agent may read it'
         ...array_column(adminTool(['view' => 'settings'], superAdminKey())['settings'], 'key'),
         ...array_column(adminTool(['view' => 'settings', 'organisation_id' => $this->organisation->id])['settings'], 'key'),
         // Internal values. The first one holds the pending setup link, and the last one the private push key.
-        'first_owner', 'legacy_source_sharing_reset', 'native_section_anchors_reindexed', VapidKeyService::SETTING_KEY,
+        'first_owner', 'legacy_source_sharing_reset', 'native_section_anchors_reindexed',
+        SettingsRepositoryService::OUTBOUND_ENCRYPTION_UPGRADED, VapidKeyService::SETTING_KEY,
     ];
 
     expect($returned)->toEqualCanonicalizing(array_map(static fn (Definition $definition): string => $definition->key, app(SettingsRepositoryService::class)->definitions()));
