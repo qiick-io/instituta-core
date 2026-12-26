@@ -172,7 +172,7 @@ final class UpdateProposalStatusAction
         $isAccepting = $decision->status === ProposalStatusEnum::Accepted;
         $key = $proposal->apiKey()->useWritePdo()->first();
         if ($isAccepting) {
-            $lockedKey = $policy->lockCredential($key, $perimeter->principalId);
+            $lockedKey = $policy->lockProposer($proposal, $perimeter->principalId);
         } else {
             $lockedKey = $key;
             app(CredentialLockService::class)->share($perimeter->principalId, null);

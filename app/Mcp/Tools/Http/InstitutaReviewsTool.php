@@ -80,7 +80,7 @@ class InstitutaReviewsTool extends Tool
         $listed = $schema->object(['total' => $schema->integer()->required(), 'items' => $strings])->required();
         $decidable = [
             'can_decide' => $schema->boolean()->required(),
-            'blocked_reason' => $schema->string()->enum(['four_eyes', 'permission', 'expired', 'change_unavailable', null])->nullable()->required(),
+            'blocked_reason' => $schema->string()->enum(['four_eyes', 'proposer_key_revoked', 'proposer_key_expired', 'proposer_key_replaced', 'proposer_access', 'permission', 'expired', 'change_unavailable', null])->nullable()->required(),
             'batchable' => $schema->boolean()->description('False: decide it alone, in a set of its own.')->required(),
             'trust' => $schema->string()->enum(['untrusted'])->required(),
         ];
@@ -121,7 +121,7 @@ class InstitutaReviewsTool extends Tool
                 ]))->required(),
                 'signal' => $schema->string()->nullable()->required(),
                 'can_approve' => $schema->boolean()->required(),
-                'blocked_reason' => $schema->string()->enum(['four_eyes', 'lesson_issuer', 'permission', 'expired', null])->nullable()->description('expired and lesson_issuer still allow a rejection.')->required(),
+                'blocked_reason' => $schema->string()->enum(['four_eyes', 'lesson_issuer', 'proposer_key_revoked', 'proposer_key_expired', 'proposer_key_replaced', 'proposer_access', 'permission', 'expired', null])->nullable()->description('expired, lesson_issuer and the proposer reasons still allow a rejection.')->required(),
                 'review_url' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['untrusted'])->required(),
             ]))->description('Only with type lesson. Drafts that you and the person can see in full.'),

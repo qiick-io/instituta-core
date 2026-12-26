@@ -28,10 +28,14 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
+import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /** A short change is shown at once. A high-risk one always is. */
 const MAX_OPEN_DIFF_LINES = 40;
+
+/** The name of a key and when it stopped working. */
+export type ProposerKeyData = { name: string; since: string | null };
 
 export type ReviewDecisionEntryData = {
     id: string;
@@ -49,6 +53,8 @@ export type ReviewDecisionEntryData = {
     result: 'applied' | 'failed' | 'unticked' | null;
     reason: string | null;
     block: string | null;
+    /** The key that stopped the entry, when that is the reason. */
+    proposer_key: ProposerKeyData | null;
     summary: ProposalSummaryData | null;
     files: { path: string; is_comparable: boolean; lines: DiffLine[] }[];
     gap: { kind: string; summary: string; question: string | null } | null;
@@ -57,6 +63,38 @@ export type ReviewDecisionEntryData = {
     change: AdminChangeData | null;
     purge: PurgePreviewData | null;
 };
+
+/** Why a proposal cannot be approved, with the key behind it when that key is the reason. */
+export function DecisionReason({
+    reason,
+    proposerKey,
+}: {
+    reason: string;
+    proposerKey?: ProposerKeyData | null;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <>
+            {t(
+                `review.decisions.reason.${reason}`,
+                t('review.decisions.reason.other'),
+            )}
+            {proposerKey
+                ? ` ${
+                      proposerKey.since === null
+                          ? t('review.decisions.proposerKey', {
+                                key: proposerKey.name,
+                            })
+                          : t('review.decisions.proposerKeySince', {
+                                key: proposerKey.name,
+                                time: formatDateTime(proposerKey.since),
+                            })
+                  }`
+                : null}
+        </>
+    );
+}
 
 /** What the person answers about a lesson they approve. Null until they choose. */
 export type LessonAnswer = { isRemovingCheck: boolean | null; note: string };
@@ -256,11 +294,16 @@ export function ReviewDecisionEntry({
                         </div>
                         {reason ? (
                             <p className="text-sm text-destructive">
-                                {t(
-                                    isReview
-                                        ? `review.decisions.reason.${reason}`
-                                        : `review.decisions.admin.reason.${reason}`,
-                                    t('review.decisions.reason.other'),
+                                {isReview ? (
+                                    <DecisionReason
+                                        reason={reason}
+                                        proposerKey={entry.proposer_key}
+                                    />
+                                ) : (
+                                    t(
+                                        `review.decisions.admin.reason.${reason}`,
+                                        t('review.decisions.reason.other'),
+                                    )
                                 )}
                             </p>
                         ) : null}
