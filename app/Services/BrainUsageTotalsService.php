@@ -16,7 +16,7 @@ final class BrainUsageTotalsService
         'relevance_measured_calls' => 0, 'low_relevance_calls' => 0,
     ];
 
-    public const array NO_ITEM_HITS = ['context_hits' => 0, 'search_hits' => 0, 'read_hits' => 0, 'lesson_deliveries' => 0];
+    public const array NO_ITEM_HITS = ['context_hits' => 0, 'search_hits' => 0, 'read_hits' => 0, 'lesson_deliveries' => 0, 'omitted_hits' => 0];
 
     private const int RETENTION_MONTHS = 25;
 

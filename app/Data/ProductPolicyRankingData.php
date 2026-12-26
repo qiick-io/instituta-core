@@ -12,7 +12,7 @@ final readonly class ProductPolicyRankingData
 {
     /**
      * @param  string|null  $productId  The selected product. The item query already matches its selectors.
-     * @param  array<string, true>  $overriddenItems
+     * @param  array<string, string>  $overriddenItems  Winning item IDs keyed by the fleet item they replace.
      * @param  array<string, string>  $namedProducts  Slugs by ID of the products a task names without selecting one.
      */
     public function __construct(public ?string $productId, public array $overriddenItems, public array $namedProducts = []) {}

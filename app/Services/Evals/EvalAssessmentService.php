@@ -84,8 +84,9 @@ final class EvalAssessmentService
         if (isset($case['omitted_rule_paths'])) {
             $omitted = $payload['omitted'] ?? [];
             $omittedRules = is_array($omitted) ? array_filter($omitted, static fn (mixed $row): bool => is_array($row) && ($row['kind'] ?? null) === 'rule') : [];
+            $reason = $case['omitted_rule_reason'] ?? 'budget';
             if (array_column($omittedRules, 'path') !== $case['omitted_rule_paths']
-                || array_filter($omittedRules, static fn (array $row): bool => ! Str::isUuid($row['item'] ?? null) || ($row['reason'] ?? null) !== 'budget') !== []) {
+                || array_filter($omittedRules, static fn (array $row): bool => ! Str::isUuid($row['item'] ?? null) || ($row['reason'] ?? null) !== $reason) !== []) {
                 $failures[] = 'unexpected_omitted_rules';
             }
         }

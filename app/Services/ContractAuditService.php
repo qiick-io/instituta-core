@@ -82,6 +82,7 @@ final class ContractAuditService
             'is_low_relevance' => $usage->isLowRelevance,
             'top_visibility' => $usage->topVisibility,
             'sections' => $usage->sections,
+            'omitted_item_ids' => $usage->omittedItemIds,
             'is_task_start' => $usage->isTaskStart,
         ];
 

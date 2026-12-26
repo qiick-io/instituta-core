@@ -36,7 +36,7 @@ Turn inheritance **off** to isolate the product's own perimeter from its parents
 
 A rule or decision without a product selector is a fleet default. It applies to every product that can read it within the existing perimeter. Put organisation-wide policy in an organisation source. A company source keeps its own access limits and sharing settings.
 
-Put a product exception in that product's source, or set `product` to its slug or UUID in the frontmatter of an accessible parent note. Use the same `resolution_key` for the default and the exception. When both policies are visible and applicable, an active authoritative product exception appears first. The fleet default appears as overridden for that product and still applies elsewhere. A query without a product selection can see both, with their policy scopes labelled. When an agent describes a task with `instituta_context` and names one product, that product's exception applies as if it were selected.
+Put a product exception in that product's source, or set `product` to its slug or UUID in the frontmatter of an accessible parent note. Use the same `resolution_key` for the default and the exception. When both policies are visible and applicable, a context pack for the product includes only the active authoritative exception, even when the task uses the fleet default’s wording. Search and the resolved product view can show the fleet default marked as overridden, and the fleet default still applies elsewhere. A query without a product selection can see both, with their policy scopes labelled. When an agent describes a task with `instituta_context` and names one product, that product's exception applies as if it were selected. A one-word context lookup can find a rule by a term used in its body, such as a provider name, when the term appears in no matching rule title or heading. Use the paths in `omitted` to read governing rule candidates whose relevance was too low for the pack.
 
 Brain health checks for repeated keys within each product scope. A registered product’s slug, UUID and source scope count as the same product. A fleet default and its product exception can share a key.
 
@@ -329,6 +329,8 @@ A key or connection for the organisation or a client can propose and receive les
 Issue each participant a separate key with `brain:read` and `brain:write`, the `agent-lessons` path prefix and the narrowest prefixes and visibility needed for the supporting task records. Leave native publish, delete and source-management abilities off.
 
 ## Seeing what the brain is worth
+
+Via MCP, `instituta_stats` with `view: items` lists the most opened, unread and most often deferred items in the period. It reports only readable items and contains no activity attributed to a person. See [the usage contract](CONTRACTS.md#3134-instituta_stats).
 
 The Dashboard has two statistics tabs. Everyone with brain access can open them, and each number covers only what that person may read.
 
