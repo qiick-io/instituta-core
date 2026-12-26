@@ -38,6 +38,7 @@ use Illuminate\Support\Carbon;
  * @property bool|null $is_low_relevance
  * @property VisibilityEnum|null $top_visibility
  * @property array<string, list<string>>|null $sections
+ * @property list<string>|null $omitted_item_ids
  * @property bool $is_task_start
  * @property Carbon|null $rolled_up_at
  * @property Carbon $called_at
@@ -63,6 +64,7 @@ use Illuminate\Support\Carbon;
     'is_low_relevance',
     'top_visibility',
     'sections',
+    'omitted_item_ids',
     'is_task_start',
     'called_at',
 ])]
@@ -85,6 +87,7 @@ class ContractCall extends Model
             'is_low_relevance' => 'boolean',
             'top_visibility' => VisibilityEnum::class,
             'sections' => 'array',
+            'omitted_item_ids' => 'array',
             'is_task_start' => 'boolean',
             'rolled_up_at' => 'datetime',
             'called_at' => 'datetime',
