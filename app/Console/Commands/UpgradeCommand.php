@@ -153,6 +153,22 @@ class UpgradeCommand extends Command
         $this->info('Clearing caches…');
         $this->call('optimize:clear');
 
+        $this->info('Running outbound:reencrypt…');
+        $legacyEncryptionSetting = 'outbound.encryption.should_accept_legacy';
+        $shouldAcceptLegacyEncryption = config($legacyEncryptionSetting);
+        config([$legacyEncryptionSetting => true]);
+
+        try {
+            $code = $this->call('outbound:reencrypt');
+        } finally {
+            // Legacy reads are allowed only while the package rewrites existing rows.
+            config([$legacyEncryptionSetting => $shouldAcceptLegacyEncryption]);
+        }
+
+        if ($code !== self::SUCCESS) {
+            return $code;
+        }
+
         foreach (self::PACKAGE_CHECKS as $command => $package) {
             if ($this->callSilently($command) !== self::SUCCESS) {
                 $this->error("{$package} validation failed. Run php artisan {$command} for details.");

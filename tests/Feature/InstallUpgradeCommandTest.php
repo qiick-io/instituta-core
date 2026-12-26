@@ -11,12 +11,14 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Events\MigrationsStarted;
 use Illuminate\Database\Events\NoPendingMigrations;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
+use Qiick\Outbound\Models\WebhookEndpoint;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -180,6 +182,22 @@ it('leaves only declared settings behind, so settings:verify passes after an upg
     expect(DB::table('settings')->where('group', 'upgrades')->orderBy('key')->pluck('key')->all())
         ->toBe([ResetLegacySourceSharingAction::MARKER_KEY, ReindexNativeSectionAnchorsAction::MARKER_KEY]);
     $this->artisan('settings:verify')->assertSuccessful();
+});
+
+it('re-encrypts rc.5 webhook headers before validating outbound with legacy reads off', function (): void {
+    useSharedLockStore();
+    Process::fake();
+
+    $endpoint = WebhookEndpoint::query()->create(['url' => 'https://hooks.example.test']);
+    $headers = ['X-Example' => 'fixture'];
+    $legacyKeyId = substr(hash_hmac('sha256', 'qiick-outbound-key-id', Crypt::getKey()), 0, 16);
+    $legacyHeaders = implode(':', ['v1', config('app.cipher'), $legacyKeyId, Crypt::encryptString(json_encode($headers, JSON_THROW_ON_ERROR))]);
+    DB::table('webhook_endpoints')->where('id', $endpoint->id)->update(['headers' => $legacyHeaders]);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])->assertSuccessful();
+
+    expect(config('outbound.encryption.should_accept_legacy'))->toBeFalse()
+        ->and($endpoint->refresh()->headers)->toBe($headers);
 });
 
 it('skips key:generate when APP_KEY is already present on disk', function (): void {
