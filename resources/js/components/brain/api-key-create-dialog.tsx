@@ -30,7 +30,7 @@ import {
 } from '@/components/ui/drawer';
 import { useReturnFocus } from '@/hooks/use-return-focus';
 import { apiKeyExpiryBounds } from '@/lib/api-key-expiry';
-import { apiKeyAccessLevel } from '@/lib/api-key-scopes';
+import { apiKeyAccessLevel, withApiKeyAccessLevel } from '@/lib/api-key-scopes';
 import { effectiveAccess } from '@/routes/api-keys';
 
 type BrainKeyFormValues = ApiKeyFormValues & {
@@ -67,6 +67,63 @@ const EMPTY_API_KEY_FORM: BrainKeyFormValues = {
 };
 
 const CREATE_FORM_ID = 'api-key-create-form';
+
+const TRACKED_PERMISSION_RESOURCES = [
+    'brain',
+    'sources',
+    'brain-review',
+    'admin',
+    'brain-publish',
+    'brain-delete',
+] as const;
+
+/**
+ * Publish and delete stay disabled until Brain is Write, so the shared picker's
+ * Maximum available pass cannot grant them on the same click that raises Brain.
+ * A bulk Set all to change may grant them after Brain is Write. Lowering Brain
+ * drops them again. A new form still starts at Brain Read with both grants off.
+ * shortcut: treats any change of two or more permission rows as Set all to,
+ * because the shared picker does not say whether the change was a preset.
+ * Upgrade when the picker can recompute disabledActions from the next scopes.
+ */
+function scopesAfterPermissionChange(
+    previousScopes: readonly string[],
+    nextScopes: readonly string[],
+    options: ReturnType<typeof useApiKeyScopeOptions>['options'],
+    role: string,
+): string[] {
+    if (apiKeyAccessLevel(nextScopes, 'brain') !== 'write') {
+        return nextScopes.filter(
+            (scope) =>
+                !scope.startsWith('brain-publish:') &&
+                !scope.startsWith('brain-delete:'),
+        );
+    }
+
+    const changedResourceCount = TRACKED_PERMISSION_RESOURCES.filter(
+        (resource) =>
+            apiKeyAccessLevel(previousScopes, resource) !==
+            apiKeyAccessLevel(nextScopes, resource),
+    ).length;
+    const canGrantWrite =
+        (options?.canIssueWriteKey ?? false) && role !== 'guest';
+
+    if (changedResourceCount <= 1 || !canGrantWrite) {
+        return [...nextScopes];
+    }
+
+    let scopes = [...nextScopes];
+
+    if (options?.canIssuePublishKey) {
+        scopes = withApiKeyAccessLevel(scopes, 'brain-publish', 'write');
+    }
+
+    if (options?.canIssueDeleteKey) {
+        scopes = withApiKeyAccessLevel(scopes, 'brain-delete', 'write');
+    }
+
+    return scopes;
+}
 
 function accessPreviewQuery(values: BrainKeyFormValues): string {
     const previewQuery = new URLSearchParams({
@@ -152,21 +209,27 @@ function permissionResources(
                     'brain-publish',
                     t('brain.keys.nativePublish'),
                     t('brain.keys.nativePublishDescription'),
+                    t('brain.keys.nativePublishHelpLabel'),
+                    t('brain.keys.nativePublishHelp'),
                     canIssuePublishKey,
                 ],
                 [
                     'brain-delete',
                     t('brain.keys.nativeDelete'),
                     t('brain.keys.nativeDeleteDescription'),
+                    t('brain.keys.nativeDeleteHelpLabel'),
+                    t('brain.keys.nativeDeleteHelp'),
                     canIssueDeleteKey,
                 ],
             ] as const
         )
-            .filter(([, , , isAllowed]) => isAllowed)
-            .map(([resource, label, description]) => ({
+            .filter(([, , , , , isAllowed]) => isAllowed)
+            .map(([resource, label, description, helpLabel, help]) => ({
                 resource,
                 label,
                 description,
+                helpLabel,
+                help,
                 availableActions: ['write'] as const,
                 disabledActions:
                     canGrantWrite &&
@@ -425,7 +488,15 @@ export function ApiKeyCreateDialog({
                                 onFieldChange={(field, value) => {
                                     form.setData((current) => ({
                                         ...current,
-                                        [field]: value,
+                                        [field]:
+                                            field === 'scopes'
+                                                ? scopesAfterPermissionChange(
+                                                      current.scopes,
+                                                      value as string[],
+                                                      options,
+                                                      current.role,
+                                                  )
+                                                : value,
                                     }));
                                     form.clearErrors(field);
                                 }}

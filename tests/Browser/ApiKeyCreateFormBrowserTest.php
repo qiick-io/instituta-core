@@ -84,14 +84,12 @@ it('explains why creating an agent key is blocked and focuses the missing agent 
         ->fill('#api-key-create-form-name', 'Automation')
         ->click('[data-test="api-key-set-all"]')
         ->click('[role="option"]:has-text("Maximum available")')
-        ->click('[data-test="api-key-set-all"]')
-        ->click('[role="option"]:has-text("Maximum available")')
         ->assertSeeIn('button[id$="-brain"]', 'Write')
         ->assertSeeIn('button[id$="-sources"]', 'Read')
         ->assertSeeIn('button[id$="-brain-review"]', 'Write')
         ->assertSeeIn('button[id$="-brain-publish"]', 'Write')
         ->assertSeeIn('button[id$="-brain-delete"]', 'Write')
-        ->assertSeeIn('[id$="-brain-publish-description"]', 'Write is required to publish eligible native edits in publisher-only mode')
+        ->assertSeeIn('[id$="-brain-publish-description"]', 'Write lets this key publish eligible native changes')
         ->assertSeeIn('[id$="-brain-delete-description"]', 'Write lets this key request deletion of native documents')
         ->click('[data-test="api-key-create-submit"]');
 

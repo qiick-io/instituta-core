@@ -39,6 +39,10 @@ export type ApiKeyScopeResource = {
      * Read / Write mean for this row (omit levels the select does not offer).
      */
     description: string;
+    /** Accessible name for the optional per-row help control. */
+    helpLabel?: string;
+    /** Longer explanation shown in FieldHelp, so the visible description can stay short. */
+    help?: string;
     /** The actions the product offers on it; a resource that cannot be written passes `['read']`. */
     availableActions?: readonly ApiKeyScopeAction[];
     /**
@@ -225,9 +229,19 @@ export function ApiKeyScopePicker({
                             className="justify-between gap-4 px-3 py-2 has-[>[data-slot=field-content]]:items-center"
                         >
                             <FieldContent>
-                                <FieldLabel htmlFor={selectId}>
-                                    {scopeResource.label}
-                                </FieldLabel>
+                                <div className="flex items-center gap-1">
+                                    <FieldLabel htmlFor={selectId}>
+                                        {scopeResource.label}
+                                    </FieldLabel>
+                                    {scopeResource.help &&
+                                    scopeResource.helpLabel ? (
+                                        <FieldHelp
+                                            label={scopeResource.helpLabel}
+                                        >
+                                            {scopeResource.help}
+                                        </FieldHelp>
+                                    ) : null}
+                                </div>
                                 {description ? (
                                     <FieldDescription id={descriptionId}>
                                         {description}
