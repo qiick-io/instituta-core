@@ -9,6 +9,7 @@ use App\Models\Principal;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\SuperAdminMutex;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 /**
  * The one lock order for credentials (#379), so a revocation, a deactivation, an erasure, a client
@@ -131,8 +132,13 @@ final class CredentialLockService
      * @param  list<string>  $principalIds
      * @return list<string>
      */
-    public function keysOf(array $principalIds): array
+    public function keysOf(array $principalIds, ?CredentialKindEnum $credentialKind = null): array
     {
-        return array_values(ApiKey::query()->useWritePdo()->whereIn('owner_principal_id', $principalIds)->pluck('id')->all());
+        $keys = ApiKey::query()->useWritePdo()->whereIn('owner_principal_id', $principalIds);
+        if ($credentialKind !== null) {
+            $keys->where('credential_kind', $credentialKind->value);
+        }
+
+        return array_values($keys->pluck('id')->all());
     }
 }

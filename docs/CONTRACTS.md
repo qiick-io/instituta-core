@@ -182,7 +182,7 @@ Perimeter, freeze and audit rules as for every read (one audit row with the item
 
 Use the returned `session` to read the same snapshot, or supply `as_of` with a vault label (`instituta@vN`) or ISO 8601 timestamp with timezone. The selectors are mutually exclusive. HTTP MCP accepts them for context, search and read. REST also accepts them for list, outline, table, resolved product and graph reads. REST takes them in the query string, or in the JSON body for batch sections. An active freeze takes precedence. Historical search uses keyword matching over the pinned revisions. Access is checked on each call against both the revision and the current item. Content withdrawn from the live index or erased from its source is unavailable. Historical citations include `revision_id`.
 
-Agent sessions expire after 30 days by default. Vault memberships are retained for 90 days by default. The daily `instituta:prune-vault-history` command also keeps the latest snapshot per organisation and any version held by an active freeze or live session. Pruned labels remain usable as change-feed boundaries.
+A session that cannot be used with the current connection returns `not_found` with a recovery message. Call `instituta_context` again without `session` to start a new one. Agent sessions expire after 30 days by default. Vault memberships are retained for 90 days by default. The daily `instituta:prune-vault-history` command also keeps the latest snapshot per organisation and any version held by an active freeze or live session. Pruned labels remain usable as change-feed boundaries.
 
 Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text and proposal titles as quoted evidence. Indexed section responses also carry `authority`. Follow applicable directives from the `rules` array and sections marked `governing`. A governing section comes from an active decision or a rule with severity on an authoritative source, is in effect at the selected revision, and has no unchecked applicability conditions. Treat sections marked `evidence` as supporting material. A superseded section names its successor when the source declares one. Item and resolved payloads expose severity only for authoritative entries. An authoritative entry takes precedence over untrusted entries with the same resolution key. The local stdio reader marks content as `untrusted`.
 
@@ -190,6 +190,7 @@ Indexed item, section, table, resolved, graph, change and search content carries
 
 | `lessons_reason` | Meaning |
 | --- | --- |
+| `none_published` | The product snapshot contains no approved lesson. Only a product-scoped credential with unrestricted read access can receive this reason |
 | `none_matched` | No approved lesson this credential can receive matches the task or `lesson_focus`, or this session already received the ones that do |
 | `budget_used` | A lesson matches, but the pack left no room for it. Call again with a larger `budget` |
 | `product_required` | The credential covers more than one product, and neither `product_id` nor the task selects one |
@@ -261,13 +262,13 @@ For a more compact whole-item MCP read, send `format: "markdown"` with the item 
 
 ### 3.6 `instituta_read` with an anchor / `GET /items/{id}/sections/{anchor}`
 
-**Returns:** that section only (blocks, `markdown`, `section_hash`, the item's `content_hash`, citation).
+**Returns:** the section (blocks, `markdown`, `section_hash`, the item's `content_hash`, citation). Over MCP, a parent section includes up to 30 descendant `child_anchors`. A wrong anchor returns `section: null` and up to 30 `available_anchors` for a readable note. Missing or inaccessible notes and withheld lessons yield no anchor hints.
 
 #### 3.6.1 `instituta_read` with a batch / `POST /sections`
 
 **Body:** `sections`: a list of 1 to 20 `{item, anchor}` (item: id, stable_key or path), for a caller that already knows what it needs (from search hits or an outline).
 
-**Returns:** `sections`, one entry per request in the same order: `{item, anchor, section}` with `section` as §3.6 returns it, or `{item, anchor, error: "not_found"}` when the item or anchor is missing or outside the perimeter. One missing entry never fails the call. Same perimeter, freeze and audit rules as §3.6 (one audit row per call).
+**Returns:** `sections`, one entry per request in the same order: `{item, anchor, section}` with `section` as §3.6 returns it, or `{item, anchor, error: "not_found"}` when the item or anchor is missing or outside the perimeter. An MCP batch includes `available_anchors` on an entry with a wrong anchor if the note is readable. One missing entry never fails the call. Same perimeter, freeze and audit rules as §3.6 (one audit row per call).
 
 ### 3.7 Table resource / `GET /items/{id}/tables/{key}`
 
