@@ -17,7 +17,12 @@ final class RetryAccountMcpOAuthRevocationJob implements ShouldQueue
 
     public int $tries = 4;
 
-    public function __construct(public readonly int $userId, public readonly RevocationReasonEnum $reason) {}
+    public bool $shouldOnlyRevokeInactiveAccount = false;
+
+    public function __construct(public readonly int $userId, public readonly RevocationReasonEnum $reason, bool $shouldOnlyRevokeInactiveAccount = false)
+    {
+        $this->shouldOnlyRevokeInactiveAccount = $shouldOnlyRevokeInactiveAccount;
+    }
 
     /** @return list<int> */
     public function backoff(): array
@@ -27,7 +32,9 @@ final class RetryAccountMcpOAuthRevocationJob implements ShouldQueue
 
     public function handle(RevokeUserOAuthGrantsAction $revokeGrants): void
     {
-        $user = User::query()->useWritePdo()->find($this->userId);
+        $user = User::query()->useWritePdo()
+            ->when($this->shouldOnlyRevokeInactiveAccount, fn ($users) => $users->where('is_active', false))
+            ->find($this->userId);
         if ($user !== null) {
             $revokeGrants->execute($user, $this->reason);
         }
