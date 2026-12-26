@@ -159,7 +159,7 @@ final readonly class AgentLessonDraftIntakeService
     /**
      * Read enforcement and remaining capacity together so guidance agrees with submission.
      *
-     * @return array{problem: string|null, drafts_remaining: int, open_drafts_remaining: int}
+     * @return array{problem: string|null, drafts_remaining: int, open_draft_count: int}
      */
     public function capacity(string $principalId, ApiKey $key, string $organisationId, string $productId, ?int $dailyLimit = null): array
     {
@@ -203,7 +203,7 @@ final readonly class AgentLessonDraftIntakeService
         return [
             'problem' => $problem,
             'drafts_remaining' => max(0, $isOrganisationKey || $organisationRemaining <= 0 ? min($dailyRemaining, $organisationRemaining) : $dailyRemaining),
-            'open_drafts_remaining' => max(0, self::MAX_OPEN_PER_SUBMITTER - (int) $counts->open_by_issuer),
+            'open_draft_count' => (int) $counts->open_by_issuer,
         ];
     }
 

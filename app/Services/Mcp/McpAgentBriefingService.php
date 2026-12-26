@@ -110,7 +110,7 @@ final readonly class McpAgentBriefingService
         // A draft over the limit is refused, so tell the agent before it saves a record for it.
         $capacity = $this->drafts->capacity($perimeter->principalId, $key, $key->organisation_id, $perimeter->scopeId, $duties['limits']['drafts_per_day']);
         $duties['limits']['drafts_remaining'] = $capacity['drafts_remaining'];
-        $duties['limits']['open_drafts_remaining'] = $capacity['open_drafts_remaining'];
+        $duties['limits']['open_drafts_remaining'] = max(0, $duties['limits']['open_drafts'] - $capacity['open_draft_count']);
         $problem = $capacity['problem'];
         if ($problem !== null) {
             return [...$duties, 'propose_lesson_after' => [], 'how' => $problem.' '.self::LESSON_LIMIT_REACHED];
