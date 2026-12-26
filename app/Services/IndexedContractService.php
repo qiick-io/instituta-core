@@ -11,13 +11,13 @@ use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
-use App\Brain\Support\MarkdownStructureParser;
 use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
 use App\Data\AgentLessonRecallData;
 use App\Data\BrainCallUsageData;
 use App\Data\ProductPolicyRankingData;
 use App\Data\QueryEmbeddingData;
+use App\Data\RuleExportRequestData;
 use App\Data\VaultReadData;
 use App\Enums\AgentLessonRecallReasonEnum;
 use App\Enums\BrainResultKindEnum;
@@ -40,6 +40,7 @@ use App\Models\Source;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Authorization\SharedSourceReadService;
 use App\Services\Mcp\McpCredentialGuidanceService;
 use Carbon\CarbonImmutable;
@@ -900,11 +901,7 @@ final class IndexedContractService
             $rules[$position] = [
                 'item' => $item->id,
                 'severity' => $severity->value,
-                'statement' => $item->summary ?? $item->title,
-                // Older revisions store the generated summary with its truncation marker only.
-                'is_truncated' => blank($item->frontmatter['summary'] ?? null)
-                    && $item->summary !== null && $item->summary !== $item->title
-                    && MarkdownStructureParser::hasSummaryTruncationMarker($item->summary),
+                ...SectionRetrievalService::ruleStatement($item),
                 'trust' => $trust,
                 'policy_scope' => SectionRetrievalService::policyScope($item),
                 'effective_date' => $item->effective_date?->toDateString(),
@@ -1871,6 +1868,85 @@ final class IndexedContractService
     {
         return $this->readConsistently($perimeter, null,
             fn (VaultReadData $read): array => $this->resolvedEntries($perimeter, $productId, null, false, $read) ?? []);
+    }
+
+    /**
+     * Select whole rules from one consistent vault read. Resolve exceptions before filtering areas
+     * or destination visibility so a filtered-out exception cannot reactivate a fleet default.
+     *
+     * @return array{product_id: string, export: array<string, mixed>}
+     */
+    public function exportRules(PerimeterData $perimeter, RuleExportRequestData $request): array
+    {
+        return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $request): array {
+            if ($request->productId === null) {
+                $products = app(BrainResolvedService::class)->visibleProducts($perimeter)->with('company')->limit(2)->get();
+                if ($products->count() !== 1) {
+                    throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Select one product with product_id. Read instituta://me for visible products.');
+                }
+
+                $product = $products->sole();
+            } else {
+                $product = $this->visibleProduct($perimeter, $request->productId);
+            }
+
+            if ($product === null) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, app(McpCredentialGuidanceService::class)->productSelector($perimeter));
+            }
+
+            $resolved = $this->resolvedEntries($perimeter, $product->id, null, false, $read, shouldResolveOnlyPolicies: true, visibleProduct: $product) ?? [];
+            $ranking = $this->policyRanking($product->id, $resolved);
+            $candidates = $this->searchItemsQuery($perimeter, null, $product->id, $read, $product);
+            $this->onlyRules($candidates);
+            if ($request->areas !== []) {
+                $candidates->whereIn('area', $request->areas);
+            }
+
+            $candidateTable = $candidates->getModel()->getTable();
+            $sources = Source::query()->whereColumn('sources.id', $candidateTable.'.source_id');
+            $candidates->whereExists((clone $sources)->whereNull('personal_data_consent_id')->selectRaw('1'))
+                ->selectSub($sources->select('default_visibility'), 'export_source_visibility');
+            if (! $read->usesLiveIndex()) {
+                // A freeze must never publish a rule that was reclassified after it was pinned.
+                $candidates->selectSub(Item::query()->whereColumn('items.id', 'item_revisions.item_id')
+                    ->whereNull('personal_data_consent_id')->select('visibility'), 'export_current_visibility');
+            }
+
+            $rules = [];
+            $excluded = ['conditional' => 0, 'not_governing' => 0, 'not_projectable' => 0, 'overridden' => 0, 'visibility' => 0];
+            $effectiveAt = $read->snapshot->created_at ?? now();
+            $snapshots = $this->snapshots();
+            foreach ($candidates->get() as $record) {
+                $item = $snapshots->itemMetadata($record);
+                $visibility = VisibilityEnum::mostRestricted([
+                    $item->visibility,
+                    VisibilityEnum::tryFromLoose($record->getAttribute('export_source_visibility')) ?? VisibilityEnum::Restricted,
+                    $read->usesLiveIndex() ? $item->visibility : (VisibilityEnum::tryFromLoose($record->getAttribute('export_current_visibility')) ?? VisibilityEnum::Restricted),
+                ]);
+                $reason = match (true) {
+                    $visibility === VisibilityEnum::Restricted || ($request->isPublic() && $visibility !== VisibilityEnum::Public) => 'visibility',
+                    isset($ranking->overriddenItems[$item->id]) => 'overridden',
+                    SectionRetrievalService::hasOtherConditions($item) => 'conditional',
+                    ! SectionRetrievalService::canGovern($item, $this->trust($item), $effectiveAt, $product->id) => 'not_governing',
+                    ! SectionRetrievalService::canProjectWholeRule($item) => 'not_projectable',
+                    default => null,
+                };
+                if ($reason === null) {
+                    $rules[] = $item;
+                } else {
+                    $excluded[$reason]++;
+                }
+            }
+
+            $vault = $read->usesLiveIndex() && $read->freeze === null ? $snapshots->latest($perimeter) : $read->snapshot;
+            $isLimited = $perimeter->isLimited() || $perimeter->maxVisibility !== VisibilityEnum::Restricted
+                || ! app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ);
+
+            return [
+                'product_id' => $product->id,
+                'export' => app(RuleExportRendererService::class)->render($request, $rules, $vault?->label, $excluded, $isLimited),
+            ];
+        });
     }
 
     /**

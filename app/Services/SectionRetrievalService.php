@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Brain\Support\MarkdownStructureParser;
 use App\Models\Item;
 use App\Models\ItemSection;
 use DateTimeInterface;
@@ -93,9 +94,27 @@ final class SectionRetrievalService
             && $item->status->isCurrent()
             && ! in_array($item->frontmatter['status'] ?? null, ['proposed', 'in_review'], true)
             && ! ($item->effective_date ?? null)?->greaterThan($effectiveAt)
-            && (($item->applies_to ?? null) !== null || ! array_key_exists('applies_to', $item->frontmatter ?? []))
-            && array_diff_key($item->applies_to ?? [], ['products' => true]) === []
+            && ! self::hasOtherConditions($item)
             && ($scope === 'fleet' || $productId !== null);
+    }
+
+    /** A product selection cannot settle path, language or task conditions. Invalid conditions fail closed. */
+    public static function hasOtherConditions(Item $item): bool
+    {
+        return (($item->applies_to ?? null) === null && array_key_exists('applies_to', $item->frontmatter ?? []))
+            || array_diff_key($item->applies_to ?? [], ['products' => true]) !== [];
+    }
+
+    /** @return array{statement: string, is_truncated: bool} */
+    public static function ruleStatement(Item $item): array
+    {
+        return [
+            'statement' => $item->summary ?? $item->title,
+            // Older revisions store the generated summary with its truncation marker only.
+            'is_truncated' => blank($item->frontmatter['summary'] ?? null)
+                && $item->summary !== null && $item->summary !== $item->title
+                && MarkdownStructureParser::hasSummaryTruncationMarker($item->summary),
+        ];
     }
 
     /** A note with mixed section lifecycle cannot replace another whole policy. */

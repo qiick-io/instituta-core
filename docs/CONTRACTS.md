@@ -113,6 +113,7 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 | Several sections | `instituta_read` with `sections` | `POST /sections` | — |
 | Table rows | `instituta://items/{reference}/tables/{table_key}` | `GET /items/{id}/tables/{key}` | `get` / `table` |
 | Resolved view | `instituta://products/{product_id}/resolved` | `GET /products/{id}/resolved` | `resolve` |
+| Export approved rules | `instituta_export` | — | — |
 | Graph neighbours | `instituta://items/{reference}/graph/{depth}` | `GET /items/{id}/neighbours` | `graph` |
 | Similar sections | `instituta_search` with `mode: semantic` | `GET /similar` | — |
 | Validate tree | — | — | `validate` |
@@ -292,6 +293,26 @@ When applicable product policies tie within the same layer, the last entry in as
 
 
 **Validity (#218).** Within the same trust level, a draft, deprecated or superseded entry cannot replace an active entry with the same key unless `include_inactive=true`. Every entry carries its `status` and dates.
+### 3.8.1 `instituta_export`
+
+Returns approved rule statements for one product over HTTP MCP with `brain:read`. Product exceptions replace their fleet defaults before area or destination filtering. Current authoritative rules that can govern as whole statements are eligible. Rules with conditions other than product, decisions, lessons and other non-governing material are excluded. The export honours the read perimeter and any freeze that applies to the connection.
+
+| Argument              | Contract                                                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `product_id`          | Visible product UUID from `instituta://me`. Optional when the connection can select exactly one product.                                                                              |
+| `destination`         | Required. `public` and `unknown` both return only Public rules. `private` also permits Internal rules. All destinations exclude Restricted rules and sources that hold personal data. |
+| `destination_checked` | Boolean. A private export requires `true` after the agent has verified the audience.                                                                                                  |
+| `target`              | `agents_md` (default), `cursor` or `plain`.                                                                                                                                           |
+| `areas`               | Optional list of area keys. Omit or send an empty list for all readable areas.                                                                                                        |
+| `budget`              | Token estimate for the whole rendered block, including source comments. Defaults to 4,000. Accepts integers from 1 to 6,000.                                                          |
+| `current_digest`      | Optional lowercase SHA-256 digest from the existing managed block.                                                                                                                    |
+
+`path` is `AGENTS.md`, `.cursor/rules/instituta-rules.mdc` or null for plain text. `content` holds the rules ordered by severity, area and stable key. The Markdown targets include `instituta-rules:begin` and `instituta-rules:end` comments. Cursor also gets front matter. The comments beside each rule identify its Git path and short commit or its native revision for a private export. Public exports use only the item UUID and a short content hash. A shortened statement tells the reader to consult the source.
+
+`digest` describes the selected statements and format. It excludes the `snapshot` label, which is null when no published snapshot exists. `is_current` compares the digest supplied by the caller. `rule_count` and `token_estimate` describe the full block. If it exceeds the budget, `content` is null, `reason` is `over_budget`, and `areas` gives the area key, rule count and estimated rule tokens per area. No partial block is returned. `excluded` gives counts for the agent, and `limited_by_key` flags a connection with folder, area or visibility limits. Keep these diagnostics and the accompanying `instructions` out of the rule file.
+
+The agent verifies both Git repository audiences before exporting and rechecks them before every push. The tool returns text and logs the product, target, destination, digest and rule count with the credential. The agent opens the pull request for a person to approve. See [Export approved rules](working-with-your-agent.md#export-approved-rules).
+
 ### 3.9 Graph resource / `GET /items/{id}/neighbours`
 
 **Query:** `depth` (default 1, max 2 in the MVP).
