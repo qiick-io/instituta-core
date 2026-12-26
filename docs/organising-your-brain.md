@@ -239,7 +239,7 @@ If an invited person gets no email, open **Settings → Invitations** and send i
 
 ### Deactivating accounts
 
-Deactivating an account in **Users** permanently revokes the API keys owned by that person and their agents. After reactivation, the person creates new keys for any integrations that still need access.
+Deactivating an account in **Users** permanently revokes the API keys owned by that person and their agents. It also revokes the person's connected MCP apps. After reactivation, the person creates new keys and authorizes any apps they still need.
 
 ### Reviewing agent lessons
 

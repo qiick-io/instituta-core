@@ -170,8 +170,18 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
 
     public function activeAcrossOrganisationsForUser(Authenticatable $user): array
     {
-        return array_values($this->credentials()->where('created_by', $user->getAuthIdentifier())->whereNull('revoked_at')
-            ->get()->map($this->record(...))->all());
+        return array_values($this->activeForAccount($user)->get()->map($this->record(...))->all());
+    }
+
+    public function hasActiveForUser(User $user): bool
+    {
+        return $this->activeForAccount($user)->exists();
+    }
+
+    /** @return Builder<ApiKey> */
+    private function activeForAccount(Authenticatable $user): Builder
+    {
+        return $this->credentials()->where('created_by', $user->getAuthIdentifier())->whereNull('revoked_at');
     }
 
     public function revokedForUserSince(Authenticatable $user, DateTimeImmutable $cutoff): array

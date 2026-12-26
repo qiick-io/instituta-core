@@ -9,6 +9,8 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Jobs\RetryAccountMcpOAuthRevocationJob;
+use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -20,10 +22,14 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
+use Qiick\McpOAuth\Contracts\AccountGrantStoreContract;
+use Qiick\McpOAuth\Contracts\GrantStoreContract;
 
 beforeEach(function (): void {
     $this->withoutVite();
@@ -227,7 +233,7 @@ it('deactivates a user, who can then not log in', function (): void {
     $this->assertGuest();
 });
 
-it('permanently revokes only the API keys the deactivated person owns', function (): void {
+it('permanently revokes the deactivated person’s API keys and connected apps', function (): void {
     $user = managedUser();
     $admin = managedUser(RoleEnum::Admin);
     $person = $user->principals()->sole();
@@ -252,6 +258,14 @@ it('permanently revokes only the API keys the deactivated person owns', function
         'owner_principal_id' => $person->id,
         'created_by' => $user->id,
         'credential_kind' => CredentialKindEnum::OauthGrant->value,
+        'oauth_client_id' => Str::uuid()->toString(),
+    ]);
+    DB::table('oauth_access_tokens')->insert([
+        'id' => $oauthGrant->id, 'client_id' => $oauthGrant->oauth_client_id,
+        'user_id' => $user->id, 'api_key_id' => $oauthGrant->id, 'revoked' => false,
+    ]);
+    DB::table('oauth_refresh_tokens')->insert([
+        'id' => $oauthGrant->id, 'access_token_id' => $oauthGrant->id, 'revoked' => false,
     ]);
     $read = fn (array $issued) => $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$issued['plain']]);
     $update = fn (bool $isActive) => $this->actingAs($admin)
@@ -263,16 +277,22 @@ it('permanently revokes only the API keys the deactivated person owns', function
     }
 
     $update(false);
-    expect($user->fresh()->is_active)->toBeFalse();
+    expect($user->fresh()->is_active)->toBeFalse()
+        ->and($oauthGrant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked');
     foreach ($ownedKeys as $issued) {
         $read($issued)->assertUnauthorized();
         expect($issued['key']->fresh()->revoked_at)->not->toBeNull();
+        $entry = Activity::query()->where('log_name', 'api-keys')->where('event', 'revoked')->where('subject_id', $issued['key']->id)->sole();
+        expect($entry->properties->get('name'))->toBe($issued['key']->name)
+            ->and($entry->properties->get('reason'))->toBe('account_deactivated');
     }
     $read($otherKey)->assertOk();
 
     $update(true);
     expect($user->fresh()->is_active)->toBeTrue()
-        ->and($oauthGrant->fresh()->revoked_at)->toBeNull();
+        ->and($oauthGrant->fresh()->revoked_at)->not->toBeNull()
+        ->and((bool) DB::table('oauth_access_tokens')->where('id', $oauthGrant->id)->value('revoked'))->toBeTrue()
+        ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $oauthGrant->id)->value('revoked'))->toBeTrue();
     foreach ($ownedKeys as $issued) {
         $read($issued)->assertUnauthorized();
         expect($issued['key']->fresh()->revoked_at)->not->toBeNull();
@@ -282,16 +302,40 @@ it('permanently revokes only the API keys the deactivated person owns', function
     $read($issue($agent))->assertOk();
 });
 
-it('revokes keys left on a previously deactivated account before reactivating it', function (): void {
+it('revokes credentials left on a previously deactivated account before reactivating it', function (): void {
     $user = managedUser(attributes: ['is_active' => false]);
-    $key = ApiKey::factory()->create(['owner_principal_id' => $user->principals()->sole()->id]);
+    $person = $user->principals()->sole();
+    $key = ApiKey::factory()->create(['owner_principal_id' => $person->id]);
+    $oauthGrant = ApiKey::factory()->create([
+        'owner_principal_id' => $person->id,
+        'created_by' => $user->id,
+        'credential_kind' => CredentialKindEnum::OauthGrant->value,
+        'oauth_client_id' => Str::uuid()->toString(),
+    ]);
 
     $this->actingAs(managedUser(RoleEnum::Admin))
         ->put(route('users.update', $user), userPayload(['email' => $user->email, 'password' => '']))
         ->assertRedirect(route('users.index'));
 
     expect($user->fresh()->is_active)->toBeTrue()
-        ->and($key->fresh()->revoked_at)->not->toBeNull();
+        ->and($key->fresh()->revoked_at)->not->toBeNull()
+        ->and($oauthGrant->fresh()->revoked_at)->not->toBeNull();
+});
+
+it('keeps an account inactive when connected app revocation cannot finish', function (): void {
+    $user = managedUser(attributes: ['is_active' => false]);
+    $admin = managedUser(RoleEnum::Admin);
+    $store = Mockery::mock(AccountGrantStoreContract::class);
+    $store->shouldReceive('activeAcrossOrganisationsForUser')->once()->andThrow(new RuntimeException('Store temporarily unavailable'));
+    $this->app->instance(GrantStoreContract::class, $store);
+    Bus::fake([RetryAccountMcpOAuthRevocationJob::class]);
+
+    $this->actingAs($admin)
+        ->put(route('users.update', $user), userPayload(['email' => $user->email, 'password' => '']))
+        ->assertSessionHasErrors('is_active');
+
+    expect($user->fresh()->is_active)->toBeFalse();
+    Bus::assertDispatched(RetryAccountMcpOAuthRevocationJob::class, fn ($job) => $job->userId === $user->id && $job->shouldOnlyRevokeInactiveAccount);
 });
 
 it('revokes browser sessions when an administrator changes account credentials', function (bool $isActive, string $password): void {
