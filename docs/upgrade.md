@@ -14,6 +14,13 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## Package release candidates of 26 December
+
+- **Outbound.** Follow the [one-time Outbound cutover](../UPGRADING.md#outbound-100-rc6) before switching builds. Later upgrades validate existing webhook data with legacy reads disabled.
+- **API Keys.** Quota windows restart once. Switch web and worker processes together and keep Laravel's scheduler running so expired counters in database cache stores are pruned. [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.9/UPGRADING.md#100-rc9)
+- **Audit.** Use the package's read-only query to find previously erased entries whose JSON PHP cannot decode. For any entry tied to an earlier account erasure, repeat the audit erasure with the original identifiers. Instituta already includes API key UUIDs among those identifiers, so the separate rc.10/rc.11 batch issue does not require rerunning its erasures. [Audit upgrade guide](https://github.com/qiick-io/laravel-audit/blob/v1.0.0-rc.12/UPGRADING.md#find-erased-entries-that-php-cannot-decode)
+- **Settings.** If an rc.5 or older process erased a user or deleted an organisation after `settings_group_revisions` had been added, repeat the erasure or use the package's cleanup query once all processes are upgraded. Scripts parsing `settings:verify` should account for one JSON line per failing row. [Settings upgrade guide](https://github.com/qiick-io/laravel-settings/blob/v1.0.0-rc.7/UPGRADING.md#100-rc6-to-100-rc7)
+
 ## Credentials of deactivated accounts
 
 The normal upgrade revokes any API keys and connected MCP apps left on inactive accounts. If connected app revocation is incomplete, the upgrade finishes the other steps and exits with status `4`. Rerun it to finish revocation. Reactivated users create new keys and authorize apps again.
