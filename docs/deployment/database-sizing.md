@@ -23,7 +23,7 @@ Choose 2 GB if you cannot change the MySQL settings and expect more than 4 concu
 Laravel Cloud's documentation does not list the buffer pool or the other memory settings of its MySQL sizes, and Instituta's limits were not tested there. The 1 GB size allows 102 connections. [Laravel Cloud connection limits](https://laravel.com/cloud/docs/resources/databases/laravel-mysql#connection-limits)
 
 - On the 1 GB size, start a trial with at most 4 PHP workers in total and one queue worker. This limit is unverified on Laravel Cloud.
-- Watch **Memory** in the cluster metrics during the trial. MySQL keeps its cache in memory, so usage stays high when the cluster is idle.
+- Watch **Memory** in the cluster metrics during the trial. MySQL keeps its caches in memory, so usage climbs after a restart and stays high when the cluster is idle, [even with one connection](#growth-with-one-connection).
 - Move to 2 GB if memory passes 90% during normal work, or if the cluster restarts.
 
 ## Settings for 1 GB
@@ -76,6 +76,22 @@ With 1 GB and stock settings, MySQL was still killed within 15 seconds at 8 work
 With 2 GB, a 768 MB buffer pool, 2 CPUs and otherwise stock settings, 16 workers peaked at 1,836 MiB over 90 seconds and the growth was levelling off.
 
 An import of 2,000 files (10,000 sections) by one worker used at most 4 MiB on its connection.
+
+### Growth with one connection
+
+High memory does not need concurrent requests. On 26 December 2026 one agent called 13 MCP operations in turn, 20 times over, on 12,000 sections and 31,000 activity entries. MySQL 8.4.13 ran with one CPU, 102 connections and a limit of 2 GB, so that growth was visible.
+
+| MySQL settings | After a restart | After 20 rounds |
+| --- | ---: | ---: |
+| Stock (128 MB buffer pool) | 457 MiB | 725 MiB |
+| Stock, 512 MB buffer pool | 496 MiB | 783 MiB |
+| Stock, `table_open_cache = 400` | 394 MiB | 518 MiB |
+| Stock, `performance_schema = OFF` | 225 MiB | 468 MiB |
+| Stock, `tmp_table_size` 1 MB, sort and join buffers 128 KB | 459 MiB | 746 MiB |
+| Stock, cache in files and jobs run at once instead of in MySQL | 459 MiB | 754 MiB |
+| [Settings for 1 GB](#settings-for-1-gb) | 200 MiB | 311 MiB |
+
+Most of the growth is the table cache. Each request opens a new connection, and MySQL keeps separate table caches for groups of connections until all 4,000 places are used. `FLUSH TABLES` empties the cache, but the process keeps the memory. Moving the cache and the queue out of MySQL, or lowering the buffers per connection, made no measurable difference. The runs vary by about 50 MiB.
 
 ### Performance Schema statement peaks
 
