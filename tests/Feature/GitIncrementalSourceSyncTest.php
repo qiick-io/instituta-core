@@ -142,6 +142,32 @@ it('keeps unchanged skip diagnostics until a Git file is repaired or removed', f
     }
 });
 
+it('rechecks redacted skipped paths without rereading unchanged indexed Git files', function (): void {
+    $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test:443/brain.git', 'path' => null]);
+    [$first, $second, $third] = [str_repeat('a', 40), str_repeat('b', 40), str_repeat('c', 40)];
+    $head = $first;
+    $stable = ['keep.md' => '# Keep', 'fixture@workplace.local.md' => '# Redacted'];
+    $mirror = fakeIncrementalGitCheckout($source, [
+        $first => [...$stable, 'edit.md' => '# First'],
+        $second => [...$stable, 'edit.md' => '# Second'],
+        $third => ['keep.md' => '# Keep', 'edit.md' => '# Second'],
+    ], [$second => $first, $third => $second], $head);
+    $sync = app(SourceSyncService::class);
+
+    try {
+        expect(array_column($sync->sync($source)['skipped'], 'path'))->toBe(['[sensitive path]']);
+        $head = $second;
+        $report = $sync->sync($source->fresh());
+        expect($report)->toMatchArray(['git_sync_mode' => 'incremental', 'files_read' => 1])
+            ->and(array_column($report['skipped'], 'path'))->toBe(['[sensitive path]']);
+
+        $head = $third;
+        expect($sync->sync($source->fresh()))->toMatchArray(['git_sync_mode' => 'incremental', 'files_read' => 0, 'skipped' => []]);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
+
 it('reads only affected Git inputs and preserves or updates the correct published revisions', function (): void {
     $source = Source::factory()->create([
         'provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test/brain.git', 'path' => 'docs',

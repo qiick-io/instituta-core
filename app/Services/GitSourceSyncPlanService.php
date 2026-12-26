@@ -45,11 +45,11 @@ final class GitSourceSyncPlanService
         /** @var list<array{path: string, reason: string}> $previousSkips */
         $previousSkips = array_values(array_filter((array) ($source->last_sync_report['skipped'] ?? []), static fn (mixed $entry): bool => is_array($entry)
             && is_string($entry['path'] ?? null) && is_string($entry['reason'] ?? null)));
-        // A redacted or omitted path cannot be reconciled with deletions in the new tree.
+        // Redacted and omitted skips cannot be reconciled with deletions by path.
+        $hasUnmappedSkips = ($source->last_sync_report['skipped_omitted'] ?? 0) > 0
+            || in_array('[sensitive path]', array_column($previousSkips, 'path'), true);
         $canReuse = $canReuse && $previousCommit !== null
-            && ($source->last_sync_report['git_manifest_sha'] ?? null) === ($blobs['instituta.json'] ?? null)
-            && ! ($source->last_sync_report['skipped_omitted'] ?? 0)
-            && ! in_array('[sensitive path]', array_column($previousSkips, 'path'), true);
+            && ($source->last_sync_report['git_manifest_sha'] ?? null) === ($blobs['instituta.json'] ?? null);
         $priorBlobs = $canReuse
             ? ($previousCommit === $commit ? $blobs : app(GitSourceSyncService::class)->ancestorBlobs($mirror, $previousCommit, $commit))
             : null;
@@ -75,6 +75,7 @@ final class GitSourceSyncPlanService
         }
 
         $preserved = [];
+        $preservedBlobs = [];
         if ($canReuse) {
             $itemsByGitPath = $current->whereNotNull('git_path')->groupBy('git_path');
             foreach ($itemsByGitPath as $path => $items) {
@@ -90,9 +91,16 @@ final class GitSourceSyncPlanService
                 }
 
                 unset($pathsToRead[$path]);
+                $preservedBlobs[$path] = true;
                 foreach ($items as $item) {
                     $preserved[$item->path] = true;
                 }
+            }
+
+            if ($hasUnmappedSkips) {
+                // A skipped file has no indexed item. Rebuild unknown diagnostics without rereading indexed blobs.
+                $knownSkips = array_fill_keys(array_column($previousSkips, 'path'), true);
+                $pathsToRead += array_diff_key($blobs, $preservedBlobs, $knownSkips);
             }
 
             unset($pathsToRead['instituta.json']);

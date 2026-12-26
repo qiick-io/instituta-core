@@ -59,19 +59,11 @@ final class SecretPiiScanner
      */
     private const string PHONE_PATTERN = <<<'REGEX'
         ~
-        \b(?:tel(?:ephone)?|ph(?:one)?|fax|mobile|call|telefon|handy)\h*[:.=]?\h*\(?DE\h+30\h+20\d{2}\h+\d{3}\h+\d{3}\b
-        |
         (?:
             \b\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?=T\d|\b)
             | \b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b
             | \b(?:v|version\h*[:=]?\h*v?)\d{1,10}(?:\.\d{1,10}){2,3}\b(?!\.\d)
             | (?<![\w.])\d{1,10}(?:\.\d{1,10}){2,3}-(?:dev|alpha|beta|rc)(?:[.-]?\d{1,10})?\b
-            | \b(?:DE\h+)?\**30\h+20(?:0[89]|[1-9]\d)\h+\d{3}\h*\d{3}\.\d\b(?!\.\d)
-            | (?:\(\h*|\b(?:mark|trademark|see)\h+)\**DE\h+30\h+20(?:0[89]|[1-9]\d)\h+\d{3}\h+\d{3}\b(?![.\h]\d)
-            | \bDE\h+\**30\h+20(?:0[89]|[1-9]\d)\h+\d{3}\h+\d{3}\b(?=\**(?:,?\h+["“]|\h+\(AKZ\b))
-            | \b(?:(?:DPMA|Registernummer|registry\h+number)\h*[:=]\h*(?:DE\h+)?
-                | DE\h+word\h+mark\h+[\w-]{1,64}\h+)
-                \**30\h+20(?:0[89]|[1-9]\d)\h+\d{3}\h*\d{3}\b(?!\.\d)
             | \bviewBox(?:\h*=\h*["']|\h+`)\d+(?:\h+\d+){3}\b
             | (?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)\.){3}
                 (?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)(?!\w|\.\d)
@@ -81,6 +73,12 @@ final class SecretPiiScanner
         | (?<!\w)(?:\+\d{1,3}[\s.-])?(?:\(?\d{2,4}\)?[\s.-])\d{3,4}[\s.-]\d{3,4}(?!\w)
         ~ix
         REGEX;
+
+    private const string TRADEMARK_NUMBER = '\b30\h+20(?:0[89]|[1-9]\d)\h+\d{3}\h*\d{3}';
+
+    private const string TRADEMARK_CONTEXT = '~\b(?:trade\h*marks?|word\h+marks?|dpma|registernummer|registry\h+number|markenregister)\b~i';
+
+    private const string PHONE_CONTEXT = '~(?<![\p{L}\p{N}])(?:tel|telephone|téléphone|telefono|telefon(?:nummer)?|phone|ph|fax|mobile|cell|call|handy(?:nummer)?|rufnummer|kontakt|contact|office|whatsapp)(?![\p{L}\p{N}])~iu';
 
     /**
      * @var list<array{reason: string, pattern: string}>
@@ -155,7 +153,7 @@ final class SecretPiiScanner
         [
             'reason' => 'postal_address',
             'pattern' => '~\b(?:'
-                .'\d{1,6}\h+(?!(?:the\h+(?:other|same))\h+way\b)(?:[\p{L}][\p{L}\x27.-]*\h+){1,6}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd|court|ct|way)\b'
+                .'\d{1,6}\h+(?!(?-i:the\h+(?:other|same)\h+way)\b)(?:[\p{L}][\p{L}\x27.-]*\h+){1,6}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd|court|ct|way)\b'
                 // English prose uses “via” as a preposition before version numbers and durations.
                 .'|via\h+(?!(?-i:the)\h)(?:(?!(?-i:or|from|up\h+to)\h)[\p{L}][\p{L}\x27.-]*\h+){1,6}\d{1,6}\b'
                 .'|(?:viale|piazza|corso|rue)\h+(?:[\p{L}][\p{L}\x27.-]*\h+){1,6}\d{1,6}\b'
@@ -254,7 +252,8 @@ final class SecretPiiScanner
         $matches = [];
 
         foreach ($rules as $rule) {
-            $result = preg_match($rule['pattern'], $contents);
+            $subject = $rule['reason'] === 'phone_number' ? $this->withoutTrademarkNumbers($contents) : $contents;
+            $result = preg_match($rule['pattern'], $subject);
 
             if ($result !== 0) {
                 $matches[] = $result === 1 ? $rule['reason'] : 'scan_failed';
@@ -262,6 +261,26 @@ final class SecretPiiScanner
         }
 
         return array_values(array_unique($matches));
+    }
+
+    /** Keep contact lines intact and remove only the registration token from the phone scan. */
+    private function withoutTrademarkNumbers(#[\SensitiveParameter] string $contents): string
+    {
+        return preg_replace_callback('~^[^\r\n]*'.self::TRADEMARK_NUMBER.'[^\r\n]*~m', static function (array $match): string {
+            $line = $match[0];
+            if (preg_match(self::PHONE_CONTEXT, $line) !== 0) {
+                return $line;
+            }
+
+            $number = self::TRADEMARK_NUMBER.'\.\d';
+            if (preg_match(self::TRADEMARK_CONTEXT, $line) === 1) {
+                $number .= '|\bDE\h+\**'.self::TRADEMARK_NUMBER
+                    .'|\bDE\h+word\h+mark\h+[\w-]{1,64}\h+\**'.self::TRADEMARK_NUMBER
+                    .'|\b(?:DPMA|Registernummer|registry\h+number)\h*[:=]\h*\**'.self::TRADEMARK_NUMBER;
+            }
+
+            return preg_replace('~(?:'.$number.')\b(?![.\h]\d)~i', '[registration]', $line) ?? $line;
+        }, $contents) ?? $contents;
     }
 
     /**

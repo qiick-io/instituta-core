@@ -462,7 +462,7 @@ The key is stored on the row the request creates, in the same transaction, uniqu
 
 What the last syncs left wrong in the perimeter (#231), for **owner** keys (others: `forbidden`). Read from the index the syncs wrote, so it always matches the latest sync.
 
-**Returns:** `issues`, each with `code`, `severity` (`error` or `warning`), `item` and `stable_key` (null for file-level problems), `path`, `message` and `suggested_fix`; `counts` per code; `error_count`, `warning_count` and `skipped_file_count`. The file count includes skipped entries whose details exceeded the report size limit. It is null when the reader cannot see source diagnostics. Incremental Git sync keeps skip diagnostics until the file is removed or checked again. Codes:
+**Returns:** `issues`, each with `code`, `severity` (`error` or `warning`), `item` and `stable_key` (null for file-level problems), `path`, `message` and `suggested_fix`; `counts` per code; `error_count`, `warning_count` and `skipped_file_count`. The file count includes skipped entries whose details exceeded the report size limit. It is null when the reader cannot see source diagnostics. Incremental Git sync keeps skip diagnostics until the file is removed or checked again. If skip paths were redacted or omitted, the sync rechecks unindexed paths while reusing unchanged indexed files. Codes:
 
 | Code | Severity | Found when |
 |---|---|---|
