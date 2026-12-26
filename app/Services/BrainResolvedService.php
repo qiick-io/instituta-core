@@ -59,7 +59,7 @@ final class BrainResolvedService
             ->filter(static fn (Product $product): bool => str_contains($taskWords, $words($product->slug)) || str_contains($taskWords, $words($product->name)))
             ->modelKeys();
 
-        return $namedIds === [] ? new Collection : $this->visibleProducts($perimeter)->whereKey($namedIds)->get(['id', 'name', 'slug']);
+        return $namedIds === [] ? new Collection : $this->visibleProducts($perimeter)->whereKey($namedIds)->get(['id', 'name', 'slug', 'company_id']);
     }
 
     /** @return Builder<Product> */

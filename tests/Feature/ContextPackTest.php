@@ -239,7 +239,7 @@ it('resolves a fleet policy and product exception in live and pinned product ses
         ->and($source->fresh()->trust_level)->toBe(TrustLevelEnum::Authoritative);
 
     $fleet = $policies['decisions/z-fleet.md'];
-    $ranking = new ProductPolicyRankingData($this->product->id, [$fleet->id => true]);
+    $ranking = new ProductPolicyRankingData($this->product->id, [$fleet->id => $policies['decisions/a-product.md']->id]);
     $hit = app(SearchHitHydratorService::class)->hit($fleet, $fleet->sections()->firstOrFail(),
         TrustLevelEnum::Authoritative->value, 'Lantern shade', 2.0, now(), $ranking);
     expect($hit['score'])->toBe(2.0);
@@ -278,6 +278,29 @@ it('resolves a fleet policy and product exception in live and pinned product ses
 
     $other = contextPack(['q' => 'lantern shade', 'area' => 'lantern-policy', 'product_id' => $sibling->id]);
     expect(array_column($other['sections'], 'title'))->toBe(['Pinhole lantern shade']);
+})->with(['rule', 'decision']);
+
+it('retrieves a policy exception when only the fleet policy matches the task', function (string $policyType): void {
+    skipUnlessKeywordSearchSupported();
+
+    $this->product->update(['slug' => 'glowlamp', 'name' => 'Glow Lamp']);
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    $policy = "type: {$policyType}\narea: schema-policy\nresolution_key: schema.freeze\n".($policyType === 'rule' ? "severity: must\n" : '');
+    File::put($this->brainPath.'/rules/schema-fleet.md', "---\ntitle: Migration freeze\n{$policy}---\n\n## Migration freeze\n\nStop altering tables after the first stable release.\n");
+    File::put($this->brainPath.'/rules/schema-product.md', "---\ntitle: Additive schema\n{$policy}product: glowlamp\n---\n\n## Additive schema\n\nExtend tables with compatible columns.\n");
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    foreach ([['q' => 'glowlamp migration freeze candidate'], ['q' => 'migration freeze candidate', 'product_id' => $this->product->id]] as $arguments) {
+        $arguments['area'] = 'schema-policy';
+        $live = contextPack($arguments);
+        foreach ([$live, contextPack([...$arguments, 'session' => $live['session']])] as $pack) {
+            expect($pack)->not->toHaveKey('message')
+                ->and(array_column(array_column($pack['sections'], 'citation'), 'path'))->toBe(['rules/schema-product.md'])
+                ->and($pack['sections'][0]['authority'])->toBe('governing')
+                ->and(array_column(array_column($pack['rules'], 'citation'), 'path'))->toBe($policyType === 'rule' ? ['rules/schema-product.md'] : []);
+        }
+    }
 })->with(['rule', 'decision']);
 
 it('keeps eligible fleet and product rules without a resolution key governing', function (): void {
@@ -360,7 +383,9 @@ it('returns a rule that a long document on the same topic outscores, and lists r
     File::put($this->brainPath.'/rules/kiln-design.md', "---\ntitle: Kiln firing schedule design\narea: kiln\n---\n\n## Kiln firing schedule\n\n".str_repeat('The kiln firing schedule lists glaze cooling, vent timing and shelf loading. ', 6)."\n");
     File::put($this->brainPath.'/rules/kiln-firing.md', "---\ntitle: Approve each firing\ntype: rule\nseverity: must\narea: kiln\n---\n\n## Approve each firing\n\nAsk the studio lead to approve the kiln firing schedule.\n");
     foreach (range(1, 6) as $number) {
-        File::put($this->brainPath."/rules/kiln-{$number}.md", "---\ntitle: Vent rule {$number}\ntype: rule\nseverity: must\narea: kiln\n---\n\n## Vent rule {$number}\n\nOpen the kiln vent {$number} times.\n");
+        $severity = $number === 6 ? 'should' : 'must';
+        File::put($this->brainPath."/rules/kiln-{$number}.md", "---\ntitle: Vent rule {$number}\ntype: rule\nseverity: {$severity}\narea: kiln\n---\n\n## Vent rule {$number}\n\nOpen the kiln vent {$number} times.\n");
+        File::put($this->brainPath."/rules/tool-{$number}.md", "---\ntitle: Tool inventory {$number}\ntype: rule\nseverity: must\narea: kiln\n---\n\n## Tool inventory {$number}\n\nCount tool {$number} beside the kiln.\n");
     }
     app(SourceSyncService::class)->sync($source->fresh());
 
@@ -371,8 +396,8 @@ it('returns a rule that a long document on the same topic outscores, and lists r
     $pack = contextPack(['q' => 'open the kiln vent']);
     $omitted = collect($pack['omitted'])->where('kind', 'rule');
     expect($rulePaths($pack))->toHaveCount(5)
-        ->and($omitted->where('reason', 'rule_limit'))->toHaveCount(1)
-        ->and($omitted->where('reason', 'relevance')->pluck('path')->all())->toBe(['rules/kiln-firing.md']);
+        ->and($omitted->first())->toMatchArray(['path' => 'rules/kiln-6.md', 'reason' => 'rule_limit', 'severity' => 'should'])
+        ->and($omitted->where('reason', 'relevance'))->toHaveCount(4);
 });
 
 it('gives company and organisation credentials the same named product rules as their sections', function (ScopeTypeEnum $scope): void {
