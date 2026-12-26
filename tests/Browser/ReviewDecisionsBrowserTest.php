@@ -7,8 +7,10 @@ use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\GapReportKindEnum;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Proposal;
@@ -72,6 +74,34 @@ it('confirms what the agent prepared with one second factor', function (string $
         ->and($rejected->fresh()->status)->toBe(ProposalStatusEnum::Rejected)
         ->and($kept->fresh()->status)->toBe(ProposalStatusEnum::Open)
         ->and(Item::query()->where('path', 'hours.md')->exists())->toBeTrue();
+})->with(['light', 'dark']);
+
+it('can select 94 gap dismissals and confirm them with one second factor', function (string $scheme): void {
+    config(['instituta.mcp.enabled' => true]);
+    $this->organisation = Organisation::factory()->create();
+    $this->owner = User::factory()->create(['locale' => 'en']);
+    $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $this->plain = gapKey();
+    $decisions = array_map(fn (int $number): array => [
+        'gap_id' => openGap('Gap sample '.$number)->id, 'decision' => 'dismiss',
+    ], range(1, 94));
+    $prepared = gapMcp('tools/call', ['name' => 'instituta_review_prepare', 'arguments' => ['decisions' => $decisions]])
+        ->assertJsonPath('result.structuredContent.state', 'waiting')->json('result.structuredContent');
+    app('request')->attributes->remove('instituta.api_key');
+
+    $code = browserAuthenticatorCode($this->owner);
+    $this->actingAs($this->owner);
+    $pending = visit(parse_url($prepared['confirm_url'], PHP_URL_PATH));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+
+    $page->assertSee('94 of 94 selected')
+        ->click('label:has-text("Select all")')->assertSee('0 of 94 selected')
+        ->click('label:has-text("Select all")')->assertSee('94 of 94 selected')
+        ->assertSee('Gap sample 94')->click('button:has-text("Dismiss 94")');
+    confirmBrowserIdentityStrongly($page, $code);
+
+    $page->waitForText('Your decisions were applied')->assertNoJavaScriptErrors();
+    expect(GapReport::query()->where('status', GapReportStatusEnum::Dismissed)->count())->toBe(94);
 })->with(['light', 'dark']);
 
 it('stops a list the person did not ask for on a phone', function (string $scheme): void {

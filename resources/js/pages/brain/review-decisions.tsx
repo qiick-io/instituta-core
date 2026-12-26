@@ -78,6 +78,7 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
     const [error, setError] = useState<string>();
     const ticked = entries.filter((entry) => !untickedIds.includes(entry.id));
     const isAdmin = decisionSet.purpose === 'admin';
+    const hasOnlyGaps = entries.every((entry) => entry.kind === 'gap');
     const approvedLessons = ticked.filter(isApprovedLesson);
     const unanswered = approvedLessons.filter(
         ({ id }) => !isLessonAnswered(answerFor(id)),
@@ -292,7 +293,7 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
                         onValueChange={setOpenIds}
                         asChild
                     >
-                        <ul className="space-y-3">
+                        <ul className={hasOnlyGaps ? 'space-y-1' : 'space-y-3'}>
                             {entries.map((entry) => (
                                 <ReviewDecisionEntry
                                     key={entry.id}

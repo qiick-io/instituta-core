@@ -22,6 +22,7 @@ const SIGNALS = [
 const SHARED_LIMITS = [
     'person_draft_limit',
     'organisation_draft_limit',
+    'open_draft_limit',
 ] as const;
 
 type SharedLimit = (typeof SHARED_LIMITS)[number];
@@ -82,6 +83,9 @@ export function useAgentLessonForm(lessons: AgentLessonSettings) {
                 ),
                 organisation_draft_limit: String(
                     lessons.sharedLimits.organisation_draft_limit.value,
+                ),
+                open_draft_limit: String(
+                    lessons.sharedLimits.open_draft_limit.value,
                 ),
             }),
         }),

@@ -16,6 +16,7 @@ final readonly class AgentLessonSettingsData
         public bool $isRecallEnabled,
         public array $signals,
         public int $dailyDraftLimit,
+        public int $openDraftLimit,
     ) {}
 
     /** @param array<string, bool|int> $values Values by setting key. */
@@ -31,6 +32,7 @@ final readonly class AgentLessonSettingsData
             isRecallEnabled: $values[AgentLessonService::RECALL_ENABLED] === true,
             signals: $signals,
             dailyDraftLimit: (int) ($values[AgentLessonService::DAILY_DRAFT_LIMIT] ?? AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT),
+            openDraftLimit: (int) ($values[AgentLessonService::OPEN_DRAFT_LIMIT] ?? AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT),
         );
     }
 
