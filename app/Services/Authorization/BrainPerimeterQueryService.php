@@ -120,7 +120,7 @@ final readonly class BrainPerimeterQueryService
             $shouldUseRecordLookup = $hasIndexedKey && ! $shouldMaterializeKeys
                 && ($shouldUseRecordLookup || $perimeter->scopeType !== ScopeTypeEnum::Organisation);
 
-            $hasMysqlTypedScope = $isMysql && (in_array($table, ['items', 'item_revisions', 'item_aliases', 'products', 'sources'], true) || $recordId !== null);
+            $hasMysqlTypedScope = $isMysql && (in_array($table, ['items', 'item_revisions', 'item_aliases', 'products', 'sources', 'companies'], true) || $recordId !== null);
             if ($hasMysqlTypedScope || ($recordIds !== null && in_array($connection->getDriverName(), ['mysql', 'pgsql'], true))) {
                 $candidates = $connection->table($candidateTable)
                     ->select('record_key', 'record_type', 'organisation_id', 'company_id', 'product_id')
