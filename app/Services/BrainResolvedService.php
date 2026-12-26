@@ -62,6 +62,20 @@ final class BrainResolvedService
         return $namedIds === [] ? new Collection : $this->visibleProducts($perimeter)->whereKey($namedIds)->get(['id', 'name', 'slug']);
     }
 
+    /** A directly readable product needs no proof from the items it inherits. */
+    public function findVisibleProduct(PerimeterData $perimeter, string $productId): ?Product
+    {
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product && ! $perimeter->isLimited()) {
+            $direct = app(BrainPerimeterQueryService::class)->restrict(Product::query(), $perimeter, recordIds: [$productId]);
+            $product = $this->withinScope($direct, $perimeter)->with('company')->first();
+            if ($product !== null) {
+                return $product;
+            }
+        }
+
+        return $this->visibleProducts($perimeter)->with('company')->find($productId);
+    }
+
     /** @return Builder<Product> */
     public function visibleProducts(PerimeterData $perimeter): Builder
     {
@@ -94,6 +108,15 @@ final class BrainResolvedService
                 ->where('products.inherits_from_parent', true)
                 ->when($sharingCompanies->count() === 1, fn (Builder $others) => $others->where('products.company_id', '!=', $sharingCompanies->first())))));
 
+        return $this->withinScope($products, $perimeter);
+    }
+
+    /**
+     * @param  Builder<Product>  $products
+     * @return Builder<Product>
+     */
+    private function withinScope(Builder $products, PerimeterData $perimeter): Builder
+    {
         return $perimeter->scopeType === ScopeTypeEnum::Organisation
             ? $products->whereRelation('company', 'organisation_id', $perimeter->scopeId)
             : $products->where('products.company_id', $perimeter->scopeId);

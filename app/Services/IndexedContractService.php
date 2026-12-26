@@ -2348,7 +2348,7 @@ final class IndexedContractService
             return null;
         }
 
-        return app(BrainResolvedService::class)->visibleProducts($perimeter)->with('company')->find($productId);
+        return app(BrainResolvedService::class)->findVisibleProduct($perimeter, $productId);
     }
 
     /** Resolve explicit MCP selectors without disclosing inaccessible products. */
