@@ -2667,7 +2667,7 @@
                 "reason": {
                     "permission": "Non puoi fare questa modifica.",
                     "changed": "Cambiato da quando il tuo agente l’ha preparato.",
-                    "high_risk_alone": "Ha un rischio alto, quindi richiede un elenco a parte. Seleziona solo questa voce.",
+                    "high_risk_alone": "Questa modifica richiede un elenco a parte.",
                     "forbidden": "Non puoi fare questa modifica.",
                     "invalid_change": "Questa modifica non è più possibile.",
                     "own_access": "Qui non puoi modificare i tuoi ruoli.",
