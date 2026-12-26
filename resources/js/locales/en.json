@@ -463,6 +463,38 @@
             "notificationsHint": "Plays only for live notifications when the drawer is closed.",
             "test": "Test sound"
         },
+        "phoneNotifications": {
+            "title": "Phone notifications",
+            "description": "Get a notification when something you must confirm waits for you. It only opens the page: you still confirm there with your passkey, or your password and an authenticator code.",
+            "off": "Phone notifications are turned off for this instance. An administrator can turn them on in the General settings.",
+            "notConfigured": "Phone notifications cannot be used right now. Ask your administrator.",
+            "unsupported": "This browser does not support notifications. Open Instituta in the browser of your phone.",
+            "homeScreen": {
+                "intro": "On iPhone and iPad, notifications work only from the Home Screen:",
+                "share": "Tap Share in Safari.",
+                "add": "Choose Add to Home Screen.",
+                "open": "Open Instituta from the new icon, sign in and come back to this page."
+            },
+            "label": "Name of this phone",
+            "hint": "Your browser asks for permission, then you confirm your identity.",
+            "register": "Get notifications on this phone",
+            "denied": "Your browser blocks notifications for Instituta. Allow them in the settings of the browser or phone, then try again.",
+            "failed": "This phone could not be registered. Try again.",
+            "dates": "Added {{added}}. Last notification {{delivered}}.",
+            "never": "never",
+            "test": "Send a test",
+            "testLabel": "Send a test to {{phone}}",
+            "remove": "Remove",
+            "removeLabel": "Remove {{phone}}",
+            "lost": "This phone no longer gets notifications from Instituta. Register it again if you want them.",
+            "lostAction": "Open settings",
+            "instance": {
+                "description": "People can register a phone in their profile to hear when something waits for them.",
+                "label": "Send notifications to registered phones",
+                "hint": "Nothing is sent until a person registers a phone. Messages go through the push service of the browser maker, encrypted.",
+                "missingKeys": "The stored key pair cannot be read, so nothing is sent. Check APP_PREVIOUS_KEYS, or run php artisan instituta:rotate-push-keys on the server."
+            }
+        },
         "repositories": {
             "description": "The folders and Git repositories the brain is read from, and when they sync."
         },
@@ -772,6 +804,14 @@
             "freezeActivated": {
                 "title": "Context freeze activated",
                 "body": "{{reason}}"
+            },
+            "phoneAdded": {
+                "title": "Phone added",
+                "body": "{{phone}} now gets your notifications."
+            },
+            "phoneTakenOver": {
+                "title": "Phone notifications ended",
+                "body": "Another account registered {{phone}}, so it no longer gets your notifications."
             },
             "gapReported": {
                 "title": "Gap reported",
@@ -1506,7 +1546,8 @@
                 "recallEvidenceUnavailable": "The pinned task records are unavailable in your current perimeter.",
                 "recallLegacy": "This approval predates pinned evidence. Submit a new draft with current task records.",
                 "recallSuspended": "Lesson recall is suspended.",
-                "hidden": "The text is hidden because you cannot read the task record it came from. Only its readers can review this lesson.",
+                "hidden": "The text is hidden because the task record it came from was deleted, or because you cannot read it. If the record was deleted, the lesson can only be rejected.",
+                "hiddenBadge": "Decide on its page",
                 "signals": {
                     "user_correction": "user correction",
                     "reopened_ticket": "reopened ticket",
@@ -2539,7 +2580,7 @@
                 "four_eyes": "Your own key proposed this. Another person must decide it.",
                 "permission": "You may not decide this proposal.",
                 "expired": "This expired. It can only be rejected.",
-                "high_risk_alone": "High risk. Decide it alone, in a set of its own.",
+                "high_risk_alone": "It has a high risk, so it needs a list of its own. Select only this entry.",
                 "forbidden": "The proposer or you may no longer make this change. Check both people’s access, or ask for it to be proposed again.",
                 "proposer_key_revoked": "The key that proposed this was revoked, which stops its open proposals. Reject it, or ask the agent to propose it again with an active key.",
                 "proposer_key_expired": "The key that proposed this expired. Reject it, or ask the agent to propose it again with an active key.",
@@ -2547,10 +2588,12 @@
                 "proposer_access": "The key or person that proposed this may no longer write here. Restore that access, or reject the proposal.",
                 "stale_base": "The document changed in the meantime.",
                 "other": "The entry could not be applied and stays open. Open it under Review for details.",
-                "change_unavailable": "Instituta cannot show this change completely here. Decide it on its proposal page or in the repository.",
+                "change_unavailable": "The whole change cannot be shown in a list. Decide it on its own page or in the repository.",
+                "lesson_record_deleted": "The task record this lesson came from was deleted. Its text is hidden, so nobody can approve it any more. You can only reject it on its own page.",
+                "lesson_record_unavailable": "A task record this lesson is based on was changed or removed, or you may not read it. The lesson cannot be checked in a list. Its own page shows what you can still do.",
                 "lesson_issuer": "Your own key proposed this lesson and someone else can approve it. You can still reject it.",
-                "conflicting_change": "Another entry in this list changes the same document.",
-                "too_many_documents": "The list would hold more than 20 documents. Select fewer."
+                "conflicting_change": "Another selected entry changes the same document. Decide that one first.",
+                "too_many_documents": "A list holds at most 20 documents. Select this entry again in the next list."
             },
             "admin": {
                 "title": "Confirm changes",
@@ -2570,7 +2613,7 @@
                 "reason": {
                     "permission": "You may not make this change.",
                     "changed": "Changed since your agent prepared it.",
-                    "high_risk_alone": "This change needs a list of its own.",
+                    "high_risk_alone": "It has a high risk, so it needs a list of its own. Select only this entry.",
                     "forbidden": "You may not make this change.",
                     "invalid_change": "This change can no longer be made.",
                     "own_access": "You cannot change your own roles here.",
@@ -2636,8 +2679,17 @@
         },
         "bulk": {
             "approve": "Approve",
-            "reject": "Reject",
-            "failed": "No list was created. These entries cannot be decided together:"
+            "reject": "Reject"
+        },
+        "leftOut": {
+            "title_one": "{{count}} selected entry is not in this list",
+            "title_other": "{{count}} selected entries are not in this list",
+            "noListTitle_one": "No list was created. The selected entry cannot be decided here",
+            "noListTitle_other": "No list was created. None of the selected entries can be decided here",
+            "lesson": "Lesson for {{product}} from {{date}}, text hidden",
+            "unknown": "An entry you can no longer see",
+            "open": "Open and decide it",
+            "openLabel": "Open and decide it: {{name}}"
         }
     },
     "groups": {
@@ -3141,7 +3193,8 @@
         },
         "passkeyName": "Passkey name",
         "deleteAccountDescription": "Confirm to permanently delete your account. This cannot be undone.",
-        "confirmDecisionsDescription": "Confirm once to apply the selected decisions."
+        "confirmDecisionsDescription": "Confirm once to apply the selected decisions.",
+        "registerPhoneDescription": "Confirm to get notifications on this phone."
     },
     "managePasskeys": {
         "title": "Passkeys",

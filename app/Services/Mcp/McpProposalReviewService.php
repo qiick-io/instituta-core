@@ -112,20 +112,45 @@ final readonly class McpProposalReviewService
 
     /**
      * Open lesson drafts, oldest first, with their full text. One that the key or its creator cannot see
-     * in full is left out, so a page can be short while the list continues.
+     * in full is listed apart, without text, so the list agrees with the count and the browser.
      *
-     * @return array{lessons: list<array<string, mixed>>, next_cursor: string|null}
+     * @return array{lessons: list<array<string, mixed>>, undecidable: list<array<string, string>>, next_cursor: string|null}
      */
     public function listLessons(McpReviewActorData $actor, ?string $cursor, int $limit): array
     {
         $filters = [AgentLessonService::GROUP, null];
         $ids = $this->visibleEntries($actor, $limit + 1, isLesson: true, after: $cursor === null ? null : $this->position($actor, $filters, $cursor));
         $page = array_slice($ids, 0, $limit);
+        $lessons = $this->lessons($actor, $page);
 
         return [
-            'lessons' => array_values(array_map($this->lesson(...), $this->lessons($actor, $page))),
+            'lessons' => array_values(array_map($this->lesson(...), $lessons)),
+            'undecidable' => $this->undecidable($actor, array_values(array_diff($page, array_keys($lessons)))),
             'next_cursor' => count($ids) > $limit ? $this->cursor($actor, $filters, $page[count($page) - 1]) : null,
         ];
+    }
+
+    /**
+     * @param  list<string>  $proposalIds  Already checked for both readers.
+     * @return list<array<string, string>>
+     */
+    private function undecidable(McpReviewActorData $actor, array $proposalIds): array
+    {
+        if ($proposalIds === []) {
+            return [];
+        }
+
+        $entries = Proposal::query()->useWritePdo()->whereKey($proposalIds)->open()->orderBy('id')->get()->toBase();
+        $reasons = $this->lessons->undecidableReasons($entries);
+        $labels = $this->lessons->labels($actor->keyPerimeter, $proposalIds);
+
+        return array_values($entries->map(static fn (Proposal $entry): array => [
+            'proposal_id' => $entry->id,
+            'product_id' => (string) $entry->product_id,
+            'product_name' => $labels[$entry->id]['product_name'],
+            'reason' => $reasons[$entry->id]->value,
+            'review_url' => route('review.proposals.show', $entry),
+        ])->all());
     }
 
     /**

@@ -463,6 +463,38 @@
             "notificationsHint": "Nur bei Live-Benachrichtigungen, wenn die Schublade geschlossen ist.",
             "test": "Ton testen"
         },
+        "phoneNotifications": {
+            "title": "Benachrichtigungen auf dem Telefon",
+            "description": "Erhalten Sie eine Benachrichtigung, wenn etwas auf Ihre Bestätigung wartet. Sie öffnet nur die Seite: Dort bestätigen Sie mit Ihrem Passkey oder mit Passwort und Authenticator-Code.",
+            "off": "Benachrichtigungen auf dem Telefon sind für diese Instanz ausgeschaltet. Ein Administrator kann sie in den allgemeinen Einstellungen einschalten.",
+            "notConfigured": "Benachrichtigungen auf dem Telefon sind derzeit nicht verfügbar. Fragen Sie Ihren Administrator.",
+            "unsupported": "Dieser Browser unterstützt keine Benachrichtigungen. Öffnen Sie Instituta im Browser Ihres Telefons.",
+            "homeScreen": {
+                "intro": "Auf iPhone und iPad funktionieren Benachrichtigungen nur vom Home-Bildschirm:",
+                "share": "Tippen Sie in Safari auf Teilen.",
+                "add": "Wählen Sie Zum Home-Bildschirm.",
+                "open": "Öffnen Sie Instituta über das neue Symbol, melden Sie sich an und kehren Sie zu dieser Seite zurück."
+            },
+            "label": "Name dieses Telefons",
+            "hint": "Ihr Browser fragt nach der Erlaubnis, danach bestätigen Sie Ihre Identität.",
+            "register": "Benachrichtigungen auf diesem Telefon erhalten",
+            "denied": "Ihr Browser blockiert Benachrichtigungen von Instituta. Erlauben Sie sie in den Einstellungen des Browsers oder Telefons und versuchen Sie es erneut.",
+            "failed": "Dieses Telefon konnte nicht registriert werden. Versuchen Sie es erneut.",
+            "dates": "Hinzugefügt: {{added}}. Letzte Benachrichtigung: {{delivered}}.",
+            "never": "nie",
+            "test": "Test senden",
+            "testLabel": "Test an {{phone}} senden",
+            "remove": "Entfernen",
+            "removeLabel": "{{phone}} entfernen",
+            "lost": "Dieses Telefon erhält keine Benachrichtigungen von Instituta mehr. Registrieren Sie es erneut, wenn Sie welche möchten.",
+            "lostAction": "Einstellungen öffnen",
+            "instance": {
+                "description": "Jede Person kann im Profil ein Telefon registrieren und erfährt so, wenn etwas auf sie wartet.",
+                "label": "Benachrichtigungen an registrierte Telefone senden",
+                "hint": "Es wird nichts gesendet, bis eine Person ein Telefon registriert. Nachrichten gehen verschlüsselt über den Push-Dienst des Browserherstellers.",
+                "missingKeys": "Das gespeicherte Schlüsselpaar kann nicht gelesen werden, daher wird nichts gesendet. Prüfen Sie APP_PREVIOUS_KEYS oder führen Sie auf dem Server php artisan instituta:rotate-push-keys aus."
+            }
+        },
         "repositories": {
             "description": "Die Ordner und Git-Repositories, aus denen das Gehirn gelesen wird, und wann sie synchronisieren."
         },
@@ -772,6 +804,14 @@
             "freezeActivated": {
                 "title": "Kontext-Freeze aktiviert",
                 "body": "{{reason}}"
+            },
+            "phoneAdded": {
+                "title": "Telefon hinzugefügt",
+                "body": "{{phone}} erhält jetzt Ihre Benachrichtigungen."
+            },
+            "phoneTakenOver": {
+                "title": "Benachrichtigungen auf dem Telefon beendet",
+                "body": "Ein anderes Konto hat {{phone}} registriert. Es erhält Ihre Benachrichtigungen nicht mehr."
             },
             "gapReported": {
                 "title": "Lücke gemeldet",
@@ -1506,7 +1546,8 @@
                 "recallEvidenceUnavailable": "Die fixierten Aufgabennachweise sind in deinem aktuellen Zugriffsbereich nicht verfügbar.",
                 "recallLegacy": "Diese Freigabe stammt aus der Zeit vor fixierten Aufgabennachweisen. Reiche einen neuen Entwurf mit aktuellen Nachweisen ein.",
                 "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt.",
-                "hidden": "Der Text ist ausgeblendet, weil Sie den zugrunde liegenden Aufgabeneintrag nicht lesen können. Nur Personen mit Zugriff darauf können diesen Lernhinweis prüfen.",
+                "hidden": "Der Text ist ausgeblendet, weil der zugrunde liegende Aufgabeneintrag gelöscht wurde oder weil du ihn nicht lesen kannst. Wurde der Eintrag gelöscht, kann der Lernhinweis nur abgelehnt werden.",
+                "hiddenBadge": "Auf eigener Seite entscheiden",
                 "signals": {
                     "user_correction": "Korrektur durch Nutzer",
                     "reopened_ticket": "wieder geöffnetes Ticket",
@@ -2539,7 +2580,7 @@
                 "four_eyes": "Das wurde mit deinem eigenen Schlüssel vorgeschlagen. Eine andere Person muss entscheiden.",
                 "permission": "Du darfst diesen Vorschlag nicht entscheiden.",
                 "expired": "Abgelaufen. Der Eintrag kann nur abgelehnt werden.",
-                "high_risk_alone": "Hohes Risiko. Entscheide es einzeln, in einer eigenen Liste.",
+                "high_risk_alone": "Der Eintrag hat ein hohes Risiko und braucht deshalb eine eigene Liste. Wähle nur diesen Eintrag aus.",
                 "forbidden": "Die vorschlagende Person oder Sie selbst dürfen diese Änderung nicht mehr vornehmen. Prüfen Sie beide Zugriffe oder lassen Sie sie erneut vorschlagen.",
                 "proposer_key_revoked": "Der Schlüssel, der dies vorgeschlagen hat, wurde widerrufen. Das stoppt seine offenen Vorschläge. Lehnen Sie den Vorschlag ab oder lassen Sie ihn vom Agenten mit einem aktiven Schlüssel erneut einreichen.",
                 "proposer_key_expired": "Der Schlüssel, der dies vorgeschlagen hat, ist abgelaufen. Lehnen Sie den Vorschlag ab oder lassen Sie ihn vom Agenten mit einem aktiven Schlüssel erneut einreichen.",
@@ -2547,10 +2588,12 @@
                 "proposer_access": "Der Schlüssel oder die Person hinter diesem Vorschlag darf hier nicht mehr schreiben. Stellen Sie den Zugriff wieder her oder lehnen Sie den Vorschlag ab.",
                 "stale_base": "Das Dokument wurde inzwischen geändert.",
                 "other": "Der Eintrag konnte nicht angewendet werden und bleibt offen. Öffne ihn unter Prüfung für Details.",
-                "change_unavailable": "Instituta kann diese Änderung hier nicht vollständig zeigen. Entscheide sie auf der Vorschlagsseite oder im Repository.",
+                "change_unavailable": "Die vollständige Änderung kann nicht in einer Liste gezeigt werden. Entscheide sie auf ihrer eigenen Seite oder im Repository.",
+                "lesson_record_deleted": "Der Aufgabeneintrag, aus dem dieser Lernhinweis stammt, wurde gelöscht. Der Text ist ausgeblendet, deshalb kann ihn niemand mehr freigeben. Du kannst ihn nur auf seiner eigenen Seite ablehnen.",
+                "lesson_record_unavailable": "Ein Aufgabeneintrag, auf dem dieser Lernhinweis beruht, wurde geändert oder entfernt, oder du darfst ihn nicht lesen. Der Lernhinweis kann nicht in einer Liste geprüft werden. Seine eigene Seite zeigt, was du noch tun kannst.",
                 "lesson_issuer": "Ihr eigener Schlüssel hat diesen Lernhinweis vorgeschlagen, und eine andere Person kann ihn freigeben. Ablehnen können Sie ihn trotzdem.",
-                "conflicting_change": "Ein anderer Eintrag dieser Liste ändert dasselbe Dokument.",
-                "too_many_documents": "Die Liste enthielte mehr als 20 Dokumente. Wählen Sie weniger aus."
+                "conflicting_change": "Ein anderer ausgewählter Eintrag ändert dasselbe Dokument. Entscheide zuerst diesen.",
+                "too_many_documents": "Eine Liste enthält höchstens 20 Dokumente. Wähle diesen Eintrag in der nächsten Liste erneut aus."
             },
             "admin": {
                 "title": "Änderungen bestätigen",
@@ -2570,7 +2613,7 @@
                 "reason": {
                     "permission": "Du darfst diese Änderung nicht vornehmen.",
                     "changed": "Hat sich geändert, seit dein Agent es vorbereitet hat.",
-                    "high_risk_alone": "Diese Änderung braucht eine eigene Liste.",
+                    "high_risk_alone": "Der Eintrag hat ein hohes Risiko und braucht deshalb eine eigene Liste. Wähle nur diesen Eintrag aus.",
                     "forbidden": "Du darfst diese Änderung nicht vornehmen.",
                     "invalid_change": "Diese Änderung ist nicht mehr möglich.",
                     "own_access": "Deine eigenen Rollen kannst du hier nicht ändern.",
@@ -2636,8 +2679,17 @@
         },
         "bulk": {
             "approve": "Annehmen",
-            "reject": "Ablehnen",
-            "failed": "Es wurde keine Liste erstellt. Diese Einträge können nicht gemeinsam entschieden werden:"
+            "reject": "Ablehnen"
+        },
+        "leftOut": {
+            "title_one": "{{count}} ausgewählter Eintrag ist nicht in dieser Liste",
+            "title_other": "{{count}} ausgewählte Einträge sind nicht in dieser Liste",
+            "noListTitle_one": "Es wurde keine Liste erstellt. Der ausgewählte Eintrag kann hier nicht entschieden werden",
+            "noListTitle_other": "Es wurde keine Liste erstellt. Keiner der ausgewählten Einträge kann hier entschieden werden",
+            "lesson": "Lernhinweis für {{product}} vom {{date}}, Text ausgeblendet",
+            "unknown": "Ein Eintrag, den du nicht mehr sehen kannst",
+            "open": "Öffnen und entscheiden",
+            "openLabel": "Öffnen und entscheiden: {{name}}"
         }
     },
     "groups": {
@@ -3141,7 +3193,8 @@
         },
         "passkeyName": "Passkey-Name",
         "deleteAccountDescription": "Bestätigen Sie, um Ihr Konto endgültig zu löschen. Dies kann nicht rückgängig gemacht werden.",
-        "confirmDecisionsDescription": "Bestätige einmal, um die ausgewählten Entscheidungen anzuwenden."
+        "confirmDecisionsDescription": "Bestätige einmal, um die ausgewählten Entscheidungen anzuwenden.",
+        "registerPhoneDescription": "Bestätigen Sie, um Benachrichtigungen auf diesem Telefon zu erhalten."
     },
     "managePasskeys": {
         "title": "Passkeys",

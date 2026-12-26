@@ -74,7 +74,7 @@ final class StepUpActionService
         'review.proposals.update', 'review.proposals.lesson.update',
         'integrations.git-credentials.store', 'integrations.git-credentials.update', 'integrations.git-credentials.destroy',
         'repositories.store', 'repositories.update', 'repositories.destroy', 'sources.reconnect', 'sources.check-access',
-        'clients.export.store', 'clients.export.erase', 'instance.mail.update',
+        'clients.export.store', 'clients.export.erase', 'instance.mail.update', 'phones.store',
     ];
 
     public const string REUSABLE = 'recent';
@@ -252,6 +252,8 @@ final class StepUpActionService
             'passkey.store' => $request->boolean('replace_lost_passkey') ? Requirement::ReplacePasskey : Requirement::FirstFactor,
             'two-factor.enable', 'two-factor.confirm', 'two-factor.qr-code', 'two-factor.secret-key' => Requirement::FirstFactor,
             'passkey.destroy', 'two-factor.disable', 'two-factor.recovery-codes', 'two-factor.regenerate-recovery-codes',
+            // A registered phone learns when something waits, so a password alone cannot add one.
+            'phones.store',
             // One confirmation can publish many changes, so a password alone is never enough.
             'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy', 'review.decisions.confirm',
             // The same for a lesson approved on its own page, or the set could be avoided one by one.

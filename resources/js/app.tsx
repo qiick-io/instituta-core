@@ -1,6 +1,7 @@
 import { createInertiaApp } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { IdentityConfirmation } from '@/components/identity-confirmation';
+import { PhoneRegistrationCheck } from '@/components/phone-registration-check';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeAccessibilityPreferences } from '@/hooks/use-accessibility-preferences';
@@ -18,6 +19,7 @@ function IdentityLayout({ children }: { children: ReactNode }) {
         <>
             {children}
             <IdentityConfirmation />
+            <PhoneRegistrationCheck />
         </>
     );
 }
@@ -40,7 +42,7 @@ void createInertiaApp({
             </TooltipProvider>
         );
     },
-    // Not a page layout: it only mounts the confirmation dialog next to every page.
+    // Not a page layout: it only mounts the confirmation dialog and the phone check next to every page.
     layout: () => IdentityLayout,
     // Sensitive requests are challenged by the server and retried once the person confirms.
     http: identityHttpClient(),

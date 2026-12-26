@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import InstanceSettingsController from '@/actions/App/Http/Controllers/Settings/InstanceSettingsController';
 import Heading from '@/components/heading';
 import { ActivityRetentionSection } from '@/components/settings/activity-retention-section';
+import { PushSettingSection } from '@/components/settings/push-setting-section';
 import { SettingsFormActions } from '@/components/settings-form-actions';
 import { UnsavedChangesGuard } from '@/components/unsaved-changes-guard';
 import {
@@ -34,11 +35,13 @@ type GeneralInstanceSettings = Pick<
     | 'activity_keep_latest'
     | 'activity_retention_days'
     | 'activity_max_rows'
+    | 'is_push_enabled'
 >;
 
 type Props = {
     instance: GeneralInstanceSettings;
     organisationName: string | null;
+    isPushConfigured: boolean;
     activityRetention: ActivityRetention;
     activityRetentionReadiness?: ActivityRetentionReadiness;
 };
@@ -55,6 +58,7 @@ function buildFormState(
         activity_keep_latest: String(instance.activity_keep_latest),
         activity_retention_days: String(instance.activity_retention_days),
         activity_max_rows: String(instance.activity_max_rows ?? ''),
+        is_push_enabled: instance.is_push_enabled,
     };
 }
 
@@ -65,6 +69,7 @@ function buildFormState(
 export default function InstanceSettingsPage({
     instance,
     organisationName,
+    isPushConfigured,
     activityRetention,
     activityRetentionReadiness,
 }: Props) {
@@ -92,7 +97,8 @@ export default function InstanceSettingsPage({
         form.report_bug_url !== initialForm.report_bug_url ||
         form.activity_keep_latest !== initialForm.activity_keep_latest ||
         form.activity_retention_days !== initialForm.activity_retention_days ||
-        form.activity_max_rows !== initialForm.activity_max_rows;
+        form.activity_max_rows !== initialForm.activity_max_rows ||
+        form.is_push_enabled !== initialForm.is_push_enabled;
 
     return (
         <AppLayout {...layoutProps}>
@@ -288,6 +294,20 @@ export default function InstanceSettingsPage({
                                             </Field>
                                         </FieldGroup>
                                     </div>
+
+                                    <Separator />
+
+                                    <PushSettingSection
+                                        isEnabled={form.is_push_enabled}
+                                        isConfigured={isPushConfigured}
+                                        onChange={(isEnabled) =>
+                                            setForm((current) => ({
+                                                ...current,
+                                                is_push_enabled: isEnabled,
+                                            }))
+                                        }
+                                        error={errors.is_push_enabled}
+                                    />
 
                                     <Separator />
 

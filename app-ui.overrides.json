@@ -1,7 +1,6 @@
 {
     "resources/js/components/api-keys/api-key-detail-drawer.tsx": "Shows the named Brain scope assigned at issuance as an additional metadata field.",
     "resources/js/components/api-keys/api-key-form.tsx": "Reports native and product-specific validation in the form summary and focuses the first invalid field. Revisit when the shared form handles validation of product slots.",
-    "resources/js/components/api-keys/api-key-effective-access.tsx": "Matches the app-ui registry item with the constant-height preview and opt-in debounce. Drop this override when the pinned registry includes it.",
     "resources/js/components/mcp-oauth/mcp-oauth-consent.tsx": "Shows the client metadata document host and offers separate opt-ins for Instituta’s native publication, deletion and administration scopes.",
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
     "resources/js/components/admin/filter-bar-menu.tsx": "Disables the drawer close button on the bottom Filters sheet (qiick-io/app-ui#408).",

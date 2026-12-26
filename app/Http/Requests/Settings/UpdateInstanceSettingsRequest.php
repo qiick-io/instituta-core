@@ -30,13 +30,14 @@ final class UpdateInstanceSettingsRequest extends FormRequest
             'activity_retention_days' => ['required', 'integer', 'min:'.SettingsRepositoryService::MIN_ACTIVITY_RETENTION_DAYS, 'max:'.ActivityRetentionService::MAXIMUM_AGE_DAYS],
             SettingsRepositoryService::ACTIVITY_KEEP_LATEST => ['required', 'integer', 'min:0'],
             SettingsRepositoryService::ACTIVITY_MAX_ROWS => ['present', 'nullable', 'integer', 'min:1'],
+            SettingsRepositoryService::PUSH_ENABLED => ['sometimes', 'required', 'boolean'],
         ];
     }
 
     /**
      * Values to store: empty text becomes null.
      *
-     * @return array{app_name: string|null, description: string|null, report_bug_url: string|null, activity_retention_days: int, activity_keep_latest: int, activity_max_rows: int|null}
+     * @return array{app_name: string|null, description: string|null, report_bug_url: string|null, activity_retention_days: int, activity_keep_latest: int, activity_max_rows: int|null, is_push_enabled?: bool}
      */
     public function settings(): array
     {
@@ -49,6 +50,9 @@ final class UpdateInstanceSettingsRequest extends FormRequest
             SettingsRepositoryService::ACTIVITY_MAX_ROWS => $this->filled(SettingsRepositoryService::ACTIVITY_MAX_ROWS)
                 ? $this->integer(SettingsRepositoryService::ACTIVITY_MAX_ROWS)
                 : null,
+            ...($this->has(SettingsRepositoryService::PUSH_ENABLED)
+                ? [SettingsRepositoryService::PUSH_ENABLED => $this->boolean(SettingsRepositoryService::PUSH_ENABLED)]
+                : []),
         ];
     }
 }

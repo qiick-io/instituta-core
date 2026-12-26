@@ -6,6 +6,7 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Bootstrap\RegisterProviders;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 
 // This router is only for a PHP server bound to the fixture's loopback port.
@@ -24,6 +25,11 @@ $queryCount = 0;
 $keywordRankingCount = 0;
 $app->afterBootstrapping(RegisterProviders::class, static function () use (&$queryCount, &$keywordRankingCount): void {
     performanceDatabase();
+    // The authorization memo expires with each second, so a request that crosses one repeats a few lookups.
+    // The smoke check compares counts and stops the clock. The full run keeps it for its database cache locks.
+    if (config('cache.default') === 'array') {
+        Date::setTestNow(Date::now());
+    }
     DB::listen(static function (QueryExecuted $query) use (&$queryCount, &$keywordRankingCount): void {
         $queryCount++;
         // The compatibility path ranks in SQL, while the indexed path loads shortlisted bodies for PHP ranking.

@@ -56,6 +56,7 @@ const UNCONFIRMED_BROWSER_WRITES = [
     // Fortify's confirmation endpoints, served by the shared verifier.
     'passkey.confirm', 'password.confirm.store',
     'passport.authorizations.deny',
+    'phones.current', 'phones.destroy', 'phones.test',
     'repositories.sync',
     'review.gaps.destroy',
     // Collects a selection into a set. Confirming that set asks for the strong step-up.

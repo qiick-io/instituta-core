@@ -1,6 +1,6 @@
 {
-    "$comment": "qiick standards pack: https://github.com/qiick-io/app-ui/tree/68b3a47eea785711c3ef9463bb09d37db00091ef/standards. Sync: node <app-ui>/scripts/sync-standards.mjs --target .",
-    "ref": "68b3a47eea785711c3ef9463bb09d37db00091ef",
+    "$comment": "qiick standards pack: https://github.com/qiick-io/app-ui/tree/00a954830ee8582dbccb8657659db59c3218b73f/standards. Sync: node <app-ui>/scripts/sync-standards.mjs --target .",
+    "ref": "00a954830ee8582dbccb8657659db59c3218b73f",
     "uiPreset": "Teal",
     "php": true,
     "frontendRoots": ["resources/js"],
@@ -650,6 +650,7 @@
         }
     },
     "conventions": {
+        "adopted": ["F63"],
         "divergences": {
             "F4": {
                 "reason": "AppVersionService memoises the composer version in a static; Octane-safe rewrite is a follow-up.",

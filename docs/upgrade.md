@@ -52,6 +52,12 @@ The first `audit:seal` runs within an hour of the new scheduler starting and lin
 
 Failed sign-ins now store a keyed hash of the typed email or username. The hash is a pseudonym: the application can match it to an account. Older entries keep the typed value until the purge deletes them.
 
+## Phone notifications
+
+Run `composer install` and `php artisan migrate`. The release adds the library `minishlink/web-push` and the table `web_push_subscriptions`. Existing data does not change.
+
+There is nothing to configure: the switch in **Settings → General** is on, and the app creates its keys on first use. [Details](configuration.md#phone-notifications). Allow the listed push services in your outbound firewall if you filter traffic. If you replaced the content security policy with `SECURITY_CSP`, it must allow the service worker and the manifest: `worker-src 'self'; manifest-src 'self'`.
+
 ## Brain usage history
 
 Run the normal upgrade. It adds columns to `contract_calls` and creates the daily usage tables. Recording starts with the new release. Calls made before it are counted by day, without a client label or sections. The first rollup counts all existing calls in small batches. Sections are stored as hashes keyed with `APP_KEY`, so a [key rotation](runbooks/secrets.md#brain-usage-after-an-app_key-rotation) starts new section histories.

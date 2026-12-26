@@ -122,6 +122,20 @@ The risk level uses patterns. It can miss a command written in an unusual way, a
 
 The optional AI explanation sends the summary and the changed lines to the configured provider, only when a person asks. Hostile text can influence it, so it stands below the computed summary, has no tools and changes neither the risk nor the digest.
 
+## Phone notifications
+
+A registered phone gets a Web Push notification that opens a page of Instituta. It decides nothing: whatever waits there needs its own confirmation.
+
+| Threat | Control | What remains |
+|---|---|---|
+| A stolen browser session registers its own phone | Registering needs a fresh, single-use passkey check, or the password and an authenticator code, bound to that exact phone. The person gets an email and a notice in the app | An attacker who also passes that check |
+| An attacker's phone stays registered after the person regains the account | A recovery-code sign-in, a lost passkey that is replaced, a passkey or authenticator app that is removed or reset, a new password, revoked sessions and a deactivated account end every registration | None known |
+| Someone else uses the same browser | Signing out ends the registration of that phone. If another account registers the browser, the previous owner is told, without naming the account | Notifications can appear until then. A session that only times out keeps the registration |
+| A fake or changed message opens a hostile page | A message never carries an address. The service worker accepts only the ID of a decision list and builds the path itself. Declarative messages, which a browser opens without the service worker, are not used | None known |
+| The push service reads or changes messages | They are encrypted and authenticated for the phone (RFC 8291) | It sees time, size and the server's address, and can drop messages |
+| A hostile push address makes the server call an internal service | Only HTTPS on port 443 of the Apple, Google, Mozilla and Microsoft push services, checked when a phone is registered and again for every message, through the outbound guard and without redirects | None known |
+| The database or a log leaks | The address and keys of a phone are encrypted. Logs and failed jobs hold only IDs, status codes and fixed texts. The VAPID private key is encrypted in the database and never shown | Someone with the application key and the database could send notifications. They still approve nothing |
+
 ## Changing the administration from an agent
 
 With `admin:write` an agent creates and renames clients, products and areas, and changes some settings. It also reads documents, tickets and web pages, and any of them can say "delete this client" or "turn off the review". The server receives the same call whether the person or the text asked for it. The protection is what a call can do at most.

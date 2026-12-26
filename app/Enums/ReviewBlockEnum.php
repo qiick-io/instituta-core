@@ -22,6 +22,10 @@ enum ReviewBlockEnum: string
     case TooManyDocuments = 'too_many_documents';
     case Changed = 'changed';
     case ChangeUnavailable = 'change_unavailable';
+    /** The task record of a lesson was deleted, so its text is hidden and it can only be discarded. */
+    case LessonRecordDeleted = 'lesson_record_deleted';
+    /** A task record of a lesson changed or is hidden from this reader. */
+    case LessonRecordUnavailable = 'lesson_record_unavailable';
     case OwnAccess = 'own_access';
     case AlreadyMember = 'already_member';
     case NoChange = 'no_change';

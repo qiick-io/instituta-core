@@ -1,6 +1,6 @@
 import type { ColumnDef, RowSelectionState } from '@tanstack/react-table';
 import { Head, router, usePage } from '@inertiajs/react';
-import { FilePenLine } from 'lucide-react';
+import { Check, FilePenLine, X } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -8,18 +8,20 @@ import {
     dataTableSelectColumn,
 } from '@/components/admin/data-table';
 import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
+import type { FilterBarBulkAction } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { AdjacentPageLinks } from '@/components/layout/adjacent-page-links';
 import type { AdjacentPages } from '@/components/layout/adjacent-page-links';
 import { PageLayout } from '@/components/layout/page-layout';
+import { LeftOutEntries } from '@/components/brain/left-out-entries';
+import type { LeftOutEntry } from '@/components/brain/left-out-entries';
 import { NativePublishingSettings } from '@/components/brain/native-publishing-settings';
 import type { NativePublishingSettingsData } from '@/components/brain/native-publishing-settings';
 import { NativeSourcePolicyRequests } from '@/components/brain/native-source-policy-requests';
 import type { NativeSourcePolicyRequestData } from '@/components/brain/native-source-policy-requests';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
@@ -43,6 +45,8 @@ type ProposalRow = {
     path: string;
     /** Only for lessons. */
     product_name: string | null;
+    /** A lesson without readable text cannot be decided in a list. */
+    is_text_hidden: boolean;
     area: string | null;
     materialisation_status: string | null;
     created_at: string | null;
@@ -52,6 +56,8 @@ type Props = {
     pagination: AdjacentPages;
     proposals: ProposalRow[];
     similarLessonCounts: Record<string, number>;
+    /** What the last selection could not turn into a list. */
+    leftOut: LeftOutEntry[];
     /** By proposal ID, for open proposals. */
     risks: Record<string, ProposalRisk>;
     riskFilter: ProposalRisk | null;
@@ -66,9 +72,9 @@ type Props = {
 };
 
 /** Collects the selected rows into one list. The person checks and confirms it on the next page. */
-function BulkDecisionActions({ proposalIds }: { proposalIds: string[] }) {
+function useBulkDecisions(proposalIds: string[]): FilterBarBulkAction[] {
     const { t } = useTranslation();
-    const [isProcessing, setIsProcessing] = useState(false);
+    const [isDisabled, setIsDisabled] = useState(false);
     const prepare = (decision: 'approve' | 'reject'): void =>
         router.post(
             prepareDecisions.url(),
@@ -76,65 +82,27 @@ function BulkDecisionActions({ proposalIds }: { proposalIds: string[] }) {
             {
                 preserveScroll: true,
                 preserveState: 'errors',
-                onStart: () => setIsProcessing(true),
-                onFinish: () => setIsProcessing(false),
+                onStart: () => setIsDisabled(true),
+                onFinish: () => setIsDisabled(false),
             },
         );
 
-    return (
-        <>
-            <Button
-                type="button"
-                disabled={isProcessing}
-                onClick={() => prepare('approve')}
-            >
-                {t('review.bulk.approve')}
-            </Button>
-            <Button
-                type="button"
-                variant="outline"
-                disabled={isProcessing}
-                onClick={() => prepare('reject')}
-            >
-                {t('review.bulk.reject')}
-            </Button>
-        </>
-    );
-}
-
-/** Why the last selection could not become one list, with the reason for each proposal. */
-function BulkRefusals({ proposals }: { proposals: ProposalRow[] }) {
-    const { t } = useTranslation();
-    const { errors } = usePage().props;
-    const refused = proposals.flatMap((proposal) => {
-        const reason = errors[`refused.${proposal.id}`];
-
-        return reason ? [{ ...proposal, reason }] : [];
-    });
-
-    if (refused.length === 0 && !errors.proposal_ids) {
-        return null;
-    }
-
-    return (
-        <Alert variant="warning" className="mb-3">
-            <AlertDescription>
-                {errors.proposal_ids ?? (
-                    <>
-                        <p>{t('review.bulk.failed')}</p>
-                        <ul className="list-disc ps-5">
-                            {refused.map(({ id, title, reason }) => (
-                                <li key={id}>
-                                    {title}:{' '}
-                                    {t(`review.decisions.reason.${reason}`)}
-                                </li>
-                            ))}
-                        </ul>
-                    </>
-                )}
-            </AlertDescription>
-        </Alert>
-    );
+    return [
+        {
+            id: 'approve',
+            label: t('review.bulk.approve'),
+            icon: Check,
+            onSelect: () => prepare('approve'),
+            isDisabled,
+        },
+        {
+            id: 'reject',
+            label: t('review.bulk.reject'),
+            icon: X,
+            onSelect: () => prepare('reject'),
+            isDisabled,
+        },
+    ];
 }
 
 /**
@@ -143,6 +111,7 @@ function BulkRefusals({ proposals }: { proposals: ProposalRow[] }) {
 export default function BrainProposals({
     proposals,
     similarLessonCounts,
+    leftOut,
     risks,
     riskFilter,
     typeFilter,
@@ -156,6 +125,7 @@ export default function BrainProposals({
     publishingScopeId,
 }: Props) {
     const { t } = useTranslation();
+    const { errors } = usePage().props;
     const searchFromUrl =
         typeof window === 'undefined'
             ? ''
@@ -170,6 +140,7 @@ export default function BrainProposals({
     const selected = canSelect
         ? proposals.filter(({ id }) => rowSelection[id])
         : [];
+    const bulkActions = useBulkDecisions(selected.map(({ id }) => id));
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -279,6 +250,12 @@ export default function BrainProposals({
                                 </p>
                             ) : null}
                         </div>
+                        {row.original.is_text_hidden &&
+                        row.original.status === 'open' ? (
+                            <Badge variant="outline">
+                                {t('brain.proposals.lesson.hiddenBadge')}
+                            </Badge>
+                        ) : null}
                         {similarCount > 0 ? (
                             <Badge variant="outline">
                                 {t('brain.proposals.lesson.similarBadge', {
@@ -367,11 +344,7 @@ export default function BrainProposals({
                             onValuesChange={applyFilterValues}
                             selectedCount={selected.length}
                             onClearSelection={() => setRowSelection({})}
-                            bulkActions={
-                                <BulkDecisionActions
-                                    proposalIds={selected.map(({ id }) => id)}
-                                />
-                            }
+                            bulkActions={bulkActions}
                             // Clear all: every filter back to its default and the search emptied in ONE visit.
                             onClearAll={() => {
                                 setSearch('');
@@ -399,7 +372,16 @@ export default function BrainProposals({
                         scopeId={publishingScopeId}
                     />
                 )}
-                <BulkRefusals proposals={proposals} />
+                <div className="mb-3 empty:hidden">
+                    <LeftOutEntries entries={leftOut} hasList={false} />
+                </div>
+                {errors.proposal_ids ? (
+                    <Alert variant="warning" className="mb-3">
+                        <AlertDescription>
+                            {errors.proposal_ids}
+                        </AlertDescription>
+                    </Alert>
+                ) : null}
                 {isRiskPartial ? (
                     <p className="mb-3 text-sm text-muted-foreground">
                         {t('brain.proposals.risk.partial')}

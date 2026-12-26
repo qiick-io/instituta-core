@@ -41,3 +41,15 @@ The activity log is sealed with a key derived from `APP_KEY`, unless `AUDIT_CHAI
 Usage per section is stored under a hash keyed with `APP_KEY`. A new key starts new section histories, even while the old key is listed in `APP_PREVIOUS_KEYS`. The old rows stay until their retention ends, but no longer match a section. Totals per item, product and day continue.
 
 Views by section must show the days before the rotation as missing history, never as zero use. Note the rotation date.
+
+## Phone notification keys
+
+The VAPID key pair identifies the instance to the push services. Instituta creates it on first use and stores it in the `settings` table, encrypted with `APP_KEY`. The database backup contains it, and it can be read only with that key. No page, export or command shows the private key.
+
+Someone with the private key and the address of a phone could send fake notifications. They approve nothing. After a leak, run `php artisan instituta:rotate-push-keys`. It replaces the pair and ends every phone registration, because a registration belongs to one pair. Each person sees a message the next time they open Instituta on the phone and registers it again. Routine rotation is not needed.
+
+If the pair cannot be read, for example because an old `APP_KEY` is missing, nothing is sent and **Settings → General** says so. Instituta does not replace it by itself. Restore the key in `APP_PREVIOUS_KEYS`, or rotate.
+
+## Phones after an `APP_KEY` rotation
+
+The address and keys of a registered phone are encrypted with `APP_KEY`, and a keyed hash finds the phone again. The VAPID key pair is encrypted with it too. Keep the old key in `APP_PREVIOUS_KEYS` so that existing phones keep getting notifications. The hash does not match after the rotation, so the next time a person opens Instituta on that phone, it asks them to register it again.
