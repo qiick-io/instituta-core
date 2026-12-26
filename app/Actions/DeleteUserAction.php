@@ -93,6 +93,7 @@ class DeleteUserAction
     private function deletePersonalRows(User $user, string $originalEmail): void
     {
         DB::table('sessions')->where('user_id', $user->id)->delete();
+        DB::table('web_push_subscriptions')->where('user_id', $user->id)->delete();
         DB::table('user_recovery_code_generations')->where('user_id', $user->id)->delete();
         DB::table('password_reset_tokens')->where('email', $originalEmail)->delete();
         $user->passkeys()->delete();

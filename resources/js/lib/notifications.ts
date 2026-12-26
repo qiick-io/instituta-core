@@ -4,6 +4,7 @@ import {
     CircleHelp,
     FilePenLine,
     KeyRound,
+    Smartphone,
     Snowflake,
     XCircle,
 } from 'lucide-react';
@@ -151,6 +152,7 @@ export function toNotificationItem(
         typeof row.data.git_credential_id === 'string'
             ? row.data.git_credential_id
             : '';
+    const phoneLabel = typeof row.data.label === 'string' ? row.data.label : '';
     const reason = typeof row.data.reason === 'string' ? row.data.reason : '';
     const status = typeof row.data.status === 'string' ? row.data.status : '';
     const expiresAt =
@@ -229,6 +231,20 @@ export function toNotificationItem(
             icon: KeyRound,
             title: i18n.t('notifications.types.gitCredentialExpiring.title', {
                 name: connectionName,
+            }),
+        },
+        phone_added: {
+            icon: Smartphone,
+            title: i18n.t('notifications.types.phoneAdded.title'),
+            body: i18n.t('notifications.types.phoneAdded.body', {
+                phone: phoneLabel,
+            }),
+        },
+        phone_taken_over: {
+            icon: Smartphone,
+            title: i18n.t('notifications.types.phoneTakenOver.title'),
+            body: i18n.t('notifications.types.phoneTakenOver.body', {
+                phone: phoneLabel,
             }),
         },
         freeze_activated: {

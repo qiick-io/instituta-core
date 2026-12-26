@@ -9,6 +9,7 @@ use App\Actions\ResetLegacySourceSharingAction;
 use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
 use App\Rules\BrandingImageRule;
+use App\Services\WebPush\VapidKeyService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Validation\Rules\Password;
@@ -49,6 +50,9 @@ final class SettingsRepositoryService implements SettingsSchemaContract
 
     /** The in-app assistant: off until an administrator turns it on, so no provider is called before. */
     public const string AI_ASSISTANT_ENABLED = 'is_ai_assistant_enabled';
+
+    /** Notifications to registered phones. Nothing is sent until a person registers one. */
+    public const string PUSH_ENABLED = 'is_push_enabled';
 
     public const string ACTIVITY_RETENTION_DAYS = 'activity_retention_days';
 
@@ -134,6 +138,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             self::MCP_OAUTH_ALLOWED => true,
             self::MCP_CIMD_ALLOWED => true,
             self::AI_ASSISTANT_ENABLED => false,
+            self::PUSH_ENABLED => true,
             // Empty by default: installs that must refuse named organisations add them in the UI.
             self::INGEST_DENYLIST => [],
             'activity_retention_days' => max(self::MIN_ACTIVITY_RETENTION_DAYS, (int) config('instituta.activity_retention.max_age_days')),
@@ -162,6 +167,8 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             ->version(2, static fn (mixed $value): mixed => $value === true ? ['is_closed' => true] : $value);
         $definitions[] = Definition::bool(ResetLegacySourceSharingAction::MARKER_KEY)->in('upgrades');
         $definitions[] = Definition::bool(ReindexNativeSectionAnchorsAction::MARKER_KEY)->in('upgrades');
+        // The public and private key together, so the two halves can never come from different pairs.
+        $definitions[] = Definition::string(VapidKeyService::SETTING_KEY)->in(VapidKeyService::GROUP)->secret();
         // A product follows its client, and a client its organisation: AgentLessonSettingsService resolves that.
         foreach (AgentLessonSettingsService::keys() as $key) {
             $definition = $key === AgentLessonService::DAILY_DRAFT_LIMIT ? Definition::int($key) : Definition::bool($key);
@@ -256,6 +263,12 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     public function isAiAssistantEnabled(): bool
     {
         return $this->isSwitchOn(self::AI_ASSISTANT_ENABLED, false);
+    }
+
+    /** Read from the primary: turning it off must stop messages that are already queued. */
+    public function isPushEnabled(): bool
+    {
+        return $this->isSwitchOn(self::PUSH_ENABLED);
     }
 
     /** CIMD decisions use the primary even if the request has loaded settings earlier. */

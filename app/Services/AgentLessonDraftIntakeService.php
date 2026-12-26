@@ -170,11 +170,19 @@ final readonly class AgentLessonDraftIntakeService
         // A key for one product or client must not learn how active the rest of the organisation is.
         $describe = static fn (string $limit): string => $key->scope_type === ScopeTypeEnum::Organisation ? $limit : self::WIDER_LIMIT_REACHED;
 
+        // One statement, because the first context answer of every task asks for all four. A missing row must fail, not count as zero.
+        $counts = DB::query()->useWritePdo()
+            ->selectSub((clone $today)->where('product_id', $productId)->where('api_key_id', $key->id)->selectRaw('count(*)'), 'by_connection')
+            ->selectSub($byIssuer($drafts->where('product_id', $productId)->where('status', ProposalStatusEnum::Open))->selectRaw('count(*)'), 'open_by_issuer')
+            ->selectSub($byIssuer(clone $today)->selectRaw('count(*)'), 'by_issuer')
+            ->selectSub($today->selectRaw('count(*)'), 'by_organisation')
+            ->sole();
+
         return match (true) {
-            (clone $today)->where('product_id', $productId)->where('api_key_id', $key->id)->count() >= $daily => 'This connection reached its limit of '.$daily.' lesson drafts in 24 hours for this product.',
-            $byIssuer($drafts->where('product_id', $productId)->where('status', ProposalStatusEnum::Open))->count() >= self::MAX_OPEN_PER_SUBMITTER => 'The limit of '.self::MAX_OPEN_PER_SUBMITTER.' open lesson drafts for this product is reached. A person has to review some first.',
-            $byIssuer(clone $today)->count() >= $perPerson => $describe('The person who created this connection reached their share of '.$perPerson.' lesson drafts in 24 hours, across all their connections and products.'),
-            $today->count() >= $perOrganisation => $describe('The organisation reached its limit of '.$perOrganisation.' lesson drafts in 24 hours.'),
+            (int) $counts->by_connection >= $daily => 'This connection reached its limit of '.$daily.' lesson drafts in 24 hours for this product.',
+            (int) $counts->open_by_issuer >= self::MAX_OPEN_PER_SUBMITTER => 'The limit of '.self::MAX_OPEN_PER_SUBMITTER.' open lesson drafts for this product is reached. A person has to review some first.',
+            (int) $counts->by_issuer >= $perPerson => $describe('The person who created this connection reached their share of '.$perPerson.' lesson drafts in 24 hours, across all their connections and products.'),
+            (int) $counts->by_organisation >= $perOrganisation => $describe('The organisation reached its limit of '.$perOrganisation.' lesson drafts in 24 hours.'),
             default => null,
         };
     }

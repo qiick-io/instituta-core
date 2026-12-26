@@ -115,6 +115,19 @@ Inertia's renderer can connect to its server-configured endpoint, which defaults
 
 The Laravel AI live stream validates named providers before connecting, but the SDK's PHP streaming transport resolves the name again. Optional Bedrock uses AWS SDK transports for streaming and credential discovery. Deployments that need transport-level egress enforcement for these paths can apply it in the runtime network policy.
 
+## Phone notifications
+
+A person can register a phone in **Settings → Profile → Phone notifications**, and Instituta then sends notifications to it with [Web Push](https://www.w3.org/TR/push-api/). A notification only opens a page. It never contains content from the brain and cannot approve anything.
+
+There is nothing to configure. Instituta creates the key pair that identifies it to the push services ([RFC 8292](https://www.rfc-editor.org/rfc/rfc8292)) the first time it is needed, and stores it encrypted with `APP_KEY` in the database. The private key is never shown. `APP_URL` is the contact address (the VAPID subject) in every message. It must be the public HTTPS address of the instance: Apple refuses messages when it uses `http` or `localhost`.
+
+- **On by default.** Nothing is sent until a person registers a phone. A super-admin can turn it off in **Settings → General → Phone notifications**.
+- **What it needs.** HTTPS, a running queue worker, and outbound HTTPS to `fcm.googleapis.com`, `*.push.apple.com`, `*.push.services.mozilla.com` and `*.notify.windows.com`. No other host is contacted. The phone must reach the instance itself.
+- **iPhone and iPad.** Notifications work from iOS 16.4, and only after adding Instituta to the Home Screen. The page explains how. A Home Screen app has its own sign-in.
+- **Replacing the keys.** Run `php artisan instituta:rotate-push-keys`, for example [after a leak](runbooks/secrets.md#phone-notification-keys). It ends every registration, and each person registers the phone again.
+
+The messages are encrypted for the phone by [`minishlink/web-push`](https://github.com/web-push-libs/web-push-php), the maintained PHP library for Web Push. It sends through the outbound guard of `qiick/laravel-outbound`, with no redirects.
+
 ## Section embeddings
 
 Each section stores one vector per embedding model version. Set a new model version when changing dimensions or switching provider models. Run `php artisan instituta:embed` to fill missing or outdated vectors for the active model.

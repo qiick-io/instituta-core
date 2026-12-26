@@ -53,6 +53,12 @@ beforeEach(function (): void {
     $this->plain = dutyKey();
 });
 
+/** The SQL without identifier quotes, which differ between database engines. */
+function dutySql(string $sql): string
+{
+    return str_replace(['"', '`'], '', $sql);
+}
+
 /** @param array<string, bool|int> $values */
 function dutySwitches(array $values): void
 {
@@ -371,10 +377,10 @@ it('offers a review with the same words whatever is open or hidden, and reads no
     dutySwitches([AgentLessonService::CAPTURE_ENABLED => false]);
     DB::enableQueryLog();
     $context = dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'Answer a return request']])->json('result.structuredContent');
-    $queries = implode("\n", array_column(DB::getQueryLog(), 'query'));
+    $queries = dutySql(implode("\n", array_column(DB::getQueryLog(), 'query')));
     DB::disableQueryLog();
 
-    expect($context['pending_review'])->toBe($hint)->and($queries)->not->toContain('gap_reports')->not->toContain('from "proposals"');
+    expect($context['pending_review'])->toBe($hint)->and($queries)->not->toContain('gap_reports')->not->toContain('from proposals');
 });
 
 it('gives the blocks once per task', function (): void {
@@ -398,7 +404,7 @@ it('still returns the context when the switches cannot be read', function (): vo
     $reads = 0;
     DB::beforeExecuting(static function (string $query) use (&$reads): void {
         // The briefing reads the switches first, because its size counts against the budget. Recall reads them again.
-        throw_if(str_contains($query, 'select "scope_id", "key", "value" from "settings"') && ++$reads === 1, RuntimeException::class, 'too slow');
+        throw_if(str_contains(dutySql($query), 'select scope_id, key, value from settings') && ++$reads === 1, RuntimeException::class, 'too slow');
     });
 
     expect(dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'returns']])->json('result.structuredContent'))
@@ -448,13 +454,22 @@ it('reads the lesson switches of a product with one query per check', function (
     dutySwitches([AgentLessonService::RECALL_ENABLED => true]);
     $queries = [];
     DB::listen(static function (QueryExecuted $query) use (&$queries): void {
-        $queries[] = [$query->sql, $query->bindings];
+        $queries[] = [dutySql($query->sql), $query->bindings];
     });
     $answer = dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'Answer a return request']])->json('result.structuredContent');
-    $switches = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'from "settings"') && in_array(AgentLessonService::GROUP, $query[1], true));
+    $switches = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'from settings') && in_array(AgentLessonService::GROUP, $query[1], true));
     // The client was looked up twice for each check, although the scope of the call already names it.
-    $clients = array_filter($queries, static fn (array $query): bool => str_starts_with($query[0], 'select * from "companies" where "companies"."id" = ?'));
+    $clients = array_filter($queries, static fn (array $query): bool => str_starts_with($query[0], 'select * from companies where companies.id = ?'));
 
     // Recall and duties each check once, and the draft limits of the organisation are read once.
     expect($answer)->toHaveKey('agent_duties')->and($switches)->toHaveCount(3)->and($clients)->toBeEmpty();
+});
+
+it('counts the lesson drafts for the four limits with one query', function (): void {
+    $counts = 0;
+    DB::listen(static function (QueryExecuted $query) use (&$counts): void {
+        $counts += (int) (str_contains(dutySql($query->sql), 'from proposals') && str_contains($query->sql, 'count(*)'));
+    });
+
+    expect(dutyContext())->toHaveKey('agent_duties')->and($counts)->toBe(1);
 });

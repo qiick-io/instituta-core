@@ -20,6 +20,7 @@ use App\Http\Controllers\Settings\NotificationPreferencesController;
 use App\Http\Controllers\Settings\PasskeyRecoveryOptionsController;
 use App\Http\Controllers\Settings\PerformanceSettingsController;
 use App\Http\Controllers\Settings\PersonalDataExportController;
+use App\Http\Controllers\Settings\PhonesController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
 use App\Http\Controllers\Settings\SidebarSettingsController;
@@ -99,6 +100,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('settings/sessions/{publicId}', [BrowserSessionController::class, 'destroy'])
         ->where('publicId', '[0-9a-f]{64}')
         ->name('sessions.destroy');
+
+    Route::post('settings/phones', [PhonesController::class, 'store'])->middleware('throttle:sensitive-action')->name('phones.store');
+    Route::post('settings/phones/current', [PhonesController::class, 'current'])->middleware('throttle:30,1,phones-current')->name('phones.current');
+    Route::delete('settings/phones/{phone}', [PhonesController::class, 'destroy'])->whereUuid('phone')->name('phones.destroy');
+    Route::post('settings/phones/{phone}/test', [PhonesController::class, 'test'])->whereUuid('phone')->middleware('throttle:5,1,phones-test')->name('phones.test');
 
     // Keep previous personal appearance URLs working through the controller redirect.
     Route::get('settings/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance.edit');

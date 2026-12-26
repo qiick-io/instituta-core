@@ -81,6 +81,12 @@ final class BrowserSessionService
         return hash('sha256', $sessionId);
     }
 
+    /** For example "iOS, Safari": enough to tell a person's own devices apart. */
+    public function deviceName(string $userAgent): string
+    {
+        return $this->platform($userAgent).', '.$this->browser($userAgent);
+    }
+
     private function browser(string $userAgent): string
     {
         $browserPatterns = [

@@ -100,6 +100,7 @@ final readonly class McpAdminReadService
         'activity_retention_days' => 'instance.edit',
         SettingsRepositoryService::ACTIVITY_KEEP_LATEST => 'instance.edit',
         SettingsRepositoryService::ACTIVITY_MAX_ROWS => 'instance.edit',
+        SettingsRepositoryService::PUSH_ENABLED => 'instance.edit',
         'default_language' => 'instance.localization.edit',
         'default_appearance' => 'appearance.edit',
         'theme_preset' => 'appearance.edit',
