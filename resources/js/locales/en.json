@@ -1581,7 +1581,7 @@
                         "contradicts_rule": "It contradicts a rule"
                     },
                     "help": {
-                        "promoted_to_rule": "First ask whether the cause can be fixed instead. The rule is written and approved in the normal workflow. The lesson then links to it and is no longer delivered. You cannot reopen it.",
+                        "promoted_to_rule": "First ask whether the cause can be fixed instead. The rule is written and approved in the normal workflow. The lesson then links to it and is no longer delivered. You cannot reopen it. If the rule comes from a repository and names the lesson in its front matter, the next sync does this for you.",
                         "fixed_at_source": "For example, a corrected script or help article. The lesson is no longer delivered. You cannot reopen it.",
                         "contradicts_rule": "This reports a contradiction under Gaps and leaves the lesson as it is. The rule applies meanwhile. Suspend recall if the lesson could mislead."
                     },
@@ -1606,7 +1606,7 @@
                         "promoted_to_rule": "A rule replaced this lesson. It is no longer delivered. Closed at:",
                         "fixed_at_source": "The cause was fixed at the source. This lesson is no longer delivered. Closed at:"
                     },
-                    "soleReviewer": "Closed by the only eligible reviewer, without the requirement of a second operator.",
+                    "soleReviewer": "No other reviewer was eligible, so a second operator was not required.",
                     "how": "How it ends",
                     "description": "Record what replaces this lesson, or report that it contradicts a rule.",
                     "reported": "An agent reported this one. Open and check it:"

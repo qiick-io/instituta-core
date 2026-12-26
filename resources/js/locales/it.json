@@ -1612,7 +1612,7 @@
                         "contradicts_rule": "Contraddice una regola"
                     },
                     "help": {
-                        "promoted_to_rule": "Chiediti prima se si può correggere la causa. La regola si scrive e si approva con la procedura normale. La lezione rimanda poi alla regola e non viene più inviata. Non puoi riaprirla.",
+                        "promoted_to_rule": "Chiediti prima se si può correggere la causa. La regola si scrive e si approva con la procedura normale. La lezione rimanda poi alla regola e non viene più inviata. Non puoi riaprirla. Se la regola arriva da un repository e indica la lezione nel suo front matter, ci pensa la sincronizzazione successiva.",
                         "fixed_at_source": "Per esempio uno script o un articolo di aiuto corretto. La lezione non viene più inviata. Non puoi riaprirla.",
                         "contradicts_rule": "Segnala una contraddizione nelle lacune e lascia la lezione com'è. Nel frattempo vale la regola. Sospendi il richiamo se la lezione può trarre in inganno."
                     },
@@ -1639,7 +1639,7 @@
                         "promoted_to_rule": "Una regola ha sostituito questa lezione. Non viene più inviata. Chiusa il:",
                         "fixed_at_source": "La causa è stata corretta all'origine. Questa lezione non viene più inviata. Chiusa il:"
                     },
-                    "soleReviewer": "Chiusa dall'unico revisore possibile, senza il requisito di un secondo operatore.",
+                    "soleReviewer": "Non c'erano altri revisori possibili, quindi non serviva un secondo operatore.",
                     "how": "Come si chiude",
                     "description": "Registra che cosa sostituisce questa lezione oppure segnala che contraddice una regola.",
                     "reported": "Questa scheda è stata segnalata da un agente. Aprila e controllala:"

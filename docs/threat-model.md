@@ -52,11 +52,12 @@ One case remains. An agent can submit rejected advice again within the limits, b
 
 ### Lesson outcomes and endings
 
-An outcome report takes identifiers and fixed values only, so it brings no untrusted text into the brain. It adds to a count. A person decides every ending in an interactive web session with a recent identity confirmation.
+An outcome report takes identifiers and fixed values only, so it brings no untrusted text into the brain. It adds to a count. A person decides every ending: in an interactive web session with a recent identity confirmation, or by merging a rule that names the lesson.
 
 | Attempt | Control |
 | --- | --- |
 | An agent closes a lesson, or turns it into a rule | Endings reject keys, bearer tokens and agents. The rule must already be published through its own human review. The ending stores a link and copies no text |
+| A repository file closes a lesson | Only a sync of an authoritative source reads the marker, and an owner sets that trust. The rule must be active, govern the lesson's product and be readable to everyone who gets the lesson. The lesson must be ready to end for someone who could close it by hand. A native, untrusted or foreign rule closes nothing. Whoever can merge into an authoritative source can already change the rules, so protect its branch |
 | Repeated reports make a false lesson look proven | One task record counts once. The reviewer chooses at least three cases they can read and names a better result, which must be a separate record at its current revision |
 | An agent reports `helped` to push a lesson towards a rule | The report needs a delivery that the server recorded, and only makes the lesson appear as ready to end. A person verifies the better result, and the rule needs its own approval |
 | A lesson steers the agent that writes its rule | The brief marks the text as untrusted evidence and tells the agent to write in its own words. The rule reaches agents only after a person merges the pull request or approves the proposal |

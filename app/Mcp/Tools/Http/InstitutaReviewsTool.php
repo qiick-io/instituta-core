@@ -143,6 +143,7 @@ class InstitutaReviewsTool extends Tool
             'rule_brief' => $schema->object([
                 'lesson' => $this->readyLesson($schema)->required(),
                 'steps' => $strings,
+                'marker' => $schema->string()->nullable()->description('The front matter line that lets the sync of the merged rule close the lesson. Null without a Git target.')->required(),
                 'targets' => $schema->array()->items($schema->object([
                     'kind' => $schema->string()->enum(['git', 'native'])->required(),
                     'source_id' => $schema->string()->nullable()->required(),

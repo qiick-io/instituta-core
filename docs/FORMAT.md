@@ -93,6 +93,7 @@ Native and Basic Memory notes use YAML frontmatter. Recognised fields (all optio
 | `aliases` | Other names for the note, as a list or one comma-separated string. Wiki-links and search find the note by them |
 | `severity` | `must`, `should`, or `may` for a rule |
 | `applies_to` | Optional map of `products` (product UUIDs), `paths` (source-relative globs), `languages` and `tasks`. Each value is a list of strings. |
+| `lesson_ending` | On a rule: the ID of the agent lesson it replaces, or a list of IDs. See [closing by sync](CONTRACTS.md#310-instituta_propose--post-proposals) |
 | `relations` | Optional list of explicit edges with `relation` and `target` |
 
 Unknown frontmatter keys are preserved in the indexed `frontmatter` JSON blob. Malformed rule conditions or severity are reported at sync and keep the item in evidence only. Context selects rules whose known conditions match the request. The current context contract supplies the product selector. Rules with path, language or task conditions remain available as evidence with their applicability metadata.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
+use App\Actions\EndCoveredLessonsAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\RecordAgentLessonDeliveryAction;
@@ -19,6 +20,7 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\SourceProviderEnum;
+use App\Models\Activity;
 use App\Models\AgentLesson;
 use App\Models\Company;
 use App\Models\ContextFreeze;
@@ -45,6 +47,7 @@ use App\Services\SessionPerimeterService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -821,31 +824,51 @@ it('signals nothing from records the reader cannot open', function (): void {
     expect($this->get(route('review.proposals.index'))->viewData('page')['props']['readyLessons'])->toBe([]);
 });
 
-it('briefs an agent for the rule without writing anything', function (): void {
-    [$lesson] = readyLesson();
-    $key = readyKey($this->principal);
-    $native = endingReviews(['rule_brief_for' => $lesson->proposal_id], $key)['rule_brief'];
-    expect($native['targets'])->toHaveCount(1)->and($native['targets'][0])->toMatchArray(['kind' => 'native', 'path_suggestion' => 'rules/include-the-eligibility-condition-from-the.md'])
-        ->and(implode(' ', $native['steps']))->toContain('instituta_propose')->not->toContain('pull request in the repository');
-
-    $git = Source::factory()->for($this->organisation)->create([
+/** @param array<string, mixed> $attributes */
+function gitRules(array $attributes = []): Source
+{
+    return Source::factory()->for(test()->organisation)->create([
         'name' => 'Knowledge', 'provider' => 'github', 'remote_url' => 'https://user:secret-token@github.com/example/knowledge.git', 'ref' => 'main', 'path' => 'brain',
         'scope_type' => ScopeTypeEnum::Organisation, 'company_id' => null, 'product_id' => null,
-        'trust_level' => TrustLevelEnum::Authoritative, 'maximum_trust_level' => TrustLevelEnum::Authoritative,
+        'trust_level' => TrustLevelEnum::Authoritative, 'maximum_trust_level' => TrustLevelEnum::Authoritative, ...$attributes,
     ]);
+}
+
+it('briefs an agent for the rule without writing anything', function (): void {
+    [$lesson] = readyLesson();
+    $key = readyKey($this->principal, ['scopeType' => ScopeTypeEnum::Organisation, 'scopeId' => $this->organisation->id]);
+    $brief = fn (string $plain): array => endingReviews(['rule_brief_for' => $lesson->proposal_id], $plain)['rule_brief'];
+    // An untrusted repository cannot hold a governing rule, so it does not count.
+    gitRules(['name' => 'Drafts', 'trust_level' => TrustLevelEnum::Untrusted, 'maximum_trust_level' => TrustLevelEnum::Untrusted]);
+    $native = $brief($key);
+    expect($native['targets'])->toHaveCount(1)->and($native['targets'][0])->toMatchArray(['kind' => 'native', 'path_suggestion' => 'rules/include-the-eligibility-condition-from-the.md'])
+        ->and(implode(' ', $native['steps']))->toContain('instituta_propose')->not->toContain('pull request in the repository')
+        ->and($native['marker'])->toBeNull();
+
+    $git = gitRules();
+    $target = ['kind' => 'git', 'source_id' => $git->id, 'source_name' => 'Knowledge', 'host' => 'github.com', 'branch' => 'main', 'folder' => 'brain'];
+    // A repository without a readable rule is still the place for the first one.
+    endingRule($git, attributes: ['path' => 'rules/hidden/one.md', 'stable_key' => 'hidden', 'visibility' => VisibilityEnum::Restricted]);
+    expect($brief($key)['targets'])->toBe([[...$target, 'path_suggestion' => 'rules/include-the-eligibility-condition-from-the.md', 'rule_folders' => []]]);
+
     foreach (['rules/support/one.md', 'rules/support/two.md', 'rules/api/one.md'] as $path) {
         endingRule($git, attributes: ['path' => $path, 'stable_key' => $path]);
     }
-    endingRule($git, attributes: ['path' => 'rules/hidden/one.md', 'stable_key' => 'hidden', 'visibility' => VisibilityEnum::Restricted]);
     $before = [Proposal::query()->count(), Item::query()->count(), DB::table('agent_lesson_endings')->count()];
-    $brief = endingReviews(['rule_brief_for' => $lesson->proposal_id], $key)['rule_brief'];
-    expect($brief['targets'])->toBe([[
-        'kind' => 'git', 'source_id' => $git->id, 'source_name' => 'Knowledge', 'host' => 'github.com', 'branch' => 'main', 'folder' => 'brain',
-        'path_suggestion' => 'rules/support/include-the-eligibility-condition-from-the.md', 'rule_folders' => ['rules/support', 'rules/api'],
-    ]])->and($brief['lesson']['takeaway'])->toBe($lesson->takeaway)->and($brief['lesson']['cases']['total'])->toBe(3)
-        ->and($brief['steps'][0])->toContain('whether the cause can be fixed')->and($brief['steps'][3])->toContain('pull request')
-        ->and(json_encode($brief))->not->toContain('secret-token')
+    $full = $brief($key);
+    expect($full['targets'])->toBe([[...$target, 'path_suggestion' => 'rules/support/include-the-eligibility-condition-from-the.md', 'rule_folders' => ['rules/support', 'rules/api']]])
+        ->and($full['lesson']['takeaway'])->toBe($lesson->takeaway)->and($full['lesson']['cases']['total'])->toBe(3)
+        ->and($full['steps'][0])->toContain('whether the cause can be fixed')->and($full['steps'][3])->toContain('pull request')
+        ->and($full['marker'])->toBe('lesson_ending: '.$lesson->id)
+        ->and(json_encode($full))->not->toContain('secret-token')->not->toContain('rules/hidden')
         ->and([Proposal::query()->count(), Item::query()->count(), DB::table('agent_lesson_endings')->count()])->toBe($before);
+
+    // A key for the product reads the rules of the parent source, but not the source itself.
+    $product = $brief(readyKey($this->principal));
+    expect($product['targets'])->toHaveCount(1)->and($product['targets'][0])->toMatchArray(['kind' => 'git', 'source_id' => null, 'source_name' => null, 'host' => null, 'rule_folders' => []])
+        ->and($product['steps'][3])->toContain('Ask the person which repository')->and($product['marker'])->toBe($full['marker'])
+        ->and(implode(' ', $product['steps']))->not->toContain('instituta_propose')
+        ->and(json_encode($product))->not->toContain('Knowledge')->not->toContain($git->id);
     endingMcp('instituta_reviews', ['rule_brief_for' => endingDraft(['takeaway' => 'Link the current article.'])->proposal_id], $key)->assertSee('[not_found]', false);
 });
 
@@ -877,32 +900,167 @@ it('closes a ready lesson with a rule that arrived by sync', function (): void {
         ->and(endingReviews(['type' => 'ready_to_end'], readyKey($this->principal))['ready_lessons'])->toBe([]);
 });
 
+/** Syncs one rule file into a source of the test organisation, as after a merged pull request. @param array<string, mixed> $attributes */
+function syncedRule(string $marker, string $frontmatter = '', array $attributes = []): Source
+{
+    $workspace = storage_path('framework/testing/lesson-rule-'.Str::uuid7());
+    File::ensureDirectoryExists($workspace.'/rules');
+    File::put($workspace.'/rules/returns.md', "---\ntitle: State the eligibility condition\ntype: rule\nseverity: must\n{$frontmatter}lesson_ending: {$marker}\n---\n# State the eligibility condition\n\nEvery return reply states the eligibility condition.\n");
+    try {
+        $source = app(SourceRegistryService::class)->add(test()->organisation, 'Company rules', SourceProviderEnum::Local, localPath: $workspace);
+        $source->forceFill(['trust_level' => 'authoritative', 'maximum_trust_level' => 'authoritative', 'default_visibility' => 'internal', ...$attributes])->save();
+        expect(app(SourceSyncService::class)->sync($source->refresh()))->not->toHaveKey('reason');
+    } finally {
+        File::deleteDirectory($workspace);
+    }
+
+    return $source->refresh();
+}
+
+it('withdraws a ready lesson when a synced rule names it', function (): void {
+    [$lesson, $cases, $better] = readyLesson();
+    $this->app['auth']->forgetGuards();
+    $source = syncedRule($lesson->id);
+    $rule = Item::query()->where('source_id', $source->id)->sole();
+
+    $ending = DB::table('agent_lesson_endings')->sole();
+    expect([$ending->lesson_id, $ending->ending, $ending->reference_item_id, $ending->ended_by_principal_id, (bool) $ending->is_sole_reviewer])
+        ->toBe([$lesson->id, 'promoted_to_rule', $rule->id, null, true])
+        ->and(json_decode($ending->case_item_ids, true))->toEqualCanonicalizing($cases)
+        ->and(json_decode($ending->improvement, true)['item_id'])->toBe($better);
+    $entry = Activity::query()->where('event', 'lesson.promoted_to_rule')->sole();
+    expect($entry->causer_id)->toBeNull()->and($entry->subject_id)->toBe($lesson->proposal_id)
+        ->and($entry->properties->only(['lesson_id', 'reference_item_id', 'channel'])->all())->toEqual(['lesson_id' => $lesson->id, 'reference_item_id' => $rule->id, 'channel' => 'source_sync']);
+    $pack = endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons', [])->json('result.structuredContent');
+    expect(array_column($pack['rules'], 'item'))->toContain($rule->id);
+    endingSession();
+    $this->get(route('review.proposals.show', $lesson->proposal_id))->assertInertia(fn (Assert $page) => $page
+        ->where('lessonEnding.ending', 'promoted_to_rule')->where('lessonEnding.reference.title', $rule->title)->etc());
+
+    // A second run finds nothing to close.
+    expect(app(EndCoveredLessonsAction::class)->execute($source->id))->toBe(0);
+});
+
+it('leaves the lesson open when the rule that names it may not replace it', function (string $frontmatter, array $attributes): void {
+    [$lesson] = readyLesson();
+    $sibling = Product::factory()->for($this->company)->create(['slug' => 'other-product']);
+    $source = syncedRule($lesson->id, $frontmatter, $attributes);
+
+    expect(Item::query()->where('source_id', $source->id)->count())->toBe(1);
+    $this->assertDatabaseEmpty('agent_lesson_endings');
+    endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+})->with([
+    'untrusted source' => ['', ['trust_level' => 'untrusted', 'maximum_trust_level' => 'untrusted']],
+    'reference source' => ['', ['trust_level' => 'reference', 'maximum_trust_level' => 'reference']],
+    'rule for another product' => ["product: other-product\n", []],
+    'draft rule' => ["status: draft\n", []],
+    'later effective date' => ["effective_date: 2099-01-01\n", []],
+    'decision' => ["type: decision\n", []],
+    'rule that fewer people can read' => ["visibility: restricted\n", []],
+]);
+
+it('ignores the marker of a native rule and of another organisation', function (): void {
+    [$lesson] = readyLesson();
+    endingRule($this->source, attributes: ['frontmatter' => ['lesson_ending' => $lesson->id]]);
+    Source::query()->whereKey($this->source->id)->update(['trust_level' => 'authoritative', 'maximum_trust_level' => 'authoritative']);
+    expect(app(EndCoveredLessonsAction::class)->execute($this->source->id))->toBe(0);
+
+    $home = $this->organisation;
+    $this->organisation = Organisation::factory()->create();
+    syncedRule($lesson->id);
+    $this->organisation = $home;
+    $this->assertDatabaseEmpty('agent_lesson_endings');
+});
+
+it('withdraws the lesson on a later sync, once it is ready', function (): void {
+    $lesson = endingLesson();
+    array_map(fn (string $case) => endingReport($lesson, endingTask($case)), ['one', 'two', 'three']);
+    $source = syncedRule($lesson->id);
+    $this->assertDatabaseEmpty('agent_lesson_endings');
+    app(AgentLessonCaseService::class)->record($lesson->id, endingTask('better'), AgentLessonOutcomeEnum::Helped, AgentLessonDeliveryStateEnum::Before, $this->owner->id, null);
+
+    // With another eligible reviewer, one operator is not enough here either.
+    [$colleague] = endingOwner();
+    expect(app(EndCoveredLessonsAction::class)->execute($source->id))->toBe(0);
+    app(AgentLessonCaseService::class)->record($lesson->id, endingTask('four'), AgentLessonOutcomeEnum::Repeated, AgentLessonDeliveryStateEnum::Unknown, $colleague->id, null);
+    expect(app(EndCoveredLessonsAction::class)->execute($source->id))->toBe(1)
+        ->and((bool) DB::table('agent_lesson_endings')->value('is_sole_reviewer'))->toBeFalse();
+});
+
+/** Copies a ready lesson with its outcomes. @param array<string, mixed> $place Columns of another product. */
+function copyReadyLesson(AgentLesson $lesson, array $place = []): AgentLesson
+{
+    $id = Str::uuid7()->toString();
+    $item = Item::query()->findOrFail($lesson->item_id)->replicate()->forceFill(['stable_key' => $id, 'path' => AgentLessonService::path($id), ...$place]);
+    $item->save();
+    // One revision stands for all: the list compares it only with the proposal.
+    $proposal = Proposal::query()->findOrFail($lesson->proposal_id)->replicate()
+        ->forceFill(['stable_key' => $id, 'path' => AgentLessonService::path($id), 'operation_id' => null, ...$place, ...($place === [] ? [] : ['scope_id' => $place['product_id']])]);
+    $proposal->save();
+    $copy = $lesson->replicate()->forceFill(['id' => $id, 'proposal_id' => $proposal->id, 'item_id' => $item->id, ...Arr::except($place, 'company_id')]);
+    $copy->save();
+    DB::table('agent_lesson_outcomes')->insert(DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->get()
+        ->map(static fn (stdClass $row): array => [...(array) $row, 'lesson_id' => $id])->all());
+
+    return $copy;
+}
+
+/** @return array{list<array<string, mixed>>, int} The ready lessons of the review page and its queries. */
+function readyPage(ScopeTypeEnum $type, string $scopeId): array
+{
+    // A browser request does not carry the agent's credential.
+    app('request')->attributes->remove('instituta.api_key');
+    // The stored session would win over the scope set here.
+    session()->invalidate();
+    test()->actingAs(test()->owner)->withSession([SessionPerimeterService::SESSION_SCOPE_TYPE => $type->value, SessionPerimeterService::SESSION_SCOPE_ID => $scopeId]);
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $ready = test()->get(route('review.proposals.index'))->viewData('page')['props']['readyLessons'];
+    DB::disableQueryLog();
+
+    return [$ready, count(DB::getQueryLog())];
+}
+
 it('reads many ready lessons without a round of queries for each', function (): void {
     [$lesson] = readyLesson();
-    $count = function (): int {
-        endingSession();
-        DB::flushQueryLog();
-        DB::enableQueryLog();
-        $ready = $this->get(route('review.proposals.index'))->viewData('page')['props']['readyLessons'];
-        DB::disableQueryLog();
-        expect($ready)->toHaveCount(min(AgentLessonReadinessService::MAX_LISTED, AgentLesson::query()->count()));
-
-        return count(DB::getQueryLog());
-    };
     // The first request also fills caches.
-    $count();
-    $single = $count();
-    $proposal = Proposal::query()->findOrFail($lesson->proposal_id);
+    readyPage(ScopeTypeEnum::Product, $this->product->id);
+    [, $single] = readyPage(ScopeTypeEnum::Product, $this->product->id);
     foreach (range(2, AgentLessonReadinessService::MAX_LISTED + 1) as $number) {
-        $id = Str::uuid7()->toString();
-        $item = Item::query()->findOrFail($lesson->item_id)->replicate()->forceFill(['stable_key' => $id, 'path' => AgentLessonService::path($id)]);
-        $item->save();
-        // One revision stands for all: the list compares it only with the proposal.
-        $copy = $proposal->replicate()->forceFill(['stable_key' => $id, 'path' => AgentLessonService::path($id), 'operation_id' => null]);
-        $copy->save();
-        $lesson->replicate()->forceFill(['id' => $id, 'proposal_id' => $copy->id, 'item_id' => $item->id])->save();
-        DB::table('agent_lesson_outcomes')->insert(DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->get()
-            ->map(static fn (stdClass $row): array => [...(array) $row, 'lesson_id' => $id])->all());
+        copyReadyLesson($lesson);
     }
-    expect($count())->toBeLessThanOrEqual($single + 3);
+    [$ready, $many] = readyPage(ScopeTypeEnum::Product, $this->product->id);
+    expect($ready)->toHaveCount(AgentLessonReadinessService::MAX_LISTED)->and($many)->toBeLessThanOrEqual($single + 3);
+});
+
+it('reads the settings and reviewers of each product once', function (): void {
+    [$lesson] = readyLesson();
+    $products = 10;
+    // Someone to check for each store who may not review.
+    app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Guest);
+    $scope = [ScopeTypeEnum::Organisation, $this->organisation->id];
+    readyPage(...$scope);
+    [, $single] = readyPage(...$scope);
+    foreach (range(2, $products) as $number) {
+        $product = Product::factory()->for($this->company)->create(['slug' => 'product-'.$number]);
+        $place = ['product_id' => $product->id, 'company_id' => $this->company->id, 'source_id' => app(ProvisionNativeSourceAction::class)->execute($product, $this->owner)->id];
+        copyReadyLesson($lesson, $place);
+        copyReadyLesson($lesson, $place);
+    }
+    [$ready, $many] = readyPage(...$scope);
+    // For each product, two reads for the settings and three for its possible reviewers, however many lessons it has.
+    expect($ready)->toHaveCount(2 * $products - 1)->and($many)->toBeLessThanOrEqual($single + 5 * ($products - 1) + 3);
+});
+
+it('lists a ready lesson behind many that are not ready for this reader', function (): void {
+    [$lesson] = readyLesson();
+    foreach (range(1, AgentLessonReadinessService::MAX_LISTED) as $number) {
+        $copy = copyReadyLesson($lesson);
+        // Its only better result is a record nobody can open.
+        $hidden = endingTask('hidden-'.$number);
+        Item::query()->whereKey($hidden)->update(['visibility' => VisibilityEnum::Restricted->value]);
+        DB::table('agent_lesson_outcomes')->where('lesson_id', $copy->id)->where('outcome', 'helped')->update(['task_item_id' => $hidden]);
+    }
+    $lesson->forceFill(['approved_at' => $lesson->approved_at?->addMinute()])->save();
+    expect(array_column(endingReviews(['type' => 'ready_to_end'], readyKey($this->principal))['ready_lessons'], 'proposal_id'))->toBe([$lesson->proposal_id]);
 });

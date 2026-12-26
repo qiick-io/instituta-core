@@ -1581,7 +1581,7 @@
                         "contradicts_rule": "Er widerspricht einer Regel"
                     },
                     "help": {
-                        "promoted_to_rule": "Fragen Sie zuerst, ob sich stattdessen die Ursache beheben lässt. Die Regel wird auf dem üblichen Weg geschrieben und freigegeben. Der Lernhinweis verweist dann auf sie und wird nicht mehr abgerufen. Er lässt sich nicht wieder öffnen.",
+                        "promoted_to_rule": "Fragen Sie zuerst, ob sich stattdessen die Ursache beheben lässt. Die Regel wird auf dem üblichen Weg geschrieben und freigegeben. Der Lernhinweis verweist dann auf sie und wird nicht mehr abgerufen. Er lässt sich nicht wieder öffnen. Kommt die Regel aus einem Repository und nennt den Lernhinweis in ihrem Front Matter, erledigt das die nächste Synchronisierung.",
                         "fixed_at_source": "Zum Beispiel ein korrigiertes Skript oder ein korrigierter Hilfeartikel. Der Lernhinweis wird nicht mehr abgerufen. Er lässt sich nicht wieder öffnen.",
                         "contradicts_rule": "Meldet einen Widerspruch unter Lücken und lässt den Lernhinweis unverändert. Bis dahin gilt die Regel. Setzen Sie den Abruf aus, wenn der Hinweis in die Irre führen kann."
                     },
@@ -1606,7 +1606,7 @@
                         "promoted_to_rule": "Eine Regel hat diesen Lernhinweis ersetzt. Er wird nicht mehr abgerufen. Abgeschlossen am:",
                         "fixed_at_source": "Die Ursache wurde an der Quelle behoben. Dieser Lernhinweis wird nicht mehr abgerufen. Abgeschlossen am:"
                     },
-                    "soleReviewer": "Von der einzigen prüfberechtigten Person abgeschlossen, ohne die Vorgabe zweier Verantwortlicher.",
+                    "soleReviewer": "Es gab keine weitere prüfberechtigte Person, daher war kein zweiter Verantwortlicher nötig.",
                     "how": "Wie er endet",
                     "description": "Halte fest, was diesen Lernhinweis ersetzt, oder melde, dass er einer Regel widerspricht.",
                     "reported": "Ein Agent hat diesen Eintrag gemeldet. Bitte öffnen und prüfen:"

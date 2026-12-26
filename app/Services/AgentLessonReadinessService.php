@@ -46,11 +46,13 @@ final readonly class AgentLessonReadinessService
      * What this reader may see of each ready lesson. Records they cannot read count for nothing.
      *
      * @param  User  $reviewer  Who would close it. With another eligible reviewer, two operators are needed.
+     * @param  list<string>|null  $lessonIds  Only these lessons, however many others are ready.
+     * @param  int|null  $limit  Counts ready lessons only, so one that is not ready never takes a place.
      * @return array<string, ReadyLesson> By proposal ID.
      */
-    public function ready(PerimeterData $perimeter, User $reviewer): array
+    public function ready(PerimeterData $perimeter, User $reviewer, ?array $lessonIds = null, ?int $limit = self::MAX_LISTED): array
     {
-        $lessons = $perimeter->role === RoleEnum::Guest ? new Collection : $this->candidates($perimeter);
+        $lessons = $perimeter->role === RoleEnum::Guest ? new Collection : $this->candidates($perimeter, $lessonIds);
         $cases = $lessons->isEmpty() ? new Collection : $this->cases->rowsOf(array_values($lessons->map(static fn (AgentLesson $lesson): string => $lesson->id)->all()));
         $lessons = $lessons->filter(static fn (AgentLesson $lesson): bool => count($cases->get($lesson->id) ?? []) >= AgentLessonEndingService::MIN_CASES);
         if ($lessons->isEmpty()) {
@@ -64,62 +66,72 @@ final readonly class AgentLessonReadinessService
             return $entry !== null && $lesson->isPublishedBy($entry);
         })->values());
         $evidence = $this->lessons->readableEvidence($perimeter, $lessons);
-        $lessons = $lessons->filter(static fn (AgentLesson $lesson): bool => isset($evidence[$lesson->id]))->take(self::MAX_LISTED);
-
-        $outcomes = DB::table('agent_lesson_outcomes')->useWritePdo()->whereIn('lesson_id', $lessons->pluck('id'))
-            ->get(['lesson_id', 'task_item_id', 'outcome'])->groupBy('lesson_id');
-        $titles = Item::query()->withinPerimeter($perimeter)
-            ->whereIn('items.id', $cases->only($lessons->pluck('id')->all())->flatten(1)->concat($outcomes->flatten(1))->pluck('task_item_id')->unique()->values())
-            ->pluck('items.title', 'items.id');
-        $deliveries = DB::table('brain_item_days')->whereIn('item_id', $lessons->pluck('item_id'))->groupBy('item_id')
-            ->selectRaw('item_id, sum(lesson_deliveries) as total')->pluck('total', 'item_id');
-        $products = Product::query()->whereKey($lessons->pluck('product_id')->unique()->values())->pluck('name', 'id');
-        $sources = Source::query()->useWritePdo()->whereKey($lessons->pluck('source_id')->unique()->values())->get()->keyBy('id');
+        $lessons = $lessons->filter(static fn (AgentLesson $lesson): bool => isset($evidence[$lesson->id]));
 
         $operators = $lessons->isEmpty() ? new Collection : $this->cases->operators($lessons->firstOrFail()->organisation_id);
-
         $ready = [];
         $isEnabled = [];
         $hasColleague = [];
-        foreach ($lessons as $lesson) {
-            $readable = static fn (Collection $rows): Collection => $rows->filter(static fn (\stdClass $row): bool => $titles->has($row->task_item_id))->values();
-            $own = $readable($cases->get($lesson->id) ?? new Collection);
-            $reported = $readable($outcomes->get($lesson->id) ?? new Collection);
-            $better = $reported->where('outcome', AgentLessonOutcomeEnum::Helped->value)->values();
-            $source = $sources->get($lesson->source_id);
-            $entry = $entries->get($lesson->proposal_id);
-            if ($source === null || $entry === null || $own->count() < AgentLessonEndingService::MIN_CASES || $better->isEmpty()
-                || ! ($isEnabled[$lesson->product_id] ??= $this->endings->isEnabled($lesson))
-                || ($this->cases->operatorCount($lesson, $own, $operators) < AgentLessonEndingService::MIN_OPERATORS
-                    // All lessons of a store share its folder and default visibility, so one answer covers them.
-                    && ($hasColleague[$source->id] ??= $this->publishing->hasAlternativeReviewer($reviewer, $entry, $source, null, null)))) {
-                continue;
-            }
+        foreach ($lessons->chunk(self::MAX_LISTED) as $page) {
+            $outcomes = DB::table('agent_lesson_outcomes')->useWritePdo()->whereIn('lesson_id', $page->pluck('id'))
+                ->get(['lesson_id', 'task_item_id', 'outcome'])->groupBy('lesson_id');
+            $titles = Item::query()->withinPerimeter($perimeter)
+                ->whereIn('items.id', $cases->only($page->pluck('id')->all())->flatten(1)->concat($outcomes->flatten(1))->pluck('task_item_id')->unique()->values())
+                ->pluck('items.title', 'items.id');
+            $deliveries = DB::table('brain_item_days')->whereIn('item_id', $page->pluck('item_id'))->groupBy('item_id')
+                ->selectRaw('item_id, sum(lesson_deliveries) as total')->pluck('total', 'item_id');
+            $products = Product::query()->whereKey($page->pluck('product_id')->unique()->values())->pluck('name', 'id');
+            $sources = Source::query()->useWritePdo()->whereKey($page->pluck('source_id')->unique()->values())->get()->keyBy('id');
 
-            $records = fn (Collection $rows): array => array_values($rows->map(fn (\stdClass $row): array => [
-                'item_id' => (string) $row->task_item_id, 'title' => $this->scan->visible((string) $titles->get($row->task_item_id)),
-            ])->all());
-            $ready[$lesson->proposal_id] = [
-                'lesson' => $lesson,
-                'product_name' => $this->scan->visible((string) $products->get($lesson->product_id)),
-                'evidence' => array_map(fn (array $record): array => ['item_id' => $record['item_id'], 'title' => $this->scan->visible($record['title'])], $evidence[$lesson->id]),
-                'cases' => $records($own),
-                'better_results' => $records($better),
-                'repeats' => $reported->where('outcome', AgentLessonOutcomeEnum::Repeated->value)->count(),
-                'new_mistakes' => $reported->where('outcome', AgentLessonOutcomeEnum::NewMistake->value)->count(),
-                'deliveries' => (int) $deliveries->get($lesson->item_id),
-            ];
+            foreach ($page as $lesson) {
+                $readable = static fn (Collection $rows): Collection => $rows->filter(static fn (\stdClass $row): bool => $titles->has($row->task_item_id))->values();
+                $own = $readable($cases->get($lesson->id) ?? new Collection);
+                $reported = $readable($outcomes->get($lesson->id) ?? new Collection);
+                $better = $reported->where('outcome', AgentLessonOutcomeEnum::Helped->value)->values();
+                $source = $sources->get($lesson->source_id);
+                $entry = $entries->get($lesson->proposal_id);
+                if ($source === null || $entry === null || $own->count() < AgentLessonEndingService::MIN_CASES || $better->isEmpty()
+                    || ! ($isEnabled[$lesson->product_id] ??= $this->endings->isEnabled($lesson))
+                    || ($this->cases->operatorCount($lesson, $own, $operators) < AgentLessonEndingService::MIN_OPERATORS
+                        // All lessons of a store share its folder and default visibility, so one answer covers them.
+                        && ($hasColleague[$source->id] ??= $this->publishing->hasAlternativeReviewer($reviewer, $entry, $source, null, null)))) {
+                    continue;
+                }
+
+                $records = fn (Collection $rows): array => array_values($rows->map(fn (\stdClass $row): array => [
+                    'item_id' => (string) $row->task_item_id, 'title' => $this->scan->visible((string) $titles->get($row->task_item_id)),
+                ])->all());
+                $ready[$lesson->proposal_id] = [
+                    'lesson' => $lesson,
+                    'product_name' => $this->scan->visible((string) $products->get($lesson->product_id)),
+                    'evidence' => array_map(fn (array $record): array => ['item_id' => $record['item_id'], 'title' => $this->scan->visible($record['title'])], $evidence[$lesson->id]),
+                    'cases' => $records($own),
+                    'better_results' => $records($better),
+                    'repeats' => $reported->where('outcome', AgentLessonOutcomeEnum::Repeated->value)->count(),
+                    'new_mistakes' => $reported->where('outcome', AgentLessonOutcomeEnum::NewMistake->value)->count(),
+                    'deliveries' => (int) $deliveries->get($lesson->item_id),
+                ];
+                if (count($ready) === $limit) {
+                    return $ready;
+                }
+            }
         }
 
         return $ready;
     }
 
-    /** @return Collection<int, AgentLesson> Open lessons with a reported better result. Few, because an ending removes them. */
-    private function candidates(PerimeterData $perimeter): Collection
+    /**
+     * Open lessons with a reported better result. Few, because an ending removes them.
+     *
+     * @param  list<string>|null  $lessonIds
+     * @return Collection<int, AgentLesson>
+     */
+    private function candidates(PerimeterData $perimeter, ?array $lessonIds): Collection
     {
         [$organisationId, , $productId] = $this->scopeColumns->columnsFor($perimeter);
 
         return AgentLesson::query()->useWritePdo()->where('organisation_id', $organisationId)
+            ->when($lessonIds !== null, static fn ($lessons) => $lessons->whereKey($lessonIds ?? []))
             ->when($productId !== null, static fn ($lessons) => $lessons->where('product_id', $productId))
             ->whereNotNull('native_revision_id')->whereNotNull('approved_at')
             ->whereNull('suspended_at')->where('expires_at', '>', now('UTC'))
