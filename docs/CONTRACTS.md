@@ -472,7 +472,7 @@ What the last syncs left wrong in the perimeter (#231), for **owner** keys (othe
 | `skipped_file` | warning | The sync skipped files: one issue per source and reason, with the count and the first paths |
 | `broken_link` | warning | A link to a brain file (markdown or wiki link, not a URL or an image) resolves to no item in the perimeter. The answer is the same when the item exists outside it |
 | `missing_superseded_by` | error | `superseded_by` names no entry in the organisation |
-| `duplicate_resolution_key` | error | Several active entries claim the same `resolution_key` in the same scope (one issue per entry). The product declared in frontmatter takes precedence over the product of the source for this check |
+| `duplicate_resolution_key` | error | Several active entries claim the same `resolution_key` in the same scope (one issue per entry). The product declared in frontmatter takes precedence over the product of the source for this check. A registered product’s slug, UUID and source scope resolve to the same product ID |
 | `review_overdue` | warning | An active entry's `review_date` is past |
 
 The web dashboard shows the same list and counts to owners.

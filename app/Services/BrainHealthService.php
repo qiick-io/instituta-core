@@ -8,10 +8,12 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Models\Item;
 use App\Models\ItemLink;
+use App\Models\Product;
 use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 /**
  * The brain's health (#231): what the last syncs left wrong, read from the index they wrote, so
@@ -188,11 +190,33 @@ final class BrainHealthService
      */
     private function duplicateResolutionKeys(Collection $items): array
     {
-        return array_values($items
-            ->filter(static fn (Item $item): bool => $item->status === ItemStatusEnum::Active && ($item->resolution_key ?? '') !== '')
-            ->groupBy(static fn (Item $item): string => implode('|', [
-                $item->organisation_id, $item->company_id, SectionRetrievalService::declaredProduct($item) ?? $item->product_id, $item->resolution_key,
-            ]))
+        $active = $items->filter(static fn (Item $item): bool => $item->status === ItemStatusEnum::Active && ($item->resolution_key ?? '') !== '');
+        $selectors = $active->map(SectionRetrievalService::declaredProduct(...))->filter()->unique();
+        [$uuids, $slugs] = $selectors->partition(static fn (string $selector): bool => Str::isUuid($selector));
+        $products = $selectors->isEmpty() ? collect() : Product::query()
+            ->join('companies', 'companies.id', '=', 'products.company_id')
+            ->whereIn('companies.organisation_id', $active->pluck('organisation_id')->unique())
+            ->where(fn ($query) => $query->whereIn('products.id', $uuids)->orWhereIn('products.slug', $slugs))
+            ->get(['products.id', 'products.company_id', 'products.slug', 'companies.organisation_id'])
+            ->groupBy('organisation_id');
+
+        return array_values($active
+            ->groupBy(static function (Item $item) use ($products): string {
+                $selector = SectionRetrievalService::declaredProduct($item);
+                $productId = $item->product_id;
+
+                if ($selector !== null) {
+                    $matches = $products->get($item->organisation_id, collect())->filter(
+                        static fn (Product $product): bool => ($item->company_id === null || $product->company_id === $item->company_id)
+                            && ($product->slug === $selector || $product->id === $selector),
+                    );
+                    $productId = $matches->count() === 1 ? $matches->first()?->id : null;
+                }
+
+                return implode('|', $productId === null
+                    ? [$item->organisation_id, $item->company_id, $selector, $item->resolution_key]
+                    : [$item->organisation_id, 'product', $productId, $item->resolution_key]);
+            })
             ->filter(static fn (Collection $group): bool => $group->count() > 1)
             ->flatMap(fn (Collection $group): array => $group->map(fn (Item $item): array => $this->issue(
                 self::CODE_DUPLICATE_RESOLUTION_KEY,
