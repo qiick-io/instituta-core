@@ -54,13 +54,12 @@ final readonly class McpReadyLessonService
 
     private const string GIT_STEP = 'Follow the format of the rules next to it, add the line in marker to the front matter of the rule, and open a pull request in the repository of the target. Instituta never writes the rule. A person reviews and merges the pull request.';
 
-    private const string HIDDEN_GIT_STEP = 'The rules of this product belong in a Git source that you or the person cannot see here. Ask the person which repository it is. Do not propose a native rule instead.';
-
-    private const string NATIVE_STEP = 'This product has no authoritative Git source. Propose the rule with instituta_propose: action create, target native, type rule, trust authoritative. It waits for a person to approve it, also in a Direct scope.';
+    // The same words whether a repository is hidden from this key or absent, so the answer reveals neither.
+    private const string NATIVE_STEP = 'This key and the person see no authoritative Git source for this product. Ask the person whether its rules are kept in a repository. If they are, open a pull request there with the line in marker in the front matter of the rule. If not, propose the rule with instituta_propose: action create, target native, type rule, trust authoritative. It waits for a person to approve it, also in a Direct scope.';
 
     private const string GIT_LAST_STEP = 'After the merge, the next sync closes the lesson as replaced by this rule, and its delivery stops. If the lesson stays open, the rule does not govern the product yet: give the person review_url, where they can close it. No tool can close it.';
 
-    private const string NATIVE_LAST_STEP = 'When the rule is published, give the person review_url and the path of the rule. They close the lesson there, and its delivery stops. No tool can close it.';
+    private const string NATIVE_LAST_STEP = 'A merged rule with the marker closes the lesson at the next sync of an authoritative source. For a rule written in Instituta, give the person review_url and the path of the rule. They close the lesson there, and its delivery stops. No tool can close it.';
 
     public function __construct(
         private AgentLessonReadinessService $readiness,
@@ -71,10 +70,12 @@ final readonly class McpReadyLessonService
         private ProposalTextScanService $scan,
     ) {}
 
-    /** @return list<array<string, mixed>> */
+    /** @return array{0: list<array<string, mixed>>, 1: bool} The lessons, and whether the list may be incomplete. */
     public function list(McpReviewActorData $actor): array
     {
-        return array_values(array_map($this->entry(...), array_slice($this->ready($actor), 0, AgentLessonReadinessService::MAX_LISTED)));
+        [$ready, $isPartial] = $this->readiness->scan($actor->keyPerimeter, fn (array $lessonIds): array => $this->ready($actor, $lessonIds));
+
+        return [array_values(array_map($this->entry(...), $ready)), $isPartial];
     }
 
     /**
@@ -89,20 +90,14 @@ final readonly class McpReadyLessonService
         $ready = $this->ready($actor, $lessonIds)[strtolower($proposalId)]
             ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'No lesson with this proposal ID is ready to end in your perimeter. List them with instituta_reviews and type ready_to_end.');
         $lesson = $ready['lesson'];
-        $gitIds = $this->gitSourceIds($lesson);
-        $targets = $gitIds === [] ? [] : $this->targets($actor, $lesson, $gitIds);
-        $steps = match (true) {
-            $gitIds === [] => [self::NATIVE_STEP, self::NATIVE_LAST_STEP],
-            $targets === [] => [self::HIDDEN_GIT_STEP, self::GIT_STEP, self::GIT_LAST_STEP],
-            default => [self::GIT_STEP, self::GIT_LAST_STEP],
-        };
+        $targets = $this->targets($actor, $lesson);
 
         return [
             'lesson' => $this->entry($ready),
-            'steps' => [...self::STEPS, ...$steps],
-            'marker' => $gitIds === [] ? null : EndCoveredLessonsAction::MARKER.': '.$lesson->id,
+            'steps' => [...self::STEPS, ...($targets === [] ? [self::NATIVE_STEP, self::NATIVE_LAST_STEP] : [self::GIT_STEP, self::GIT_LAST_STEP])],
+            'marker' => EndCoveredLessonsAction::MARKER.': '.$lesson->id,
             'targets' => $targets !== [] ? $targets : [[
-                'kind' => $gitIds === [] ? 'native' : 'git', 'source_id' => null, 'source_name' => null, 'host' => null, 'branch' => null, 'folder' => null,
+                'kind' => 'native', 'source_id' => null, 'source_name' => null, 'host' => null, 'branch' => null, 'folder' => null,
                 'path_suggestion' => self::RULES_FOLDER.'/'.$this->fileName($lesson), 'rule_folders' => [],
             ]],
         ];
@@ -111,14 +106,14 @@ final readonly class McpReadyLessonService
     /**
      * Ready for the credential and for the person, with only the records that both can read.
      *
-     * @param  list<string>|null  $lessonIds
-     * @return array<string, ReadyLesson> Without a limit: the caller cuts the list after both checks.
+     * @param  list<string>  $lessonIds
+     * @return array<string, ReadyLesson>
      */
-    private function ready(McpReviewActorData $actor, ?array $lessonIds = null): array
+    private function ready(McpReviewActorData $actor, array $lessonIds): array
     {
-        $forKey = $this->readiness->ready($actor->keyPerimeter, $actor->person, $lessonIds, limit: null);
+        $forKey = $this->readiness->ready($actor->keyPerimeter, $actor->person, $lessonIds);
         $forPerson = $forKey === [] ? [] : $this->access->asPerson($actor, fn (PerimeterData $perimeter): array => $this->readiness->ready(
-            $perimeter, $actor->person, array_values(array_map(static fn (array $ready): string => $ready['lesson']->id, $forKey)), limit: null,
+            $perimeter, $actor->person, array_values(array_map(static fn (array $ready): string => $ready['lesson']->id, $forKey)),
         ));
 
         $ready = [];
@@ -168,15 +163,16 @@ final readonly class McpReadyLessonService
     }
 
     /**
-     * The authoritative Git sources whose rules can govern the product, readable or not and with or without
-     * rules today. Never return them to a caller.
+     * The authoritative Git sources that cover the product, with or without rules today, the one with the most
+     * rules first. Only those that the credential and the person may both see as sources.
      *
-     * @return list<string>
+     * @return list<array{kind: string, source_id: string, source_name: string, host: string|null, branch: string|null, folder: string|null, path_suggestion: string, rule_folders: list<string>}>
      */
-    private function gitSourceIds(AgentLesson $lesson): array
+    private function targets(McpReviewActorData $actor, AgentLesson $lesson): array
     {
         $product = Product::query()->useWritePdo()->findOrFail($lesson->product_id);
-        $sources = Source::query()->useWritePdo()->where('organisation_id', $lesson->organisation_id)
+        // A readable rule does not open the settings of its source: the check is the one of instituta_sources.
+        $readable = fn (PerimeterData $perimeter): Builder => $this->perimeters->restrict(Source::query()->useWritePdo(), $perimeter)
             ->whereIn('provider', [SourceProviderEnum::Github->value, SourceProviderEnum::Git->value])
             ->where('trust_level', TrustLevelEnum::Authoritative->value)
             ->where(fn (Builder $layers): Builder => $layers->where('product_id', $product->id)
@@ -184,22 +180,9 @@ final readonly class McpReadyLessonService
                     ->orWhere(static fn (Builder $own): Builder => $own->whereNull('product_id')
                         ->where(static fn (Builder $scope): Builder => $scope->whereNull('company_id')->orWhere('company_id', $product->company_id)))
                     ->orWhereIn('id', $this->layers->sourcesFor($lesson->organisation_id, $product->company_id)->select('id'))));
-
-        return array_values($sources->get(['id'])->map(static fn (Source $source): string => $source->id)->all());
-    }
-
-    /**
-     * Those that the credential and the person may both see as sources, the one with the most rules first.
-     *
-     * @param  non-empty-list<string>  $sourceIds
-     * @return list<array{kind: string, source_id: string, source_name: string, host: string|null, branch: string|null, folder: string|null, path_suggestion: string, rule_folders: list<string>}>
-     */
-    private function targets(McpReviewActorData $actor, AgentLesson $lesson, array $sourceIds): array
-    {
-        // A readable rule does not open the settings of its source: the check is the one of instituta_sources.
-        $readable = fn (PerimeterData $perimeter): Builder => $this->perimeters->restrict(Source::query()->useWritePdo(), $perimeter)->whereKey($sourceIds);
-        $forPerson = $this->access->asPerson($actor, static fn (PerimeterData $perimeter): array => $readable($perimeter)->pluck('id')->all());
-        $sources = $readable($actor->keyPerimeter)->whereKey($forPerson)->orderBy('name')->orderBy('id')->get();
+        $sources = $readable($actor->keyPerimeter)->orderBy('name')->orderBy('id')->get();
+        $forPerson = $sources->isEmpty() ? [] : $this->access->asPerson($actor, static fn (PerimeterData $perimeter): array => $readable($perimeter)->pluck('id')->all());
+        $sources = $sources->whereIn('id', $forPerson)->values();
         if ($sources->isEmpty()) {
             return [];
         }
@@ -208,7 +191,7 @@ final readonly class McpReadyLessonService
         $rules = $this->layers->productLayer(Item::query()->withinPerimeter($perimeter), $perimeter, shouldIncludeParentPolicies: true)
             ->where('type', 'rule')->where('status', ItemStatusEnum::Active->value)->where('trust_level', TrustLevelEnum::Authoritative->value)
             ->whereIn('source_id', $sources->modelKeys());
-        ProductPolicyScopeService::matchProduct($rules, Product::query()->useWritePdo()->findOrFail($lesson->product_id));
+        ProductPolicyScopeService::matchProduct($rules, $product);
         // shortcut: ranks at most this many rules, count in the database once a product has more.
         $rules = $rules->orderBy('id')->limit(self::MAX_RULES_READ)->get(['id', 'source_id', 'path']);
         $visible = array_flip($this->access->visibleItemIds($actor, array_values($rules->map(static fn (Item $rule): string => $rule->id)->all())));

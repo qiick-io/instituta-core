@@ -46,6 +46,8 @@ export type LessonEnding = {
     ended_at: string;
     note: string | null;
     is_sole_reviewer: boolean;
+    /** Readers who cannot read the rule still receive the lesson. */
+    is_closed_by_sync: boolean;
     reference: { title: string; href: string } | null;
 };
 
@@ -112,6 +114,11 @@ export function LessonEndingView({ ending }: { ending: LessonEnding }) {
             {ending.note ? (
                 <p className="wrap-anywhere whitespace-pre-wrap">
                     {ending.note}
+                </p>
+            ) : null}
+            {ending.is_closed_by_sync ? (
+                <p className="text-xs text-muted-foreground">
+                    {t('brain.proposals.lesson.ending.closedBySync')}
                 </p>
             ) : null}
             {ending.is_sole_reviewer ? (

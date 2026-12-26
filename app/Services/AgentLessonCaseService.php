@@ -42,7 +42,7 @@ final readonly class AgentLessonCaseService
         $isPublished = $lesson !== null && Proposal::query()->useWritePdo()->whereKey($lesson->proposal_id)
             ->where('status', ProposalStatusEnum::Accepted)->where('materialisation_status', ProposalMaterialisationStatusEnum::Applied)->exists();
 
-        return $isPublished && ! $this->lessons->isEnded($lesson)
+        return $isPublished && ! $this->lessons->isEnded($lesson, $perimeter)
             && $this->perimeters->restrict(Item::query(), $perimeter, recordIds: [(string) $lesson->item_id])->whereKey($lesson->item_id)->exists()
             && $this->lessons->isReadable($perimeter, $lesson) && $this->lessons->hasReadableEvidence($lesson, $perimeter)
             ? $lesson : null;

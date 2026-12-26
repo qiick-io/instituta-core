@@ -1606,10 +1606,11 @@
                         "promoted_to_rule": "A rule replaced this lesson. It is no longer delivered. Closed at:",
                         "fixed_at_source": "The cause was fixed at the source. This lesson is no longer delivered. Closed at:"
                     },
-                    "soleReviewer": "No other reviewer was eligible, so a second operator was not required.",
+                    "soleReviewer": "Closed by the only eligible reviewer, without the requirement of a second operator.",
                     "how": "How it ends",
                     "description": "Record what replaces this lesson, or report that it contradicts a rule.",
-                    "reported": "An agent reported this one. Open and check it:"
+                    "reported": "An agent reported this one. Open and check it:",
+                    "closedBySync": "A sync closed it, because the merged rule names this lesson. Agents that cannot read the rule still receive the lesson until it expires."
                 },
                 "repeats": {
                     "title": "Published lessons about a similar situation",

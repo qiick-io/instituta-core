@@ -96,7 +96,7 @@ class InstitutaReviewsTool extends Tool
                 'lessons' => $schema->integer()->description('Lesson drafts. List them with type lesson.')->required(),
                 'ready_to_end' => $schema->integer()->description('Published lessons to end as a fix or a rule. List them with type ready_to_end.')->required(),
                 'gaps' => $schema->integer()->description('Work through them with instituta_gaps.')->required(),
-                'is_partial' => $schema->boolean()->description('A count stopped at 500.')->required(),
+                'is_partial' => $schema->boolean()->description('A count stopped at its limit: 500, or '.AgentLessonReadinessService::MAX_LISTED.' for ready_to_end.')->required(),
             ])->description('Only on the first page of a list.'),
             'groups' => $schema->array()->items($schema->object([
                 'risk' => $risk,
@@ -140,10 +140,11 @@ class InstitutaReviewsTool extends Tool
                 'review_url' => $schema->string()->required(),
             ]))->description('Only with type lesson. Open entries without their text: the person decides each on its own page.'),
             'ready_lessons' => $schema->array()->items($this->readyLesson($schema))->description('Only with type ready_to_end. The oldest approvals first, at most '.AgentLessonReadinessService::MAX_LISTED.'.'),
+            'is_partial' => $schema->boolean()->description('Only with type ready_to_end. The list stopped at a limit, so more lessons can be ready. Ending these makes room.'),
             'rule_brief' => $schema->object([
                 'lesson' => $this->readyLesson($schema)->required(),
                 'steps' => $strings,
-                'marker' => $schema->string()->nullable()->description('The front matter line that lets the sync of the merged rule close the lesson. Null without a Git target.')->required(),
+                'marker' => $schema->string()->description('The front matter line that lets the sync of a merged rule from an authoritative Git source close the lesson. It does nothing in a native rule.')->required(),
                 'targets' => $schema->array()->items($schema->object([
                     'kind' => $schema->string()->enum(['git', 'native'])->required(),
                     'source_id' => $schema->string()->nullable()->required(),
@@ -282,12 +283,12 @@ class InstitutaReviewsTool extends Tool
 
             $result = match (true) {
                 isset($arguments['rule_brief_for']) => ['rule_brief' => $this->readyLessons->brief($actor, $arguments['rule_brief_for'])],
-                ($arguments['type'] ?? null) === 'ready_to_end' => ['ready_lessons' => $this->readyLessons->list($actor)],
+                ($arguments['type'] ?? null) === 'ready_to_end' => array_combine(['ready_lessons', 'is_partial'], $this->readyLessons->list($actor)),
                 $setId !== null => ['decision_set' => $this->decisionSet($actor, $setId)],
                 ($arguments['type'] ?? null) === 'lesson' => $this->reviews->listLessons($actor, $arguments['cursor'] ?? null, (int) ($arguments['limit'] ?? McpProposalReviewService::DEFAULT_PAGE)),
                 $proposalIds !== [] => $this->reviews->detail($actor, $proposalIds, $shouldIncludeDiff),
                 default => [
-                    ...(isset($arguments['cursor']) ? [] : ['counts' => [...$this->reviews->counts($actor), 'ready_to_end' => count($this->readyLessons->list($actor))]]),
+                    ...(isset($arguments['cursor']) ? [] : ['counts' => $this->counts($actor)]),
                     ...$this->reviews->list(
                         $actor,
                         isset($arguments['risk']) ? ProposalRiskEnum::from($arguments['risk']) : null,
@@ -304,6 +305,15 @@ class InstitutaReviewsTool extends Tool
 
             return $result;
         });
+    }
+
+    /** @return array{proposals: int, lessons: int, gaps: int, is_partial: bool, ready_to_end: int} */
+    private function counts(McpReviewActorData $actor): array
+    {
+        $counts = $this->reviews->counts($actor);
+        [$ready, $isPartial] = $this->readyLessons->list($actor);
+
+        return [...$counts, 'is_partial' => $counts['is_partial'] || $isPartial, 'ready_to_end' => count($ready)];
     }
 
     /** @return array<string, mixed> */

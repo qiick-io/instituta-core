@@ -36,7 +36,7 @@ final readonly class AgentLessonEndingService
         private SharedSourceReadService $layers,
     ) {}
 
-    /** @return array{ending: string, ended_at: string, note: string|null, is_sole_reviewer: bool, reference: array{title: string, href: string}|null}|null */
+    /** @return array{ending: string, ended_at: string, note: string|null, is_sole_reviewer: bool, is_closed_by_sync: bool, reference: array{title: string, href: string}|null}|null */
     public function ended(AgentLesson $lesson, PerimeterData $perimeter): ?array
     {
         $ending = DB::table('agent_lesson_endings')->useWritePdo()->where('lesson_id', $lesson->id)->first();
@@ -54,6 +54,7 @@ final readonly class AgentLessonEndingService
             // The note may describe the entry, so it needs the same access.
             'note' => $ending->reference_item_id === null || $item !== null ? $ending->note : null,
             'is_sole_reviewer' => $ending->ending === AgentLessonEndingEnum::PromotedToRule->value && (bool) $ending->is_sole_reviewer,
+            'is_closed_by_sync' => AgentLessonService::isClosedBySync($ending),
             'reference' => $item === null ? null : ['title' => $item->title, 'href' => route('explorer.show', ['item' => $item->id], absolute: false)],
         ];
     }

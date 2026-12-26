@@ -95,8 +95,12 @@ final readonly class LessonReviewScopeService
      *
      * @return list<string>
      */
-    private function products(PerimeterData $perimeter): array
+    public function products(PerimeterData $perimeter): array
     {
+        if ($perimeter->scopeType === ScopeTypeEnum::Product) {
+            return [$perimeter->scopeId];
+        }
+
         $products = Product::query()->useWritePdo()->whereIn('company_id', $perimeter->scopeType === ScopeTypeEnum::Company
             ? [$perimeter->scopeId]
             : Company::query()->select('id')->where('organisation_id', $perimeter->scopeId));

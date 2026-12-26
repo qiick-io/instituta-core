@@ -134,7 +134,7 @@ final class ProposalsController extends Controller
             'helped' => count($ready['better_results']),
             'repeats' => $ready['repeats'],
             'new_mistakes' => $ready['new_mistakes'],
-        ], $this->readiness->ready($perimeter, $person)));
+        ], $this->readiness->list($perimeter, $person)[0]));
     }
 
     /**

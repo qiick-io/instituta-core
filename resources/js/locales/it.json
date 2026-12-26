@@ -1639,10 +1639,11 @@
                         "promoted_to_rule": "Una regola ha sostituito questa lezione. Non viene più inviata. Chiusa il:",
                         "fixed_at_source": "La causa è stata corretta all'origine. Questa lezione non viene più inviata. Chiusa il:"
                     },
-                    "soleReviewer": "Non c'erano altri revisori possibili, quindi non serviva un secondo operatore.",
+                    "soleReviewer": "Chiusa dall'unico revisore possibile, senza il requisito di un secondo operatore.",
                     "how": "Come si chiude",
                     "description": "Registra che cosa sostituisce questa lezione oppure segnala che contraddice una regola.",
-                    "reported": "Questa scheda è stata segnalata da un agente. Aprila e controllala:"
+                    "reported": "Questa scheda è stata segnalata da un agente. Aprila e controllala:",
+                    "closedBySync": "L'ha chiusa una sincronizzazione, perché la regola approvata indica questa lezione. Gli agenti che non possono leggere la regola ricevono ancora la lezione fino alla scadenza."
                 },
                 "repeats": {
                     "title": "Lezioni pubblicate su una situazione simile",

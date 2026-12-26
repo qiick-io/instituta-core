@@ -14,6 +14,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Data\AgentLessonDeliveryData;
 use App\Data\AgentLessonRecallData;
+use App\Enums\AgentLessonEndingEnum;
 use App\Enums\AgentLessonRecallReasonEnum;
 use App\Enums\AgentLessonRecallStatusEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
@@ -127,7 +128,7 @@ final readonly class AgentLessonRecallService
             return $this->emptyReason($perimeter, $key, $organisationId, $productId, $vault);
         }
 
-        $candidates = $this->lessons->readable($perimeter, $candidates);
+        $candidates = $this->withoutCovered($perimeter, $this->lessons->readable($perimeter, $candidates));
         $itemIds = [];
         foreach ($candidates as $candidate) {
             if ($candidate->item_id !== null) {
@@ -240,7 +241,7 @@ final readonly class AgentLessonRecallService
             $estimate = $candidate->evidence['token_estimate'];
             if ($estimate > $remaining || ($submitter !== null && isset($submitters[$submitter]))
                 || ($issuer !== null && isset($issuers[$issuer])) || ! $this->isStillEligible($candidate->lesson, $perimeter)
-                || ! $this->deliveries->execute($candidate->lesson, $session)) {
+                || ! $this->deliveries->execute($candidate->lesson, $session, $perimeter)) {
                 continue;
             }
 
@@ -278,7 +279,7 @@ final readonly class AgentLessonRecallService
     /** Explain the same live eligibility that the delivery path applies to a published lesson. */
     public function status(AgentLesson $lesson, PerimeterData $perimeter): AgentLessonRecallStatusEnum
     {
-        if ($this->lessons->isEnded($lesson)) {
+        if ($this->lessons->isEnded($lesson, $perimeter)) {
             return AgentLessonRecallStatusEnum::Ended;
         }
         if (! $lesson->expires_at->isFuture()) {
@@ -439,12 +440,15 @@ final readonly class AgentLessonRecallService
                 DB::table('agent_lesson_deliveries')->where('agent_session_id', $session)->select('lesson_id'),
             ))
             ->whereNotNull('agent_lessons.approval_fingerprint')
-            ->whereNotIn('agent_lessons.id', DB::table('agent_lesson_endings')->select('lesson_id'))
+            // A lesson that a synced rule closed stays a candidate for readers without that rule (AgentLessonService::endsFor).
+            ->leftJoin('agent_lesson_endings', 'agent_lesson_endings.lesson_id', '=', 'agent_lessons.id')
+            ->where(static fn ($endings) => $endings->whereNull('agent_lesson_endings.lesson_id')
+                ->orWhere(static fn ($covered) => $covered->where('agent_lesson_endings.ending', AgentLessonEndingEnum::PromotedToRule->value)->whereNull('agent_lesson_endings.improvement')))
             ->whereNull('agent_lessons.suspended_at')->where('agent_lessons.expires_at', '>', now('UTC'))
             ->when($activity !== null, fn ($query) => $query->where('agent_lessons.activity_type', $activity))
             ->orderByDesc('proposals.decided_at')->orderByDesc('agent_lessons.id')->limit(self::MAX_CANDIDATES + 1)
             ->get(['agent_lessons.*', 'item_revisions.revision_generation as reviewed_generation', 'proposals.stable_key as reviewed_key',
-                'proposals.proposed_by_principal_id as submitter', 'api_keys.created_by as issuer']);
+                'proposals.proposed_by_principal_id as submitter', 'api_keys.created_by as issuer', 'agent_lesson_endings.reference_item_id as covering_rule_id']);
 
         if ($candidates->count() > self::MAX_CANDIDATES) {
             Log::notice('brain.lesson_recall_candidate_limit', ['product_id' => $productId, 'limit' => self::MAX_CANDIDATES]);
@@ -452,6 +456,21 @@ final readonly class AgentLessonRecallService
         }
 
         return $candidates;
+    }
+
+    /**
+     * @param  Collection<int, AgentLesson>  $candidates
+     * @return Collection<int, AgentLesson> Without the lessons whose covering rule this reader can read.
+     */
+    private function withoutCovered(PerimeterData $perimeter, Collection $candidates): Collection
+    {
+        $ruleIds = $candidates->map(static fn (AgentLesson $lesson): mixed => $lesson->getAttribute('covering_rule_id'))->filter()->unique()->values();
+        if ($ruleIds->isEmpty()) {
+            return $candidates;
+        }
+        $readable = Item::query()->withinPerimeter($perimeter)->whereIn('items.id', $ruleIds)->pluck('items.id')->flip();
+
+        return $candidates->reject(static fn (AgentLesson $lesson): bool => $readable->has($lesson->getAttribute('covering_rule_id') ?? ''))->values();
     }
 
     /**

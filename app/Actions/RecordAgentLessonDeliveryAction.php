@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Brain\Data\PerimeterData;
 use App\Data\BrainCallUsageData;
 use App\Enums\AgentLessonDeliveryStateEnum;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Models\AgentLesson;
+use App\Services\AgentLessonService;
 use App\Services\BrainUsageTotalsService;
 use Illuminate\Support\Facades\DB;
 use PDOException;
@@ -17,13 +19,13 @@ final class RecordAgentLessonDeliveryAction
 {
     public function __construct(private readonly BrainUsageTotalsService $totals = new BrainUsageTotalsService) {}
 
-    public function execute(AgentLesson $lesson, string $session): bool
+    public function execute(AgentLesson $lesson, string $session, ?PerimeterData $reader = null): bool
     {
         try {
-            return DB::transaction(function () use ($lesson, $session): bool {
+            return DB::transaction(function () use ($lesson, $session, $reader): bool {
                 $this->totals->shareOrganisation($lesson->organisation_id);
                 // An ending holds this lock exclusively. Check it here, or a waiting request delivers a closed lesson.
-                if (DB::table('agent_lesson_endings')->where('lesson_id', $lesson->id)->exists()) {
+                if (app(AgentLessonService::class)->isEnded($lesson, $reader)) {
                     return false;
                 }
                 $deliveredAt = now('UTC');
