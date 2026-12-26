@@ -323,7 +323,7 @@ Requires `brain:write` on a key whose principal role may propose (owner or membe
 
 **Metadata (#219).** On `update`, `frontmatter` sets frontmatter keys (`null` removes one): `status`, `superseded_by`, `decision_date` / `effective_date` / `review_date` (`YYYY-MM-DD`), `title`, `summary`, `visibility`, `tags`, and other snake_case keys with scalar or list-of-string values. It may come alone (the body is kept byte for byte), with a whole-file body, or with a section edit; the base-version rules below apply as usual. Invalid keys or values are refused (422 / tool error).
 
-**Screening.** Proposal text and metadata are checked for detected secrets, personal data and the instance ingest denylist before storage. Screening checks the original text and forms that strip invisible characters, apply Unicode NFKC and decode percent escapes. It refuses inputs it cannot fully screen. The Git materialiser checks the proposed inputs and the final Markdown before writing it. A refusal omits matched values.
+**Screening.** Proposal text and metadata are checked for detected secrets, personal data and the instance ingest denylist before storage. Screening checks the original text and forms that strip invisible characters, apply Unicode NFKC and decode percent escapes. It refuses inputs it cannot fully screen. The Git materialiser checks the proposed inputs and the final Markdown before writing it. A refusal omits matched values. Phone screening keeps international dialling prefixes and contact-labelled numbers in scope when they resemble a German trademark registration.
 
 **Base version.** A proposal names the version its author read, so it never overwrites newer content:
 

@@ -78,7 +78,7 @@ final class SecretPiiScanner
 
     private const string TRADEMARK_CONTEXT = '~\b(?:trade\h*marks?|word\h+marks?|dpma|registernummer|registry\h+number|markenregister)\b~i';
 
-    private const string PHONE_CONTEXT = '~(?<![\p{L}\p{N}])(?:tel|telephone|téléphone|telefono|telefon(?:nummer)?|phone|ph|fax|mobile|cell|call|handy(?:nummer)?|rufnummer|kontakt|contact|office|whatsapp)(?![\p{L}\p{N}])~iu';
+    private const string PHONE_CONTEXT = '~(?<![\p{L}\p{N}])(?:tel|telephone|téléphone|telefono|telefon(?:nummer|nr)?|phone|ph|fax|mobil(?:e)?|cell(?:ulare)?|call|dial|sms|handy(?:nummer)?|rufnummer|kontakt|contact|office|whatsapp)(?![\p{L}\p{N}])~iu';
 
     /**
      * @var list<array{reason: string, pattern: string}>
@@ -279,7 +279,10 @@ final class SecretPiiScanner
                     .'|\b(?:DPMA|Registernummer|registry\h+number)\h*[:=]\h*\**'.self::TRADEMARK_NUMBER;
             }
 
-            return preg_replace('~(?:'.$number.')\b(?![.\h]\d)~i', '[registration]', $line) ?? $line;
+            // Leave international numbers intact for PHONE_PATTERN, even with a check-digit-shaped suffix.
+            $international = '(?:\+[1-9]\d{0,2}|\b00[1-9]\d{0,2})[\h./-]+(?:\(\h*)?(?:DE\h+)?\**'.self::TRADEMARK_NUMBER;
+
+            return preg_replace('~'.$international.'\b(*SKIP)(*F)|(?:'.$number.')\b(?![.\h]\d)~i', '[registration]', $line) ?? $line;
         }, $contents) ?? $contents;
     }
 
