@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Models\Principal;
 use App\Models\User;
 use App\Services\Authorization\SuperAdminGuardService;
+use App\Services\PrincipalLifecycleService;
 use Illuminate\Validation\ValidationException;
 use Qiick\Access\Passwords\PasswordPolicyService;
 
@@ -23,6 +24,7 @@ class UpdateUserAction
         private SyncUserGroupsAction $syncGroups,
         private PasswordPolicyService $passwords,
         private RevokeBrowserSessionsAction $revokeBrowserSessions,
+        private PrincipalLifecycleService $principals,
     ) {}
 
     /**
@@ -59,7 +61,14 @@ class UpdateUserAction
                 $user->password = $this->passwords->validatedHash($password, User::passwordOwner($firstName, $lastName, $email, $username));
             }
 
-            if ($password !== null || (! $isActive && $user->isDirty('is_active'))) {
+            $isActivationChanged = $user->isDirty('is_active');
+            // A concurrent request may have already applied this change while holding the mutex.
+            if ($isActivationChanged && User::query()->whereKey($user->id)->where('is_active', ! $isActive)->exists()) {
+                // Reactivation also catches keys left by accounts deactivated before revocation was added.
+                $this->principals->revokeApiKeysForUser($user);
+            }
+
+            if ($password !== null || (! $isActive && $isActivationChanged)) {
                 $this->revokeBrowserSessions->afterCredentialsChange($user);
             } else {
                 $user->save();

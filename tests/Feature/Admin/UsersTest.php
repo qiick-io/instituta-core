@@ -2,11 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Models\ApiKey;
 use App\Models\Organisation;
+use App\Models\Principal;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
@@ -18,6 +23,7 @@ use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia as Assert;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 beforeEach(function (): void {
     $this->withoutVite();
@@ -219,6 +225,73 @@ it('deactivates a user, who can then not log in', function (): void {
     $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
         ->assertSessionHasErrors('email');
     $this->assertGuest();
+});
+
+it('permanently revokes only the API keys the deactivated person owns', function (): void {
+    $user = managedUser();
+    $admin = managedUser(RoleEnum::Admin);
+    $person = $user->principals()->sole();
+    $agent = Principal::factory()->agent()->create([
+        'organisation_id' => $person->organisation_id,
+        'owner_principal_id' => $person->id,
+    ]);
+    createBrainGrant(['principal_id' => $agent->id]);
+
+    $issue = fn (Principal $owner): array => app(CreateApiKeyAction::class)->execute(
+        principal: $owner,
+        name: 'Test API key',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $owner->organisation_id,
+        role: BrainRoleEnum::Member,
+        maxVisibility: VisibilityEnum::Internal,
+        createdBy: $user,
+    );
+    $ownedKeys = [$issue($person), $issue($agent)];
+    $otherKey = $issue($admin->principals()->sole());
+    $oauthGrant = ApiKey::factory()->create([
+        'owner_principal_id' => $person->id,
+        'created_by' => $user->id,
+        'credential_kind' => CredentialKindEnum::OauthGrant->value,
+    ]);
+    $read = fn (array $issued) => $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$issued['plain']]);
+    $update = fn (bool $isActive) => $this->actingAs($admin)
+        ->put(route('users.update', $user), userPayload(['email' => $user->email, 'password' => '', 'is_active' => $isActive]))
+        ->assertRedirect(route('users.index'));
+
+    foreach ([...$ownedKeys, $otherKey] as $issued) {
+        $read($issued)->assertOk();
+    }
+
+    $update(false);
+    expect($user->fresh()->is_active)->toBeFalse();
+    foreach ($ownedKeys as $issued) {
+        $read($issued)->assertUnauthorized();
+        expect($issued['key']->fresh()->revoked_at)->not->toBeNull();
+    }
+    $read($otherKey)->assertOk();
+
+    $update(true);
+    expect($user->fresh()->is_active)->toBeTrue()
+        ->and($oauthGrant->fresh()->revoked_at)->toBeNull();
+    foreach ($ownedKeys as $issued) {
+        $read($issued)->assertUnauthorized();
+        expect($issued['key']->fresh()->revoked_at)->not->toBeNull();
+    }
+    $read($otherKey)->assertOk();
+    $read($issue($person))->assertOk();
+    $read($issue($agent))->assertOk();
+});
+
+it('revokes keys left on a previously deactivated account before reactivating it', function (): void {
+    $user = managedUser(attributes: ['is_active' => false]);
+    $key = ApiKey::factory()->create(['owner_principal_id' => $user->principals()->sole()->id]);
+
+    $this->actingAs(managedUser(RoleEnum::Admin))
+        ->put(route('users.update', $user), userPayload(['email' => $user->email, 'password' => '']))
+        ->assertRedirect(route('users.index'));
+
+    expect($user->fresh()->is_active)->toBeTrue()
+        ->and($key->fresh()->revoked_at)->not->toBeNull();
 });
 
 it('revokes browser sessions when an administrator changes account credentials', function (bool $isActive, string $password): void {

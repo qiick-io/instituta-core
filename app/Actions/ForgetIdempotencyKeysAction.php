@@ -13,6 +13,7 @@ use App\Models\Proposal;
 use App\Models\ReviewDecisionSet;
 use App\Services\CredentialLockService;
 use Illuminate\Support\Facades\DB;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 /**
  * Clears the Idempotency-Key (#379) and its request fingerprint from the proposals and gap reports
@@ -86,27 +87,32 @@ final class ForgetIdempotencyKeysAction
     }
 
     /**
-     * Revokes and clears the keys of these principals and of every agent they own, at any depth.
+     * Revokes and clears the matching credentials of these principals and every agent they own.
      * Takes the mutex, the principal rows and the key rows in the global order first
      * (CredentialLockService), so no keyed create can bind after the clear.
      *
      * @param  list<string>  $principalIds
-     * @return list<string> The principals whose keys were revoked: these and every agent they own.
+     * @return list<string> The principal IDs covered by the revocation.
      */
-    public function forPrincipals(array $principalIds): array
+    public function forPrincipals(array $principalIds, ?CredentialKindEnum $credentialKind = null): array
     {
         $locks = app(CredentialLockService::class);
         // The mutex before enumerating: issuance takes it too, so the set below is complete.
         $locks->mutex();
         $ownerIds = $locks->withOwnedAgents($principalIds);
-        $apiKeyIds = $locks->keysOf($ownerIds);
+        $apiKeyIds = $locks->keysOf($ownerIds, $credentialKind);
         $locks->lock($ownerIds, $apiKeyIds);
 
-        ApiKey::query()->whereIn('id', $apiKeyIds)->whereNull('revoked_at')->update(['revoked_at' => now()]);
-        $this->execute($apiKeyIds);
-        DB::table('proposal_batches')->whereIn('status', ['draft', 'open'])
-            ->whereIn('proposed_by_principal_id', $ownerIds)
-            ->update(['status' => 'expired', 'updated_at' => now('UTC')]);
+        if ($apiKeyIds !== [] || $credentialKind === null) {
+            ApiKey::query()->whereIn('id', $apiKeyIds)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+            $this->execute($apiKeyIds);
+        }
+
+        if ($credentialKind === null) {
+            DB::table('proposal_batches')->whereIn('status', ['draft', 'open'])
+                ->whereIn('proposed_by_principal_id', $ownerIds)
+                ->update(['status' => 'expired', 'updated_at' => now('UTC')]);
+        }
 
         return $ownerIds;
     }

@@ -237,6 +237,10 @@ The agent can prepare only what you could do yourself in the web UI. It never pr
 
 If an invited person gets no email, open **Settings → Invitations** and send it again.
 
+### Deactivating accounts
+
+Deactivating an account in **Users** permanently revokes the API keys owned by that person and their agents. After reactivation, the person creates new keys for any integrations that still need access.
+
 ### Reviewing agent lessons
 
 Open the lesson in **Review → Proposals**. With the organisation or a client selected in the header, the list includes the lessons of all products you own there. The page starts with the takeaway, which is the text agents would receive. Below it are the situation, the result, the facts and the records. Your answers are under **Your decision**, and the buttons are in the page header. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Open the linked records under **Pinned task records** to inspect the supporting evidence. Verify the takeaway against those records and the governing rules before choosing **Approve lesson**. Confirm with your passkey, or your password and an authenticator code. Record whether the takeaway removes a check or step and explain any removal in the decision note. Keep suspected causes out of the observed result unless the record confirms them. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. If you issued the key that submitted the lesson, another eligible reviewer must approve it. You can approve it yourself only when you are the sole reviewer and the product does not require four-eyes.

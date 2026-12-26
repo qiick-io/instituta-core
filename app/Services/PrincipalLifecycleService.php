@@ -13,12 +13,24 @@ use Illuminate\Support\Facades\DB;
 use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\DeactivationReasonEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 /**
  * Deactivation / expiry cascades: owned agent principals and keys stop working.
  */
 final class PrincipalLifecycleService
 {
+    /** Revoke keys across the account's organisations while the activation transaction holds the credential mutex. */
+    public function revokeApiKeysForUser(User $user): void
+    {
+        $principalIds = array_values($user->principals()->where('type', Principal::HUMAN_TYPE)->get(['id'])
+            ->map(static fn (Principal $principal): string => $principal->id)->all());
+
+        if ($principalIds !== []) {
+            app(ForgetIdempotencyKeysAction::class)->forPrincipals($principalIds, CredentialKindEnum::ApiKey);
+        }
+    }
+
     public function deactivate(Principal $principal): Principal
     {
         return DB::transaction(function () use ($principal): Principal {
