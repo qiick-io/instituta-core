@@ -139,3 +139,7 @@ For native PostgreSQL vectors, install pgvector on the database server and have 
 - [Installation](installation.md)
 - [Upgrade](upgrade.md)
 - [Backup](backup.md)
+
+## Skipped file diagnostics
+
+Brain health reports the number of skipped files to owners who can read whole-source diagnostics. Git sync keeps reporting an unchanged skipped file until it is repaired or removed. The MCP administration health view shows the count and groups warnings by reason. It omits paths and file text for those warnings.

@@ -740,6 +740,9 @@ paths:
                                         type: integer
                                     warning_count:
                                         type: integer
+                                    skipped_file_count:
+                                        type: ['integer', 'null']
+                                        description: Files skipped by the last syncs, or null when source diagnostics are outside the reader's perimeter.
                 '401':
                     $ref: '#/components/responses/Unauthorized'
                 '403':

@@ -239,6 +239,7 @@ class InstitutaAdminTool extends Tool
         return $schema->object([
             'error_count' => $schema->integer()->required(),
             'warning_count' => $schema->integer()->required(),
+            'skipped_file_count' => $schema->integer()->nullable()->description('Number of skipped files, or null when source diagnostics are outside the connection’s perimeter.')->required(),
             'counts' => $schema->object()->description('Issues by code.')->required(),
             'issues' => $schema->array()->items($schema->object([
                 'code' => $schema->string()->required(),
