@@ -90,7 +90,8 @@ it('finds each kind of problem with its item, path and a suggested fix', functio
         ->and(collect($byCode['reader_issue'])->pluck('path')->all())->toContain('rules/broken.md')
         ->and(collect($byCode['skipped_file'] ?? [])->pluck('message')->filter(fn (string $message): bool => str_contains($message, 'leaked-one.md') || str_contains($message, 'leaked-two.md'))->count())->toBe(1)
         ->and($health['issues'][0]['suggested_fix'])->not->toBe('')
-        ->and($health['error_count'] + $health['warning_count'])->toBe(count($health['issues']));
+        ->and($health['error_count'] + $health['warning_count'])->toBe(count($health['issues']))
+        ->and($health['skipped_file_count'])->toBeGreaterThanOrEqual(2);
 });
 
 it('is for owners only, and never counts another tenant\'s problems', function (): void {
@@ -103,6 +104,9 @@ it('is for owners only, and never counts another tenant\'s problems', function (
         ->assertOk()
         ->assertJsonPath('issues', [])
         ->assertJsonPath('error_count', 0);
+
+    $this->getJson('/api/v1/health/brain', ['Authorization' => 'Bearer '.healthKey($this->organisation, RoleEnum::Owner, VisibilityEnum::Internal)['plain']])
+        ->assertOk()->assertJsonPath('skipped_file_count', null);
 });
 
 it('gives one answer for a link to a hidden entry and to a missing one', function (): void {

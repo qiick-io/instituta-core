@@ -59,12 +59,16 @@ final class SecretPiiScanner
      */
     private const string PHONE_PATTERN = <<<'REGEX'
         ~
+        \b(?:tel(?:ephone)?|ph(?:one)?|fax|mobile|call|telefon|handy)\h*[:.=]?\h*\(?DE\h+30\h+20\d{2}\h+\d{3}\h+\d{3}\b
+        |
         (?:
             \b\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?=T\d|\b)
             | \b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b
             | \b(?:v|version\h*[:=]?\h*v?)\d{1,10}(?:\.\d{1,10}){2,3}\b(?!\.\d)
             | (?<![\w.])\d{1,10}(?:\.\d{1,10}){2,3}-(?:dev|alpha|beta|rc)(?:[.-]?\d{1,10})?\b
             | \b(?:DE\h+)?\**30\h+20(?:0[89]|[1-9]\d)\h+\d{3}\h*\d{3}\.\d\b(?!\.\d)
+            | (?:\(\h*|\b(?:mark|trademark|see)\h+)\**DE\h+30\h+20(?:0[89]|[1-9]\d)\h+\d{3}\h+\d{3}\b(?![.\h]\d)
+            | \bDE\h+\**30\h+20(?:0[89]|[1-9]\d)\h+\d{3}\h+\d{3}\b(?=\**(?:,?\h+["“]|\h+\(AKZ\b))
             | \b(?:(?:DPMA|Registernummer|registry\h+number)\h*[:=]\h*(?:DE\h+)?
                 | DE\h+word\h+mark\h+[\w-]{1,64}\h+)
                 \**30\h+20(?:0[89]|[1-9]\d)\h+\d{3}\h*\d{3}\b(?!\.\d)
@@ -151,8 +155,10 @@ final class SecretPiiScanner
         [
             'reason' => 'postal_address',
             'pattern' => '~\b(?:'
-                .'\d{1,6}\h+(?:[\p{L}][\p{L}\x27.-]*\h+){1,6}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd|court|ct|way)\b'
-                .'|(?:via|viale|piazza|corso|rue)\h+(?:[\p{L}][\p{L}\x27.-]*\h+){1,6}\d{1,6}\b'
+                .'\d{1,6}\h+(?!(?:the\h+(?:other|same))\h+way\b)(?:[\p{L}][\p{L}\x27.-]*\h+){1,6}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd|court|ct|way)\b'
+                // English prose uses “via” as a preposition before version numbers and durations.
+                .'|via\h+(?!(?-i:the)\h)(?:(?!(?-i:or|from|up\h+to)\h)[\p{L}][\p{L}\x27.-]*\h+){1,6}\d{1,6}\b'
+                .'|(?:viale|piazza|corso|rue)\h+(?:[\p{L}][\p{L}\x27.-]*\h+){1,6}\d{1,6}\b'
                 .'|[\p{L}]+(?:straße|strasse|weg|platz)\h+\d{1,6}\p{L}?\b'
                 .')~iu',
         ],

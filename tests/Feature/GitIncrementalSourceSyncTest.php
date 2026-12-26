@@ -113,6 +113,35 @@ function fakeIncrementalGitCheckout(Source $source, array $commits, array $paren
     return $mirror;
 }
 
+it('keeps unchanged skip diagnostics until a Git file is repaired or removed', function (): void {
+    $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test:443/brain.git', 'path' => null]);
+    $first = str_repeat('a', 40);
+    $second = str_repeat('b', 40);
+    $third = str_repeat('c', 40);
+    $head = $first;
+    $personalData = "# Contact\n\nEmail: fixture@workplace.local\n";
+    $original = ['open.md' => '# Original note', 'changed.md' => $personalData, 'removed.md' => $personalData];
+    $mirror = fakeIncrementalGitCheckout($source, [
+        $first => $original,
+        $second => [...$original, 'open.md' => '# Updated note'],
+        $third => ['open.md' => '# Updated note', 'changed.md' => '# Scrubbed note'],
+    ], [$second => $first, $third => $second], $head);
+    $sync = app(SourceSyncService::class);
+
+    try {
+        expect(array_column($sync->sync($source)['skipped'], 'path'))->toBe(['changed.md', 'removed.md']);
+        $head = $second;
+        $report = $sync->sync($source->fresh());
+        expect($report)->toMatchArray(['git_sync_mode' => 'incremental', 'files_read' => 1])
+            ->and(array_column($report['skipped'], 'path'))->toBe(['changed.md', 'removed.md']);
+
+        $head = $third;
+        expect($sync->sync($source->fresh()))->toMatchArray(['git_sync_mode' => 'incremental', 'skipped' => []]);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
+
 it('reads only affected Git inputs and preserves or updates the correct published revisions', function (): void {
     $source = Source::factory()->create([
         'provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test/brain.git', 'path' => 'docs',

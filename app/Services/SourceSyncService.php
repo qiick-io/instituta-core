@@ -316,7 +316,7 @@ final class SourceSyncService
                     fn (Source $current): int => $this->upsertVersions($current, $batch));
             }
 
-            $skipped = array_map(static fn (SkippedFileData $skip): array => $skip->toArray(), $repo->skipped);
+            $skipped = [...($plan->preservedSkips ?? []), ...array_map(static fn (SkippedFileData $skip): array => $skip->toArray(), $repo->skipped)];
             $issues = array_map(static fn (ValidationIssueData $issue): array => $issue->toArray(),
                 [...$counts['issues'], ...$repo->issues, ...$this->unregisteredProductWarnings($source)]);
             $report = [

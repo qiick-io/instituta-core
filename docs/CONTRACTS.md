@@ -462,7 +462,7 @@ The key is stored on the row the request creates, in the same transaction, uniqu
 
 What the last syncs left wrong in the perimeter (#231), for **owner** keys (others: `forbidden`). Read from the index the syncs wrote, so it always matches the latest sync.
 
-**Returns:** `issues`, each with `code`, `severity` (`error` or `warning`), `item` and `stable_key` (null for file-level problems), `path`, `message` and `suggested_fix`; `counts` per code; `error_count` and `warning_count`. Codes:
+**Returns:** `issues`, each with `code`, `severity` (`error` or `warning`), `item` and `stable_key` (null for file-level problems), `path`, `message` and `suggested_fix`; `counts` per code; `error_count`, `warning_count` and `skipped_file_count`. The file count includes skipped entries whose details exceeded the report size limit. It is null when the reader cannot see source diagnostics. Incremental Git sync keeps skip diagnostics until the file is removed or checked again. Codes:
 
 | Code | Severity | Found when |
 |---|---|---|
@@ -520,7 +520,7 @@ The credential needs `admin:read` and must cover the whole organisation without 
 | `structure` | `companies` (clients and own companies) with `id`, `name`, `slug`, `kind` and `products`, and `areas` with `key`, `name` and `item_count` | — |
 | `members` | `people` with `id`, `name`, `is_active`, `roles` and `brain_access`, and `open_invitations` with `id`, `roles`, scope and expiry. With `include_roles`, `roles` with their permissions | Permission to show users, and to show roles for `include_roles` |
 | `settings` | Every instance setting with `key`, `value`, `is_set`, `entry_count`, `change_via` and `page_url`. With `product_id`, the lesson settings of that product. With `client_id` (a client or own company) or `organisation_id`, the defaults its products follow. These rows also have `is_inherited`, true when the value comes from the client, the organisation or the built-in default, and `override_count`, the number of clients and products below that store their own value. Send only one of the three IDs | Super-admin for instance settings |
-| `health` | `error_count`, `warning_count`, `counts` by code and `issues`. For a super-admin also `instance`: queue, scheduler, database, cache and disk | — |
+| `health` | `error_count`, `warning_count`, `skipped_file_count` (null if unavailable), `counts` by code and `issues`. For a super-admin also `instance`: queue, scheduler, database, cache and disk | — |
 | `activity` | `entries` with time, `log`, `event`, actor, subject, `tool` and `outcome`. Filters: `log`, `event`, `since` (default 7 days ago, at most 90) | An owner without a visibility limit, as on the Activity page |
 | `decision_set` | With `decision_set_id`: `state`, `kind` and the `result` and `reason` of each entry by `index`, for a set from [`instituta_admin_prepare`](#3137-instituta_admin_prepare) | To have prepared it with this key |
 

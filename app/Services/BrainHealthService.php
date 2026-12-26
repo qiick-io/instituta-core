@@ -35,7 +35,7 @@ final class BrainHealthService
     public const string CODE_REVIEW_OVERDUE = 'review_overdue';
 
     /**
-     * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, counts: array<string, int>, error_count: int, warning_count: int}
+     * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, counts: array<string, int>, error_count: int, warning_count: int, skipped_file_count: int|null}
      */
     public function check(PerimeterData $perimeter): array
     {
@@ -46,9 +46,10 @@ final class BrainHealthService
             $perimeter, BrainResourceRegistryService::READ,
         );
 
+        // Sync reports cover whole sources, paths in every area: not for a limited perimeter (#334).
+        $reports = $canReadReports ? $this->sourceReportIssues($perimeter) : null;
         $issues = [
-            // Sync reports cover whole sources, paths in every area: not for a limited perimeter (#334).
-            ...($canReadReports ? $this->sourceReportIssues($perimeter) : []),
+            ...($reports['issues'] ?? []),
             ...$this->brokenLinks($items),
             ...$this->missingSupersededBy($perimeter, $items),
             ...$this->duplicateResolutionKeys($items),
@@ -63,17 +64,19 @@ final class BrainHealthService
             'counts' => $counts,
             'error_count' => $severities['error'] ?? 0,
             'warning_count' => $severities['warning'] ?? 0,
+            'skipped_file_count' => $reports['skipped_file_count'] ?? null,
         ];
     }
 
     /**
-     * @return list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
+     * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, skipped_file_count: int}
      */
     private function sourceReportIssues(PerimeterData $perimeter): array
     {
         $sources = app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->get();
 
         $issues = [];
+        $skippedFileCount = 0;
 
         foreach ($sources as $source) {
             $report = $source->last_sync_report ?? [];
@@ -95,11 +98,13 @@ final class BrainHealthService
 
             // One warning per reason, not per file: a source can skip hundreds (#244).
             $skippedPathsByReason = [];
+            $skippedFileCount += (int) ($report['skipped_omitted'] ?? 0);
 
             foreach (is_array($report['skipped'] ?? null) ? $report['skipped'] : [] as $skipped) {
                 $path = is_array($skipped) ? (string) ($skipped['path'] ?? '') : (string) $skipped;
                 $reason = is_array($skipped) ? (string) ($skipped['reason'] ?? 'skipped') : 'skipped';
                 $skippedPathsByReason[$reason][] = $path;
+                $skippedFileCount++;
             }
 
             foreach ($skippedPathsByReason as $reason => $paths) {
@@ -114,7 +119,7 @@ final class BrainHealthService
             }
         }
 
-        return $issues;
+        return ['issues' => $issues, 'skipped_file_count' => $skippedFileCount];
     }
 
     /**

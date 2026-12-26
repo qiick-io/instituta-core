@@ -42,8 +42,14 @@ final class GitSourceSyncPlanService
         $prefix = $mirror === $readRoot ? '' : substr($readRoot, strlen($mirror) + 1).'/';
         $blobs = $this->within($blobs, $prefix);
         $previousCommit = $source->last_synced_commit;
+        /** @var list<array{path: string, reason: string}> $previousSkips */
+        $previousSkips = array_values(array_filter((array) ($source->last_sync_report['skipped'] ?? []), static fn (mixed $entry): bool => is_array($entry)
+            && is_string($entry['path'] ?? null) && is_string($entry['reason'] ?? null)));
+        // A redacted or omitted path cannot be reconciled with deletions in the new tree.
         $canReuse = $canReuse && $previousCommit !== null
-            && ($source->last_sync_report['git_manifest_sha'] ?? null) === ($blobs['instituta.json'] ?? null);
+            && ($source->last_sync_report['git_manifest_sha'] ?? null) === ($blobs['instituta.json'] ?? null)
+            && ! ($source->last_sync_report['skipped_omitted'] ?? 0)
+            && ! in_array('[sensitive path]', array_column($previousSkips, 'path'), true);
         $priorBlobs = $canReuse
             ? ($previousCommit === $commit ? $blobs : app(GitSourceSyncService::class)->ancestorBlobs($mirror, $previousCommit, $commit))
             : null;
@@ -99,7 +105,9 @@ final class GitSourceSyncPlanService
         $paths = array_map(strval(...), array_keys($pathsToRead));
         sort($paths, SORT_STRING);
 
-        return new GitSourceSyncPlanData($blobs, $paths, $preserved, $cachedManifest, $fingerprint, $priorBlobs !== null);
+        $preservedSkips = $priorBlobs === null ? [] : array_values(array_filter($previousSkips, static fn (array $entry): bool => isset($blobs[$entry['path']]) && ! isset($pathsToRead[$entry['path']])));
+
+        return new GitSourceSyncPlanData($blobs, $paths, $preserved, $cachedManifest, $fingerprint, $priorBlobs !== null, $preservedSkips);
     }
 
     /**
