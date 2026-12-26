@@ -33,7 +33,7 @@ final readonly class BrainItemUsageService
         $firstRecorded = $history->clone()->whereIn('item_id', $items->clone()->select('items.id'))
             ->selectRaw('min(case when read_hits > 0 then day end) as read_day, min(case when omitted_hits > 0 then day end) as omission_day')->first();
         $counts = $history->clone()->whereBetween('day', [$from->toDateString(), $today->toDateString()]);
-        $totals = $counts->clone()->selectRaw('item_id, sum(read_hits) as reads, sum(omitted_hits) as omissions')->groupBy('item_id');
+        $totals = $counts->clone()->selectRaw('item_id, sum(read_hits) as read_count, sum(omitted_hits) as omission_count')->groupBy('item_id');
         $ranked = $items->clone()->joinSub($totals, 'item_usage', 'item_usage.item_id', '=', 'items.id');
         $measuredSince = $firstRecorded?->read_day;
         $hasFullHistory = is_string($measuredSince) && $measuredSince <= $from->toDateString();
@@ -47,14 +47,14 @@ final readonly class BrainItemUsageService
             'period' => ['from' => $from->toDateString(), 'to' => $today->toDateString(), 'days' => $days],
             'measured_since' => $measuredSince,
             'first_omission_on' => $firstRecorded?->omission_day,
-            'most_read' => $this->top($ranked, 'reads'),
+            'most_read' => $this->top($ranked, 'read_count'),
             'never_read' => $neverRead,
-            'most_omitted' => $this->top($ranked, 'omissions'),
+            'most_omitted' => $this->top($ranked, 'omission_count'),
         ];
     }
 
     /**
-     * @param  'reads'|'omissions'  $counter
+     * @param  'read_count'|'omission_count'  $counter
      * @return list<array{id: string, title: string, count: int}>
      */
     private function top(Builder $ranked, string $counter): array

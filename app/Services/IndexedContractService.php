@@ -477,21 +477,27 @@ final class IndexedContractService
         ['mode' => $modeUsed, 'results' => $hits, 'rules' => $ruleHits] = $this->searchFor(
             $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking, $ruleItems,
         );
-        $hits = array_values(array_filter($hits, static fn (array $hit): bool => ! ($hit['_navigation'] ?? false)));
+        $hits = array_values(array_filter($hits, static fn (array $hit): bool => ! ($hit['_navigation'] ?? false) && ! $hit['overridden_for_product']));
         $searchMessage = $this->searchMessage($modeUsed, $hits);
         $hasRelevantRules = ($searchMessage['message'] ?? null) !== self::LOW_RELEVANCE;
+        $distinctiveWords = SearchQueryData::terms($q, additionalStopWords: []);
+        $singleWord = count($distinctiveWords) === 1 ? SearchQueryData::terms($q) : null;
+        // A lexical match on one word of a longer task can surface evidence but cannot admit a rule.
+        // A deliberate one-word lookup needs a title or heading match.
+        $hasRuleCoverage = static fn (array $hit): bool => $distinctiveWords !== [] && ($hit['_has_keyword_coverage'] ?? true)
+            && ($singleWord === null || SearchQueryData::matches($singleWord, $hit['title'], $hit['heading'], '') !== []);
         $authoritativeHits = array_filter($hits, static fn (array $hit): bool => $hit['trust'] === TrustLevelEnum::Authoritative->value);
         $bestScore = max([0.0, ...array_values(array_map(static fn (array $hit): float => $hit['_relevance'] ?? $hit['score'], $authoritativeHits))]);
         $minimumScore = $bestScore * self::CONTEXT_MIN_RELEVANCE_RATIO;
         $ruleScores = [];
         foreach ($hits as $hit) {
             $score = $hit['_relevance'] ?? $hit['score'];
-            if ($hasRelevantRules && $hit['authority'] === 'governing' && $score > 0.0 && $score >= $minimumScore) {
+            if ($hasRelevantRules && $hit['authority'] === 'governing' && $hasRuleCoverage($hit) && $score > 0.0 && $score >= $minimumScore) {
                 $ruleScores[$hit['id']] = max($ruleScores[$hit['id']] ?? 0.0, $score / $bestScore);
             }
         }
 
-        foreach ($this->ruleScores($ruleHits, $authoritativeHits) as $itemId => $score) {
+        foreach ($this->ruleScores(array_values(array_filter($ruleHits, $hasRuleCoverage)), $authoritativeHits) as $itemId => $score) {
             $ruleScores[$itemId] = max($ruleScores[$itemId] ?? 0.0, $score);
         }
 
@@ -539,6 +545,10 @@ final class IndexedContractService
         }
 
         foreach ($productEntries as $productEntry) {
+            if ($productEntry['overridden_for_product']) {
+                continue;
+            }
+
             $oneLiner = [
                 'resolution_key' => $productEntry['resolution_key'],
                 'title' => $productEntry['title'],
@@ -833,8 +843,7 @@ final class IndexedContractService
         $minimumScore = ($itemScores[1] ?? $itemScores[0] ?? 0.0) * self::CONTEXT_RULE_FLOOR_RATIO;
         $hits = array_filter(
             $ruleHits,
-            static fn (array $hit): bool => $hit['authority'] === 'governing' && ! ($hit['_navigation'] ?? false)
-                && ($hit['_has_keyword_coverage'] ?? true) && $hit['score'] > 0.0,
+            static fn (array $hit): bool => $hit['authority'] === 'governing' && ! ($hit['_navigation'] ?? false) && $hit['score'] > 0.0,
         );
         $bestRuleScore = max([0.0, ...array_column($hits, 'score')]);
         $scores = [];

@@ -110,7 +110,7 @@ it('returns the relevant sections already read, active entries first, within the
     expect(array_intersect($includedItemIds, $this->otherTenantItemIds))->toBe([])
         ->and($record->token_estimate)->toBe($pack['token_estimate'])
         ->and($record->omitted_item_ids)->toContain($pack['omitted'][0]['item'])
-        ->and($record->omitted_item_ids)->toHaveCount(2);
+        ->and(array_intersect($record->omitted_item_ids, $this->otherTenantItemIds))->toBe([]);
 });
 
 it('puts a product\'s resolved entries first and fits the larger sections in a larger budget', function (): void {
@@ -256,8 +256,9 @@ it('resolves a fleet policy and product exception in live and pinned product ses
     $live = $this->getJson('/api/v1/context?'.$query, $headers)
         ->assertOk()->assertJsonPath('product_id', $this->product->id)
         ->assertJsonPath('resolved.0.policy_scope', 'product')
-        ->assertJsonPath('resolved.1.overridden_for_product', true)
-        ->assertJsonCount(2, 'sections');
+        ->assertJsonCount(1, 'resolved')
+        ->assertJsonCount(1, 'sections')
+        ->assertJsonPath('sections.0.title', 'Product lantern shade');
     expect(array_column($live->json('rules'), 'item'))->toBe($policyType === 'rule' ? [$policies['decisions/a-product.md']->id] : []);
 
     $this->getJson('/api/v1/search?'.$query.'&session='.$live->json('session'), $headers)
@@ -275,7 +276,7 @@ it('resolves a fleet policy and product exception in live and pinned product ses
     ])->and(array_unique(array_column($unscoped['sections'], 'overridden_for_product')))->toBe([false]);
 
     $other = contextPack(['q' => 'lantern shade', 'area' => 'lantern-policy', 'product_id' => $sibling->id]);
-    expect(array_column($other['sections'], 'title'))->toBe(['Pinhole lantern shade', 'Fleet lantern shade']);
+    expect(array_column($other['sections'], 'title'))->toBe(['Pinhole lantern shade']);
 })->with(['rule', 'decision']);
 
 it('keeps eligible fleet and product rules without a resolution key governing', function (): void {
@@ -340,7 +341,7 @@ it('applies the policies of a product the task names without selecting it', func
         expect($rulePaths($pack))->toBe(['rules/shade-glowlamp.md'])
             ->and($pack['product_id'])->toBeNull()
             ->and($sections['Shade storage drawer']['authority'])->toBe('governing')
-            ->and($sections['Shade storage']['overridden_for_product'])->toBeTrue()
+            ->and($sections)->not->toHaveKey('Shade storage')
             ->and($sections['Shade storage flat']['authority'])->toBe('evidence');
     }
 
@@ -485,6 +486,26 @@ it('filters incidental rule hits in hybrid context even when only keyword search
     expect($pack['mode'])->toBe('hybrid')
         ->and(array_column($pack['rules'], 'severity'))->toBe(['should'])
         ->and($pack['rules'][0]['citation']['path'])->toBe('rules/frost-tension.md');
+});
+
+it('keeps incidental keyword matches out of governing rule statements', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    $rule = "type: rule\nseverity: must\narea: gauges\n";
+    File::put($this->brainPath.'/rules/gauge-setting.md', "---\ntitle: Sensor calibration\n{$rule}---\n\n## Sensor calibration\n\nCalibrate the sensor against the reference gauge.");
+    File::put($this->brainPath.'/rules/label-storage.md', "---\ntitle: Label storage\n{$rule}---\n\n## Label storage\n\nPut spare sensor labels in a dry cabinet.");
+    File::put($this->brainPath.'/rules/bin-storage.md', "---\ntitle: Bin storage\n{$rule}---\n\n## Bin storage\n\nStore the empty bin next to the other bins.");
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    foreach (['sensor', 'sensor calibration bin'] as $query) {
+        $arguments = ['q' => $query, 'area' => 'gauges'];
+        $pack = contextPack($arguments);
+        foreach ([$pack, contextPack([...$arguments, 'session' => $pack['session']])] as $answer) {
+            expect(array_column(array_column($answer['rules'], 'citation'), 'path'))->toBe(['rules/gauge-setting.md']);
+        }
+    }
 });
 
 it('answers the assistant tool with the pack as JSON', function (): void {

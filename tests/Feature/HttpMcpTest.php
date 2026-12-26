@@ -979,8 +979,9 @@ it('matches published retrieval and feedback schemas for real MCP results', func
     $context = $call('instituta_context', $arguments)
         ->assertJsonPath('result.structuredContent.mode', 'keyword')->json('result.structuredContent');
     expect(array_column($context['sections'], 'policy_scope', 'stable_key'))->toMatchArray([
-        'fleet-default' => 'fleet', 'product-exception' => 'product', 'reference-note' => null,
-    ])->and(array_column($context['rules'], 'severity'))->toContain('must', 'should', 'may')
+        'fleet-guidance' => 'fleet', 'product-exception' => 'product', 'reference-note' => null,
+    ])->not->toHaveKey('fleet-default')
+        ->and(array_column($context['rules'], 'severity'))->toContain('must', 'should', 'may')
         ->and(array_column($context['rules'], 'policy_scope'))->toContain('fleet', 'product')
         ->and(array_column($context['sections'], 'trust'))->toContain('authoritative', 'untrusted')
         ->and(array_column($context['sections'], 'authority'))->toContain('governing', 'evidence')
@@ -991,6 +992,7 @@ it('matches published retrieval and feedback schemas for real MCP results', func
     $search = $call('instituta_search', [...$arguments, 'mode' => 'keyword'])
         ->assertJsonPath('result.structuredContent.mode', 'keyword')->json('result.structuredContent.results');
     expect(array_column($search, 'policy_scope'))->toContain('fleet', 'product', null)
+        ->and(array_column($search, 'overridden_for_product', 'stable_key'))->toHaveKey('fleet-default', true)
         ->and(array_column($search, 'trust'))->toContain('authoritative', 'untrusted')
         ->and(array_column($search, 'authority'))->toContain('governing', 'evidence');
 
