@@ -10,6 +10,7 @@ use App\Actions\ReconcileNativeSourcesAction;
 use App\Actions\ReindexNativeSectionAnchorsAction;
 use App\Actions\ResetLegacySourceSharingAction;
 use App\Services\ActivityRetentionService;
+use App\Services\PrincipalLifecycleService;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
@@ -124,6 +125,12 @@ class UpgradeCommand extends Command
         app(ResetLegacySourceSharingAction::class)->execute();
         app(ReconcileNativeSourcesAction::class)->execute();
         app(ReindexNativeSectionAnchorsAction::class)->execute();
+
+        if (! app(PrincipalLifecycleService::class)->revokeCredentialsForInactiveUsers()) {
+            $this->error('Connected app revocation for inactive accounts is incomplete. Run this upgrade again to finish.');
+
+            return self::FAILURE;
+        }
 
         $linkedGrants = app(LinkReplacedOAuthGrantsAction::class)->execute();
         if ($linkedGrants > 0) {

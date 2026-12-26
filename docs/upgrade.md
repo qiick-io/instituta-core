@@ -14,6 +14,10 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## Credentials of deactivated accounts
+
+The normal upgrade revokes any API keys and connected MCP apps left on inactive accounts. If the upgrade reports incomplete revocation, rerun it to finish. Reactivated users create new keys and authorize apps again.
+
 ## MariaDB
 
 MariaDB is not supported for search and context until after 1.0, because it has no keyword search driver. The upgrade runs, but search and `instituta_context` keep answering `search_unsupported`. Lessons can be approved there but do not arrive with the context. Run `php artisan instituta:check` to see whether this applies to your connection. For search and context, use SQLite, PostgreSQL or MySQL.

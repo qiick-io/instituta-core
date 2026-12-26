@@ -11,8 +11,12 @@ use App\Models\GapResolution;
 use App\Models\McpAdminChange;
 use App\Models\Proposal;
 use App\Models\ReviewDecisionSet;
+use App\Models\User;
+use App\Services\ActivityEventLoggerService;
 use App\Services\CredentialLockService;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 /**
  * Clears the Idempotency-Key (#379) and its request fingerprint from the proposals and gap reports
@@ -86,27 +90,44 @@ final class ForgetIdempotencyKeysAction
     }
 
     /**
-     * Revokes and clears the keys of these principals and of every agent they own, at any depth.
+     * Revokes and clears the matching credentials of these principals and every agent they own.
      * Takes the mutex, the principal rows and the key rows in the global order first
      * (CredentialLockService), so no keyed create can bind after the clear.
      *
      * @param  list<string>  $principalIds
-     * @return list<string> The principals whose keys were revoked: these and every agent they own.
+     * @return list<string> The principal IDs covered by the revocation.
      */
-    public function forPrincipals(array $principalIds): array
+    public function forPrincipals(array $principalIds, bool $isAccountDeactivation = false): array
     {
         $locks = app(CredentialLockService::class);
         // The mutex before enumerating: issuance takes it too, so the set below is complete.
         $locks->mutex();
         $ownerIds = $locks->withOwnedAgents($principalIds);
-        $apiKeyIds = $locks->keysOf($ownerIds);
-        $locks->lock($ownerIds, $apiKeyIds);
+        $apiKeyIds = $locks->keysOf($ownerIds, $isAccountDeactivation ? CredentialKindEnum::ApiKey : null);
+        $lockedKeys = $locks->lock($ownerIds, $apiKeyIds)['keys'];
 
-        ApiKey::query()->whereIn('id', $apiKeyIds)->whereNull('revoked_at')->update(['revoked_at' => now()]);
-        $this->execute($apiKeyIds);
-        DB::table('proposal_batches')->whereIn('status', ['draft', 'open'])
-            ->whereIn('proposed_by_principal_id', $ownerIds)
-            ->update(['status' => 'expired', 'updated_at' => now('UTC')]);
+        if ($apiKeyIds !== [] || ! $isAccountDeactivation) {
+            ApiKey::query()->whereIn('id', $apiKeyIds)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+            $this->execute($apiKeyIds);
+        }
+
+        if ($isAccountDeactivation) {
+            $actor = Auth::user();
+            $activity = app(ActivityEventLoggerService::class);
+            foreach ($lockedKeys->whereNull('revoked_at') as $key) {
+                $activity->logDurably('api-keys', 'revoked', 'API key revoked on account deactivation', $actor instanceof User ? $actor : null, [
+                    'name' => $key->name,
+                    'key_prefix' => $key->key_prefix,
+                    'organisation_id' => $key->organisation_id,
+                    'owner_principal_id' => $key->owner_principal_id,
+                    'reason' => 'account_deactivated',
+                ], $key);
+            }
+        } else {
+            DB::table('proposal_batches')->whereIn('status', ['draft', 'open'])
+                ->whereIn('proposed_by_principal_id', $ownerIds)
+                ->update(['status' => 'expired', 'updated_at' => now('UTC')]);
+        }
 
         return $ownerIds;
     }
