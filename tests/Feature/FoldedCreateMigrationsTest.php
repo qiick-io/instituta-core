@@ -8,7 +8,9 @@ use Illuminate\Support\Str;
 
 /**
  * Before the first stable release, fold changes into create migrations unless an
- * in-place upgrade must preserve data already on an installed database.
+ * in-place upgrade must preserve data already on an installed database. Instituta's
+ * production holds real data and is never reset, so migrations stay additive and are
+ * never edited in place (docs/convention-exceptions.md, C34 in qiick-standards.json).
  */
 it('keeps the migration history folded apart from in-place upgrades', function (): void {
     $migrationDirectory = database_path('migrations');
