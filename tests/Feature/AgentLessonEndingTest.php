@@ -76,7 +76,7 @@ beforeEach(function (): void {
     $this->scope = ScopeRef::of('product', $this->product->id, $this->organisation->id);
     app(SettingsContract::class)->set([
         AgentLessonService::CAPTURE_ENABLED => true, AgentLessonService::RECALL_ENABLED => true,
-        AgentLessonSignalEnum::ReopenedTicket->settingKey() => true, AgentLessonService::DAILY_DRAFT_LIMIT => 20,
+        AgentLessonSignalEnum::ReopenedTicket->settingKey() => true,
     ], $this->scope);
     $this->evidence = LessonEvidenceFixture::create($this->source);
     $this->plain = endingKey($this->principal);

@@ -11,6 +11,19 @@ info:
 servers:
     - url: /api/v1
       description: Relative to the origin that serves this document
+x-instituta-mcp-lesson-intake:
+    endpoint: POST /mcp
+    tool: instituta_propose
+    kind: lesson
+    responses:
+        '429':
+            description: The key has used its available lesson submission tokens. The MCP tool reports rate_limited.
+            headers:
+                Retry-After:
+                    description: Whole seconds until the next token, rounded up.
+                    schema:
+                        type: integer
+                        minimum: 1
 tags:
     - name: Contract
     - name: Meta

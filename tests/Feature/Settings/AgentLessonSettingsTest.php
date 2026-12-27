@@ -33,7 +33,7 @@ beforeEach(function (): void {
 function lessonSwitches(array $overrides = []): array
 {
     return [
-        'is_inheriting' => false, 'is_capture_enabled' => true, 'is_recall_enabled' => false, 'daily_draft_limit' => 3,
+        'is_inheriting' => false, 'is_capture_enabled' => true, 'is_recall_enabled' => false,
         'signals' => ['user_correction' => true, 'reopened_ticket' => false, 'failed_test' => false, 'review_comment' => false],
         ...$overrides,
     ];
@@ -44,9 +44,9 @@ it('shows the defaults, saves the switches and audits only what changed', functi
         ->component('settings/agent-lessons')
         ->where('lessons.scope', ['type' => 'product', 'id' => $this->product->id, 'name' => $this->product->name])
         ->where('lessons.isInheriting', true)
-        ->where('lessons.settings', ['is_capture_enabled' => true, 'is_recall_enabled' => true, 'daily_draft_limit' => 3,
+        ->where('lessons.settings', ['is_capture_enabled' => true, 'is_recall_enabled' => true,
             'signals' => ['user_correction' => true, 'reopened_ticket' => true, 'failed_test' => true, 'review_comment' => true]])
-        ->where('lessons.maximumDailyDrafts', 20));
+        ->missing('lessons.maximumDailyDrafts'));
 
     $url = route('agent-lessons.update', $this->product);
     $this->put($url, lessonSwitches())->assertSessionHasNoErrors()->assertRedirect(route('agent-lessons.edit', $this->product));
@@ -59,7 +59,7 @@ it('shows the defaults, saves the switches and audits only what changed', functi
     $entry = Activity::query()->where('event', 'lesson.settings_updated')->sole();
     expect($entry->causer?->is($this->owner))->toBeTrue()->and($entry->subject?->is($this->product))->toBeTrue()
         // Null: the product followed the defaults until now.
-        ->and($entry->properties?->get('changes'))->toHaveCount(7)
+        ->and($entry->properties?->get('changes'))->toHaveCount(6)
         ->toMatchArray([
             AgentLessonService::CAPTURE_ENABLED => ['old' => null, 'new' => true],
             AgentLessonSignalEnum::FailedTest->settingKey() => ['old' => null, 'new' => false],
@@ -86,8 +86,6 @@ it('refuses incomplete, unknown and out-of-range values', function (array $overr
     $this->actingAs($this->owner)->put(route('agent-lessons.update', $this->product), lessonSwitches($overrides))->assertSessionHasErrors($field);
     $this->assertDatabaseMissing('settings', ['group' => AgentLessonService::GROUP]);
 })->with([
-    'limit too high' => [['daily_draft_limit' => 21], 'daily_draft_limit'],
-    'limit empty' => [['daily_draft_limit' => ''], 'daily_draft_limit'],
     'missing signal' => [['signals' => ['user_correction' => true]], 'signals.failed_test'],
     'unknown signal' => [['signals' => [...array_fill_keys(array_column(AgentLessonSignalEnum::cases(), 'value'), false), 'other' => true]], 'signals'],
 ]);
@@ -96,33 +94,33 @@ it('sets the draft limits that all products share for the organisation only', fu
     $url = route('agent-lessons.update', $this->organisation);
     $limits = fn (): array => app(AgentLessonSettingsService::class)->sharedDraftLimits($this->organisation->id);
     $this->actingAs($this->owner)->get(route('agent-lessons.edit', $this->organisation))->assertInertia(fn (Assert $page) => $page->where('lessons.sharedLimits', [
-        'person_draft_limit' => ['value' => 10, 'maximum' => 50], 'organisation_draft_limit' => ['value' => 20, 'maximum' => 100],
+        'draft_rate_per_hour' => ['value' => 30, 'maximum' => 120], 'draft_burst' => ['value' => 10, 'maximum' => 30],
         'open_draft_limit' => ['value' => 5, 'maximum' => 50],
     ]));
-    $this->put($url, lessonSwitches(['person_draft_limit' => 50, 'organisation_draft_limit' => 100, 'open_draft_limit' => 17, 'should_apply_below' => true]))->assertSessionHasNoErrors();
-    expect($limits())->toBe([50, 100, 17]);
+    $this->put($url, lessonSwitches(['draft_rate_per_hour' => 120, 'draft_burst' => 30, 'open_draft_limit' => 17, 'should_apply_below' => true]))->assertSessionHasNoErrors();
+    expect($limits())->toBe([120, 30, 17]);
     // A form that does not send them leaves them as they are.
     $this->put($url, lessonSwitches())->assertSessionHasNoErrors();
-    expect($limits())->toBe([50, 100, 17]);
+    expect($limits())->toBe([120, 30, 17]);
 
-    foreach ([['person_draft_limit' => 51], ['person_draft_limit' => ''], ['organisation_draft_limit' => 101], ['organisation_draft_limit' => 0], ['open_draft_limit' => 0], ['open_draft_limit' => 51]] as $invalid) {
+    foreach ([['draft_rate_per_hour' => 121], ['draft_rate_per_hour' => ''], ['draft_burst' => 31], ['draft_burst' => 0], ['open_draft_limit' => 0], ['open_draft_limit' => 51]] as $invalid) {
         $this->put($url, lessonSwitches($invalid))->assertSessionHasErrors(array_key_first($invalid));
     }
     foreach ([$this->product->id, $this->product->company_id] as $below) {
-        $this->put(route('agent-lessons.update', $below), lessonSwitches(['person_draft_limit' => 5]))->assertSessionHasErrors('person_draft_limit');
+        $this->put(route('agent-lessons.update', $below), lessonSwitches(['draft_rate_per_hour' => 5]))->assertSessionHasErrors('draft_rate_per_hour');
         $this->put(route('agent-lessons.update', $below), lessonSwitches(['open_draft_limit' => 5]))->assertSessionHasErrors('open_draft_limit');
         $this->get(route('agent-lessons.edit', $below))->assertInertia(fn (Assert $page) => $page->where('lessons.sharedLimits', null));
     }
-    expect($limits())->toBe([50, 100, 17]);
+    expect($limits())->toBe([120, 30, 17]);
 });
 
 it('audits a change made with the console commands', function (): void {
     $this->artisan('instituta:lesson-recall', ['product' => $this->product->id, 'state' => 'on'])->assertSuccessful();
-    $this->artisan('instituta:lesson-drafts', ['product' => $this->product->id, 'signal' => 'failed_test', 'state' => 'on', '--daily-limit' => '6'])->assertSuccessful();
+    $this->artisan('instituta:lesson-drafts', ['product' => $this->product->id, 'signal' => 'failed_test', 'state' => 'on'])->assertSuccessful();
 
     expect(Activity::query()->where('event', 'lesson.settings_updated')->orderBy('id')->get()->map(fn (Activity $entry): array => array_keys($entry->properties?->get('changes')))->all())->toBe([
         [AgentLessonService::RECALL_ENABLED],
-        [AgentLessonSignalEnum::FailedTest->settingKey(), AgentLessonService::DAILY_DRAFT_LIMIT],
+        [AgentLessonSignalEnum::FailedTest->settingKey()],
     ]);
 });
 

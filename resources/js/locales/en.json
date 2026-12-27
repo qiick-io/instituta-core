@@ -604,16 +604,14 @@
                     "hint": "A reviewer asks for a change."
                 }
             },
-            "dailyLimit": "Lesson drafts per day",
-            "dailyLimitHint": "For each key or connected app, in each product. From 1 to {{maximum}}.",
             "sharedLimits": {
-                "person_draft_limit": {
-                    "label": "Lesson drafts per day for one person",
-                    "hint": "For all keys and connected apps that one person created, across all products. From 1 to {{maximum}}."
+                "draft_rate_per_hour": {
+                    "label": "Lesson submissions per hour per connection",
+                    "hint": "Shared across the products this connection can write to. From 1 to {{maximum}}."
                 },
-                "organisation_draft_limit": {
-                    "label": "Lesson drafts per day in the organisation",
-                    "hint": "For everyone together. The limits above apply too. From 1 to {{maximum}}."
+                "draft_burst": {
+                    "label": "Lesson submission burst per connection",
+                    "hint": "How many submissions a full allowance accepts at once. From 1 to {{maximum}}."
                 },
                 "open_draft_limit": {
                     "label": "Open lesson drafts per person in a product",

@@ -67,17 +67,17 @@ function broadKey(ScopeTypeEnum $type, string $id, array $paths = []): string
 }
 
 /** @param array<string, mixed> $parameters */
-function broadMcp(string $key, string $method, array $parameters): TestResponse
+function broadMcp(string $key, string $method, array $parameters, int $expectedStatus = 200): TestResponse
 {
     return test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters], [
         'Authorization' => 'Bearer '.$key, 'Accept' => 'application/json, text/event-stream',
-    ])->assertOk();
+    ])->assertStatus($expectedStatus);
 }
 
 /** @param array<string, mixed> $arguments @return array<string, mixed> */
-function broadTool(string $key, string $tool, array $arguments): array
+function broadTool(string $key, string $tool, array $arguments, int $expectedStatus = 200): array
 {
-    return broadMcp($key, 'tools/call', ['name' => $tool, 'arguments' => $arguments])->json('result');
+    return broadMcp($key, 'tools/call', ['name' => $tool, 'arguments' => $arguments], $expectedStatus)->json('result');
 }
 
 /** @return array{item_id: string, revision_id: string} */
@@ -146,10 +146,10 @@ function broadLimits(string $key): array
 it('lets one organisation key record and propose lessons for two products', function (): void {
     // A context session needs a published vault.
     broadRecord($this->alpha, 'help/shared-queries.md');
-    foreach ([$this->alpha, $this->gamma] as $product) {
+    foreach ([$this->alpha, $this->gamma] as $used => $product) {
         $context = broadTool($this->wide, 'instituta_context', ['q' => 'Change a shared query', 'product_id' => $product->id])['structuredContent'];
         expect($context['agent_duties'])->toMatchArray(['propose_lesson_after' => array_column(AgentLessonSignalEnum::cases(), 'value'), 'limits' => [
-            'drafts_per_day' => 3, 'open_drafts' => 5, 'drafts_remaining' => 3, 'open_drafts_remaining' => 5,
+            'rate_per_hour' => 30, 'burst' => 10, 'drafts_remaining' => 10 - $used, 'retry_after_seconds' => 0, 'open_drafts' => 5, 'open_drafts_remaining' => 5,
         ]])
             ->and($context['agent_duties']['how'])->toContain('Send product_id '.$product->id, 'action create, target native, path tasks/', 'same product_id');
 
@@ -218,21 +218,18 @@ it('keeps product_id to lessons and their task records, and needs capture for bo
     $this->assertDatabaseEmpty('proposals');
 });
 
-it('counts the daily limit per product and per credential, and open drafts per issuer', function (): void {
+it('shares a credential burst across products and counts open drafts per issuer', function (): void {
+    $this->freezeSecond();
+    app(SettingsContract::class)->set([AgentLessonService::DRAFT_BURST => 2], ScopeRef::of('organisation', $this->organisation->id, $this->organisation->id));
     [$alpha, $beta] = [broadRecord($this->alpha), broadRecord($this->beta)];
     $second = broadKey(ScopeTypeEnum::Company, $this->client->id);
-    $propose = fn (string $key, Product $product, array $record, int $number): string => broadTool($key, 'instituta_propose', broadLesson($record, ['product_id' => $product->id, 'takeaway' => 'Check condition '.$number.'.']))['content'][0]['text'];
-    foreach (range(1, AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT) as $number) {
-        expect($propose($this->wide, $this->alpha, $alpha, $number))->toContain('queued_for_review');
-    }
+    $propose = fn (string $key, Product $product, array $record, int $number, int $status = 200): string => broadTool($key, 'instituta_propose', broadLesson($record, ['product_id' => $product->id, 'takeaway' => 'Check condition '.$number.'.']), $status)['content'][0]['text'];
 
-    expect($propose($this->wide, $this->alpha, $alpha, 4))->toContain('[quota_exceeded]', 'This connection reached its limit of 3')
-        ->and(broadLimits($this->wide)['lessons'])->toContain('alpha '.$this->alpha->id.' (limit for lesson drafts reached)', 'beta '.$this->beta->id.' (ready)')
-        // The same credential in another product, and another credential in the same product.
-        ->and($propose($this->wide, $this->beta, $beta, 1))->toContain('queued_for_review')
-        ->and($propose($second, $this->alpha, $alpha, 5))->toContain('queued_for_review')
-        ->and($propose($second, $this->alpha, $alpha, 6))->toContain('queued_for_review')
-        ->and($propose($second, $this->alpha, $alpha, 7))->toContain('[quota_exceeded]', 'limit of '.AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT.' open');
+    expect($propose($this->wide, $this->alpha, $alpha, 1))->toContain('queued_for_review')
+        ->and($propose($this->wide, $this->beta, $beta, 2))->toContain('queued_for_review')
+        ->and($propose($this->wide, $this->alpha, $alpha, 3, 429))->toContain('[rate_limited]', 'Retry in 120 seconds')
+        ->and(broadLimits($this->wide)['lessons'])->toContain('alpha '.$this->alpha->id.' (limit for lesson drafts reached)', 'beta '.$this->beta->id.' (limit for lesson drafts reached)')
+        ->and($propose($second, $this->alpha, $alpha, 3))->toContain('queued_for_review');
 });
 
 it('says in the identity and the first context which product_id is missing', function (): void {

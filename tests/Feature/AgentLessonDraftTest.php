@@ -7,6 +7,7 @@ use App\Actions\DeleteUserAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
+use App\Actions\UpdateAgentLessonSettingsAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -103,7 +104,7 @@ function draftKeyForOrganisation(): string
 }
 
 /** @param array<string, mixed> $overrides @param array<string, string> $headers */
-function submitDraft(array $overrides = [], ?string $key = null, array $headers = []): TestResponse
+function submitDraft(array $overrides = [], ?string $key = null, array $headers = [], int $expectedStatus = 200): TestResponse
 {
     $revision = ItemRevision::query()->where('product_id', $overrides['scope']['product_id'] ?? test()->product->id)
         ->where('path', 'tasks/support-evidence.md')->first();
@@ -126,7 +127,7 @@ function submitDraft(array $overrides = [], ?string $key = null, array $headers 
             'occurrence_ref' => 'TICKET-1',
             ...$overrides,
         ]],
-    ], ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.($key ?? test()->plain), ...$headers])->assertOk();
+    ], ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.($key ?? test()->plain), ...$headers])->assertStatus($expectedStatus);
 }
 
 /** @param array<string, mixed> $overrides */
@@ -166,6 +167,7 @@ const MANUAL = ['signal' => null, 'occurrence_ref' => null];
 
 it('groups the labelled lesson drafts within the eval targets', function (): void {
     $drafts = Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-groups.yaml')['drafts'];
+    app(SettingsContract::class)->set([AgentLessonService::DRAFT_BURST => AgentLessonService::MAX_DRAFT_BURST], ScopeRef::of('organisation', $this->organisation->id, $this->organisation->id));
     $someone = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Member);
     $lessons = $tasks = [];
     foreach ($drafts as $index => $draft) {
@@ -491,33 +493,48 @@ it('does not attach a report to a draft that expired', function (): void {
     expect(submittedDraft(['occurrence_ref' => 'TICKET-2'])->id)->not->toBe($first->id);
 });
 
-it('limits drafts per product and credential, with and without a signal', function (): void {
-    submittedDraft(['takeaway' => 'Check condition 1.']);
-    submittedDraft([...MANUAL, 'takeaway' => 'Check condition 2.']);
-    $lesson = submittedDraft(['takeaway' => 'Check condition 3.']);
-    // A rejected draft still used the reviewer's time.
-    draftReviewSession();
-    decideDraft($lesson, 'rejected');
-    $next = ['takeaway' => 'Check one more condition.'];
-    submitDraft($next)->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
-    // A duplicate adds no work for the reviewer, so it stays available.
-    submitDraft(['takeaway' => 'Check condition 1.', 'occurrence_ref' => 'TICKET-2'])->assertJsonPath('result.structuredContent.status', 'open');
-    // Leaving the signal out is no way around the limit.
-    submitDraft($next + MANUAL)->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
+it('charges fresh cases and manual drafts to the hourly burst, while exact retries are free', function (): void {
+    $this->freezeSecond();
+    app(SettingsContract::class)->set([AgentLessonService::DRAFT_BURST => 3], ScopeRef::of('organisation', $this->organisation->id, $this->organisation->id));
+    $first = submittedDraft();
+    $headers = ['Idempotency-Key' => (string) Str::uuid7()];
+    submitDraft(['occurrence_ref' => 'TICKET-2'], headers: $headers)
+        ->assertJsonPath('result.structuredContent.status', 'open');
+    submitDraft()->assertJsonPath('result.structuredContent.status', 'open');
 
-    $sibling = draftProduct();
-    taskRecord('TICKET-1', $sibling);
-    submitDraft([...$next, 'scope' => ['product_id' => $sibling->id]], draftKey($sibling))->assertJsonPath('result.structuredContent.status', 'open');
+    $next = ['takeaway' => 'Check a different condition.'] + MANUAL;
+    submitDraft($next, expectedStatus: 429)->assertTooManyRequests()->assertHeader('Retry-After', '120')->assertSee('[rate_limited]', false);
+    submitDraft(['occurrence_ref' => 'TICKET-2'], headers: $headers)->assertOk()
+        ->assertJsonPath('result.structuredContent.id', $first->proposal_id)
+        ->assertJsonPath('result.structuredContent.status', 'open');
+    submitDraft($next, draftKey($this->product))->assertJsonPath('result.structuredContent.status', 'open');
 
-    $setting = ['product' => $this->product->id, 'signal' => 'user_correction', 'state' => 'on'];
-    $this->artisan('instituta:lesson-drafts', [...$setting, '--daily-limit' => '21'])->assertFailed();
-    $this->artisan('instituta:lesson-drafts', [...$setting, '--daily-limit' => '4'])->assertSuccessful();
-    submitDraft(['takeaway' => 'Check the fourth condition.'])->assertJsonPath('result.structuredContent.status', 'open');
-    submitDraft(['takeaway' => 'Check the fifth condition.'])->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded]', false);
+    $this->travel(119)->seconds();
+    submitDraft($next, expectedStatus: 429)->assertTooManyRequests()->assertHeader('Retry-After', '1');
+    $this->travel(1)->second();
+    submitDraft($next)->assertJsonPath('result.structuredContent.status', 'open');
+});
+
+it('settles an existing bucket when an owner changes the hourly rate and burst', function (): void {
+    $this->freezeSecond();
+    $settings = app(UpdateAgentLessonSettingsAction::class);
+    $settings->execute($this->organisation, [AgentLessonService::DRAFT_BURST => 3], $this->owner);
+    submittedDraft(MANUAL);
+    submittedDraft([...MANUAL, 'takeaway' => 'Check a second condition.']);
+    $this->travel(60)->seconds();
+    $settings->execute($this->organisation, [
+        AgentLessonService::DRAFT_RATE_PER_HOUR => 60, AgentLessonService::DRAFT_BURST => 1,
+    ], $this->owner);
+    submittedDraft([...MANUAL, 'takeaway' => 'Check a third condition.']);
+
+    $next = [...MANUAL, 'takeaway' => 'Check a fourth condition.'];
+    submitDraft($next, expectedStatus: 429)->assertTooManyRequests()->assertHeader('Retry-After', '60');
+    $this->travel(60)->seconds();
+    submitDraft($next)->assertOk()->assertJsonPath('result.structuredContent.status', 'open');
 });
 
 it('limits open drafts of one issuer', function (): void {
-    $this->artisan('instituta:lesson-drafts', ['product' => $this->product->id, 'signal' => 'user_correction', 'state' => 'on', '--daily-limit' => '20'])->assertSuccessful();
+    $this->artisan('instituta:lesson-drafts', ['product' => $this->product->id, 'signal' => 'user_correction', 'state' => 'on'])->assertSuccessful();
     foreach (range(1, AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT) as $number) {
         $lesson = submittedDraft(['takeaway' => 'Check condition '.$number.'.']);
     }
@@ -531,46 +548,14 @@ it('limits open drafts of one issuer', function (): void {
     submitDraft(['takeaway' => 'Check the final condition.'])->assertJsonPath('result.structuredContent.status', 'open');
 });
 
-it('limits drafts across the organisation', function (): void {
-    $template = Proposal::query()->findOrFail(submittedDraft()->proposal_id);
-    $other = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Member);
-    foreach (range(1, AgentLessonService::DEFAULT_ORGANISATION_DRAFT_LIMIT - 1) as $number) {
-        $copy = $template->replicate()->forceFill([
-            'stable_key' => 'other-'.$number, 'path' => 'agent-lessons/other-'.$number.'.md', 'api_key_id' => null, 'proposed_by_principal_id' => $other->id,
-        ]);
-        $copy->save();
+it('keeps canonical case intake available when the open backlog is full', function (): void {
+    $first = submittedDraft();
+    foreach (range(2, AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT) as $number) {
+        submittedDraft(['takeaway' => 'Check condition '.$number.'.']);
     }
-    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)->assertSee('[quota_exceeded] No more lesson drafts can be opened with this connection for now.', false)
-        ->assertDontSee('rganisation', false);
-    submitDraft(['takeaway' => 'Check one more condition.'], draftKeyForOrganisation())->assertSee('The organisation reached its limit of 20', false);
-
-    app(SettingsContract::class)->set([AgentLessonService::ORGANISATION_DRAFT_LIMIT => 21], ScopeRef::of('organisation', $this->organisation->id, $this->organisation->id));
-    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.structuredContent.status', 'open');
-});
-
-it('leaves room for others when one issuer drafts in many products', function (): void {
-    $template = Proposal::query()->findOrFail(submittedDraft()->proposal_id);
-    $sibling = draftProduct();
-    // Decided drafts of the same person in another product, sent with another key.
-    foreach (range(1, AgentLessonService::DEFAULT_PERSON_DRAFT_LIMIT - 1) as $number) {
-        $template->replicate()->forceFill([
-            'stable_key' => 'own-'.$number, 'path' => 'agent-lessons/own-'.$number.'.md', 'status' => ProposalStatusEnum::Rejected,
-            'product_id' => $sibling->id, 'scope_id' => $sibling->id, 'source_id' => Source::query()->where('product_id', $sibling->id)->sole()->id,
-        ])->save();
-    }
-    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.isError', true)
-        ->assertSee('[quota_exceeded] No more lesson drafts can be opened with this connection for now.', false)->assertDontSee('share', false);
-    submitDraft(['takeaway' => 'Check one more condition.'], draftKeyForOrganisation())
-        ->assertSee('their share of '.AgentLessonService::DEFAULT_PERSON_DRAFT_LIMIT, false);
-
-    $limit = static fn (int $value) => app(SettingsContract::class)->set([AgentLessonService::PERSON_DRAFT_LIMIT => $value], ScopeRef::of('organisation', test()->organisation->id, test()->organisation->id));
-    $limit(AgentLessonService::DEFAULT_PERSON_DRAFT_LIMIT + 1);
-    submitDraft(['takeaway' => 'Check one more condition.'])->assertJsonPath('result.structuredContent.status', 'open');
-    $limit(AgentLessonService::DEFAULT_PERSON_DRAFT_LIMIT);
-
-    $this->owner = User::factory()->create();
-    $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
-    submitDraft(['takeaway' => 'Check one more condition.'], draftKey($this->product))->assertJsonPath('result.structuredContent.status', 'open');
+    submitDraft(['occurrence_ref' => 'TICKET-2'])->assertJsonPath('result.structuredContent.id', $first->proposal_id)
+        ->assertJsonPath('result.structuredContent.status', 'open');
+    submitDraft(['takeaway' => 'Check a new condition.'])->assertSee('[quota_exceeded]', false);
 });
 
 it('shows similar and contradicting drafts together and keeps one approval per draft', function (): void {
@@ -702,6 +687,9 @@ it('clears automatic draft occurrences and submission receipts during erasure an
     }
 
     $this->assertDatabaseEmpty('agent_lessons');
+    if (! $isRestore) {
+        $this->assertDatabaseEmpty('agent_lesson_draft_buckets');
+    }
     $this->assertDatabaseEmpty('agent_lesson_occurrences');
     $this->assertDatabaseEmpty('agent_lesson_submissions');
     $this->assertDatabaseHas('proposals', ['id' => $lesson->proposal_id, 'status' => ProposalStatusEnum::Rejected->value, 'body' => null]);

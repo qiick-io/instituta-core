@@ -51,26 +51,18 @@ final readonly class AgentLessonService
 
     public const string RECALL_ENABLED = 'is_agent_lesson_recall_enabled';
 
-    public const string DAILY_DRAFT_LIMIT = 'agent_lesson_daily_draft_limit';
+    public const string DRAFT_RATE_PER_HOUR = 'agent_lesson_draft_rate_per_hour';
 
-    public const int DEFAULT_DAILY_DRAFT_LIMIT = 3;
+    public const int DEFAULT_DRAFT_RATE_PER_HOUR = 30;
 
-    public const int MAX_DAILY_DRAFT_LIMIT = 20;
+    public const int MAX_DRAFT_RATE_PER_HOUR = 120;
 
-    /** For all credentials of one person together, across the organisation. */
-    public const string PERSON_DRAFT_LIMIT = 'agent_lesson_person_draft_limit';
+    public const string DRAFT_BURST = 'agent_lesson_draft_burst';
 
-    public const int DEFAULT_PERSON_DRAFT_LIMIT = 10;
+    public const int DEFAULT_DRAFT_BURST = 10;
 
-    public const int MAX_PERSON_DRAFT_LIMIT = 50;
+    public const int MAX_DRAFT_BURST = 30;
 
-    public const string ORGANISATION_DRAFT_LIMIT = 'agent_lesson_organisation_draft_limit';
-
-    public const int DEFAULT_ORGANISATION_DRAFT_LIMIT = 20;
-
-    public const int MAX_ORGANISATION_DRAFT_LIMIT = 100;
-
-    /** For all connections of one person within each product. The organisation sets the cap. */
     public const string OPEN_DRAFT_LIMIT = 'agent_lesson_open_draft_limit';
 
     public const int DEFAULT_OPEN_DRAFT_LIMIT = 5;
@@ -569,11 +561,6 @@ final readonly class AgentLessonService
     public function isEnabled(string $organisationId, string $productId, string $key): bool
     {
         return app(AgentLessonSettingsService::class)->isEnabled($organisationId, $productId, $key);
-    }
-
-    public function dailyDraftLimit(string $organisationId, string $productId): int
-    {
-        return app(AgentLessonSettingsService::class)->forProduct($organisationId, $productId)->dailyDraftLimit;
     }
 
     private function assertPilot(Source $source, string $productId): void

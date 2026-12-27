@@ -89,6 +89,10 @@ The migration also extends the decision set tables for [changes that a person co
 
 Run `php artisan migrate`. It adds `brain_client_type_groups` and one index each on `brain_item_days`, `proposals` and `gap_reports`. The **Value** and **Activity** tabs of the Dashboard read the daily totals, so they need the scheduler. They show data from the day recording started. Items count as never used only after 90 measured days.
 
+## Hourly lesson intake
+
+Take a database snapshot before running the normal upgrade. The migration creates the per-key bucket table. The three daily-limit settings and their inherited overrides remain stored and stop applying. Organisation owners can set the hourly rate and burst in **Settings → Brain → Agent lessons**. With no explicit setting the defaults are 30 per hour and a burst of 10.
+
 ## Agent lesson recall
 
 Run the normal upgrade, then run `php artisan instituta:backfill-account-erasure` to remove lesson records linked to accounts already erased. Reviewers can read retained older lessons in **Review → Proposals**. An approval from before pinned evidence was required is ineligible for recall. Submit a fresh draft with current task records to replace it. Recall is [on by default](#agent-lessons-on-by-default). Use `php artisan instituta:lesson-recall <product-uuid> off` to stop it for a product. For an activity-scoped pilot key, set `--lesson-activity` when issuing a product credential through `instituta:key:create`.
