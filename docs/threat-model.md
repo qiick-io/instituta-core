@@ -43,12 +43,14 @@ A correction, ticket, test output or review comment can contain hostile or priva
 | An agent is compromised and its open drafts wait for review | Revoking its key or connection stops all of them. Only a new approval of the same app by the same person, who confirms their identity for it, carries open proposals over, and the new connection's own access decides. Approving the app again is therefore no way to discard drafts of an agent you no longer trust: revoke the connection first ([ADR 0029](adr/0029-carry-proposals-to-the-replacing-grant.md)) |
 | The key issuer approves a draft from their own agent | Refused while another eligible reviewer exists, whatever the four-eyes setting. This covers every lesson, so leaving out the signal does not avoid it |
 | One incident is reported many times to look common | The server resolves the cited task record with the caller's access and counts its item ID once. An agent can still cite unrelated records it can read, so the page marks the count as unverified. It never affects recall |
-| A group hides one bad draft among good ones | Each draft shows its full text and is approved on its own page with its own review hash. There is no group approval and no merging |
+| A group hides one bad draft among good ones | Each canonical draft has its exact text, case evidence and review version. A person chooses every decision and confirms the selection once through the browser |
 | An agent saves private or hostile text as a task record | Secret, personal data and never-ingest screening runs before storage, with the credential check that lessons get. Agents are told to use their own words and never copy retrieved text. The record is untrusted, so it never governs. In a Direct scope it is published without review and screening can miss personal data. Use Always review where that risk is not acceptable |
-| A lesson repeats text from a restricted task | Review, grouping and recall check live access to the original task record and pinned evidence. Duplicate matching requires readable evidence and an identical pin set. Manual submissions also require pins |
+| A lesson repeats text from a restricted task | Review, grouping and recall check live access to the original task record and pinned evidence. Duplicate matching requires readable canonical evidence and equal screened text. Each new case needs its own readable pins, as do manual drafts |
 | A duplicate answer reveals another client's draft | Matching stays in the exact product and checks what the caller can see. A hidden match opens a normal draft. A task record that is missing and one that is hidden return the same error, and reviewers see only the count of tasks they can read |
 
 One case remains. An agent can submit rejected advice again within the limits, because rejection deletes the text.
+
+Exact merging preserves the canonical text and original approval boundary. Reviewers read only cases whose parent task and pinned revisions they can access. These cases remain quoted data, and each operator can contribute at most three cases to the queue score. Case changes invalidate a prepared preview. Approval seals require the case pins reviewed by the person to remain current and unerased within the organisation. Recall uses the recipient’s access to the lesson’s own evidence and origin task.
 
 ### Lesson outcomes and endings
 

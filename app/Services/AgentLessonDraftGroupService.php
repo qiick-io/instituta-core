@@ -9,7 +9,6 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Models\AgentLesson;
-use App\Models\Item;
 use App\Models\Proposal;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
@@ -108,33 +107,24 @@ final readonly class AgentLessonDraftGroupService
     /** @param list<AgentLesson> $lessons Separate tasks across the drafts. One task reported many times counts once. */
     public function occurrenceCount(PerimeterData $perimeter, array $lessons): int
     {
-        return count(array_unique(array_merge(...array_values($this->tasks($perimeter, array_column($lessons, 'id'))))));
+        return count(array_unique(array_merge(...array_values($this->tasks($perimeter, new Collection($lessons))))));
     }
 
     /**
-     * @param  list<string>  $lessonIds
-     * @return array<string, list<string>> Task records by lesson, limited to those this reviewer may read.
+     * @param  Collection<int, AgentLesson>  $drafts
+     * @return array<string, list<string>> Task records and their pins must be visible to this reviewer.
      */
-    private function tasks(PerimeterData $perimeter, array $lessonIds): array
+    private function tasks(PerimeterData $perimeter, Collection $drafts): array
     {
-        $rows = DB::table('agent_lesson_occurrences')->whereIn('lesson_id', $lessonIds)->get(['lesson_id', 'task_item_id']);
-        $readable = $rows->isEmpty() ? new Collection : Item::query()->withinPerimeter($perimeter)
-            ->whereIn('items.id', $rows->pluck('task_item_id')->unique())->pluck('items.id')->flip();
-        $tasks = [];
-        foreach ($rows as $row) {
-            if ($readable->has($row->task_item_id)) {
-                $tasks[$row->lesson_id][] = $row->task_item_id;
-            }
-        }
-
-        return $tasks;
+        return array_map(static fn (array $cases): array => array_column($cases, 'task_item_id'),
+            app(AgentLessonReviewCaseService::class)->visible($perimeter, $drafts));
     }
 
     /** @return list<non-empty-list<AgentLesson>> */
     private function groups(PerimeterData $perimeter): array
     {
         $drafts = $this->drafts($perimeter);
-        $tasks = $this->tasks($perimeter, array_column($drafts->all(), 'id'));
+        $tasks = $this->tasks($perimeter, $drafts);
         $groups = $words = [];
         foreach ($drafts as $draft) {
             $draftWords = $this->words($draft->situation);

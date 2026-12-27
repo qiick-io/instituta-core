@@ -30,7 +30,11 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/** Owns the reserved native lesson location, exact product pilot and reviewed payload. */
+/**
+ * Owns the reserved native lesson location, exact product pilot and reviewed payload.
+ *
+ * @phpstan-import-type ScoredCase from AgentLessonReviewCaseService
+ */
 final readonly class AgentLessonService
 {
     public const string PATH_PREFIX = 'agent-lessons/';
@@ -226,9 +230,10 @@ final readonly class AgentLessonService
 
     /**
      * @param  list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null  $evidence  Already read for this perimeter.
+     * @param  list<ScoredCase>|null  $cases  Already filtered for this perimeter.
      * @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null, review_hash?: string}
      */
-    public function review(AgentLesson $lesson, PerimeterData $perimeter, ?string $policy = null, ?array $evidence = null): array
+    public function review(AgentLesson $lesson, PerimeterData $perimeter, ?string $policy = null, ?array $evidence = null, ?array $cases = null): array
     {
         $fields = [
             'activity_type' => $lesson->activity_type,
@@ -249,6 +254,9 @@ final readonly class AgentLessonService
             $lesson->id, $lesson->proposal_id, $lesson->organisation_id, $lesson->product_id, $lesson->source_id,
             $lesson->native_revision_id, $lesson->approval_fingerprint, $policy, $this->reviewFields($fields),
         ];
+        if ($lesson->approved_at === null || $lesson->suspended_at !== null) {
+            $binding[] = AgentLessonReviewCaseService::forPreview($cases ?? $this->visibleReviewCases($lesson, $perimeter));
+        }
         if ($lesson->suspended_at !== null) {
             $binding[] = $lesson->native_revision_id;
             $binding[] = $lesson->suspended_at->getTimestamp();
@@ -280,6 +288,7 @@ final readonly class AgentLessonService
         $lesson = $this->forProposal($proposal);
         if ($lesson === null || $reviewerId === null || $reviewHash === null || $perimeter === null
             || ! app(InstitutaStepUpService::class)->allowsBrowserSession(request()) || $proposal->status !== ProposalStatusEnum::Open
+            || $proposal->canonical_proposal_id !== null
             || $proposal->action !== ProposalActionEnum::Create || $proposal->batch_id !== null
             || $proposal->scope_type !== ScopeTypeEnum::Product || $proposal->scope_id !== $lesson->product_id
             || $proposal->product_id !== $lesson->product_id || $proposal->stable_key !== $lesson->id
@@ -298,7 +307,8 @@ final readonly class AgentLessonService
     public function assertReviewedContent(AgentLesson $lesson, ?string $reviewHash, PerimeterData $perimeter, ?bool $isRemovingCheck, ?string $note): string
     {
         $policy = $this->policyFingerprints($lesson)[0] ?? null;
-        $review = $this->review($lesson, $perimeter, $policy);
+        $cases = $this->visibleReviewCases($lesson, $perimeter);
+        $review = $this->review($lesson, $perimeter, $policy, cases: $cases);
         if ($policy === null || $reviewHash === null || ! isset($review['review_hash']) || ! hash_equals($review['review_hash'], $reviewHash)) {
             throw new ContractException(ContractErrorCodeEnum::StaleBase, 'The lesson changed. Reload the review before approving it.');
         }
@@ -320,9 +330,19 @@ final readonly class AgentLessonService
     }
 
     /** Persist the seal in the same transaction as the reviewed revision. */
-    public function recordApproval(AgentLesson $lesson, string $reviewerId, string $reviewedPolicy, ?string $note): void
+    public function recordApproval(AgentLesson $lesson, string $reviewerId, string $reviewedPolicy, ?string $note, PerimeterData $perimeter): void
     {
-        $lesson->forceFill(['approved_by_principal_id' => $reviewerId, 'approved_at' => now('UTC'), 'approval_reason' => $note]);
+        $cases = $this->visibleReviewCases($lesson, $perimeter);
+        $digest = $this->caseEvidenceDigest($cases);
+        if ($digest !== null || $lesson->getRawOriginal('approval_case_digest') !== null) {
+            app(AgentLessonReviewCaseService::class)->markApprovalEvidence($lesson->id, array_column(
+                array_filter($cases, static fn (array $case): bool => $case['evidence'] !== null), 'task_item_id',
+            ));
+        }
+        $lesson->forceFill([
+            'approved_by_principal_id' => $reviewerId, 'approved_at' => now('UTC'), 'approval_reason' => $note,
+            'approval_case_digest' => $digest,
+        ]);
         $lesson->forceFill(['approval_fingerprint' => $this->approvalFingerprint($lesson, $reviewedPolicy, $this->signingKeys()[0])])->save();
     }
 
@@ -395,7 +415,39 @@ final readonly class AgentLessonService
 
     public function hasReadableEvidence(AgentLesson $lesson, PerimeterData $perimeter): bool
     {
-        return $this->evidence->readable($lesson->evidence ?? [], $lesson->organisation_id, $perimeter) !== null;
+        if ($this->evidence->readable($lesson->evidence ?? [], $lesson->organisation_id, $perimeter) === null) {
+            return false;
+        }
+
+        $approvedCases = $lesson->getRawOriginal('approval_case_digest');
+
+        return $approvedCases === null || $approvedCases === $this->caseEvidenceDigest(app(AgentLessonReviewCaseService::class)->validApprovalCases($lesson));
+    }
+
+    /** @return list<ScoredCase> */
+    private function visibleReviewCases(AgentLesson $lesson, PerimeterData $perimeter): array
+    {
+        return app(AgentLessonReviewCaseService::class)->visible($perimeter, collect([$lesson]))[$lesson->id] ?? [];
+    }
+
+    /**
+     * The seal binds case evidence without retaining another copy of the task record references.
+     *
+     * @param  list<array<string, mixed>>  $cases
+     */
+    private function caseEvidenceDigest(array $cases): ?string
+    {
+        $pinned = [];
+        foreach ($cases as $case) {
+            if ($case['evidence'] === null) {
+                continue;
+            }
+
+            $pinned[$case['task_item_id']] = array_map(static fn (array $pin): array => array_diff_key($pin, ['title' => true]), $case['evidence']);
+        }
+        ksort($pinned);
+
+        return $pinned === [] ? null : hash('sha256', json_encode($pinned, JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -472,12 +524,19 @@ final readonly class AgentLessonService
 
     private function approvalFingerprint(AgentLesson $lesson, string $policy, #[\SensitiveParameter] string $key): string
     {
-        return $this->fingerprint([
+        $binding = [
             $lesson->id, $lesson->proposal_id, $lesson->organisation_id, $lesson->product_id, $lesson->source_id,
             $lesson->item_id, $lesson->native_revision_id, $lesson->approved_by_principal_id, $lesson->approved_at?->getTimestamp(),
             $lesson->scope, $lesson->activity_type, $lesson->outcome_kind, $lesson->situation, $lesson->what_happened,
             $lesson->takeaway, $lesson->evidence, $lesson->expires_at->getTimestamp(), $policy,
-        ], $key);
+        ];
+        // Retain the signing format for approvals from before case pins were stored.
+        $caseDigest = $lesson->getAttributes()['approval_case_digest'] ?? null;
+        if ($caseDigest !== null) {
+            $binding[] = $caseDigest;
+        }
+
+        return $this->fingerprint($binding, $key);
     }
 
     /** @return non-empty-list<string> */

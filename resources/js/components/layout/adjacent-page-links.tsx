@@ -10,8 +10,10 @@ export type AdjacentPages = {
 /** Page controls for lists that only compute the adjacent links. */
 export function AdjacentPageLinks({
     pagination,
+    preserveState = false,
 }: {
     pagination: AdjacentPages;
+    preserveState?: boolean;
 }) {
     const { t } = useTranslation();
 
@@ -31,7 +33,9 @@ export function AdjacentPageLinks({
                         variant="ghost"
                         className="min-w-0 px-2.5"
                         disabled={!url}
-                        onClick={() => url && router.visit(url)}
+                        onClick={() =>
+                            url && router.visit(url, { preserveState })
+                        }
                     >
                         {t(`pagination.${direction}`)}
                     </Button>

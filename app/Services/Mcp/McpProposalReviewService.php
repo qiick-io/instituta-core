@@ -7,6 +7,7 @@ namespace App\Services\Mcp;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Data\AgentLessonQueueFiltersData;
 use App\Data\McpReviewActorData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalRiskEnum;
@@ -14,6 +15,8 @@ use App\Enums\ReviewBlockEnum;
 use App\Exceptions\ContractException;
 use App\Models\Proposal;
 use App\Services\AgentLessonDecisionService;
+use App\Services\AgentLessonQueueService;
+use App\Services\AgentLessonReviewCaseService;
 use App\Services\AgentLessonService;
 use App\Services\ProposalSummaryService;
 use App\Services\ReviewEligibilityService;
@@ -29,6 +32,8 @@ use Illuminate\Support\Facades\Crypt;
  *
  * @phpstan-import-type Summary from ProposalSummaryService
  * @phpstan-import-type LessonDraft from AgentLessonDecisionService
+ * @phpstan-import-type ReviewCase from AgentLessonReviewCaseService
+ * @phpstan-import-type ScoredCase from AgentLessonReviewCaseService
  *
  * @phpstan-type DiffFile array{path: string, is_comparable: bool, lines: list<array{type: 'same'|'added'|'removed', text: string}>}
  * @phpstan-type Reviewed array{entry: Proposal, summary: Summary, files: list<DiffFile>, block: ReviewBlockEnum|null}
@@ -59,6 +64,7 @@ final readonly class McpProposalReviewService
         private ProposalSummaryService $summaries,
         private ReviewEligibilityService $eligibility,
         private AgentLessonDecisionService $lessons,
+        private AgentLessonQueueService $lessonQueue,
     ) {}
 
     /**
@@ -111,23 +117,75 @@ final readonly class McpProposalReviewService
     }
 
     /**
-     * Open lesson drafts, oldest first, with their full text. One that the key or its creator cannot see
-     * in full is listed apart, without text, so the list agrees with the count and the browser.
+     * The useful drafts first. The snapshot keeps their order while access and eligibility change.
      *
      * @return array{lessons: list<array<string, mixed>>, undecidable: list<array<string, string>>, next_cursor: string|null}
      */
-    public function listLessons(McpReviewActorData $actor, ?string $cursor, int $limit): array
+    public function listLessons(McpReviewActorData $actor, AgentLessonQueueFiltersData $filters, ?string $cursor, int $limit): array
     {
-        $filters = [AgentLessonService::GROUP, null];
-        $ids = $this->visibleEntries($actor, $limit + 1, isLesson: true, after: $cursor === null ? null : $this->position($actor, $filters, $cursor));
-        $page = array_slice($ids, 0, $limit);
-        $lessons = $this->lessons($actor, $page);
+        $undecidable = [];
+        $queue = $this->lessonQueue->page('mcp:'.$actor->key->id, $filters, $cursor, max(1, $limit), function () use ($actor, &$undecidable): array {
+            $entries = [];
+            // The input to scoring is both readers' live view, never just the raw proposal table.
+            $this->openEntries($actor, isLesson: true)->select('id')->chunkById(self::MAX_PAGE, function ($chunk) use ($actor, &$entries, &$undecidable): void {
+                $ids = $this->access->visibleEntryIds($actor, array_values($chunk->pluck('id')->all()));
+                $read = $this->lessons($actor, $ids);
+                $entries += $read;
+                if (count($undecidable) < self::MAX_PAGE) {
+                    $undecidable = array_slice([...$undecidable, ...$this->undecidable($actor, array_values(array_diff($ids, array_keys($read))))], 0, self::MAX_PAGE);
+                }
+            });
+
+            return $entries;
+        }, fn (array $ids): array => $this->lessons($actor, $ids));
+
+        $lessons = [];
+        foreach ($queue['entries'] as $id => $entry) {
+            $details = $this->casePage($actor, $id, $entry['draft']['cases'], $this->reviewVersion($entry), null);
+            $lessons[] = [...$this->lesson($entry), ...$queue['ranks'][$id], 'case_previews' => $details['items'], 'case_cursor' => $details['next_cursor']];
+        }
+
+        return ['lessons' => $lessons, 'undecidable' => $undecidable, 'next_cursor' => $queue['next_cursor']];
+    }
+
+    /** @return array<string, mixed> */
+    public function caseDetails(McpReviewActorData $actor, string $proposalId, ?string $cursor): array
+    {
+        $reviewed = $this->lessons($actor, [$proposalId])[$proposalId]
+            ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'The lesson is not open in your review perimeter.');
+        $cases = $reviewed['draft']['cases'];
+        $version = $this->reviewVersion($reviewed);
+
+        return $this->casePage($actor, $proposalId, $cases, $version, $cursor);
+    }
+
+    /**
+     * @param  list<ScoredCase>  $cases
+     * @return array{proposal_id: string, review_version: string, items: list<ReviewCase>, next_cursor: string|null, trust: string}
+     */
+    private function casePage(McpReviewActorData $actor, string $id, array $cases, string $version, ?string $cursor): array
+    {
+        $offset = $cursor === null ? 0 : (int) $this->position($actor, [$id, $version], $cursor);
+        $next = $offset + AgentLessonQueueService::PREVIEW_CASES;
 
         return [
-            'lessons' => array_values(array_map($this->lesson(...), $lessons)),
-            'undecidable' => $this->undecidable($actor, array_values(array_diff($page, array_keys($lessons)))),
-            'next_cursor' => count($ids) > $limit ? $this->cursor($actor, $filters, $page[count($page) - 1]) : null,
+            'proposal_id' => $id,
+            'review_version' => $version,
+            'items' => AgentLessonReviewCaseService::forPreview(array_slice($cases, $offset, AgentLessonQueueService::PREVIEW_CASES)),
+            'next_cursor' => $next < count($cases) ? $this->cursor($actor, [$id, $version], (string) $next) : null,
+            'trust' => TrustLevelEnum::Untrusted->value,
         ];
+    }
+
+    /** @param ReviewedLesson $reviewed */
+    public function reviewVersion(array $reviewed): string
+    {
+        // A preview token covers exactly the information both readers can see.
+        $draft = $reviewed['draft'];
+
+        return hash_hmac('sha256', json_encode([
+            $reviewed['entry']->id, $draft['text'], AgentLessonReviewCaseService::forPreview($draft['cases']), $reviewed['block']->value ?? 'eligible',
+        ], JSON_THROW_ON_ERROR), config()->string('app.key'));
     }
 
     /**
@@ -178,7 +236,10 @@ final readonly class McpProposalReviewService
         $lessons = [];
         foreach ($entries as $entry) {
             if (isset($drafts[$entry->id], $personDrafts[$entry->id])) {
-                $lessons[$entry->id] = ['entry' => $entry, 'draft' => $drafts[$entry->id], 'block' => $blocks[$entry->id] ?? null];
+                $draft = $drafts[$entry->id];
+                $personCases = array_column($personDrafts[$entry->id]['cases'], null, 'task_item_id');
+                $draft['cases'] = array_values(array_filter($draft['cases'], static fn (array $case): bool => isset($personCases[$case['task_item_id']])));
+                $lessons[$entry->id] = ['entry' => $entry, 'draft' => $draft, 'block' => $blocks[$entry->id] ?? null];
             }
         }
 
@@ -197,8 +258,9 @@ final readonly class McpProposalReviewService
             'proposal_id' => $entry->id,
             'product_id' => $draft['lesson']->product_id,
             ...array_diff_key($draft['text'], ['scope' => true, 'evidence' => true]),
-            'evidence' => array_map(static fn (array $record): array => ['item_id' => $record['item_id'], 'title' => $record['title']], $draft['text']['evidence']),
+            'evidence' => $draft['text']['evidence'],
             'signal' => $draft['lesson']->draft_signal?->value,
+            'review_version' => $this->reviewVersion($reviewed),
             'can_approve' => $block === null,
             'blocked_reason' => $block?->value,
             'review_url' => route('review.proposals.show', $entry),

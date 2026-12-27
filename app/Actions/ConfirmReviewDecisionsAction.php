@@ -37,6 +37,7 @@ use App\Services\LessonReviewScopeService;
 use App\Services\Mcp\McpActingCredentialService;
 use App\Services\Mcp\McpAdminAccessService;
 use App\Services\Mcp\McpGapReviewService;
+use App\Services\Mcp\McpProposalReviewService;
 use App\Services\Mcp\McpReviewAccessService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\ReviewDecisionSetService;
@@ -218,18 +219,28 @@ final readonly class ConfirmReviewDecisionsAction
     {
         $proposalIds = array_values(array_filter(array_map(static fn (array $candidate): ?string => $candidate['entry']->proposal_id, $live)));
         $gapIds = array_values(array_filter(array_map(static fn (array $candidate): ?string => $candidate['entry']->gap_report_id, $live)));
+        $versioned = array_filter(array_column($live, 'entry'), static fn (ReviewDecisionEntry $entry): bool => $entry->lesson_review_version !== null);
         // Without a key, what the person can read is already in the live entries.
-        $readable = $actor === null ? [...$proposalIds, ...$gapIds] : $this->actors->forConsoleCredential($actor->key, fn (): array => [
-            // Every document of a batch, not only its entry.
-            ...$this->access->visibleEntryIds($actor, $proposalIds),
-            ...$this->gaps->visibleIds($actor, $gapIds),
-        ], $this->publishing->binding($actor->key));
+        [$readable, $versions] = $actor === null ? [[...$proposalIds, ...$gapIds], []] : $this->actors->forConsoleCredential(
+            $actor->key,
+            function () use ($actor, $proposalIds, $gapIds, $versioned): array {
+                $reviews = app(McpProposalReviewService::class);
+                $lessonIds = array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->proposal_id, $versioned)));
+
+                return [[
+                    ...$this->access->visibleEntryIds($actor, $proposalIds),
+                    ...$this->gaps->visibleIds($actor, $gapIds),
+                ], array_map($reviews->reviewVersion(...), $reviews->lessons($actor, $lessonIds))];
+            },
+            $this->publishing->binding($actor->key),
+        );
 
         $isStale = count($live) !== $set->entries_count;
         foreach ($live as ['entry' => $entry, 'block' => $block]) {
             // Everything an admin change depends on is in its digest.
             $isReadable = $entry->kind !== null || in_array($entry->proposal_id ?? $entry->gap_report_id, $readable, true);
-            $reason = $isReadable ? $block : ReviewBlockEnum::Changed;
+            $isCurrent = $entry->lesson_review_version === null || ($versions[$entry->proposal_id ?? ''] ?? null) === $entry->lesson_review_version;
+            $reason = $isReadable && $isCurrent ? $block : ReviewBlockEnum::Changed;
             $isTicked = in_array($entry->id, array_map(static fn (array $candidate): string => $candidate['entry']->id, $ticked), true);
             // Without its proposer's access an entry is refused on its own and the others go through.
             if ($reason !== null && ! $reason->isProposerGone() && ($isTicked || $reason === ReviewBlockEnum::Changed)) {

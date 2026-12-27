@@ -16,8 +16,9 @@ final readonly class StoreReviewDecisionSetAction
      * @param  array<string, mixed>  $attributes  The scope, the person and where the set was prepared.
      * @param  non-empty-list<ReviewDecisionData>  $decisions
      * @param  array<string, string>  $digests  By proposal or gap ID.
+     * @param  array<string, string>  $versions  Agent-visible lesson preview versions, by proposal ID.
      */
-    public function execute(array $attributes, #[\SensitiveParameter] array $decisions, array $digests): ReviewDecisionSet
+    public function execute(array $attributes, #[\SensitiveParameter] array $decisions, array $digests, array $versions = []): ReviewDecisionSet
     {
         $set = (new ReviewDecisionSet)->forceFill([
             ...$attributes,
@@ -37,6 +38,7 @@ final readonly class StoreReviewDecisionSetAction
             'decision' => $decision->decision,
             'note' => $decision->note,
             'is_marked_removing_check' => $decision->isMarkedRemovingCheck ?: null,
+            'lesson_review_version' => $versions[$decision->proposalId ?? ''] ?? null,
             'digest' => $digests[$decision->proposalId ?? $decision->gapId ?? ''],
         ], $decisions, array_keys($decisions)));
 

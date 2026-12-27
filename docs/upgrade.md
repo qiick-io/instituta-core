@@ -107,6 +107,12 @@ Two rules now apply to every lesson. The person who issued the submitting key ca
 
 Duplicate signatures use `APP_KEY`. After a key rotation, a repeated report opens a new draft instead of being counted on the old one.
 
+## Canonical lesson drafts
+
+Take a database snapshot before running the normal upgrade. The migration adds nullable proposal links, case metadata and review evidence binding. Existing drafts and published lessons keep their IDs.
+
+After migration, run `php artisan instituta:backfill-lesson-cases`. Follow its `--after` cursor until it reports completion. A batch can be rerun after an interruption. Only readable, exact and unexpired legacy drafts with attributable tasks are linked. The original IDs and submission receipts stay available for authorised links and retries. Conflicting and unverifiable drafts remain available for individual review. Backfilled origin cases retain the draft’s known evidence pins. Unknown legacy pins and signals stay unset. Refresh any open lesson decision previews after upgrading.
+
 ## Agent lessons on by default
 
 From this version capture, recall and all four draft signals are on for every product, with 3 automatic drafts a day, and products follow the defaults of their client and organisation. A person still approves every lesson before an agent receives it, in every publishing mode.

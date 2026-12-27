@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Brain;
 
+use App\Data\AgentLessonQueueFiltersData;
 use App\Enums\ProposalRiskEnum;
 use App\Enums\ProposalStatusEnum;
 use Illuminate\Foundation\Http\FormRequest;
@@ -30,6 +31,8 @@ final class IndexBrainProposalsRequest extends FormRequest
             'status' => ['nullable', 'string', 'max:32'],
             'search' => ['nullable', 'string'],
             'risk' => ['nullable', 'string', 'max:32'],
+            ...AgentLessonQueueFiltersData::rules(),
+            'lesson_cursor' => ['nullable', 'string', 'max:2048'],
             'type' => ['nullable', 'string', 'max:32'],
         ];
     }
@@ -56,6 +59,11 @@ final class IndexBrainProposalsRequest extends FormRequest
             'change' => false,
             default => null,
         };
+    }
+
+    public function lessonQueueFilters(): AgentLessonQueueFiltersData
+    {
+        return AgentLessonQueueFiltersData::fromInput($this->validated());
     }
 
     /** Risk describes a waiting change, so the filter applies to open proposals only. */

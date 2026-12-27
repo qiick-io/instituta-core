@@ -77,6 +77,8 @@ passwords found in known data breaches** in Settings → Authentication & securi
 the first five characters of a new password's SHA-1 hash (k-anonymity range request, padded),
 never the password, the full hash or the account.
 
+Lesson occurrences can also hold case-level pinned revisions and a reported signal. Approved lessons retain a digest of the case evidence reviewed. Changed or erased case evidence invalidates the approval. Recall checks the recipient’s access to the lesson’s own evidence and origin task.
+
 ## Records of processing
 
 The GDPR Art. 30 record the operator, as controller, copies into their own. Instituta describes

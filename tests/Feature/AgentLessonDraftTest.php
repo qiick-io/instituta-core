@@ -240,9 +240,10 @@ it('screens signal drafts and never publishes them, even with a publishing key i
 
 it('counts one task once and one more task as a second occurrence of the same draft', function (): void {
     $first = submittedDraft();
-    // Another worker on the same task, with its own key and trivial wording differences.
-    submitDraft(['what_happened' => 'The draft omitted the  eligibility condition', 'occurrence_ref' => 'tasks/TICKET-1.md', 'signal' => 'failed_test'], draftKey($this->product))
-        ->assertJsonPath('result.structuredContent.id', $first->proposal_id);
+    // Another worker on the same task with its own key and a different reference.
+    submitDraft(['occurrence_ref' => 'tasks/TICKET-1.md', 'signal' => 'failed_test'], draftKey($this->product))
+        ->assertJsonPath('result.structuredContent.id', $first->proposal_id)
+        ->assertJsonPath('result.structuredContent.case_result', 'already_recorded');
     $this->assertDatabaseCount('agent_lesson_occurrences', 1);
     submitDraft(['occurrence_ref' => 'TICKET-2'])->assertJsonPath('result.structuredContent.id', $first->proposal_id);
     $this->assertDatabaseCount('agent_lesson_occurrences', 2);
@@ -256,19 +257,61 @@ it('counts one task once and one more task as a second occurrence of the same dr
     expect(submittedDraft(['occurrence_ref' => 'TICKET-2'])->id)->not->toBe($first->id);
 });
 
-it('requires pinned evidence for automatic drafts and keeps different pin sets separate', function (): void {
+it('keeps distinct pins on their cases and leaves near matches separate', function (): void {
     submitDraft(['evidence' => []])->assertJsonPath('result.isError', true)->assertSee('[validation_failed]', false);
     $original = submittedDraft();
     $source = Source::query()->where('product_id', $this->product->id)->sole();
     $secondPin = LessonEvidenceFixture::create($source, 'tasks/second-evidence.md');
     $thirdPin = LessonEvidenceFixture::create($source, 'tasks/third-evidence.md');
-    $different = submittedDraft(['occurrence_ref' => 'TICKET-2', 'evidence' => [$secondPin, $thirdPin]]);
 
-    expect($different->id)->not->toBe($original->id)->and($different->content_signature)->toBe($original->content_signature);
-    submitDraft(['occurrence_ref' => 'TICKET-1', 'evidence' => [$thirdPin, $secondPin]])
-        ->assertJsonPath('result.structuredContent.id', $different->proposal_id);
-    expect(DB::table('agent_lesson_occurrences')->where('lesson_id', $original->id)->count())->toBe(1)
-        ->and(DB::table('agent_lesson_occurrences')->where('lesson_id', $different->id)->count())->toBe(2);
+    submitDraft(['occurrence_ref' => 'TICKET-2', 'evidence' => [$secondPin, $thirdPin], 'signal' => 'failed_test'])
+        ->assertJsonPath('result.structuredContent.id', $original->proposal_id)
+        ->assertJsonPath('result.structuredContent.case_result', 'added');
+    submitDraft(['occurrence_ref' => 'TICKET-2', 'evidence' => [$thirdPin, $secondPin]])
+        ->assertJsonPath('result.structuredContent.case_result', 'already_recorded');
+    $case = DB::table('agent_lesson_occurrences')->where('lesson_id', $original->id)->where('is_origin', false)->sole();
+    expect(json_decode($case->evidence, true))->toBe([$secondPin, $thirdPin])->and($case->signal)->toBe('failed_test');
+    expect($original->refresh()->evidence)->not->toBe([$secondPin, $thirdPin]);
+
+    $nearMatch = submittedDraft(['what_happened' => 'The draft omitted the eligibility condition!']);
+    expect($nearMatch->id)->not->toBe($original->id)->and($nearMatch->content_signature)->toBe($original->content_signature);
+});
+
+it('resumes the legacy draft backfill and preserves both the old proposal ID and the original case pins', function (): void {
+    $this->freezeSecond();
+    $first = submittedDraft();
+    $firstProposal = Proposal::query()->findOrFail($first->proposal_id);
+    $this->travel(1)->second();
+    $aliasId = (string) Str::uuid7();
+    $alias = $firstProposal->replicate()->forceFill([
+        'stable_key' => $aliasId, 'path' => AgentLessonService::path($aliasId), 'lesson_case_result' => null,
+    ]);
+    $alias->save();
+    $aliasPin = LessonEvidenceFixture::create(Source::query()->where('product_id', $this->product->id)->sole(), 'tasks/alias-evidence.md');
+    $first->replicate()->forceFill(['id' => $aliasId, 'proposal_id' => $alias->id, 'evidence' => [$aliasPin]])->save();
+    DB::table('agent_lesson_occurrences')->insert([
+        'lesson_id' => $aliasId, 'task_item_id' => Item::query()->where('stable_key', 'TICKET-2')->sole()->id,
+        'is_origin' => true,
+    ]);
+    Proposal::query()->whereKey($firstProposal->id)->update(['lesson_case_result' => null]);
+    // Recreate the prior schema around real draft rows, then exercise the additive upgrade.
+    $migration = require database_path('migrations/2026_12_27_100000_add_canonical_lesson_cases.php');
+    $migration->down();
+    $migration->up();
+    expect($first->refresh()->evidence)->not->toBeEmpty();
+    $this->artisan('instituta:backfill-lesson-cases', ['--batch' => 1])
+        ->expectsOutput('Merged 0 drafts. Resume with --after='.$firstProposal->id.'.')->assertSuccessful();
+    $this->artisan('instituta:backfill-lesson-cases', ['--batch' => 1, '--after' => $firstProposal->id])
+        ->expectsOutput('Merged 1 drafts. Backfill complete.')->assertSuccessful();
+    $this->artisan('instituta:backfill-lesson-cases')->expectsOutput('Merged 0 drafts. Backfill complete.')->assertSuccessful();
+
+    expect($alias->refresh()->canonical_proposal_id)->toBe($firstProposal->id);
+    $case = DB::table('agent_lesson_occurrences')->where('lesson_id', $first->id)->where('is_origin', false)->sole();
+    expect(json_decode($case->evidence, true))->toBe([$aliasPin])->and($case->signal)->toBeNull();
+    draftReviewSession();
+    $this->get(route('review.proposals.show', $alias))->assertRedirect(route('review.proposals.show', $firstProposal));
+    $this->get(route('review.proposals.index', ['type' => 'lesson']))->assertInertia(fn (Assert $page) => $page
+        ->has('proposals', 1)->where('proposals.0.id', $firstProposal->id)->where('proposals.0.queue_rank.case_count', 2)->etc());
 });
 
 it('withholds approval when the reviewer can read the original task but its evidence has changed', function (): void {

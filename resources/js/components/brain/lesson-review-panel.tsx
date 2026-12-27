@@ -19,6 +19,7 @@ import {
     LessonAccount,
     LessonFactGrid,
     LessonRecords,
+    LessonCases,
     LessonTakeaway,
     useLessonFacts,
     type LessonFact,
@@ -394,6 +395,7 @@ export function LessonReviewPanel({
                             {t('brain.proposals.lesson.taskRecords')}
                         </h2>
                         <LessonRecords evidence={lesson.evidence} />
+                        <LessonCases cases={lesson.cases} />
                         {group && group.occurrence_count > 0 ? (
                             <p className="text-xs text-muted-foreground">
                                 {t('brain.proposals.lesson.occurrences', {
