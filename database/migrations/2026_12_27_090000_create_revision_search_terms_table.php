@@ -25,19 +25,16 @@ return new class extends Migration
             $table->primary(['term', 'item_revision_id']);
         });
 
-        Schema::create('revision_search_index_status', function (Blueprint $table): void {
-            $table->unsignedTinyInteger('id')->primary();
-            $table->boolean('ready')->default(false);
-            $table->uuid('last_revision_id')->nullable();
+        // A revision's words are complete only when its mark exists. Unmarked revisions, from a failed
+        // write, an older release or before the backfill, are scanned by pinned search.
+        Schema::create('revision_search_marks', function (Blueprint $table): void {
+            $table->foreignUuid('item_revision_id')->primary()->constrained('item_revisions')->cascadeOnDelete();
         });
-
-        // Existing revisions wait for instituta:index-revision-search. Until then pinned search scans them.
-        DB::table('revision_search_index_status')->insert(['id' => 1, 'ready' => ! DB::table('item_revisions')->exists()]);
     }
 
     public function down(): void
     {
-        Schema::dropIfExists('revision_search_index_status');
+        Schema::dropIfExists('revision_search_marks');
         Schema::dropIfExists('revision_search_terms');
     }
 };

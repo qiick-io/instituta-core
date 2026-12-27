@@ -7,18 +7,24 @@ namespace App\Services;
 use App\Brain\Data\SearchQueryData;
 use App\Models\ItemRevision;
 use Closure;
+use Illuminate\Database\DetectsConcurrencyErrors;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Collection;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Sleep;
 use RuntimeException;
+use Throwable;
 
 /**
  * Word prefixes of immutable revisions. Pinned search uses them only to skip revisions that
- * cannot match: the caller's authorized revision query still decides what is returned.
+ * cannot match: the caller's authorized revision query still decides what is returned. A
+ * revision without a completeness mark is always scanned, so a missing or partial entry only
+ * costs time.
  */
 final readonly class RevisionSearchIndexService
 {
-    private const int INDEX_STATUS_ID = 1;
+    use DetectsConcurrencyErrors;
 
     /** Longer words are stored and probed by their first characters, which only widens the candidates. */
     private const int MAX_TERM_LENGTH = 64;
@@ -27,48 +33,53 @@ final readonly class RevisionSearchIndexService
 
     private const int INSERT_BATCH_SIZE = 500;
 
-    public function __construct(private VaultSnapshotService $snapshots) {}
+    private const int PRESSURE_PAUSE_SECONDS = 5;
 
-    /** True once every revision has its words, so a pinned search may skip the others. */
-    public function isReady(): bool
-    {
-        return (bool) $this->status()->value('ready');
-    }
+    public function __construct(private VaultSnapshotService $snapshots, private SourceWritePressureService $pressure) {}
 
+    /**
+     * Write the words and then the mark in one short transaction. Inside a publication it runs
+     * in a savepoint, so a failure leaves the revision unmarked and the publication intact.
+     */
     public function index(ItemRevision $revision): void
     {
-        if (! is_array($revision->metadata['item'] ?? null)) {
-            // Snapshot reads cannot hydrate a revision without item metadata, so it has no words to find.
+        $rows = $this->rows($revision);
+        if ($rows === null) {
             return;
         }
 
-        // Snapshot hydration reads stored values, which Eloquent syncs only after the created event.
-        // The trust level does not affect the words, so the revision is read without the source.
-        $item = $this->snapshots->item($revision->newFromBuilder([...$revision->getAttributes(), SourceTrustService::CURRENT_LEVEL_ATTRIBUTE => null]), shouldLoadDetails: false);
-        $words = [];
-        foreach ($item->sections as $section) {
-            foreach ([...SearchQueryData::words($item->title.' '.$section->heading), ...SearchQueryData::words($section->body)] as $word) {
-                $words[mb_substr($word, 0, self::MAX_TERM_LENGTH)] = true;
-            }
-        }
+        try {
+            DB::transaction(function () use ($revision, $rows): void {
+                foreach (array_chunk($rows, self::INSERT_BATCH_SIZE) as $chunk) {
+                    DB::table('revision_search_terms')->insertOrIgnore($chunk);
+                }
 
-        foreach (array_chunk(array_keys($words), self::INSERT_BATCH_SIZE) as $chunk) {
-            DB::table('revision_search_terms')->insertOrIgnore(array_map(
-                static fn (int|string $term): array => ['term' => (string) $term, 'item_revision_id' => $revision->id],
-                $chunk,
-            ));
+                DB::table('revision_search_marks')->insertOrIgnore(['item_revision_id' => $revision->id]);
+            });
+        } catch (QueryException $exception) {
+            // A deadlock has already rolled back the caller's whole transaction, which must not continue.
+            if (DB::transactionLevel() > 0 && $this->causedByConcurrencyError($exception)) {
+                throw $exception;
+            }
+
+            report($exception);
         }
     }
 
     /**
-     * Revision IDs with a word that starts with one of these query features.
+     * Keep revisions with a word that starts with one of these query features, and every
+     * revision whose words are not known to be complete.
      *
+     * @template TModel of ItemRevision
+     *
+     * @param  EloquentBuilder<TModel>  $revisions
      * @param  list<string>  $terms  Query features from SearchQueryData.
+     * @return EloquentBuilder<TModel>
      */
-    public function candidates(array $terms): Builder
+    public function narrow(EloquentBuilder $revisions, array $terms): EloquentBuilder
     {
-        $candidates = DB::table('revision_search_terms')->select('item_revision_id');
-        $candidates->where(function (Builder $ranges) use ($terms): void {
+        $id = $revisions->qualifyColumn('id');
+        $candidates = DB::table('revision_search_terms')->select('item_revision_id')->where(function (Builder $ranges) use ($terms): void {
             foreach (SearchQueryData::wordPrefixes($terms) as $prefix) {
                 $prefix = mb_substr($prefix, 0, self::MAX_TERM_LENGTH);
                 $upper = self::successor($prefix);
@@ -78,48 +89,76 @@ final readonly class RevisionSearchIndexService
             }
         });
 
-        return $candidates;
+        return $revisions->where(fn (EloquentBuilder $narrowed) => $narrowed->whereIn($id, $candidates)
+            ->orWhereNotExists(fn (Builder $mark): Builder => $mark->from('revision_search_marks')->whereColumn('revision_search_marks.item_revision_id', $id)));
     }
 
     /**
-     * Resume after the last completed batch. Writes and the observer both skip existing rows,
-     * so a revision published during the backfill is never lost or duplicated.
+     * Index every unmarked revision. Rerunning it after an interruption, a failed write or a
+     * rollback to a release without the index completes what is missing. Words are prepared
+     * outside any transaction, each revision commits on its own, and the run pauses while
+     * MySQL is under write pressure.
      *
      * @param  (Closure(int): void)|null  $progress
      */
-    public function rebuild(?Closure $progress = null): bool
+    public function backfill(?Closure $progress = null): int
     {
-        return $this->withBackfillLock(function () use ($progress): bool {
-            $status = $this->status()->first(['ready', 'last_revision_id']);
-            if ((bool) ($status->ready ?? false)) {
-                return false;
+        return $this->withBackfillLock(function () use ($progress): int {
+            $indexed = 0;
+            $after = null;
+            while (true) {
+                $ids = DB::table('item_revisions')->useWritePdo()
+                    ->whereNotExists(fn (Builder $mark): Builder => $mark->from('revision_search_marks')->whereColumn('revision_search_marks.item_revision_id', 'item_revisions.id'))
+                    ->when($after !== null, fn (Builder $query): Builder => $query->where('id', '>', $after))
+                    ->orderBy('id')->limit(self::BACKFILL_BATCH_SIZE)->pluck('id')->all();
+                if ($ids === []) {
+                    return $indexed;
+                }
+
+                while ($this->pressure->isUnderPressure()) {
+                    Sleep::for(self::PRESSURE_PAUSE_SECONDS)->seconds();
+                }
+
+                $revisions = ItemRevision::query()->useWritePdo()->whereKey($ids)->orderBy('id')
+                    ->get(['id', 'item_id', 'path', 'metadata', 'native_markdown', 'organisation_id', 'company_id', 'product_id', 'visibility']);
+                foreach ($revisions as $revision) {
+                    // A revision deleted meanwhile fails its foreign key and is skipped.
+                    $this->index($revision);
+                }
+
+                $after = (string) end($ids);
+                $indexed += $revisions->count();
+                $progress?->__invoke($revisions->count());
             }
-
-            $revisions = ItemRevision::query()->useWritePdo()->select(['id', 'item_id', 'path', 'metadata', 'native_markdown', 'organisation_id', 'company_id', 'product_id', 'visibility']);
-            if (is_string($status?->last_revision_id)) {
-                $revisions->where('id', '>', $status->last_revision_id);
-            }
-
-            $revisions->chunkById(self::BACKFILL_BATCH_SIZE, function (Collection $batch) use ($progress): void {
-                DB::transaction(function () use ($batch): void {
-                    // Hold the batch so history pruning cannot delete a revision between read and insert.
-                    $locked = ItemRevision::query()->whereKey($batch->modelKeys())->sharedLock()->pluck('id')->flip();
-                    foreach ($batch as $revision) {
-                        if ($locked->has($revision->id)) {
-                            $this->index($revision);
-                        }
-                    }
-
-                    $this->status()->update(['last_revision_id' => $batch->last()?->getKey()]);
-                });
-
-                $progress?->__invoke($batch->count());
-            });
-
-            $this->status()->update(['ready' => true, 'last_revision_id' => null]);
-
-            return true;
         });
+    }
+
+    /** @return list<array{term: string, item_revision_id: string}>|null Null when the revision cannot be read. */
+    private function rows(ItemRevision $revision): ?array
+    {
+        if (! is_array($revision->metadata['item'] ?? null)) {
+            // Snapshot reads cannot hydrate a revision without item metadata, so it has no words to find.
+            return [];
+        }
+
+        try {
+            // Snapshot hydration reads stored values, which Eloquent syncs only after the created event.
+            // The trust level does not affect the words, so the revision is read without the source.
+            $item = $this->snapshots->item($revision->newFromBuilder([...$revision->getAttributes(), SourceTrustService::CURRENT_LEVEL_ATTRIBUTE => null]), shouldLoadDetails: false);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
+
+        $words = [];
+        foreach ($item->sections as $section) {
+            foreach ([...SearchQueryData::words($item->title.' '.$section->heading), ...SearchQueryData::words($section->body)] as $word) {
+                $words[mb_substr($word, 0, self::MAX_TERM_LENGTH)] = true;
+            }
+        }
+
+        return array_map(static fn (int|string $term): array => ['term' => (string) $term, 'item_revision_id' => $revision->id], array_keys($words));
     }
 
     /** The smallest string after every string that starts with the prefix, in code point order. */
@@ -138,11 +177,6 @@ final readonly class RevisionSearchIndexService
         return null;
     }
 
-    private function status(): Builder
-    {
-        return DB::table('revision_search_index_status')->useWritePdo()->where('id', self::INDEX_STATUS_ID);
-    }
-
     /**
      * @template TResult
      *
@@ -159,7 +193,7 @@ final readonly class RevisionSearchIndexService
         $name = hash('sha256', 'instituta:revision-search:'.$connection->getDatabaseName());
         $lock = $connection->selectOne('SELECT GET_LOCK(?, 0) AS acquired', [$name], false);
         if ((int) ($lock->acquired ?? 0) !== 1) {
-            throw new RuntimeException('The revision search index is already being rebuilt.');
+            throw new RuntimeException('The revision search index is already being backfilled.');
         }
 
         try {

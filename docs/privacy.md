@@ -169,7 +169,7 @@ Lesson delivery metadata supports aggregate effectiveness measures by product an
 
 `item_revisions` includes the revision reference and the subject's submitted edits when a source sync verifies that a proposal was incorporated. Unchanged text from other contributors stays in the organisation's corpus. Git author claims alone do not establish an Instituta account's authorship.
 
-Historical revision content is removed with an erased source. The revision word index (`revision_search_terms`) holds the distinct words of each revision for pinned search and is deleted with its revision. Vault labels and source commit identifiers may remain for change-feed continuity. The labels are organisation-wide and their sequence can reveal that indexing occurred.
+Historical revision content is removed with an erased source. The revision word index (`revision_search_terms` and `revision_search_marks`) holds the distinct words of each revision for pinned search and is deleted with its revision. Vault labels and source commit identifiers may remain for change-feed continuity. The labels are organisation-wide and their sequence can reveal that indexing occurred.
 
 Left out, and why:
 

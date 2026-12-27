@@ -7,7 +7,7 @@ namespace App\Console\Commands;
 use App\Services\RevisionSearchIndexService;
 use Illuminate\Console\Command;
 
-/** Backfills the words of revisions published before the index existed. Safe to stop and rerun. */
+/** Indexes every revision without complete words: older revisions, failed writes and those of a rolled-back release. Safe to stop and rerun. */
 final class IndexRevisionSearchCommand extends Command
 {
     protected $signature = 'instituta:index-revision-search';
@@ -16,12 +16,8 @@ final class IndexRevisionSearchCommand extends Command
 
     public function handle(RevisionSearchIndexService $index): int
     {
-        $total = 0;
-        $hasRebuilt = $index->rebuild(function (int $count) use (&$total): void {
-            $total += $count;
-            $this->line("Indexed {$total} revisions.");
-        });
-        $this->info($hasRebuilt ? 'Revision search index ready.' : 'Revision search index is already ready.');
+        $total = $index->backfill(fn (int $count) => $this->line("Indexed {$count} revisions."));
+        $this->info("Revision search index complete: {$total} revisions indexed in this run.");
 
         return self::SUCCESS;
     }

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\RemoveSourceAction;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
@@ -14,8 +15,11 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
+use App\Services\SourceWritePressureService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Sleep;
 
 /** Pinned search narrows revisions with the word index and must rank exactly like the full scan. */
 beforeEach(function (): void {
@@ -48,25 +52,30 @@ afterEach(function (): void {
     File::deleteDirectory($this->brainPath);
 });
 
+function pinnedAnswers(string $session, string $q): array
+{
+    return [
+        test()->getJson('/api/v1/search?'.http_build_query(['scope' => test()->organisation->id, 'q' => $q, 'session' => $session]), test()->headers)->assertOk()->json('results'),
+        test()->getJson('/api/v1/context?'.http_build_query(['scope' => test()->organisation->id, 'q' => $q, 'session' => $session]), test()->headers)->assertOk()->json('sections'),
+    ];
+}
+
 it('returns the same pinned search and context answers as the full revision scan', function (): void {
     config(['api.default_rate_limit_per_minute' => 1000, 'instituta.mcp.rate_limit_per_minute' => 1000]);
     $session = $this->getJson('/api/v1/context?scope='.$this->organisation->id.'&q=teal', $this->headers)->assertOk()->json('session');
-    expect(DB::table('revision_search_index_status')->value('ready'))->toBeTruthy()
+    expect(DB::table('revision_search_marks')->count())->toBe(ItemRevision::query()->count())
         ->and(DB::table('revision_search_terms')->where('term', 'teal')->count())->toBeGreaterThan(0);
 
     $queries = ['teal', 'pipe', 'deploy', 'supercal', 'engin', 'policies', 'company policy', 'on-call rotation', 'retry', 'strasse', 'Ŝtraße', 'deployed rollback',
         'supercalifragilistic', str_repeat('x', 70), 'how to', 'the', 'nothing-matches-zzz', 'EU hosting retention'];
-    $answers = static fn (bool $isReady, string $q): array => [
-        test()->getJson('/api/v1/search?'.http_build_query(['scope' => test()->organisation->id, 'q' => $q, 'session' => $session]), test()->headers)->assertOk()->json('results'),
-        test()->getJson('/api/v1/context?'.http_build_query(['scope' => test()->organisation->id, 'q' => $q, 'session' => $session]), test()->headers)->assertOk()->json('sections'),
-    ];
 
     $matched = 0;
     foreach ($queries as $q) {
-        DB::table('revision_search_index_status')->update(['ready' => false]);
-        $scanned = $answers(false, $q);
-        DB::table('revision_search_index_status')->update(['ready' => true]);
-        $indexed = $answers(true, $q);
+        // Without marks every revision is scanned, exactly as before the index.
+        DB::table('revision_search_marks')->delete();
+        $scanned = pinnedAnswers($session, $q);
+        $this->artisan('instituta:index-revision-search')->assertSuccessful();
+        $indexed = pinnedAnswers($session, $q);
 
         expect($indexed)->toBe($scanned, $q);
         $matched += (int) ($scanned[0] !== []);
@@ -92,6 +101,42 @@ it('narrows pinned search to revisions with a matching word', function (): void 
     expect(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'revision_search_terms')))->not->toBeEmpty();
 });
 
+it('scans revisions written without complete words, as after a rollback, until the backfill completes them', function (): void {
+    $session = $this->getJson('/api/v1/context?scope='.$this->organisation->id.'&q=teal', $this->headers)->assertOk()->json('session');
+    $hosting = ItemRevision::query()->where('stable_key', 'decisions/hosting')->sole();
+    // An older release or a failed write leaves no words, or only some, and no mark.
+    DB::table('revision_search_terms')->where('item_revision_id', $hosting->id)->where('term', '!=', 'we')->delete();
+    DB::table('revision_search_marks')->where('item_revision_id', $hosting->id)->delete();
+
+    $this->getJson('/api/v1/search?'.http_build_query(['scope' => $this->organisation->id, 'q' => 'hosting', 'session' => $session]), $this->headers)
+        ->assertOk()->assertJsonPath('results.0.title', 'Hosting decision');
+
+    $this->artisan('instituta:index-revision-search')->expectsOutputToContain('1 revisions indexed')->assertSuccessful();
+    expect(DB::table('revision_search_marks')->where('item_revision_id', $hosting->id)->exists())->toBeTrue()
+        ->and(DB::table('revision_search_terms')->where('item_revision_id', $hosting->id)->where('term', 'hosting')->exists())->toBeTrue();
+    $this->artisan('instituta:index-revision-search')->expectsOutputToContain('0 revisions indexed')->assertSuccessful();
+});
+
+it('keeps a publication when its words cannot be written', function (): void {
+    if (DB::getDriverName() === 'mysql') {
+        $this->markTestSkipped('MySQL commits DDL, which would end the test transaction.');
+    }
+
+    Schema::rename('revision_search_terms', 'revision_search_terms_away');
+    File::put($this->brainPath.'/decisions/hosting.md', "---\ntitle: Hosting decision\narea: decisions\n---\n\n# Hosting decision\n\n## Why\n\nWe host the brain on quokka servers.\n");
+    app(SourceSyncService::class)->sync($this->source->fresh());
+    Schema::rename('revision_search_terms_away', 'revision_search_terms');
+
+    $revision = ItemRevision::query()->where('stable_key', 'decisions/hosting')->latest('id')->first();
+    expect($this->source->fresh()->sync_status->value ?? $this->source->fresh()->sync_status)->not->toBe('failed')
+        ->and($revision?->getRawOriginal('metadata'))->toContain('quokka')
+        ->and(DB::table('revision_search_marks')->where('item_revision_id', $revision?->id)->exists())->toBeFalse();
+
+    $session = $this->getJson('/api/v1/context?scope='.$this->organisation->id.'&q=teal', $this->headers)->assertOk()->json('session');
+    $this->getJson('/api/v1/search?'.http_build_query(['scope' => $this->organisation->id, 'q' => 'quokka', 'session' => $session]), $this->headers)
+        ->assertOk()->assertJsonPath('results.0.title', 'Hosting decision');
+});
+
 it('indexes native revisions from their markdown', function (): void {
     $item = Item::factory()->create([
         'source_id' => $this->source->id,
@@ -111,29 +156,29 @@ it('indexes native revisions from their markdown', function (): void {
     ]);
 
     expect(DB::table('revision_search_terms')->where('item_revision_id', $revision->id)->pluck('term')->all())
-        ->toContain('native', 'zebra', 'crossing', 'quokkas', 'wander');
-
-    $revision->delete();
-    expect(DB::table('revision_search_terms')->where('item_revision_id', $revision->id)->exists())->toBeFalse();
+        ->toContain('native', 'zebra', 'crossing', 'quokkas', 'wander')
+        ->and(DB::table('revision_search_marks')->where('item_revision_id', $revision->id)->exists())->toBeTrue();
 });
 
-it('backfills existing revisions from the last checkpoint', function (): void {
-    $revisionIds = ItemRevision::query()->orderBy('id')->pluck('id')->all();
-    $expected = DB::table('revision_search_terms')->count();
-    expect(count($revisionIds))->toBeGreaterThan(2)->and($expected)->toBeGreaterThan(0);
+it('erases the words of revisions with their source', function (): void {
+    $revisionIds = ItemRevision::query()->where('source_id', $this->source->id)->pluck('id')->all();
+    expect(DB::table('revision_search_terms')->whereIn('item_revision_id', $revisionIds)->exists())->toBeTrue();
 
-    DB::table('revision_search_terms')->delete();
-    DB::table('revision_search_index_status')->update(['ready' => false, 'last_revision_id' => $revisionIds[0]]);
+    app(RemoveSourceAction::class)->execute($this->source);
+
+    expect(DB::table('revision_search_terms')->whereIn('item_revision_id', $revisionIds)->exists())->toBeFalse()
+        ->and(DB::table('revision_search_marks')->whereIn('item_revision_id', $revisionIds)->exists())->toBeFalse();
+});
+
+it('pauses the backfill while the database is under write pressure', function (): void {
+    DB::table('revision_search_marks')->delete();
+    Sleep::fake();
+    $pressure = Mockery::mock(SourceWritePressureService::class);
+    $pressure->shouldReceive('isUnderPressure')->andReturn(true, false);
+    app()->instance(SourceWritePressureService::class, $pressure);
+
     $this->artisan('instituta:index-revision-search')->assertSuccessful();
 
-    expect(DB::table('revision_search_terms')->where('item_revision_id', $revisionIds[0])->exists())->toBeFalse()
-        ->and(DB::table('revision_search_terms')->where('item_revision_id', $revisionIds[1])->exists())->toBeTrue()
-        ->and(DB::table('revision_search_index_status')->first(['ready', 'last_revision_id']))
-        ->toEqual((object) ['ready' => 1, 'last_revision_id' => null]);
-
-    DB::table('revision_search_index_status')->update(['ready' => false]);
-    $this->artisan('instituta:index-revision-search')->assertSuccessful();
-    expect(DB::table('revision_search_terms')->count())->toBe($expected);
-
-    $this->artisan('instituta:index-revision-search')->expectsOutputToContain('already ready')->assertSuccessful();
+    Sleep::assertSleptTimes(1);
+    expect(DB::table('revision_search_marks')->count())->toBe(ItemRevision::query()->count());
 });
