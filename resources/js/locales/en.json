@@ -2038,6 +2038,10 @@
                 "promoted_to_rule": "Lesson replaced by a rule",
                 "fixed_at_source": "Lesson closed, fixed at the source"
             },
+            "document": {
+                "uploaded": "Document uploaded",
+                "upload_rejected": "Document upload refused"
+            },
             "proposal": {
                 "accepted": "Proposal accepted",
                 "opened": "Proposal opened",

@@ -209,6 +209,9 @@ final class ProposeBrainChangeAction
                 $this->screening->assertSafe([$path]);
             }
 
+            if ($payload->ingestMetadata !== null && ! $isNative) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Uploaded documents can only replace native items.');
+            }
             if ($payload->nativeMetadata() !== null && (! $isNative || ! $isCreate)) {
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Type, trust, severity and summary are allowed on native creates only.');
             }
@@ -271,6 +274,7 @@ final class ProposeBrainChangeAction
                 'oauth_client_id' => $apiKey?->oauth_client_id,
                 'body' => $payload->body,
                 'frontmatter_changes' => $isNative ? $payload->nativeMetadata() : $payload->frontmatterChanges,
+                'ingest_metadata' => $payload->ingestMetadata,
                 'base_revision_id' => $isNative && ! $isCreate ? $payload->baseRevisionId : null,
                 'restore_revision_id' => $payload->restoreRevisionId,
                 'base_content_hash' => $base['base_content_hash'] ?? null,

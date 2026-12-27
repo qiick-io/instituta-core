@@ -228,3 +228,13 @@ A typed `summary` on a new native rule or decision becomes the statement agents 
 ## Managed exports in source repositories
 
 A repository can be both a source and an export destination. The reader pairs each closing marker with the latest opening marker and strips complete managed blocks before extracting metadata, sections, search text and links, even from an authoritative source. Screening still runs on the original file. The base hash covers the original bytes so a block-only change still invalidates a whole-file proposal. Before any proposal write or Git commit, materialisation checks that every managed block is preserved byte for byte and that standalone marker lines, including unpaired markers, stay intact. A section proposal can replace the visible text while retaining the blocks in that section. An agent with its own Git access can still change a block through the repository's review process.
+
+## Uploading documents
+
+| Threat | Control | What remains |
+| --- | --- | --- |
+| A crafted file exhausts memory or CPU | Only Markdown and text are read, at most 20 MiB per file and 64 KiB of stored text. 20 uploads a minute per person. PDF and Office files are refused before any parsing | None known |
+| A file name escapes a folder | Nothing is written to disk from the file. The stored path is a slug of the file name under `uploads/`, checked like every native path | None known |
+| File text steers agents or claims authority (prompt injection) | The text is stored as untrusted Markdown, so agents receive it as Evidence only, quoted with its source and trust label. Frontmatter in the file cannot change type or trust. Uploading changes no setting, approval or tool behaviour. Raising trust stays a separate step for a person with the trust permission | Instituta has no detector for instruction patterns. Agents still read the text, as with any evidence |
+| A file carries a secret or personal data | The text goes through the same screening and publishing rule as any native proposal. The original is deleted before the request ends | Screening does not find everything |
+| A person writes outside their perimeter | The upload uses the signed-in session, the scope's native source and the existing write checks. Guests are refused | None known |

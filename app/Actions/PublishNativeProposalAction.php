@@ -252,6 +252,7 @@ final readonly class PublishNativeProposalAction
                 'sections' => [],
                 'tables' => [],
                 'links' => [],
+                ...($proposal->ingest_metadata === null ? [] : ['ingest' => $proposal->ingest_metadata]),
             ],
             'created_at' => now(),
         ]);
