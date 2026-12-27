@@ -11,6 +11,7 @@ use App\Data\AgentLessonSignalData;
 use App\Data\IdempotencyKeyData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
+use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\AgentLesson;
@@ -114,7 +115,7 @@ final readonly class AgentLessonDraftIntakeService
         }
 
         $proposals = Proposal::query()->useWritePdo()->visibleIn($perimeter, array_values($matches->pluck('proposal_id')->all()))
-            ->open()->reviewEntries()->where('action', ProposalActionEnum::Create);
+            ->where('status', ProposalStatusEnum::Open)->reviewEntries()->where('action', ProposalActionEnum::Create);
         if ($before !== null) {
             $proposals->where(static fn (Builder $older): Builder => $older
                 ->where('created_at', '<', $before->created_at)->orWhere(static fn (Builder $sameTime): Builder => $sameTime
@@ -268,7 +269,7 @@ final readonly class AgentLessonDraftIntakeService
         // One statement, because the first context answer of every task asks for all four. A missing row must fail, not count as zero.
         $counts = DB::query()->useWritePdo()
             ->selectSub((clone $today)->where('product_id', $productId)->where('api_key_id', $key->id)->selectRaw('count(*)'), 'by_connection')
-            ->selectSub($byIssuer($drafts->where('product_id', $productId)->open()->reviewEntries())->selectRaw('count(*)'), 'open_by_issuer')
+            ->selectSub($byIssuer($drafts->where('product_id', $productId)->where('status', ProposalStatusEnum::Open))->selectRaw('count(*)'), 'open_by_issuer')
             ->selectSub($byIssuer(clone $today)->selectRaw('count(*)'), 'by_issuer')
             ->selectSub($today->selectRaw('count(*)'), 'by_organisation')
             ->sole();
