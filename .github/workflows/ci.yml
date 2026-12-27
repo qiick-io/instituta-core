@@ -359,6 +359,16 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/Settings/AgentLessonSettingsTest.php tests/Feature/AdminReadToolsTest.php tests/Feature/AdminWriteToolsTest.php
 
+      - name: OAuth token pruning on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/PruneOAuthTokensTest.php
+
   mariadb-schema:
     name: MariaDB 11.4 schema
     runs-on: ubuntu-latest
