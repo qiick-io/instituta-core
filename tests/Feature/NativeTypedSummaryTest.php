@@ -87,7 +87,7 @@ it('gives agents the typed summary of a native rule and keeps it through update 
         ->assertJsonPath('result.isError', true);
     $updated = typedSummaryCall($this->publisher, 'instituta_propose', $update)->json('result.structuredContent.id');
     $this->actingAs($this->owner)->get(route('review.proposals.show', $updated))->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->where('summary.what_changes.fields', fn ($fields): bool => collect($fields)->contains(['field' => 'summary (kept)', 'value' => $this->rule['summary']])));
+        ->assertInertia(fn (Assert $page) => $page->where('summary.what_changes.fields', fn ($fields): bool => collect($fields)->contains(['field' => 'summary_kept', 'value' => $this->rule['summary']])));
     acceptTypedSummaryProposal($updated);
     expect($item->refresh()->summary)->toBe($this->rule['summary']);
 

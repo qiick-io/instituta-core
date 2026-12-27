@@ -327,7 +327,7 @@ final readonly class ProposalSummaryService
             default => null,
         };
 
-        return is_string($statement) ? [$proposal->action === ProposalActionEnum::Update ? 'summary (kept)' : 'summary (restored)' => $statement] : [];
+        return is_string($statement) ? [$proposal->action === ProposalActionEnum::Update ? 'summary_kept' : 'summary_restored' => $statement] : [];
     }
 
     /**
