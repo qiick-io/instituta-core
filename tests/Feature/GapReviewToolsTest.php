@@ -146,8 +146,12 @@ it('opens gaps with candidates an agent can read and cite', function (): void {
         ->and(count($detail['answer_candidates']))->toBeLessThanOrEqual(5);
 
     $closed = openGap('Closed', ['status' => GapReportStatusEnum::Dismissed]);
-    $unknown = gapError('instituta_gaps', ['gap_ids' => [$gapReport->id, (string) Str::uuid7()]]);
-    expect($unknown)->toStartWith('[not_found]')->and(gapError('instituta_gaps', ['gap_ids' => [$gapReport->id, $closed->id]]))->toBe($unknown);
+    $unknownId = (string) Str::uuid7();
+    $unknown = gapError('instituta_gaps', ['gap_ids' => [$gapReport->id, $unknownId]]);
+    $closedError = gapError('instituta_gaps', ['gap_ids' => [$gapReport->id, $closed->id]]);
+    expect($unknown)->toStartWith('[not_found]')->toContain($unknownId)
+        ->and($closedError)->toStartWith('[not_found]')->toContain($closed->id)
+        ->and(str_replace($unknownId, $closed->id, $unknown))->toBe($closedError);
 });
 
 it('keeps a gap draft in review in every publishing mode and converts the gap on acceptance', function (string $mode): void {
@@ -356,7 +360,11 @@ it('keeps sibling scopes and narrowed areas out of groups, counts, details and c
     expect(array_merge(...array_column($list['groups'], 'gap_ids')))->toEqualCanonicalizing([$visible->id, $mixed->id])
         ->and(json_encode(gapTool('instituta_gaps', ['gap_ids' => [$mixed->id]], $narrow)))->not->toContain($hidden->id, 'secret-canary', 'finance');
     foreach ([$outside, $sibling] as $gapReport) {
-        expect(gapError('instituta_gaps', ['gap_ids' => [$gapReport->id]], $narrow))->toBe(gapError('instituta_gaps', ['gap_ids' => [(string) Str::uuid7()]], $narrow))
+        $unknownId = (string) Str::uuid7();
+        $hiddenError = gapError('instituta_gaps', ['gap_ids' => [$gapReport->id]], $narrow);
+        $unknownError = gapError('instituta_gaps', ['gap_ids' => [$unknownId]], $narrow);
+        expect(str_replace($gapReport->id, $unknownId, $hiddenError))->toBe($unknownError)
+            ->and($hiddenError)->toContain($gapReport->id)
             ->and(gapError('instituta_gap_resolve', ['gap_ids' => [$gapReport->id], 'outcome' => 'unanswered', 'missing' => 'Nothing.'], $narrow))->toStartWith('[not_found]');
     }
     expect(gapError('instituta_gap_resolve', gapDraft($visible, ['citations' => [gapCitation($hidden, 'secret-canary')]]), $narrow))->toStartWith('[not_found]');

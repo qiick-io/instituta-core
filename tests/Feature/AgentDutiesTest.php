@@ -165,7 +165,7 @@ it('tells an agent in the server instructions what to do unasked and what only a
         ->toContain('pending_review', 'asking the person whether to go through open proposals, gaps and lesson drafts', 'instituta_reviews', 'instituta_review_prepare', 'if these tools are listed')
         ->toContain('The person decides and confirms every item, never you')
         ->and($tools['instituta_context']['description'])->toContain('agent_duties', 'pending_review')
-        ->and($tools['instituta_propose']['description'])->toContain('agent_duties', 'after a user correction')
+        ->and($tools['instituta_propose']['description'])->toContain('agent_duties', 'after a user correction', 'A lesson also requires expires_at')
         ->and($tools['instituta_propose']['inputSchema']['properties']['expires_at']['description'])->toContain('Required when kind is lesson');
 });
 
@@ -174,6 +174,7 @@ it('lets an agent propose a lesson from the duties it was given', function (): v
 
     expect($duties['propose_lesson_after'])->toBe(['user_correction'])
         ->and($duties['limits'])->toBe(['rate_per_hour' => 30, 'burst' => 10, 'drafts_remaining' => 10, 'retry_after_seconds' => 0, 'open_drafts' => 5, 'open_drafts_remaining' => 5])
+        ->and($duties['how'])->toContain('expires_at')
         ->and(dutyLesson($duties['propose_lesson_after'][0])['structuredContent']['status'])->toBe('open')
         // A signal that is not listed is refused, so the block never promises too much.
         ->and(dutyLesson('failed_test')['isError'])->toBeTrue();

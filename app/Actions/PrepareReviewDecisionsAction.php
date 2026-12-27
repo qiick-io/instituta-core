@@ -11,7 +11,6 @@ use App\Data\ReviewDecisionData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\DecisionNotificationEnum;
-use App\Enums\GapReportStatusEnum;
 use App\Exceptions\ContractException;
 use App\Models\GapReport;
 use App\Models\Organisation;
@@ -123,9 +122,7 @@ final readonly class PrepareReviewDecisionsAction
         $ordinaryIds = array_values(array_diff($proposalIds, array_keys($lessons)));
         $reviewed = $ordinaryIds === [] ? [] : array_combine($ordinaryIds, $this->reviews->reviewOpen($actor, $ordinaryIds));
         $gaps = $gapIds === [] ? collect() : $this->gaps->visible($actor, $gapIds)->keyBy('id');
-        if ($gaps->contains(static fn (GapReport $gapReport): bool => $gapReport->status !== GapReportStatusEnum::Open)) {
-            throw new ContractException(ContractErrorCodeEnum::NotFound, 'A gap is not open in your perimeter. List them with instituta_gaps.');
-        }
+        $this->gaps->assertOpen($gaps);
 
         $personDrafts = $this->readForPerson($actor, $reviewed, $lessons);
         $candidates = [
