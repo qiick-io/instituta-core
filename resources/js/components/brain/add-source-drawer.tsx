@@ -24,7 +24,10 @@ import {
     type SourceReview,
 } from './source-onboarding-fields';
 import { SourceAccessFields } from './source-access-fields';
-import { SourceKindChooser } from './source-kind-chooser';
+import {
+    SourceKindChooser,
+    type NativeContentKind,
+} from './source-kind-chooser';
 import { SourceReviewScope } from './source-review-scope';
 import type { SourceScopeOption } from './source-scope-picker';
 import { SourceStepUpDialog, useSourceCreation } from './source-step-up-dialog';
@@ -168,7 +171,7 @@ export function AddSourceDrawer({
     returnTo,
     draft,
     reconnect,
-    onUpload,
+    onNative,
 }: {
     options: SourceCreationOptions;
     open: boolean;
@@ -176,11 +179,11 @@ export function AddSourceDrawer({
     returnTo: SourceReturnTo;
     reconnect?: SourceReconnect;
     draft?: SourceDraft;
-    /** Leaves the wizard for the drop zone of the scope's native store. */
-    onUpload?: () => void;
+    /** Leaves the wizard to upload files or write a note in the scope's native store. */
+    onNative?: (kind: NativeContentKind) => void;
 }) {
     const { kinds, shouldSkipChoice, kind, setKind, step, setStep } =
-        useSourceKind(options, onUpload !== undefined, reconnect ?? draft);
+        useSourceKind(options, onNative !== undefined, reconnect ?? draft);
     const [location, setLocation] = useState(
         reconnect?.remoteUrl ?? draft?.remoteUrl ?? '',
     );
@@ -369,7 +372,7 @@ export function AddSourceDrawer({
                                     {step === 0 ? (
                                         <SourceKindChooser
                                             kinds={kinds}
-                                            onUpload={onUpload}
+                                            onNative={onNative}
                                             choose={(item) => {
                                                 if (item !== kind) {
                                                     resetCheck('');

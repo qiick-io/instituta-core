@@ -1,5 +1,12 @@
-import { Head } from '@inertiajs/react';
-import { FileCog, FileText, FolderTree, Pencil, Plus } from 'lucide-react';
+import { Head, router } from '@inertiajs/react';
+import {
+    FileCog,
+    FileText,
+    FolderTree,
+    Pencil,
+    Plus,
+    Upload,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
@@ -21,6 +28,7 @@ import {
     FirstSourceSyncStatus,
     type FirstSourceSync,
 } from '@/components/brain/first-source-sync-status';
+import { NativeUploadDrawer } from '@/components/brain/native-upload-drawer';
 import {
     ProposeChangeDrawer,
     type ProposeChangeTarget,
@@ -126,6 +134,9 @@ export default function BrainExplorer({
     );
     const [proposeTarget, setProposeTarget] =
         useState<ProposeChangeTarget | null>(null);
+    const [isReplaceOpen, setIsReplaceOpen] = useState(false);
+    // Only native items have revisions, and only they can take a replacement file (#343).
+    const nativeRevisionId = item?.citation.revision_id;
 
     const breadcrumbs = [
         { title: t('brain.nav.explorer'), href: explorerIndex.url() },
@@ -393,6 +404,19 @@ export default function BrainExplorer({
                                                     )}
                                                 </Button>
                                             ) : null}
+                                            {canPropose && nativeRevisionId ? (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    className="shrink-0"
+                                                    onClick={() =>
+                                                        setIsReplaceOpen(true)
+                                                    }
+                                                >
+                                                    <Upload />
+                                                    {t('brain.upload.replace')}
+                                                </Button>
+                                            ) : null}
                                         </div>
                                         {summaryIsNew(item) ? (
                                             <p className="text-sm text-muted-foreground">
@@ -457,6 +481,25 @@ export default function BrainExplorer({
                     onCancel={() => setProposeTarget(null)}
                 />
             </Drawer>
+            {item && nativeRevisionId ? (
+                <NativeUploadDrawer
+                    key={nativeRevisionId}
+                    open={isReplaceOpen}
+                    onClose={() => {
+                        setIsReplaceOpen(false);
+                        // Shows the new revision if the file was saved directly.
+                        router.reload();
+                    }}
+                    replacement={{
+                        stable_key: item.stable_key,
+                        source_id: item.citation.source_id,
+                        path: item.path,
+                        title: item.title,
+                        base_content_hash: item.content_hash,
+                        base_revision_id: nativeRevisionId,
+                    }}
+                />
+            ) : null}
         </AppLayout>
     );
 }

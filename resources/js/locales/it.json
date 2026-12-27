@@ -1229,6 +1229,10 @@
                     "upload": {
                         "title": "Carica file",
                         "description": "File Markdown o di testo, salvati in questo ambito"
+                    },
+                    "note": {
+                        "title": "Nuova nota",
+                        "description": "Scrivi in Markdown, salvata in questo ambito"
                     }
                 },
                 "repositoryLink": "Link del repository",
@@ -2046,7 +2050,20 @@
                 "in_progress": "Questo file è ancora in salvataggio. Attendi un momento.",
                 "scope_changed": "In un’altra scheda sei passato a un altro cliente o prodotto. Ricarica la pagina e carica di nuovo."
             },
-            "retry": "Riprova"
+            "retry": "Riprova",
+            "replace": "Sostituisci con un file"
+        },
+        "editor": {
+            "modes": "Modalità dell’editor",
+            "write": "Scrivi",
+            "preview": "Anteprima",
+            "previewLoading": "Caricamento dell’anteprima",
+            "previewFailed": "Non è stato possibile caricare l’anteprima. Il tuo testo non è cambiato.",
+            "previewEmpty": "Ancora niente da mostrare.",
+            "newNote": "Nuova nota",
+            "newNoteDescription": "La nota viene salvata nell’archivio nativo di {{destination}}, secondo la sua regola di pubblicazione.",
+            "evidenceOnly": "Markdown. I titoli diventano sezioni che gli agenti possono citare. Gli agenti usano la nota solo come evidenza finché chi ha il permesso sulla fiducia non la cambia.",
+            "save": "Salva nota"
         }
     },
     "activity": {

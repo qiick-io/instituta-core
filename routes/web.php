@@ -28,6 +28,7 @@ use App\Http\Controllers\Brain\GapsController;
 use App\Http\Controllers\Brain\GraphController;
 use App\Http\Controllers\Brain\GraphPreviewController;
 use App\Http\Controllers\Brain\LegacyBrainRedirectController;
+use App\Http\Controllers\Brain\MarkdownPreviewController;
 use App\Http\Controllers\Brain\MoveSourceController;
 use App\Http\Controllers\Brain\NativePublishingAreasController;
 use App\Http\Controllers\Brain\NativePublishingRuleController;
@@ -147,6 +148,8 @@ Route::middleware(['auth', 'verified'])->whereUuid([
     Route::post('review/proposals', [ProposalsController::class, 'store'])->name('review.proposals.store');
     Route::post('review/proposals/documents', DocumentUploadController::class)
         ->middleware('throttle:20,1')->name('review.proposals.documents.store');
+    Route::post('review/proposals/preview', MarkdownPreviewController::class)
+        ->middleware('throttle:60,1')->name('review.proposals.preview');
     Route::get('review/proposals/publishing/areas', NativePublishingAreasController::class)->name('review.proposals.publishing.areas');
     Route::patch('review/proposals/publishing', NativePublishingRuleController::class)->name('review.proposals.publishing.update');
     Route::patch('review/proposals/native-source-policy', NativeSourcePolicyController::class)

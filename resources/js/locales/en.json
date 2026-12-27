@@ -1204,6 +1204,10 @@
                     "upload": {
                         "title": "Upload files",
                         "description": "Markdown or text files, saved in this scope"
+                    },
+                    "note": {
+                        "title": "New note",
+                        "description": "Write Markdown, saved in this scope"
                     }
                 },
                 "repositoryLink": "Repository link",
@@ -1997,7 +2001,20 @@
                 "in_progress": "This file is still being saved. Wait a moment.",
                 "scope_changed": "You switched to another client or product in another tab. Reload the page and upload again."
             },
-            "retry": "Try again"
+            "retry": "Try again",
+            "replace": "Replace with a file"
+        },
+        "editor": {
+            "modes": "Editor mode",
+            "write": "Write",
+            "preview": "Preview",
+            "previewLoading": "Loading preview",
+            "previewFailed": "The preview could not be loaded. Your text is unchanged.",
+            "previewEmpty": "Nothing to preview yet.",
+            "newNote": "New note",
+            "newNoteDescription": "The note is saved in the native store of {{destination}}, through its publishing rule.",
+            "evidenceOnly": "Markdown. Headings become sections agents can cite. Agents use the note as Evidence only until someone with trust permission changes it.",
+            "save": "Save note"
         }
     },
     "activity": {
