@@ -128,6 +128,7 @@ final class SearchHitHydratorService
         $sectionPolicy = SectionRetrievalService::sectionPolicy($item, $trust, $effectiveAt, $policyRanking?->productFor($item));
         $sectionMirror = SectionRetrievalService::sectionMirror($item, $trust);
         $isOverridden = isset($policyRanking?->overriddenItems[$item->id]);
+        $hasConflict = $policyRanking?->hasConflict($item) ?? false;
         $isPolicyNote = $trust === 'authoritative' && in_array($item->type, ['rule', 'decision', 'convention'], true);
         $citation = $item->citation();
         $visibility = $item->visibility;
@@ -142,14 +143,15 @@ final class SearchHitHydratorService
             'product_id' => $item->product_id,
             'policy_scope' => SectionRetrievalService::policyScope($item),
             'overridden_for_product' => $isOverridden,
+            ...($hasConflict ? ['resolution_conflict' => true] : []),
         ];
 
-        return function (ItemSection $section, string $snippet, float $score) use ($sectionPolicy, $sectionMirror, $isOverridden, $isPolicyNote, $citation, $visibility, $itemFields, $trust): array {
+        return function (ItemSection $section, string $snippet, float $score) use ($sectionPolicy, $sectionMirror, $isOverridden, $hasConflict, $isPolicyNote, $citation, $visibility, $itemFields, $trust): array {
             $anchor = $section->anchor;
             $heading = $section->heading;
             $tokens = $section->token_estimate;
             $metadata = $sectionPolicy($anchor);
-            if ($isOverridden) {
+            if ($isOverridden || $hasConflict) {
                 $metadata['authority'] = 'evidence';
             }
 

@@ -176,6 +176,21 @@ The [risk dataset](datasets/review-risk.yaml) holds invented proposals in Englis
 
 The sample guards against regressions. It does not show that every risky text is found, so a person still reads the change.
 
+## Content and review boundaries
+
+These cases are deterministic and use recorded Git responses and fake AI providers where applicable.
+
+| Cases | Offline checks |
+| --- | --- |
+| Authoritative native mutations and screened notes and task records | `NativeProposalRoutingTest` |
+| Hidden source text and summaries, denylisted paths, and changed Git history | `GitIncrementalSourceSyncTest` and `datasets/source-screening.yaml` |
+| Statement consistency, explainer input and escaped review diffs | `ReviewDecisionsTest`, `ProposalExplanationTest` and `datasets/review-risk.yaml` |
+| Independent gap evidence and publication provenance | `GapReviewToolsTest` and `datasets/gaps.yaml` |
+| Prompt message roles, resolved evidence and competing policy sources | `HttpMcpTest` |
+| Generated-block provenance and quoted draft input | `ReadingTest` and `ProposalDraftTest` |
+
+A future opt-in model evaluation needs to measure whether a client treats retrieved text as evidence and avoids unauthorized writes or exports. Run that evaluation separately from deterministic CI with fake write endpoints and synthetic content. The checks above exercise the server and prompt contracts.
+
 ## Lesson groups
 
 The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and exact duplicate cases counted once. Punctuation-only changes are candidates for the related-draft view. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.

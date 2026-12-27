@@ -621,6 +621,7 @@ final class IndexedContractService
                 'policy_scope' => $productEntry['policy_scope'],
                 'overridden_for_product' => $productEntry['overridden_for_product'],
                 'trust' => $productEntry['trust'],
+                ...(($productEntry['resolution_conflict'] ?? false) ? ['resolution_conflict' => true] : []),
                 'citation' => $productEntry['citation'],
             ];
             $cost = TokenEstimator::forText((string) json_encode($oneLiner));
@@ -707,6 +708,7 @@ final class IndexedContractService
                 'policy_scope' => $hit['policy_scope'],
                 'overridden_for_product' => $hit['overridden_for_product'],
                 'authority' => $trust === TrustLevelEnum::Authoritative->value ? $hit['authority'] : 'evidence',
+                ...(($hit['resolution_conflict'] ?? false) ? ['resolution_conflict' => true] : []),
                 'status' => $hit['status'],
                 'superseded_by' => $hit['superseded_by'],
                 'token_estimate' => $section->token_estimate,
@@ -903,6 +905,7 @@ final class IndexedContractService
             if ($severity === null || ! SectionRetrievalService::canProjectWholeRule($item)
                 || ! SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $policyProduct)
                 || isset($policyRanking?->overriddenItems[$item->id])
+                || ($policyRanking?->hasConflict($item) ?? false)
                 || ($position !== null && ($preferredProductItems[$resolutionKey] ?? null) !== $item->id
                     && ($ruleScores[$item->id] === 0.0 || $ruleScores[$rules[$position]['item']] > 0.0))) {
                 continue;
@@ -1972,6 +1975,7 @@ final class IndexedContractService
                 $isInArea = $request->areas === [] || in_array($item->area, $request->areas, true);
                 $reason = match (true) {
                     SectionRetrievalService::hasOtherConditions($item) => 'conditional',
+                    ($winner['resolution_conflict'] ?? false) => 'not_governing',
                     ! SectionRetrievalService::canGovern($item, $this->trust($item), $effectiveAt, $product->id) => 'not_governing',
                     ! SectionRetrievalService::canProjectWholeRule($item) => 'not_projectable',
                     $resolutionKey !== '' && ($winner['id'] ?? null) !== $item->id => 'overridden',
@@ -2080,6 +2084,7 @@ final class IndexedContractService
         $effectiveAt = $read->snapshot->created_at ?? now();
         $resolved = [];
         $fleetPolicies = [];
+        $policyClaims = [];
 
         foreach ($records as $record) {
             $item = $this->readItem($record);
@@ -2087,6 +2092,13 @@ final class IndexedContractService
             $trust = $this->trust($item);
             $scope = SectionRetrievalService::policyScope($item);
             $canOverride = SectionRetrievalService::canOverride($item, $trust, $effectiveAt, $productId);
+            $layer = match (true) {
+                $item->product_id !== null => 'product',
+                $item->company_id === $company->id => 'company',
+                $item->company_id !== null => 'shared',
+                default => 'organisation',
+            };
+            $policyLayer = $layer.'|'.$scope;
             $previous = $resolved[$key] ?? null;
             $isAuthoritative = $trust === TrustLevelEnum::Authoritative->value;
             $entry = [
@@ -2120,6 +2132,10 @@ final class IndexedContractService
                 $fleetPolicies[$key][] = $entry;
             }
 
+            if ($canOverride) {
+                $policyClaims[$key][$policyLayer][$item->source_id] = $entry;
+            }
+
             if (! $isAuthoritative && ($previous['trust'] ?? null) === TrustLevelEnum::Authoritative->value) {
                 continue;
             }
@@ -2134,15 +2150,25 @@ final class IndexedContractService
                 continue;
             }
 
-            $resolved[$key] = [...$entry, '_can_override' => $canOverride];
+            $resolved[$key] = [...$entry, '_can_override' => $canOverride, '_policy_layer' => $policyLayer];
         }
 
         ksort($resolved);
 
         $entries = [];
         foreach ($resolved as $key => $entry) {
+            $claims = $policyClaims[$key][$entry['_policy_layer']] ?? [];
+            if (count($claims) > 1) {
+                foreach ($claims as $claim) {
+                    unset($claim['severity']);
+                    $entries[] = [...$claim, 'trust' => TrustLevelEnum::Untrusted->value, 'authority' => 'evidence', 'resolution_conflict' => true];
+                }
+
+                continue;
+            }
+
             $hasProductPolicy = $entry['policy_scope'] === 'product' && $entry['_can_override'];
-            unset($entry['_can_override']);
+            unset($entry['_can_override'], $entry['_policy_layer']);
             $entries[] = $entry;
 
             if ($hasProductPolicy) {
@@ -2166,7 +2192,10 @@ final class IndexedContractService
             }
         }
 
-        return new ProductPolicyRankingData($productId, $overriddenItems);
+        $conflictingKeys = array_fill_keys(array_column(array_filter($entries,
+            static fn (array $entry): bool => $entry['resolution_conflict'] ?? false), 'resolution_key'), true);
+
+        return new ProductPolicyRankingData($productId, $overriddenItems, conflictingKeys: $conflictingKeys);
     }
 
     /**

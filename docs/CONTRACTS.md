@@ -335,6 +335,8 @@ Returns approved rule statements for one product over HTTP MCP with `brain:read`
 
 The agent verifies both Git repository audiences before exporting and rechecks them before every push. The tool returns text and logs the product, target, destination, digest and rule count with the credential. The agent opens the pull request for a person to approve. See [Export approved rules](working-with-your-agent.md#export-approved-rules).
 
+When multiple visible authoritative sources claim the same active policy key in the selected product's winning layer, resolution returns the competing entries as evidence with `resolution_conflict: true`. Product-scoped context, search and export do not use that key as governing until the conflict is resolved.
+
 `excluded.blocked_winner` counts distinct resolution keys where a decision or mirrored rule displaces a governing, projectable rule that meets the selected areas and destination visibility. `excluded.overridden` counts displaced rules. The diagnostics follow the connection's read perimeter and give no names or paths for those keys.
 
 ### 3.9 Graph resource / `GET /items/{id}/neighbours`
