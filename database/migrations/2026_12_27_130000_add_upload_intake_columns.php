@@ -26,7 +26,10 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('connector_deliveries', function (Blueprint $table): void {
-            $table->dropConstrainedForeignId('proposal_id');
+            // SQLite keeps the index unless it is dropped before the column.
+            $table->dropForeign(['proposal_id']);
+            $table->dropIndex(['proposal_id']);
+            $table->dropColumn('proposal_id');
         });
         Schema::table('proposals', function (Blueprint $table): void {
             $table->dropColumn('ingest_metadata');
