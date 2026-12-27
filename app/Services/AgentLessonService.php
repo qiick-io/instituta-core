@@ -30,7 +30,11 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/** Owns the reserved native lesson location, exact product pilot and reviewed payload. */
+/**
+ * Owns the reserved native lesson location, exact product pilot and reviewed payload.
+ *
+ * @phpstan-import-type ScoredCase from AgentLessonReviewCaseService
+ */
 final readonly class AgentLessonService
 {
     public const string PATH_PREFIX = 'agent-lessons/';
@@ -226,7 +230,7 @@ final readonly class AgentLessonService
 
     /**
      * @param  list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null  $evidence  Already read for this perimeter.
-     * @param  list<array<string, mixed>>|null  $cases  Already filtered for this perimeter.
+     * @param  list<ScoredCase>|null  $cases  Already filtered for this perimeter.
      * @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null, review_hash?: string}
      */
     public function review(AgentLesson $lesson, PerimeterData $perimeter, ?string $policy = null, ?array $evidence = null, ?array $cases = null): array
@@ -251,7 +255,7 @@ final readonly class AgentLessonService
             $lesson->native_revision_id, $lesson->approval_fingerprint, $policy, $this->reviewFields($fields),
         ];
         if ($lesson->approved_at === null || $lesson->suspended_at !== null) {
-            $binding[] = $cases ?? $this->visibleReviewCases($lesson, $perimeter);
+            $binding[] = AgentLessonReviewCaseService::forPreview($cases ?? $this->visibleReviewCases($lesson, $perimeter));
         }
         if ($lesson->suspended_at !== null) {
             $binding[] = $lesson->native_revision_id;
@@ -417,13 +421,13 @@ final readonly class AgentLessonService
 
         $approvedCases = $lesson->getRawOriginal('approval_case_digest');
 
-        return $approvedCases === null || $approvedCases === $this->caseEvidenceDigest($this->visibleReviewCases($lesson, $perimeter, isApprovalEvidenceOnly: true));
+        return $approvedCases === null || $approvedCases === $this->caseEvidenceDigest(app(AgentLessonReviewCaseService::class)->validApprovalCases($lesson));
     }
 
-    /** @return list<array<string, mixed>> */
-    private function visibleReviewCases(AgentLesson $lesson, PerimeterData $perimeter, bool $isApprovalEvidenceOnly = false): array
+    /** @return list<ScoredCase> */
+    private function visibleReviewCases(AgentLesson $lesson, PerimeterData $perimeter): array
     {
-        return app(AgentLessonReviewCaseService::class)->visible($perimeter, collect([$lesson]), $isApprovalEvidenceOnly)[$lesson->id] ?? [];
+        return app(AgentLessonReviewCaseService::class)->visible($perimeter, collect([$lesson]))[$lesson->id] ?? [];
     }
 
     /**

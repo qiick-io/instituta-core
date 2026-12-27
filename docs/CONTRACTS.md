@@ -612,7 +612,7 @@ Owners review open proposals from their own agent (#784). Both tools are MCP onl
 | `proposal_ids` (1 to 20), and `include_diff` with exactly one ID | `proposals` with the full summary, and `diff` with up to 400 `lines` and `truncated` |
 | `decision_set_id` | `decision_set` with its `state` and the `result` and `reason` of each entry. Only the key that prepared the set can read it, and an entry it or its creator can no longer read is left out |
 
-**Lesson draft priority.** The score is four times the visible distinct cases (capped at ten), plus two if any visible case reports a failed test or reopened task, plus one per whole day open. The oldest draft wins a tie, then the proposal UUID. Case signals and pins are quoted, untrusted data. The cursor holds the order for five minutes for the same key and filters. Each page rechecks live access and review state.
+**Lesson draft priority.** The score is four times the visible distinct cases, counting at most three per operator and ten total, plus two if any visible case reports a failed test or reopened task, plus one per whole day open. The oldest draft wins a tie, then the proposal UUID. Case signals and pins are quoted, untrusted data. The cursor holds the order for five minutes for the same key and filters. Each page rechecks live access and review state.
 
 Send `review_version` from the listing with each lesson choice to `instituta_review_prepare`. A changed version requires a fresh preview. A prepared set whose visible cases, pins or review content change before confirmation needs a new review. Up to 100 individual lesson choices can share the one human confirmation. The removed-check answer comes from the person in the browser.
 

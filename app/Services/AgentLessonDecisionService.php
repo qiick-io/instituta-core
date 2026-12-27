@@ -19,9 +19,9 @@ use Illuminate\Support\Collection;
  *
  * @phpstan-type LessonText array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string, title: string}>, product_name: string}
  *
- * @phpstan-import-type ReviewCase from AgentLessonReviewCaseService
+ * @phpstan-import-type ScoredCase from AgentLessonReviewCaseService
  *
- * @phpstan-type LessonDraft array{lesson: AgentLesson, text: LessonText, cases: list<ReviewCase>, review_hash: string, digest: string}
+ * @phpstan-type LessonDraft array{lesson: AgentLesson, text: LessonText, cases: list<ScoredCase>, review_hash: string, digest: string}
  */
 final readonly class AgentLessonDecisionService
 {

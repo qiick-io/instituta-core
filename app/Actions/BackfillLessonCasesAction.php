@@ -118,6 +118,7 @@ final readonly class BackfillLessonCasesAction
                 ...(array) $row,
                 'lesson_id' => $canonicalId, 'is_origin' => false,
                 'operator_key' => $operators->get((string) $row->operator_key),
+                'evidence' => $row->evidence ?? ($row->is_origin && $draft->evidence !== null ? json_encode($draft->evidence, JSON_THROW_ON_ERROR) : null),
             ])->all());
         }
 

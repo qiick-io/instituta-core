@@ -111,7 +111,7 @@ Duplicate signatures use `APP_KEY`. After a key rotation, a repeated report open
 
 Take a database snapshot before running the normal upgrade. The migration adds nullable proposal links, case metadata and review evidence binding. Existing drafts and published lessons keep their IDs.
 
-After migration, run `php artisan instituta:backfill-lesson-cases`. Follow its `--after` cursor until it reports completion. A batch can be rerun after an interruption. Only readable, exact and unexpired legacy drafts with attributable tasks are linked. The original IDs and submission receipts stay available for authorised links and retries. Conflicting and unverifiable drafts remain available for individual review. Unknown legacy pins and signals stay unset. Refresh any open lesson decision previews after upgrading.
+After migration, run `php artisan instituta:backfill-lesson-cases`. Follow its `--after` cursor until it reports completion. A batch can be rerun after an interruption. Only readable, exact and unexpired legacy drafts with attributable tasks are linked. The original IDs and submission receipts stay available for authorised links and retries. Conflicting and unverifiable drafts remain available for individual review. Backfilled origin cases retain the draft’s known evidence pins. Unknown legacy pins and signals stay unset. Refresh any open lesson decision previews after upgrading.
 
 ## Agent lessons on by default
 

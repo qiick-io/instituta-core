@@ -287,7 +287,8 @@ it('resumes the legacy draft backfill and preserves both the old proposal ID and
         'stable_key' => $aliasId, 'path' => AgentLessonService::path($aliasId), 'lesson_case_result' => null,
     ]);
     $alias->save();
-    $first->replicate()->forceFill(['id' => $aliasId, 'proposal_id' => $alias->id])->save();
+    $aliasPin = LessonEvidenceFixture::create(Source::query()->where('product_id', $this->product->id)->sole(), 'tasks/alias-evidence.md');
+    $first->replicate()->forceFill(['id' => $aliasId, 'proposal_id' => $alias->id, 'evidence' => [$aliasPin]])->save();
     DB::table('agent_lesson_occurrences')->insert([
         'lesson_id' => $aliasId, 'task_item_id' => Item::query()->where('stable_key', 'TICKET-2')->sole()->id,
         'is_origin' => true,
@@ -306,7 +307,7 @@ it('resumes the legacy draft backfill and preserves both the old proposal ID and
 
     expect($alias->refresh()->canonical_proposal_id)->toBe($firstProposal->id);
     $case = DB::table('agent_lesson_occurrences')->where('lesson_id', $first->id)->where('is_origin', false)->sole();
-    expect($case->evidence)->toBeNull()->and($case->signal)->toBeNull();
+    expect(json_decode($case->evidence, true))->toBe([$aliasPin])->and($case->signal)->toBeNull();
     draftReviewSession();
     $this->get(route('review.proposals.show', $alias))->assertRedirect(route('review.proposals.show', $firstProposal));
     $this->get(route('review.proposals.index', ['type' => 'lesson']))->assertInertia(fn (Assert $page) => $page

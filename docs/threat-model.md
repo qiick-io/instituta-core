@@ -50,7 +50,7 @@ A correction, ticket, test output or review comment can contain hostile or priva
 
 One case remains. An agent can submit rejected advice again within the limits, because rejection deletes the text.
 
-Exact merging preserves the canonical text and original approval boundary. Reviewers read only cases whose parent task and pinned revisions they can access. These cases determine queue score and remain quoted data. Case changes invalidate a prepared preview. Approval seals bind the case evidence reviewed by the person and stop recall when it becomes unavailable to a recipient.
+Exact merging preserves the canonical text and original approval boundary. Reviewers read only cases whose parent task and pinned revisions they can access. These cases remain quoted data, and each operator can contribute at most three cases to the queue score. Case changes invalidate a prepared preview. Approval seals require the case pins reviewed by the person to remain current and unerased within the organisation. Recall uses the recipient’s access to the lesson’s own evidence and origin task.
 
 ### Lesson outcomes and endings
 

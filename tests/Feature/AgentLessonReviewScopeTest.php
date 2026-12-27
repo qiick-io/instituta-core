@@ -6,6 +6,7 @@ use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\PrepareReviewDecisionsAction;
 use App\Actions\ProvisionNativeSourceAction;
+use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -178,6 +179,85 @@ it('keeps a case with inaccessible evidence out of details and score', function 
     ]);
     expect($prepared['structuredContent']['refused'] ?? $prepared['content'][0]['text'])->toBe([])
         ->and(json_encode($prepared))->not->toContain($restricted['item_id'], $second['item_id']);
+});
+
+it('delivers an approved lesson when supplemental evidence is :dataset', function (bool $isArchived): void {
+    $source = Source::query()->where('product_id', $this->product->id)->sole();
+    $second = LessonEvidenceFixture::create($source, 'tasks/another.md');
+    $supplement = LessonEvidenceFixture::create($source, 'tasks/supplement.md');
+    if (! $isArchived) {
+        Item::query()->whereKey($supplement['item_id'])->update(['visibility' => VisibilityEnum::Restricted->value]);
+        ItemRevision::query()->whereKey($supplement['revision_id'])->update(['visibility' => VisibilityEnum::Restricted->value]);
+    }
+
+    $author = ['signal' => 'user_correction', 'occurrence_ref' => $this->record['item_id']];
+    $id = ($this->propose)($author);
+    $contributor = ($this->person)(RoleEnum::Owner);
+    $contributorKey = ($this->key)($contributor, $contributor->principals()->sole(), RoleEnum::Owner, ['brain:read', 'brain:write']);
+    $report = ($this->tool)($contributorKey, 'instituta_propose', ($this->lesson)(1, [
+        ...$author, 'occurrence_ref' => $second['item_id'], 'evidence' => [$supplement],
+    ]));
+    expect($report['structuredContent'])->toMatchArray(['id' => $id, 'case_result' => 'added']);
+
+    $reviewer = ($this->person)(RoleEnum::Owner);
+    $reviewKey = ($this->key)($reviewer, $reviewer->principals()->sole(), RoleEnum::Owner, ['brain:read', 'brain-review:write']);
+    $review = ($this->tool)($reviewKey, 'instituta_reviews', ['type' => 'lesson'])['structuredContent']['lessons'][0];
+    expect($review['case_previews'][1]['evidence'][0]['revision_id'])->toBe($supplement['revision_id']);
+    $prepared = ($this->tool)($reviewKey, 'instituta_review_prepare', [
+        'decisions' => [['proposal_id' => $id, 'decision' => 'approve', 'review_version' => $review['review_version']]],
+    ])['structuredContent'];
+    ($this->confirm)($reviewer, $prepared['decision_set_id']);
+    $lesson = AgentLesson::query()->where('proposal_id', $id)->sole();
+    expect($lesson->getRawOriginal('approval_case_digest'))->not->toBeNull();
+
+    $recallKey = app(CreateApiKeyAction::class)->execute(
+        principal: $this->ownerPrincipal, name: 'recall', scopeType: ScopeTypeEnum::Product, scopeId: $this->product->id,
+        role: RoleEnum::Member, maxVisibility: VisibilityEnum::Internal, scopes: ['brain:read'], createdBy: $this->owner,
+    )['plain'];
+    $recall = fn (): array => ($this->tool)($recallKey, 'instituta_context', [
+        'q' => 'Changing shared query number 1 used by several callers', 'product_id' => $this->product->id, 'activity_type' => 'coding',
+    ])['structuredContent']['lessons'];
+    if ($isArchived) {
+        expect(array_column($recall(), 'lesson_id'))->toBe([$lesson->id]);
+        Item::query()->whereKey($supplement['item_id'])->update(['status' => ItemStatusEnum::Deprecated->value]);
+    }
+    $recalled = $recall();
+    expect(array_column($recalled, 'lesson_id'))->toBe([$lesson->id])
+        ->and(json_encode($recalled))->not->toContain($supplement['item_id']);
+
+    ItemRevision::query()->whereKey($supplement['revision_id'])->update(['withdrawn_at' => now()]);
+    expect($recall())->toBe([]);
+})->with(['outside the product key visibility' => false, 'archived by its contributor' => true]);
+
+it('caps the case score per operator across keys without hiding their cases', function (): void {
+    $source = Source::query()->where('product_id', $this->product->id)->sole();
+    $author = ['signal' => 'user_correction', 'occurrence_ref' => $this->record['item_id']];
+    $id = ($this->propose)($author);
+    $sameOperator = ($this->key)($this->owner, $this->ownerPrincipal, RoleEnum::Member, ['brain:read', 'brain:write']);
+    foreach (range(2, 10) as $number) {
+        $pin = LessonEvidenceFixture::create($source, "tasks/record-{$number}.md");
+        $key = $number % 2 === 0 ? $sameOperator : $this->agent;
+        $result = ($this->tool)($key, 'instituta_propose', ($this->lesson)(1, [
+            ...$author, 'occurrence_ref' => $pin['item_id'], 'evidence' => [$pin],
+        ]));
+        expect($result['structuredContent'])->toMatchArray(['id' => $id, 'case_result' => 'added']);
+    }
+
+    $reviewer = ($this->person)(RoleEnum::Owner);
+    $reviewKey = ($this->key)($reviewer, $reviewer->principals()->sole(), RoleEnum::Owner, ['brain:read', 'brain-review:write']);
+    $list = fn (): array => ($this->tool)($reviewKey, 'instituta_reviews', ['type' => 'lesson'])['structuredContent']['lessons'][0];
+    $review = $list();
+    expect($review)->toMatchArray(['proposal_id' => $id, 'case_count' => 10, 'score' => 12])
+        ->and($review['case_previews'][0])->not->toHaveKey('operator_key');
+
+    $anotherOperator = ($this->person)(RoleEnum::Member);
+    $otherKey = ($this->key)($anotherOperator, $anotherOperator->principals()->sole(), RoleEnum::Member, ['brain:read', 'brain:write']);
+    $pin = LessonEvidenceFixture::create($source, 'tasks/record-11.md');
+    $result = ($this->tool)($otherKey, 'instituta_propose', ($this->lesson)(1, [
+        ...$author, 'occurrence_ref' => $pin['item_id'], 'evidence' => [$pin],
+    ]));
+    expect($result['structuredContent'])->toMatchArray(['id' => $id, 'case_result' => 'added'])
+        ->and($list())->toMatchArray(['case_count' => 11, 'score' => 16]);
 });
 
 it('marks a prepared set stale if a new case arrives before the person confirms', function (): void {

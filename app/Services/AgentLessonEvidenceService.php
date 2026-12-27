@@ -43,6 +43,30 @@ final readonly class AgentLessonEvidenceService
      */
     public function readableSets(array $sets, string $organisationId, PerimeterData $perimeter): array
     {
+        return $this->evidenceSets($sets, $organisationId, $perimeter);
+    }
+
+    /**
+     * Approval pins need live evidence integrity even for readers who cannot see the supporting cases.
+     *
+     * @template TKey of array-key
+     *
+     * @param  array<TKey, list<array{item_id: string, revision_id: string, anchor?: string}>>  $sets
+     * @return list<TKey>
+     */
+    public function validSetKeys(array $sets, string $organisationId): array
+    {
+        return array_keys(array_filter($this->evidenceSets($sets, $organisationId, null)));
+    }
+
+    /**
+     * @template TKey of array-key
+     *
+     * @param  array<TKey, list<array{item_id: string, revision_id: string, anchor?: string}>>  $sets
+     * @return array<TKey, list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null>
+     */
+    private function evidenceSets(array $sets, string $organisationId, ?PerimeterData $perimeter): array
+    {
         $valid = array_filter($sets, static fn (array $references): bool => $references !== [] && count($references) <= 3
             && count(array_unique(array_column($references, 'item_id'))) === count($references));
         $all = array_merge(...array_values($valid));
@@ -54,17 +78,22 @@ final readonly class AgentLessonEvidenceService
         $revisionIds = array_values(array_unique(array_column($all, 'revision_id')));
         $currentPins = DB::table('vault_version_items')->useWritePdo()->where('vault_version_id', $this->latestVaultId($organisationId))
             ->whereIn('item_id', $itemIds)->pluck('item_revision_id', 'item_id');
-        $items = $this->perimeters->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true, recordIds: $itemIds)
-            ->where('organisation_id', $organisationId)->whereIn('id', $itemIds)
+        $items = Item::query()->useWritePdo()->where('organisation_id', $organisationId)->whereIn('id', $itemIds)
             ->where(fn ($normal) => $normal->where('path', 'not like', AgentLessonService::PATH_PREFIX.'%')
                 ->orWhereIn('source_id', Source::query()->where('provider', '<>', SourceProviderEnum::Native->value)->select('id')))
-            ->where('status', ItemStatusEnum::Active->value)->whereNull('personal_data_consent_id')->get()->keyBy('id');
-        $revisions = $this->perimeters->restrict(ItemRevision::query(), $perimeter, shouldUseRecordLookup: true, recordIds: $revisionIds)
-            ->where('organisation_id', $organisationId)->whereIn('id', $revisionIds)
-            ->whereNull('withdrawn_at')->whereNull('personal_data_consent_id')->get()->keyBy('id');
+            ->whereNull('personal_data_consent_id');
+        $revisions = ItemRevision::query()->useWritePdo()->where('organisation_id', $organisationId)->whereIn('id', $revisionIds)
+            ->whereNull('withdrawn_at')->whereNull('personal_data_consent_id');
+        if ($perimeter !== null) {
+            $this->perimeters->restrict($items, $perimeter, shouldUseRecordLookup: true, recordIds: $itemIds)
+                ->where('status', ItemStatusEnum::Active->value);
+            $this->perimeters->restrict($revisions, $perimeter, shouldUseRecordLookup: true, recordIds: $revisionIds);
+        }
+        $items = $items->get()->keyBy('id');
+        $revisions = $revisions->get()->keyBy('id');
         $newerIds = $currentPins->diff($revisionIds)->values()->all();
-        $current = $newerIds === [] ? $revisions : $revisions->union(ItemRevision::query()->where('organisation_id', $organisationId)
-            ->whereIn('id', $newerIds)->whereNull('withdrawn_at')->get()->keyBy('id'));
+        $current = $newerIds === [] ? $revisions : $revisions->union(ItemRevision::query()->useWritePdo()->where('organisation_id', $organisationId)
+            ->whereIn('id', $newerIds)->whereNull('withdrawn_at')->whereNull('personal_data_consent_id')->get()->keyBy('id'));
 
         $records = [];
         foreach ($sets as $key => $references) {

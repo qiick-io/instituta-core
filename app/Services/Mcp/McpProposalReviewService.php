@@ -16,6 +16,7 @@ use App\Exceptions\ContractException;
 use App\Models\Proposal;
 use App\Services\AgentLessonDecisionService;
 use App\Services\AgentLessonQueueService;
+use App\Services\AgentLessonReviewCaseService;
 use App\Services\AgentLessonService;
 use App\Services\ProposalSummaryService;
 use App\Services\ReviewEligibilityService;
@@ -31,7 +32,8 @@ use Illuminate\Support\Facades\Crypt;
  *
  * @phpstan-import-type Summary from ProposalSummaryService
  * @phpstan-import-type LessonDraft from AgentLessonDecisionService
- * @phpstan-import-type ReviewCase from \App\Services\AgentLessonReviewCaseService
+ * @phpstan-import-type ReviewCase from AgentLessonReviewCaseService
+ * @phpstan-import-type ScoredCase from AgentLessonReviewCaseService
  *
  * @phpstan-type DiffFile array{path: string, is_comparable: bool, lines: list<array{type: 'same'|'added'|'removed', text: string}>}
  * @phpstan-type Reviewed array{entry: Proposal, summary: Summary, files: list<DiffFile>, block: ReviewBlockEnum|null}
@@ -158,7 +160,7 @@ final readonly class McpProposalReviewService
     }
 
     /**
-     * @param  list<ReviewCase>  $cases
+     * @param  list<ScoredCase>  $cases
      * @return array{proposal_id: string, review_version: string, items: list<ReviewCase>, next_cursor: string|null, trust: string}
      */
     private function casePage(McpReviewActorData $actor, string $id, array $cases, string $version, ?string $cursor): array
@@ -169,7 +171,7 @@ final readonly class McpProposalReviewService
         return [
             'proposal_id' => $id,
             'review_version' => $version,
-            'items' => array_slice($cases, $offset, AgentLessonQueueService::PREVIEW_CASES),
+            'items' => AgentLessonReviewCaseService::forPreview(array_slice($cases, $offset, AgentLessonQueueService::PREVIEW_CASES)),
             'next_cursor' => $next < count($cases) ? $this->cursor($actor, [$id, $version], (string) $next) : null,
             'trust' => TrustLevelEnum::Untrusted->value,
         ];
@@ -182,7 +184,7 @@ final readonly class McpProposalReviewService
         $draft = $reviewed['draft'];
 
         return hash_hmac('sha256', json_encode([
-            $reviewed['entry']->id, $draft['text'], $draft['cases'], $reviewed['block']->value ?? 'eligible',
+            $reviewed['entry']->id, $draft['text'], AgentLessonReviewCaseService::forPreview($draft['cases']), $reviewed['block']->value ?? 'eligible',
         ], JSON_THROW_ON_ERROR), config()->string('app.key'));
     }
 

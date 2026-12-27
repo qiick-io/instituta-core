@@ -19,7 +19,7 @@ use Illuminate\Support\Str;
 /**
  * Applies the same ordering and snapshot pagination to each review surface.
  *
- * @phpstan-import-type ReviewCase from AgentLessonReviewCaseService
+ * @phpstan-import-type ScoredCase from AgentLessonReviewCaseService
  * @phpstan-import-type LessonDraft from AgentLessonDecisionService
  *
  * @phpstan-type QueueEntry array{entry: Proposal, draft: LessonDraft|null, block: \App\Enums\ReviewBlockEnum|null}
@@ -32,6 +32,8 @@ final class AgentLessonQueueService
     private const int CASE_WEIGHT = 4;
 
     private const int MAX_SCORED_CASES = 10;
+
+    private const int MAX_SCORED_CASES_PER_OPERATOR = 3;
 
     private const int SIGNAL_WEIGHT = 2;
 
@@ -135,7 +137,7 @@ final class AgentLessonQueueService
     }
 
     /**
-     * @param  list<ReviewCase>  $cases
+     * @param  list<ScoredCase>  $cases
      * @return Rank
      */
     private function rank(Proposal $entry, array $cases, int $at): array
@@ -143,7 +145,13 @@ final class AgentLessonQueueService
         $signals = array_values(array_unique(array_filter(array_column($cases, 'signal'), is_string(...))));
         sort($signals);
         $age = $this->ageDays($entry, $at);
-        $score = self::CASE_WEIGHT * min(count($cases), self::MAX_SCORED_CASES) + $age
+        $byOperator = [];
+        foreach ($cases as $case) {
+            // Unattributed cases share one cap so missing attribution cannot boost the score.
+            $operator = $case['operator_key'] ?? '';
+            $byOperator[$operator] = min(($byOperator[$operator] ?? 0) + 1, self::MAX_SCORED_CASES_PER_OPERATOR);
+        }
+        $score = self::CASE_WEIGHT * min(array_sum($byOperator), self::MAX_SCORED_CASES) + $age
             + (array_intersect([AgentLessonSignalEnum::FailedTest->value, AgentLessonSignalEnum::ReopenedTicket->value], $signals) === [] ? 0 : self::SIGNAL_WEIGHT);
 
         return ['case_count' => count($cases), 'signals' => $signals, 'age_days' => $age, 'score' => $score];

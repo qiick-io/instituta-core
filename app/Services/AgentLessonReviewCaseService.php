@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
  *
  * @phpstan-type CasePin array{item_id: string, revision_id: string, anchor?: string, title: string}
  * @phpstan-type ReviewCase array{task_item_id: string, title: string, signal: string|null, evidence: list<CasePin>|null}
+ * @phpstan-type ScoredCase array{task_item_id: string, title: string, signal: string|null, evidence: list<CasePin>|null, operator_key: string|null}
  */
 final readonly class AgentLessonReviewCaseService
 {
@@ -38,18 +39,31 @@ final readonly class AgentLessonReviewCaseService
     }
 
     /**
-     * @param  Collection<array-key, AgentLesson>  $drafts  Drafts from one organisation.
-     * @return array<string, list<ReviewCase>> By lesson ID.
+     * Strip private scoring inputs before hashing or returning a review preview.
+     *
+     * @param  list<ScoredCase>  $cases
+     * @return list<ReviewCase>
      */
-    public function visible(PerimeterData $perimeter, Collection $drafts, bool $isApprovalEvidenceOnly = false): array
+    public static function forPreview(array $cases): array
+    {
+        return array_map(static fn (array $case): array => [
+            'task_item_id' => $case['task_item_id'], 'title' => $case['title'],
+            'signal' => $case['signal'], 'evidence' => $case['evidence'],
+        ], $cases);
+    }
+
+    /**
+     * @param  Collection<array-key, AgentLesson>  $drafts  Drafts from one organisation.
+     * @return array<string, list<ScoredCase>> By lesson ID.
+     */
+    public function visible(PerimeterData $perimeter, Collection $drafts): array
     {
         if ($drafts->isEmpty()) {
             return [];
         }
 
         $rows = DB::table('agent_lesson_occurrences')->useWritePdo()->whereIn('lesson_id', $drafts->pluck('id'))
-            ->when($isApprovalEvidenceOnly, static fn ($query) => $query->where('is_approval_evidence', true))
-            ->orderByDesc('is_origin')->orderBy('recorded_on')->orderBy('task_item_id')->get(['lesson_id', 'task_item_id', 'signal', 'evidence']);
+            ->orderByDesc('is_origin')->orderBy('recorded_on')->orderBy('task_item_id')->get(['lesson_id', 'task_item_id', 'signal', 'evidence', 'operator_key']);
         $tasks = Item::query()->withinPerimeter($perimeter)->where('status', ItemStatusEnum::Active)
             ->whereIn('items.id', $rows->pluck('task_item_id')->unique())->pluck('title', 'id');
         $rows = $rows->filter(static fn (\stdClass $row): bool => $tasks->has($row->task_item_id));
@@ -67,6 +81,7 @@ final readonly class AgentLessonReviewCaseService
                 'task_item_id' => $row->task_item_id,
                 'title' => $this->scan->visible($tasks[$row->task_item_id]),
                 'signal' => $row->signal,
+                'operator_key' => $row->operator_key,
                 'evidence' => $records === null ? null : array_map(fn (array $pin): array => [
                     ...$pin, 'title' => $this->scan->visible($pin['title']),
                 ], $records),
@@ -74,6 +89,22 @@ final readonly class AgentLessonReviewCaseService
         }
 
         return $cases;
+    }
+
+    /**
+     * Check the pins sealed at approval without applying the recipient's perimeter or returning their contents.
+     *
+     * @return list<array{task_item_id: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string}>}>
+     */
+    public function validApprovalCases(AgentLesson $lesson): array
+    {
+        $pins = DB::table('agent_lesson_occurrences')->useWritePdo()->where('lesson_id', $lesson->id)
+            ->where('is_approval_evidence', true)->whereNotNull('evidence')->pluck('evidence', 'task_item_id')
+            ->map(fn (string $stored): array => $this->pins($stored))->all();
+
+        return array_map(static fn (string $taskId): array => [
+            'task_item_id' => $taskId, 'evidence' => $pins[$taskId],
+        ], $this->evidence->validSetKeys($pins, $lesson->organisation_id));
     }
 
     /** @param list<string> $taskIds The pins included in the review that just passed step-up. */
