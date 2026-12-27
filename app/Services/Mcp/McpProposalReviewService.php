@@ -127,7 +127,7 @@ final readonly class McpProposalReviewService
         $queue = $this->lessonQueue->page('mcp:'.$actor->key->id, $filters, $cursor, max(1, $limit), function () use ($actor, &$undecidable): array {
             $entries = [];
             // The input to scoring is both readers' live view, never just the raw proposal table.
-            $this->openEntries($actor, isLesson: true)->select('id')->chunkById(self::MAX_PAGE, function ($chunk) use ($actor, &$entries, &$undecidable): void {
+            $this->openEntryQueries($actor, isLesson: true)[0]->select('id')->chunkById(self::MAX_PAGE, function ($chunk) use ($actor, &$entries, &$undecidable): void {
                 $ids = $this->access->visibleEntryIds($actor, array_values($chunk->pluck('id')->all()));
                 $read = $this->lessons($actor, $ids);
                 $entries += $read;
