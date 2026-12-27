@@ -155,7 +155,7 @@ final readonly class McpReadyLessonService
     private function targets(McpReviewActorData $actor, AgentLesson $lesson): array
     {
         $product = Product::query()->useWritePdo()->findOrFail($lesson->product_id);
-        $targets = $this->gitSources->targets($actor, $product, $this->lessons->withinProduct($actor->keyPerimeter, $lesson->product_id));
+        $targets = $this->gitSources->targets($actor, $product, fn (): PerimeterData => $this->lessons->withinProduct($actor->keyPerimeter, $lesson->product_id));
 
         return array_map(function (array $target) use ($lesson): array {
             $folder = $target['rule_folders'][0] ?? self::RULES_FOLDER;

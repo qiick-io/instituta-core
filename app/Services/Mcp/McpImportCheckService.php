@@ -14,6 +14,7 @@ use App\Exceptions\ContractException;
 use App\Models\Item;
 use App\Models\Product;
 use App\Services\Authorization\SharedSourceReadService;
+use App\Services\BrainResolvedService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\ProductPolicyScopeService;
 use App\Services\ProposalContentScreeningService;
@@ -31,7 +32,9 @@ final readonly class McpImportCheckService
     public const int MAX_MATCHES = 5;
 
     // shortcut: compares at most this many readable rules and decisions, add a word index once a scope has more.
-    private const int MAX_ITEMS_COMPARED = 2000;
+    public const int MAX_ITEMS_COMPARED = 2000;
+
+    private const int CHUNK = 500;
 
     private const string MANAGED_BLOCK = '/instituta-rules:(?:begin|end)\b/i';
 
@@ -55,6 +58,7 @@ final readonly class McpImportCheckService
         private ProposalContentScreeningService $screening,
         private ProposalTextScanService $scan,
         private TextSimilarityService $text,
+        private BrainResolvedService $products,
     ) {}
 
     /**
@@ -65,7 +69,7 @@ final readonly class McpImportCheckService
      */
     public function check(McpReviewActorData $actor, ?string $productId, array $candidates): array
     {
-        [$product, $perimeter] = $this->scope($actor->keyPerimeter, $productId);
+        [$product, $perimeter] = $this->scope($actor, $productId);
 
         $named = array_values(array_unique(array_merge(...array_map(static fn (ImportCandidateData $candidate): array => array_column($candidate->conflictsWith, 'item_id'), $candidates))));
         if ($named !== [] && array_diff($named, $this->access->visibleItemIds($actor, $named)) !== []) {
@@ -124,7 +128,7 @@ final readonly class McpImportCheckService
             ];
         }
 
-        $gitSources = $this->gitSources->targets($actor, $product, $perimeter);
+        $gitSources = $this->gitSources->targets($actor, $product, static fn (): PerimeterData => $perimeter);
 
         return [
             'product_id' => $product?->id,
@@ -138,12 +142,14 @@ final readonly class McpImportCheckService
 
     /**
      * The product the entries belong to, and the credential's perimeter for it. Without a product they
-     * belong to the whole scope of the key. An unknown product and one the key does not cover look the same.
+     * belong to the whole scope of the key. The product must be visible to the key and to the person: an
+     * unknown product, one outside the scope and one hidden by a limit all get the same answer.
      *
      * @return array{0: Product|null, 1: PerimeterData}
      */
-    private function scope(PerimeterData $perimeter, ?string $productId): array
+    private function scope(McpReviewActorData $actor, ?string $productId): array
     {
+        $perimeter = $actor->keyPerimeter;
         $productId = $productId === null ? null : strtolower($productId);
         if ($perimeter->scopeType === ScopeTypeEnum::Product) {
             if ($productId !== null && $productId !== $perimeter->scopeId) {
@@ -157,10 +163,14 @@ final readonly class McpImportCheckService
             return [null, $perimeter];
         }
 
-        $narrowed = $this->scopeColumns->withinProduct($perimeter, $productId)
-            ?? throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'This connection does not cover that product_id.');
+        $hidden = new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'This connection does not cover that product_id.');
+        $narrowed = $this->scopeColumns->withinProduct($perimeter, $productId) ?? throw $hidden;
+        $product = $this->products->visibleProducts($perimeter)->find($productId) ?? throw $hidden;
+        if (! $this->access->asPerson($actor, fn (PerimeterData $person): bool => $this->products->visibleProducts($person)->whereKey($productId)->exists())) {
+            throw $hidden;
+        }
 
-        return [Product::query()->useWritePdo()->findOrFail($productId), $narrowed];
+        return [$product, $narrowed];
     }
 
     /**
@@ -178,12 +188,19 @@ final readonly class McpImportCheckService
             ProductPolicyScopeService::matchProduct($query, $product);
         }
 
-        $items = $query->orderBy('id')->limit(self::MAX_ITEMS_COMPARED + 1)->get();
-        $isPartial = $items->count() > self::MAX_ITEMS_COMPARED;
-        $items = $items->take(self::MAX_ITEMS_COMPARED);
-        $visible = array_flip($this->access->visibleItemIds($actor, array_values($items->map(static fn (Item $item): string => $item->id)->all())));
+        // Visibility to the key and the person is checked before the limit, so hidden rows neither take the
+        // place of readable ones nor mark the answer as partial.
+        $items = new Collection;
+        $after = null;
+        do {
+            $chunk = (clone $query)->when($after !== null, static fn ($page) => $page->where('id', '>', $after))
+                ->orderBy('id')->limit(self::CHUNK)->get();
+            $after = $chunk->last()?->id;
+            $visible = array_flip($this->access->visibleItemIds($actor, array_values($chunk->map(static fn (Item $item): string => $item->id)->all())));
+            $items = $items->concat($chunk->filter(static fn (Item $item): bool => isset($visible[$item->id])));
+        } while ($chunk->count() === self::CHUNK && $items->count() <= self::MAX_ITEMS_COMPARED);
 
-        return [$items->filter(static fn (Item $item): bool => isset($visible[$item->id]))->values(), $isPartial];
+        return [$items->take(self::MAX_ITEMS_COMPARED)->values(), $items->count() > self::MAX_ITEMS_COMPARED];
     }
 
     /** @return array{statement: string, title: string, words: array<string, true>} */

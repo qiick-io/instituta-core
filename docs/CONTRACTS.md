@@ -672,8 +672,8 @@ The tool description and the server instructions say before the first file is re
 | Argument | Contract |
 |---|---|
 | `action` | Required. `check`. |
-| `product_id` | Optional product UUID. A product key may send only its own product. Without it, the entries belong to the whole scope of the key. A product the key does not cover gives `out_of_perimeter`, the same for an unknown one. |
-| `candidates` | 1 to 50 objects, at most 256 KiB of text together. Unknown fields are refused, including `keep_similar`, `rejected_options` and `review_date` of later steps. |
+| `product_id` | Optional product UUID. A product key may send only its own product. Without it, the entries belong to the whole scope of the key. A product the key does not cover, one that a folder, area or visibility limit hides from the key or its creator, and an unknown one all give the same `out_of_perimeter`. |
+| `candidates` | 1 to 50 objects, at most 256 KiB of text together. Unknown fields are refused, including `keep_similar`, `rejected_options` and `review_date` of later steps. A `validation_failed` message names schema paths such as `candidates.*.title`, never a key the caller chose. |
 | `candidates[].type` | `rule` or `decision`. |
 | `candidates[].title`, `statement` | Required. Title up to 255 characters, statement up to 2,000. |
 | `candidates[].body` | Optional longer text. |
@@ -694,7 +694,7 @@ The tool description and the server instructions say before the first file is re
 
 Each match holds `item_id`, `type`, `title`, `statement`, `trust` and `citation` for a brain item, or only `candidate_index` for another entry of the list, and `shared_words`. At most five per kind, the closest first. Matches come from active and draft rules and decisions of the product or scope that the key and its creator can both read. Hidden and missing items give the same answer, and brain text is quoted data with hidden characters written out. The server never says that two entries conflict.
 
-`git_sources` lists up to five authoritative Git sources that the key and its creator can both see as sources, with `source_id`, `source_name`, `host` (never the whole address), `branch`, `folder` and `rule_folders`. An empty list means only that none is visible, and `instructions` then tells the agent to ask the person whether their rules are kept in a repository. The same check serves the rule brief of a lesson that is ready to end. `is_partial` is true when the scope holds more than 2,000 rules and decisions to compare. `trust` is `untrusted`.
+`git_sources` lists up to five authoritative Git sources that the key and its creator can both see as sources, with `source_id`, `source_name`, `host` (never the whole address), `branch`, `folder` and `rule_folders`. An empty list means only that none is visible, and `instructions` then tells the agent to ask the person whether their rules are kept in a repository. The same check serves the rule brief of a lesson that is ready to end. `is_partial` is true when the key and its creator can both read more than 2,000 rules and decisions to compare. Rows hidden from either do not count. `trust` is `untrusted`.
 
 Every call leaves one `rule_import.mcp_call` activity entry with the credential, scope and outcome, and no submitted text.
 

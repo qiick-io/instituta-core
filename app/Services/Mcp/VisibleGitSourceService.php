@@ -16,6 +16,7 @@ use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\SharedSourceReadService;
 use App\Services\ProductPolicyScopeService;
 use App\Services\ProposalTextScanService;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -43,10 +44,11 @@ final readonly class VisibleGitSourceService
      * The sources that cover the product, or without a product those of the whole scope, with or without
      * rules today. The one with the most rules comes first.
      *
-     * @param  PerimeterData  $itemPerimeter  The credential's perimeter narrowed to the product, to count its rules.
+     * @param  Closure(): PerimeterData  $itemPerimeter  The credential's perimeter narrowed to the product, to count its rules.
+     *                                                   Resolved only when a source is visible, so a caller without one keeps its own fallback.
      * @return list<array{kind: string, source_id: string, source_name: string, host: string|null, branch: string|null, folder: string|null, rule_folders: list<string>}>
      */
-    public function targets(McpReviewActorData $actor, ?Product $product, PerimeterData $itemPerimeter): array
+    public function targets(McpReviewActorData $actor, ?Product $product, Closure $itemPerimeter): array
     {
         // A readable rule does not open the settings of its source: the check is the one of instituta_sources.
         $readable = fn (PerimeterData $perimeter): Builder => $this->perimeters->restrict(Source::query()->useWritePdo(), $perimeter)
@@ -65,7 +67,8 @@ final readonly class VisibleGitSourceService
             return [];
         }
 
-        $rules = $this->layers->productLayer(Item::query()->withinPerimeter($itemPerimeter), $itemPerimeter, shouldIncludeParentPolicies: true)
+        $perimeter = $itemPerimeter();
+        $rules = $this->layers->productLayer(Item::query()->withinPerimeter($perimeter), $perimeter, shouldIncludeParentPolicies: true)
             ->where('type', 'rule')->where('status', ItemStatusEnum::Active->value)->where('trust_level', TrustLevelEnum::Authoritative->value)
             ->whereIn('source_id', $sources->modelKeys());
         if ($product !== null) {

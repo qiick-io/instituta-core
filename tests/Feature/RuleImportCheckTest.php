@@ -11,11 +11,14 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\Organisation;
+use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\Mcp\McpImportCheckService;
 use App\Services\TextSimilarityService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -141,6 +144,55 @@ it('checks the entries of one product the key covers', function (): void {
         ->and($result['candidates'][0]['suggestion'])->toBe('skip')
         ->and(gapError('instituta_import', ['action' => 'check', 'product_id' => $other->id, 'candidates' => [importCandidate('A')]]))->toStartWith('[out_of_perimeter]')
         ->and(gapError('instituta_import', ['action' => 'check', 'product_id' => (string) Str::uuid7(), 'candidates' => [importCandidate('A')]]))->toStartWith('[out_of_perimeter]');
+});
+
+it('names only schema paths when nested keys fail validation', function (): void {
+    foreach ([
+        ['action' => 'check', 'candidates' => ['ghp_callerchosenkey' => importCandidate('A')]],
+        ['action' => 'check', 'candidates' => [importCandidate('A', ['conflicts_with' => ['ghp_callerchosenkey' => ['item_id' => 'x']]])]],
+    ] as $arguments) {
+        $error = gapError('instituta_import', $arguments);
+
+        expect($error)->toStartWith('[validation_failed]')->not->toContain('ghp_callerchosenkey');
+    }
+});
+
+it('gives the same answer for a product hidden by a limit as for an unknown one', function (): void {
+    $product = Product::factory()->for(Company::factory()->for($this->organisation))->create();
+    $narrow = gapKey(scopes: ['brain:read', 'brain-review:read'], overrides: ['areas' => ['inbox']]);
+    $check = fn (string $productId): string => gapError('instituta_import', ['action' => 'check', 'product_id' => $productId, 'candidates' => [importCandidate('A')]], $narrow);
+
+    expect($check($product->id))->toStartWith('[out_of_perimeter]')->toBe($check((string) Str::uuid7()));
+});
+
+it('applies the person\'s visibility before the comparison limit', function (): void {
+    $rule = fn (string $area, string $summary): Item => Item::factory()->for($this->native)->create([
+        'organisation_id' => $this->organisation->id, 'company_id' => null, 'product_id' => null, 'area' => $area,
+        'type' => 'rule', 'status' => 'active', 'trust_level' => TrustLevelEnum::Authoritative, 'visibility' => VisibilityEnum::Internal,
+        'path' => $area.'/'.Str::slug($summary).'.md', 'stable_key' => Str::slug($summary), 'title' => $summary, 'summary' => $summary,
+    ]);
+    // More hidden rows than one check compares, all before the readable one.
+    Item::factory()->for($this->native)->count(McpImportCheckService::MAX_ITEMS_COMPARED)->sequence(fn ($sequence): array => [
+        'path' => 'finance/invoice-'.$sequence->index.'.md', 'stable_key' => 'invoice-'.$sequence->index,
+    ])->create([
+        'organisation_id' => $this->organisation->id, 'company_id' => null, 'product_id' => null, 'area' => 'finance',
+        'type' => 'rule', 'status' => 'active', 'visibility' => VisibilityEnum::Internal, 'title' => 'Invoice approval', 'summary' => 'Approve every invoice twice.',
+    ]);
+    $visible = $rule('inbox', 'Reply to every partner request within a day.');
+    // The person keeps the ownership but now sees only the inbox.
+    DB::table('resource_grants')->where('principal_id', $this->principal->id)->update(['revoked_at' => now()]);
+    createBrainGrant(['principal_id' => $this->principal->id, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'areas' => ['inbox']]);
+
+    // The key acts through its own agent principal, which still sees the finance rules.
+    $agent = Principal::factory()->agent()->create(['organisation_id' => $this->organisation->id, 'owner_principal_id' => $this->principal->id]);
+    createBrainGrant(['principal_id' => $agent->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Internal]);
+    $key = gapKey(scopes: ['brain:read', 'brain-review:read'], overrides: ['principal' => $agent]);
+
+    $result = gapTool('instituta_import', ['action' => 'check', 'candidates' => [importCandidate('Reply to every partner request within a day.')]], $key);
+
+    expect($result['candidates'][0]['duplicates'][0]['item_id'] ?? null)->toBe($visible->id)
+        ->and($result['is_partial'])->toBeFalse()
+        ->and(json_encode($result))->not->toContain('invoice');
 });
 
 it('normalises and compares text the same way for gaps and imports', function (): void {
