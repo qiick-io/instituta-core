@@ -1225,6 +1225,10 @@
                     "local": {
                         "title": "Cartella su questo server",
                         "description": "Una cartella in una posizione di importazione consentita"
+                    },
+                    "upload": {
+                        "title": "Carica file",
+                        "description": "File Markdown o di testo, salvati in questo ambito"
                     }
                 },
                 "repositoryLink": "Link del repository",
@@ -2004,6 +2008,40 @@
             "maxVisibilityLabel": "Visibilità",
             "followsRole": "Segue il ruolo",
             "followsRoleDescription": "Usa il tetto predefinito del ruolo (ospite Pubblica, membro Interna, titolare Riservata) finché non scegli un livello esplicito."
+        },
+        "upload": {
+            "title": "Carica file",
+            "description": "I file Markdown e di testo vengono salvati nell’archivio nativo di {{destination}}, secondo la sua regola di pubblicazione.",
+            "replaceTitle": "Sostituisci documento",
+            "replaceDescription": "Il file diventa una nuova revisione di “{{title}}”. Quella precedente resta nella cronologia.",
+            "dropZone": "Trascina qui i file o sceglili",
+            "limits_one": "Markdown o testo, fino a 20 MB, un file.",
+            "limits_other": "Markdown o testo, fino a 20 MB ciascuno, {{count}} file alla volta.",
+            "evidenceOnly": "Gli agenti usano il testo caricato solo come evidenza. Chi ha il permesso sulla fiducia può cambiarlo in seguito. Il file non viene conservato.",
+            "skipped_one": "1 file è stato escluso: aggiungilo con un secondo caricamento.",
+            "skipped_other": "{{count}} file sono stati esclusi: aggiungili con un secondo caricamento.",
+            "statusList": "File caricati",
+            "done": "Fatto",
+            "open": "Apri il documento",
+            "openReview": "Apri la proposta",
+            "extractWithAiLink": "Come fare",
+            "status": {
+                "queued": "In attesa",
+                "uploading": "Caricamento",
+                "published": "Salvato",
+                "in_review": "In attesa di revisione",
+                "rejected": "Non salvato"
+            },
+            "reasons": {
+                "extract_with_ai": "Instituta non legge ancora i file PDF e Office. Chiedi all’AI collegata di leggere il file e salvarne il testo in Instituta.",
+                "unsupported_type": "Si possono caricare solo file Markdown (.md) e di testo (.txt).",
+                "too_large": "Il file supera i 20 MB.",
+                "text_too_long": "Il testo supera i 64 KB. Dividilo in file più piccoli.",
+                "unreadable": "Il file è vuoto o non è testo UTF-8.",
+                "already_waiting": "Un file con questo nome è già in attesa di revisione. Decidi prima quella proposta.",
+                "refused": "Il file è stato rifiutato.",
+                "failed": "Il caricamento non è terminato. Riprova."
+            }
         }
     },
     "activity": {

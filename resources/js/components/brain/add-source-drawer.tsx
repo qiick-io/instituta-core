@@ -1,5 +1,4 @@
 import { useForm, useHttp } from '@inertiajs/react';
-import { Folder, GitBranch, GitFork } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReconnectSourceController from '@/actions/App/Http/Controllers/Brain/ReconnectSourceController';
@@ -25,6 +24,7 @@ import {
     type SourceReview,
 } from './source-onboarding-fields';
 import { SourceAccessFields } from './source-access-fields';
+import { SourceKindChooser } from './source-kind-chooser';
 import { SourceReviewScope } from './source-review-scope';
 import type { SourceScopeOption } from './source-scope-picker';
 import { SourceStepUpDialog, useSourceCreation } from './source-step-up-dialog';
@@ -69,7 +69,6 @@ export type SourceReconnect = {
 };
 
 export type SourceReturnTo = 'explorer' | 'graph' | 'dashboard' | null;
-const KINDS = { github: GitFork, git: GitBranch, local: Folder };
 const STEPS = ['choose', 'connect', 'review'] as const;
 const EMPTY_REVIEW: SourceReview = {
     scope_type: '',
@@ -145,6 +144,22 @@ function useSourceDrawerFocus(
     return { drawerBodyRef, locationField, reviewFields };
 }
 
+/** Starts at the access step when a reconnect, a draft or a single choice leaves nothing to choose. */
+function useSourceKind(
+    options: SourceCreationOptions,
+    canUpload: boolean,
+    start?: { provider: SourceKind },
+) {
+    const kinds = availableSourceKinds(options);
+    const shouldSkipChoice = kinds.length === 1 && !canUpload;
+    const [kind, setKind] = useState<SourceKind>(
+        start?.provider ?? kinds[0] ?? 'github',
+    );
+    const [step, setStep] = useState(start || shouldSkipChoice ? 1 : 0);
+
+    return { kinds, shouldSkipChoice, kind, setKind, step, setStep };
+}
+
 /** The three-step source drawer. Connection credentials exist only during the access step. */
 export function AddSourceDrawer({
     options,
@@ -153,6 +168,7 @@ export function AddSourceDrawer({
     returnTo,
     draft,
     reconnect,
+    onUpload,
 }: {
     options: SourceCreationOptions;
     open: boolean;
@@ -160,15 +176,11 @@ export function AddSourceDrawer({
     returnTo: SourceReturnTo;
     reconnect?: SourceReconnect;
     draft?: SourceDraft;
+    /** Leaves the wizard for the drop zone of the scope's native store. */
+    onUpload?: () => void;
 }) {
-    const kinds = availableSourceKinds(options);
-
-    const [kind, setKind] = useState<SourceKind>(
-        reconnect?.provider ?? draft?.provider ?? kinds[0] ?? 'github',
-    );
-    const [step, setStep] = useState(
-        reconnect || draft || kinds.length === 1 ? 1 : 0,
-    );
+    const { kinds, shouldSkipChoice, kind, setKind, step, setStep } =
+        useSourceKind(options, onUpload !== undefined, reconnect ?? draft);
     const [location, setLocation] = useState(
         reconnect?.remoteUrl ?? draft?.remoteUrl ?? '',
     );
@@ -334,7 +346,7 @@ export function AddSourceDrawer({
                         >
                             <SourceWizardHeader
                                 step={step}
-                                shouldSkipChoice={kinds.length === 1}
+                                shouldSkipChoice={shouldSkipChoice}
                                 isReconnect={Boolean(reconnect)}
                                 onStepSelect={isBusy ? undefined : setStep}
                             />
@@ -357,6 +369,7 @@ export function AddSourceDrawer({
                                     {step === 0 ? (
                                         <SourceKindChooser
                                             kinds={kinds}
+                                            onUpload={onUpload}
                                             choose={(item) => {
                                                 if (item !== kind) {
                                                     resetCheck('');
@@ -431,7 +444,7 @@ export function AddSourceDrawer({
                                 </DrawerBody>
                                 <SourceWizardFooter
                                     step={step}
-                                    shouldSkipChoice={kinds.length === 1}
+                                    shouldSkipChoice={shouldSkipChoice}
                                     isReconnect={Boolean(reconnect)}
                                     isBusy={isBusy}
                                     hasChecked={checked !== null}
@@ -600,37 +613,4 @@ function SourceWizardFooter({
             </div>
         </DrawerFooter>
     );
-}
-
-/** Offers only the source kinds configured for this instance and actor. */
-function SourceKindChooser({
-    kinds,
-    choose,
-}: {
-    kinds: SourceKind[];
-    choose: (kind: SourceKind) => void;
-}) {
-    const { t } = useTranslation();
-
-    return kinds.map((kind) => {
-        const Icon = KINDS[kind];
-
-        return (
-            <Button
-                key={kind}
-                type="button"
-                variant="outline"
-                className="h-auto min-h-12 justify-start p-3"
-                onClick={() => choose(kind)}
-            >
-                <Icon aria-hidden="true" />
-                <span className="grid gap-1 text-start">
-                    <span>{t(`brain.sources.wizard.kinds.${kind}.title`)}</span>
-                    <span className="text-xs whitespace-normal text-muted-foreground">
-                        {t(`brain.sources.wizard.kinds.${kind}.description`)}
-                    </span>
-                </span>
-            </Button>
-        );
-    });
 }

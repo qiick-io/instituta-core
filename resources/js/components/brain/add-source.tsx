@@ -7,6 +7,8 @@ import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { Button } from '@/components/ui/button';
 import { useDrawerDeepLink } from '@/hooks/use-drawer-deep-link';
 import { AddSourceDrawer, type SourceReturnTo } from './add-source-drawer';
+import { NativeUploadDrawer } from './native-upload-drawer';
+import { sourceScopeLabel } from './source-scope-picker';
 import type { SourceCreationOptions, SourceDraft } from './source-form-drawer';
 
 /** Opens the source wizard in place and preserves its new-source deep link. */
@@ -16,6 +18,7 @@ export function useAddSource(
 ) {
     const { t } = useTranslation();
     const [isOpen, setIsOpen] = useState(false);
+    const [isUploadOpen, setIsUploadOpen] = useState(false);
     const [instance, setInstance] = useState(0);
     const draft = usePage().flash.sourceDraft as SourceDraft | undefined;
     const [closedDraft, setClosedDraft] = useState<SourceDraft>();
@@ -29,13 +32,17 @@ export function useAddSource(
         },
     });
 
-    if (
-        !sourceCreation ||
-        (!sourceCreation.canRegisterLocal &&
-            sourceCreation.allowedHosts.length === 0)
-    ) {
+    // Uploading to the scope's native store needs no Git host or import folder.
+    if (!sourceCreation) {
         return { action: null, drawer: null };
     }
+
+    const {
+        organisation,
+        options,
+        default_id: defaultId,
+    } = sourceCreation.scopePicker;
+    const scope = options.find((option) => option.id === defaultId);
 
     const close = (): void => {
         setIsOpen(false);
@@ -58,14 +65,32 @@ export function useAddSource(
             </Button>
         ),
         drawer: (
-            <AddSourceDrawer
-                key={draft?.gitCredentialId ?? instance}
-                options={sourceCreation}
-                open={isOpen || (draft !== undefined && draft !== closedDraft)}
-                draft={draft}
-                onClose={close}
-                returnTo={returnTo}
-            />
+            <>
+                <AddSourceDrawer
+                    key={draft?.gitCredentialId ?? instance}
+                    options={sourceCreation}
+                    open={
+                        isOpen || (draft !== undefined && draft !== closedDraft)
+                    }
+                    draft={draft}
+                    onClose={close}
+                    returnTo={returnTo}
+                    onUpload={() => {
+                        close();
+                        setIsUploadOpen(true);
+                    }}
+                />
+                <NativeUploadDrawer
+                    key={`upload-${instance}`}
+                    open={isUploadOpen}
+                    onClose={() => setIsUploadOpen(false)}
+                    destination={
+                        scope
+                            ? sourceScopeLabel(organisation, scope)
+                            : organisation
+                    }
+                />
+            </>
         ),
     };
 }
