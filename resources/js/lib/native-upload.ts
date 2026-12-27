@@ -4,6 +4,8 @@ import { store as documentsStore } from '@/routes/review/proposals/documents';
 /** Mirrors `UploadNativeDocumentAction`: the server checks again and has the last word. */
 export const UPLOAD_LIMITS = {
     MAX_FILE_BYTES: 20 * 1024 * 1024,
+    /** Every native document, uploaded or written, holds at most 64 KiB of Markdown. */
+    MAX_TEXT_BYTES: 64 * 1024,
     MAX_FILES_PER_DROP: 10,
     EXTENSIONS: ['md', 'markdown', 'txt'],
     EXTRACT_WITH_AI: ['pdf', 'docx', 'doc', 'pptx', 'xlsx', 'odt', 'rtf'],
@@ -39,8 +41,11 @@ function extensionOf(name: string): string {
     return dot === -1 ? '' : name.slice(dot + 1).toLowerCase();
 }
 
-/** A reason known before sending, so a PDF or an oversized file is not uploaded for nothing. */
-export function precheckUpload(file: File): UploadReason | null {
+/**
+ * A reason known before sending, so a PDF or a file the server would refuse is not uploaded for
+ * nothing. It also covers files larger than the web server accepts, which never reach Laravel.
+ */
+export async function precheckUpload(file: File): Promise<UploadReason | null> {
     const extension = extensionOf(file.name);
 
     if (
@@ -53,7 +58,23 @@ export function precheckUpload(file: File): UploadReason | null {
         return 'unsupported_type';
     }
 
-    return file.size > UPLOAD_LIMITS.MAX_FILE_BYTES ? 'too_large' : null;
+    if (file.size > UPLOAD_LIMITS.MAX_FILE_BYTES) {
+        return 'too_large';
+    }
+
+    if (file.size <= UPLOAD_LIMITS.MAX_TEXT_BYTES) {
+        return null;
+    }
+
+    // The server stores the text without a byte order mark and with Unix line ends.
+    const text = (await file.text())
+        .replace(/^\uFEFF/, '')
+        .replace(/\r\n?/g, '\n')
+        .trim();
+
+    return new TextEncoder().encode(text).length > UPLOAD_LIMITS.MAX_TEXT_BYTES
+        ? 'text_too_long'
+        : null;
 }
 
 /** Sends one file. Any answer other than a saved file or a known refusal reads as `failed`. */

@@ -89,7 +89,7 @@ export function NativeUploadDrawer({
 
         // One at a time, so the rate limit and the publishing lock see a steady flow.
         for (const { file, entry } of queued) {
-            const reason = precheckUpload(file);
+            const reason = await precheckUpload(file);
 
             if (reason !== null) {
                 update(entry.id, { status: 'rejected', reason });
