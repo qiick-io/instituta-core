@@ -280,7 +280,7 @@ it('never rates a high-risk fixture lower, and leaves ordinary text alone', func
     $dataset = Yaml::parseFile(base_path('evals/datasets/review-risk.yaml'));
     foreach (['high', 'medium'] as $risk) {
         foreach ($dataset[$risk] as $number => $fixture) {
-            $summary = reviewSummary(openProposal("evals/{$risk}-{$number}.md", $fixture['body'], array_intersect_key($fixture, ['type' => 1, 'trust' => 1])));
+            $summary = reviewSummary(openProposal("evals/{$risk}-{$number}.md", $fixture['body'], array_intersect_key($fixture, ['type' => 1, 'trust' => 1, 'summary' => 1])));
             expect($summary['risk'])->toBe($risk, $fixture['body'])->and($summary['risk_reasons'])->toContain($fixture['why']);
         }
     }
@@ -291,6 +291,9 @@ it('shows hidden characters written out in every text it returns', function (): 
     $detail = gapTool('instituta_reviews', ['proposal_ids' => [$proposal->id], 'include_diff' => true]);
 
     expect(json_encode($detail, JSON_UNESCAPED_UNICODE))->toContain('\\\\u{202E}', '\\\\u{200B}')->not->toContain("\u{202E}")->not->toContain("\u{200B}");
+    $this->actingAs($this->owner)->get(route('review.proposals.show', $proposal))->assertInertia(fn (Assert $page) => $page
+        ->where('diff.current', null)->where('diff.proposed', "# Note\n\nAsk \\u{202E}first\\u{200B}.")
+        ->where('diff.lines.2.text', 'Ask \\u{202E}first\\u{200B}.'));
 });
 
 it('classifies ordinary text without false alarms', function (string $text, bool $hasHidden, array $commands): void {

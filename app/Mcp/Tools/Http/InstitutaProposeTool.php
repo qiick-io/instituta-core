@@ -133,7 +133,7 @@ class InstitutaProposeTool extends Tool
             'overlapping_open_proposals' => $schema->array()->items($schema->string())->required(),
             'review_url' => $schema->string()->description('Web review link for a native draft.'),
             'outcome' => $schema->string()->enum(['queued_for_review', 'applied_directly', 'applied_after_review', 'rejected_after_review'])->required(),
-            'routing_reason' => $schema->string()->description('The store mode or reason the change went to review, including governing_requires_review and trust_increase_requires_review.')->required(),
+            'routing_reason' => $schema->string()->description('The store mode or reason for review, including governing_requires_review, authoritative_requires_review, trust_increase_requires_review and content_requires_review.')->required(),
             'keyword_indexing' => $schema->string()->enum(['ready']),
             'semantic_indexing' => $schema->string()->enum(['pending', 'disabled']),
             'revision_id' => $schema->string()->description('Published native revision.'),

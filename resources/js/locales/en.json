@@ -1710,8 +1710,7 @@
                 "agent": "Agent",
                 "service": "Service"
             },
-            "fieldSummaryKept": "Summary, kept",
-            "fieldSummaryRestored": "Summary, restored",
+            "statementForAgents": "Statement agents receive",
             "frontmatterHeading": "Metadata changes",
             "frontmatterRemoved": "removed",
             "risk": {
@@ -1757,6 +1756,7 @@
                 "deletes": "Deletes a document",
                 "restores": "Restores an earlier version",
                 "hidden_characters": "Contains hidden characters, written out in the changes",
+                "summary_not_in_body": "The statement agents receive differs from the document text",
                 "commands": "Adds commands",
                 "embedded_content": "Adds images or embedded content",
                 "citation_changed": "A cited source changed since the draft was saved",
