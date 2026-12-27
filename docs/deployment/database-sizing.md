@@ -130,6 +130,7 @@ Memory per request depends mostly on the number of concurrent workers. The size 
 | --- | ---: | --- |
 | Sections, items, links and the keyword index | 350 MB for 64,000 sections | Content |
 | Item history and snapshots | 135 MB for 16,000 revisions | Edits. Snapshots expire after 90 days. |
+| Revision word index for pinned search | 83 MB for 7,500 revisions of 30,000 sections | Edits. Rows go with their revision. |
 | Change feed | 95 MB for 48,000 changes | Edits |
 | Proposals | 91 MB for 12,000 proposals of 4 KB | Reviews |
 | Activity log | 109 MB for 60,000 entries | Use, up to its retention period |

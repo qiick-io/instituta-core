@@ -2,6 +2,16 @@
 
 See the [general upgrade guide](docs/upgrade.md) for all upgrade steps and other package changes.
 
+## Revision search index
+
+This release adds the `revision_search_terms` table, which lets pinned search (`session` or `as_of`) skip revisions without a matching word. Revisions published after the migration are indexed as they are written. Revisions published before it are not, so pinned search keeps scanning every revision until you run the backfill once:
+
+```bash
+php artisan instituta:index-revision-search
+```
+
+Run it after the upgrade, with the new release serving traffic and every process of the previous release stopped. It runs online and needs no maintenance mode: it reads revisions in batches of 100, holds each batch only for its own short transaction, and saves a checkpoint after each batch. If it stops, run it again and it continues from the checkpoint. On MySQL a second copy refuses to start while one runs. Search results stay the same before, during and after the backfill. The index takes about as much disk space as the revisions themselves: see [database sizing](docs/deployment/database-sizing.md).
+
 ## Outbound 1.0.0-rc.6
 
 1. Back up the database and preserve `APP_KEY`. If you suspect encrypted webhook data was altered, follow the [Outbound package's replacement procedure](https://github.com/qiick-io/laravel-outbound/blob/v1.0.0-rc.6/UPGRADING.md#encrypted-columns) before proceeding.

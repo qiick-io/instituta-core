@@ -14,6 +14,7 @@ use App\Http\Middleware\PinOutboundHttpMiddleware;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Item;
+use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\Principal;
 use App\Models\Role;
@@ -21,6 +22,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Observers\ItemObserver;
+use App\Observers\ItemRevisionObserver;
 use App\Observers\ItemSectionObserver;
 use App\Policies\InstitutaConversationPolicy;
 use App\Policies\PermissionPolicy;
@@ -209,6 +211,7 @@ class AppServiceProvider extends ServiceProvider
 
         Item::observe(ItemObserver::class);
         ItemSection::observe(ItemSectionObserver::class);
+        ItemRevision::observe(ItemRevisionObserver::class);
     }
 
     /** Register product policies for models without a convention-discovered policy. */
