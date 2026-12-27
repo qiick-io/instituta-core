@@ -278,6 +278,65 @@ it('counts a rejected draft as a repeat of the published lesson it describes', f
     expect(DB::table('agent_lesson_outcomes')->distinct()->count('operator_key'))->toBe(2);
 });
 
+it('counts a submission with the text of an approved lesson as a repeat after approval', function (): void {
+    $lesson = endingLesson();
+    $approvedAt = $lesson->approved_at?->toIso8601String();
+    $submit = fn (string $task, ?string $session = null): TestResponse => endingMcp('instituta_propose', [
+        'kind' => 'lesson', 'evidence' => [test()->evidence], 'activity_type' => 'support', 'outcome_kind' => 'mistake',
+        'situation' => $lesson->situation, 'what_happened' => $lesson->what_happened, 'takeaway' => $lesson->takeaway,
+        'scope' => ['product_id' => test()->product->id], 'expires_at' => now('UTC')->addDays(90)->format('Y-m-d\TH:i:s\Z'),
+        'signal' => 'reopened_ticket', 'occurrence_ref' => $task, ...($session === null ? [] : ['session' => $session]),
+    ]);
+
+    $record = fn (string $name): string => LessonEvidenceFixture::create(test()->source, 'tasks/'.$name.'.md')['item_id'];
+    $missed = $record('missed');
+    $other = endingMcp('instituta_context', ['q' => 'Arrange an office move'])->json('result.structuredContent.session');
+    $submit($missed, $other)->assertJsonPath('result.structuredContent.id', $lesson->proposal_id)
+        ->assertJsonPath('result.structuredContent.case_result', 'repeat_counted');
+    $submit('tasks/missed.md')->assertJsonPath('result.structuredContent.case_result', 'already_recorded');
+    $delivered = endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)
+        ->json('result.structuredContent.session');
+    $deliveredTask = $record('delivered');
+    $submit($deliveredTask, $delivered)->assertJsonPath('result.structuredContent.case_result', 'repeat_counted');
+
+    expect(DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->orderBy('delivery')->get(['outcome', 'delivery'])->map(fn ($row) => [$row->outcome, $row->delivery])->all())
+        ->toBe([['repeated', 'not_delivered'], ['repeated', 'unknown']])
+        // No new draft, and the approved lesson keeps its text and approval.
+        ->and(AgentLesson::query()->whereNull('item_id')->count())->toBe(0)
+        ->and($lesson->refresh()->approved_at?->toIso8601String())->toBe($approvedAt);
+    endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+
+    // Another session that also received the lesson cannot tell what came first in this task.
+    $elsewhere = endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)
+        ->json('result.structuredContent.session');
+    endingReport($lesson, $deliveredTask, ['session' => $elsewhere, 'was_delivered_first' => true])->assertJsonPath('result.structuredContent.status', 'already_counted');
+    expect(DB::table('agent_lesson_outcomes')->where('task_item_id', $deliveredTask)->first(['delivery', 'agent_session_id']))
+        ->toEqual((object) ['delivery' => 'unknown', 'agent_session_id' => $delivered]);
+    // A later report of the same repeat from its own session tells what came first.
+    endingReport($lesson, $deliveredTask, ['session' => $delivered, 'was_delivered_first' => true])->assertJsonPath('result.structuredContent.status', 'already_counted');
+    expect(DB::table('agent_lesson_outcomes')->where('task_item_id', $deliveredTask)->value('delivery'))->toBe('delivered_before');
+
+    // Any other record opens a draft for a person to judge.
+    $submit(endingTask('not-a-task-record'))->assertJsonPath('result.structuredContent.status', 'open');
+    expect(AgentLesson::query()->whereNull('item_id')->count())->toBe(1);
+});
+
+it('counts a repeat only on a lesson whose approval holds now', function (): void {
+    $lesson = endingLesson();
+    $submit = fn (string $name): TestResponse => endingMcp('instituta_propose', [
+        'kind' => 'lesson', 'evidence' => [test()->evidence], 'activity_type' => 'support', 'outcome_kind' => 'mistake',
+        'situation' => $lesson->situation, 'what_happened' => $lesson->what_happened, 'takeaway' => $lesson->takeaway,
+        'scope' => ['product_id' => test()->product->id], 'expires_at' => now('UTC')->addDays(90)->format('Y-m-d\TH:i:s\Z'),
+        'signal' => 'reopened_ticket', 'occurrence_ref' => LessonEvidenceFixture::create(test()->source, 'tasks/'.$name.'.md')['item_id'],
+    ]);
+
+    DB::table('agent_lessons')->where('id', $lesson->id)->update(['suspended_at' => now('UTC')]);
+    $submit('while-suspended')->assertJsonPath('result.structuredContent.status', 'open');
+    DB::table('agent_lessons')->where('id', $lesson->id)->update(['suspended_at' => null, 'approval_fingerprint' => str_repeat('0', 64)]);
+    $submit('after-a-rule-change')->assertJsonPath('result.structuredContent.status', 'open');
+    $this->assertDatabaseEmpty('agent_lesson_outcomes');
+});
+
 it('cannot join the operators of two lessons, and forgets an erased one', function (): void {
     $first = endingLesson();
     $second = endingLesson(['situation' => 'Preparing a renewal quotation for review.', 'activity_type' => 'sales']);

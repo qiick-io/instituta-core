@@ -275,7 +275,7 @@ The goal is a median at least 30% below the manual baseline. Read the sample siz
 
 #### When the same mistake returns
 
-Tell your agents: "If a mistake covered by a published lesson happens again, report it with `instituta_feedback`, `kind: lesson_outcome` and the path of the task record." The [contract](CONTRACTS.md#313-instituta_feedback--post-gaps) lists the fields. Add: "If a lesson you received kept you from the mistake, report the outcome `helped`." An agent that never received the lesson usually submits a new draft instead. Its review page then lists published lessons about a similar situation. Choose **Reject and count as a repeat** when it is the same mistake. The draft's tasks move to the published lesson.
+Tell your agents: "If a mistake covered by a published lesson happens again, report it with `instituta_feedback`, `kind: lesson_outcome` and the path of the task record." The [contract](CONTRACTS.md#313-instituta_feedback--post-gaps) lists the fields. Add: "If a lesson you received kept you from the mistake, report the outcome `helped`." An agent that submits a draft with exactly the text of an approved lesson adds a repeat to that lesson instead of a new draft. An agent that never received the lesson usually submits a new draft in its own words. Its review page then lists published lessons about a similar situation. Choose **Reject and count as a repeat** when it is the same mistake. The draft's tasks move to the published lesson.
 
 ```bash
 php artisan instituta:lesson-effect <product-uuid>

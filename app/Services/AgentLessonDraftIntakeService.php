@@ -8,6 +8,9 @@ use App\Brain\Data\PerimeterData;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonSignalData;
 use App\Data\IdempotencyKeyData;
+use App\Enums\AgentLessonDeliveryStateEnum;
+use App\Enums\AgentLessonOutcomeEnum;
+use App\Enums\AgentLessonRecallStatusEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
@@ -30,6 +33,9 @@ use Normalizer;
 final readonly class AgentLessonDraftIntakeService
 {
     public const int MAX_OCCURRENCES = 100;
+
+    /** The case result of a submission counted as a repeat of an approved lesson. */
+    public const string REPEAT_COUNTED = 'repeat_counted';
 
     public function __construct(
         private AgentLessonService $lessons,
@@ -67,7 +73,10 @@ final readonly class AgentLessonDraftIntakeService
      */
     public function countDuplicate(PerimeterData $perimeter, ApiKey $key, Source $source, AgentLessonData $lesson, string $taskItemId, AgentLessonSignalData $signal, ?IdempotencyKeyData $binding): ?Proposal
     {
-        $proposal = $this->candidate($perimeter, $source, $lesson->productId, self::contentSignature($lesson), $lesson->fields(), $taskItemId);
+        $published = $this->publishedMatch($perimeter, $source, $lesson, $taskItemId);
+        $proposal = $published === null
+            ? $this->candidate($perimeter, $source, $lesson->productId, self::contentSignature($lesson), $lesson->fields(), $taskItemId)
+            : Proposal::query()->useWritePdo()->visibleIn($perimeter, [$published->proposal_id])->first();
         if ($proposal === null) {
             return null;
         }
@@ -76,7 +85,9 @@ final readonly class AgentLessonDraftIntakeService
         if (app(AgentLessonEvidenceService::class)->readable($lesson->evidence, $source->organisation_id, $perimeter) === null) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A pinned record is missing, outdated or not readable with this connection. '.AgentLessonData::EVIDENCE_HELP);
         }
-        $result = $this->recordOccurrence($proposal->stable_key, $taskItemId, $key, $signal, $lesson->evidence);
+        $result = $published === null
+            ? $this->recordOccurrence($proposal->stable_key, $taskItemId, $key, $signal, $lesson->evidence)
+            : $this->recordRepeat($published, $taskItemId, $key, $signal);
         if ($binding !== null) {
             DB::table('agent_lesson_submissions')->insert([
                 'proposal_id' => $proposal->id, 'api_key_id' => $key->id, 'created_at' => now('UTC'),
@@ -86,6 +97,55 @@ final readonly class AgentLessonDraftIntakeService
         }
 
         return $proposal->forceFill(['lesson_case_result' => $result]);
+    }
+
+    /**
+     * The approved, open lesson about a mistake whose screened text is exactly the submitted one. A new
+     * task with it is a repeat after approval: counted on the lesson, whose text and approval stay as they are.
+     */
+    private function publishedMatch(PerimeterData $perimeter, Source $source, AgentLessonData $lesson, string $taskItemId): ?AgentLesson
+    {
+        $fields = $lesson->fields();
+        // Only a saved task record is counted unseen. Any other reference opens a draft that a person can count as a repeat.
+        $task = Item::query()->useWritePdo()->find($taskItemId, ['id', 'path']);
+        if ($fields['outcome_kind'] !== 'mistake' || $task === null || ! AgentLessonTaskRecordService::isTaskRecordPath($task->path)) {
+            return null;
+        }
+        $matches = AgentLesson::query()->useWritePdo()
+            ->where('organisation_id', $source->organisation_id)->where('product_id', $lesson->productId)->where('source_id', $source->id)
+            ->where('content_signature', self::contentSignature($lesson))->where('expires_at', '>', now('UTC'))->whereNull('suspended_at')
+            ->whereNotNull('item_id')->whereNotNull('approved_at')->orderBy('approved_at')->get()
+            ->filter(static fn (AgentLesson $published): bool => $published->activity_type === $fields['activity_type']
+                && $published->outcome_kind === $fields['outcome_kind'] && $published->situation === $fields['situation']
+                && $published->what_happened === $fields['what_happened'] && $published->takeaway === $fields['takeaway']
+                && $published->scope === $fields['scope']);
+        $recall = app(AgentLessonRecallService::class);
+        foreach ($matches as $match) {
+            // The approval must hold now, as for a delivery: a changed rule or text sends the lesson back to review.
+            $status = $recall->status($match, $perimeter);
+            if (in_array($status, [AgentLessonRecallStatusEnum::Available, AgentLessonRecallStatusEnum::Disabled], true)
+                && $this->cases->published($perimeter, $lesson->productId, $match->id) !== null) {
+                return $match;
+            }
+        }
+
+        return null;
+    }
+
+    /** The server knows only whether the lesson reached the session, not whether it came before the mistake. */
+    private function recordRepeat(AgentLesson $published, string $taskItemId, ApiKey $key, AgentLessonSignalData $signal): string
+    {
+        if (DB::table('agent_lesson_outcomes')->where('lesson_id', $published->id)->count() >= AgentLessonCaseService::MAX_OUTCOMES) {
+            return 'at_capacity';
+        }
+        $isKnownMiss = $signal->session !== null && ! $this->cases->wasDelivered($published->id, $signal->session);
+        $isNew = $this->cases->record(
+            $published->id, $taskItemId, AgentLessonOutcomeEnum::Repeated,
+            $isKnownMiss ? AgentLessonDeliveryStateEnum::NotDelivered : AgentLessonDeliveryStateEnum::Unknown,
+            $key->created_by, $signal->session,
+        );
+
+        return $isNew ? self::REPEAT_COUNTED : 'already_recorded';
     }
 
     /**
