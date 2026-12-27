@@ -236,3 +236,21 @@ it('keeps what a configured product had before lessons were on by default', func
     expect($configured->isRecallEnabled)->toBeTrue()->and($configured->isCaptureEnabled)->toBeFalse()->and($configured->enabledSignals())->toBe([])
         ->and($settings->forProduct($this->organisation->id, $untouched->id)->isCaptureEnabled)->toBeTrue();
 });
+
+it('keeps the retired daily draft limits stored and declared so settings:verify passes and a rollback keeps them', function (): void {
+    $row = static fn (string $scope, string $scopeId, string $key, string $value): array => [
+        'scope' => $scope, 'scope_id' => $scopeId, 'organisation_id' => test()->organisation->id,
+        'group' => AgentLessonService::GROUP, 'key' => $key, 'value' => $value, 'created_at' => now(), 'updated_at' => now(),
+    ];
+    DB::table('settings')->insert([
+        $row('product', $this->product->id, 'agent_lesson_daily_draft_limit', '5'),
+        $row('organisation', $this->organisation->id, 'agent_lesson_person_draft_limit', '7'),
+        $row('organisation', $this->organisation->id, 'agent_lesson_organisation_draft_limit', '20'),
+    ]);
+
+    $this->artisan('settings:verify')->assertSuccessful();
+    expect(DB::table('settings')->where('group', AgentLessonService::GROUP)->orderBy('key')->pluck('value', 'key')->all())
+        ->toBe(['agent_lesson_daily_draft_limit' => '5', 'agent_lesson_organisation_draft_limit' => '20', 'agent_lesson_person_draft_limit' => '7'])
+        ->and(app(AgentLessonSettingsService::class)->sharedDraftLimits($this->organisation->id))
+        ->toBe([AgentLessonService::DEFAULT_DRAFT_RATE_PER_HOUR, AgentLessonService::DEFAULT_DRAFT_BURST, AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT]);
+});

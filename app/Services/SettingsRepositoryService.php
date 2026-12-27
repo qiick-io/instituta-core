@@ -77,6 +77,18 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     public const array APPEARANCES = ['system', 'light', 'dark'];
 
     /**
+     * Retired daily lesson draft limits, with the scopes and defaults they had. Nothing reads them. They stay
+     * declared so settings:verify accepts their stored rows and a rollback to the previous release keeps the
+     * values it still reads.
+     * shortcut: declared until the release before the hourly lesson limits leaves the rollback window, then remove them with a cleanup migration.
+     */
+    public const array DEPRECATED_LESSON_DRAFT_LIMITS = [
+        'agent_lesson_daily_draft_limit' => ['scopes' => ['organisation', 'company', 'product'], 'default' => 3],
+        'agent_lesson_person_draft_limit' => ['scopes' => ['organisation'], 'default' => 10],
+        'agent_lesson_organisation_draft_limit' => ['scopes' => ['organisation'], 'default' => 20],
+    ];
+
+    /**
      * Uploaded branding files: the public asset name → the setting holding its path on the
      * local disk (`branding/`).
      *
@@ -180,6 +192,9 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         foreach (AgentLessonSettingsService::ORGANISATION_KEYS as $key) {
             $definitions[] = Definition::int($key)->in(AgentLessonService::GROUP)->scopes('organisation')
                 ->default(AgentLessonSettingsService::defaultValue($key));
+        }
+        foreach (self::DEPRECATED_LESSON_DRAFT_LIMITS as $key => $definition) {
+            $definitions[] = Definition::int($key)->in(AgentLessonService::GROUP)->scopes(...$definition['scopes'])->default($definition['default']);
         }
 
         return $definitions;

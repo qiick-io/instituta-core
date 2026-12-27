@@ -279,6 +279,8 @@ it('fails when a setting is added without deciding whether an agent may read it'
         // Internal values. The first one holds the pending setup link, and the last one the private push key.
         'first_owner', 'legacy_source_sharing_reset', 'native_section_anchors_reindexed',
         SettingsRepositoryService::OUTBOUND_ENCRYPTION_UPGRADED, VapidKeyService::SETTING_KEY,
+        // Retired limits that no longer apply, declared only for verification and rollback.
+        ...array_keys(SettingsRepositoryService::DEPRECATED_LESSON_DRAFT_LIMITS),
     ];
 
     expect($returned)->toEqualCanonicalizing(array_map(static fn (Definition $definition): string => $definition->key, app(SettingsRepositoryService::class)->definitions()));

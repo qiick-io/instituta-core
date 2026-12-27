@@ -30,6 +30,7 @@ use App\Services\AgentLessonSettingsService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -301,6 +302,8 @@ it('resumes the legacy draft backfill and preserves both the old proposal ID and
     $migration->down();
     $migration->up();
     expect($first->refresh()->evidence)->not->toBeEmpty();
+    // A console run starts without the API key of the MCP requests above.
+    $this->app->instance('request', Request::create('/'));
     $this->artisan('instituta:backfill-lesson-cases', ['--batch' => 1])
         ->expectsOutput('Merged 0 drafts. Resume with --after='.$firstProposal->id.'.')->assertSuccessful();
     $this->artisan('instituta:backfill-lesson-cases', ['--batch' => 1, '--after' => $firstProposal->id])

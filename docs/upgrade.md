@@ -91,7 +91,7 @@ Run `php artisan migrate`. It adds `brain_client_type_groups` and one index each
 
 ## Hourly lesson intake
 
-Take a database snapshot before running the normal upgrade. The migration creates the per-key bucket table. The three daily-limit settings and their inherited overrides remain stored and stop applying. Organisation owners can set the hourly rate and burst in **Settings → Brain → Agent lessons**. With no explicit setting the defaults are 30 per hour and a burst of 10.
+Take a database snapshot before running the normal upgrade. The migration creates the per-key bucket table. The three retired daily-limit settings stay stored and declared, so `settings:verify` passes and a rollback to the previous release keeps their values. They no longer apply. Organisation owners can set the hourly rate and burst in **Settings → Brain → Agent lessons**. With no explicit setting the defaults are 30 per hour and a burst of 10.
 
 ## Agent lesson recall
 
