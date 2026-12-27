@@ -2,8 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Models\ApiKey;
+use App\Models\Organisation;
+use App\Models\Source;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\LessonEvidenceFixture;
+
+// MySQL does not roll back DDL with the test transaction.
+afterEach(fn () => migrateAgainAfterwards());
 
 it('finishes the canonical lesson case migration after an interrupted run', function (): void {
     // MySQL commits each ALTER on its own, so a stopped run leaves only the first changes behind.
@@ -17,20 +25,53 @@ it('finishes the canonical lesson case migration after an interrupted run', func
         ->and(Schema::hasColumn('agent_lesson_submissions', 'case_result'))->toBeTrue();
 });
 
-it('rebuilds the tables of the new create migrations after an interrupted run', function (string $migration, array $tables): void {
-    // An interrupted MySQL run can leave a table created without its keys, indexes or foreign keys.
-    foreach ($tables as $table) {
-        Schema::drop($table);
-    }
-    Schema::create($tables[0], fn (Blueprint $table) => $table->uuid('item_revision_id'));
+it('completes populated tables left by an interrupted create migration and keeps their rows', function (): void {
+    $revision = LessonEvidenceFixture::create(Source::factory()->create())['revision_id'];
+    $key = ApiKey::factory()->create(['organisation_id' => Organisation::factory()->create()->id]);
+    // An interrupted MySQL run commits the CREATE TABLE, then stops before its keys, indexes and foreign keys.
+    Schema::drop('revision_search_marks');
+    Schema::drop('revision_search_terms');
+    Schema::drop('agent_lesson_draft_buckets');
+    Schema::create('revision_search_terms', function (Blueprint $table): void {
+        $table->string('term', 64);
+        $table->uuid('item_revision_id');
+    });
+    Schema::create('agent_lesson_draft_buckets', function (Blueprint $table): void {
+        $table->uuid('organisation_id');
+        $table->uuid('api_key_id');
+        $table->unsignedBigInteger('credits');
+        $table->unsignedBigInteger('refilled_at_ms');
+    });
+    DB::table('revision_search_terms')->insert(['term' => 'teal', 'item_revision_id' => $revision]);
+    DB::table('agent_lesson_draft_buckets')->insert(['organisation_id' => $key->organisation_id, 'api_key_id' => $key->id, 'credits' => 0, 'refilled_at_ms' => 1]);
 
-    (require database_path("migrations/{$migration}.php"))->up();
+    (require database_path('migrations/2026_12_27_090000_create_revision_search_terms_table.php'))->up();
+    (require database_path('migrations/2026_12_27_110000_create_agent_lesson_draft_buckets.php'))->up();
 
-    foreach ($tables as $table) {
-        expect(Schema::getForeignKeys($table))->not->toBeEmpty();
+    expect(DB::table('revision_search_terms')->count())->toBe(1)
+        ->and(DB::table('agent_lesson_draft_buckets')->value('credits'))->toBe(0);
+    foreach ([
+        'revision_search_terms' => ['term', 'item_revision_id'],
+        'revision_search_marks' => ['item_revision_id'],
+        'agent_lesson_draft_buckets' => ['organisation_id', 'api_key_id'],
+    ] as $table => $primary) {
+        expect(Schema::hasIndex($table, $primary, 'primary'))->toBeTrue()
+            ->and(Schema::getForeignKeys($table))->not->toBeEmpty();
     }
-    expect(Schema::getIndexes($tables[0]))->not->toBeEmpty();
-})->with([
-    'revision search' => ['2026_12_27_090000_create_revision_search_terms_table', ['revision_search_terms', 'revision_search_marks']],
-    'draft buckets' => ['2026_12_27_110000_create_agent_lesson_draft_buckets', ['agent_lesson_draft_buckets']],
-]);
+    expect(Schema::hasIndex('revision_search_terms', ['item_revision_id']))->toBeTrue()
+        ->and(Schema::hasIndex('agent_lesson_draft_buckets', ['api_key_id']))->toBeTrue()
+        ->and(count(Schema::getForeignKeys('agent_lesson_draft_buckets')))->toBe(2);
+});
+
+it('stops with a clear message when a leftover table cannot be completed without losing data', function (): void {
+    Schema::drop('agent_lesson_draft_buckets');
+    Schema::create('agent_lesson_draft_buckets', function (Blueprint $table): void {
+        $table->uuid('organisation_id')->primary();
+        $table->uuid('api_key_id');
+        $table->unsignedBigInteger('credits');
+        $table->unsignedBigInteger('refilled_at_ms');
+    });
+
+    expect(fn () => (require database_path('migrations/2026_12_27_110000_create_agent_lesson_draft_buckets.php'))->up())
+        ->toThrow(RuntimeException::class, 'Cannot complete table agent_lesson_draft_buckets left by an interrupted migration: its primary key covers other columns.');
+});
