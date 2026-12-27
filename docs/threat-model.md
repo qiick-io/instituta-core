@@ -160,7 +160,7 @@ A registered phone gets a Web Push notification that opens a page of Instituta. 
 
 ## Policy resolution
 
-During product-scoped reads, competing current policy claims from different authoritative sources in the winning layer are returned as evidence. Governing guidance and exports omit the disputed key. A person resolves the conflict in the source documents.
+During product-scoped reads, identical policy bodies, statements and scope count as one claim. Competing current policy claims from different authoritative sources in the winning layer are returned as evidence. Governing guidance and exports omit the disputed key. A person resolves the conflict in the source documents.
 
 ## Exporting approved rules
 

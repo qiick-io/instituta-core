@@ -460,7 +460,7 @@ it('exports one winner for tied product rules with the same resolution key', fun
         ->assertJsonPath('result.structuredContent.excluded.visibility', 0);
 });
 
-it('reports same-layer policy claims from distinct sources as a conflict', function (): void {
+it('collapses identical same-layer policies and detects different bodies', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
     $productId = $seed['product']->id;
@@ -470,14 +470,24 @@ it('reports same-layer policy claims from distinct sources as a conflict', funct
     ]);
     $first = createExportRule($seed['source'], 'watch-inspection-a', ['resolution_key' => 'inspection', 'summary' => 'Inspect the workshop clock in the morning.']);
     exportRulesOverMcp($seed['plain'], ['product_id' => $productId])->assertJsonPath('result.structuredContent.rule_count', 1);
-    $second = createExportRule($source, 'watch-inspection-b', ['resolution_key' => 'inspection', 'summary' => 'Inspect the workshop clock in the afternoon.']);
+    $second = createExportRule($source, 'watch-inspection-b', ['resolution_key' => 'inspection', 'summary' => $first->summary]);
+    $sections = [];
     foreach ([$first, $second] as $item) {
-        ItemSection::factory()->for($item)->create([
+        $sections[] = ItemSection::factory()->for($item)->create([
             'organisation_id' => $seed['org']->id, 'company_id' => $seed['company']->id, 'product_id' => $productId,
             'heading' => 'Workshop clock', 'body' => $item->summary, 'markdown' => $item->summary,
         ]);
     }
 
+    $uri = 'instituta://products/'.$productId.'/resolved';
+    $reply = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => $uri])->assertOk()->json('result.contents.0.text');
+    $resolved = json_decode($reply, true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($resolved['entries'], 'id'))->toBe([$second->id]);
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'workshop clock', 'product_id' => $productId]])
+        ->assertJsonPath('result.isError', false)->assertJsonCount(1, 'result.structuredContent.rules');
+    exportRulesOverMcp($seed['plain'], ['product_id' => $productId])->assertJsonPath('result.structuredContent.rule_count', 1);
+
+    $sections[1]->update(['body' => 'Inspect the workshop clock in the afternoon.', 'markdown' => 'Inspect the workshop clock in the afternoon.']);
     $reply = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://products/'.$productId.'/resolved'])->assertOk()
         ->json('result.contents.0.text');
     $resolved = json_decode($reply, true, flags: JSON_THROW_ON_ERROR);
@@ -492,7 +502,7 @@ it('reports same-layer policy claims from distinct sources as a conflict', funct
         expect($hit)->toMatchArray(['resolution_conflict' => true, 'authority' => 'evidence']);
     }
 
-    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'watch inspection', 'product_id' => $productId]])
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'workshop clock', 'product_id' => $productId]])
         ->assertJsonPath('result.isError', false)->assertJsonCount(0, 'result.structuredContent.rules');
     exportRulesOverMcp($seed['plain'], ['product_id' => $productId])->assertJsonPath('result.structuredContent.rule_count', 0);
 });

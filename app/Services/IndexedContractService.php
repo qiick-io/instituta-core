@@ -2133,7 +2133,7 @@ final class IndexedContractService
             }
 
             if ($canOverride) {
-                $policyClaims[$key][$policyLayer][$item->source_id] = $entry;
+                $policyClaims[$key][$policyLayer][$item->source_id] = [$item, $entry];
             }
 
             if (! $isAuthoritative && ($previous['trust'] ?? null) === TrustLevelEnum::Authoritative->value) {
@@ -2155,11 +2155,28 @@ final class IndexedContractService
 
         ksort($resolved);
 
-        $entries = [];
+        $competingItems = new ModelCollection;
         foreach ($resolved as $key => $entry) {
             $claims = $policyClaims[$key][$entry['_policy_layer']] ?? [];
             if (count($claims) > 1) {
-                foreach ($claims as $claim) {
+                foreach ($claims as [$item]) {
+                    $competingItems->push($item);
+                }
+            }
+        }
+        $competingItems->loadMissing('sections');
+
+        $entries = [];
+        foreach ($resolved as $key => $entry) {
+            $claims = $policyClaims[$key][$entry['_policy_layer']] ?? [];
+            $distinctClaims = [];
+            if (count($claims) > 1) {
+                foreach ($claims as [$item, $claim]) {
+                    $distinctClaims[$this->policyClaimFingerprint($item)] = $claim;
+                }
+            }
+            if (count($distinctClaims) > 1) {
+                foreach ($distinctClaims as $claim) {
                     unset($claim['severity']);
                     $entries[] = [...$claim, 'trust' => TrustLevelEnum::Untrusted->value, 'authority' => 'evidence', 'resolution_conflict' => true];
                 }
@@ -2179,6 +2196,25 @@ final class IndexedContractService
         }
 
         return $entries;
+    }
+
+    /** Compare governing text and scope while ignoring the source path and revision identifiers. */
+    private function policyClaimFingerprint(Item $item): string
+    {
+        if ($item->sections->isEmpty()) {
+            // A summary without indexed body text cannot establish that two claims agree.
+            return $item->id;
+        }
+
+        return hash('sha256', serialize([
+            $item->type, $item->organisation_id, $item->company_id, $item->product_id,
+            $item->visibility->value, $item->area, SectionRetrievalService::declaredProduct($item),
+            $item->severity?->value, $item->applies_to, $this->validity($item),
+            SectionRetrievalService::ruleStatement($item), SectionRetrievalService::canProjectWholeRule($item),
+            $item->sections->sortBy('position')->values()->map(static fn (ItemSection $section): array => [
+                $section->heading, $section->level, $section->markdown ?? $section->body,
+            ])->all(),
+        ]));
     }
 
     /** @param  list<array<string, mixed>>  $entries */
