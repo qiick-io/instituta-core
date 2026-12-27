@@ -35,6 +35,8 @@ use Illuminate\Support\Carbon;
  * @property ProposalStatusEnum $status
  * @property ProposalActionEnum $action
  * @property string|null $batch_id A native import uses its first proposal ID as the batch review entry.
+ * @property string|null $canonical_proposal_id An alias kept for historical links and retries.
+ * @property string|null $lesson_case_result The original result for idempotent lesson submissions.
  * @property string $stable_key
  * @property string $title
  * @property string $path
@@ -82,6 +84,7 @@ use Illuminate\Support\Carbon;
     'api_key_id',
     'idempotency_key',
     'idempotency_fingerprint',
+    'lesson_case_result',
     'replay_hash',
     'body',
     'frontmatter_changes',
@@ -172,7 +175,8 @@ class Proposal extends Model
      */
     public function scopeReviewEntries(Builder $query): Builder
     {
-        return $query->where(fn ($entries) => $entries->whereNull('batch_id')->orWhereColumn('id', 'batch_id'));
+        return $query->whereNull('canonical_proposal_id')
+            ->where(fn ($entries) => $entries->whereNull('batch_id')->orWhereColumn('id', 'batch_id'));
     }
 
     /**

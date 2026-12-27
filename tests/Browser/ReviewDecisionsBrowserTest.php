@@ -10,11 +10,17 @@ use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Models\AgentLesson;
+use App\Models\Company;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\Organisation;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\AgentLessonService;
+use Illuminate\Support\Str;
+use Tests\Support\LessonEvidenceFixture;
 
 require_once __DIR__.'/BrowserIdentityConfirmation.php';
 require_once __DIR__.'/../Support/gap-review-helpers.php';
@@ -136,3 +142,46 @@ it('stops a list the person did not ask for on a phone', function (string $schem
         ->assertNoJavaScriptErrors();
     expect($proposal->fresh()->status)->toBe(ProposalStatusEnum::Open);
 })->with(['light', 'dark']);
+
+it('keeps selected lesson decisions across pages of the filtered queue', function (): void {
+    $organisation = Organisation::factory()->create();
+    $person = User::factory()->create(['locale' => 'en']);
+    $principal = app(GrantOrganisationAccessAction::class)->execute($person, $organisation, RoleEnum::Owner);
+    $product = Product::factory()->for(Company::factory()->for($organisation))->create();
+    $source = app(ProvisionNativeSourceAction::class)->execute($product, $person);
+    $pin = LessonEvidenceFixture::create($source, 'tasks/handoff.md');
+
+    foreach (range(1, 21) as $number) {
+        $lessonId = (string) Str::uuid7();
+        $proposal = Proposal::factory()->for($organisation)->for($source)->create([
+            'product_id' => $product->id, 'company_id' => $product->company_id,
+            'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $product->id,
+            'stable_key' => $lessonId, 'path' => AgentLessonService::path($lessonId),
+            'action' => ProposalActionEnum::Create, 'status' => ProposalStatusEnum::Open,
+            'title' => AgentLessonService::TITLE, 'body' => AgentLessonService::SHELL,
+            'proposed_by_principal_id' => $principal->id, 'client_kind' => 'web', 'frontmatter_changes' => null,
+        ]);
+        (new AgentLesson)->forceFill([
+            'id' => $lessonId, 'proposal_id' => $proposal->id, 'source_id' => $source->id,
+            'organisation_id' => $organisation->id, 'product_id' => $product->id, 'scope' => ['product_id' => $product->id],
+            'activity_type' => 'support', 'outcome_kind' => 'success', 'evidence' => [$pin], 'expires_at' => now()->addDay(),
+            'situation' => 'Handing over a customer reply.', 'what_happened' => 'The handoff included the answer and its source.',
+            'takeaway' => 'Link the source for handoff '.$number.'.',
+        ])->save();
+    }
+
+    $this->actingAs($person);
+    $page = visit(route('review.proposals.index', ['type' => 'lesson', 'activity_type' => 'support'], absolute: false));
+    $page->waitForText('Link the source for handoff 1.')
+        ->click('tr:has-text("Link the source for handoff 1.") button[role="checkbox"]')
+        ->click('button:has-text("Next")')
+        ->waitForText('Link the source for handoff 21.')
+        ->click('tr:has-text("Link the source for handoff 21.") button[role="checkbox"]')
+        ->click('button:has-text("Reject")')
+        ->waitForText('2 of 2 selected')
+        ->assertSee('Link the source for handoff 1.')
+        ->assertSee('Link the source for handoff 21.')
+        ->assertNoJavaScriptErrors();
+
+    expect(Proposal::query()->where('status', ProposalStatusEnum::Open)->count())->toBe(21);
+});

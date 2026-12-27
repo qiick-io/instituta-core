@@ -26,17 +26,27 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
-import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
+import { filterValuesToParams } from '@/lib/filter-bar';
 import { formatRelativeTime } from '@/lib/format';
-import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
+import type { FilterValues } from '@/lib/filter-bar';
 import { store as prepareDecisions } from '@/routes/review/decisions';
 import proposalRoutes from '@/routes/review/proposals';
 import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
 import { ProposalRiskBadge } from '@/components/brain/proposal-summary';
 import type { ProposalRisk } from '@/components/brain/proposal-summary';
+import {
+    proposalFilterDefinitions,
+    LessonQueueRank,
+} from '@/components/brain/lesson-queue-filters';
+import type {
+    LessonQueue,
+    QueueRank,
+} from '@/components/brain/lesson-queue-filters';
 import { ReviewTabs } from '@/components/brain/review-tabs';
 import { index as reviewIndex } from '@/routes/review';
+
+const MAX_BULK_LESSONS = 100;
 
 type ProposalRow = {
     id: string;
@@ -52,11 +62,14 @@ type ProposalRow = {
     area: string | null;
     materialisation_status: string | null;
     created_at: string | null;
+    queue_rank?: QueueRank;
+    is_bulk_eligible?: boolean;
 };
 
 type Props = {
     pagination: AdjacentPages;
     proposals: ProposalRow[];
+    lessonQueue?: LessonQueue | null;
     similarLessonCounts: Record<string, number>;
     /** Published lessons with enough cases and a better result. */
     readyLessons: ReadyLesson[];
@@ -114,6 +127,7 @@ function useBulkDecisions(proposalIds: string[]): FilterBarBulkAction[] {
  */
 export default function BrainProposals({
     proposals,
+    lessonQueue,
     similarLessonCounts,
     readyLessons,
     leftOut,
@@ -141,11 +155,16 @@ export default function BrainProposals({
         onSuccess: () => setRowSelection({}),
     });
     const canSelect = canDecide && statusFilter === 'open';
-    // Another page of the list replaces the rows, and a decision covers only what is on screen.
+    const isLessonQueue = !!lessonQueue;
     const selected = canSelect
-        ? proposals.filter(({ id }) => rowSelection[id])
+        ? Object.keys(rowSelection).filter(
+              (id) =>
+                  rowSelection[id] &&
+                  (isLessonQueue ||
+                      proposals.some((proposal) => proposal.id === id)),
+          )
         : [];
-    const bulkActions = useBulkDecisions(selected.map(({ id }) => id));
+    const bulkActions = useBulkDecisions(selected);
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -157,42 +176,11 @@ export default function BrainProposals({
 
     const layoutProps = { breadcrumbs };
 
-    const statusFilters: FilterDefinition[] = [
-        {
-            key: 'status',
-            label: t('brain.proposals.colStatus'),
-            type: 'select',
-            defaultValue: 'open',
-            options: ['open', 'accepted', 'rejected'].map((status) => ({
-                value: status,
-                label: t(`brain.proposals.status.${status}`),
-            })),
-        },
-        {
-            key: 'type',
-            label: t('brain.proposals.type.label'),
-            type: 'select',
-            defaultValue: 'all',
-            options: ['all', 'lesson', 'change'].map((type) => ({
-                value: type,
-                label: t(`brain.proposals.type.${type}`),
-            })),
-        },
-        ...(statusFilter === 'open'
-            ? [
-                  {
-                      key: 'risk',
-                      label: t('brain.proposals.risk.label'),
-                      type: 'select' as const,
-                      defaultValue: 'all',
-                      options: ['all', 'high', 'medium', 'low'].map((risk) => ({
-                          value: risk,
-                          label: t(`brain.proposals.risk.${risk}`),
-                      })),
-                  },
-              ]
-            : []),
-    ];
+    const statusFilters = proposalFilterDefinitions(
+        lessonQueue,
+        statusFilter,
+        t,
+    );
 
     const applyFilterValues = (next: FilterValues): void => {
         const params = filterValuesToParams(statusFilters, next);
@@ -201,12 +189,30 @@ export default function BrainProposals({
             status: params.status ?? null,
             type: params.type ?? null,
             risk: params.risk ?? null,
+            product_id:
+                params.type === 'lesson' && !params.status
+                    ? (params.product_id ?? null)
+                    : null,
+            activity_type:
+                params.type === 'lesson' && !params.status
+                    ? (params.activity_type ?? null)
+                    : null,
+            signal:
+                params.type === 'lesson' && !params.status
+                    ? (params.signal ?? null)
+                    : null,
+            max_age_days:
+                params.type === 'lesson' && !params.status
+                    ? (params.max_age_days ?? null)
+                    : null,
+            lesson_cursor: null,
+            cursor: null,
         });
     };
 
     const onDebouncedSearch = useCallback(
         (value: string): void => {
-            visit({ search: value || null });
+            visit({ search: value || null, lesson_cursor: null, cursor: null });
         },
         [visit],
     );
@@ -215,7 +221,18 @@ export default function BrainProposals({
 
     const clearFilters = (): void => {
         setSearch('');
-        visit({ search: null, status: null, type: null, risk: null });
+        visit({
+            search: null,
+            status: null,
+            type: null,
+            risk: null,
+            product_id: null,
+            activity_type: null,
+            signal: null,
+            max_age_days: null,
+            lesson_cursor: null,
+            cursor: null,
+        });
     };
 
     // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
@@ -261,6 +278,9 @@ export default function BrainProposals({
                                 {t('brain.proposals.lesson.hiddenBadge')}
                             </Badge>
                         ) : null}
+                        {row.original.queue_rank && (
+                            <LessonQueueRank rank={row.original.queue_rank} />
+                        )}
                         {similarCount > 0 ? (
                             <Badge variant="outline">
                                 {t('brain.proposals.lesson.similarBadge', {
@@ -345,22 +365,21 @@ export default function BrainProposals({
                                 status: statusFilter,
                                 type: typeFilter,
                                 risk: riskFilter ?? 'all',
+                                product_id:
+                                    lessonQueue?.filters.product_id ?? 'all',
+                                activity_type:
+                                    lessonQueue?.filters.activity_type ?? 'all',
+                                signal: lessonQueue?.filters.signal ?? 'all',
+                                max_age_days: String(
+                                    lessonQueue?.filters.max_age_days ?? 'all',
+                                ),
                             }}
                             onValuesChange={applyFilterValues}
                             selectedCount={selected.length}
                             onClearSelection={() => setRowSelection({})}
                             bulkActions={bulkActions}
                             // Clear all: every filter back to its default and the search emptied in ONE visit.
-                            onClearAll={() => {
-                                setSearch('');
-                                visit({
-                                    ...filterValuesToParams(
-                                        statusFilters,
-                                        defaultFilterValues(statusFilters),
-                                    ),
-                                    search: null,
-                                });
-                            }}
+                            onClearAll={clearFilters}
                         />
                     )
                 }
@@ -411,14 +430,41 @@ export default function BrainProposals({
                         data={proposals}
                         getRowId={(proposal) => proposal.id}
                         rowSelection={canSelect ? rowSelection : undefined}
-                        onRowSelectionChange={setRowSelection}
+                        onRowSelectionChange={(update) =>
+                            setRowSelection((previous) => {
+                                const next =
+                                    typeof update === 'function'
+                                        ? update(previous)
+                                        : update;
+                                return isLessonQueue
+                                    ? Object.fromEntries(
+                                          Object.entries(next)
+                                              .filter(
+                                                  ([id, checked]) =>
+                                                      checked &&
+                                                      !proposals.some(
+                                                          (proposal) =>
+                                                              proposal.id ===
+                                                                  id &&
+                                                              proposal.is_bulk_eligible ===
+                                                                  false,
+                                                      ),
+                                              )
+                                              .slice(0, MAX_BULK_LESSONS),
+                                      )
+                                    : next;
+                            })
+                        }
                         onRowClick={(proposal) =>
                             router.visit(proposalRoutes.show.url(proposal.id))
                         }
                         getRowProps={() => ({ className: 'cursor-pointer' })}
                     />
                 )}
-                <AdjacentPageLinks pagination={pagination} />
+                <AdjacentPageLinks
+                    pagination={pagination}
+                    preserveState={isLessonQueue}
+                />
             </PageLayout>
         </AppLayout>
     );

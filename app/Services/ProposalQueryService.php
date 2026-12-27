@@ -18,6 +18,7 @@ use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\Proposal;
 use App\Models\ProposalCitation;
+use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
@@ -32,6 +33,8 @@ use Illuminate\Support\Str;
  * Single proposal query path for API, MCP and the human review UI.
  *
  * API/MCP summaries never include body; UI detail may include body for owners/members.
+ *
+ * @phpstan-import-type QueueEntry from AgentLessonQueueService
  */
 final class ProposalQueryService
 {
@@ -44,7 +47,7 @@ final class ProposalQueryService
     ];
 
     /** Everything on one page fits in one decision set. */
-    private const int UI_PAGE_SIZE = PrepareReviewDecisionsAction::MAX_DOCUMENTS;
+    public const int UI_PAGE_SIZE = PrepareReviewDecisionsAction::MAX_DOCUMENTS;
 
     /** Open proposals for one item that are named as competing. More would not change a decision. */
     private const int MAX_RIVALS = 50;
@@ -148,6 +151,33 @@ final class ProposalQueryService
         return (new CursorPaginator($rows, self::UI_PAGE_SIZE, $cursor, [
             'path' => Paginator::resolveCurrentPath(), 'parameters' => ['created_at', 'id'],
         ]))->withQueryString();
+    }
+
+    /**
+     * @param  list<string>|null  $ids
+     * @return array<string, QueueEntry>
+     */
+    public function lessonQueueEntries(PerimeterData $perimeter, User $person, ?array $ids = null): array
+    {
+        $query = $perimeter->scopeType === ScopeTypeEnum::Product
+            ? Proposal::query()->visibleIn($perimeter, $ids)
+            : Proposal::query()->lessonsBelow($perimeter);
+        $service = app(AgentLessonDecisionService::class);
+        $result = [];
+        $query->open()->reviewEntries()->where('action', ProposalActionEnum::Create)
+            ->whereLike('path', AgentLessonService::PATH_PREFIX.'%')
+            ->when($ids !== null, static fn (Builder $query): Builder => $query->whereKey($ids))
+            ->with(['source', 'apiKey.creator', 'proposedByPrincipal'])->chunkById(50, static function ($entries) use ($service, $perimeter, $person, &$result): void {
+                $drafts = $service->drafts($perimeter, $entries->toBase());
+                $blocks = $service->blocks($perimeter, $person, $entries->toBase(), $drafts);
+                foreach ($entries as $entry) {
+                    if (isset($drafts[$entry->id])) {
+                        $result[$entry->id] = ['entry' => $entry, 'draft' => $drafts[$entry->id], 'block' => $blocks[$entry->id] ?? null];
+                    }
+                }
+            });
+
+        return $result;
     }
 
     /**

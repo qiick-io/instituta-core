@@ -13,6 +13,8 @@ use App\Brain\Scanners\SecretPiiScanner;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\AgentLesson;
 use App\Models\Company;
+use App\Models\Item;
+use App\Models\ItemRevision;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
@@ -25,6 +27,7 @@ use App\Services\SessionPerimeterService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
+use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
 
 /** One reviewer works through the lessons of every product they own, and drafts stay within their limits (24 December 2026). */
@@ -103,6 +106,99 @@ it('lists the lesson drafts of every product for a review key of the organisatio
         ->and(($this->tool)($review, 'instituta_reviews', ['type' => 'lesson'])['structuredContent']['lessons'])->toHaveCount(1);
 });
 
+it('orders visible cases before paging, and rejects a stale lesson version', function (): void {
+    $source = Source::query()->where('product_id', $this->product->id)->sole();
+    $second = LessonEvidenceFixture::create($source, 'tasks/second.md');
+    $third = LessonEvidenceFixture::create($source, 'tasks/third.md');
+    $lesson = [
+        'activity_type' => 'support', 'signal' => 'user_correction',
+        'occurrence_ref' => $this->record['item_id'],
+    ];
+    $older = ($this->propose)([], 1);
+    Proposal::query()->whereKey($older)->update(['created_at' => now()->subDays(3)]);
+    $important = ($this->propose)($lesson, 2);
+    expect(($this->propose)([...$lesson, 'signal' => 'failed_test', 'occurrence_ref' => $second['item_id'], 'evidence' => [$second]], 2))->toBe($important);
+    $lower = ($this->propose)(['activity_type' => 'sales'], 3);
+    $reviewer = ($this->person)(RoleEnum::Owner);
+    $review = ($this->key)($reviewer, $reviewer->principals()->sole(), RoleEnum::Owner, ['brain:read', 'brain-review:write']);
+    $list = function (array $filters = []) use ($review): array {
+        $result = ($this->tool)($review, 'instituta_reviews', ['type' => 'lesson', ...$filters]);
+
+        return $result['structuredContent'] ?? throw new RuntimeException($result['content'][0]['text'] ?? 'No tool result.');
+    };
+
+    $first = $list(['limit' => 1]);
+    $ranking = Yaml::parseFile(base_path('evals/datasets/lesson-groups.yaml'))['queue_order'];
+    expect($first['lessons'][0])->toMatchArray([
+        'proposal_id' => $important, 'case_count' => $ranking[0]['visible_cases'], 'score' => $ranking[0]['expected_score'], 'signals' => $ranking[0]['signals'],
+    ])->and($first['lessons'][0]['case_previews'][1]['evidence'][0]['revision_id'])->toBe($second['revision_id']);
+    expect(array_column($list(['signal' => 'failed_test'])['lessons'], 'proposal_id'))->toBe([$important]);
+
+    expect(($this->propose)([...$lesson, 'occurrence_ref' => $third['item_id'], 'evidence' => [$third]], 2))->toBe($important);
+    $decision = ['proposal_id' => $important, 'decision' => 'approve', 'review_version' => $first['lessons'][0]['review_version']];
+    expect(($this->tool)($review, 'instituta_review_prepare', ['decisions' => [$decision]])['content'][0]['text'])->toStartWith('[stale_base]');
+    $page = $list(['limit' => 1, 'cursor' => $first['next_cursor']]);
+    expect($page['lessons'][0])->toMatchArray(['proposal_id' => $older, 'score' => $ranking[1]['expected_score']])
+        ->and($list(['limit' => 1, 'cursor' => $page['next_cursor']])['lessons'][0])->toMatchArray(['proposal_id' => $lower, 'score' => $ranking[2]['expected_score']]);
+
+    ($this->browse)($reviewer, ScopeTypeEnum::Organisation, $this->organisation->id);
+    $this->get(route('review.proposals.index', ['type' => 'lesson', 'signal' => 'failed_test']))
+        ->assertInertia(fn (Assert $page) => $page->has('proposals', 1)->where('proposals.0.id', $important)
+            ->where('proposals.0.queue_rank.case_count', 3)->etc());
+});
+
+it('keeps a case with inaccessible evidence out of details and score', function (): void {
+    $source = Source::query()->where('product_id', $this->product->id)->sole();
+    $second = LessonEvidenceFixture::create($source, 'tasks/another.md');
+    $restricted = LessonEvidenceFixture::create($source, 'tasks/restricted-evidence.md');
+    Item::query()->whereKey($restricted['item_id'])->update(['visibility' => VisibilityEnum::Restricted->value]);
+    ItemRevision::query()->whereKey($restricted['revision_id'])->update(['visibility' => VisibilityEnum::Restricted->value]);
+    $writer = ($this->key)($this->owner, $this->ownerPrincipal, RoleEnum::Owner, ['brain:read', 'brain:write']);
+    $lesson = ['activity_type' => 'support', 'signal' => 'user_correction', 'occurrence_ref' => $this->record['item_id']];
+    $id = ($this->propose)($lesson);
+    $person = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($person, $this->organisation, RoleEnum::Owner);
+    $reader = app(CreateApiKeyAction::class)->execute(
+        principal: $principal, name: 'review', scopeType: ScopeTypeEnum::Organisation, scopeId: $this->organisation->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, scopes: ['brain:read', 'brain-review:write'], createdBy: $person,
+    )['plain'];
+    $version = ($this->tool)($reader, 'instituta_reviews', ['type' => 'lesson'])['structuredContent']['lessons'][0]['review_version'];
+
+    $report = ($this->tool)($writer, 'instituta_propose', ($this->lesson)(1, [
+        ...$lesson, 'signal' => 'failed_test', 'occurrence_ref' => $second['item_id'], 'evidence' => [$restricted],
+    ]));
+    expect($report['structuredContent'])->toMatchArray(['id' => $id, 'case_result' => 'added']);
+
+    $listed = ($this->tool)($reader, 'instituta_reviews', ['type' => 'lesson']);
+    expect($listed['structuredContent']['lessons'][0])->toMatchArray([
+        'proposal_id' => $id, 'case_count' => 1, 'score' => 4, 'review_version' => $version, 'signals' => ['user_correction'],
+    ])->and(json_encode($listed))->not->toContain($restricted['item_id'], $second['item_id']);
+    $prepared = ($this->tool)($reader, 'instituta_review_prepare', [
+        'decisions' => [['proposal_id' => $id, 'decision' => 'approve', 'review_version' => $version]],
+    ]);
+    expect($prepared['structuredContent']['refused'] ?? $prepared['content'][0]['text'])->toBe([])
+        ->and(json_encode($prepared))->not->toContain($restricted['item_id'], $second['item_id']);
+});
+
+it('marks a prepared set stale if a new case arrives before the person confirms', function (): void {
+    $source = Source::query()->where('product_id', $this->product->id)->sole();
+    $another = LessonEvidenceFixture::create($source, 'tasks/second.md');
+    $lesson = ['signal' => 'user_correction', 'occurrence_ref' => $this->record['item_id']];
+    $id = ($this->propose)($lesson);
+    $reviewer = ($this->person)(RoleEnum::Owner);
+    $review = ($this->key)($reviewer, $reviewer->principals()->sole(), RoleEnum::Owner, ['brain:read', 'brain-review:write']);
+    $version = ($this->tool)($review, 'instituta_reviews', ['type' => 'lesson'])['structuredContent']['lessons'][0]['review_version'];
+    $prepared = ($this->tool)($review, 'instituta_review_prepare', [
+        'decisions' => [['proposal_id' => $id, 'decision' => 'approve', 'review_version' => $version]],
+    ])['structuredContent'];
+    expect($prepared['refused'])->toBe([]);
+    expect(($this->propose)([...$lesson, 'occurrence_ref' => $another['item_id'], 'evidence' => [$another]]))->toBe($id);
+
+    ($this->confirm)($reviewer, $prepared['decision_set_id']);
+    expect(Proposal::query()->findOrFail($id)->status->value)->toBe('open')
+        ->and(ReviewDecisionEntry::query()->where('review_decision_set_id', $prepared['decision_set_id'])->sole()->reason)->toBe('changed');
+});
+
 it('lets an organisation key that a member created propose a lesson for a product it covers', function (): void {
     $member = User::factory()->create();
     $memberPrincipal = app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
@@ -179,8 +275,8 @@ it('lists, counts and opens lessons in the browser for people who may review the
 
     ($this->browse)($owner, ScopeTypeEnum::Organisation, $this->organisation->id);
     $this->get(route('review.proposals.index', ['type' => 'lesson']))->assertInertia(fn (Assert $page) => $page
-        ->has('proposals', 2)->where('proposals.0.id', $other)->where('proposals.1.title', 'List the callers of shared query 1 before the change.')
-        ->where('proposals.1.product_name', $this->product->name)
+        ->has('proposals', 2)->where('proposals.0.id', $id)->where('proposals.0.title', 'List the callers of shared query 1 before the change.')
+        ->where('proposals.0.product_name', $this->product->name)->where('proposals.1.id', $other)
         ->loadDeferredProps(fn (Assert $deferred) => $deferred->where('review.open_proposals', 2)));
     $this->get(route('review.proposals.index', ['type' => 'change']))->assertInertia(fn (Assert $page) => $page->has('proposals', 0));
     // The header still selects the organisation.

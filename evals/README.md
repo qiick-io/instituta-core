@@ -161,7 +161,9 @@ The sample guards against regressions. It does not show that every risky text is
 
 ## Lesson groups
 
-The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and every duplicate that differs only in punctuation. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.
+The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and exact duplicate cases counted once. Punctuation-only changes are candidates for the related-draft view. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.
+
+The queue fixtures exercise scoring for support, sales and coding, late cases, and version changes through MCP. Run `php artisan test tests/Feature/AgentLessonReviewScopeTest.php`. The trust and review data also describe hidden pins and hostile quoted case text for review exercises. Record median reviewer minutes per approved lesson against the manual baseline with the same task set, alongside hidden-record leaks and unreviewed delivery. The median requires a human reviewer and is separate from the automated checks.
 
 ## Lesson replays
 

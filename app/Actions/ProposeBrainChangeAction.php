@@ -178,7 +178,7 @@ final class ProposeBrainChangeAction
                         app(VaultSnapshotService::class)->select(app(BrainRequestScopeService::class)->fromApiKey($lockedKey), $lockedKey, $signal->session, null);
                     }
                     $taskItemId = $intake->taskItemId($perimeter, $signal->taskReference, isProposing: true);
-                    $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $taskItemId, $signal->session, $binding);
+                    $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $taskItemId, $signal, $binding);
                     if ($duplicate !== null) {
                         $this->audit->record('instituta_propose', $perimeter, $apiKey, [$duplicate->id]);
 
@@ -269,6 +269,7 @@ final class ProposeBrainChangeAction
                 'base_section_hash' => $base['base_section_hash'] ?? null,
                 'idempotency_key' => $binding?->key,
                 'idempotency_fingerprint' => $binding?->fingerprint,
+                'lesson_case_result' => $lesson === null ? null : ($taskItemId === null ? 'unattributed' : 'added'),
                 'replay_hash' => $isNative && $isCreate && $lesson === null && $apiKey !== null ? $payload->replayHash() : null,
             ]);
 
@@ -284,7 +285,7 @@ final class ProposeBrainChangeAction
                     'content_signature' => AgentLessonDraftIntakeService::contentSignature($lesson),
                 ])->save();
                 if ($taskItemId !== null) {
-                    app(AgentLessonDraftIntakeService::class)->recordDraft($proposal->id, $proposal->stable_key, $taskItemId, $lockedKey, $signal->session);
+                    app(AgentLessonDraftIntakeService::class)->recordDraft($proposal->id, $proposal->stable_key, $taskItemId, $lockedKey, $signal, $lesson->evidence);
                 }
             }
 
@@ -363,7 +364,15 @@ final class ProposeBrainChangeAction
         $this->audit->record('instituta_propose', $perimeter, $key, [$proposal->id]);
 
         // A counted report carries the caller's attribution for the check above. Return the stored draft.
-        return $proposal->exists ? $proposal : Proposal::query()->useWritePdo()->findOrFail($proposal->id);
+        $canonical = app(AgentLessonDraftIntakeService::class)->canonical($perimeter, $proposal);
+        if ($canonical->status === ProposalStatusEnum::Open) {
+            $draft = $lessons->forProposal($canonical);
+            if ($draft === null || ! $lessons->isReadable($perimeter, $draft) || ! $lessons->hasReadableEvidence($draft, $perimeter)) {
+                throw new ContractException(ContractErrorCodeEnum::NotFound, 'The proposal is no longer available.');
+            }
+        }
+
+        return $canonical->forceFill(['lesson_case_result' => $proposal->lesson_case_result]);
     }
 
     /** Recheck a same-credential draft or the live create revision under the destination lock. */
