@@ -501,10 +501,17 @@ it('does not read the queue pause signal on every loop', function (): void {
         $this->artisan('queue:work', ['connection' => 'database', '--sleep' => 0, '--stop-when-empty' => true, '--memory' => 0])
             ->assertSuccessful();
     } finally {
-        Worker::$pausable = true;
         Queue::resume('database', 'default');
     }
 
     // A worker that polled the pause signal would have stopped with the job still queued.
     expect(Cache::store('array')->get('worker-test-ran'))->toBeTrue();
 });
+
+it('refuses queue:pause and queue:resume because the workers do not read the pause signal', function (string $command): void {
+    $this->artisan($command, ['queue' => 'database:default'])
+        ->expectsOutputToContain('Queue pausing is currently disabled')
+        ->assertFailed();
+
+    expect(Queue::isPaused('database', 'default'))->toBeFalse();
+})->with(['queue:pause', 'queue:resume']);
