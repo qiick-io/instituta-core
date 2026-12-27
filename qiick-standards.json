@@ -630,9 +630,9 @@
             "review_by": "2027-01-19"
         },
         "C34": {
-            "reason": "Keep the existing SDK migration intact and upgrade already migrated assistant context tables with one additive JSON column. FoldedCreateMigrationsTest allows this migration by exact filename.",
-            "decision": "https://github.com/qiick-io/instituta-core/pull/463",
-            "review_by": "2027-01-19"
+            "reason": "Production holds real data and is never reset, so migrations are never edited in place from 2026-12-27, before 1.0 too. The additive migrations on develop stay additive and are not folded into create_. FoldedCreateMigrationsTest allows each of them by exact filename. Rule: knowledge/rules/migrations/instituta-production-additive. See docs/convention-exceptions.md.",
+            "decision": "knowledge/decisions/2026-12-27-instituta-1-0-scope",
+            "review_by": "2027-04-30"
         },
         "org-switcher": "Instituta switches organisation, company and product perimeter through the header ScopeSwitcher (brain session perimeter), a superset of the sidebar organisation switcher. Keep ScopeSwitcher; do not mount @qiick/org-switcher."
     },
