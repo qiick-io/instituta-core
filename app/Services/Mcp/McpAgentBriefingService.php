@@ -28,6 +28,8 @@ final readonly class McpAgentBriefingService
 
     private const string LESSON_DUTY = 'After one of these events, finish the correction, then send instituta_propose once with kind "lesson", that signal, the task record as occurrence_ref, expires_at as a future UTC timestamp with whole seconds and a trailing Z, and one to three records you read as evidence, each with item.id and item.citation.revision_id from instituta_read with your session. Describe the process in neutral words, without names, customer details or secrets. Skip the lesson if a limit is reached. A person reviews every lesson.';
 
+    private const string LESSON_OUTCOME = 'When a lesson from this session applied to the task, report it once with instituta_feedback kind lesson_outcome and this session: helped, applied, not_helped, repeated or new_mistake. occurrence_ref is optional.';
+
     private const string LESSON_ON_REQUEST = 'Propose a lesson with instituta_propose and kind "lesson" only when the person asks for one. Leave signal out. A lesson requires expires_at. A person reviews every lesson.';
 
     private const string LESSON_LIMIT_REACHED = 'Do not propose a lesson or save a task record for one in this task.';
@@ -96,7 +98,7 @@ final readonly class McpAgentBriefingService
 
             return [
                 'propose_lesson_after' => $signals,
-                'how' => $signals === [] ? self::LESSON_ON_REQUEST : self::LESSON_DUTY,
+                'how' => ($signals === [] ? self::LESSON_ON_REQUEST : self::LESSON_DUTY).' '.self::LESSON_OUTCOME,
             ];
         });
         if ($duties === []) {

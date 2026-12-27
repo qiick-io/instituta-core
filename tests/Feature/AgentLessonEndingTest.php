@@ -48,11 +48,13 @@ use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -225,6 +227,122 @@ it('refuses outcome reports with prose, without write access or with capture off
     app(SettingsContract::class)->set([AgentLessonService::CAPTURE_ENABLED => false], $this->scope);
     endingReport($lesson, $task)->assertSee('[out_of_perimeter]', false);
     $this->assertDatabaseEmpty('agent_lesson_outcomes');
+});
+
+it('accepts an outcome on the context session alone, once, for a lesson that session received', function (): void {
+    $lesson = endingLesson();
+    $report = fn (string $session, array $overrides = [], ?string $key = null): TestResponse => endingMcp('instituta_feedback', ['kind' => 'lesson_outcome', 'lesson' => [
+        'lesson_id' => $lesson->id, 'outcome' => 'helped', 'session' => $session, 'was_delivered_first' => true, ...$overrides,
+    ]], $key);
+
+    // A session that never received the lesson gives the answer of an unknown lesson, for every outcome.
+    $other = endingMcp('instituta_context', ['q' => 'Arrange an office move'])->json('result.structuredContent.session');
+    $unknown = endingMcp('instituta_feedback', ['kind' => 'lesson_outcome', 'lesson' => [
+        'lesson_id' => Str::uuid7()->toString(), 'outcome' => 'helped', 'session' => $other, 'was_delivered_first' => true,
+    ]])->json('result.content.0.text');
+    foreach (['repeated', 'helped', 'applied', 'not_helped', 'new_mistake'] as $outcome) {
+        expect($report($other, ['outcome' => $outcome])->json('result.content.0.text'))->toBe($unknown);
+    }
+
+    $session = endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)
+        ->json('result.structuredContent.session');
+    // The session belongs to the key that opened it.
+    $report($session, key: endingKey($this->principal))->assertSee('[not_found]', false);
+    $report($session)->assertJsonPath('result.structuredContent.status', 'recorded');
+    $report($session)->assertJsonPath('result.structuredContent.status', 'already_counted');
+    $report($session, ['outcome' => 'not_helped', 'was_delivered_first' => false])->assertJsonPath('result.structuredContent.status', 'recorded');
+    $sessionRows = DB::table('agent_lesson_session_outcomes')->orderBy('outcome')->get();
+    expect($sessionRows->pluck('outcome')->all())->toBe(['helped', 'not_helped'])
+        ->and($sessionRows->pluck('session_key')->unique()->all())->toBe([app(AgentLessonCaseService::class)->sessionKeys($lesson->id, $session)[0]])
+        ->and(json_encode($sessionRows->map(fn ($row) => Arr::except((array) $row, ['agent_session_id']))))->not->toContain($session);
+    $this->assertDatabaseEmpty('agent_lesson_outcomes');
+
+    // A record report of the same task replaces the session ones, and later session reports count no more.
+    $report($session, ['occurrence_ref' => endingTask('helped')])->assertJsonPath('result.structuredContent.status', 'recorded');
+    $report($session, ['outcome' => 'applied'])->assertJsonPath('result.structuredContent.status', 'already_counted');
+    expect(DB::table('agent_lesson_outcomes')->pluck('outcome')->all())->toBe(['helped']);
+    $this->assertDatabaseEmpty('agent_lesson_session_outcomes');
+
+    // applied needs the lesson first, like helped.
+    $late = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');
+    $report($late, ['outcome' => 'applied', 'was_delivered_first' => false])->assertSee('[invalid_change]', false);
+    $report($late, ['outcome' => 'applied'])->assertJsonPath('result.structuredContent.status', 'recorded');
+
+    // The session reference is cleared when the session expires. Only the keyed hash stays.
+    DB::table('agent_sessions')->where('id', $late)->delete();
+    expect(DB::table('agent_lesson_session_outcomes')->whereNotNull('agent_session_id')->count())->toBe(0)
+        ->and(json_encode(DB::table('agent_lesson_session_outcomes')->get()))->not->toContain($late);
+});
+
+it('binds a session to a task record that another session counted first', function (): void {
+    $lesson = endingLesson();
+    $task = endingTask('shared');
+    $report = fn (string $session, array $overrides = []): TestResponse => endingMcp('instituta_feedback', ['kind' => 'lesson_outcome', 'lesson' => [
+        'lesson_id' => $lesson->id, 'outcome' => 'helped', 'session' => $session, 'was_delivered_first' => true, ...$overrides,
+    ]]);
+    $first = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');
+    $second = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');
+
+    $report($first, ['occurrence_ref' => $task])->assertJsonPath('result.structuredContent.status', 'recorded');
+    $report($second)->assertJsonPath('result.structuredContent.status', 'recorded');
+    // The second worker now names the same record: it already counts, and the session report goes.
+    $report($second, ['occurrence_ref' => $task])->assertJsonPath('result.structuredContent.status', 'already_counted');
+    $report($second, ['outcome' => 'applied'])->assertJsonPath('result.structuredContent.status', 'already_counted');
+    expect(DB::table('agent_lesson_outcomes')->count())->toBe(1)
+        ->and(DB::table('agent_lesson_session_outcomes')->count())->toBe(0)
+        ->and(app(AgentLessonCaseService::class)->history($lesson)['helped'])->toBe(1);
+});
+
+it('completes session outcome tables an interrupted run left and keeps reports on rollback', function (): void {
+    $migration = require database_path('migrations/2026_12_27_140000_create_agent_lesson_session_outcomes_table.php');
+    // As MySQL leaves them when a run stops after CREATE TABLE: no foreign keys, no indexes, a missing column.
+    Schema::drop('agent_lesson_session_records');
+    Schema::drop('agent_lesson_session_outcomes');
+    Schema::create('agent_lesson_session_outcomes', function (Blueprint $table): void {
+        $table->uuid('lesson_id');
+        $table->char('session_key', 64);
+        $table->string('outcome', 16);
+        $table->string('delivery', 24);
+        $table->char('operator_key', 64)->nullable();
+        $table->date('recorded_on');
+        $table->date('counted_on')->nullable();
+        $table->uuid('agent_session_id')->nullable();
+        $table->primary(['lesson_id', 'session_key', 'outcome']);
+    });
+    Schema::create('agent_lesson_session_records', function (Blueprint $table): void {
+        $table->uuid('lesson_id');
+        $table->char('session_key', 64);
+        $table->primary(['lesson_id', 'session_key']);
+    });
+    $migration->up();
+    $foreignKeys = fn (string $table): array => collect(Schema::getForeignKeys($table))
+        ->mapWithKeys(fn (array $foreign): array => [$foreign['columns'][0] => $foreign['foreign_table'].':'.$foreign['on_delete']])->sortKeys()->all();
+    expect($foreignKeys('agent_lesson_session_outcomes'))->toBe(['agent_session_id' => 'agent_sessions:set null', 'lesson_id' => 'agent_lessons:cascade'])
+        ->and($foreignKeys('agent_lesson_session_records'))->toBe(['lesson_id' => 'agent_lessons:cascade', 'task_item_id' => 'items:cascade'])
+        ->and(Schema::hasIndex('agent_lesson_session_outcomes', ['agent_session_id']))->toBeTrue()
+        ->and(Schema::hasIndex('agent_lesson_session_records', ['task_item_id']))->toBeTrue();
+    // A second run changes nothing.
+    $migration->up();
+
+    // A foreign key that would keep a row its parent's deletion must remove stops the migration.
+    Schema::drop('agent_lesson_session_records');
+    Schema::create('agent_lesson_session_records', function (Blueprint $table): void {
+        $table->uuid('lesson_id');
+        $table->char('session_key', 64);
+        $table->foreignUuid('task_item_id')->constrained('items')->restrictOnDelete();
+        $table->primary(['lesson_id', 'session_key']);
+    });
+    expect(fn () => $migration->up())->toThrow(RuntimeException::class, 'does not cascade on delete');
+    Schema::drop('agent_lesson_session_records');
+    $migration->up();
+
+    $lesson = endingLesson();
+    $session = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');
+    endingMcp('instituta_feedback', ['kind' => 'lesson_outcome', 'lesson' => [
+        'lesson_id' => $lesson->id, 'outcome' => 'helped', 'session' => $session, 'was_delivered_first' => true,
+    ]])->assertJsonPath('result.structuredContent.status', 'recorded');
+    expect(fn () => $migration->down())->toThrow(RuntimeException::class);
+    $this->assertDatabaseCount('agent_lesson_session_outcomes', 1);
 });
 
 it('gives one answer for every lesson a key may not report on', function (): void {
@@ -635,8 +753,9 @@ function measuredTasks(int $daysAgo, int $tasks, ?string $activity = 'support'):
 function measuredCases(AgentLesson $lesson, int $daysAgo, int $count, bool $isRepeat): void
 {
     for ($case = 0; $case < $count; $case++) {
+        $task = endingTask(Str::uuid7()->toString());
         DB::table($isRepeat ? 'agent_lesson_outcomes' : 'agent_lesson_occurrences')->insert([
-            'lesson_id' => $lesson->id, 'task_item_id' => endingTask(Str::uuid7()->toString()), 'recorded_on' => now('UTC')->subDays($daysAgo)->toDateString(), 'counted_on' => now('UTC')->subDays($daysAgo)->toDateString(),
+            'lesson_id' => $lesson->id, 'task_item_id' => $task, 'recorded_on' => now('UTC')->subDays($daysAgo)->toDateString(), 'counted_on' => now('UTC')->subDays($daysAgo)->toDateString(),
             ...($isRepeat ? ['outcome' => 'repeated', 'delivery' => 'not_delivered'] : ['is_origin' => false]),
         ]);
     }
