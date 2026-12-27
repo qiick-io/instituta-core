@@ -20,7 +20,7 @@ readonly class ProposeBrainChangeData implements JsonSerializable
     public const int MAX_SUMMARY_CHARACTERS = 1000;
 
     /** Fields added after batch retries were first stored. */
-    private const array LATER_FIELDS = ['summary'];
+    private const array LATER_FIELDS = ['summary', 'ingestMetadata'];
 
     public function __construct(
         public ProposalActionEnum $action,
@@ -43,6 +43,8 @@ readonly class ProposeBrainChangeData implements JsonSerializable
         public ?string $severity = null,
         /** The statement of a new native rule or decision, instead of its first paragraph. */
         public ?string $summary = null,
+        /** @var array<string, int|string>|null Set only by the upload action, never from request input. */
+        public ?array $ingestMetadata = null,
     ) {}
 
     /**

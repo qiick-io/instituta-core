@@ -62,7 +62,7 @@ Out of MVP (schema must not block): teams inside a product, mergers, per-country
 
 **Out** (do not build; hooks only where the data model says so)
 
-Connected-systems registry / Externa plugin, per-vendor plugins, marketplace listings, unscoped chat, client Slack ingest, qiick Cloud, Signaculum SSO, uploading files through the app, OCR of scanned documents, and the remaining `[plan]` features of the design note (brain eval, contradiction detection beyond agent reports, temporal view, AGENTS.md generation, what-if, executable rules, voice lint, …).
+Connected-systems registry / Externa plugin, per-vendor plugins, marketplace listings, unscoped chat, client Slack ingest, qiick Cloud, Signaculum SSO, keeping uploaded originals, OCR of scanned documents, and the remaining `[plan]` features of the design note (brain eval, contradiction detection beyond agent reports, temporal view, AGENTS.md generation, what-if, executable rules, voice lint, …).
 
 ## 5. Security
 

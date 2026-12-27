@@ -2085,6 +2085,10 @@
                 "promoted_to_rule": "Lezione sostituita da una regola",
                 "fixed_at_source": "Lezione chiusa, causa corretta all'origine"
             },
+            "document": {
+                "uploaded": "Documento caricato",
+                "upload_rejected": "Caricamento del documento rifiutato"
+            },
             "proposal": {
                 "accepted": "Proposta accettata",
                 "opened": "Proposta aperta",

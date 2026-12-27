@@ -2038,6 +2038,10 @@
                 "promoted_to_rule": "Lernhinweis durch eine Regel ersetzt",
                 "fixed_at_source": "Lernhinweis abgeschlossen, Ursache behoben"
             },
+            "document": {
+                "uploaded": "Dokument hochgeladen",
+                "upload_rejected": "Hochladen des Dokuments abgelehnt"
+            },
             "proposal": {
                 "accepted": "Vorschlag angenommen",
                 "opened": "Vorschlag eröffnet",

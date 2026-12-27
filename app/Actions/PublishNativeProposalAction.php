@@ -60,6 +60,10 @@ final readonly class PublishNativeProposalAction
         $lesson = $lessons->forPublication($proposal, $source, $directActor === null ? $reviewerId : null, $lessonReviewHash, $reviewerPerimeter);
         $isCreate = $proposal->action === ProposalActionEnum::Create;
         $isDelete = $proposal->action === ProposalActionEnum::Delete;
+        // Checked again here because a person may raise the document's trust while the upload waits for review.
+        if ($proposal->ingest_metadata !== null && $current !== null && $current->trust_level !== TrustLevelEnum::Untrusted) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'An uploaded file can only replace an Evidence only document.');
+        }
         $reviewedPolicy = $lesson !== null && $isCreate && $reviewerPerimeter !== null
             ? $lessons->assertReviewedContent($lesson, $lessonReviewHash, $reviewerPerimeter, $isLessonRemovingCheck, $note)
             : null;
@@ -252,6 +256,7 @@ final readonly class PublishNativeProposalAction
                 'sections' => [],
                 'tables' => [],
                 'links' => [],
+                ...($proposal->ingest_metadata === null ? [] : ['ingest' => $proposal->ingest_metadata]),
             ],
             'created_at' => now(),
         ]);

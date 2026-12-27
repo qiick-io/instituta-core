@@ -349,6 +349,8 @@ Resolution treats identical indexed policy bodies, statements and scope as one c
 
 Requires `brain:write` on a key whose principal role may propose (owner or member). Git proposals use web review and repository materialisation. Native changes follow the active scope's publishing rule and can publish directly or open a draft.
 
+People can also upload a Markdown or text file in the web app ([ADR 0030](adr/0030-document-uploads-in-the-native-store.md)). The upload becomes the same native create or update, Evidence only by default, so agents read and edit it like any native item. The uploaded file is not kept. For a PDF or DOCX, the person's AI reads the file and saves the text with this tool. The upload route is part of the web app, not of this contract, and the API has no file field.
+
 **Body:**
 
 ```json
