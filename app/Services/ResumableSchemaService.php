@@ -53,16 +53,29 @@ final class ResumableSchemaService
 
     public function cascadingForeign(string $table, string $column, string $foreignTable): void
     {
+        $this->foreign($table, $column, $foreignTable, 'cascade');
+    }
+
+    /** A reference that the parent's deletion clears instead of removing the row. */
+    public function nullingForeign(string $table, string $column, string $foreignTable): void
+    {
+        $this->foreign($table, $column, $foreignTable, 'set null');
+    }
+
+    private function foreign(string $table, string $column, string $foreignTable, string $onDelete): void
+    {
         foreach (Schema::getForeignKeys($table) as $foreign) {
             if ($foreign['columns'] === [$column] && $foreign['foreign_table'] === $foreignTable) {
-                if ($foreign['on_delete'] !== 'cascade') {
-                    throw $this->unrepairable($table, "the foreign key on {$column} does not cascade on delete");
+                if ($foreign['on_delete'] !== $onDelete) {
+                    throw $this->unrepairable($table, "the foreign key on {$column} does not {$onDelete} on delete");
                 }
 
                 return;
             }
         }
-        Schema::table($table, static fn (Blueprint $blueprint) => $blueprint->foreign($column)->references('id')->on($foreignTable)->cascadeOnDelete());
+        Schema::table($table, static function (Blueprint $blueprint) use ($column, $foreignTable, $onDelete): void {
+            $blueprint->foreign($column)->references('id')->on($foreignTable)->onDelete($onDelete);
+        });
     }
 
     private function unrepairable(string $table, string $reason): RuntimeException

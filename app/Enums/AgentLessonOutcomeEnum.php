@@ -11,4 +11,8 @@ enum AgentLessonOutcomeEnum: string
     case NewMistake = 'new_mistake';
     /** The lesson arrived first, was followed, and the mistake stayed away. */
     case Helped = 'helped';
+    /** The lesson arrived first and was followed, without a claim that a mistake was avoided. */
+    case Applied = 'applied';
+    /** The lesson arrived but did not fit the task. */
+    case NotHelped = 'not_helped';
 }
