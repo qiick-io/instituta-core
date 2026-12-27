@@ -20,6 +20,7 @@ use App\Services\SettingsRepositoryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Resources\ResourceRoleWriteContextService;
@@ -155,7 +156,22 @@ function setAiAssistantEnabled(bool $isEnabled): void
  */
 function grantInstanceSuperAdmin(User $user): User
 {
-    app(InstanceSuperAdminGroupService::class)->grant($user);
+    // Test setup grants this role as a system write, before any web actor can be resolved.
+    $guard = Auth::guard('web');
+    $signedIn = $guard->hasUser() ? $guard->user() : null;
+    $sessionUserId = session()->pull($guard->getName());
+    $guard->forgetUser();
+
+    try {
+        app(InstanceSuperAdminGroupService::class)->grant($user);
+    } finally {
+        if ($sessionUserId !== null) {
+            session()->put($guard->getName(), $sessionUserId);
+        }
+        if ($signedIn !== null) {
+            $guard->setUser($signedIn);
+        }
+    }
 
     return $user;
 }
