@@ -378,8 +378,9 @@ it('never shows a proposal, gap, lesson or source event to a key with a visibili
     // The production entry that names an API key instead of the proposal.
     app(ActivityEventLoggerService::class)->proposalAuthorityRefused($this->organisation->id, $this->principal->id, ApiKey::query()->sole());
     $contentEvents = [
-        ...array_filter(FilterableActivityEventsService::all(), static fn (string $event): bool => preg_match('/\A(proposal|lesson|source|freeze)\./', $event) === 1),
-        'gap.reported', 'gap.dismissed', 'gap.converted', 'gap.mcp_call', 'source.mcp_call', 'admin.mcp_call', 'ai_prompt', 'an.event_added_later',
+        ...array_filter(FilterableActivityEventsService::all(), static fn (string $event): bool => $event !== 'proposal.authority_refused'
+            && preg_match('/\A(proposal|lesson|source|freeze|gap|review)\./', $event) === 1),
+        'admin.mcp_call', 'ai_prompt', 'an.event_added_later',
     ];
     $properties = ['organisation_id' => $this->organisation->id];
     foreach ($contentEvents as $event) {
