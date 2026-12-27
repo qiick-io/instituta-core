@@ -388,10 +388,12 @@ it('counts resolution keys blocked by a decision or mirror without exporting a f
     createExportRule($seed['source'], 'returns-mirror', ['resolution_key' => 'returns', 'frontmatter' => ['canonical_key' => 'canonical-returns']]);
     createExportRule($seed['source'], 'draft-decision', ['type' => 'decision', 'resolution_key' => 'control', 'status' => ItemStatusEnum::Draft]);
     createExportRule($seed['source'], 'marketing-decision', ['type' => 'decision', 'resolution_key' => 'marketing', 'area' => 'marketing']);
+    createExportRule($fleet, 'internal-rule', ['resolution_key' => 'internal-topic', 'visibility' => VisibilityEnum::Internal]);
+    createExportRule($seed['source'], 'internal-topic-decision', ['type' => 'decision', 'resolution_key' => 'internal-topic']);
 
     $response = exportRulesOverMcp($seed['plain'])
-        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 3)
-        ->assertJsonPath('result.structuredContent.excluded.overridden', 3)
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 2)
+        ->assertJsonPath('result.structuredContent.excluded.overridden', 4)
         ->assertJsonPath('result.structuredContent.rule_count', 1);
     $export = $response->json('result.structuredContent');
     expect($export['content'])->toContain('plain-control statement.')
@@ -400,6 +402,11 @@ it('counts resolution keys blocked by a decision or mirror without exporting a f
 
     exportRulesOverMcp($seed['plain'], ['areas' => ['support'], 'target' => 'plain'])
         ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 2)
+        ->assertJsonPath('result.structuredContent.rule_count', 1);
+    exportRulesOverMcp($seed['plain'], ['areas' => ['marketing']])
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 0);
+    exportRulesOverMcp($seed['plain'], ['destination' => 'private', 'destination_checked' => true])
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 3)
         ->assertJsonPath('result.structuredContent.rule_count', 1);
     exportRulesOverMcp($seed['plain'], ['areas' => ['legal']])
         ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 0)

@@ -59,6 +59,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $remote_branch
  * @property string|null $remote_pr_url
  * @property string|null $materialised_commit
+ * @property string|null $materialised_content_hash Exact synced-file comparison for a materialised whole-file edit with managed blocks.
  * @property string|null $item_revision_id The revision that first incorporated the submitted change.
  * @property Carbon|null $materialised_at
  * @property string|null $decision_note Why the person accepted or rejected it (#200).
@@ -105,7 +106,7 @@ use Illuminate\Support\Carbon;
     'decision_note',
     'materialisation_error',
 ])]
-#[Hidden(['body', 'replay_hash', 'materialisation_attempt'])]
+#[Hidden(['body', 'replay_hash', 'materialisation_attempt', 'materialised_content_hash'])]
 class Proposal extends Model
 {
     /** @use HasFactory<ProposalFactory> */

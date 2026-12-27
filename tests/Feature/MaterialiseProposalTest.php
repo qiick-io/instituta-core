@@ -15,11 +15,13 @@ use App\Enums\SourceProviderEnum;
 use App\Jobs\MaterialiseProposalJob;
 use App\Models\Activity;
 use App\Models\GitCredential;
+use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\SourceSyncService;
 use Illuminate\Http\Client\Request;
 use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
@@ -411,7 +413,11 @@ it('preserves managed rule export bytes while materialising repository proposals
         'path' => 'AGENTS.md',
         'body' => $body === 'same block' ? str_replace('Open the request.', 'Open the request today.', $contents) : $body,
         'section_anchor' => $anchor,
-        'base_section_hash' => $anchor === null ? null : ItemSection::hashOf("## Before\n\nOpen the request."),
+        'base_section_hash' => match ($anchor) {
+            'before' => ItemSection::hashOf("## Before\n\nOpen the request."),
+            'before/after' => ItemSection::hashOf("## After\n\nRecord the outcome."),
+            default => null,
+        },
         'base_content_hash' => hash('sha256', "AGENTS.md\n".$contents),
         'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
     ]);
@@ -438,10 +444,62 @@ it('preserves managed rule export bytes while materialising repository proposals
 })->with([
     'replace only ordinary text' => [ProposalActionEnum::Update, 'same block', null, true],
     'edit a section containing the block' => [ProposalActionEnum::Update, "## Before\n\nOpen the request today.", 'before', true],
+    'inject an unpaired begin from a section edit' => [ProposalActionEnum::Update, "## After\n\nRecord the outcome.\n\n<!-- instituta-rules:begin -->", 'before/after', false],
     'drop the block' => [ProposalActionEnum::Update, "## Before\n\nOpen the request today.", null, false],
     'change the block' => [ProposalActionEnum::Update, "<!-- instituta-rules:begin digest=sample -->\nDifferent guidance.\n<!-- instituta-rules:end -->\n", null, false],
     'delete the file' => [ProposalActionEnum::Delete, null, null, false],
     'create over the file' => [ProposalActionEnum::Create, "## New file\n", null, false],
+]);
+
+it('marks a managed whole-file proposal merged using its materialised frontmatter', function (bool $hasFrontmatterChanges): void {
+    $source = Source::factory()->create(['path' => null]);
+    $fixture = storage_path('framework/testing/managed-rule-merge-'.$source->id);
+    File::ensureDirectoryExists($fixture);
+    config(['instituta.ingest.local_source_roots' => [dirname($fixture)]]);
+    $source->update(['local_path' => $fixture]);
+
+    $filename = 'AGENTS.md';
+    $frontmatter = "---\ntitle: Support handbook\n---\n";
+    $block = "<!-- instituta-rules:begin -->\n## Exported\n\nUse the checklist.\n<!-- instituta-rules:end -->\n";
+    $file = $fixture.'/'.$filename;
+    File::put($file, $frontmatter."## Before\n\nOpen the request.\n\n".$block);
+    Process::fake();
+
+    $sync = app(SourceSyncService::class);
+    $sync->sync($source->fresh());
+    $item = Item::query()->where('source_id', $source->id)->sole();
+    $proposal = Proposal::factory()->accepted()->create([
+        'organisation_id' => $source->organisation_id,
+        'scope_id' => $source->organisation_id,
+        'source_id' => $source->id,
+        'action' => ProposalActionEnum::Update,
+        'path' => $filename,
+        'stable_key' => $item->stable_key,
+        'body' => ($hasFrontmatterChanges ? $frontmatter : '')."## Before\n\nOpen the request today.\n\n".$block,
+        'frontmatter_changes' => $hasFrontmatterChanges ? ['title' => 'Updated handbook'] : null,
+        'base_content_hash' => $item->content_hash,
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
+    ]);
+    $workspace = storage_path('app/instituta/proposals/'.$proposal->id);
+
+    try {
+        expect(app(MaterialiseProposalAction::class)->execute($proposal)->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::LocalReview);
+        $materialised = File::get($workspace.'/'.$filename);
+        File::put($file, str_replace('today.', 'tomorrow.', $materialised));
+        $sync->sync($source->fresh());
+        expect($proposal->fresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::LocalReview);
+
+        File::put($file, $materialised);
+        $sync->sync($source->fresh());
+        expect($proposal->fresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Merged)
+            ->and($proposal->fresh()->item_revision_id)->toBeUuid();
+    } finally {
+        File::deleteDirectory($fixture);
+        File::deleteDirectory($workspace);
+    }
+})->with([
+    'preserve source frontmatter' => [false],
+    'apply explicit frontmatter changes' => [true],
 ]);
 
 it('refuses unsafe relative paths', function (): void {

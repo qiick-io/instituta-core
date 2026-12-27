@@ -98,7 +98,7 @@ final class MaterialiseProposalService
             [$repoRoot, $contentRoot] = $this->prepareWorkspace($proposal, $source);
             $this->ensureGitRepository($repoRoot);
             $this->checkoutBranch($repoRoot, $branch, $source->ref ?? 'main');
-            $this->applyChange($contentRoot, $proposal);
+            $materialisedContentHash = $this->applyChange($contentRoot, $proposal);
             $commit = $this->commitChange($repoRoot, $proposal, $source->path);
             $result = $target === null
                 ? ['status' => ProposalMaterialisationStatusEnum::LocalReview, 'pr_url' => null]
@@ -109,6 +109,7 @@ final class MaterialiseProposalService
                 'remote_branch' => $branch,
                 'remote_pr_url' => $result['pr_url'],
                 'materialised_commit' => $commit,
+                'materialised_content_hash' => $materialisedContentHash,
                 'materialised_at' => now(),
                 'materialisation_error' => null,
             ])->save();
@@ -258,7 +259,8 @@ final class MaterialiseProposalService
         }
     }
 
-    private function applyChange(string $workspace, Proposal $proposal): void
+    /** Return the exact file hash for a whole-file edit that preserves a managed export. */
+    private function applyChange(string $workspace, Proposal $proposal): ?string
     {
         $absolutePath = $workspace.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $proposal->path);
         $realWorkspace = realpath($workspace);
@@ -274,6 +276,7 @@ final class MaterialiseProposalService
         }
 
         $currentBlocks = ManagedRuleBlocksService::blocks($currentContents ?? '');
+        $currentMarkers = ManagedRuleBlocksService::markerLines($currentContents ?? '');
 
         if ($proposal->action !== ProposalActionEnum::Create) {
             if ($currentContents === null) {
@@ -297,14 +300,14 @@ final class MaterialiseProposalService
             }
         }
 
-        if ($currentBlocks !== [] && in_array($proposal->action, [ProposalActionEnum::Create, ProposalActionEnum::Delete], true)) {
+        if ($currentMarkers !== [] && in_array($proposal->action, [ProposalActionEnum::Create, ProposalActionEnum::Delete], true)) {
             throw new ProposalConflictException(self::MANAGED_RULE_CONFLICT);
         }
 
         if ($proposal->action === ProposalActionEnum::Delete) {
             unlink($absolutePath);
 
-            return;
+            return null;
         }
 
         // Request bodies arrive trimmed; a text file ends with exactly one newline.
@@ -312,7 +315,8 @@ final class MaterialiseProposalService
             $contents = rtrim($contents, "\r\n")."\n";
         }
 
-        if (ManagedRuleBlocksService::blocks($contents) !== $currentBlocks) {
+        if (ManagedRuleBlocksService::markerLines($contents) !== $currentMarkers
+            || ManagedRuleBlocksService::blocks($contents) !== $currentBlocks) {
             throw new ProposalConflictException(self::MANAGED_RULE_CONFLICT);
         }
 
@@ -329,6 +333,10 @@ final class MaterialiseProposalService
             @unlink($absolutePath);
             throw new InvalidArgumentException('Proposal path escaped the review workspace.');
         }
+
+        return $currentBlocks !== [] && $proposal->section_anchor === null && $proposal->body !== null && $proposal->body !== ''
+            ? hash('sha256', $proposal->path."\n".$contents)
+            : null;
     }
 
     /**

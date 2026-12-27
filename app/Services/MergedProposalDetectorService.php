@@ -90,14 +90,18 @@ final class MergedProposalDetectorService
             return $section !== null && $section->markdown === rtrim($proposal->body ?? '');
         }
 
-        // Same hash the sync stores: path + body without frontmatter (materialising keeps the
-        // file's frontmatter when the proposal has none).
+        if ($proposal->materialised_content_hash !== null) {
+            return hash_equals($item->content_hash, $proposal->materialised_content_hash);
+        }
+
+        // Without a saved result, a managed proposal can match if it already contains the full file.
         $contents = $proposal->body;
         $wholeFileHash = ManagedRuleBlocksService::wholeFileHash($proposal->path, $contents);
         if ($wholeFileHash !== null) {
             return hash_equals($item->content_hash, $wholeFileHash);
         }
 
+        // Ordinary documents use the body hash regardless of their frontmatter.
         $proposedBody = $this->frontmatter->parse(rtrim($contents, "\r\n")."\n")['body'];
 
         return hash_equals($item->content_hash, hash('sha256', $proposal->path."\n".$proposedBody));

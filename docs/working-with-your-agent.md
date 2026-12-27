@@ -92,7 +92,7 @@ For a Git export, the agent checks the pull request target and the actual push r
 
 - If the rules exceed the token budget, choose areas and have the agent request the export again.
 - If the agent’s connection has limited access, use a connection covering the rules before replacing an existing block.
-- If a decision or mirror wins a resolution key, the agent reports that the topic has no exported rule.
+- If a decision or mirror wins over an otherwise exportable rule, the agent reports the omission.
 - The agent preserves text outside the managed block, including any existing standards block. If the digest is current, it leaves the file as it is.
 - If a destination becomes public or its visibility is uncertain, the agent stops the push and starts again with a public export and clean branch history. If a public repository already contains a private block, it stops and tells you without publishing the removed text in a diff.
 - Review the agent’s pull request, including its description, diff and commits. Approve it when they contain only material for the verified audience.

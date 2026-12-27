@@ -160,12 +160,15 @@ it('indexes the text around managed rule exports and versions the whole file', f
             ])
             ->and(ItemLink::query()->where('from_item_id', $item->id)->exists())->toBeFalse();
 
-        $updated = $before.str_replace('by hand', 'with a checklist', $block).$after;
+        $withUnmatchedBegin = str_replace('## Before', "<!-- instituta-rules:begin -->\n\n## Before", $before);
+        $updated = $withUnmatchedBegin.str_replace('by hand', 'with a checklist', $block).$after;
         File::put($workspace.'/AGENTS.md', $updated);
         $sync->sync($source->fresh());
 
         expect($item->fresh()->content_hash)->toBe(hash('sha256', "AGENTS.md\n".$updated))
-            ->and($item->sections()->orderBy('position')->pluck('heading')->all())->toBe(['Before', 'After']);
+            ->and($item->sections()->where('heading', 'Before')->sole()->markdown)->toContain('Open the request.')
+            ->and($item->sections()->where('heading', 'After')->sole()->markdown)->toContain('Record the outcome.')
+            ->and($item->sections()->where('heading', 'Exported guidance')->exists())->toBeFalse();
     } finally {
         File::deleteDirectory($workspace);
     }
