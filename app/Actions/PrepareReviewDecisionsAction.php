@@ -121,8 +121,7 @@ final readonly class PrepareReviewDecisionsAction
         }
         $ordinaryIds = array_values(array_diff($proposalIds, array_keys($lessons)));
         $reviewed = $ordinaryIds === [] ? [] : array_combine($ordinaryIds, $this->reviews->reviewOpen($actor, $ordinaryIds));
-        $gaps = $gapIds === [] ? collect() : $this->gaps->visible($actor, $gapIds)->keyBy('id');
-        $this->gaps->assertOpen($gaps);
+        $gaps = $gapIds === [] ? collect() : $this->gaps->visible($actor, $gapIds, isOpenRequired: true)->keyBy('id');
 
         $personDrafts = $this->readForPerson($actor, $reviewed, $lessons);
         $candidates = [

@@ -155,7 +155,7 @@ final readonly class ResolveGapAction
             ])->save();
         }
 
-        $this->gaps->visible($actor, $payload->gapIds);
+        $this->gaps->visible($actor, $payload->gapIds, isOpenRequired: true);
         $openGaps = GapReport::query()->useWritePdo()->where('organisation_id', $organisationId)->whereKey($payload->gapIds)
             ->orderBy('id')->lockForUpdate()->get()->where('status', GapReportStatusEnum::Open);
         $closed = array_values(array_diff($payload->gapIds, $openGaps->map(static fn (GapReport $gapReport): string => $gapReport->id)->all()));

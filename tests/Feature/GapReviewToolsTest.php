@@ -152,6 +152,13 @@ it('opens gaps with candidates an agent can read and cite', function (): void {
     expect($unknown)->toStartWith('[not_found]')->toContain($unknownId)
         ->and($closedError)->toStartWith('[not_found]')->toContain($closed->id)
         ->and(str_replace($unknownId, $closed->id, $unknown))->toBe($closedError);
+
+    // A mixed batch names the visible closed gap next to the unknown one in every tool.
+    $mixed = [$gapReport->id, $closed->id, $unknownId];
+    $expected = '[not_found] Gaps '.$closed->id.', '.$unknownId.' are not open in your perimeter. List them with instituta_gaps.';
+    expect(gapError('instituta_gaps', ['gap_ids' => $mixed]))->toBe($expected)
+        ->and(gapError('instituta_gap_resolve', ['gap_ids' => $mixed, 'outcome' => 'unanswered', 'missing' => 'Nothing.']))->toBe($expected)
+        ->and(gapError('instituta_review_prepare', ['decisions' => array_map(static fn (string $id): array => ['gap_id' => $id, 'decision' => 'dismiss'], $mixed)]))->toBe($expected);
 });
 
 it('keeps a gap draft in review in every publishing mode and converts the gap on acceptance', function (string $mode): void {

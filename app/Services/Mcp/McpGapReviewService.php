@@ -114,8 +114,7 @@ final readonly class McpGapReviewService
      */
     public function detail(McpReviewActorData $actor, array $gapIds): array
     {
-        $gapReports = $this->visible($actor, $gapIds);
-        $this->assertOpen($gapReports);
+        $gapReports = $this->visible($actor, $gapIds, isOpenRequired: true);
 
         $groups = $this->grouping->group($gapReports);
 
@@ -142,19 +141,21 @@ final readonly class McpGapReviewService
     }
 
     /**
-     * Every requested gap, or one refusal that names the missing or hidden IDs without saying which case applies.
+     * Every requested gap, or one refusal that names the missing, hidden and, with $isOpenRequired, closed IDs without saying which case applies.
      *
      * @param  non-empty-list<string>  $gapIds
      * @return Collection<int, GapReport>
      *
      * @throws ContractException
      */
-    public function visible(McpReviewActorData $actor, array $gapIds): Collection
+    public function visible(McpReviewActorData $actor, array $gapIds, bool $isOpenRequired = false): Collection
     {
         $gapReports = $this->visibleToPerson($actor, $this->gapReports->findManyInPerimeter($actor->keyPerimeter, $gapIds));
-        $missing = array_values(array_diff($gapIds, $gapReports->map(static fn (GapReport $gapReport): string => $gapReport->id)->all()));
+        $usable = $gapReports->filter(static fn (GapReport $gapReport): bool => ! $isOpenRequired || $gapReport->status === GapReportStatusEnum::Open)
+            ->map(static fn (GapReport $gapReport): string => $gapReport->id)->all();
+        $refused = array_values(array_diff($gapIds, $usable));
 
-        return $missing === [] ? $gapReports : throw $this->notOpen($missing);
+        return $refused === [] ? $gapReports : throw $this->notOpen($refused);
     }
 
     /**
@@ -168,18 +169,6 @@ final readonly class McpGapReviewService
         return $gapIds === [] ? [] : array_values($this->visibleToPerson($actor, $this->gapReports->findManyInPerimeter($actor->keyPerimeter, $gapIds))
             ->filter(static fn (GapReport $gapReport): bool => ! $isOpenOnly || $gapReport->status === GapReportStatusEnum::Open)
             ->map(static fn (GapReport $gapReport): string => $gapReport->id)->all());
-    }
-
-    /**
-     * @param  Collection<int, GapReport>  $gapReports
-     */
-    public function assertOpen(Collection $gapReports): void
-    {
-        $closed = $gapReports->filter(static fn (GapReport $gapReport): bool => $gapReport->status !== GapReportStatusEnum::Open)
-            ->map(static fn (GapReport $gapReport): string => $gapReport->id)->values()->all();
-        if ($closed !== []) {
-            throw $this->notOpen(array_values($closed));
-        }
     }
 
     /**
