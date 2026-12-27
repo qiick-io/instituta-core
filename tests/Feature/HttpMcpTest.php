@@ -343,6 +343,7 @@ it('exports whole governing rules after resolving product exceptions', function 
     $export = $response->json('result.structuredContent');
     $content = $export['content'];
     expect($export['rule_count'])->toBe(5)
+        ->and($export['excluded']['blocked_winner'])->toBe(0)
         ->and($export['excluded']['conditional'])->toBe(1)
         ->and($export['excluded']['overridden'])->toBe(1)
         ->and($content)->toContain('product-exception statement.', 'fleet-control statement.', 'must-alpha statement.', 'should-alpha statement.', 'may-alpha statement.')
@@ -369,6 +370,40 @@ it('exports whole governing rules after resolving product exceptions', function 
     exportRulesOverMcp($seed['plain'])
         ->assertJsonPath('result.structuredContent.rule_count', 4)
         ->assertJsonPath('result.structuredContent.content', fn (string $text): bool => ! str_contains($text, 'fleet-default'));
+});
+
+it('counts resolution keys blocked by a decision or mirror without exporting a fallback rule', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $seed['source']->update(['trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public]);
+    $fleet = Source::factory()->create([
+        'organisation_id' => $seed['org']->id, 'trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public,
+    ]);
+
+    createExportRule($fleet, 'old-refund-rule', ['resolution_key' => 'refunds']);
+    createExportRule($fleet, 'another-refund-rule', ['resolution_key' => 'refunds']);
+    createExportRule($fleet, 'old-returns-rule', ['resolution_key' => 'returns']);
+    createExportRule($fleet, 'plain-control', ['resolution_key' => 'control']);
+    createExportRule($seed['source'], 'refund-decision', ['type' => 'decision', 'resolution_key' => 'refunds', 'area' => 'sales']);
+    createExportRule($seed['source'], 'returns-mirror', ['resolution_key' => 'returns', 'frontmatter' => ['canonical_key' => 'canonical-returns']]);
+    createExportRule($seed['source'], 'draft-decision', ['type' => 'decision', 'resolution_key' => 'control', 'status' => ItemStatusEnum::Draft]);
+    createExportRule($seed['source'], 'marketing-decision', ['type' => 'decision', 'resolution_key' => 'marketing', 'area' => 'marketing']);
+
+    $response = exportRulesOverMcp($seed['plain'])
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 3)
+        ->assertJsonPath('result.structuredContent.excluded.overridden', 3)
+        ->assertJsonPath('result.structuredContent.rule_count', 1);
+    $export = $response->json('result.structuredContent');
+    expect($export['content'])->toContain('plain-control statement.')
+        ->not->toContain('old-refund-rule', 'another-refund-rule', 'old-returns-rule', 'refund-decision', 'returns-mirror', 'marketing-decision')
+        ->and($export['instructions'])->toContain('a decision or mirror wins');
+
+    exportRulesOverMcp($seed['plain'], ['areas' => ['support'], 'target' => 'plain'])
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 2)
+        ->assertJsonPath('result.structuredContent.rule_count', 1);
+    exportRulesOverMcp($seed['plain'], ['areas' => ['legal']])
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 0)
+        ->assertJsonPath('result.structuredContent.instructions', fn (string $instructions): bool => ! str_contains($instructions, 'a decision or mirror wins'));
 });
 
 it('exports the client rule over the organisation rule with the same resolution key', function (): void {
@@ -567,12 +602,14 @@ it('keeps export selection within a fixed query ceiling as the fleet grows', fun
     $seed = seedOwnerKey();
     $seed['source']->update(['trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public]);
     $connection = DB::connection();
-    $measure = function (int $ruleCount) use ($connection, $seed): int {
+    $measure = function (int $ruleCount, int $blockedWinnerCount = 0) use ($connection, $seed): int {
         $connection->flushQueryLog();
         $connection->enableQueryLog();
         try {
             exportRulesOverMcp($seed['plain'], ['product_id' => $seed['product']->id, 'target' => 'plain'])
-                ->assertOk()->assertJsonPath('result.structuredContent.rule_count', $ruleCount);
+                ->assertOk()
+                ->assertJsonPath('result.structuredContent.rule_count', $ruleCount)
+                ->assertJsonPath('result.structuredContent.excluded.blocked_winner', $blockedWinnerCount);
 
             return count($connection->getQueryLog());
         } finally {
@@ -591,6 +628,11 @@ it('keeps export selection within a fixed query ceiling as the fleet grows', fun
 
     $snapshot = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
     app(PublishVaultSnapshotAction::class)->writeRevisions($snapshot, Item::query()->where('source_id', $seed['source']->id)->pluck('id')->all());
+
+    createExportRule($seed['source'], 'replacement-decision', ['type' => 'decision', 'resolution_key' => 'first']);
+    createExportRule($seed['source'], 'replacement-mirror', ['resolution_key' => 'fleet-rule-2', 'frontmatter' => ['canonical_key' => 'canonical-fleet-rule']]);
+    expect($measure(138, 2))->toBeLessThanOrEqual($firstQueryCount);
+
     ContextFreeze::factory()->create([
         'organisation_id' => $seed['org']->id,
         'vault_version_id' => $snapshot->id,
@@ -600,7 +642,8 @@ it('keeps export selection within a fixed query ceiling as the fleet grows', fun
     exportRulesOverMcp($seed['plain'], ['product_id' => $seed['product']->id, 'target' => 'plain'])
         ->assertOk()
         ->assertJsonPath('result.structuredContent.snapshot', $snapshot->label)
-        ->assertJsonPath('result.structuredContent.rule_count', 140);
+        ->assertJsonPath('result.structuredContent.rule_count', 140)
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 0);
 });
 
 it('returns 404 when MCP is disabled', function (): void {

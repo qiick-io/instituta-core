@@ -314,6 +314,8 @@ Returns approved rule statements for one product over HTTP MCP with `brain:read`
 
 The agent verifies both Git repository audiences before exporting and rechecks them before every push. The tool returns text and logs the product, target, destination, digest and rule count with the credential. The agent opens the pull request for a person to approve. See [Export approved rules](working-with-your-agent.md#export-approved-rules).
 
+`excluded.blocked_winner` counts distinct resolution keys whose governing winner is a decision or mirrored rule. With an area filter, it covers winners in the selected areas and winners that displace an otherwise governing, projectable rule in those areas. `excluded.overridden` counts displaced rules. The diagnostics follow the connection's read perimeter and give no names or paths for those keys.
+
 ### 3.9 Graph resource / `GET /items/{id}/neighbours`
 
 **Query:** `depth` (default 1, max 2 in the MVP).

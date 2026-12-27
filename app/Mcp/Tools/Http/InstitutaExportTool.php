@@ -61,6 +61,7 @@ class InstitutaExportTool extends Tool
             'rule_count' => $schema->integer()->required(),
             'token_estimate' => $schema->integer()->required(),
             'excluded' => $schema->object([
+                'blocked_winner' => $schema->integer()->required(),
                 'conditional' => $schema->integer()->required(),
                 'not_governing' => $schema->integer()->required(),
                 'not_projectable' => $schema->integer()->required(),
