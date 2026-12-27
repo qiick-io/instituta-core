@@ -195,9 +195,11 @@ becomes an anonymised, soft-deleted tombstone; principals are detached, deactiva
 their keys are revoked and renamed; sessions, notifications, password resets and assistant
 conversations are deleted. All of this happens at once.
 
-A queued job then replaces the person's values in the activity log with `erased`, 500 entries at a
-time. From the moment of the deletion, the Activity page, its search and export, the Dashboard and the
-personal data export of other people show these entries as erased. Until the job finishes, the
+A queued job then replaces personal fields in activity entries linked to the account with `erased`,
+500 entries at a time. In free text, the account's search keys are its verified email, recorded sign-in IP
+and public UUIDs. Names and usernames in narrative text may remain. From the moment of the deletion,
+the Activity page, its search and export, the Dashboard and the personal data export of other people
+show these entries as erased. Until the job finishes, the
 database still holds the original values, `users.erasure_pending_at` is set and `erasure_requests`
 holds what the job needs, encrypted. 100,000 entries took about 90
 seconds in a local test. An interrupted job continues after the last saved batch, and an hourly task

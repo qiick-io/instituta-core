@@ -23,6 +23,8 @@ use stdClass;
  * that rewrites the entries is still behind. Every page or file that returns activity text asks here.
  *
  * @phpstan-type PendingErasure array{request: ErasureRequest, person: ErasureSubjectData, publicIds: list<string>}
+ *
+ * @phpstan-import-type ErasureSubject from ErasureRequest
  */
 final class PendingErasureMaskService
 {
@@ -48,14 +50,15 @@ final class PendingErasureMaskService
      * The person as the audit package matches them: by the type entries were written with, before or
      * after a morph map, and by the IDs of their account, principals and keys.
      *
-     * @param  array{user_id: string, user_public_id: string, public_ids: list<string>, identifiers: list<string>}  $subject
+     * @param  ErasureSubject  $subject
      * @return array{ErasureSubjectData, list<string>}
      */
     public function person(#[\SensitiveParameter] array $subject): array
     {
         $publicIds = array_map(strtolower(...), [$subject['user_public_id'], ...$subject['public_ids']]);
 
-        return [new ErasureSubjectData($this->references([$subject['user_id']]), $this->tombstone(), [...$subject['identifiers'], ...$publicIds]), $publicIds];
+        // Legacy snapshots did not record whether their identifiers were verified or system-recorded.
+        return [new ErasureSubjectData($this->references([$subject['user_id']]), $this->tombstone(), $subject['contact_identifiers'] ?? []), $publicIds];
     }
 
     /**

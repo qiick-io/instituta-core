@@ -11,6 +11,8 @@ use Qiick\Audit\Data\ErasureBatchData;
 /**
  * Scrubs a bounded number of a person's activity entries with the rules of qiick/laravel-audit, which
  * commits them with the signed proof of exactly those entries.
+ *
+ * @phpstan-import-type ErasureSubject from ErasureRequest
  */
 final readonly class ActivityErasureBatchService
 {
@@ -21,7 +23,7 @@ final readonly class ActivityErasureBatchService
 
     public function __construct(private ActivityAnonymiser $anonymiser, private PendingErasureMaskService $people) {}
 
-    /** @param array{user_id: string, user_public_id: string, public_ids: list<string>, identifiers: list<string>} $subject See {@see ErasureRequest}. */
+    /** @param ErasureSubject $subject */
     public function erase(#[\SensitiveParameter] array $subject, int $afterId): ErasureBatchData
     {
         [$person, $publicIds] = $this->people->person($subject);
