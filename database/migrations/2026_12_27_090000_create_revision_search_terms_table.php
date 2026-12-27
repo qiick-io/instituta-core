@@ -15,6 +15,11 @@ return new class extends Migration
      */
     public function up(): void
     {
+        // MySQL commits each CREATE, index and foreign key on its own. up() runs only while this migration is
+        // unrecorded, so a table found here is what an interrupted run left behind: rebuild it. Both tables
+        // hold derived words that index-revision-search writes again.
+        Schema::dropIfExists('revision_search_marks');
+        Schema::dropIfExists('revision_search_terms');
         Schema::create('revision_search_terms', function (Blueprint $table): void {
             $term = $table->string('term', 64);
             $collation = ['mysql' => 'utf8mb4_bin', 'mariadb' => 'utf8mb4_bin', 'pgsql' => 'C'][DB::getDriverName()] ?? null;

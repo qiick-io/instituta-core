@@ -483,7 +483,7 @@ it('refuses every setting that is not on the list, also for a super-admin', func
     $before = adminState();
 
     // A new setting is refused until someone adds it to the list and to this one.
-    expect(ApplyMcpSettingsChangeAction::keys())->toEqualCanonicalizing(array_values(array_filter($keys, static fn (string $name): bool => (str_contains($name, 'agent_lesson') && ! in_array($name, AgentLessonSettingsService::ORGANISATION_KEYS, true))
+    expect(ApplyMcpSettingsChangeAction::keys())->toEqualCanonicalizing(array_values(array_filter($keys, static fn (string $name): bool => (str_contains($name, 'agent_lesson') && ! in_array($name, AgentLessonSettingsService::ORGANISATION_KEYS, true) && ! array_key_exists($name, SettingsRepositoryService::DEPRECATED_LESSON_DRAFT_LIMITS))
         || in_array($name, ['activity_retention_days', 'activity_keep_latest', 'activity_max_rows', 'default_language', 'default_appearance', 'theme_preset'], true))));
 
     foreach (array_diff($keys, ApplyMcpSettingsChangeAction::keys()) as $name) {

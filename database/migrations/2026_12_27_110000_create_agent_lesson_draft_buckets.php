@@ -10,6 +10,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // MySQL commits each CREATE, index and foreign key on its own. up() runs only while this migration is
+        // unrecorded, so a table found here is what an interrupted run left behind: rebuild it. A lost bucket
+        // only starts its key again with a full allowance.
+        Schema::dropIfExists('agent_lesson_draft_buckets');
         Schema::create('agent_lesson_draft_buckets', function (Blueprint $table): void {
             $table->foreignUuid('organisation_id')->constrained()->cascadeOnDelete();
             // The UUID is the authenticated key, also for a connected app.

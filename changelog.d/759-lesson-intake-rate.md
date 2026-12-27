@@ -4,4 +4,4 @@
 
 ### Upgrade notes
 
-- A data migration removes the stored rows of the three retired daily draft limit settings, so `settings:verify` passes after the upgrade.
+- The three retired daily draft limit settings stay stored and declared, so `settings:verify` passes and a rollback keeps their values. They no longer apply.

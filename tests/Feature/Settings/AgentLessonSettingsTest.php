@@ -237,21 +237,20 @@ it('keeps what a configured product had before lessons were on by default', func
         ->and($settings->forProduct($this->organisation->id, $untouched->id)->isCaptureEnabled)->toBeTrue();
 });
 
-it('removes the stored daily draft limits so settings:verify passes after the upgrade', function (): void {
+it('keeps the retired daily draft limits stored and declared so settings:verify passes and a rollback keeps them', function (): void {
     $row = static fn (string $scope, string $scopeId, string $key, string $value): array => [
         'scope' => $scope, 'scope_id' => $scopeId, 'organisation_id' => test()->organisation->id,
         'group' => AgentLessonService::GROUP, 'key' => $key, 'value' => $value, 'created_at' => now(), 'updated_at' => now(),
     ];
     DB::table('settings')->insert([
         $row('product', $this->product->id, 'agent_lesson_daily_draft_limit', '5'),
-        $row('organisation', $this->organisation->id, 'agent_lesson_person_draft_limit', '10'),
+        $row('organisation', $this->organisation->id, 'agent_lesson_person_draft_limit', '7'),
         $row('organisation', $this->organisation->id, 'agent_lesson_organisation_draft_limit', '20'),
-        $row('product', $this->product->id, 'is_agent_lesson_recall_enabled', 'false'),
     ]);
-    $this->artisan('settings:verify')->assertFailed();
 
-    (require database_path('migrations/2026_12_27_120000_remove_daily_lesson_draft_limit_settings.php'))->up();
-
-    expect(DB::table('settings')->where('group', AgentLessonService::GROUP)->pluck('key')->all())->toBe(['is_agent_lesson_recall_enabled']);
     $this->artisan('settings:verify')->assertSuccessful();
+    expect(DB::table('settings')->where('group', AgentLessonService::GROUP)->orderBy('key')->pluck('value', 'key')->all())
+        ->toBe(['agent_lesson_daily_draft_limit' => '5', 'agent_lesson_organisation_draft_limit' => '20', 'agent_lesson_person_draft_limit' => '7'])
+        ->and(app(AgentLessonSettingsService::class)->sharedDraftLimits($this->organisation->id))
+        ->toBe([AgentLessonService::DEFAULT_DRAFT_RATE_PER_HOUR, AgentLessonService::DEFAULT_DRAFT_BURST, AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT]);
 });
