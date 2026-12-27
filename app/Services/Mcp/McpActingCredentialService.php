@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\ContractRateLimitedException;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
@@ -98,7 +99,7 @@ final readonly class McpActingCredentialService
         }
 
         if (! $isAdmitted) {
-            throw new ContractException(ContractErrorCodeEnum::RateLimited, $refusal.' Retry in '.max(1, RateLimiter::availableIn($limiterKey)).' seconds.');
+            throw new ContractRateLimitedException($refusal, $maximum, max(1, RateLimiter::availableIn($limiterKey)));
         }
     }
 }

@@ -82,6 +82,33 @@ it('confirms what the agent prepared with one second factor', function (string $
         ->and(Item::query()->where('path', 'hours.md')->exists())->toBeTrue();
 })->with(['light', 'dark']);
 
+it('opens medium-risk approvals in a longer list prepared by an agent', function (string $scheme): void {
+    config(['instituta.mcp.enabled' => true]);
+    $this->organisation = Organisation::factory()->create(['native_publish_mode' => 'always_review']);
+    $this->owner = User::factory()->create(['locale' => 'en']);
+    $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $native = app(ProvisionNativeSourceAction::class)->execute($this->organisation, $this->owner);
+    $this->plain = gapKey();
+    $decisions = array_map(fn (int $number): array => [
+        'proposal_id' => Proposal::factory()->for($this->organisation)->for($native)->create([
+            'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id,
+            'path' => 'workshop-'.$number.'.md', 'area' => 'inbox', 'action' => ProposalActionEnum::Create,
+            'title' => 'Workshop hours', 'body' => "# Workshop hours\n\nOpen until 18:00.",
+            'proposed_by_principal_id' => $this->principal->id, 'client_kind' => 'web', 'frontmatter_changes' => null,
+        ])->id,
+        'decision' => 'approve',
+    ], range(1, 6));
+    $prepared = gapMcp('tools/call', ['name' => 'instituta_review_prepare', 'arguments' => ['decisions' => $decisions]])
+        ->assertJsonPath('result.structuredContent.state', 'waiting')->json('result.structuredContent');
+    app('request')->attributes->remove('instituta.api_key');
+
+    $this->actingAs($this->owner);
+    $pending = visit(parse_url($prepared['confirm_url'], PHP_URL_PATH));
+    ($scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode())
+        ->assertSee('6 of 6 selected')->assertSee('Medium risk')->assertSee('Open until 18:00.')
+        ->assertNoJavaScriptErrors();
+})->with(['light', 'dark']);
+
 it('can select 94 gap dismissals and confirm them with one second factor', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);
     $this->organisation = Organisation::factory()->create();

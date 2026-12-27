@@ -78,6 +78,8 @@ Someone with the database and `APP_KEY` can still test whether a known user matc
 
 Anyone who can read may report a gap, so its summary, question and count are attacker-controlled. An owner's agent reads that text and holds a credential that can save drafts. The server therefore assumes that the agent may follow a hostile report.
 
+Gap intake requires a one-line summary and rejects hidden control characters in stored prose. The reporting principal has an hourly limit shared across its credentials before any new report can notify owners. In longer agent-prepared review sets, medium-risk approvals show their details when the person opens the confirmation page.
+
 - **No decision or publication.** The gap tools cannot approve, reject, dismiss or publish. A draft waits for a signed-in reviewer even in Direct modes and with `brain-publish:write`. Four-eyes rules still count the key's creator as the author.
 - **No governing change.** Rules and decisions are refused as targets whatever their status, and drafts cannot carry frontmatter or a classification. The check runs again when a person accepts the draft, and on the repository file before a commit is written, because frontmatter alone can turn a note into a rule.
 - **Checked evidence.** Quotes are compared with the live section inside the transaction that stores the draft. An exact quote proves that the source contains those words. It does not prove that the draft reads them correctly, or that the source is true. An agent could publish an untrusted note and then cite it, so the reviewer sees each source and quote and must judge them.

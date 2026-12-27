@@ -113,6 +113,40 @@ it('lets a read-only agent key report a gap and notifies only owners who can see
     Notification::assertNotSentTo($limitedOwner, GapReportedNotification::class);
 });
 
+it('limits new gap reports across credentials of the same principal', function (): void {
+    foreach (range(1, 10) as $number) {
+        reportGap(['summary' => 'Workshop report '.$number])->assertCreated();
+    }
+
+    $second = app(CreateApiKeyAction::class)->execute(
+        principal: $this->key->principal,
+        name: 'another reader',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $this->organisation->id,
+        role: RoleEnum::Guest,
+        maxVisibility: VisibilityEnum::Internal,
+        scopes: [ApiKeyScopeEnum::BrainRead->value],
+    )['plain'];
+    $this->headers = ['Authorization' => 'Bearer '.$second];
+    reportGap()->assertTooManyRequests()->assertJsonPath('error', 'rate_limited')
+        ->assertHeader('X-RateLimit-Limit', '10')->assertHeader('X-RateLimit-Remaining', '0')->assertHeader('Retry-After');
+    $this->assertDatabaseCount('gap_reports', 10);
+
+    $this->travel(61)->minutes();
+    reportGap()->assertCreated();
+    $this->assertDatabaseCount('gap_reports', 11);
+});
+
+it('refuses gap reports whose overview could render differently from their stored text', function (array $fields): void {
+    reportGap($fields)->assertUnprocessable();
+    $this->assertDatabaseEmpty('gap_reports');
+    Notification::assertNothingSent();
+})->with([
+    'multiline summary' => [['summary' => "Workshop\nreport"]],
+    'invisible character in summary' => [['summary' => 'Workshop​ report']],
+    'direction marker in question' => [['question' => 'When is the workshop‮ open?']],
+]);
+
 it('withholds sync details from a user outside the source perimeter', function (): void {
     $outsider = User::factory()->create();
     Principal::factory()->create(['user_id' => $outsider->id, 'organisation_id' => $this->organisation->id]);
