@@ -24,7 +24,7 @@ It can also prepare invitations, role changes and a shorter activity log. For th
 ## What only a person does
 
 - Approve or reject a proposal, a lesson or an answer to a gap.
-- Switch lessons on or off, choose which events create drafts, and set the daily limit, unless the key has Administration set to Write.
+- Set the hourly lesson submission rate, burst and open backlog as an organisation owner in **Settings → Brain → Agent lessons**.
 - Raise how much a source is trusted, add sources and connections, and enter secrets.
 - Confirm invitations, role changes and a shorter activity log.
 - Delete clients or accounts, create API keys and change your own sign-in.
@@ -60,7 +60,7 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **What does a task record contain?** Two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. The agent is told to leave out names, contact and customer details, secrets, and text copied from tickets, logs, messages or search results. Instituta refuses what it detects, which is not everything. In a **Direct** scope nobody checks the record before others see it. It is Internal, unless you changed the visibility of the product's native store. Choose **Always review** if you want to. The agent then cannot cite a new record until you accept it, and skips that lesson.
 
-**How many drafts can an agent create?** 3 a day in each product for each key or connected app, unless you change it. The defaults are 5 open drafts in each product and 10 new drafts a day across all products for all keys of one person. The organisation defaults to 20 new drafts a day. An organisation owner can change the three shared caps in Settings → Agent lessons.
+**How many drafts can an agent submit?** Each key or connected app gets a burst of 10 across all its products and regains 30 submissions per hour by default. An organisation owner can change both settings in **Settings → Brain → Agent lessons**. The backlog defaults to five open drafts per issuer in a product. A person still decides every lesson.
 
 **Can I confirm on my phone?** Yes. Register it in **Settings → Profile → Phone notifications**. When an agent prepares a list for you, the phone shows how many decisions wait and a short reference. Tap it, check the list and confirm with your passkey. The notification itself approves nothing. On iPhone, add Instituta to the Home Screen first. The link in the chat always works too.
 

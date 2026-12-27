@@ -257,7 +257,7 @@ A connected agent learns this from the first context answer of a task, so you do
 
 The agent must cite a task record it can read, such as a short ticket summary stored in Instituta, and supply one to three readable evidence pins at fixed revisions. If the task has no record, the agent saves a short neutral one under `tasks` and cites it. In a **Direct** scope that record is published without review. The lesson itself always waits for you. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there. A new record then waits for you too, and the agent skips the lesson for that task.
 
-Each key or connected app can open 3 lesson drafts a day in a product, also when it does not name an event. Change it under **Lesson drafts per day**, from 1 to 20. All keys of one issuer share a default of 5 open drafts in each product and 10 new drafts a day across all products. The organisation defaults to 20 new drafts a day. An organisation owner can change these settings on the same page, up to 50 open drafts per person and product, 50 new drafts per day for one person, and 100 new drafts per day for the organisation. These three settings can only be changed on the web settings page.
+Each key or connected app has a continuously refilled submission allowance shared across products. Organisation owners manage the allowance and open backlog on the Agent lessons settings page.
 
 In **Review → Proposals** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. To see the text, you must be able to read the original task record and the pinned evidence. Otherwise the page shows a notice and another reviewer must decide. If the record was deleted, the lesson is no longer delivered and you can only reject the draft or propose its removal. Approve or reject each draft on its own page. After a decision the page still links to the rest of the group. The task count helps you decide what to read first. It is not proof.
 
@@ -323,11 +323,13 @@ A closed lesson is no longer delivered from the next request. You cannot reopen 
 
 Open **Settings → Agent lessons** and choose the product under **Settings for**. The page opens on the scope selected in the header. In **Clients → products**, the **Agent lessons** button of a product opens the same settings in a drawer. You need to be an owner of the product without area or folder limits, and you see only the products you may change.
 
-Everything is on at first, with 3 lesson drafts a day. No lesson reaches another agent before a person approves it, also in a **Direct** scope.
+Capture, recall and each automatic signal start on. No lesson reaches another agent before a person approves it, also in a **Direct** scope.
 
 - **Let agents propose lessons** opens the product for lesson submissions.
 - **Show approved lessons to agents** delivers the exact approved text as quoted evidence below governing guidance.
-- **Automatic drafts** has one switch per event, and the daily limit.
+- **Automatic drafts** has one switch per event.
+
+**Submission limits.** The organisation selection shows the hourly rate and burst for each key or connected app and the open backlog per issuer and product. The defaults are 30 submissions per hour, a burst of 10 and five open drafts. Only an organisation owner can change them here.
 
 **Defaults.** An owner of the whole organisation can also choose the organisation, a client or the own company under **Settings for**. A product follows its client, and a client follows the organisation, as long as **Use the defaults of …** is on. Turn it off to give a product its own settings or to opt it out. **Apply to all products of …** saves the page and removes the separate settings below it, after a confirmation. To switch lessons off everywhere, turn the switches off for the organisation and apply that to all products.
 

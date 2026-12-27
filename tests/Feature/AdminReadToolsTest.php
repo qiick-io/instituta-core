@@ -248,8 +248,8 @@ it('shows instance settings to a super-admin only and product settings to the ow
     $product = collect(adminTool(['view' => 'settings', 'product_id' => $this->product->id])['settings'])->keyBy('key');
     expect($product[AgentLessonService::RECALL_ENABLED])->toMatchArray(['value' => false, 'is_inherited' => false, 'scope' => 'product', 'change_via' => 'mcp', 'page_url' => route('agent-lessons.edit', $this->product)])
         ->and($product[AgentLessonService::CAPTURE_ENABLED])->toMatchArray(['value' => true, 'is_inherited' => true])
-        ->and($product[AgentLessonService::DAILY_DRAFT_LIMIT]['value'])->toBe(3)
-        ->and($product)->toHaveCount(3 + count(AgentLessonSignalEnum::cases()))
+        ->and($product->has(AgentLessonService::DRAFT_RATE_PER_HOUR))->toBeFalse()
+        ->and($product)->toHaveCount(2 + count(AgentLessonSignalEnum::cases()))
         ->and(adminError(['view' => 'settings', 'product_id' => $foreign->id]))->toStartWith('[not_found]')
         ->toBe(adminError(['view' => 'settings', 'product_id' => (string) Str::uuid7()]))
         // An ID counts only in its own field, and another organisation looks like an unknown one.

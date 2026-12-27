@@ -14,6 +14,7 @@ use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\LessonDraftRateLimitedException;
 use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\Proposal;
@@ -240,6 +241,10 @@ class InstitutaProposeTool extends Tool
                 lesson: $lesson,
                 signal: $signal,
             );
+        } catch (LessonDraftRateLimitedException $exception) {
+            request()->attributes->set(LessonDraftRateLimitedException::REQUEST_ATTRIBUTE, $exception->retryAfter);
+
+            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
         } catch (ContractException $exception) {
             return Response::error($exception->errorCode->mcpText($exception->getMessage()));
         }

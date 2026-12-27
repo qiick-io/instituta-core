@@ -29,6 +29,7 @@ use App\Models\User;
 use App\Notifications\ProposalOpenedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AgentLessonDraftIntakeService;
+use App\Services\AgentLessonDraftRateService;
 use App\Services\AgentLessonEvidenceService;
 use App\Services\AgentLessonService;
 use App\Services\AgentLessonTaskRecordService;
@@ -168,6 +169,7 @@ final class ProposeBrainChangeAction
                     return $replay;
                 }
                 $lesson->assertLiveExpiry();
+                app(AgentLessonDraftRateService::class)->debit($organisationId, $lockedKey);
                 $lessons->screen($lesson);
                 if (! $hasReadableEvidence) {
                     throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A pinned record is missing, outdated or not readable with this connection. '.AgentLessonData::EVIDENCE_HELP);

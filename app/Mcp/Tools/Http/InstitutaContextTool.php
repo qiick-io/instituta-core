@@ -117,11 +117,13 @@ class InstitutaContextTool extends Tool
                 'propose_lesson_after' => $schema->array()->items($schema->string()->enum(AgentLessonSignalEnum::class))->required(),
                 'how' => $schema->string()->required(),
                 'limits' => $schema->object([
-                    'drafts_per_day' => $schema->integer()->required(),
+                    'rate_per_hour' => $schema->integer()->required(),
+                    'burst' => $schema->integer()->required(),
+                    'retry_after_seconds' => $schema->integer()->description('Seconds until the next token, or zero when one is available.')->required(),
                     'open_drafts' => $schema->integer()->required(),
-                    'drafts_remaining' => $schema->integer()->description('Drafts left in the rolling 24-hour window for this connection and its issuer, subject to the organisation limit.')->required(),
+                    'drafts_remaining' => $schema->integer()->description('Whole tokens available to this connection across its products.')->required(),
                     'open_drafts_remaining' => $schema->integer()->description('Additional drafts the issuer can keep open in this product.')->required(),
-                ])->description('Per product: drafts_per_day is the cap for this key, open_drafts is the cap across all keys of its issuer.'),
+                ])->description('The hourly rate and burst apply to the connection. The open cap applies across the keys of its issuer in this product.'),
             ])->description('On the first call of a task, when the product collects lessons and this key can propose them. A key for more than one product gets the duties of the product_id it sends, or of the only product its task names.'),
             'pending_review' => $schema->object([
                 'hint' => $schema->string()->required(),

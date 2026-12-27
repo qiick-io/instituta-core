@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
-use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonSignalData;
 use App\Data\IdempotencyKeyData;
@@ -31,9 +30,12 @@ final readonly class AgentLessonDraftIntakeService
 {
     public const int MAX_OCCURRENCES = 100;
 
-    private const string WIDER_LIMIT_REACHED = 'No more lesson drafts can be opened with this connection for now.';
-
-    public function __construct(private AgentLessonService $lessons, private NativePublishingPolicyService $publishing, private AgentLessonCaseService $cases) {}
+    public function __construct(
+        private AgentLessonService $lessons,
+        private NativePublishingPolicyService $publishing,
+        private AgentLessonCaseService $cases,
+        private AgentLessonDraftRateService $rate,
+    ) {}
 
     public function assertEnabled(Source $source, AgentLessonData $lesson, AgentLessonSignalData $signal): void
     {
@@ -139,70 +141,52 @@ final readonly class AgentLessonDraftIntakeService
         }
     }
 
-    /** Bound what agents can put in front of a reviewer. The signal is the caller's own label, so it does not matter here. */
+    /** Opening a canonical draft uses backlog space. Reporting on one does not. */
     public function assertCapacity(PerimeterData $perimeter, ApiKey $key, Source $source): void
     {
-        $problem = $this->capacityProblem($perimeter->principalId, $key, $source->organisation_id, (string) $source->product_id);
-        if ($problem !== null) {
-            throw new ContractException(ContractErrorCodeEnum::QuotaExceeded, $problem.' Continue the task and leave the lesson for a later one.');
+        $limit = app(AgentLessonSettingsService::class)->sharedDraftLimits($source->organisation_id)[2];
+        if ($this->openCount($perimeter->principalId, $key, $source->organisation_id, (string) $source->product_id) >= $limit) {
+            throw new ContractException(ContractErrorCodeEnum::QuotaExceeded, $this->backlogProblem($limit));
         }
     }
 
-    /** Which limit for lesson drafts is reached in this product, or null. */
-    public function capacityProblem(string $principalId, ApiKey $key, string $organisationId, string $productId, ?int $dailyLimit = null): ?string
+    public function capacityProblem(string $principalId, ApiKey $key, string $organisationId, string $productId): ?string
     {
-        return $this->capacity($principalId, $key, $organisationId, $productId, $dailyLimit)['problem'];
+        return $this->capacity($principalId, $key, $organisationId, $productId)['problem'];
     }
 
-    /**
-     * Read enforcement and remaining capacity together so guidance agrees with submission.
-     *
-     * @return array{problem: string|null, drafts_remaining: int, open_draft_count: int}
-     */
-    public function capacity(string $principalId, ApiKey $key, string $organisationId, string $productId, ?int $dailyLimit = null): array
+    /** @return array{problem: string|null, rate_per_hour: int, burst: int, drafts_remaining: int, retry_after_seconds: int, open_drafts: int, open_drafts_remaining: int} */
+    public function capacity(string $principalId, ApiKey $key, string $organisationId, string $productId): array
     {
-        $since = now('UTC')->subDay();
-        // The proposal stays after a rejection deletes the lesson, so rejected drafts count too.
-        $drafts = Proposal::query()->useWritePdo()->where('organisation_id', $organisationId)->where('action', ProposalActionEnum::Create)
-            ->whereLike('path', AgentLessonService::PATH_PREFIX.'%')
-            ->whereIn('source_id', Source::query()->select('id')->where('organisation_id', $organisationId)->where('provider', SourceProviderEnum::Native));
-        $today = (clone $drafts)->where('created_at', '>', $since);
-        // Every credential has its own day in a product. All credentials of one issuer share the rest, so more keys do not fill the queue.
-        $byIssuer = static fn (Builder $entries): Builder => $entries
-            ->where(static fn (Builder $query): Builder => $query->where('proposed_by_principal_id', $principalId)
-                ->when($key->created_by !== null, static fn (Builder $query): Builder => $query->orWhereIn('api_key_id', ApiKey::query()->where('created_by', $key->created_by)->select('id'))));
-
-        $daily = $dailyLimit ?? $this->lessons->dailyDraftLimit($organisationId, $productId);
-        [$perPerson, $perOrganisation, $openLimit] = app(AgentLessonSettingsService::class)->sharedDraftLimits($organisationId);
-
-        // A key for one product or client must not learn how active the rest of the organisation is.
-        $isOrganisationKey = $key->scope_type === ScopeTypeEnum::Organisation;
-        $describe = static fn (string $limit): string => $isOrganisationKey ? $limit : self::WIDER_LIMIT_REACHED;
-
-        // One statement, because the first context answer of every task asks for all four. A missing row must fail, not count as zero.
-        $counts = DB::query()->useWritePdo()
-            ->selectSub((clone $today)->where('product_id', $productId)->where('api_key_id', $key->id)->selectRaw('count(*)'), 'by_connection')
-            ->selectSub($byIssuer($drafts->where('product_id', $productId)->where('status', ProposalStatusEnum::Open))->selectRaw('count(*)'), 'open_by_issuer')
-            ->selectSub($byIssuer(clone $today)->selectRaw('count(*)'), 'by_issuer')
-            ->selectSub($today->selectRaw('count(*)'), 'by_organisation')
-            ->sole();
-
-        $problem = match (true) {
-            (int) $counts->by_connection >= $daily => 'This connection reached its limit of '.$daily.' lesson drafts in 24 hours for this product.',
-            (int) $counts->open_by_issuer >= $openLimit => 'The limit of '.$openLimit.' open lesson drafts for this product is reached. A person has to review some first.',
-            (int) $counts->by_issuer >= $perPerson => $describe('The person who created this connection reached their share of '.$perPerson.' lesson drafts in 24 hours, across all their connections and products.'),
-            (int) $counts->by_organisation >= $perOrganisation => $describe('The organisation reached its limit of '.$perOrganisation.' lesson drafts in 24 hours.'),
-            default => null,
-        };
-
-        $dailyRemaining = min($daily - (int) $counts->by_connection, $perPerson - (int) $counts->by_issuer);
-        $organisationRemaining = $perOrganisation - (int) $counts->by_organisation;
+        $allowance = $this->rate->allowance($organisationId, $key);
+        $open = $this->openCount($principalId, $key, $organisationId, $productId);
+        $openRemaining = max(0, $allowance['open_drafts'] - $open);
 
         return [
-            'problem' => $problem,
-            'drafts_remaining' => max(0, $isOrganisationKey || $organisationRemaining <= 0 ? min($dailyRemaining, $organisationRemaining) : $dailyRemaining),
-            'open_draft_count' => (int) $counts->open_by_issuer,
+            ...$allowance,
+            'open_drafts_remaining' => $openRemaining,
+            'problem' => match (true) {
+                $allowance['retry_after_seconds'] > 0 => 'This connection reached its lesson draft rate limit. Retry in '.$allowance['retry_after_seconds'].' seconds.',
+                $openRemaining === 0 => $this->backlogProblem($allowance['open_drafts']),
+                default => null,
+            },
         ];
+    }
+
+    private function openCount(string $principalId, ApiKey $key, string $organisationId, string $productId): int
+    {
+        return Proposal::query()->useWritePdo()->where('organisation_id', $organisationId)->where('product_id', $productId)
+            ->where('action', ProposalActionEnum::Create)->open()->reviewEntries()
+            ->whereLike('path', AgentLessonService::PATH_PREFIX.'%')
+            ->whereIn('source_id', Source::query()->select('id')->where('organisation_id', $organisationId)->where('provider', SourceProviderEnum::Native))
+            ->where(static fn (Builder $query): Builder => $query->where('proposed_by_principal_id', $principalId)
+                ->when($key->created_by !== null, static fn (Builder $query): Builder => $query->orWhereIn('api_key_id', ApiKey::query()->where('created_by', $key->created_by)->select('id'))))
+            ->count();
+    }
+
+    private function backlogProblem(int $limit): string
+    {
+        return 'The limit of '.$limit.' open lesson drafts for this product is reached. A person has to review some before another draft can be opened.';
     }
 
     /** Identifies equal lessons regardless of case, spacing and punctuation. */
