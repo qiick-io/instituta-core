@@ -80,6 +80,7 @@ final readonly class UploadNativeDocumentAction
         $format = in_array($extension, [...self::EXTENSIONS, ...self::EXTRACT_WITH_AI], true) ? $extension : 'other';
         $bytes = (int) $file->getSize();
         $deliveryId = null;
+        $claimToken = null;
 
         try {
             if ($scopeId !== $perimeter->scopeId) {
@@ -91,14 +92,13 @@ final readonly class UploadNativeDocumentAction
             }
 
             $markdown = $this->text($file, $extension, $bytes);
-            $fingerprint = $this->fingerprint($markdown, $replacement);
-            ['id' => $deliveryId, 'replay' => $replay] = $this->claim($perimeter, $requestId, $fingerprint);
+            $title = $replacement->title ?? $this->title($file->getClientOriginalName());
+            $path = $replacement->path ?? self::FOLDER.'/'.$this->slug($title).'.md';
+            $fingerprint = $this->fingerprint($perimeter, $markdown, $title, $path, $replacement);
+            ['id' => $deliveryId, 'token' => $claimToken, 'replay' => $replay] = $this->claim($perimeter, $requestId, $fingerprint);
             if ($replay !== null) {
                 return $replay;
             }
-
-            $title = $replacement->title ?? $this->title($file->getClientOriginalName());
-            $path = $replacement->path ?? self::FOLDER.'/'.$this->slug($title).'.md';
 
             $proposal = $this->propose->execute($perimeter, null, new ProposeBrainChangeData(
                 action: $replacement === null ? ProposalActionEnum::Create : ProposalActionEnum::Update,
@@ -115,23 +115,27 @@ final readonly class UploadNativeDocumentAction
                     'schema' => self::INGEST_SCHEMA, 'delivery_id' => $deliveryId, 'format' => $format, 'bytes' => $bytes,
                     'extractor' => 'native-text', 'extractor_version' => self::EXTRACTOR_VERSION, 'input_hash' => $fingerprint,
                 ],
-            ), 'web', $actor, prepareResult: function (Proposal $proposal) use ($perimeter, $replacement, $deliveryId): Proposal {
+            ), 'web', $actor, prepareResult: function (Proposal $proposal) use ($perimeter, $replacement, $deliveryId, $claimToken): Proposal {
                 // Inside the proposal's transaction and publication lock: the result commits with the delivery, or neither does.
                 if ($replacement === null && $this->isAlreadyWaiting($perimeter, $proposal)) {
                     throw new DocumentUploadRejectedException(DocumentUploadRejectionEnum::AlreadyWaiting);
                 }
-                $this->settle($deliveryId, 'processed', $proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied ? 'published' : 'in_review', $proposal->id);
+                $outcome = $proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied ? 'published' : 'in_review';
+                // Another attempt took the lease over: this one must not commit a proposal of its own.
+                if (! $this->settle($deliveryId, $claimToken, 'processed', $outcome, $proposal->id)) {
+                    throw new DocumentUploadRejectedException(DocumentUploadRejectionEnum::InProgress);
+                }
 
                 return $proposal;
             });
         } catch (DocumentUploadRejectedException $exception) {
-            $this->settle($deliveryId, 'rejected', $exception->reason->value);
+            $this->settle($deliveryId, $claimToken, 'rejected', $exception->reason->value);
             $this->activity->documentUploadRejected($perimeter, $actor, $format, $bytes, $exception->reason);
 
             throw $exception;
         } catch (Throwable $exception) {
             // A refused or failed attempt frees the request ID, so the same file can be sent again.
-            $this->settle($deliveryId, 'failed', 'refused');
+            $this->settle($deliveryId, $claimToken, 'failed', 'refused');
 
             throw $exception;
         } finally {
@@ -150,7 +154,10 @@ final readonly class UploadNativeDocumentAction
      * Claims the request ID atomically with the unique delivery key. A saved file returns its proposal,
      * a request still running is refused, and a refused or failed one is taken over by this attempt.
      *
-     * @return array{id: string, replay: Proposal|null}
+     * While `received`, `outcome_code` holds a random token of the attempt that holds the claim, so only
+     * that attempt can settle it, also after another attempt took an expired lease over.
+     *
+     * @return array{id: string, token: string|null, replay: Proposal|null}
      */
     private function claim(PerimeterData $perimeter, string $requestId, string $fingerprint): array
     {
@@ -178,12 +185,13 @@ final readonly class UploadNativeDocumentAction
             'delivery_key' => hash('sha256', $requestId),
         ];
         $id = Str::uuid7()->toString();
+        $token = Str::random(32);
         $isClaimed = DB::table('connector_deliveries')->insertOrIgnore([
-            ...$identity, 'id' => $id, 'channel_id' => $channelId, 'state' => 'received', 'received_at' => $now,
+            ...$identity, 'id' => $id, 'channel_id' => $channelId, 'state' => 'received', 'outcome_code' => $token, 'received_at' => $now,
             'purge_after' => $now->copy()->addDays(self::DELIVERY_RETENTION_DAYS), 'created_at' => $now, 'updated_at' => $now,
         ]) === 1;
         if ($isClaimed) {
-            return ['id' => $id, 'replay' => null];
+            return ['id' => $id, 'token' => $token, 'replay' => null];
         }
 
         $delivery = DB::table('connector_deliveries')->where($identity)->first(['id', 'state', 'proposal_id', 'updated_at']);
@@ -204,15 +212,15 @@ final readonly class UploadNativeDocumentAction
                 throw new ContractException(ContractErrorCodeEnum::NotFound, 'The proposal is no longer available.');
             }
 
-            return ['id' => $delivery->id, 'replay' => $saved];
+            return ['id' => $delivery->id, 'token' => null, 'replay' => $saved];
         }
         // A refused, failed or abandoned attempt, or a processed one whose proposal is gone, is taken over by this one.
         if (DB::table('connector_deliveries')->where('id', $delivery->id)->where('state', $delivery->state)->where('updated_at', $delivery->updated_at)
-            ->update(['state' => 'received', 'outcome_code' => null, 'proposal_id' => null, 'updated_at' => $now]) !== 1) {
+            ->update(['state' => 'received', 'outcome_code' => $token, 'proposal_id' => null, 'updated_at' => $now]) !== 1) {
             throw new DocumentUploadRejectedException(DocumentUploadRejectionEnum::InProgress);
         }
 
-        return ['id' => $delivery->id, 'replay' => null];
+        return ['id' => $delivery->id, 'token' => $token, 'replay' => null];
     }
 
     /** Deletes upload deliveries past their retention. They hold no content, only the retry key and outcome. */
@@ -222,14 +230,13 @@ final readonly class UploadNativeDocumentAction
             ->whereIn('channel_id', DB::table('connector_channels')->where('kind', 'managed_upload')->select('id'))->delete();
     }
 
-    private function settle(?string $deliveryId, string $state, string $outcome, ?string $proposalId = null): void
+    /** Settles the claim only while this attempt still holds it. Returns whether it did. */
+    private function settle(?string $deliveryId, ?string $token, string $state, string $outcome, ?string $proposalId = null): bool
     {
-        if ($deliveryId !== null) {
-            // Only the attempt that holds the claim settles it, so a late error never undoes a processed delivery.
-            DB::table('connector_deliveries')->where('id', $deliveryId)->where('state', 'received')->update([
+        return $deliveryId !== null && $token !== null && DB::table('connector_deliveries')
+            ->where('id', $deliveryId)->where('state', 'received')->where('outcome_code', $token)->update([
                 'state' => $state, 'outcome_code' => $outcome, 'proposal_id' => $proposalId, 'processed_at' => now(), 'updated_at' => now(),
-            ]);
-        }
+            ]) === 1;
     }
 
     /** The file's text as Markdown: UTF-8 without a byte order mark, with Unix line ends. */
@@ -287,9 +294,15 @@ final readonly class UploadNativeDocumentAction
             ->where('status', ProposalStatusEnum::Open)->where('path', $proposal->path)->whereKeyNot($proposal->id)->exists();
     }
 
-    /** Keyed, so the stored value cannot confirm a guess of the text. */
-    private function fingerprint(string $markdown, ?DocumentReplacementData $replacement): string
+    /**
+     * Everything the proposal is made of, with its canonical destination, so a request ID replays only the
+     * same document to the same place. Keyed, so the stored value cannot confirm a guess of the text.
+     */
+    private function fingerprint(PerimeterData $perimeter, string $markdown, string $title, string $path, ?DocumentReplacementData $replacement): string
     {
-        return hash_hmac('sha256', json_encode([$markdown, $replacement?->stableKey, $replacement?->baseRevisionId], JSON_THROW_ON_ERROR), config()->string('app.key'));
+        return hash_hmac('sha256', json_encode([
+            $perimeter->scopeType->value, $perimeter->scopeId, $replacement?->sourceId, $replacement?->stableKey,
+            $replacement?->baseRevisionId, $replacement?->baseContentHash, $title, $path, $markdown,
+        ], JSON_THROW_ON_ERROR), config()->string('app.key'));
     }
 }

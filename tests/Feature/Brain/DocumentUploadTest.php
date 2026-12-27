@@ -285,3 +285,26 @@ it('can run the upload intake migration again after a stopped run', function ():
     expect(array_column(Schema::getForeignKeys('connector_deliveries'), 'columns'))->toContain(['proposal_id'])
         ->and(Schema::hasIndex('connector_deliveries', ['proposal_id']))->toBeTrue();
 });
+
+it('commits nothing when another attempt took the lease over while this one was saving', function (): void {
+    // Another request with the same ID takes the claim over while this one is inside the proposal transaction.
+    Proposal::created(function (): void {
+        DB::table('connector_deliveries')->update(['outcome_code' => Str::random(32), 'updated_at' => now()]);
+    });
+
+    $this->actingAs($this->owner)->post(route('review.proposals.documents.store'), [...uploadFields(), 'file' => uploadedDocument('race.md', '# Race')])
+        ->assertUnprocessable()->assertJsonPath('reason', 'in_progress');
+
+    // The single test connection rolls the simulated takeover back with the proposal; what counts is that nothing committed.
+    $this->assertDatabaseEmpty('proposals')->assertDatabaseEmpty('items');
+});
+
+it('does not replay a request ID for a renamed file with the same text', function (): void {
+    $fields = uploadFields();
+    $this->actingAs($this->owner)->post(route('review.proposals.documents.store'), [...$fields, 'file' => uploadedDocument('first-name.md', '# Same text')])
+        ->assertCreated();
+
+    $this->post(route('review.proposals.documents.store'), [...$fields, 'file' => uploadedDocument('second-name.md', '# Same text')])
+        ->assertUnprocessable()->assertJsonPath('code', 'idempotency_payload_mismatch');
+    expect(Item::query()->sole()->path)->toBe('uploads/first-name.md');
+});
