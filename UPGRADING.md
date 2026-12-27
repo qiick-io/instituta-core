@@ -2,6 +2,20 @@
 
 See the [general upgrade guide](docs/upgrade.md) for all upgrade steps and other package changes.
 
+## Revision search index
+
+This release adds the `revision_search_terms` and `revision_search_marks` tables, which let pinned search (`session` or `as_of`) skip revisions without a matching word. A revision counts as indexed only once its mark is written after all its words. Pinned search always scans unmarked revisions, so results stay the same while revisions are missing from the index. Revisions published after the upgrade are indexed as they are written. To index the existing ones, run once:
+
+```bash
+php artisan instituta:index-revision-search
+```
+
+Run it after the upgrade, with the new release serving traffic. It runs online and needs no maintenance mode. It reads 100 unmarked revisions at a time and prepares their words without holding locks. Each revision then commits its words and mark in its own short transaction. The run pauses while MySQL reports write pressure (the same check source syncs use). On MySQL it waits at most 5 seconds for a row lock, so source removal and erasure are never held up for long. If it stops, run it again: it continues with the revisions that are still unmarked. If it could not index some revisions, it ends with a non-zero exit code and prints how many remain. Those revisions stay searchable through the scan; check the log and run it again. On MySQL a second copy refuses to start while one runs.
+
+Plan about 11 KB of disk per revision, measured on the 30,000-section fixture: about 177 MB for 16,000 revisions and 553 MB for 50,000. Before the backfill, check the production revision count (`SELECT COUNT(*) FROM item_revisions`) and the free disk and buffer-pool headroom. Expiring snapshots does not delete revisions, so the index grows with edits. See [database sizing](docs/deployment/database-sizing.md).
+
+After a code-only rollback to a release without the index, revisions published by that release have no mark and stay searchable through the scan. Run the command again after you return to this release. See the [rollback runbook](docs/runbooks/deploy.md#rollback).
+
 ## Outbound 1.0.0-rc.6
 
 1. Back up the database and preserve `APP_KEY`. If you suspect encrypted webhook data was altered, follow the [Outbound package's replacement procedure](https://github.com/qiick-io/laravel-outbound/blob/v1.0.0-rc.6/UPGRADING.md#encrypted-columns) before proceeding.

@@ -60,6 +60,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use JsonException;
+use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -399,7 +400,8 @@ final class SourceSyncService
                 'message' => match (true) {
                     $exception instanceof SourceSyncChunkException => $exception->getMessage(),
                     $isConnectionLost => 'The database connection was lost during source sync. Retry the sync to finish publishing.',
-                    $exception instanceof QueryException => 'The database could not publish this source.',
+                    // Laravel wraps some database errors in a PDOException whose message holds the SQL and its bindings.
+                    $exception instanceof QueryException, $exception instanceof PDOException => 'The database could not publish this source.',
                     default => $exception->getMessage(),
                 },
                 'items_upserted' => $counts['items'],

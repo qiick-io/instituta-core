@@ -1310,8 +1310,9 @@ final class IndexedContractService
     }
 
     /**
-     * ponytail: exact keyword ranking over authorized revisions. Add a revision search index if
-     * pinned search workloads outgrow the scan. Live full-text indexes and vectors can change.
+     * Exact keyword ranking over authorized revisions. The word index skips indexed revisions
+     * without a matching word, which never add a hit or a frequency.
+     * Live full-text indexes and vectors can change, so pinned reads rank here.
      *
      * @param  Builder<ItemRevision>  $items
      * @return array{results: list<SearchHit>, rules: list<SearchHit>}
@@ -1330,6 +1331,7 @@ final class IndexedContractService
         $hydrator = app(SearchHitHydratorService::class);
         $snapshots = $this->snapshots();
         $candidates = $ruleCandidates = [];
+        $items = app(RevisionSearchIndexService::class)->narrow(clone $items, $terms);
 
         foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $revision) {
             $item = $snapshots->item($revision, shouldLoadDetails: false);
