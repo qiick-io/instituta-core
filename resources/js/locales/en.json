@@ -1996,7 +1996,8 @@
                 "failed": "The upload did not finish. Try again.",
                 "in_progress": "This file is still being saved. Wait a moment.",
                 "scope_changed": "You switched to another client or product in another tab. Reload the page and upload again."
-            }
+            },
+            "retry": "Try again"
         }
     },
     "activity": {

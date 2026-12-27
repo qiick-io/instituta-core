@@ -2045,7 +2045,8 @@
                 "failed": "Il caricamento non è terminato. Riprova.",
                 "in_progress": "Questo file è ancora in salvataggio. Attendi un momento.",
                 "scope_changed": "In un’altra scheda sei passato a un altro cliente o prodotto. Ricarica la pagina e carica di nuovo."
-            }
+            },
+            "retry": "Riprova"
         }
     },
     "activity": {

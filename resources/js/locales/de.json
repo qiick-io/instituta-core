@@ -1996,7 +1996,8 @@
                 "failed": "Das Hochladen wurde nicht abgeschlossen. Versuche es erneut.",
                 "in_progress": "Diese Datei wird noch gespeichert. Warte einen Moment.",
                 "scope_changed": "Du hast in einem anderen Tab zu einem anderen Kunden oder Produkt gewechselt. Lade die Seite neu und lade erneut hoch."
-            }
+            },
+            "retry": "Erneut versuchen"
         }
     },
     "activity": {

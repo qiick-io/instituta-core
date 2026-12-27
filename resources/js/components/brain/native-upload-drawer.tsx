@@ -28,13 +28,21 @@ export const EXTRACT_WITH_AI_DOCS_URL =
     'https://github.com/qiick-io/instituta-core/blob/develop/docs/working-with-your-agent.md#save-a-pdf-or-word-file';
 
 type UploadEntry = {
+    /** The request ID: kept for the life of the entry, so a retry is the same request to the server. */
     id: string;
     name: string;
     status: 'queued' | 'uploading' | 'published' | 'in_review' | 'rejected';
     reason?: UploadReason;
     message?: string;
     url?: string;
+    /** What a retry resends unchanged: the file, the scope shown when it was added and the replacement base. */
+    file: File;
+    scopeId: string;
+    replacement?: UploadReplacement;
 };
+
+/** Refusals where sending the same request again can succeed. */
+const RETRYABLE: ReadonlyArray<UploadReason> = ['failed', 'in_progress'];
 
 /**
  * Drop zone for Markdown and text files (#338). Each file is sent on its own and gets its own status;
@@ -72,49 +80,50 @@ export function NativeUploadDrawer({
             ),
         );
 
+    const send = async (entry: UploadEntry): Promise<void> => {
+        update(entry.id, { status: 'uploading', reason: undefined });
+        const result = await uploadDocument(
+            entry.file,
+            entry.id,
+            entry.scopeId,
+            entry.replacement,
+        );
+        update(
+            entry.id,
+            result.status === 'rejected'
+                ? {
+                      status: 'rejected',
+                      reason: result.reason,
+                      message: result.message,
+                  }
+                : { status: result.status, url: result.url },
+        );
+    };
+
     const add = async (files: File[]): Promise<void> => {
         const limit = replacement ? 1 : UPLOAD_LIMITS.MAX_FILES_PER_DROP;
         const accepted = files.slice(0, limit);
         setSkipped(files.length - accepted.length);
-        const queued = accepted.map((file) => ({
+        const queued = accepted.map((file): UploadEntry => ({
+            id: crypto.randomUUID(),
+            name: file.name,
+            status: 'queued',
             file,
-            entry: {
-                id: crypto.randomUUID(),
-                name: file.name,
-                status: 'queued',
-            } satisfies UploadEntry,
+            scopeId,
+            replacement,
         }));
-        setEntries((current) => [
-            ...queued.map(({ entry }) => entry),
-            ...current,
-        ]);
+        setEntries((current) => [...queued, ...current]);
 
         // One at a time, so the rate limit and the publishing lock see a steady flow.
-        for (const { file, entry } of queued) {
-            const reason = await precheckUpload(file);
+        for (const entry of queued) {
+            const reason = await precheckUpload(entry.file);
 
             if (reason !== null) {
                 update(entry.id, { status: 'rejected', reason });
                 continue;
             }
 
-            update(entry.id, { status: 'uploading' });
-            const result = await uploadDocument(
-                file,
-                entry.id,
-                scopeId,
-                replacement,
-            );
-            update(
-                entry.id,
-                result.status === 'rejected'
-                    ? {
-                          status: 'rejected',
-                          reason: result.reason,
-                          message: result.message,
-                      }
-                    : { status: result.status, url: result.url },
-            );
+            await send(entry);
         }
     };
 
@@ -207,7 +216,17 @@ export function NativeUploadDrawer({
                             className="grid gap-2"
                         >
                             {entries.map((entry) => (
-                                <UploadStatusRow key={entry.id} entry={entry} />
+                                <UploadStatusRow
+                                    key={entry.id}
+                                    entry={entry}
+                                    onRetry={
+                                        !isUploading &&
+                                        entry.reason &&
+                                        RETRYABLE.includes(entry.reason)
+                                            ? () => void send(entry)
+                                            : undefined
+                                    }
+                                />
                             ))}
                         </ul>
                     ) : null}
@@ -230,7 +249,13 @@ export function NativeUploadDrawer({
 }
 
 /** One file's state, with the next step: open it, review it, or why it was refused. */
-function UploadStatusRow({ entry }: { entry: UploadEntry }) {
+function UploadStatusRow({
+    entry,
+    onRetry,
+}: {
+    entry: UploadEntry;
+    onRetry?: () => void;
+}) {
     const { t } = useTranslation();
     const isSaved =
         entry.status === 'published' || entry.status === 'in_review';
@@ -288,6 +313,17 @@ function UploadStatusRow({ entry }: { entry: UploadEntry }) {
                         </>
                     ) : null}
                 </span>
+            ) : null}
+            {onRetry ? (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="justify-self-start"
+                    onClick={onRetry}
+                >
+                    {t('brain.upload.retry')}
+                </Button>
             ) : null}
         </li>
     );
