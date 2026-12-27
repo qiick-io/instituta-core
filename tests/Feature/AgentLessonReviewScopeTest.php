@@ -388,6 +388,29 @@ it('rejects a lesson with a recent confirmation', function (): void {
     expect(Proposal::query()->findOrFail($id)->status->value)->toBe('rejected');
 });
 
+it('accepts 100 lesson choices and refuses a list of 101', function (): void {
+    ($this->propose)();
+    $proposal = Proposal::query()->sole();
+    $lesson = AgentLesson::query()->sole();
+    foreach (range(2, 101) as $number) {
+        $id = (string) Str::uuid7();
+        $copy = $proposal->replicate()->forceFill(['stable_key' => $id, 'path' => AgentLessonService::path($id)]);
+        $copy->save();
+        $lesson->replicate()->forceFill(['id' => $id, 'proposal_id' => $copy->id, 'takeaway' => 'Check handoff condition '.$number.'.'])->save();
+    }
+    $person = ($this->person)(RoleEnum::Owner);
+    $review = ($this->key)($person, $person->principals()->sole(), RoleEnum::Owner, ['brain:read', 'brain-review:write']);
+    $decisions = Proposal::query()->pluck('id')->map(static fn (string $id): array => ['proposal_id' => $id, 'decision' => 'approve'])->all();
+
+    $tooMany = ($this->tool)($review, 'instituta_review_prepare', ['decisions' => $decisions]);
+    expect($tooMany['content'][0]['text'])->toStartWith('[validation_failed]');
+    $prepared = ($this->tool)($review, 'instituta_review_prepare', ['decisions' => array_slice($decisions, 0, 100)])['structuredContent'];
+    expect($prepared['refused'])->toBe([])
+        ->and($prepared['entries'])->toHaveCount(100)
+        ->and(ReviewDecisionEntry::query()->where('review_decision_set_id', $prepared['decision_set_id'])->count())->toBe(100)
+        ->and(Proposal::query()->where('status', 'open')->count())->toBe(101);
+});
+
 it('prepares and confirms lessons of many products without a round of queries for each', function (): void {
     ($this->propose)();
     $lesson = AgentLesson::query()->sole();
