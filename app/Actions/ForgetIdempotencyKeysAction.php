@@ -16,6 +16,7 @@ use App\Services\ActivityEventLoggerService;
 use App\Services\CredentialLockService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Qiick\ApiKeys\Enums\ApiKeyRevocationReasonEnum;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 /**
@@ -107,7 +108,11 @@ final class ForgetIdempotencyKeysAction
         $lockedKeys = $locks->lock($ownerIds, $apiKeyIds)['keys'];
 
         if ($apiKeyIds !== [] || ! $isAccountDeactivation) {
-            ApiKey::query()->whereIn('id', $apiKeyIds)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+            ApiKey::query()->whereIn('id', $apiKeyIds)->whereNull('revoked_at')->update([
+                'revoked_at' => now(),
+                // laravel-api-keys freezes the stored reasons. A product must not invent one.
+                ...($isAccountDeactivation ? ['revocation_reason' => ApiKeyRevocationReasonEnum::Admin->value] : []),
+            ]);
             $this->execute($apiKeyIds);
         }
 

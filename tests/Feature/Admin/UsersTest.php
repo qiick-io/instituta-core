@@ -281,7 +281,8 @@ it('permanently revokes the deactivated person’s API keys and connected apps',
         ->and($oauthGrant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked');
     foreach ($ownedKeys as $issued) {
         $read($issued)->assertUnauthorized();
-        expect($issued['key']->fresh()->revoked_at)->not->toBeNull();
+        expect($issued['key']->fresh()->revoked_at)->not->toBeNull()
+            ->and($issued['key']->fresh()->revocation_reason)->toBe('admin');
         $entry = Activity::query()->where('log_name', 'api-keys')->where('event', 'revoked')->where('subject_id', $issued['key']->id)->sole();
         expect($entry->properties->get('name'))->toBe($issued['key']->name)
             ->and($entry->properties->get('reason'))->toBe('account_deactivated');
