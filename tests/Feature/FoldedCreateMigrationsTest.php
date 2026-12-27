@@ -40,6 +40,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_25_190000_add_replaced_by_to_api_keys.php',
         '2026_12_26_120000_add_brain_item_omission_counts.php',
         '2026_12_27_100000_add_canonical_lesson_cases.php',
+        '2026_12_27_120000_add_materialised_content_hash_to_proposals.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -94,6 +95,7 @@ it('creates folded columns on a fresh migrate', function (): void {
         'base_content_hash',
         'materialisation_status',
         'materialisation_attempt',
+        'materialised_content_hash',
         'merged_at',
     ]))->toBeTrue();
     expect(Schema::hasTable('grants'))->toBeFalse();

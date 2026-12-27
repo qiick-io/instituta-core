@@ -1359,7 +1359,7 @@ final class SourceSyncService
             'applies_to' => $itemData->applicability?->conditions,
             'commit' => IndexStringService::fit($itemData->citation->commit ?? $commit),
             // An asset changes with its bytes, not with its description (#311).
-            'content_hash' => hash('sha256', $itemData->path."\n".($itemData->adapter === 'asset' ? $this->assetHash($itemData) : $itemData->body)),
+            'content_hash' => $itemData->sourceContentHash ?? hash('sha256', $itemData->path."\n".($itemData->adapter === 'asset' ? $this->assetHash($itemData) : $itemData->body)),
             'identity_hash' => $identityHash,
             'git_path' => $plan !== null ? $itemData->citation->path : null,
             'git_blob_sha' => $plan?->blobs[$itemData->citation->path] ?? null,

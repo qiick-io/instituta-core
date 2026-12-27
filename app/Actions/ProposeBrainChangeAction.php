@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Support\ManagedRuleBlocksService;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonSignalData;
 use App\Data\IdempotencyKeyData;
@@ -218,12 +219,15 @@ final class ProposeBrainChangeAction
 
             if (! $isNative) {
                 $this->assertFrontmatterChanges($payload);
+                if ($isCreate) {
+                    $this->assertSameManagedMarkers('', $payload->body ?? '');
+                }
             }
 
             if ($item === null) {
                 $this->assertCreateBase($perimeter, $payload, $source);
             }
-            $base = $item === null ? null : $this->resolveBase($payload, $item);
+            $base = $item === null ? null : $this->resolveBase($payload, $item, $isNative);
             $this->assertHasContent($payload);
 
             $hasHiddenOccupant = false;
@@ -595,7 +599,7 @@ final class ProposeBrainChangeAction
      *
      * @return array{base_content_hash: string, base_commit: string|null, base_section_hash: string|null}
      */
-    private function resolveBase(ProposeBrainChangeData $payload, Item $existingItem): array
+    private function resolveBase(ProposeBrainChangeData $payload, Item $existingItem, bool $isNative): array
     {
         if ($payload->path !== $existingItem->path) {
             throw new ContractException(ContractErrorCodeEnum::PathMismatch, 'path must be the item\'s current path ('.$existingItem->path.').');
@@ -636,7 +640,19 @@ final class ProposeBrainChangeAction
             $this->assertCurrent($payload->baseContentHash, $existingItem->content_hash, 'base_content_hash');
         }
 
+        if (! $isNative && $payload->body !== null && $payload->body !== '') {
+            $this->assertSameManagedMarkers($section->markdown ?? '', $payload->body);
+        }
+
         return [...$base, 'base_section_hash' => $currentSectionHash];
+    }
+
+    /** Submission can compare an indexed section or a new document before reading the source file. */
+    private function assertSameManagedMarkers(string $current, string $proposed): void
+    {
+        if (ManagedRuleBlocksService::markerLines($proposed) !== ManagedRuleBlocksService::markerLines($current)) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Update managed Instituta rule export markers through a repository pull request.');
+        }
     }
 
     /**

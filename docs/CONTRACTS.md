@@ -315,6 +315,8 @@ Returns approved rule statements for one product over HTTP MCP with `brain:read`
 
 The agent verifies both Git repository audiences before exporting and rechecks them before every push. The tool returns text and logs the product, target, destination, digest and rule count with the credential. The agent opens the pull request for a person to approve. See [Export approved rules](working-with-your-agent.md#export-approved-rules).
 
+`excluded.blocked_winner` counts distinct resolution keys where a decision or mirrored rule displaces a governing, projectable rule that meets the selected areas and destination visibility. `excluded.overridden` counts displaced rules. The diagnostics follow the connection's read perimeter and give no names or paths for those keys.
+
 ### 3.9 Graph resource / `GET /items/{id}/neighbours`
 
 **Query:** `depth` (default 1, max 2 in the MVP).
@@ -356,6 +358,10 @@ Requires `brain:write` on a key whose principal role may propose (owner or membe
 - Whole-file `update` and `delete`: `base_content_hash` (the item's `origin.content_hash`) is required, and `path` must be the item's current path. A body without frontmatter fences keeps the file's current frontmatter.
 - One-section `update`: `section_anchor` plus `base_section_hash` (or `base_content_hash`); `body` is the section's new markdown, heading line included. Only that section is replaced; frontmatter and the other sections stay as they are, even if they changed meanwhile.
 - A missing or stale base is refused when the proposal is opened (422 / tool error: re-read and propose again). Before writing, materialisation checks the file (or the section) again; if it changed, the proposal ends with materialisation status `conflict` and nothing is written.
+
+Repository sync excludes complete `instituta-rules` export blocks from the indexed Markdown. Each closing marker pairs with the most recent opening marker. A file containing only managed blocks and whitespace creates no item. For a file with surrounding content, `origin.content_hash` still covers its original bytes, including the managed blocks. Materialisation returns `conflict` if a proposal would add, change or remove a managed block or marker line, including an unpaired marker. Section proposals and frontmatter-only proposals can still edit the surrounding document. For whole-file edits that preserve a managed block, sync checks for the exact materialised file, including its frontmatter, before recording a merge.
+
+For repository creates and section edits, submission also refuses marker changes it can identify from the proposed text and the indexed section.
 
 **Returns:** proposal summary (id, status, action, stable_key, title, path, area, section_anchor, base_content_hash, scope, timestamps) plus `overlapping_open_proposals`: the ids of other open proposals that change the same item (whole file) or the same section. **Never returns `body`.** Only [`instituta_reviews`](#3135-instituta_reviews-and-instituta_review_prepare) returns changed text over MCP. `overlapping_open_proposals` names at most 50.
 

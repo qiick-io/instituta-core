@@ -40,6 +40,7 @@ final readonly class ItemData
         public ?RuleApplicabilityData $applicability = null,
         public bool $hasPersonalData = false,
         public ?VisibilityEnum $declaredVisibility = null,
+        public ?string $sourceContentHash = null,
     ) {}
 
     /** A file's requested visibility cannot lower the personal data restriction. */
@@ -50,6 +51,12 @@ final readonly class ItemData
             'visibility' => VisibilityEnum::Restricted,
             'hasPersonalData' => true,
         ]);
+    }
+
+    /** Keep an opaque version of the original file when part of its text is excluded from indexing. */
+    public function withSourceContentHash(string $hash): self
+    {
+        return new self(...[...get_object_vars($this), 'sourceContentHash' => $hash]);
     }
 
     /**

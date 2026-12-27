@@ -1934,9 +1934,10 @@ final class IndexedContractService
             $shouldMaterializeSnapshotKeys = ! $read->usesLiveIndex() && DB::getDriverName() === 'pgsql';
             $resolved = $this->resolvedEntries(
                 $perimeter, $product->id, null, false, $read, shouldResolveOnlyPolicies: true, visibleProduct: $product,
-                shouldMaterializeSnapshotKeys: $shouldMaterializeSnapshotKeys,
+                shouldMaterializeSnapshotKeys: $shouldMaterializeSnapshotKeys, shouldDescribeExportWinners: true,
             ) ?? [];
-            $winners = array_column(array_filter($resolved, static fn (array $entry): bool => ! $entry['overridden_for_product']), 'id', 'resolution_key');
+            $winners = array_column(array_filter($resolved, static fn (array $entry): bool => ! $entry['overridden_for_product']), null, 'resolution_key');
+            $blockedWinnerKeys = [];
             $candidates = $this->searchItemsQuery($perimeter, null, $product->id, $read, $product, $shouldMaterializeSnapshotKeys);
             $this->onlyRules($candidates);
 
@@ -1951,26 +1952,27 @@ final class IndexedContractService
             }
 
             $rules = [];
-            $excluded = ['conditional' => 0, 'not_governing' => 0, 'not_projectable' => 0, 'overridden' => 0, 'visibility' => 0];
+            $excluded = ['blocked_winner' => 0, 'conditional' => 0, 'not_governing' => 0, 'not_projectable' => 0, 'overridden' => 0, 'visibility' => 0];
             $effectiveAt = $read->snapshot->created_at ?? now();
             $snapshots = $this->snapshots();
             foreach ($candidates->get() as $record) {
                 $item = $snapshots->itemMetadata($record);
                 $resolutionKey = (string) $item->resolution_key;
+                $winner = $winners[$resolutionKey] ?? null;
+                $isInArea = $request->areas === [] || in_array($item->area, $request->areas, true);
                 $reason = match (true) {
                     SectionRetrievalService::hasOtherConditions($item) => 'conditional',
                     ! SectionRetrievalService::canGovern($item, $this->trust($item), $effectiveAt, $product->id) => 'not_governing',
                     ! SectionRetrievalService::canProjectWholeRule($item) => 'not_projectable',
-                    $resolutionKey !== '' && ($winners[$resolutionKey] ?? null) !== $item->id => 'overridden',
+                    $resolutionKey !== '' && ($winner['id'] ?? null) !== $item->id => 'overridden',
                     default => null,
                 };
-                if ($reason === 'overridden') {
-                    $excluded[$reason]++;
-
-                    continue;
+                $isOverridden = $reason === 'overridden';
+                if ($isOverridden) {
+                    $excluded['overridden']++;
                 }
 
-                if ($request->areas !== [] && ! in_array($item->area, $request->areas, true)) {
+                if (! $isInArea || ($isOverridden && ! ($winner['_blocks_rule_export'] ?? false))) {
                     continue;
                 }
 
@@ -1979,7 +1981,16 @@ final class IndexedContractService
                     VisibilityEnum::tryFromLoose($record->getAttribute('export_source_visibility')) ?? VisibilityEnum::Restricted,
                     $read->usesLiveIndex() ? $item->visibility : (VisibilityEnum::tryFromLoose($record->getAttribute('export_current_visibility')) ?? VisibilityEnum::Restricted),
                 ]);
-                if ($visibility === VisibilityEnum::Restricted || ($request->isPublic() && $visibility !== VisibilityEnum::Public)) {
+                $isVisibleAtDestination = $visibility !== VisibilityEnum::Restricted && (! $request->isPublic() || $visibility === VisibilityEnum::Public);
+                if ($isOverridden) {
+                    if ($isVisibleAtDestination) {
+                        $blockedWinnerKeys[$resolutionKey] = true;
+                    }
+
+                    continue;
+                }
+
+                if (! $isVisibleAtDestination) {
                     $reason = 'visibility';
                 }
 
@@ -1990,6 +2001,7 @@ final class IndexedContractService
                 }
             }
 
+            $excluded['blocked_winner'] = count($blockedWinnerKeys);
             $vault = $read->usesLiveIndex() && $read->freeze === null ? $snapshots->latest($perimeter) : $read->snapshot;
             $isLimited = $perimeter->isLimited() || $perimeter->maxVisibility !== VisibilityEnum::Restricted
                 || ! app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ);
@@ -2016,6 +2028,7 @@ final class IndexedContractService
         bool $shouldResolveOnlyPolicies = false,
         ?Product $visibleProduct = null,
         bool $shouldMaterializeSnapshotKeys = false,
+        bool $shouldDescribeExportWinners = false,
     ): ?array {
         $product = $visibleProduct ?? $this->visibleProduct($perimeter, $productId);
         $company = $product?->company;
@@ -2078,6 +2091,7 @@ final class IndexedContractService
                 'token_estimate' => $item->token_estimate,
                 'policy_scope' => $scope,
                 'overridden_for_product' => false,
+                ...($shouldDescribeExportWinners ? ['_blocks_rule_export' => $canOverride && ! SectionRetrievalService::canProjectWholeRule($item)] : []),
                 ...$this->validity($item),
                 'origin' => [
                     'scope_type' => match (true) {

@@ -21,6 +21,7 @@ use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Exceptions\UnsupportedManifestVersionException;
 use App\Brain\Scanners\DenylistScanner;
 use App\Brain\Scanners\SecretPiiScanner;
+use App\Brain\Support\ManagedRuleBlocksService;
 use App\Brain\Support\PathHelper;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -181,12 +182,18 @@ final class BrainReader
                 continue;
             }
 
-            $adapter = $this->adapterFor($relative, $contents, $manifest);
+            $visibleContents = ManagedRuleBlocksService::strip($contents);
+            if ($visibleContents !== $contents && trim($visibleContents) === '') {
+                continue;
+            }
+
+            $adapter = $this->adapterFor($relative, $visibleContents, $manifest);
             if ($adapter === null) {
                 continue;
             }
 
-            $result = $adapter->readFile($absolute, $relative, $contents, $request, $manifest);
+            $result = $adapter->readFile($absolute, $relative, $visibleContents, $request, $manifest);
+            $sourceContentHash = $visibleContents === $contents ? null : hash('sha256', $relative."\n".$contents);
             $hasPersonalData = $pathHits->hasPersonalData() || $contentHits->hasPersonalData();
             // Adapters decode YAML and JSON. Check decoded values before publishing any item
             // from the file so escapes cannot hide otherwise detectable material.
@@ -210,6 +217,10 @@ final class BrainReader
             }
 
             foreach ($result['items'] as $item) {
+                if ($sourceContentHash !== null) {
+                    $item = $item->withSourceContentHash($sourceContentHash);
+                }
+
                 $items[] = $hasPersonalData ? $item->withPersonalData() : $item;
                 $this->reportVisibilityCap($request, $item->declaredVisibility, $hasPersonalData ? '[sensitive path]' : $reportPath, $issues);
                 foreach ($item->edges as $edge) {

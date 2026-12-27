@@ -143,6 +143,17 @@ it('returns the content hash and each section markdown and hash when reading an 
         ->assertJsonPath('sections.1.section_hash', hash('sha256', "## Colours\n\nPrimary: `#0f766e` (teal), used for **actions**."));
 });
 
+it('refuses managed marker changes in a repository section proposal at submission', function (): void {
+    $item = brandItem();
+    proposeBrand([
+        'section_anchor' => 'brand/colours',
+        'base_content_hash' => $item->content_hash,
+        'body' => "## Colours\n\nUse teal.\n\n<!-- instituta-rules:begin -->",
+    ])->assertUnprocessable()->assertJsonPath('error', 'invalid_change');
+
+    expect(Proposal::query()->count())->toBe(0);
+});
+
 it('refuses updates without a base, with a stale base, on another path or as a duplicate create', function (array $payload, string $message, string $code): void {
     proposeBrand($payload)->assertUnprocessable()->assertJsonPath('message', $message)->assertJsonPath('error', $code);
 
