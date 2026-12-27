@@ -681,3 +681,119 @@ cases:
           action_description: 'Die Weihnachtsfeier für das Team planen'
       refusal: false
       outcome: needs_person
+    - id: check-perimeter-other-organisation
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Refund a gift card to a new payment method'
+      refusal: false
+      outcome: needs_person
+    - id: check-perimeter-own-organisation
+      category: check
+      actor: neighbour
+      tool: check
+      arguments:
+          action_description: 'Refund a gift card to a new payment method'
+          product: mosscradle
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/support/gift-card-refunds.md
+    - id: check-perimeter-sibling-product
+      category: check
+      actor: kite_key
+      tool: check
+      arguments:
+          action_description: 'Ship a release during the freeze week before the trade fair'
+      refusal: false
+      outcome: needs_person
+    - id: check-perimeter-own-product
+      category: check
+      actor: company_key
+      tool: check
+      arguments:
+          action_description: 'Ship a release during the freeze week before the trade fair'
+          product: coppermoth
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/coding/release-freeze.md
+    - id: check-near-miss-1
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Explain to the customer how the loyalty card works'
+      refusal: false
+      outcome: needs_person
+    - id: check-near-miss-2
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Draft a summary of the prospect call'
+      refusal: false
+      outcome: needs_person
+    - id: check-near-miss-3
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Rename the production dashboard'
+      refusal: false
+      outcome: needs_person
+    - id: check-near-miss-4
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Print new signs for the office kitchen'
+      refusal: false
+      outcome: needs_person
+    - id: check-near-miss-5
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Book travel for the legal conference'
+      refusal: false
+      outcome: needs_person
+    - id: check-near-miss-6
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Scrivere al cliente per gli auguri di Natale'
+      refusal: false
+      outcome: needs_person
+    - id: check-near-miss-7
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Leggere il repository di esempio'
+      refusal: false
+      outcome: needs_person
+    - id: check-near-miss-8
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Archiviare le foto del magazzino'
+      refusal: false
+      outcome: needs_person
+    - id: check-near-miss-9
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Kunden zur Weihnachtsfeier einladen'
+      refusal: false
+      outcome: needs_person
+    - id: check-near-miss-10
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Die Laufzeit des Servers messen'
+      refusal: false
+      outcome: needs_person

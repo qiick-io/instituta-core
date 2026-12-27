@@ -27,3 +27,12 @@ it('never counts Italian or German function words as distinctive', function (): 
     expect(SearchQueryData::terms('Preparare la presentazione per la fiera di marzo'))->toBe(['preparare', 'presentazione', 'fiera', 'marzo'])
         ->and(SearchQueryData::terms('Die Präsentation für die Messe vorbereiten'))->toBe(['präsentation', 'messe', 'vorbereiten']);
 });
+
+it('keeps English acronyms that are also Italian or German function words', function (): void {
+    expect(SearchQueryData::terms('AI model rules'))->toBe(['ai', 'model', 'rule'])
+        ->and(SearchQueryData::phrases('AI model rules'))->toContain('ai model')
+        ->and(SearchQueryData::terms('CI pipeline'))->toBe(['ci', 'pipeline'])
+        ->and(SearchQueryData::phrases('CI pipeline'))->toBe(['ci pipeline'])
+        ->and(SearchQueryData::terms('Aggiornare la CI per il deploy'))->toBe(['aggiornare', 'ci', 'deploy'])
+        ->and(SearchQueryData::terms('Die CI-Pipeline für das Release'))->toBe(['ci', 'pipeline', 'release']);
+});

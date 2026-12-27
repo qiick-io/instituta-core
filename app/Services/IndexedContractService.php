@@ -380,7 +380,7 @@ final class IndexedContractService
         }
         $lessonTokens = $lessonRecall !== null && $lessonPerimeter?->scopeType === ScopeTypeEnum::Product ? AgentLessonRecallService::maximumTokens($budget) : 0;
         $lessonRoom = static fn (array $pack): int => min($lessonTokens, $budget - $reservedTokens - self::responseTokens($pack));
-        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom, $isActionCheck): array {
+        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom, $isActionCheck): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $read->freeze === null) {
                 $vault = $this->snapshots()->latest($perimeter);
@@ -493,7 +493,8 @@ final class IndexedContractService
             ? $this->namedProductRanking($perimeter, $q, $items, $read)
             : $this->policyRanking($productId, $productEntries);
         ['mode' => $modeUsed, 'results' => $hits, 'rules' => $ruleHits] = $this->searchFor(
-            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking, shouldRankRules: true,
+            // An action check matches by keyword only: a semantic hit has no absolute floor and would count as guidance.
+            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking, shouldRankRules: true,
         );
         $inheritedMatches = [];
         foreach ([...$hits, ...$ruleHits] as $hit) {

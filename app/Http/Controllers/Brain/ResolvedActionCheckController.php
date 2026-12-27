@@ -11,6 +11,7 @@ use App\Services\IndexedContractService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 
 /**
  * "Check an action" on the Resolved page: the answer of instituta_check for the session perimeter.
@@ -24,10 +25,17 @@ final class ResolvedActionCheckController extends Controller
         IndexedContractService $contract,
         ActionCheckService $checks,
     ): JsonResponse {
-        $validated = $request->validate([
+        // Not $request->validate(): a failed form request would redirect and flash the description into the session.
+        $validator = Validator::make($request->only(['action_description', 'product']), [
             'action_description' => ['required', 'string', 'max:'.ActionCheckService::MAX_DESCRIPTION_LENGTH],
             'product' => ['nullable', 'string', 'uuid'],
         ]);
+        if ($validator->fails()) {
+            return response()->json(['message' => 'Invalid value for '.implode(', ', array_keys($validator->failed())).'.'], 422);
+        }
+
+        /** @var array{action_description: string, product?: string|null} $validated */
+        $validated = $validator->validated();
         $perimeter = $sessions->optionalPerimeter($request);
         abort_if($perimeter === null, 403);
 

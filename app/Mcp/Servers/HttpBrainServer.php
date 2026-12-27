@@ -44,7 +44,10 @@ use App\Mcp\Tools\Http\InstitutaStructureUpdateTool;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Http\Client\HttpClientException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Validation\ValidationException;
+use Laravel\Ai\Exceptions\AiException;
 use Laravel\Mcp\Enums\ErrorCode;
 use Laravel\Mcp\Exceptions\JsonRpcException;
 use Laravel\Mcp\Response;
@@ -58,6 +61,7 @@ use Laravel\Mcp\Transport\JsonRpcRequest;
 use Laravel\Mcp\Transport\JsonRpcResponse;
 use LogicException;
 use PDOException;
+use RuntimeException;
 use Throwable;
 
 #[Name('Instituta Brain')]
@@ -155,7 +159,7 @@ class HttpBrainServer extends Server
                         return Response::error($exception->getMessage());
                     }
 
-                    report($exception);
+                    report(self::withoutProviderText($exception));
 
                     return Response::error(ContractErrorCodeEnum::RequestFailed->mcpText('The MCP tool request failed.'));
                 }
@@ -167,6 +171,23 @@ class HttpBrainServer extends Server
             new InstitutaAreaSkill('rules', $brain),
             new InstitutaAreaSkill('style', $brain),
         ];
+    }
+
+    /**
+     * An embedding or AI provider can echo the submitted text in its error, and the HTTP client puts the
+     * response body in the message. Report only the class and status of such a failure.
+     */
+    public static function withoutProviderText(Throwable $exception): Throwable
+    {
+        for ($cause = $exception; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof HttpClientException || $cause instanceof AiException) {
+                $status = $cause instanceof RequestException ? ' with HTTP status '.$cause->response->status() : '';
+
+                return new RuntimeException('External provider failure: '.$cause::class.$status.'. The message is withheld because it can repeat submitted text.');
+            }
+        }
+
+        return $exception;
     }
 
     public function createContext(): ServerContext

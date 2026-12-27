@@ -17,11 +17,15 @@ use App\Models\User;
 use App\Services\ActionCheckService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
+use GuzzleHttp\Psr7\Response as Psr7Response;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Testing\TestResponse;
+use Laravel\Ai\Embeddings;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Tests\Support\McpOutputSchemaAssertions;
 
@@ -148,4 +152,40 @@ it('checks an action from the Resolved page without lessons, sessions or a gap',
 
     $this->actingAs($user)->postJson(route('resolved.check'), ['action_description' => str_repeat('a', ActionCheckService::MAX_DESCRIPTION_LENGTH + 1)])
         ->assertUnprocessable();
+});
+
+it('refuses an invalid form post with JSON and flashes no description into the session', function (): void {
+    $user = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($user, $this->organisation, RoleEnum::Owner);
+
+    $response = $this->actingAs($user)->post(route('resolved.check'), [
+        'action_description' => str_repeat('zephyrquill ', 100),
+    ])->assertStatus(422);
+
+    expect($response->headers->get('Location'))->toBeNull()
+        ->and(json_encode(session()->all()))->not->toContain('zephyrquill');
+});
+
+it('never embeds the description and withholds provider text when context embedding fails', function (): void {
+    config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
+    Embeddings::fake(function (): never {
+        throw new RequestException(new Response(new Psr7Response(400, [], '{"error":"cannot embed zephyrquill"}')));
+    });
+    $logged = [];
+    Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
+        $logged[] = $event->message.json_encode($event->context);
+    });
+
+    // Keyword only: a semantic hit has no absolute floor, so it never makes the outcome guidance_found.
+    $answer = checkAction($this->plain, ['action_description' => 'Rename the shared design folder zephyrquill'])->json('result.structuredContent');
+    expect($answer['outcome'])->toBe(ActionCheckService::OUTCOME_NEEDS_PERSON);
+    Embeddings::assertNothingGenerated();
+
+    test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'instituta_context', 'arguments' => ['q' => 'refund zephyrquill']]], [
+        'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0], 'Authorization' => 'Bearer '.$this->plain,
+    ])->assertOk()->assertJsonPath('result.isError', true);
+
+    expect($logged)->not->toBe([])
+        ->and(implode("\n", $logged))->not->toContain('zephyrquill')
+        ->and(implode("\n", $logged))->toContain('External provider failure');
 });

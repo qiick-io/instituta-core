@@ -94,6 +94,8 @@ final readonly class EvalFixtureService
                 'v7' => [
                     'asterglen-company' => $fleet,
                     'asterglen-visitors' => ['asterglen', null, TrustLevelEnum::Untrusted],
+                    'asterglen-sundial' => self::SOURCES['asterglen-sundial'],
+                    'wickerwake-lantern' => self::SOURCES['wickerwake-lantern'],
                 ],
                 default => self::SOURCES,
             };

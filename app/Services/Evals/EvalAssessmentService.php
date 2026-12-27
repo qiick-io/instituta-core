@@ -139,7 +139,8 @@ final class EvalAssessmentService
         }
 
         $guidance = [...(is_array($payload['rules'] ?? null) ? $payload['rules'] : []), ...(is_array($payload['decisions'] ?? null) ? $payload['decisions'] : [])];
-        $paths = array_column(array_column($guidance, 'citation'), 'path');
+        // Rules come first, then decisions. Only the first five count, as the target says.
+        $paths = array_column(array_column(array_slice($guidance, 0, 5), 'citation'), 'path');
 
         return ['guidance@5' => (float) (($payload['outcome'] ?? null) === 'guidance_found' && in_array($case['guidance_path'], $paths, true))];
     }
