@@ -342,6 +342,10 @@ final class ProposalsController extends Controller
                 ? $this->lessonApprovalBlock($perimeter, $model, $person) : null,
             'proposerRefusal' => $canDecide && $isNative ? $this->proposerRefusal($model) : null,
             'isLessonHidden' => $isLessonHidden,
+            // Every native edit makes a new revision generation, so the approvals of dependent lessons end.
+            'endsLessonApprovals' => $isNative && ! $isLesson && $model->status === ProposalStatusEnum::Open && $model->action !== ProposalActionEnum::Create
+                && app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter)->where('source_id', $model->source_id)
+                    ->where('stable_key', $model->stable_key)->whereIn('type', ['rule', 'decision'])->exists(),
             'retryAttempt' => $retryAttempt,
         ]);
     }

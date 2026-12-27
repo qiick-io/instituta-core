@@ -1692,6 +1692,7 @@
             },
             "fieldSummaryKept": "Summary, kept",
             "fieldSummaryRestored": "Summary, restored",
+            "endsLessonApprovals": "Publishing this edit ends the approvals of agent lessons that depend on this rule or decision. Reviewers must approve those lessons again.",
             "frontmatterHeading": "Metadata changes",
             "frontmatterRemoved": "removed",
             "risk": {

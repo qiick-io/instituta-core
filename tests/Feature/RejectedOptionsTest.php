@@ -9,6 +9,7 @@ use App\Brain\Data\RejectedOptionData;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\ProposeBrainChangeData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\SourceProviderEnum;
 use App\Models\Item;
@@ -22,6 +23,7 @@ use App\Services\SourceSyncService;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\File;
 use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Mcp\Enums\ProtocolVersion;
 
 const REJECTED_OPTIONS_YAML = <<<'YAML'
@@ -175,6 +177,8 @@ it('stores rejected options of a native decision through create, update and rest
     ];
 
     $created = rejectedOptionsPropose($key, $decision)->assertJsonPath('result.structuredContent.status', 'open')->json('result.structuredContent.id');
+    $this->actingAs($this->owner)->get(route('review.proposals.show', $created))
+        ->assertInertia(fn (Assert $page) => $page->where('endsLessonApprovals', false)->etc());
     acceptRejectedOptionsProposal($created);
     $item = Item::query()->sole();
     $original = ItemRevision::query()->sole();
@@ -187,7 +191,9 @@ it('stores rejected options of a native decision through create, update and rest
         'base_revision_id' => $original->id, 'base_content_hash' => $item->content_hash, 'body' => "# Approvals\n\nPeople approve every change, also small ones.",
     ];
     rejectedOptionsPropose($key, [...Arr::except($update, ['body', 'base_content_hash']), 'rejected_options' => []])->assertJsonPath('result.isError', true);
-    acceptRejectedOptionsProposal(rejectedOptionsPropose($key, $update)->json('result.structuredContent.id'));
+    $updated = rejectedOptionsPropose($key, $update)->json('result.structuredContent.id');
+    $this->get(route('review.proposals.show', $updated))->assertInertia(fn (Assert $page) => $page->where('endsLessonApprovals', true)->etc());
+    acceptRejectedOptionsProposal($updated);
     expect(RejectedOption::query()->sole()->item_id)->toBe($item->id);
 
     $kept = ItemRevision::query()->latest('revision_generation')->firstOrFail();
@@ -223,3 +229,8 @@ it('refuses rejected options outside a native decision or in a malformed or unsa
     'malformed' => [['rejected_options' => [['key' => 'alone', 'option' => 'Approve alone']]], 'needs option and reason'],
     'secret' => [['rejected_options' => [['key' => 'alone', 'option' => 'Approve alone', 'reason' => '-----BEGIN PRIVATE KEY-----']]], ''],
 ]);
+
+it('keeps the batch retry digest of a document without rejected options unchanged', function (): void {
+    expect(json_encode(ProposeBrainChangeData::fromInput(['action' => 'create', 'target' => 'native', 'title' => 'Notes', 'path' => 'notes.md', 'body' => 'Notes.'])))
+        ->not->toContain('rejectedOptions');
+});

@@ -300,9 +300,9 @@ it('keeps approvals of the previous release when a sync adds derived tags, and d
     'tags in the text only' => ['', "effective_date: 2026-12-01\n"],
 ]);
 
-it('keeps approvals of the previous release when a decision gains rejected options, and ends them when anything else changes', function (string $change, bool $isKept): void {
+it('keeps approvals of the previous release when a decision gains rejected options, and ends them when anything else changes', function (string $change, bool $isKept, string $type = 'decision'): void {
     $vault = storage_path('framework/testing/lesson-decisions-'.uniqid());
-    $decision = static fn (string $fields, string $text): string => "---\ntype: decision\narea: notes\ntags: [returns]\n{$fields}---\n\n# Return eligibility\n\n{$text} #returns\n";
+    $decision = static fn (string $fields, string $text): string => "---\ntype: {$type}\narea: notes\ntags: [returns]\n{$fields}---\n\n# Return eligibility\n\n{$text} #returns\n";
     $options = "rejected_options:\n  - key: skip-eligibility\n    option: Skip the eligibility check for small returns\n    reason: Small returns were the ones most often wrong\n    aliases: [no check]\n";
     try {
         File::ensureDirectoryExists($vault.'/decisions');
@@ -339,7 +339,7 @@ it('keeps approvals of the previous release when a decision gains rejected optio
         });
         $sync();
 
-        expect(RejectedOption::query()->where('item_id', $item->id)->exists())->toBe(str_contains($change, 'rejected options'))
+        expect(RejectedOption::query()->where('item_id', $item->id)->exists())->toBe($type === 'decision' && str_contains($change, 'rejected options'))
             ->and($fingerprints() === $signed)->toBe($isKept)
             ->and($isEvidenceCurrent())->toBe($isKept);
     } finally {
@@ -350,6 +350,7 @@ it('keeps approvals of the previous release when a decision gains rejected optio
     'text changed' => ['text', false],
     'another field changed' => ['another field', false],
     'text and rejected options in one commit' => ['text and rejected options', false],
+    'rejected options added to a rule' => ['rejected options', false, 'rule'],
 ]);
 
 it('keeps evidence of the previous release when a sync adds derived data, and drops it when the record changes', function (string $from, string $to): void {

@@ -1731,6 +1731,7 @@
             },
             "fieldSummaryKept": "Sintesi, mantenuta",
             "fieldSummaryRestored": "Sintesi, ripristinata",
+            "endsLessonApprovals": "Pubblicando questa modifica terminano le approvazioni delle lezioni degli agenti che dipendono da questa regola o decisione. Vanno approvate di nuovo.",
             "frontmatterHeading": "Modifiche ai metadati",
             "frontmatterRemoved": "rimosso",
             "risk": {

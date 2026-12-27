@@ -39,6 +39,12 @@ final readonly class AgentLessonService
 {
     public const string PATH_PREFIX = 'agent-lessons/';
 
+    /** Rejected options of a decision in Git stay out of approvals. Native edits end them anyway. */
+    private const string GIT_DECISION_SQL = "items.type = 'decision' AND sources.provider <> 'native'";
+
+    /** The keys of Item::unsignedFrontmatterKeys(), removed by MySQL, which formats JSON its own way. */
+    private const string MYSQL_SIGNED_FRONTMATTER = 'CASE WHEN '.self::GIT_DECISION_SQL." THEN JSON_REMOVE(items.frontmatter, '$.all_tags', '$.rejected_options') ELSE JSON_REMOVE(items.frontmatter, '$.all_tags') END as frontmatter";
+
     public const string ANCHOR = 'lesson';
 
     public const string TITLE = 'Agent lesson';
@@ -497,18 +503,21 @@ final readonly class AgentLessonService
             $narrow($policies);
         }
         // Approvals sign the stored text. MySQL formats JSON its own way, so there the query removes the unsigned keys.
+        // Only a decision outside the native store leaves out its rejected options.
         $isMysql = $policies->getModel()->getConnection()->getDriverName() === 'mysql';
         $rows = $policies->join('sources', 'sources.id', '=', 'items.source_id')
             ->where('items.trust_level', TrustLevelEnum::Authoritative->value)
             ->orderBy('items.id')
             ->toBase()->get([
                 'items.id', 'items.revision_generation', 'items.content_hash', 'items.visibility',
-                $isMysql ? DB::raw('JSON_REMOVE(items.frontmatter, '.implode(', ', array_map(static fn (string $key): string => "'$.{$key}'", Item::UNSIGNED_FRONTMATTER_KEYS)).') as frontmatter') : 'items.frontmatter',
+                $isMysql ? DB::raw(self::MYSQL_SIGNED_FRONTMATTER) : 'items.frontmatter',
                 'items.severity', 'items.effective_date', 'items.applies_to', 'sources.trust_level as source_trust', 'sources.maximum_trust_level',
-                'sources.default_visibility', 'sources.scope_rewrite_id',
+                'sources.default_visibility', 'sources.scope_rewrite_id', DB::raw('CASE WHEN '.self::GIT_DECISION_SQL.' THEN 1 ELSE 0 END as is_git_decision'),
             ])
             ->each(static function (object $row): void {
-                $row->frontmatter = Item::authoredFrontmatter($row->frontmatter);
+                $row->frontmatter = Item::authoredFrontmatter($row->frontmatter, (bool) $row->is_git_decision);
+                // The marker only selects the keys: approvals sign the same row as before it existed.
+                unset($row->is_git_decision);
             });
 
         return array_map(fn (string $key): string => $this->fingerprint($rows->all(), $key), $this->signingKeys());

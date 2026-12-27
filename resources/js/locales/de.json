@@ -1692,6 +1692,7 @@
             },
             "fieldSummaryKept": "Zusammenfassung, beibehalten",
             "fieldSummaryRestored": "Zusammenfassung, wiederhergestellt",
+            "endsLessonApprovals": "Wenn diese Änderung veröffentlicht wird, enden die Freigaben der Agent-Lektionen, die von dieser Regel oder Entscheidung abhängen. Sie müssen erneut freigegeben werden.",
             "frontmatterHeading": "Änderungen an den Metadaten",
             "frontmatterRemoved": "entfernt",
             "risk": {
