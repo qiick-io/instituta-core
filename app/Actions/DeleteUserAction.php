@@ -38,14 +38,14 @@ class DeleteUserAction
             $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             // Logout still holds the original model and must see its anonymised attributes.
             $user->setRawAttributes($lockedUser->getAttributes(), sync: true);
-            $originalEmail = $user->email;
+            $verifiedEmail = $user->hasVerifiedEmail() ? $user->email : null;
             $publicId = $user->public_id;
             $databaseKey = (string) $user->getKey();
             /** @var list<string> $principalIds */
             $principalIds = array_values($user->principals()->pluck('id')->all());
             $contactIdentifiers = [];
-            if ($user->hasVerifiedEmail()) {
-                $contactIdentifiers[] = $originalEmail;
+            if ($verifiedEmail !== null) {
+                $contactIdentifiers[] = $verifiedEmail;
             }
             if ($user->last_login_ip !== null && filter_var($user->last_login_ip, FILTER_VALIDATE_IP) !== false) {
                 $contactIdentifiers[] = $user->last_login_ip;
@@ -65,7 +65,7 @@ class DeleteUserAction
             app(SettingsEraser::class)->erase($databaseKey, $publicId, 'anonymise');
             app(EraseUserApiKeysAction::class)->execute($databaseKey, $publicId, $apiKeyIds, $publicIds, $contactIdentifiers);
             app(AiConversationsEraser::class)->erase($databaseKey, $publicId, AiConversationsEraser::DELETE);
-            $this->deletePersonalRows($user, $originalEmail);
+            $this->deletePersonalRows($user, $verifiedEmail);
             $this->anonymiseUser($user, $publicId);
 
             $user->delete();
@@ -75,14 +75,16 @@ class DeleteUserAction
         }, 'user');
     }
 
-    private function deletePersonalRows(User $user, string $originalEmail): void
+    private function deletePersonalRows(User $user, ?string $verifiedEmail): void
     {
         DB::table('sessions')->where('user_id', $user->id)->delete();
         DB::table('web_push_subscriptions')->where('user_id', $user->id)->delete();
         DB::table('user_recovery_code_generations')->where('user_id', $user->id)->delete();
-        DB::table('password_reset_tokens')->where('email', $originalEmail)->delete();
+        if ($verifiedEmail !== null) {
+            DB::table('password_reset_tokens')->where('email', $verifiedEmail)->delete();
+        }
         $user->passkeys()->delete();
-        app(EraseUserInvitationsAction::class)->execute($user, $originalEmail);
+        app(EraseUserInvitationsAction::class)->execute($user, $verifiedEmail);
         DB::table('notifications')
             ->where('notifiable_type', User::class)
             ->where('notifiable_id', $user->id)
