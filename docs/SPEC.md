@@ -13,7 +13,7 @@
 - Git is the durable store; the graph is derived from the filesystem. MVP sync is **read-only**.
 - Not a Gantt: three separate dates on knowledge items; no tickets, assignees, or progress bars.
 
-**Repository decision (2026-11-12):** one private app repo `qiick-io/instituta-core` (Composer `qiick/instituta-core`, `"type": "project"`). There is no `instituta-app` and no separate core package. The brain format reader and resolver live in `app/Brain` as a self-contained module so they could be extracted later under a descriptive name — never a second "core".
+**Repository decision (2026-11-12):** one app repo `qiick-io/instituta-core` (Composer `qiick/instituta-core`, `"type": "project"`). There is no `instituta-app` and no separate core package. The brain format reader and resolver live in `app/Brain` as a self-contained module so they could be extracted later under a descriptive name — never a second "core".
 
 Working name: keep the string in few places (`app.name`, `instituta:` Artisan namespace, locales). No public publish (Packagist, GHCR, npm, domain) until the maintainer says so.
 

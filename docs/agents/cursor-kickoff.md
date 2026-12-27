@@ -2,13 +2,13 @@
 
 Paste this whole file into Cursor as the first message of the session that builds Instituta. It is self-contained: it summarises every decision the maintainer took, the qiick rules, and the order of work. Where it points to a file, read the file; where this prompt and a binding file disagree, the order is: the repo's synced `AGENTS.md` block > the design note > this prompt.
 
-You work on one **private** repository of the qiick organisation: **`qiick-io/instituta-core`** (this repo; Composer name `qiick/instituta-core`, `"type": "project"`). It is the **whole product**, the same way `externa-core` is for Externa: one self-hosted Laravel app with the MCP server, the REST API, the Artisan CLI and the UI.
+You work on one repository of the qiick organisation: **`qiick-io/instituta-core`** (this repo; Composer name `qiick/instituta-core`, `"type": "project"`). It is the **whole product**, the same way `externa-core` is for Externa: one self-hosted Laravel app with the MCP server, the REST API, the Artisan CLI and the UI.
 
 > **One repo, not two (decision of 2026-11-12, Luca).** The design note and the Excubia-style split it recommends (`qiick/instituta-core` package + `qiick-io/instituta-app`) are **superseded** on this point: there is no `instituta-app` and no separate core package. The brain format reader and resolver live inside this app as a self-contained module (section 2.1) so they could be extracted later. Any extra piece added later gets a name that says what it is (`instituta-cli`, `instituta-sdk-php`), never a second "core". Where the note or an older link says "instituta-app" or "the core package", read "this repo" and "the brain module".
 
 The maintainer is **Luca** (GitHub `LucaGiardi20`). Talk to him **in Italian**. Everything you write into a repo (code, comments, docs, commit messages, PR titles and bodies, issues) is **English**. Another agent will re-check your work, so leave a clean trail: small PRs, precise PR bodies, nothing hidden.
 
-> **Working name.** "Instituta" is a working name pending an attorney (**Cogitata** is the reserve). The repo stays **private**. Do not register, buy, file, publish or post anything under the name: no Packagist package, no GHCR image, no domain, no npm package, no public repo, no social or marketplace listing. Keep the name in few places (config `app.name`, the `instituta:` Artisan namespace, the locale files), so a rename is a small PR.
+> **Working name.** "Instituta" is a working name pending an attorney (**Cogitata** is the reserve) and may still change until clearance. Do not register, buy, file, publish or post anything under the name: no Packagist package, no GHCR image, no domain, no npm package, no social or marketplace listing. Keep the name in few places (config `app.name`, the `instituta:` Artisan namespace, the locale files), so a rename is a small PR.
 
 ### Decisions already taken (2026-11-12)
 
@@ -493,7 +493,7 @@ Tokens come from the `@qiick/theme` registry item: one shared base (surfaces, th
 - Product: the two sentences of section 1, and the one-repo decision (section 0 box). Source of truth: the design note (section 0), `docs/FORMAT.md`, `docs/CONTRACTS.md`, `docs/SPEC.md`.
 - Anything marked `[plan]` in the note, or labelled `needs-decision`, is not approved: do not build it.
 - Configurable never-ingest denylist, an instance setting (section 3.6). Never proxy writes to other products (section 1).
-- Working name: no public use, no registry or package publishing, repo private.
+- Working name: the product name may still change until legal clearance; no registry or package publishing.
 - The brain module (`app/Brain`) uses nothing from the rest of the app (section 2.1, arch test). Its roles: `Reader`, `Adapter`, `Resolver`, `Scanner`, `Data` (readonly), `Enum`, `Contract`, `Exception`; MCP tools are `*Tool` (configure them in `tests/Arch/naming-architecture.php`).
 - `docs/CONTRACTS.md` and `docs/FORMAT.md` are public contracts: change them only when the issue says so, and update tests, README and CHANGELOG together.
 - Quality gate (section 8). Migrations: forward-only once the first release is tagged (`migrations-frozen` enforces released migrations); before that, never edit a migration that is already on `develop` without saying so in the PR body.

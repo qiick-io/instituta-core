@@ -1,6 +1,6 @@
 # Installation
 
-> **Working name.** "Instituta" is a working name pending legal clearance. This repository stays private; do not publish Packagist, GHCR, npm or a public domain until the maintainer says so.
+> **Working name.** "Instituta" is a working name and may still change until legal clearance. Do not publish Packagist, GHCR, npm or a public domain until the maintainer says so.
 
 Instituta is a single self-hosted Laravel app (`qiick/instituta-core`): MCP, REST, Artisan and the Inertia UI in one tree.
 

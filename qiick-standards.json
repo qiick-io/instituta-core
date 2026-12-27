@@ -683,7 +683,7 @@
                 "review_by": "2027-03-01"
             },
             "F23": {
-                "reason": "signed-tag.yml is not wired yet while the repo stays private and unpublished.",
+                "reason": "signed-tag.yml is not wired yet while the product is unpublished.",
                 "decision": "https://github.com/qiick-io/instituta-core/issues/488",
                 "review_by": "2027-03-01"
             },
