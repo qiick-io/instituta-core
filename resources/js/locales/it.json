@@ -1749,8 +1749,7 @@
                 "agent": "Agente",
                 "service": "Servizio"
             },
-            "fieldSummaryKept": "Sintesi, mantenuta",
-            "fieldSummaryRestored": "Sintesi, ripristinata",
+            "statementForAgents": "Testo che ricevono gli agenti",
             "frontmatterHeading": "Modifiche ai metadati",
             "frontmatterRemoved": "rimosso",
             "risk": {
@@ -1797,6 +1796,7 @@
                 "deletes": "Elimina un documento",
                 "restores": "Ripristina una versione precedente",
                 "hidden_characters": "Contiene caratteri nascosti, resi visibili nelle modifiche",
+                "summary_not_in_body": "Il testo che ricevono gli agenti differisce dal contenuto del documento",
                 "commands": "Aggiunge comandi",
                 "embedded_content": "Aggiunge immagini o contenuti incorporati",
                 "citation_changed": "Una fonte citata è cambiata dopo il salvataggio della bozza",

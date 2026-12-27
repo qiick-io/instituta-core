@@ -321,7 +321,10 @@ final class ProposalsController extends Controller
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
             'summary' => $summary,
-            'diff' => $diff === null ? null : [...$diff, 'lines' => $this->diffs->visibleLines($diff['lines'])],
+            'diff' => $diff === null ? null : [
+                'is_too_large' => $diff['is_too_large'],
+                'lines' => $this->diffs->visibleLines($diff['lines']),
+            ],
             'lesson' => $isLessonWithheld ? null : $review,
             'isLessonEvidenceUnavailable' => $isLessonEvidenceUnavailable,
             'lessonRecallStatus' => $lessonRecallStatus,

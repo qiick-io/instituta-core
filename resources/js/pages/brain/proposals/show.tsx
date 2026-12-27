@@ -75,8 +75,6 @@ type ProposalCitation = {
 };
 
 type ProposalDiff = {
-    current: string | null;
-    proposed: string | null;
     is_too_large: boolean;
     lines: DiffLine[];
 };
