@@ -42,8 +42,6 @@ type StepUpFormProps = {
     recoveryHref?: string;
     /** Primary footer label for recoveryHref; defaults to stepUp.setUpMethod. */
     recoveryLabel?: string;
-    blockedMessage?: string;
-    blockedHelp?: ReactNode;
     onCancel: () => void;
     onConfirmed: (confirmation: StepUpConfirmation) => void;
 };
@@ -61,8 +59,6 @@ export function StepUpForm({
     expired = false,
     recoveryHref,
     recoveryLabel,
-    blockedMessage,
-    blockedHelp,
     onCancel,
     onConfirmed,
 }: StepUpFormProps) {
@@ -269,8 +265,6 @@ export function StepUpForm({
                 isLoading={isBusy && !hasLoadedMethods}
                 hasRecoveryAction={canOpenRecovery}
                 hasCredentialError={hasCredentialError}
-                blockedMessage={blockedMessage}
-                blockedHelp={blockedHelp}
             />
 
             {methods.length > 1 && method && !isBlocked ? (

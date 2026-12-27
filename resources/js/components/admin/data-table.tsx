@@ -71,14 +71,12 @@ export type DataTableProps<TData> = {
     isLoading?: boolean;
     /**
      * Columns that stay in view while a wide table scrolls sideways, by column id.
-     * Defaults to `select` and `name` on the left and `actions` on the right when present.
-     * Left offsets add up the `size` of
+     * Defaults to `name` on the left and `actions` on the right when present.
+     * (`{ left: ['select', 'name'], right: ['actions'] }`). Left offsets add up the `size` of
      * the pinned columns before each one, so every left-pinned column but the last needs a
      * fixed width equal to its `size` (the select and expand columns set both).
      */
     columnPinning?: ColumnPinningState;
-    /** When false, the row checkbox is disabled and select-all skips the row. */
-    canSelectRow?: (row: TData) => boolean;
     /**
      * When true, skip `TablePanel` and render the table for a parent scroll box
      * (`CardTableScroll`). Nested `TablePanel` overflow breaks sticky headers
@@ -88,10 +86,7 @@ export type DataTableProps<TData> = {
     className?: string;
 };
 
-const DEFAULT_COLUMN_PINNING = {
-    left: ['select', 'name'],
-    right: ['actions'],
-};
+const DEFAULT_COLUMN_PINNING = { left: ['name'], right: ['actions'] };
 
 /**
  * Server-driven data table: the shadcn data-table pattern on TanStack Table,
@@ -122,7 +117,6 @@ export function DataTable<TData>({
     emptyState,
     isLoading = false,
     columnPinning,
-    canSelectRow,
     isEmbedded = false,
     className,
 }: DataTableProps<TData>) {
@@ -158,10 +152,7 @@ export function DataTable<TData>({
         manualPagination: true,
         manualFiltering: true,
         enableSortingRemoval: false,
-        enableRowSelection:
-            rowSelection === undefined
-                ? false
-                : (row) => canSelectRow?.(row.original) ?? true,
+        enableRowSelection: rowSelection !== undefined,
         getRowCanExpand: () => renderExpandedRow !== undefined,
         defaultColumn: { enableSorting: false },
         pageCount: pagination?.last_page ?? 1,
@@ -279,7 +270,6 @@ export function dataTableSelectColumn<TData>({
         cell: ({ row }) => (
             <Checkbox
                 checked={row.getIsSelected()}
-                disabled={!row.getCanSelect()}
                 onCheckedChange={(checked) =>
                     row.toggleSelected(checked === true)
                 }
