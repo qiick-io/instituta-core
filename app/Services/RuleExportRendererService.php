@@ -37,6 +37,12 @@ final class RuleExportRendererService
             $severity = $rule->severity->value ?? 'may';
             $statement = SectionRetrievalService::ruleStatement($rule);
             $text = $this->inlineText($statement['statement']);
+            if ($text === '') {
+                $excluded['not_projectable']++;
+
+                continue;
+            }
+
             if ($statement['is_truncated']) {
                 $text .= ' (shortened, read the source)';
             }
@@ -83,7 +89,7 @@ final class RuleExportRendererService
             'digest' => $digest,
             'is_current' => $request->currentDigest === $digest,
             'snapshot' => $snapshot,
-            'rule_count' => count($rules),
+            'rule_count' => count($lines),
             'token_estimate' => $tokens,
             'excluded' => $excluded,
             'limited_by_key' => $isLimited,
@@ -97,7 +103,7 @@ final class RuleExportRendererService
         // Remove invisible characters before recognising comments or file references.
         $text = preg_replace('/\s+/u', ' ', $text) ?? '';
         $text = preg_replace('/[\p{C}\p{Default_Ignorable_Code_Point}]/u', '', $text) ?? '';
-        $text = preg_replace('/<!--.*?(?:--!?>|$)/u', '', $text) ?? '';
+        $text = preg_replace('/<!--(?:(?!<!--).)*?--!?>/u', '', $text) ?? '';
         $text = strtr($text, [
             '&' => '&amp;', '<' => '&lt;', '>' => '&gt;', '\\' => '&#92;', '`' => '&#96;',
             '[' => '&#91;', ']' => '&#93;', '|' => '&#124;',

@@ -1871,8 +1871,8 @@ final class IndexedContractService
     }
 
     /**
-     * Select whole rules from one consistent vault read. Resolve exceptions before filtering areas
-     * or destination visibility so a filtered-out exception cannot reactivate a fleet default.
+     * Select whole rules from one consistent vault read. Resolve each key before filtering areas
+     * or destination visibility so a filtered-out winner cannot reactivate an overridden rule.
      *
      * @return array{product_id: string, export: array<string, mixed>}
      */
@@ -1895,12 +1895,9 @@ final class IndexedContractService
             }
 
             $resolved = $this->resolvedEntries($perimeter, $product->id, null, false, $read, shouldResolveOnlyPolicies: true, visibleProduct: $product) ?? [];
-            $ranking = $this->policyRanking($product->id, $resolved);
+            $winners = array_column(array_filter($resolved, static fn (array $entry): bool => ! $entry['overridden_for_product']), 'id', 'resolution_key');
             $candidates = $this->searchItemsQuery($perimeter, null, $product->id, $read, $product);
             $this->onlyRules($candidates);
-            if ($request->areas !== []) {
-                $candidates->whereIn('area', $request->areas);
-            }
 
             $candidateTable = $candidates->getModel()->getTable();
             $sources = Source::query()->whereColumn('sources.id', $candidateTable.'.source_id');
@@ -1918,19 +1915,33 @@ final class IndexedContractService
             $snapshots = $this->snapshots();
             foreach ($candidates->get() as $record) {
                 $item = $snapshots->itemMetadata($record);
+                $resolutionKey = (string) $item->resolution_key;
+                $reason = match (true) {
+                    SectionRetrievalService::hasOtherConditions($item) => 'conditional',
+                    ! SectionRetrievalService::canGovern($item, $this->trust($item), $effectiveAt, $product->id) => 'not_governing',
+                    ! SectionRetrievalService::canProjectWholeRule($item) => 'not_projectable',
+                    $resolutionKey !== '' && ($winners[$resolutionKey] ?? null) !== $item->id => 'overridden',
+                    default => null,
+                };
+                if ($reason === 'overridden') {
+                    $excluded[$reason]++;
+
+                    continue;
+                }
+
+                if ($request->areas !== [] && ! in_array($item->area, $request->areas, true)) {
+                    continue;
+                }
+
                 $visibility = VisibilityEnum::mostRestricted([
                     $item->visibility,
                     VisibilityEnum::tryFromLoose($record->getAttribute('export_source_visibility')) ?? VisibilityEnum::Restricted,
                     $read->usesLiveIndex() ? $item->visibility : (VisibilityEnum::tryFromLoose($record->getAttribute('export_current_visibility')) ?? VisibilityEnum::Restricted),
                 ]);
-                $reason = match (true) {
-                    $visibility === VisibilityEnum::Restricted || ($request->isPublic() && $visibility !== VisibilityEnum::Public) => 'visibility',
-                    isset($ranking->overriddenItems[$item->id]) => 'overridden',
-                    SectionRetrievalService::hasOtherConditions($item) => 'conditional',
-                    ! SectionRetrievalService::canGovern($item, $this->trust($item), $effectiveAt, $product->id) => 'not_governing',
-                    ! SectionRetrievalService::canProjectWholeRule($item) => 'not_projectable',
-                    default => null,
-                };
+                if ($visibility === VisibilityEnum::Restricted || ($request->isPublic() && $visibility !== VisibilityEnum::Public)) {
+                    $reason = 'visibility';
+                }
+
                 if ($reason === null) {
                     $rules[] = $item;
                 } else {

@@ -293,9 +293,10 @@ When applicable product policies tie within the same layer, the last entry in as
 
 
 **Validity (#218).** Within the same trust level, a draft, deprecated or superseded entry cannot replace an active entry with the same key unless `include_inactive=true`. Every entry carries its `status` and dates.
+
 ### 3.8.1 `instituta_export`
 
-Returns approved rule statements for one product over HTTP MCP with `brain:read`. Product exceptions replace their fleet defaults before area or destination filtering. Current authoritative rules that can govern as whole statements are eligible. Rules with conditions other than product, decisions, lessons and other non-governing material are excluded. The export honours the read perimeter and any freeze that applies to the connection.
+Returns approved rule statements for one product over HTTP MCP with `brain:read`. Each resolution key contributes only its winner from the resolved view before area or destination filtering. Other eligible rules with the same key count as overridden. Current authoritative rules with a projectable, non-empty statement are eligible. Rules with conditions other than product, decisions, lessons and other non-governing material are excluded. The export honours the read perimeter and any freeze that applies to the connection.
 
 | Argument              | Contract                                                                                                                                                                              |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -371,6 +371,67 @@ it('exports whole governing rules after resolving product exceptions', function 
         ->assertJsonPath('result.structuredContent.content', fn (string $text): bool => ! str_contains($text, 'fleet-default'));
 });
 
+it('exports the client rule over the organisation rule with the same resolution key', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $organisationSource = Source::factory()->for($seed['org'])->create([
+        'trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public,
+    ]);
+    $clientSource = Source::factory()->for($seed['org'])->for($seed['company'])->create([
+        'scope_type' => ScopeTypeEnum::Company,
+        'trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public,
+    ]);
+    createExportRule($organisationSource, 'organisation-refund', ['resolution_key' => 'refunds', 'summary' => 'Refund within five days.']);
+    createExportRule($clientSource, 'client-refund', ['resolution_key' => 'refunds', 'area' => 'sales', 'summary' => 'Refund within two days.']);
+
+    $content = exportRulesOverMcp($seed['plain'])
+        ->assertJsonPath('result.structuredContent.rule_count', 1)
+        ->assertJsonPath('result.structuredContent.excluded.overridden', 1)
+        ->json('result.structuredContent.content');
+    expect($content)->toContain('Refund within two days.')->not->toContain('Refund within five days.');
+
+    exportRulesOverMcp($seed['plain'], ['areas' => ['support']])
+        ->assertJsonPath('result.structuredContent.rule_count', 0)
+        ->assertJsonPath('result.structuredContent.excluded.overridden', 1);
+    exportRulesOverMcp($seed['plain'], ['areas' => ['sales']])
+        ->assertJsonPath('result.structuredContent.rule_count', 1)
+        ->assertJsonPath('result.structuredContent.excluded.overridden', 1);
+});
+
+it('exports one winner for tied product rules with the same resolution key', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $seed['source']->update(['trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public]);
+    createExportRule($seed['source'], 'z-product-refund', ['resolution_key' => 'refunds', 'summary' => 'Refund within three days.']);
+    $overridden = createExportRule($seed['source'], 'a-product-refund', ['resolution_key' => 'refunds', 'summary' => 'Refund within one day.']);
+
+    $content = exportRulesOverMcp($seed['plain'])
+        ->assertJsonPath('result.structuredContent.rule_count', 1)
+        ->assertJsonPath('result.structuredContent.excluded.overridden', 1)
+        ->json('result.structuredContent.content');
+    expect($content)->toContain('Refund within three days.')->not->toContain('Refund within one day.');
+
+    $overridden->update(['visibility' => VisibilityEnum::Internal]);
+    exportRulesOverMcp($seed['plain'])
+        ->assertJsonPath('result.structuredContent.rule_count', 1)
+        ->assertJsonPath('result.structuredContent.excluded.overridden', 1)
+        ->assertJsonPath('result.structuredContent.excluded.visibility', 0);
+});
+
+it('escapes unclosed export comments and counts statements emptied by sanitization', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $seed['source']->update(['trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public]);
+    createExportRule($seed['source'], 'keep-tail', ['summary' => 'Start <!-- unclosed <!-- remove this --> and retain the rest.']);
+    createExportRule($seed['source'], 'empty-summary', ['summary' => "<!-- hidden comment --> \u{200B}"]);
+
+    $content = exportRulesOverMcp($seed['plain'])
+        ->assertJsonPath('result.structuredContent.rule_count', 1)
+        ->assertJsonPath('result.structuredContent.excluded.not_projectable', 1)
+        ->json('result.structuredContent.content');
+    expect($content)->toContain('&lt;!-- unclosed', 'and retain the rest.')->not->toContain('remove this', 'hidden comment');
+});
+
 it('exports Public statements for unknown audiences and retains only safe provenance', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
@@ -500,6 +561,8 @@ it('keeps native revisions and uses current disclosure limits on a frozen export
 });
 
 it('keeps export selection within a fixed query ceiling as the fleet grows', function (): void {
+    // The authorization memo refreshes each second. Measure query growth with the same clock.
+    $this->freezeTime();
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
     $seed['source']->update(['trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public]);
