@@ -37,6 +37,9 @@ use Normalizer;
 /** Publishes a single checked native proposal inside the caller's organisation transaction. */
 final readonly class PublishNativeProposalAction
 {
+    /** Native documents refuse general frontmatter. Only these fields are typed, checked and kept. */
+    private const array TYPED_FIELDS = ['summary'];
+
     public function __construct(
         private MarkdownStructureParser $markdown,
         private ProposalContentScreeningService $screening,
@@ -75,6 +78,7 @@ final readonly class PublishNativeProposalAction
         $generation = $base === null ? 1 : (int) $base->getRawOriginal('revision_generation') + 1;
         $body = $isDelete ? null : $this->body($proposal, $base, $target);
         $structure = $body === null || $lesson !== null ? [] : $this->markdown->parse($body, $proposal->path)['sections'];
+        $typedFields = $this->typedFields($classification, $current, $target);
         $item = $current ?? new Item;
 
         if ($current === null) {
@@ -104,7 +108,8 @@ final readonly class PublishNativeProposalAction
                 'severity' => $severity,
                 'title' => $title,
                 'area' => $area,
-                'summary' => $this->markdown->firstParagraphSummary($body, fallback: $title),
+                'summary' => $typedFields['summary'] ?? $this->markdown->firstParagraphSummary($body, fallback: $title),
+                'frontmatter' => $typedFields === [] ? null : $typedFields,
                 'content_hash' => hash('sha256', $proposal->path."\n".$body),
                 'native_text_hash' => hash('sha256', $canonicalText),
                 'token_estimate' => array_sum(array_map(static fn ($section): int => $section->tokenEstimate(), $structure)),
@@ -158,6 +163,24 @@ final readonly class PublishNativeProposalAction
         }
 
         return $proposal;
+    }
+
+    /**
+     * The typed fields a native document keeps as its frontmatter. A create takes them from the validated
+     * proposal, an edit keeps the current ones and a restore copies those of the revision it restores.
+     *
+     * @param  array<string, mixed>|null  $classification
+     * @return array<string, mixed>
+     */
+    private function typedFields(?array $classification, ?Item $current, ?ItemRevision $target): array
+    {
+        $fields = match (true) {
+            $target !== null => json_decode((string) ($target->metadata['item']['frontmatter'] ?? 'null'), true, flags: JSON_THROW_ON_ERROR),
+            $classification !== null => $classification,
+            default => $current?->frontmatter,
+        };
+
+        return Arr::only(is_array($fields) ? $fields : [], self::TYPED_FIELDS);
     }
 
     private function base(Proposal $proposal, ?Item $item): ItemRevision
@@ -224,7 +247,8 @@ final readonly class PublishNativeProposalAction
             'proposal_id' => $proposal->id,
             'restored_from_revision_id' => $restoredFrom?->id,
             'metadata' => [
-                'item' => [...$identity, 'id' => $item->id, 'title' => $item->title, 'summary' => $item->summary, 'content_hash' => $item->content_hash, 'token_estimate' => $item->token_estimate],
+                'item' => [...$identity, 'id' => $item->id, 'title' => $item->title, 'summary' => $item->summary, 'content_hash' => $item->content_hash, 'token_estimate' => $item->token_estimate,
+                    'frontmatter' => $item->getAttributes()['frontmatter'] ?? null],
                 'sections' => [],
                 'tables' => [],
                 'links' => [],

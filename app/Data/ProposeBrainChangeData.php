@@ -15,6 +15,9 @@ use App\Enums\ProposalActionEnum;
  */
 readonly class ProposeBrainChangeData
 {
+    /** A typed summary is the statement agents receive, so it stays one short paragraph. */
+    public const int MAX_SUMMARY_CHARACTERS = 1000;
+
     public function __construct(
         public ProposalActionEnum $action,
         public string $stableKey,
@@ -34,6 +37,8 @@ readonly class ProposeBrainChangeData
         public ?string $type = null,
         public ?string $trust = null,
         public ?string $severity = null,
+        /** The statement of a new native rule or decision, instead of its first paragraph. */
+        public ?string $summary = null,
     ) {}
 
     /** The same change for the item its source and path resolved to. */
@@ -42,10 +47,10 @@ readonly class ProposeBrainChangeData
         return new self(...[...get_object_vars($this), 'stableKey' => $stableKey]);
     }
 
-    /** @return array{type?: string, trust?: string, severity?: string}|null */
+    /** @return array{type?: string, trust?: string, severity?: string, summary?: string}|null */
     public function nativeMetadata(): ?array
     {
-        $fields = array_filter(['type' => $this->type, 'trust' => $this->trust, 'severity' => $this->severity], is_string(...));
+        $fields = array_filter(['type' => $this->type, 'trust' => $this->trust, 'severity' => $this->severity, 'summary' => $this->summary], is_string(...));
 
         return $fields === [] ? null : $fields;
     }
@@ -102,6 +107,7 @@ readonly class ProposeBrainChangeData
             type: $optionalString('type'),
             trust: $optionalString('trust'),
             severity: $optionalString('severity'),
+            summary: $optionalString('summary'),
         );
     }
 }
