@@ -215,7 +215,7 @@ final class ProposalsController extends Controller
      */
     private function entriesWithRisk(PerimeterData $perimeter, ProposalRiskEnum $risk): array
     {
-        $newest = $this->proposals->modelsInPerimeter($perimeter, ProposalStatusEnum::Open, self::RISK_FILTERED_PROPOSALS + 1);
+        $newest = $this->proposals->modelsForRiskFilter($perimeter, self::RISK_FILTERED_PROPOSALS + 1);
         $ids = array_values($newest->take(self::RISK_FILTERED_PROPOSALS)->map(static fn (Proposal $proposal): string => $proposal->id)->all());
 
         return [array_keys($this->summaries->risks($perimeter, $ids), $risk->value, true), $newest->count() > self::RISK_FILTERED_PROPOSALS];
@@ -490,7 +490,7 @@ final class ProposalsController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 401);
 
-        $perimeter = $this->sessions->requirePerimeter($request);
+        $perimeter = $this->lessonScope->forPage($this->sessions->requirePerimeter($request), $proposal);
         $model = $this->proposals->findInPerimeter($perimeter, $proposal);
         abort_if($model === null, 404);
 

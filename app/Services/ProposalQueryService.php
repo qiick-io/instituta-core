@@ -61,8 +61,34 @@ final class ProposalQueryService
      */
     public function modelsInPerimeter(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, int $limit = 100): Collection
     {
-        return $this->baseQuery($perimeter, $status)
-            ->orderByDesc('created_at')
+        return $this->newestVisibleModels($this->baseQuery($perimeter, $status), $perimeter, $limit);
+    }
+
+    /**
+     * The newest candidates across the scopes in the browser's change list, before risk is computed.
+     *
+     * @return Collection<int, Proposal>
+     */
+    public function modelsForRiskFilter(PerimeterData $perimeter, int $limit): Collection
+    {
+        $own = $this->modelsInPerimeter($perimeter, ProposalStatusEnum::Open, $limit);
+        if ($perimeter->scopeType === ScopeTypeEnum::Product) {
+            return $own;
+        }
+
+        $products = $this->listed(Proposal::query()->ordinaryBelow($perimeter), ProposalStatusEnum::Open);
+
+        return $own->concat($this->newestVisibleModels($products, $perimeter, $limit))
+            ->sortBy([['created_at', 'desc'], ['id', 'desc']])->take($limit)->values();
+    }
+
+    /**
+     * @param  Builder<Proposal>  $entries
+     * @return Collection<int, Proposal>
+     */
+    private function newestVisibleModels(Builder $entries, PerimeterData $perimeter, int $limit): Collection
+    {
+        return $entries->orderByDesc('created_at')->orderByDesc('id')
             ->lazy($limit + 1)
             ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
             ->take($limit)
