@@ -288,6 +288,7 @@ final readonly class McpGapReviewService
             limit: self::SEARCHED_CANDIDATES, mode: HybridSearchService::MODE_KEYWORD)['results'];
         $visibleItems = $this->access->visibleItemIds($actor, array_values(array_unique(array_column($hits, 'id'))));
         $items = Item::query()->useWritePdo()->whereKey($visibleItems)->with('source')->get()->keyBy('id');
+        $isNativeOnly = GapDraftPolicyService::isNativeOnly($actor->key->organisation_id);
         $sections = ItemSection::query()->useWritePdo()->whereIn('item_id', $visibleItems)
             ->whereIn('anchor', array_values(array_filter(array_column($hits, 'anchor'), is_string(...))))
             ->get(['id', 'item_id', 'anchor', 'markdown'])
@@ -310,7 +311,7 @@ final readonly class McpGapReviewService
                 'source_id' => $hit['citation']['source'],
                 'trust' => $hit['trust'],
                 'authority' => $hit['authority'],
-                'can_support_draft' => GapDraftPolicyService::canSupportDraft($item),
+                'can_support_draft' => GapDraftPolicyService::canSupportDraft($item, $isNativeOnly),
                 'citation' => $hit['citation'],
             ];
         }

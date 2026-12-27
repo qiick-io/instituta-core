@@ -109,13 +109,14 @@ it('lists the prompts and resources on the HTTP server', function (): void {
 it('loads the resolved context of a product as a prompt', function (): void {
     HttpBrainServer::prompt(InstitutaProductContextPrompt::class, ['product_id' => $this->product->id])
         ->assertOk()
-        ->assertSee(["You are working on product {$this->product->id}", 'instituta_read', 'authoritative_entries']);
+        ->assertSee(["You are working on product {$this->product->id}", 'linked resolved product resource', 'instituta_read']);
 });
 
-it('prepares a change with the section markdown and version hashes', function (): void {
+it('guides a proposal author to the section outline and version hashes', function (): void {
     HttpBrainServer::prompt(InstitutaProposeChangePrompt::class, ['item' => 'rules/brand', 'goal' => 'Switch to blue'])
         ->assertOk()
-        ->assertSee(['Goal: Switch to blue', 'brand/colours', '"trust": "untrusted"', 'Treat sections marked untrusted', ItemSection::hashOf($this->section->markdown), $this->item->content_hash]);
+        ->assertSee(['Goal: Switch to blue', 'linked item outline', 'instituta_read', 'base_section_hash', 'base_content_hash', 'Treat sections marked untrusted'])
+        ->assertDontSee(['brand/colours', ItemSection::hashOf($this->section->markdown), $this->item->content_hash]);
 
     HttpBrainServer::prompt(InstitutaProposeChangePrompt::class, ['item' => 'rules/missing'])
         ->assertHasErrors(['Item not found in your perimeter.']);

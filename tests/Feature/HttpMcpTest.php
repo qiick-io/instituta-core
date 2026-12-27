@@ -79,7 +79,7 @@ function mcpHttpCall(string $plainKey, string $method, array $parameters): TestR
         'jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters], [...mcpHeaders(), 'Authorization' => 'Bearer '.$plainKey]);
 }
 
-it('keeps indexed text out of user-role prompt messages', function (): void {
+it('links to authorised resources without putting indexed text in prompt messages', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
     $product = $seed['product'];
@@ -90,19 +90,21 @@ it('keeps indexed text out of user-role prompt messages', function (): void {
         'resolution_key' => 'workshop.reference',
         'summary' => 'Workshop reference marker',
     ]);
-    ItemSection::factory()->for($item)->create(['markdown' => 'Workshop reference marker']);
+    ItemSection::factory()->for($item)->create(['heading' => 'Workshop reference marker', 'markdown' => 'Workshop reference marker']);
 
     foreach ([
-        'instituta_product_context' => ['product_id' => $product->id],
-        'instituta_propose_change' => ['item' => $item->id],
-    ] as $name => $arguments) {
+        'instituta_product_context' => [['product_id' => $product->id, 'area' => 'support'], 'instituta://products/'.$product->id.'/resolved'],
+        'instituta_propose_change' => [['item' => $item->id], 'instituta://items/'.$item->id.'/outline'],
+    ] as $name => [$arguments, $uri]) {
         $messages = mcpHttpCall($seed['plain'], 'prompts/get', ['name' => $name, 'arguments' => $arguments])
-            ->assertOk()->assertJsonPath('result.messages.0.role', 'user')->assertJsonPath('result.messages.1.role', 'assistant')
+            ->assertOk()->assertJsonCount(2, 'result.messages')->assertJsonPath('result.messages.0.role', 'user')
+            ->assertJsonPath('result.messages.1.content.type', 'resource_link')->assertJsonPath('result.messages.1.content.uri', $uri)
             ->json('result.messages');
-        expect($messages[0]['content']['text'])->not->toContain('Workshop reference marker')
-            ->and($messages[1]['content']['text'])->toContain('Workshop reference marker', '"trust": "untrusted"');
+        expect(json_encode($messages, JSON_THROW_ON_ERROR))->not->toContain('Workshop reference marker');
+        $resource = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => $uri])->assertOk()->json('result.contents.0.text');
+        expect($resource)->toContain('Workshop reference marker', '"trust":"untrusted"');
         if ($name === 'instituta_product_context') {
-            expect(json_decode($messages[1]['content']['text'], true, flags: JSON_THROW_ON_ERROR)['untrusted_references'][0]['authority'])
+            expect(json_decode($resource, true, flags: JSON_THROW_ON_ERROR)['entries'][0]['authority'])
                 ->toBe('evidence');
         }
     }

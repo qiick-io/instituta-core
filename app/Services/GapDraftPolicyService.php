@@ -96,6 +96,7 @@ final readonly class GapDraftPolicyService
         }
 
         $this->screening->assertSafe(array_column($citations, 'quote'));
+        $isNativeOnly = self::isNativeOnly($source->organisation_id);
         $hasIndependentEvidence = false;
         $checked = [];
 
@@ -121,7 +122,7 @@ final readonly class GapDraftPolicyService
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A cited item has a narrower audience than the draft. Choose another target or record the gap as unanswered.');
             }
 
-            $hasIndependentEvidence = $hasIndependentEvidence || $this->isIndependentEvidence($item, $proposal);
+            $hasIndependentEvidence = $hasIndependentEvidence || $this->isIndependentEvidence($item, $proposal, $isNativeOnly);
 
             $checked[] = (new ProposalCitation)->forceFill([
                 'organisation_id' => $item->organisation_id,
@@ -143,18 +144,32 @@ final readonly class GapDraftPolicyService
     }
 
     /** A task record and the draft's target can provide context but cannot establish its answer. */
-    private function isIndependentEvidence(Item $item, Proposal $proposal): bool
+    private function isIndependentEvidence(Item $item, Proposal $proposal, bool $isNativeOnly): bool
     {
         return ($item->source_id !== $proposal->source_id || $item->path !== $proposal->path)
-            && self::canSupportDraft($item);
+            && self::canSupportDraft($item, $isNativeOnly);
+    }
+
+    public static function isNativeOnly(?string $organisationId): bool
+    {
+        return $organisationId !== null && ! Source::query()->useWritePdo()->where('organisation_id', $organisationId)
+            ->where('provider', '<>', SourceProviderEnum::Native)->exists();
     }
 
     /** Whether a cited item could count as independent evidence before choosing the draft target. */
-    public static function canSupportDraft(Item $item): bool
+    public static function canSupportDraft(Item $item, bool $isNativeOnly): bool
     {
+        $hasReferenceTrust = $item->trust_level->cappedBy($item->source->trust_level ?? TrustLevelEnum::Untrusted) !== TrustLevelEnum::Untrusted;
+
+        // Native-only stores can still submit independent native notes to the existing signed-in review.
+        // A previously trusted item on a demoted source does not qualify as a default-untrusted note.
+        $isNativeNote = $isNativeOnly && $item->source?->provider === SourceProviderEnum::Native
+            && $item->trust_level === TrustLevelEnum::Untrusted && ! SectionRetrievalService::isRule($item)
+            && in_array($item->type, ['note', 'reference'], true);
+
         return ! AgentLessonService::isReservedPath($item->path)
             && ! AgentLessonTaskRecordService::isTaskRecordPath($item->path)
-            && $item->trust_level->cappedBy($item->source->trust_level ?? TrustLevelEnum::Untrusted) !== TrustLevelEnum::Untrusted;
+            && ($hasReferenceTrust || $isNativeNote);
     }
 
     /**
@@ -226,9 +241,10 @@ final readonly class GapDraftPolicyService
         // Lock the rows, which an aggregate cannot do on PostgreSQL.
         $live = Item::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id)->whereKey($citedIds)
             ->with('source')->sharedLock()->get();
+        $isNativeOnly = self::isNativeOnly($proposal->organisation_id);
 
         return $live->count() === count(array_unique($citedIds))
-            && $live->contains(fn (Item $item): bool => $this->isIndependentEvidence($item, $proposal));
+            && $live->contains(fn (Item $item): bool => $this->isIndependentEvidence($item, $proposal, $isNativeOnly));
     }
 
     public static function isGapDraft(Proposal $proposal): bool
