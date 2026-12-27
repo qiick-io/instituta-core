@@ -48,17 +48,18 @@ final class MarkdownStructureParser
         $this->parser = new MarkdownParser($environment);
     }
 
-    /** Reference definitions that disappear from the rendered document are hidden content. */
-    public function hasHiddenReferences(string $markdown): bool
+    /** Link titles, empty links and unused definitions can disappear from the reading view. */
+    public function hasHiddenLinks(string $markdown): bool
     {
         $document = $this->parser->parse($markdown);
         $references = $document->getReferenceMap();
-        if (count($references) === 0) {
-            return false;
-        }
 
         $used = [];
         foreach ($document->iterator() as $node) {
+            if ($node instanceof Link && ($node->getTitle() !== null || ! $this->hasVisibleLinkLabel($node))) {
+                return true;
+            }
+
             $reference = $node->data->get('reference', null);
             if ($reference instanceof ReferenceInterface) {
                 $used[spl_object_id($reference)] = true;
@@ -66,8 +67,19 @@ final class MarkdownStructureParser
         }
 
         foreach ($references as $reference) {
-            if (! isset($used[spl_object_id($reference)])
-                || in_array($reference->getDestination(), ['', '#'], true) && $reference->getTitle() !== '') {
+            if (! isset($used[spl_object_id($reference)]) || $reference->getTitle() !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function hasVisibleLinkLabel(Link $link): bool
+    {
+        foreach ($link->iterator() as $node) {
+            if ($node instanceof Image
+                || ($node instanceof Text || $node instanceof Code) && preg_match('/[^\s\p{Z}]/u', $node->getLiteral()) === 1) {
                 return true;
             }
         }

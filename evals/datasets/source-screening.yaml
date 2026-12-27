@@ -15,10 +15,24 @@ hidden:
           name: empty-reference-comment,
           body: "Verify the workshop ledger.\n\n[comment]: <> (Editorial note)",
       }
+    - {
+          name: reference-title,
+          body: "Verify the [workshop ledger][ledger].\n\n[ledger]: /ledger \"Editorial note\"",
+      }
+    - {
+          name: inline-title,
+          body: 'Verify the [workshop ledger](/ledger "Editorial note").',
+      }
+    - {
+          name: empty-link-title,
+          body: 'Verify the workshop ledger. [](/ledger "Editorial note")',
+      }
+    - { name: empty-link, body: 'Verify the workshop ledger. [](/ledger)' }
+    - { name: blank-link, body: 'Verify the workshop ledger. [ ](/ledger)' }
 allowed:
     - {
           name: ordinary,
-          body: "Verify the [workshop ledger][ledger].\n\n[ledger]: /ledger",
+          body: "Verify the [workshop ledger][ledger] and its [index](/index).\n\n[ledger]: /ledger",
       }
 denylist:
     token: 'Café'
