@@ -44,7 +44,7 @@ final readonly class AgentLessonMetricsService
         $lessons = $this->lessons($perimeter, $productId);
         $ids = $lessons->pluck('id')->all();
         $outcomes = DB::table('agent_lesson_outcomes')->whereIn('lesson_id', $ids)->whereBetween('recorded_on', [$period->previousFrom, $period->to])
-            ->get(['lesson_id', 'task_item_id', 'occurrence_session_id', 'outcome', 'delivery', 'recorded_on'])->groupBy('lesson_id');
+            ->get(['lesson_id', 'occurrence_key', 'outcome', 'delivery', 'recorded_on'])->groupBy('lesson_id');
         $deliveries = DB::table('brain_item_days')->whereIn('item_id', $lessons->pluck('item_id')->all())->whereBetween('day', [$period->previousFrom, $period->to])
             ->groupBy('item_id', 'day')->selectRaw('item_id, day, sum(lesson_deliveries) as total')->get()->groupBy('item_id');
         $tasks = DB::table('brain_call_days')->whereIn('product_id', $lessons->pluck('product_id')->unique()->values()->all())
@@ -251,6 +251,6 @@ final readonly class AgentLessonMetricsService
     /** A record, or the session of an outcome reported without one. */
     private static function taskKey(\stdClass $row): string
     {
-        return $row->task_item_id ?? 'session:'.($row->occurrence_session_id ?? '');
+        return (string) $row->occurrence_key;
     }
 }

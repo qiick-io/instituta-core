@@ -955,7 +955,7 @@ it('measures repeat errors, useful recalls and graduation in the lessons view of
         ->and($answer['lessons'])->toHaveCount(1)->and($answer['lessons'][0]['lesson_id'])->toBe($lesson->id)->and($answer['next_cursor'])->toBeNull();
     // No lesson text, person, credential or session leaves the view.
     expect(json_encode($answer))->not->toContain($lesson->takeaway)->not->toContain($this->principal->id)
-        ->not->toContain((string) DB::table('agent_lesson_outcomes')->whereNotNull('occurrence_session_id')->value('occurrence_session_id'));
+        ->not->toContain((string) DB::table('agent_lesson_outcomes')->whereNull('task_item_id')->value('occurrence_key'));
 
     // From 20 tasks the rate is shown per 100 tasks, summed over the period.
     measuredTasks(1, 30);
