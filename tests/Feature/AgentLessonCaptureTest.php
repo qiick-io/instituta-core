@@ -449,6 +449,17 @@ it('distinguishes an empty lesson publication from an unrelated task for an unre
     lessonContext($task, $key)->assertJsonPath('result.structuredContent.lessons_reason', 'none_matched');
 });
 
+it('does not match a lesson on the product name or slug alone', function (): void {
+    $this->product->forceFill(['name' => 'Loyalty Portal', 'slug' => 'loyalty-portal'])->save();
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    approveLessonForRecall(['situation' => 'Running a schema migration for the loyalty portal.']);
+
+    lessonContext(['q' => 'Prepare a migration for the Loyalty Portal'])
+        ->assertJsonPath('result.structuredContent.lessons_reason', 'none_matched');
+    lessonContext(['q' => 'Prepare a schema migration for the Loyalty Portal'])
+        ->assertJsonCount(1, 'result.structuredContent.lessons');
+});
+
 it('invalidates an open review when a pinned task record changes after preview', function (): void {
     $proposalId = lessonMcp(lessonArguments())->json('result.structuredContent.id');
     lessonReviewSession();
