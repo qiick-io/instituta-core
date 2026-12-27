@@ -48,6 +48,7 @@ use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
@@ -292,12 +293,48 @@ it('binds a session to a task record that another session counted first', functi
         ->and(app(AgentLessonCaseService::class)->history($lesson)['helped'])->toBe(1);
 });
 
-it('creates the session outcome tables idempotently and keeps reports on rollback', function (): void {
-    $migration = require database_path('migrations/2026_12_27_120000_create_agent_lesson_session_outcomes_table.php');
-    // A retry after a partial failure continues.
+it('completes session outcome tables an interrupted run left and keeps reports on rollback', function (): void {
+    $migration = require database_path('migrations/2026_12_27_140000_create_agent_lesson_session_outcomes_table.php');
+    // As MySQL leaves them when a run stops after CREATE TABLE: no foreign keys, no indexes, a missing column.
+    Schema::drop('agent_lesson_session_records');
+    Schema::drop('agent_lesson_session_outcomes');
+    Schema::create('agent_lesson_session_outcomes', function (Blueprint $table): void {
+        $table->uuid('lesson_id');
+        $table->char('session_key', 64);
+        $table->string('outcome', 16);
+        $table->string('delivery', 24);
+        $table->char('operator_key', 64)->nullable();
+        $table->date('recorded_on');
+        $table->date('counted_on')->nullable();
+        $table->uuid('agent_session_id')->nullable();
+        $table->primary(['lesson_id', 'session_key', 'outcome']);
+    });
+    Schema::create('agent_lesson_session_records', function (Blueprint $table): void {
+        $table->uuid('lesson_id');
+        $table->char('session_key', 64);
+        $table->primary(['lesson_id', 'session_key']);
+    });
+    $migration->up();
+    $foreignKeys = fn (string $table): array => collect(Schema::getForeignKeys($table))
+        ->mapWithKeys(fn (array $foreign): array => [$foreign['columns'][0] => $foreign['foreign_table'].':'.$foreign['on_delete']])->sortKeys()->all();
+    expect($foreignKeys('agent_lesson_session_outcomes'))->toBe(['agent_session_id' => 'agent_sessions:set null', 'lesson_id' => 'agent_lessons:cascade'])
+        ->and($foreignKeys('agent_lesson_session_records'))->toBe(['lesson_id' => 'agent_lessons:cascade', 'task_item_id' => 'items:cascade'])
+        ->and(Schema::hasIndex('agent_lesson_session_outcomes', ['agent_session_id']))->toBeTrue()
+        ->and(Schema::hasIndex('agent_lesson_session_records', ['task_item_id']))->toBeTrue();
+    // A second run changes nothing.
+    $migration->up();
+
+    // A foreign key that would keep a row its parent's deletion must remove stops the migration.
+    Schema::drop('agent_lesson_session_records');
+    Schema::create('agent_lesson_session_records', function (Blueprint $table): void {
+        $table->uuid('lesson_id');
+        $table->char('session_key', 64);
+        $table->foreignUuid('task_item_id')->constrained('items')->restrictOnDelete();
+        $table->primary(['lesson_id', 'session_key']);
+    });
+    expect(fn () => $migration->up())->toThrow(RuntimeException::class, 'does not cascade on delete');
     Schema::drop('agent_lesson_session_records');
     $migration->up();
-    expect(Schema::hasTable('agent_lesson_session_records'))->toBeTrue();
 
     $lesson = endingLesson();
     $session = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');

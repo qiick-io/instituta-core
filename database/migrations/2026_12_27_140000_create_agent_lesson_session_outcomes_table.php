@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\ResumableSchemaService;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -9,8 +10,8 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Outcomes reported on a context session without a task record, in their own tables. agent_lesson_outcomes is
- * not touched, so the previous release keeps writing it and no lock is taken on it. Each step is idempotent,
- * so a retry after a partial failure continues where it stopped.
+ * not touched, so the previous release keeps writing it and no lock is taken on it. A retry after a partial failure
+ * completes what is missing through ResumableSchemaService.
  */
 return new class extends Migration
 {
@@ -50,6 +51,21 @@ return new class extends Migration
                 $table->primary(['lesson_id', 'session_key', 'outcome']);
             });
         }
+        // MySQL commits each step on its own, so a retry completes what an interrupted run left out.
+        $schema = app(ResumableSchemaService::class);
+        $table = 'agent_lesson_session_outcomes';
+        $schema->column($table, 'lesson_id', static fn (Blueprint $blueprint) => $blueprint->uuid('lesson_id'));
+        $schema->column($table, 'session_key', static fn (Blueprint $blueprint) => $blueprint->char('session_key', 64));
+        $schema->column($table, 'outcome', static fn (Blueprint $blueprint) => $blueprint->string('outcome', 16));
+        $schema->column($table, 'delivery', static fn (Blueprint $blueprint) => $blueprint->string('delivery', 24));
+        $schema->column($table, 'operator_key', static fn (Blueprint $blueprint) => $blueprint->char('operator_key', 64)->nullable());
+        $schema->column($table, 'recorded_on', static fn (Blueprint $blueprint) => $blueprint->date('recorded_on'));
+        $schema->column($table, 'counted_on', static fn (Blueprint $blueprint) => $blueprint->date('counted_on')->nullable());
+        $schema->column($table, 'agent_session_id', static fn (Blueprint $blueprint) => $blueprint->uuid('agent_session_id')->nullable());
+        $schema->primary($table, ['lesson_id', 'session_key', 'outcome']);
+        $schema->index($table, ['agent_session_id']);
+        $schema->cascadingForeign($table, 'lesson_id', 'agent_lessons');
+        $schema->nullingForeign($table, 'agent_session_id', 'agent_sessions');
 
         // The task record a session reported, so its session reports count once with it.
         if (! Schema::hasTable('agent_lesson_session_records')) {
@@ -60,6 +76,14 @@ return new class extends Migration
                 $table->primary(['lesson_id', 'session_key']);
             });
         }
+        $table = 'agent_lesson_session_records';
+        $schema->column($table, 'lesson_id', static fn (Blueprint $blueprint) => $blueprint->uuid('lesson_id'));
+        $schema->column($table, 'session_key', static fn (Blueprint $blueprint) => $blueprint->char('session_key', 64));
+        $schema->column($table, 'task_item_id', static fn (Blueprint $blueprint) => $blueprint->uuid('task_item_id'));
+        $schema->primary($table, ['lesson_id', 'session_key']);
+        $schema->index($table, ['task_item_id']);
+        $schema->cascadingForeign($table, 'lesson_id', 'agent_lessons');
+        $schema->cascadingForeign($table, 'task_item_id', 'items');
     }
 
     /** Forward-only once it holds reports: rolling back must not delete what agents reported. */
