@@ -306,7 +306,13 @@ it('counts a submission with the text of an approved lesson as a repeat after ap
         ->and($lesson->refresh()->approved_at?->toIso8601String())->toBe($approvedAt);
     endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
 
-    // A later report of the same repeat tells what came first.
+    // Another session that also received the lesson cannot tell what came first in this task.
+    $elsewhere = endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)
+        ->json('result.structuredContent.session');
+    endingReport($lesson, $deliveredTask, ['session' => $elsewhere, 'was_delivered_first' => true])->assertJsonPath('result.structuredContent.status', 'already_counted');
+    expect(DB::table('agent_lesson_outcomes')->where('task_item_id', $deliveredTask)->first(['delivery', 'agent_session_id']))
+        ->toEqual((object) ['delivery' => 'unknown', 'agent_session_id' => $delivered]);
+    // A later report of the same repeat from its own session tells what came first.
     endingReport($lesson, $deliveredTask, ['session' => $delivered, 'was_delivered_first' => true])->assertJsonPath('result.structuredContent.status', 'already_counted');
     expect(DB::table('agent_lesson_outcomes')->where('task_item_id', $deliveredTask)->value('delivery'))->toBe('delivered_before');
 
