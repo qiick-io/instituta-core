@@ -1000,11 +1000,38 @@ it('measures repeat errors, useful recalls and graduation in the lessons view of
     // The dashboard reads the same numbers as a key with the owner's access.
     $answer = endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14], endingKey($this->principal, ['maxVisibility' => VisibilityEnum::Restricted]))
         ->json('result.structuredContent');
-    expect($answer['current']['repeat_errors']['counted'])->toBe(3);
+    // The two repeats without a session are younger than the retention cutoff: their session was invalidated, not aged out.
+    expect($answer['current']['repeat_errors']['counted'])->toBe(1);
     endingSession();
     $this->get(route('dashboard.value', ['period' => 14]))->assertOk()->assertInertia(fn (Assert $page) => $page
         ->loadDeferredProps(fn (Assert $deferred) => $deferred->where('lessonImpact.current', $answer['current'])->where('lessonImpact.previous', $answer['previous'])
             ->where('lessonImpact.lessons', $answer['lessons'])));
+});
+
+it('counts a repeat without a session only once its session aged out, and reads in one snapshot', function (): void {
+    $this->travelTo(now('UTC')->subDays(60));
+    $lesson = endingLesson();
+    $this->travelBack();
+    $restricted = endingKey($this->principal, ['maxVisibility' => VisibilityEnum::Restricted]);
+    measuredTasks(40, 20);
+    measuredTasks(1, 20);
+    // Pruned before the retention cutoff: an invalidated session. Pruned by age: older than the cutoff.
+    measuredCases($lesson, 2, 1, isRepeat: true);
+    measuredCases($lesson, 40, 1, isRepeat: true);
+
+    $levels = [];
+    $outside = DB::transactionLevel();
+    DB::listen(function ($query) use (&$levels): void {
+        foreach (['brain_call_days', 'contract_calls', 'agent_lesson_outcomes'] as $table) {
+            if (str_contains($query->sql, '"'.$table.'"') || str_contains($query->sql, '`'.$table.'`')) {
+                $levels[$table][] = DB::transactionLevel();
+            }
+        }
+    });
+    $errors = endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 90], $restricted)->json('result.structuredContent.current.repeat_errors');
+    expect(Arr::only($errors, ['count', 'counted', 'tasks']))->toBe(['count' => 2, 'counted' => 1, 'tasks' => 40])
+        // The totals, the rollup marks and the repeats come from one transaction.
+        ->and(collect($levels)->flatten()->unique()->all())->toBe([$outside + 1])->and(array_keys($levels))->toContain('brain_call_days', 'agent_lesson_outcomes');
 });
 
 it('counts as graduated only a lesson that met readiness before it ended', function (): void {

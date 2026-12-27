@@ -12,6 +12,7 @@ use App\Enums\AgentLessonEndingEnum;
 use App\Enums\AgentLessonOutcomeEnum;
 use App\Enums\BrainResultKindEnum;
 use App\Models\AgentLesson;
+use App\Models\AgentSession;
 use App\Models\Item;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -54,6 +55,22 @@ final readonly class AgentLessonMetricsService
      * @return array{period: array{from: string, to: string, days: int}, previous_period: array{from: string, to: string, days: int}, measured_since: string|null, current: Window, previous: Window, lessons: list<LessonRow>, next_cursor: string|null}
      */
     public function metrics(PerimeterData $perimeter, ?User $reviewer, StatsPeriodData $period, ?string $productId, int $offset = 0): array
+    {
+        // One snapshot: an hourly rollup between the reads of the totals and of rolled_up_at would let in a repeat without its task.
+        return DB::transaction(function () use ($perimeter, $reviewer, $period, $productId, $offset): array {
+            // PostgreSQL takes a new snapshot per statement by default. MySQL repeats its first read already.
+            if (DB::connection()->getDriverName() === 'pgsql' && DB::transactionLevel() === 1) {
+                DB::statement('set transaction isolation level repeatable read');
+            }
+
+            return $this->measure($perimeter, $reviewer, $period, $productId, $offset);
+        });
+    }
+
+    /**
+     * @return array{period: array{from: string, to: string, days: int}, previous_period: array{from: string, to: string, days: int}, measured_since: string|null, current: Window, previous: Window, lessons: list<LessonRow>, next_cursor: string|null}
+     */
+    private function measure(PerimeterData $perimeter, ?User $reviewer, StatsPeriodData $period, ?string $productId, int $offset): array
     {
         $lessons = $this->lessons($perimeter, $productId);
         $ids = $lessons->pluck('id')->all();
@@ -178,8 +195,8 @@ final readonly class AgentLessonMetricsService
 
     /**
      * Whether a repeat's own task is in the totals this reader's denominator holds: rolled up, and at a
-     * visibility level the usage view lets the reader count. A repeat whose session expired keeps no link
-     * to its call: it counts only for a reader whose totals have no level filter, as its rollup is long done.
+     * visibility level the usage view lets the reader count. A repeat whose session was pruned keeps no link
+     * to its call: it counts only for a reader whose totals have no level filter, and only after the retention cutoff.
      *
      * @param  Collection<int, \stdClass>  $outcomes
      * @return \Closure(\stdClass): bool
@@ -197,7 +214,13 @@ final readonly class AgentLessonMetricsService
                     ->where(static fn ($kind) => $kind->whereNull('result_kind')->orWhereNotIn('result_kind', [BrainResultKindEnum::Governing->value, BrainResultKindEnum::Evidence->value])))))
             ->pluck('agent_session_id')->flip()->all();
 
-        return static fn (\stdClass $row): bool => $row->agent_session_id === null ? $isUnfiltered : isset($countable[$row->agent_session_id]);
+        // A session pruned before the retention cutoff left its rollup long done. One gone sooner was invalidated,
+        // and nothing proves its task reached the totals, so its repeat stays out.
+        $retainedFrom = AgentSession::retentionCutoff()->toDateString();
+
+        return static fn (\stdClass $row): bool => $row->agent_session_id === null
+            ? $isUnfiltered && (string) $row->counted_on < $retainedFrom
+            : isset($countable[$row->agent_session_id]);
     }
 
     /** @param Collection<int, \stdClass>|null $tasks */
