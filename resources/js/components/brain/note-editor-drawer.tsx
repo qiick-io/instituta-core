@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
 import { FormFooterActions } from '@/components/form-footer-actions';
 import {
@@ -55,6 +55,8 @@ export function NoteEditorDrawer({
     const { t } = useTranslation();
     const { onOpenAutoFocus, onCloseAutoFocus } = useReturnFocus();
     const form = useForm({ title: '', body: '' });
+    // The scope this page shows: the server refuses the save if another tab switched it.
+    const scopeId = usePage().props.instituta?.perimeter?.scope_id;
     // The server reports a refused path (a note with this title exists) under its own key.
     const errors: Partial<Record<string, string>> = form.errors;
     const error = errors.body ?? errors.path;
@@ -94,6 +96,7 @@ export function NoteEditorDrawer({
                                 form.transform((data) => ({
                                     action: 'create',
                                     target: 'native',
+                                    scope_id: scopeId,
                                     title: data.title.trim(),
                                     path: notePath(data.title),
                                     body: data.body,

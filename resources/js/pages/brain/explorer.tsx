@@ -135,8 +135,11 @@ export default function BrainExplorer({
     const [proposeTarget, setProposeTarget] =
         useState<ProposeChangeTarget | null>(null);
     const [isReplaceOpen, setIsReplaceOpen] = useState(false);
-    // Only native items have revisions, and only they can take a replacement file (#343).
-    const nativeRevisionId = item?.citation.revision_id;
+    // Only native items have revisions. An upload keeps the item's trust, so the server only replaces Evidence only ones.
+    const nativeRevisionId =
+        item?.trust_level === 'untrusted'
+            ? item.citation.revision_id
+            : undefined;
 
     const breadcrumbs = [
         { title: t('brain.nav.explorer'), href: explorerIndex.url() },

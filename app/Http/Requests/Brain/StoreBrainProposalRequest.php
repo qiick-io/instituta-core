@@ -27,6 +27,8 @@ class StoreBrainProposalRequest extends ProposeBrainChangeRequest
             'title' => ['required', 'string', 'max:255'],
             // The gap report this proposal answers (#229): stored proposals close it.
             'gap_report_id' => ['nullable', 'string', 'uuid'],
+            // The scope the editor showed; a switch in another tab must not move the note.
+            'scope_id' => ['nullable', 'string', 'uuid'],
         ];
     }
 }

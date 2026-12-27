@@ -45,6 +45,7 @@ final class BrainReadingService
             'summary' => $item->summary,
             'area' => $item->area,
             'type' => $item->type,
+            'trust_level' => $item->trust_level->value,
             'visibility' => $item->visibility->value,
             'has_personal_data' => $item->hasPersonalData(),
             'path' => $item->path,

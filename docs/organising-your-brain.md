@@ -146,12 +146,12 @@ In **Settings → Sources**, choose **Add source → Upload files** and drop Mar
 
 ## Writing notes
 
-Choose **Add source → New note** to write a note in Markdown in the native store of the scope you are working in. **Preview** shows it as the reading view will. Headings become sections that agents can cite, and agents use the note as **Evidence only** until someone with trust permission changes it. Saving follows the scope's publishing rule, like an upload.
+Choose **Add source → New note** to write a note in Markdown in the native store of the scope you are working in. **Preview** shows it as the reading view will. If you switch to another client or product in another tab, the save is refused and your text stays in the editor. Headings become sections that agents can cite, and agents use the note as **Evidence only** until someone with trust permission changes it. Saving follows the scope's publishing rule, like an upload.
 
 To change a native note or document, open it in the **Explorer**:
 
 - **Propose change** opens the same editor with the current text. If someone else changed the note in the meantime, the save is refused with a message and your text stays in the editor: copy it, reopen the note and apply your change again.
-- **Replace with a file** uploads a Markdown or text file as a new revision. The title stays, and the earlier revision stays in the history.
+- **Replace with a file** uploads a Markdown or text file as a new revision. The title stays, and the earlier revision stays in the history. It is offered only for **Evidence only** documents: uploaded text never replaces a document that agents treat as a rule or reference.
 
 ## Reviewing changes
 
