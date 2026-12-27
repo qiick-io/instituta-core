@@ -2170,9 +2170,13 @@ final class IndexedContractService
         foreach ($resolved as $key => $entry) {
             $claims = $policyClaims[$key][$entry['_policy_layer']] ?? [];
             $distinctClaims = [];
+            $projectableCopy = null;
             if (count($claims) > 1) {
                 foreach ($claims as [$item, $claim]) {
                     $distinctClaims[$this->policyClaimFingerprint($item)] = $claim;
+                    if (SectionRetrievalService::canProjectWholeRule($item)) {
+                        $projectableCopy = $claim;
+                    }
                 }
             }
             if (count($distinctClaims) > 1) {
@@ -2182,6 +2186,12 @@ final class IndexedContractService
                 }
 
                 continue;
+            }
+
+            // A generated mirror cannot supply a whole rule, so retain its equivalent canonical copy.
+            if ($projectableCopy !== null && $entry['_can_override']
+                && ! SectionRetrievalService::canProjectWholeRule($claims[$entry['origin']['source']][0])) {
+                $entry = [...$entry, ...$projectableCopy];
             }
 
             $hasProductPolicy = $entry['policy_scope'] === 'product' && $entry['_can_override'];
@@ -2210,9 +2220,11 @@ final class IndexedContractService
             $item->type, $item->organisation_id, $item->company_id, $item->product_id,
             $item->visibility->value, $item->area, SectionRetrievalService::declaredProduct($item),
             $item->severity?->value, $item->applies_to, $this->validity($item),
-            SectionRetrievalService::ruleStatement($item), SectionRetrievalService::canProjectWholeRule($item),
+            SectionRetrievalService::ruleStatement($item),
             $item->sections->sortBy('position')->values()->map(static fn (ItemSection $section): array => [
-                $section->heading, $section->level, $section->markdown ?? $section->body,
+                $section->heading,
+                $section->level,
+                Str::chopStart(str_replace(["\r\n", "\r"], "\n", $section->markdown ?? $section->body), "<!-- Generated from the canonical rule. -->\n\n"),
             ])->all(),
         ]));
     }

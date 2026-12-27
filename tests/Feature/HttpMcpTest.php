@@ -487,6 +487,12 @@ it('collapses identical same-layer policies and detects different bodies', funct
         ->assertJsonPath('result.isError', false)->assertJsonCount(1, 'result.structuredContent.rules');
     exportRulesOverMcp($seed['plain'], ['product_id' => $productId])->assertJsonPath('result.structuredContent.rule_count', 1);
 
+    $second->update(['frontmatter' => ['canonical_key' => $first->stable_key]]);
+    $sections[1]->update(['markdown' => "<!-- Generated from the canonical rule. -->\n\n".$first->summary]);
+    $reply = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => $uri])->assertOk()->json('result.contents.0.text');
+    expect(array_column(json_decode($reply, true, flags: JSON_THROW_ON_ERROR)['entries'], 'id'))->toBe([$first->id]);
+    exportRulesOverMcp($seed['plain'], ['product_id' => $productId])->assertJsonPath('result.structuredContent.rule_count', 1);
+
     $sections[1]->update(['body' => 'Inspect the workshop clock in the afternoon.', 'markdown' => 'Inspect the workshop clock in the afternoon.']);
     $reply = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://products/'.$productId.'/resolved'])->assertOk()
         ->json('result.contents.0.text');
