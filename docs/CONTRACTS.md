@@ -608,7 +608,7 @@ Every call writes an activity entry with the tool, view, outcome, credential and
 
 Every credential with `brain:read` can ask how much the brain is used. MCP over HTTP only.
 
-It takes `view` (`usage` or `items`), `period_days` (7, 14, 30 or 90, default 14) and an optional `product_id`. `view: usage` returns `period`, `previous_period`, `measured_since` and `metrics`. Each metric has `key`, `value`, `previous`, `unit`, `numerator`, `denominator`, `status` and a one-line `definition`.
+It takes `view` (`usage`, `items` or `lessons`), `period_days` (7, 14, 30 or 90, default 14), an optional `product_id` and, for `lessons` only, `cursor`. `view: usage` returns `period`, `previous_period`, `measured_since` and `metrics`. Each metric has `key`, `value`, `previous`, `unit`, `numerator`, `denominator`, `status` and a one-line `definition`.
 
 - Metrics: `context_calls`, `search_calls`, `read_calls`, `tasks`, `governing_context_share` and `empty_context_share`.
 - The numbers come from daily totals that hold no person, key or client name. They update every hour. Calls of this tool do not count.
@@ -617,6 +617,14 @@ It takes `view` (`usage` or `items`), `period_days` (7, 14, 30 or 90, default 14
 - An unknown or inaccessible `product_id` returns `validation_failed`, as in search and context.
 
 `view: items` returns `period`, `measured_since` (the first recorded exact read of a visible item) and `first_omission_on` (the first recorded omission of a visible item). Its three lists hold up to 20 items each. A product selector limits the lists to items stored in that product. Each item must be readable by the current connection.
+
+`view: lessons` says whether lessons work, for any kind of work. It returns `period`, `previous_period`, `measured_since` (the first approval of a listed lesson), `current` and `previous`, then `lessons` and `next_cursor`. Each period holds:
+
+- `repeat_errors`: `count`, distinct tasks after the approval date that repeated the mistake of a lesson (a case merged into it or a `repeated` report, one task once), `tasks` of the lessons' products and activities, `rate` per 100 tasks, and `insufficient_data`. Overall it sums counts over summed tasks, never an average of rates.
+- `recalls`: `deliveries`, and the outcomes reported in tasks that received a lesson, each kept apart: `helped`, `applied`, and `not_helped` with `total`, `not_helped`, `repeated` and `new_mistake`. `useful_share` is the percent of tasks with an outcome that were helped or applied, `reported_share` the percent of deliveries with an outcome.
+- `graduation`: lessons that became `ready_to_end` in the period (third case and a better result), how many ended by a rule (`covered_by_rule`) or a fixed cause (`fixed_at_source`), `ended_share` of those that ended within 30 days among the ones that ended in time or whose 30 days passed, and `median_days` to the ending.
+
+A rate or share needs 20 tasks, or 20 deliveries for `reported_share`, and is null below. `lessons` holds up to 50 lessons per page, the most repeat errors first, each with `lesson_id`, `activity_type`, `outcome_kind`, `repeat_errors` and `recalls` for the current period. Send `next_cursor` as `cursor` for the next page. The view returns no person, credential or session identifier and no lesson text: open a lesson by its ID with `instituta_read`. It lists only approved lessons whose text and evidence the credential can read. Repeat errors are reported cases, so they move with how often agents report. The Value tab of the dashboard shows the same numbers.
 
 - `most_read` ranks `{id, title, count}` by whole-item and section reads during the period.
 - `never_read` lists `{id, title}` for active items that predate the period and have no reads in retained history. The list is null if the whole period was not measured.

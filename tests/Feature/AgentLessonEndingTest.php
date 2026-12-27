@@ -922,6 +922,64 @@ function endingReviews(array $arguments, string $key): array
     return $response->json('result.structuredContent');
 }
 
+it('measures repeat errors, useful recalls and graduation in the lessons view of instituta_stats', function (): void {
+    $this->travelTo(now('UTC')->subDays(40));
+    $lesson = endingLesson();
+    $this->travelBack();
+    $stats = function (array $arguments = []): array {
+        $response = endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14, ...$arguments]);
+        McpOutputSchemaAssertions::fromDiscovery(test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list', 'params' => new stdClass],
+            ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.test()->plain]))->assertOutput('instituta_stats', $response);
+
+        return $response->json('result.structuredContent');
+    };
+
+    // Two repeats now, one in the previous period, and a draft case from before approval that counts in neither.
+    measuredCases($lesson, 2, 2, isRepeat: true);
+    measuredCases($lesson, 20, 1, isRepeat: true);
+    measuredCases($lesson, 45, 1, isRepeat: false);
+    // One task in a session reports helped, another applied, a third did not fit.
+    foreach (['helped', 'applied', 'not_helped'] as $outcome) {
+        $session = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');
+        endingMcp('instituta_feedback', ['kind' => 'lesson_outcome', 'lesson' => [
+            'lesson_id' => $lesson->id, 'outcome' => $outcome, 'session' => $session, 'was_delivered_first' => true,
+        ]])->assertJsonPath('result.structuredContent.status', 'recorded');
+    }
+
+    $answer = $stats();
+    expect($answer['current']['repeat_errors'])->toBe(['count' => 2, 'tasks' => 0, 'rate' => null, 'insufficient_data' => true])
+        ->and($answer['previous']['repeat_errors']['count'])->toBe(1)
+        ->and(Arr::only($answer['current']['recalls'], ['deliveries', 'helped', 'applied', 'tasks_with_outcome', 'useful_tasks', 'useful_share']))
+        ->toBe(['deliveries' => 3, 'helped' => 1, 'applied' => 1, 'tasks_with_outcome' => 3, 'useful_tasks' => 2, 'useful_share' => null])
+        ->and($answer['current']['recalls']['not_helped'])->toBe(['total' => 1, 'not_helped' => 1, 'repeated' => 0, 'new_mistake' => 0])
+        ->and($answer['lessons'])->toHaveCount(1)->and($answer['lessons'][0]['lesson_id'])->toBe($lesson->id)->and($answer['next_cursor'])->toBeNull();
+    // No lesson text, person, credential or session leaves the view.
+    expect(json_encode($answer))->not->toContain($lesson->takeaway)->not->toContain($this->principal->id)
+        ->not->toContain((string) DB::table('agent_lesson_outcomes')->whereNotNull('occurrence_session_id')->value('occurrence_session_id'));
+
+    // From 20 tasks the rate is shown per 100 tasks, summed over the period.
+    measuredTasks(1, 30);
+    measuredTasks(3, 10);
+    expect($stats()['current']['repeat_errors'])->toEqual(['count' => 2, 'tasks' => 40, 'rate' => 5.0, 'insufficient_data' => false]);
+
+    // Ready from its third case and a better result, and replaced by a rule within 30 days.
+    $rule = endingRule();
+    DB::table('agent_lesson_endings')->insert([
+        'lesson_id' => $lesson->id, 'ending' => 'promoted_to_rule', 'reference_item_id' => $rule->id, 'is_sole_reviewer' => true, 'ended_at' => now('UTC'),
+    ]);
+    expect($stats()['current']['graduation'])->toEqual([
+        'ready_to_end' => 1, 'covered_by_rule' => 1, 'fixed_at_source' => 0, 'ended_within_days' => 1, 'eligible' => 1, 'ended_share' => 100.0, 'median_days' => 0.0,
+    ]);
+    endingMcp('instituta_stats', ['view' => 'usage', 'cursor' => '50'])->assertSee('[validation_failed]', false);
+
+    // The dashboard reads the same numbers.
+    $answer = $stats();
+    endingSession();
+    $this->get(route('dashboard.value', ['period' => 14]))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->loadDeferredProps(fn (Assert $deferred) => $deferred->where('lessonImpact.current', $answer['current'])->where('lessonImpact.previous', $answer['previous'])
+            ->where('lessonImpact.lessons', $answer['lessons'])));
+});
+
 it('counts a helped task only after delivery and never beside a repeat of the same task', function (): void {
     $lesson = endingLesson();
     $task = endingTask('one');
