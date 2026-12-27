@@ -18,6 +18,7 @@ use App\Notifications\AccountConfirmationChangedNotification;
 use App\Services\StepUp\InstitutaStepUpService;
 use App\Services\StepUp\SessionConfirmationRevocationService;
 use App\Services\StepUp\StepUpActionService;
+use App\Services\StepUp\StepUpFactorsService;
 use App\Services\WebPush\WebPushService;
 use Illuminate\Auth\Events\CurrentDeviceLogout;
 use Illuminate\Auth\Events\Login;
@@ -33,6 +34,7 @@ use Illuminate\Support\Str;
 use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
 use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Events\RecoveryCodesGenerated;
+use Laravel\Fortify\Events\TwoFactorAuthenticationChallenged;
 use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
 use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
 use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
@@ -131,6 +133,15 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
             }
         });
 
+        Event::listen(TwoFactorAuthenticationChallenged::class, static function (TwoFactorAuthenticationChallenged $event): void {
+            $request = app(Request::class);
+            if ($request->routeIs('login.store')) {
+                $userId = (string) $event->user->id;
+                $hasVerifiedPassword = $request->attributes->get(StepUpFactorsService::VERIFIED_PASSWORD_USER) === $userId;
+                $request->session()->put(StepUpFactorsService::VERIFIED_PASSWORD_USER, $hasVerifiedPassword ? $userId : null);
+            }
+        });
+
         Event::listen(Login::class, static function (Login $event): void {
             if ($event->guard !== 'web' || ! $event->user instanceof User) {
                 return;
@@ -141,7 +152,7 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
             $passkey = $request->attributes->get('identity_confirmation.sign_in_passkey');
             if (is_string($passkey) && $request->routeIs('passkey.login')) {
                 app(StepUpService::class)->resetAuthenticator($userId, StepUpMethodEnum::Passkey, $passkey);
-            } elseif ($request->routeIs('login.store', 'two-factor.login.store')) {
+            } elseif ($request->routeIs('login.store') && $request->attributes->get(StepUpFactorsService::VERIFIED_PASSWORD_USER) === $userId) {
                 app(StepUpService::class)->resetAuthenticator($userId, StepUpMethodEnum::Password);
             }
         });

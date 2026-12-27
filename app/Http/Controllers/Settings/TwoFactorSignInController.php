@@ -35,10 +35,15 @@ final class TwoFactorSignInController extends TwoFactorAuthenticatedSessionContr
             return app(FailedTwoFactorLoginResponse::class)->toResponse($request);
         }
 
-        $stepUp->resetAuthenticator((string) $user->id, $recovered ? StepUpMethodEnum::RecoveryCode : StepUpMethodEnum::Totp);
         $request->session()->forget('login.id');
         event(new ValidTwoFactorAuthenticationCodeProvided($user));
         $this->guard->login($user, ! $recovered && $request->remember());
+        $userId = (string) $user->id;
+        $stepUp->resetAuthenticator($userId, $recovered ? StepUpMethodEnum::RecoveryCode : StepUpMethodEnum::Totp);
+        if ($request->session()->pull(StepUpFactorsService::VERIFIED_PASSWORD_USER) === $userId) {
+            $stepUp->resetAuthenticator($userId, StepUpMethodEnum::Password);
+        }
+
         $request->session()->regenerate();
         if ($recovered) {
             $request->session()->put(StepUpFactorsService::RECOVERED_SIGN_IN, $recoveryVersion);
