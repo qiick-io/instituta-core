@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Services\ResumableSchemaService;
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -18,6 +19,7 @@ return new class extends Migration
     public function up(): void
     {
         $schema = app(ResumableSchemaService::class);
+        $isRepairing = Schema::hasTable('revision_search_terms') || Schema::hasTable('revision_search_marks');
         if (! Schema::hasTable('revision_search_terms')) {
             Schema::create('revision_search_terms', function (Blueprint $table): void {
                 $this->term($table);
@@ -41,6 +43,14 @@ return new class extends Migration
         $schema->column('revision_search_marks', 'item_revision_id', static fn (Blueprint $table) => $table->uuid('item_revision_id'));
         $schema->primary('revision_search_marks', ['item_revision_id']);
         $schema->cascadingForeign('revision_search_marks', 'item_revision_id', 'item_revisions');
+
+        // A mark says a revision's words are complete. One without words would hide that revision from pinned
+        // search for good, so drop it: index-revision-search indexes and marks the revision again.
+        if ($isRepairing) {
+            DB::table('revision_search_marks')->whereNotExists(static fn (Builder $terms) => $terms->select(DB::raw(1))
+                ->from('revision_search_terms')->whereColumn('revision_search_terms.item_revision_id', 'revision_search_marks.item_revision_id'))
+                ->delete();
+        }
     }
 
     public function down(): void

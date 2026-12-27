@@ -26,7 +26,9 @@ it('finishes the canonical lesson case migration after an interrupted run', func
 });
 
 it('completes populated tables left by an interrupted create migration and keeps their rows', function (): void {
-    $revision = LessonEvidenceFixture::create(Source::factory()->create())['revision_id'];
+    $source = Source::factory()->create();
+    $revision = LessonEvidenceFixture::create($source)['revision_id'];
+    $wordless = LessonEvidenceFixture::create($source, 'tasks/wordless.md')['revision_id'];
     $key = ApiKey::factory()->create(['organisation_id' => Organisation::factory()->create()->id]);
     // An interrupted MySQL run commits the CREATE TABLE, then stops before its keys, indexes and foreign keys.
     Schema::drop('revision_search_marks');
@@ -36,12 +38,15 @@ it('completes populated tables left by an interrupted create migration and keeps
         $table->string('term', 64);
         $table->uuid('item_revision_id');
     });
+    Schema::create('revision_search_marks', fn (Blueprint $table) => $table->uuid('item_revision_id'));
     Schema::create('agent_lesson_draft_buckets', function (Blueprint $table): void {
         $table->uuid('organisation_id');
         $table->uuid('api_key_id');
         $table->unsignedBigInteger('credits');
         $table->unsignedBigInteger('refilled_at_ms');
     });
+    // The second mark has no words, so pinned search would never scan its revision.
+    DB::table('revision_search_marks')->insert([['item_revision_id' => $revision], ['item_revision_id' => $wordless]]);
     DB::table('revision_search_terms')->insert(['term' => 'teal', 'item_revision_id' => $revision]);
     DB::table('agent_lesson_draft_buckets')->insert(['organisation_id' => $key->organisation_id, 'api_key_id' => $key->id, 'credits' => 0, 'refilled_at_ms' => 1]);
 
@@ -49,6 +54,7 @@ it('completes populated tables left by an interrupted create migration and keeps
     (require database_path('migrations/2026_12_27_110000_create_agent_lesson_draft_buckets.php'))->up();
 
     expect(DB::table('revision_search_terms')->count())->toBe(1)
+        ->and(DB::table('revision_search_marks')->pluck('item_revision_id')->all())->toBe([$revision])
         ->and(DB::table('agent_lesson_draft_buckets')->value('credits'))->toBe(0);
     foreach ([
         'revision_search_terms' => ['term', 'item_revision_id'],
@@ -74,4 +80,19 @@ it('stops with a clear message when a leftover table cannot be completed without
 
     expect(fn () => (require database_path('migrations/2026_12_27_110000_create_agent_lesson_draft_buckets.php'))->up())
         ->toThrow(RuntimeException::class, 'Cannot complete table agent_lesson_draft_buckets left by an interrupted migration: its primary key covers other columns.');
+});
+
+it('stops when a leftover foreign key does not cascade on delete', function (): void {
+    Schema::drop('agent_lesson_draft_buckets');
+    Schema::create('agent_lesson_draft_buckets', function (Blueprint $table): void {
+        $table->foreignUuid('organisation_id')->constrained()->cascadeOnDelete();
+        // A restricting key would block deleting an API key that has a bucket.
+        $table->foreignUuid('api_key_id')->index()->constrained()->restrictOnDelete();
+        $table->unsignedBigInteger('credits');
+        $table->unsignedBigInteger('refilled_at_ms');
+        $table->primary(['organisation_id', 'api_key_id']);
+    });
+
+    expect(fn () => (require database_path('migrations/2026_12_27_110000_create_agent_lesson_draft_buckets.php'))->up())
+        ->toThrow(RuntimeException::class, 'Cannot complete table agent_lesson_draft_buckets left by an interrupted migration: the foreign key on api_key_id does not cascade on delete.');
 });

@@ -55,6 +55,10 @@ final class ResumableSchemaService
     {
         foreach (Schema::getForeignKeys($table) as $foreign) {
             if ($foreign['columns'] === [$column] && $foreign['foreign_table'] === $foreignTable) {
+                if ($foreign['on_delete'] !== 'cascade') {
+                    throw $this->unrepairable($table, "the foreign key on {$column} does not cascade on delete");
+                }
+
                 return;
             }
         }
