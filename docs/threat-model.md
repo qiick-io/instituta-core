@@ -160,6 +160,10 @@ A registered phone gets a Web Push notification that opens a page of Instituta. 
 | An agent takes `guidance_found` as permission | No `allowed` value, the strict match of ADR 0028 for rules and decisions, a weak match counts as none, and a fixed next step that says to read the rules and ask when none covers the action | An agent that ignores the text |
 | A description carries customer data or a secret | The description is used only for the keyword search and lesson matching of that call and never sent to an embedding provider. It is not stored in the database, the session, the audit or the logs. The web form sends it in a POST body, and an invalid form gets JSON 422 without a flash. An MCP tool failure from an external provider is reported with its class and status only, because the provider can repeat submitted text | An error of the search driver itself could still carry the query into a report |
 
+## Policy resolution
+
+During product-scoped reads, identical policy bodies, statements and scope count as one claim. Competing current policy claims from different authoritative sources in the winning layer are returned as evidence. Governing guidance and exports omit the disputed key. A person resolves the conflict in the source documents.
+
 ## Exporting approved rules
 
 | Threat                                                        | Control                                                                                                                                                                                                                                                                                                                           | Residual risk                                                                                                                         |

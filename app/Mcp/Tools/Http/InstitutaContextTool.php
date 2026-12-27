@@ -81,6 +81,7 @@ class InstitutaContextTool extends Tool
                 'citation' => $schema->object()->required(),
             ]))->required(),
             'resolved' => $schema->array()->items($schema->object([
+                'resolution_conflict' => $schema->boolean()->description('Multiple sources claim this policy key in the selected layer.'),
                 'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
             ]))->required(),
             'sections' => $schema->array()->items($schema->object([
@@ -92,6 +93,7 @@ class InstitutaContextTool extends Tool
                 // JSON Schema intersects the type and enum constraints, so both must allow null.
                 'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
                 'overridden_for_product' => $schema->boolean()->required(),
+                'resolution_conflict' => $schema->boolean()->description('The selected product has conflicting claims for this policy key.'),
                 'status' => $schema->string()->required(),
                 'superseded_by' => $schema->string()->nullable()->required(),
                 'citation' => $schema->object()->required(),
