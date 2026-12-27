@@ -73,6 +73,7 @@ final readonly class ActionCheckService
             embeddingTimeoutSeconds: $embeddingTimeoutSeconds,
             lessonRecall: $lessonRecall,
             isActionCheck: true,
+            productInferenceText: $actionDescription,
         );
 
         $strictMatches = array_fill_keys($pack[IndexedContractService::ACTION_CHECK_MATCHES] ?? [], true);

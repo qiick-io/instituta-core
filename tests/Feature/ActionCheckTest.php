@@ -10,9 +10,11 @@ use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
 use App\Models\Activity;
+use App\Models\Company;
 use App\Models\ContractCall;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\User;
 use App\Services\ActionCheckService;
 use App\Services\SourceRegistryService;
@@ -188,4 +190,27 @@ it('never embeds the description and withholds provider text when context embedd
     expect($logged)->not->toBe([])
         ->and(implode("\n", $logged))->not->toContain('zephyrquill')
         ->and(implode("\n", $logged))->toContain('External provider failure');
+});
+
+it('selects the exception of a product whose name contains a function word', function (): void {
+    $company = Company::factory()->create(['organisation_id' => $this->organisation->id]);
+    $product = Product::factory()->create(['company_id' => $company->id, 'slug' => 'torre-della-luce', 'name' => 'Torre della Luce']);
+    $sibling = Product::factory()->create(['company_id' => $company->id, 'slug' => 'torre-luce', 'name' => 'Torre Luce']);
+    foreach (['fleet' => null, 'torre' => $product, 'luce' => $sibling] as $name => $owner) {
+        $path = $this->brainPath.'/products/'.$name;
+        File::ensureDirectoryExists($path);
+        File::put($path."/shade-{$name}.md", "---\ntitle: Shade storage {$name}\ntype: rule\nseverity: must\narea: shade-policy\nresolution_key: shade.storage\n---\n\n## Shade storage\n\nStore the shade the {$name} way.\n");
+        $source = app(SourceRegistryService::class)->add($this->organisation, 'Shade '.$name, SourceProviderEnum::Local, localPath: $path, ref: null,
+            scopeType: $owner === null ? ScopeTypeEnum::Organisation : ScopeTypeEnum::Product,
+            companyId: $owner === null ? null : $company->id, productId: $owner?->id);
+        $source->forceFill(['trust_level' => TrustLevelEnum::Authoritative, 'maximum_trust_level' => TrustLevelEnum::Authoritative])->save();
+        app(SourceSyncService::class)->sync($source->fresh());
+    }
+
+    $paths = fn (string $action): array => array_column(array_column(
+        checkAction($this->plain, ['action_description' => $action])->json('result.structuredContent.rules'), 'citation'), 'path');
+
+    // The filtered text reads "Torre Luce", which names the sibling. Product inference uses the original text.
+    expect($paths('Plan the Torre della Luce shade storage'))->toBe(['shade-torre.md'])
+        ->and($paths('Plan the shade storage'))->toBe(['shade-fleet.md']);
 });

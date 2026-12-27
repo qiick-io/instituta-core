@@ -364,6 +364,7 @@ final class IndexedContractService
         ?AgentLessonRecallData $lessonRecall = null,
         int $reservedTokens = 0,
         bool $isActionCheck = false,
+        ?string $productInferenceText = null,
     ): array {
         $budget = max(self::CONTEXT_MIN_BUDGET, min(self::CONTEXT_MAX_BUDGET, $budget));
         $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
@@ -380,13 +381,13 @@ final class IndexedContractService
         }
         $lessonTokens = $lessonRecall !== null && $lessonPerimeter?->scopeType === ScopeTypeEnum::Product ? AgentLessonRecallService::maximumTokens($budget) : 0;
         $lessonRoom = static fn (array $pack): int => min($lessonTokens, $budget - $reservedTokens - self::responseTokens($pack));
-        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom, $isActionCheck): array {
+        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom, $isActionCheck, $productInferenceText): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $read->freeze === null) {
                 $vault = $this->snapshots()->latest($perimeter);
             }
 
-            [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens, $isActionCheck);
+            [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens, $isActionCheck, $productInferenceText);
             $session = $vault !== null && $snapshot?->id === $vault->id ? $suppliedSession : null;
             $lessons = match (true) {
                 $lessonRecall === null => [],
@@ -445,6 +446,7 @@ final class IndexedContractService
         ?QueryEmbeddingData $embedding,
         int $reservedTokens,
         bool $isActionCheck = false,
+        ?string $productInferenceText = null,
     ): array {
         $tokensUsed = 0;
         $resolvedVisibilities = [];
@@ -490,7 +492,8 @@ final class IndexedContractService
             ? ($this->resolvedEntries($perimeter, $visibleProduct->id, $area, false, $read, visibleProduct: $visibleProduct) ?? [])
             : [];
         $policyRanking = $productId === null
-            ? $this->namedProductRanking($perimeter, $q, $items, $read)
+            // An action check matches filtered text, but a product name in the original text still selects its policy.
+            ? $this->namedProductRanking($perimeter, $productInferenceText ?? $q, $items, $read)
             : $this->policyRanking($productId, $productEntries);
         ['mode' => $modeUsed, 'results' => $hits, 'rules' => $ruleHits] = $this->searchFor(
             // An action check matches by keyword only: a semantic hit has no absolute floor and would count as guidance.
