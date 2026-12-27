@@ -43,10 +43,13 @@ class DeleteUserAction
             $databaseKey = (string) $user->getKey();
             /** @var list<string> $principalIds */
             $principalIds = array_values($user->principals()->pluck('id')->all());
-            $identifiers = array_values(array_unique(array_filter(
-                [$user->email, $user->username, trim($user->first_name.' '.$user->last_name)],
-                static fn (?string $identifier): bool => $identifier !== null && trim($identifier) !== '',
-            )));
+            $contactIdentifiers = [];
+            if ($user->hasVerifiedEmail()) {
+                $contactIdentifiers[] = $originalEmail;
+            }
+            if ($user->last_login_ip !== null && filter_var($user->last_login_ip, FILTER_VALIDATE_IP) !== false) {
+                $contactIdentifiers[] = $user->last_login_ip;
+            }
 
             // Lock and revoke the keys of the person and their agents at any depth, then clear their
             // Idempotency-Keys (#379), before the access eraser detaches the agents.
@@ -55,12 +58,12 @@ class DeleteUserAction
             $forget->forgetBatchActors($ownedPrincipalIds);
             /** @var list<string> $apiKeyIds */
             $apiKeyIds = ApiKey::query()->whereIn('owner_principal_id', $ownedPrincipalIds)->pluck('id')->all();
+            $publicIds = [...$ownedPrincipalIds, ...$apiKeyIds];
             app(EraseAgentLessonsAction::class)->execute([$databaseKey], $principalIds, $ownedPrincipalIds);
             app(McpOAuthEraser::class)->erase($databaseKey, $publicId, McpOAuthEraser::ANONYMISE);
             app(AccessEraser::class)->erase($databaseKey, $publicId, AccessEraser::ANONYMISE);
             app(SettingsEraser::class)->erase($databaseKey, $publicId, 'anonymise');
-            // The keys of their agents too: a person names those as well.
-            $this->anonymiseApiKeys($ownedPrincipalIds, $publicId);
+            app(EraseUserApiKeysAction::class)->execute($databaseKey, $publicId, $apiKeyIds, $publicIds, $contactIdentifiers);
             app(AiConversationsEraser::class)->erase($databaseKey, $publicId, AiConversationsEraser::DELETE);
             $this->deletePersonalRows($user, $originalEmail);
             $this->anonymiseUser($user, $publicId);
@@ -68,26 +71,8 @@ class DeleteUserAction
             $user->delete();
             // Queued: this transaction holds the lock of every access change. The job starts after it
             // commits, so it also covers the entries the steps above wrote.
-            app(EraseActivityAction::class)->execute($databaseKey, $publicId, [...$ownedPrincipalIds, ...$apiKeyIds], $identifiers);
+            app(EraseActivityAction::class)->execute($databaseKey, $publicId, $publicIds, $contactIdentifiers);
         }, 'user');
-    }
-
-    /**
-     * @param  list<string>  $principalIds
-     */
-    private function anonymiseApiKeys(array $principalIds, string $publicId): void
-    {
-        if ($principalIds === []) {
-            return;
-        }
-
-        ApiKey::query()
-            ->whereIn('owner_principal_id', $principalIds)
-            ->update([
-                'name' => 'Deleted key '.$publicId,
-                'revoked_at' => now(),
-                'last_used_ip' => null,
-            ]);
     }
 
     private function deletePersonalRows(User $user, string $originalEmail): void

@@ -14,12 +14,14 @@ use Illuminate\Support\Carbon;
  * subject is encrypted and holds what finds their entries after the account is gone. It is cleared
  * when the request closes: what stays is the case ID, the dates and the counts.
  *
+ * @phpstan-type ErasureSubject array{user_id: string, user_public_id: string, public_ids: list<string>, contact_identifiers?: list<string>}
+ *
  * @property string $id
  * @property string $mode
  * @property string|null $organisation_id
  * @property ErasureRequestStatusEnum $status
  * @property array<string, array{status: 'pending'|'done', last_id: int, anonymised: int, held_until: string|null}> $steps
- * @property array{user_id: string, user_public_id: string, public_ids: list<string>, identifiers: list<string>}|null $subject
+ * @property ErasureSubject|null $subject
  * @property int $attempts
  * @property string|null $last_error_code
  * @property Carbon $requested_at
@@ -35,7 +37,7 @@ final class ErasureRequest extends Model
     /**
      * Null when no current or previous application key opens it, or when the request is closed.
      *
-     * @return array{user_id: string, user_public_id: string, public_ids: list<string>, identifiers: list<string>}|null
+     * @return ErasureSubject|null
      */
     public function readableSubject(): ?array
     {

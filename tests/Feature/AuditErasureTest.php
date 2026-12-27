@@ -34,14 +34,14 @@ use Illuminate\Support\Str;
 beforeEach(function (): void {
     useSharedLockStore();
     $this->organisation = Organisation::factory()->create();
-    $this->person = User::factory()->create(['first_name' => 'Zelda', 'last_name' => 'Quill', 'email' => 'zelda.quill@example.com', 'username' => 'zeldaquill']);
+    $this->person = User::factory()->create(['first_name' => 'Zelda', 'last_name' => 'Quill', 'email' => 'zelda.quill@example.com', 'username' => 'zeldaquill', 'last_login_ip' => '203.0.113.9']);
     $principal = Principal::factory()->create(['user_id' => $this->person->id, 'organisation_id' => $this->organisation->id, 'name' => 'Zelda Quill']);
     $agent = Principal::factory()->create(['user_id' => null, 'type' => 'agent', 'owner_principal_id' => $principal->id, 'organisation_id' => $this->organisation->id]);
     $this->agentKey = ApiKey::factory()->create(['owner_principal_id' => $agent->id, 'organisation_id' => $this->organisation->id, 'created_by' => $this->person->id]);
     $this->other = User::factory()->create();
 
     activity('ai')->causedBy($this->person)->event('legacy prompt')->withProperties(['organisation_id' => $this->organisation->id, 'prompt' => 'My salary is secret'])->log('legacy prompt');
-    app(ActivityEventLoggerService::class)->logDurably('settings', 'durable', 'Changed by Zelda Quill', $this->person, ['organisation_id' => $this->organisation->id, 'last_login_ip' => '203.0.113.9']);
+    app(ActivityEventLoggerService::class)->logDurably('settings', 'durable', 'Changed by Zelda Quill', $this->person, ['organisation_id' => $this->organisation->id, 'name' => 'Zelda Quill', 'last_login_ip' => '203.0.113.9']);
     request()->attributes->set('instituta.api_key', $this->agentKey);
     activity('brain')->event('agent')->withProperties(['organisation_id' => $this->organisation->id, 'note' => 'for zelda.quill@example.com'])->log('agent');
     request()->attributes->remove('instituta.api_key');
@@ -65,10 +65,12 @@ it('erases a person from sealed activity, leaves legal holds alone and keeps the
     expect($row('held'))->toEqual($held)->and($row('other'))->toEqual($other);
 
     $erased = DB::table('activity_log')->whereNotIn('event', ['held', 'other'])->get();
-    foreach (['Zelda', 'zeldaquill', 'zelda.quill', 'My salary is secret', '203.0.113.9'] as $value) {
+    foreach (['zeldaquill', 'zelda.quill', 'My salary is secret', '203.0.113.9'] as $value) {
         expect($erased->toJson())->not->toContain($value);
     }
     expect($row('legacy prompt')->anonymised_at)->not->toBeNull()
+        ->and($row('durable')->description)->toBe('Changed by Zelda Quill')
+        ->and(json_decode($row('durable')->properties, true)['name'])->toBe('erased')
         ->and(json_decode($row('agent')->properties, true)['api_key_prefix'])->toBe('erased')
         ->and(DB::table('activity_log')->where('is_erasure_record', true)->count())->toBe(1);
 
@@ -78,7 +80,7 @@ it('erases a person from sealed activity, leaves legal holds alone and keeps the
     $this->artisan('audit:verify')->assertSuccessful();
 });
 
-it('finishes the erasure of held entries, including agent rows and names in free text, when the hold ends', function (): void {
+it('finishes erasing known identifiers on held entries when the hold ends', function (): void {
     DB::table('activity_log')->where('event', 'held')->update(['description' => 'Approved by Zelda Quill']);
     DB::table('activity_log')->where('event', 'agent')->update(['retain_until' => now('UTC')->addMonth()]);
     $this->travel(10)->minutes();
@@ -102,7 +104,8 @@ it('finishes the erasure of held entries, including agent rows and names in free
 
     $this->travel(2)->years();
     app(EraseActivityAction::class)->resume();
-    expect($row('held')->description)->toBe('Approved by erased')
+    expect($row('held')->description)->toBe('Approved by Zelda Quill')
+        ->and(json_decode($row('held')->properties, true)['email'])->toBe('erased')
         ->and(ErasureRequest::query()->sole()->only(['status', 'subject', 'resume_after']))->toBe(['status' => ErasureRequestStatusEnum::Completed, 'subject' => null, 'resume_after' => null])
         ->and(erasurePendingAt($this->person))->toBeNull();
     $this->artisan('audit:verify')->assertSuccessful();
@@ -152,6 +155,7 @@ function longHistory(User $person): int
 {
     $entry = (array) DB::table('activity_log')->where('event', 'durable')->sole();
     unset($entry['id'], $entry['chain_partition']);
+    $entry['description'] = 'Changed by '.$person->email;
     $count = 2 * ActivityErasureBatchService::BATCH_SIZE + 5;
     foreach (array_chunk(range(1, $count), 100) as $numbers) {
         DB::table('activity_log')->insert(array_map(static fn (int $number): array => [...$entry, 'public_id' => (string) Str::uuid7(), 'event' => 'history'], $numbers));
@@ -168,7 +172,7 @@ it('revokes access at once and leaves the activity to batches that resume after 
 
     $request = ErasureRequest::query()->sole();
     Queue::assertPushed(EraseActivityJob::class, fn (EraseActivityJob $job): bool => $job->erasureRequestId === $request->id);
-    $named = fn (): int => DB::table('activity_log')->where('event', 'history')->where('description', 'like', '%Zelda%')->count();
+    $named = fn (): int => DB::table('activity_log')->where('event', 'history')->where('description', 'like', '%zelda.quill@example.com%')->count();
     expect($this->agentKey->refresh()->revoked_at)->not->toBeNull()
         ->and($this->person->refresh()->email)->toEndWith('@example.invalid')
         ->and(erasurePendingAt($this->person))->not->toBeNull()
@@ -256,8 +260,34 @@ it('takes over an erasure that waited for a legal hold in the previous release',
 
     app(EraseActivityAction::class)->resume();
 
-    expect(DB::table('activity_log')->where('event', 'durable')->sole()->description)->toBe('Changed by erased')
+    $entry = DB::table('activity_log')->where('event', 'durable')->sole();
+    expect($entry->description)->toBe('Changed by Zelda Quill')
+        ->and(json_decode($entry->properties, true)['name'])->toBe('erased')
         ->and(ErasureRequest::query()->findOrFail($id)->resume_after)->not->toBeNull();
+});
+
+it('snapshots only verified contacts for the audit job', function (bool $hasVerifiedEmail): void {
+    Queue::fake();
+    if (! $hasVerifiedEmail) {
+        $this->person->forceFill(['email_verified_at' => null])->saveQuietly();
+    }
+
+    app(DeleteUserAction::class)->execute($this->person);
+
+    $subject = ErasureRequest::query()->sole()->readableSubject();
+    expect($subject['contact_identifiers'])->toBe($hasVerifiedEmail ? ['zelda.quill@example.com', '203.0.113.9'] : ['203.0.113.9']);
+})->with([true, false]);
+
+it('uses audit relationships to select entries and removes only known identifiers from shared text', function (): void {
+    $text = 'Zelda Quill (zeldaquill) at ZELDA.QUILL@EXAMPLE.COM from 203.0.113.9 for '.$this->person->public_id;
+    activity()->causedBy($this->person)->performedOn($this->other)->event('linked note')->log($text);
+    activity()->causedBy($this->other)->event('unlinked note')->log($text);
+    $unlinked = DB::table('activity_log')->where('event', 'unlinked note')->sole();
+
+    app(DeleteUserAction::class)->execute($this->person);
+
+    expect(DB::table('activity_log')->where('event', 'linked note')->sole()->description)->toBe('Zelda Quill (zeldaquill) at erased from erased for erased')
+        ->and(DB::table('activity_log')->where('event', 'unlinked note')->sole())->toEqual($unlinked);
 });
 
 it('shows a deleted person as erased on every surface until the job has finished', function (bool $isReadable): void {
@@ -265,10 +295,10 @@ it('shows a deleted person as erased on every surface until the job has finished
     Log::spy();
     $viewer = User::factory()->create(['first_name' => 'Olive', 'last_name' => 'Owner']);
     app(GrantOrganisationAccessAction::class)->execute($viewer, $this->organisation, RoleEnum::Owner);
-    activity('brain')->causedBy($this->person)->performedOn($viewer)->event('reviewed')->withProperties(['organisation_id' => $this->organisation->id, 'ip' => '203.0.113.9'])->log('Reviewed by Zelda Quill');
+    activity('brain')->causedBy($this->person)->performedOn($viewer)->event('reviewed')->withProperties(['organisation_id' => $this->organisation->id, 'ip' => '203.0.113.9'])->log('Reviewed by zelda.quill@example.com');
     $nested = Principal::factory()->create(['user_id' => null, 'type' => 'agent', 'owner_principal_id' => $this->agentKey->owner_principal_id, 'organisation_id' => $this->organisation->id]);
     $this->nestedKey = ApiKey::factory()->create(['owner_principal_id' => $nested->id, 'organisation_id' => $this->organisation->id, 'created_by' => $this->person->id, 'name' => 'Laptop of Zelda']);
-    activity('brain')->performedOn($this->nestedKey)->event('nested')->withProperties(['organisation_id' => $this->organisation->id])->log('Nested agent of Zelda Quill');
+    activity('brain')->performedOn($this->nestedKey)->event('nested')->withProperties(['organisation_id' => $this->organisation->id])->log('Nested agent of zelda.quill@example.com');
     activity('brain')->causedBy($viewer)->event('mine')->withProperties(['organisation_id' => $this->organisation->id])->log('Written by Olive');
     DB::table('activity_log')->where('event', 'durable')->update([
         'retain_until' => now('UTC')->addMonth(), 'attribute_changes' => json_encode(['attributes' => ['email' => 'zelda.quill@example.com']]),
@@ -298,7 +328,7 @@ it('shows a deleted person as erased on every surface until the job has finished
         expect($matches())->toBe(0);
     };
     foreach ($surfaces() as $output) {
-        expect($output)->toContain('Zelda');
+        expect(strtolower($output))->toContain('zelda');
     }
     expect($matches())->toBeGreaterThan(0);
 
@@ -330,6 +360,9 @@ it('shows a deleted person as erased on every surface until the job has finished
     $this->travel(2)->months();
     $expectMasked();
     app(EraseActivityBatchAction::class)->execute(ErasureRequest::query()->sole()->id);
-    $expectMasked();
-    expect($surfaces()['page'])->toContain('Changed by erased');
+    $completed = $surfaces();
+    foreach ($completed as $output) {
+        expect($output)->not->toContain('zelda.quill@example.com', '203.0.113.9', 'My salary is secret', 'Laptop of Zelda');
+    }
+    expect($completed['page'])->toContain('Changed by Zelda Quill')->and($matches())->toBe(1);
 })->with(['a readable snapshot' => true, 'an unreadable snapshot' => false]);
