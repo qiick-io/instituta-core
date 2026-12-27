@@ -59,6 +59,8 @@ use Throwable;
 
 /**
  * Database-backed contract operations for HTTP MCP / REST (perimeter first).
+ *
+ * @phpstan-import-type SearchHit from SearchIndexContract
  */
 final class IndexedContractService
 {
@@ -99,6 +101,10 @@ final class IndexedContractService
 
     /** Leave room for sections. The rules past the limit are listed as omitted. */
     private const int CONTEXT_RULE_LIMIT = 5;
+
+    private const string RULE_CANDIDATE_SQL = 'trust_level = ? and severity is not null and (area = ? or type = ?)';
+
+    private const array RULE_CANDIDATE_BINDINGS = [TrustLevelEnum::Authoritative->value, 'rules', 'rule'];
 
     private const int CONTEXT_OMITTED_PER_KIND_LIMIT = 5;
 
@@ -481,10 +487,8 @@ final class IndexedContractService
         $policyRanking = $productId === null
             ? $this->namedProductRanking($perimeter, $q, $items, $read)
             : $this->policyRanking($productId, $productEntries);
-        $ruleItems = clone $items;
-        $this->onlyRules($ruleItems);
         ['mode' => $modeUsed, 'results' => $hits, 'rules' => $ruleHits] = $this->searchFor(
-            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking, $ruleItems,
+            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking, shouldRankRules: true,
         );
         $inheritedMatches = [];
         foreach ([...$hits, ...$ruleHits] as $hit) {
@@ -873,9 +877,10 @@ final class IndexedContractService
         $effectiveAt = $read->snapshot->created_at ?? now();
         $rules = [];
         $claimedKeys = [];
+        $snapshots = $this->snapshots();
 
         foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $record) {
-            $item = $this->readItem($record);
+            $item = $snapshots->itemMetadata($record);
             $trust = $this->trust($item);
             $severity = $item->severity;
             $resolutionKey = $item->resolution_key;
@@ -957,8 +962,7 @@ final class IndexedContractService
      */
     private function onlyRules(Builder $items): void
     {
-        $items->where('trust_level', TrustLevelEnum::Authoritative->value)->whereNotNull('severity')
-            ->where(fn (Builder $rules) => $rules->where('area', 'rules')->orWhere('type', 'rule'));
+        $items->whereRaw(self::RULE_CANDIDATE_SQL, self::RULE_CANDIDATE_BINDINGS);
     }
 
     /**
@@ -1276,25 +1280,32 @@ final class IndexedContractService
 
     /**
      * @param  Builder<Item>|Builder<ItemRevision>  $items
-     * @param  Builder<Item>|Builder<ItemRevision>|null  $ruleItems  The eligible rules, to rank them on their own as well.
      * @return array{mode: string, results: list<array<string, mixed>>, rules: list<array<string, mixed>>}
      */
-    private function searchFor(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, VaultReadData $read, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking, ?Builder $ruleItems = null): array
+    private function searchFor(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, VaultReadData $read, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking, bool $shouldRankRules = false): array
     {
         if ($read->usesLiveIndex()) {
             /** @var Builder<Item> $items */
-            /** @var Builder<Item>|null $ruleItems */
+            $ruleItems = $shouldRankRules ? clone $items : null;
+            if ($ruleItems !== null) {
+                $this->onlyRules($ruleItems);
+            }
+
             return $this->runSearch($perimeter, $items, $query, $limit, $mode, $embedding, $policyRanking, $ruleItems);
         }
 
         /** @var Builder<ItemRevision> $items */
-        /** @var Builder<ItemRevision>|null $ruleItems */
         $effectiveAt = $read->snapshot->created_at ?? now();
+
+        if ($shouldRankRules) {
+            // Both corpora use the same authorized revisions. Keep the database's rule predicate
+            // on each row so the rule ranking can count its frequencies during the same scan.
+            $items = (clone $items)->selectRaw('case when '.self::RULE_CANDIDATE_SQL.' then 1 else 0 end as is_rule_candidate', self::RULE_CANDIDATE_BINDINGS);
+        }
 
         return [
             'mode' => HybridSearchService::MODE_KEYWORD,
-            'results' => $this->searchRevisions($items, $query, $limit, $effectiveAt, $policyRanking),
-            'rules' => $ruleItems === null ? [] : $this->searchRevisions($ruleItems, $query, $limit, $effectiveAt, $policyRanking),
+            ...$this->searchRevisions($items, $query, $limit, $effectiveAt, $policyRanking, $shouldRankRules),
         ];
     }
 
@@ -1303,43 +1314,67 @@ final class IndexedContractService
      * pinned search workloads outgrow the scan. Live full-text indexes and vectors can change.
      *
      * @param  Builder<ItemRevision>  $items
-     * @return list<array<string, mixed>>
+     * @return array{results: list<SearchHit>, rules: list<SearchHit>}
      */
-    private function searchRevisions(Builder $items, string $query, int $limit, \DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking): array
+    private function searchRevisions(Builder $items, string $query, int $limit, \DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking, bool $shouldRankRules): array
     {
         $terms = SearchQueryData::terms($query);
         if ($terms === []) {
-            return [];
+            return ['results' => [], 'rules' => []];
         }
 
         $wordCount = count($terms);
         $terms = [...$terms, ...SearchQueryData::phrases($query)];
-        $frequencies = array_fill(0, count($terms), 0);
+        $frequencies = $ruleFrequencies = array_fill(0, count($terms), 0);
         $limit = max(1, min(50, $limit));
         $hydrator = app(SearchHitHydratorService::class);
-        $candidates = [];
+        $snapshots = $this->snapshots();
+        $candidates = $ruleCandidates = [];
 
         foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $revision) {
-            $item = $this->snapshots()->item($revision, shouldLoadDetails: false);
+            $item = $snapshots->item($revision, shouldLoadDetails: false);
+            $title = $item->title;
+            $projectHit = null;
+            $isRuleCandidate = $shouldRankRules && (bool) $revision->getAttribute('is_rule_candidate');
 
             foreach ($item->sections as $section) {
-                $matches = SearchQueryData::matches($terms, $item->title, $section->heading, $section->body);
+                $body = $section->body;
+                $matches = SearchQueryData::matches($terms, $title, $section->heading, $body);
                 if ($matches === []) {
                     continue;
                 }
 
                 foreach (array_keys($matches) as $position) {
                     $frequencies[$position]++;
+                    if ($isRuleCandidate) {
+                        $ruleFrequencies[$position]++;
+                    }
                 }
 
-                $hit = $hydrator->hit(
-                    $item, $section, $this->trust($item), mb_substr(trim($section->body), 0, 160), 1.0, $effectiveAt, $policyRanking,
-                );
+                $projectHit ??= $hydrator->projector($item, $this->trust($item), $effectiveAt, $policyRanking);
+                $hit = $projectHit($section, mb_substr(trim($body), 0, 160), 1.0);
                 $hit['_has_keyword_coverage'] = SearchQueryData::matchedWords($matches, $wordCount) >= min(2, $wordCount);
-                $candidates[] = [$matches, $hit];
+                $candidate = [$matches, $hit];
+                $candidates[] = $candidate;
+                if ($isRuleCandidate) {
+                    $ruleCandidates[] = $candidate;
+                }
             }
         }
 
+        return [
+            'results' => $this->rankRevisionHits($hydrator, $candidates, $frequencies, $limit),
+            'rules' => $this->rankRevisionHits($hydrator, $ruleCandidates, $ruleFrequencies, $limit),
+        ];
+    }
+
+    /**
+     * @param  list<array{array<int, bool>, SearchHit}>  $candidates
+     * @param  non-empty-array<int, int>  $frequencies
+     * @return list<SearchHit>
+     */
+    private function rankRevisionHits(SearchHitHydratorService $hydrator, array $candidates, array $frequencies, int $limit): array
+    {
         $documents = count($candidates);
         $results = [];
         foreach ($candidates as [$matches, $hit]) {
