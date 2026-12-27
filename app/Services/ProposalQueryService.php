@@ -164,16 +164,14 @@ final class ProposalQueryService
             : Proposal::query()->lessonsBelow($perimeter);
         $service = app(AgentLessonDecisionService::class);
         $result = [];
-        $query->open()->reviewEntries()->where('action', ProposalActionEnum::Create)
+        $query->open()->reviewEntries()
             ->whereLike('path', AgentLessonService::PATH_PREFIX.'%')
             ->when($ids !== null, static fn (Builder $query): Builder => $query->whereKey($ids))
             ->with(['source', 'apiKey.creator', 'proposedByPrincipal'])->chunkById(50, static function ($entries) use ($service, $perimeter, $person, &$result): void {
                 $drafts = $service->drafts($perimeter, $entries->toBase());
                 $blocks = $service->blocks($perimeter, $person, $entries->toBase(), $drafts);
                 foreach ($entries as $entry) {
-                    if (isset($drafts[$entry->id])) {
-                        $result[$entry->id] = ['entry' => $entry, 'draft' => $drafts[$entry->id], 'block' => $blocks[$entry->id] ?? null];
-                    }
+                    $result[$entry->id] = ['entry' => $entry, 'draft' => $drafts[$entry->id] ?? null, 'block' => $blocks[$entry->id] ?? null];
                 }
             });
 

@@ -22,7 +22,7 @@ use Illuminate\Support\Str;
  * @phpstan-import-type ReviewCase from AgentLessonReviewCaseService
  * @phpstan-import-type LessonDraft from AgentLessonDecisionService
  *
- * @phpstan-type QueueEntry array{entry: Proposal, draft: LessonDraft, block: \App\Enums\ReviewBlockEnum|null}
+ * @phpstan-type QueueEntry array{entry: Proposal, draft: LessonDraft|null, block: \App\Enums\ReviewBlockEnum|null}
  * @phpstan-type Rank array{case_count: int, signals: list<string>, age_days: int, score: int}
  */
 final class AgentLessonQueueService
@@ -40,14 +40,16 @@ final class AgentLessonQueueService
     private const int SECONDS_PER_DAY = 86_400;
 
     /**
+     * @template TEntry of QueueEntry
+     *
      * @param  positive-int  $limit
-     * @param  Closure(): array<string, QueueEntry>  $initial  Eligible, readable entries only.
-     * @param  Closure(list<string>): array<string, QueueEntry>  $reload  Live checks for only the IDs under this cursor.
-     * @return array{entries: array<string, QueueEntry>, ranks: array<string, Rank>, next_cursor: string|null, previous_cursor: string|null, products: array<string, string>}
+     * @param  Closure(): array<string, TEntry>  $initial  Scoped drafts and authorised browser shells.
+     * @param  Closure(list<string>): array<string, TEntry>  $reload  Live checks for only the IDs under this cursor.
+     * @return array{entries: array<string, TEntry>, ranks: array<string, Rank>, next_cursor: string|null, previous_cursor: string|null, products: array<string, string>}
      */
     public function page(string $reader, AgentLessonQueueFiltersData $filters, ?string $cursor, int $limit, Closure $initial, Closure $reload): array
     {
-        $binding = hash('sha256', json_encode([$reader, $filters->values(), $limit], JSON_THROW_ON_ERROR));
+        $binding = hash('sha256', json_encode([$reader, $filters->values()], JSON_THROW_ON_ERROR));
         if ($cursor === null) {
             $entries = $initial();
             $now = now('UTC')->getTimestamp();
@@ -59,18 +61,22 @@ final class AgentLessonQueueService
                     continue;
                 }
 
-                $products[$entry['draft']['lesson']->product_id] = $entry['draft']['text']['product_name'];
-                $rank = $this->rank($entry['entry'], $entry['draft']['cases'], $now);
-                if ($this->matches($entry, $rank, $filters)) {
+                $draft = $entry['draft'];
+                if ($draft !== null) {
+                    $products[$draft['lesson']->product_id] = $draft['text']['product_name'];
+                }
+
+                $rank = $draft === null ? null : $this->rank($entry['entry'], $draft['cases'], $now);
+                if ($this->matches($entry, $rank, $filters, $now)) {
                     $ranks[$entryId] = $rank;
                 }
             }
 
             $ids = array_keys($ranks);
             usort($ids, static fn (string $first, string $second): int => [
-                -$ranks[$first]['score'], $entries[$first]['entry']->created_at?->getTimestamp(), $first,
+                $ranks[$first] === null, -($ranks[$first]['score'] ?? 0), $entries[$first]['entry']->created_at?->getTimestamp(), $first,
             ] <=> [
-                -$ranks[$second]['score'], $entries[$second]['entry']->created_at?->getTimestamp(), $second,
+                $ranks[$second] === null, -($ranks[$second]['score'] ?? 0), $entries[$second]['entry']->created_at?->getTimestamp(), $second,
             ]);
             $snapshot = ['binding' => $binding, 'ids' => $ids, 'at' => $now];
             if (count($ids) > $limit) {
@@ -97,13 +103,16 @@ final class AgentLessonQueueService
             foreach ($chunk as $entryId) {
                 $entry = $current[$entryId] ?? null;
                 if ($entry !== null && $this->isEligible($entry)) {
-                    $rank = $this->rank($entry['entry'], $entry['draft']['cases'], $snapshot['at']);
-                    if ($this->matches($entry, $rank, $filters)) {
+                    $draft = $entry['draft'];
+                    $rank = $draft === null ? null : $this->rank($entry['entry'], $draft['cases'], $snapshot['at']);
+                    if ($this->matches($entry, $rank, $filters, $snapshot['at'])) {
                         if (count($page) === $limit) {
                             break 2;
                         }
                         $page[$entryId] = $entry;
-                        $ranks[$entryId] = $rank;
+                        if ($rank !== null) {
+                            $ranks[$entryId] = $rank;
+                        }
                     }
                 }
                 $next++;
@@ -122,7 +131,7 @@ final class AgentLessonQueueService
     {
         $block = $entry['block'];
 
-        return $block === null || ReviewDecisionSetService::isRejectableDespite($block, ReviewDecisionEnum::Reject);
+        return $entry['draft'] === null || $block === null || ReviewDecisionSetService::isRejectableDespite($block, ReviewDecisionEnum::Reject);
     }
 
     /**
@@ -133,7 +142,7 @@ final class AgentLessonQueueService
     {
         $signals = array_values(array_unique(array_filter(array_column($cases, 'signal'), is_string(...))));
         sort($signals);
-        $age = intdiv(max(0, $at - ($entry->created_at?->getTimestamp() ?? $at)), self::SECONDS_PER_DAY);
+        $age = $this->ageDays($entry, $at);
         $score = self::CASE_WEIGHT * min(count($cases), self::MAX_SCORED_CASES) + $age
             + (array_intersect([AgentLessonSignalEnum::FailedTest->value, AgentLessonSignalEnum::ReopenedTicket->value], $signals) === [] ? 0 : self::SIGNAL_WEIGHT);
 
@@ -142,19 +151,35 @@ final class AgentLessonQueueService
 
     /**
      * @param  QueueEntry  $entry
-     * @param  Rank  $rank
+     * @param  Rank|null  $rank
      */
-    private function matches(array $entry, array $rank, AgentLessonQueueFiltersData $filters): bool
+    private function matches(array $entry, ?array $rank, AgentLessonQueueFiltersData $filters, int $at): bool
     {
-        $lesson = $entry['draft']['lesson'];
+        $proposal = $entry['entry'];
+        $draft = $entry['draft'];
+        $age = $rank['age_days'] ?? $this->ageDays($proposal, $at);
+        if (($filters->productId !== null && $proposal->product_id !== $filters->productId)
+            || ($filters->maxAgeDays !== null && $age >= $filters->maxAgeDays)) {
+            return false;
+        }
+        if ($draft === null) {
+            // The browser shell links to single-draft review. Filters must never match its hidden text or cases.
+            return $filters->activityType === null && $filters->signal === null
+                && ($filters->search === '' || mb_stripos($proposal->path, $filters->search) !== false);
+        }
 
-        return ($filters->productId === null || $lesson->product_id === $filters->productId)
-            && ($filters->activityType === null || $lesson->activity_type === $filters->activityType)
-            && ($filters->signal === null || in_array($filters->signal, $rank['signals'], true))
-            && ($filters->maxAgeDays === null || $rank['age_days'] < $filters->maxAgeDays)
+        $lesson = $draft['lesson'];
+
+        return ($filters->activityType === null || $lesson->activity_type === $filters->activityType)
+            && ($filters->signal === null || in_array($filters->signal, $rank['signals'] ?? [], true))
             && ($filters->search === '' || array_any([
-                $entry['entry']->path, $entry['draft']['text']['product_name'], $lesson->takeaway, $lesson->situation, $lesson->what_happened,
+                $proposal->path, $draft['text']['product_name'], $lesson->takeaway, $lesson->situation, $lesson->what_happened,
             ], static fn (string $field): bool => mb_stripos($field, $filters->search) !== false));
+    }
+
+    private function ageDays(Proposal $entry, int $at): int
+    {
+        return intdiv(max(0, $at - ($entry->created_at?->getTimestamp() ?? $at)), self::SECONDS_PER_DAY);
     }
 
     private function cacheKey(string $id): string

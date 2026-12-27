@@ -62,7 +62,7 @@ type ProposalRow = {
     area: string | null;
     materialisation_status: string | null;
     created_at: string | null;
-    queue_rank?: QueueRank;
+    queue_rank?: QueueRank | null;
     is_bulk_eligible?: boolean;
 };
 

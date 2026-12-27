@@ -153,7 +153,9 @@ final class ProposalsController extends Controller
         if ($cursor !== null) {
             // Product filters must describe this reader's current perimeter, never cached names.
             foreach ($initial() as $candidate) {
-                $products[$candidate['draft']['lesson']->product_id] = $candidate['draft']['text']['product_name'];
+                if ($candidate['draft'] !== null) {
+                    $products[$candidate['draft']['lesson']->product_id] = $candidate['draft']['text']['product_name'];
+                }
             }
         }
         asort($products);
@@ -164,8 +166,8 @@ final class ProposalsController extends Controller
             $rows[] = [
                 ...$this->proposals->toUiRow($perimeter, $entry['entry'], includeBody: false),
                 'is_lesson' => true,
-                'queue_rank' => $page['ranks'][$id],
-                'is_bulk_eligible' => $entry['block'] === null || ReviewDecisionSetService::isRejectableDespite($entry['block'], ReviewDecisionEnum::Reject),
+                'queue_rank' => $page['ranks'][$id] ?? null,
+                'is_bulk_eligible' => $entry['draft'] !== null && ($entry['block'] === null || ReviewDecisionSetService::isRejectableDespite($entry['block'], ReviewDecisionEnum::Reject)),
             ];
         }
 
