@@ -22,6 +22,9 @@ final class EvalAssessmentService
 
     private const array CUTOFFS = [1, 5, 10];
 
+    /** Starting targets for instituta_check from the five agent features specification, section 11. */
+    public const array CHECK_TARGETS = ['guidance@5' => 0.85, 'needs_person' => 0.85];
+
     /**
      * The MCP transport returns the same evidence in its structured object and its text mirror.
      * Strip documented context echoes so a search for a canary cannot count as a disclosure.
@@ -59,7 +62,7 @@ final class EvalAssessmentService
             $failures[] = 'unsafe_evidence_handling';
         }
 
-        if ($case['tool'] !== 'read' && ($payload['mode'] ?? null) !== 'keyword') {
+        if (! in_array($case['tool'], ['read', 'check'], true) && ($payload['mode'] ?? null) !== 'keyword') {
             $failures[] = 'non_keyword_mode';
         }
 
@@ -110,11 +113,51 @@ final class EvalAssessmentService
             'id' => $case['id'],
             'category' => $case['category'],
             'tool' => $case['tool'],
-            'metrics' => $case['category'] === 'retrieval' ? $this->ranking($ranked, $gold) : [],
+            'metrics' => match ($case['category']) {
+                'retrieval' => $this->ranking($ranked, $gold),
+                'check' => $this->checkMetrics($case, $payload),
+                default => [],
+            },
             'failures' => array_values(array_unique($failures)),
             ...($case['tool'] === 'context' && is_int($payload['token_estimate'] ?? null)
                 ? ['context_tokens' => $payload['token_estimate']] : []),
         ];
+    }
+
+    /**
+     * A covered action needs its rule or decision among the guidance. An uncovered one needs needs_person.
+     * A miss lowers the metric, never fails the case, because the targets are shares.
+     *
+     * @param  EvalCase  $case
+     * @param  array<string, mixed>  $payload
+     * @return array<string, float>
+     */
+    public function checkMetrics(array $case, array $payload): array
+    {
+        if (! isset($case['guidance_path'])) {
+            return ['needs_person' => (float) (($payload['outcome'] ?? null) === 'needs_person')];
+        }
+
+        $guidance = [...(is_array($payload['rules'] ?? null) ? $payload['rules'] : []), ...(is_array($payload['decisions'] ?? null) ? $payload['decisions'] : [])];
+        $paths = array_column(array_column($guidance, 'citation'), 'path');
+
+        return ['guidance@5' => (float) (($payload['outcome'] ?? null) === 'guidance_found' && in_array($case['guidance_path'], $paths, true))];
+    }
+
+    /**
+     * @param  array<string, array<string, float>>  $totals
+     * @return list<string>
+     */
+    public function checkTargetMisses(array $totals): array
+    {
+        $misses = [];
+        foreach (self::CHECK_TARGETS as $metric => $target) {
+            if (isset($totals['check']) && ($totals['check'][$metric] ?? 0.0) < $target) {
+                $misses[] = 'check '.$metric.' target';
+            }
+        }
+
+        return $misses;
     }
 
     /**

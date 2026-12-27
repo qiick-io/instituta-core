@@ -23,6 +23,11 @@ final readonly class SearchQueryData
         'including', 'is', 'it', 'its', 'just', 'may', 'me', 'my', 'need', 'now', 'of', 'on', 'once', 'or', 'our', 'own',
         'please', 'should', 'something', 'that', 'the', 'their', 'them', 'then', 'there', 'this', 'to', 'too',
         'use', 'want', 'was', 'we', 'were', 'what', 'when', 'where', 'which', 'who', 'will', 'with', 'would', 'you', 'your',
+        // Italian and German function words, so that they never count as a distinctive match in those languages.
+        'agli', 'ai', 'al', 'alla', 'alle', 'che', 'ci', 'con', 'da', 'dal', 'dalla', 'dei', 'del', 'della', 'delle', 'di',
+        'gli', 'il', 'la', 'le', 'lo', 'ma', 'nei', 'nel', 'nella', 'per', 'si', 'su', 'sul', 'sulla', 'un', 'una', 'uno',
+        'am', 'auf', 'aus', 'bei', 'das', 'dass', 'dem', 'den', 'der', 'des', 'die', 'ein', 'eine', 'einem', 'einen', 'einer',
+        'eines', 'es', 'für', 'im', 'ist', 'mit', 'nach', 'oder', 'sich', 'sie', 'über', 'und', 'vom', 'von', 'wir', 'zu', 'zum', 'zur',
     ];
 
     /**

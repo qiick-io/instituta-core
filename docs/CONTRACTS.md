@@ -105,6 +105,7 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 | Who am I / scope | `instituta://me` | `GET /scopes` | — |
 | List | `instituta://catalog/page/{cursor}{?area,type,status,limit}` | `GET /items` | `list` |
 | Context pack | `instituta_context` | `GET /context` | — |
+| Check before acting | `instituta_check` | — | — |
 | Search | `instituta_search` | `GET /search` | `search` |
 | Changes since | `instituta_changes` | `GET /changes` | — |
 | Outline | `instituta://items/{reference}/outline` | `GET /items/{id}/outline` | `outline` |
@@ -218,6 +219,25 @@ The `agent_duties.limits` fields `rate_per_hour`, `burst`, `drafts_remaining` an
 `response_token_estimate` includes both blocks. REST and the assistant do not return them.
 
 For exact MCP reads, pass the delivered path or item ID with anchor `lesson` to `instituta_read`, either singly or in `sections`. Exact reads require a credential that covers the product, with recall on, and its bound activity, when set. They need no `product_id`, because the item names the product. Both exact reads and context check current access to the pinned task records and the exact approved revision. A withdrawal, expiry, changed record or lesson, or a change to a rule the lesson depends on takes effect on the next request, including pinned sessions and frozen versions. Unavailable sections use the ordinary missing-section response. The whole-item form omits lesson shells.
+
+### 3.2.2 `instituta_check`
+
+"Check before acting" over HTTP MCP with `brain:read`. The agent describes an action and gets the guidance that governs it. It is advice: it blocks nothing, and Instituta does not see what the agent does next. The tool is read-only and stores no description.
+
+| Argument             | Contract                                                                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `action_description` | Required text of up to 1,000 characters: what will be done, to what, and who is affected. No names, secrets or copied text.        |
+| `product_id`         | Optional visible product UUID, as in `instituta_context`. Without it, a product the description names alone selects its lessons.   |
+| `activity_type`      | Optional lesson filter, as in `instituta_context`.                                                                                 |
+| `session`, `as_of`   | Optional, as in `instituta_context`. The answer carries `snapshot` and `session` for the next call.                                |
+
+Unknown arguments are refused with `validation_failed`.
+
+The tool uses the retrieval of `instituta_context` with the description as the task, so both agree on which rules govern. `rules` holds up to five whole rules in the context shape. `decisions` holds up to three governing decision sections with `item`, `title`, `heading` and `citation`. A decision counts only when it matches as strictly as a rule does under [ADR 0028](adr/0028-rank-rules-on-their-own-in-context.md). A weak match counts as none. `lessons` and `lessons_reason` follow the context contract, with the description as the lesson focus, so the agent needs no second call.
+
+`outcome` is `guidance_found` when at least one rule or decision matched, and `needs_person` when none did. A hidden document gives the same answer as a missing one. There is no `allowed` value: whether a rule permits the action is the agent's judgement from the text, and a person's in case of doubt. `next_step` is one fixed sentence: with `guidance_found`, read the guidance and ask a person and report it with `instituta_feedback` if none covers the action. With `needs_person`, ask the person before acting. If the call fails, the agent treats it as `needs_person`. `omitted_count` follows the context contract.
+
+Each call writes the activity event `action_check.mcp_call` with the credential, scope, product, outcome and counts of rules and decisions, and a `contract_calls` row for `instituta_check`. Neither holds the description. This version records no gap. The **Resolved** page offers the same check as **Check an action**, without lessons, sessions or a gap.
 
 ### 3.3 `instituta_search` / `GET /search`
 

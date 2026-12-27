@@ -22,3 +22,8 @@ it('matches a singular and its plural at the same word position', function (): v
         ->and(SearchQueryData::matches($terms, '', 'Scheduled retries', 'Wait before a retry.'))->toBe([0 => true])
         ->and(SearchQueryData::matches($terms, '', '', 'Retrieve the archived record.'))->toBe([]);
 });
+
+it('never counts Italian or German function words as distinctive', function (): void {
+    expect(SearchQueryData::terms('Preparare la presentazione per la fiera di marzo'))->toBe(['preparare', 'presentazione', 'fiera', 'marzo'])
+        ->and(SearchQueryData::terms('Die Präsentation für die Messe vorbereiten'))->toBe(['präsentation', 'messe', 'vorbereiten']);
+});

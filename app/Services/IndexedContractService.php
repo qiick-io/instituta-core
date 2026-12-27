@@ -102,6 +102,9 @@ final class IndexedContractService
     /** Leave room for sections. The rules past the limit are listed as omitted. */
     private const int CONTEXT_RULE_LIMIT = 5;
 
+    /** Internal pack key with the governing items that matched the task strictly. Removed before it leaves the server. */
+    public const string ACTION_CHECK_MATCHES = '_strict_matches';
+
     private const string RULE_CANDIDATE_SQL = 'trust_level = ? and severity is not null and (area = ? or type = ?)';
 
     private const array RULE_CANDIDATE_BINDINGS = [TrustLevelEnum::Authoritative->value, 'rules', 'rule'];
@@ -360,6 +363,7 @@ final class IndexedContractService
         ?int $embeddingTimeoutSeconds = null,
         ?AgentLessonRecallData $lessonRecall = null,
         int $reservedTokens = 0,
+        bool $isActionCheck = false,
     ): array {
         $budget = max(self::CONTEXT_MIN_BUDGET, min(self::CONTEXT_MAX_BUDGET, $budget));
         $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
@@ -376,13 +380,13 @@ final class IndexedContractService
         }
         $lessonTokens = $lessonRecall !== null && $lessonPerimeter?->scopeType === ScopeTypeEnum::Product ? AgentLessonRecallService::maximumTokens($budget) : 0;
         $lessonRoom = static fn (array $pack): int => min($lessonTokens, $budget - $reservedTokens - self::responseTokens($pack));
-        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom): array {
+        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom, $isActionCheck): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $read->freeze === null) {
                 $vault = $this->snapshots()->latest($perimeter);
             }
 
-            [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens);
+            [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens, $isActionCheck);
             $session = $vault !== null && $snapshot?->id === $vault->id ? $suppliedSession : null;
             $lessons = match (true) {
                 $lessonRecall === null => [],
@@ -402,7 +406,7 @@ final class IndexedContractService
 
         // A quota refusal must come before a lesson is claimed as delivered.
         $this->audit->recordRead(
-            'instituta_context', $perimeter, $apiKey, array_keys($usage->sections ?? []), $payload['token_estimate'],
+            $isActionCheck ? 'instituta_check' : 'instituta_context', $perimeter, $apiKey, array_keys($usage->sections ?? []), $payload['token_estimate'],
             $usage->forTask(
                 $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity,
                 $session,
@@ -440,6 +444,7 @@ final class IndexedContractService
         VaultReadData $read,
         ?QueryEmbeddingData $embedding,
         int $reservedTokens,
+        bool $isActionCheck = false,
     ): array {
         $tokensUsed = 0;
         $resolvedVisibilities = [];
@@ -763,7 +768,8 @@ final class IndexedContractService
             omittedItemIds: array_keys($omittedItemIds),
         );
 
-        return [$response(), $usage];
+        // An action check counts a governing decision only when it matches as strictly as a rule (ADR 0028).
+        return [$isActionCheck ? [...$response(), self::ACTION_CHECK_MATCHES => array_keys($ruleScores)] : $response(), $usage];
     }
 
     /**

@@ -34,6 +34,7 @@ use App\Http\Controllers\Brain\NativeSourcePolicyController;
 use App\Http\Controllers\Brain\OnboardSourceController;
 use App\Http\Controllers\Brain\ProposalsController;
 use App\Http\Controllers\Brain\ReconnectSourceController;
+use App\Http\Controllers\Brain\ResolvedActionCheckController;
 use App\Http\Controllers\Brain\ResolvedController;
 use App\Http\Controllers\Brain\ReviewDecisionsController;
 use App\Http\Controllers\Brain\ScopeSwitcherController;
@@ -133,6 +134,9 @@ Route::middleware(['auth', 'verified'])->whereUuid([
         ->name('graph.preview');
     Route::get('brain-assets/{item}', BrainAssetController::class)->name('brain.assets.show');
     Route::get('resolved', ResolvedController::class)->name('resolved');
+    Route::post('resolved/check', ResolvedActionCheckController::class)
+        ->middleware('throttle:30,1')
+        ->name('resolved.check');
     Route::get('tables', [TablesController::class, 'index'])->name('tables.index');
     Route::get('tables/{item}/{table}', [TablesController::class, 'show'])->name('tables.show');
 

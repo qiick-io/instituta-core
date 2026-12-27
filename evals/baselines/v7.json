@@ -1,0 +1,12 @@
+{
+    "dataset": "v7",
+    "case_counts": {
+        "check": 80
+    },
+    "retrieval": {
+        "check": {
+            "guidance@5": 0.975,
+            "needs_person": 0.975
+        }
+    }
+}

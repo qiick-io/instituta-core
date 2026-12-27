@@ -949,7 +949,27 @@
             },
             "viewLabel": "Ansicht",
             "viewTable": "Tabelle",
-            "emptyDescription": "Hier erscheinen Einträge mit resolution_key im Frontmatter, der spezifischste Bereich zuerst."
+            "emptyDescription": "Hier erscheinen Einträge mit resolution_key im Frontmatter, der spezifischste Bereich zuerst.",
+            "check": {
+                "title": "Aktion prüfen",
+                "hint": "Beschreiben Sie eine Aktion und sehen Sie die Regeln und Entscheidungen, die für sie gelten.",
+                "label": "Aktion",
+                "help": "Was getan wird, woran und wen es betrifft. Lassen Sie Namen, Geheimnisse und kopierten Text weg.",
+                "submit": "Prüfen",
+                "guidanceFound": "Vorgaben gefunden",
+                "guidanceFoundNext": "Diese passen nach Wörtern und erlauben nichts. Lesen Sie sie, und wenn keine diese Aktion abdeckt, fragen Sie eine Person.",
+                "needsPerson": "Braucht eine Person",
+                "needsPersonNext": "Keine Regel oder Entscheidung, die Sie lesen können, deckt diese Aktion ab. Fragen Sie eine Person, bevor Sie handeln.",
+                "failedTitle": "Die Prüfung wurde nicht abgeschlossen",
+                "failed": "Behandeln Sie die Aktion so, als bräuchte sie eine Person, und prüfen Sie erneut.",
+                "rules": "Regeln",
+                "decisions": "Entscheidungen",
+                "severity": {
+                    "must": "Muss",
+                    "should": "Sollte",
+                    "may": "Kann"
+                }
+            }
         },
         "tables": {
             "title": "Strukturierte Tabellen",
@@ -2056,6 +2076,9 @@
                 "dismissed": "Lücke verworfen",
                 "converted": "Lücke vorgeschlagen",
                 "mcp_call": "Lückenwerkzeug über MCP aufgerufen"
+            },
+            "action_check": {
+                "mcp_call": "Werkzeug zur Prüfung einer Aktion über MCP aufgerufen"
             },
             "activate-registry": "Zugriffsrichtlinie aktiviert",
             "activity_exported": "Aktivitätsprotokoll exportiert",

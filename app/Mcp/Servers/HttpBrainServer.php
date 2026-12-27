@@ -24,6 +24,7 @@ use App\Mcp\Support\HttpBrainContext;
 use App\Mcp\Tools\Http\InstitutaAdminPrepareTool;
 use App\Mcp\Tools\Http\InstitutaAdminTool;
 use App\Mcp\Tools\Http\InstitutaChangesTool;
+use App\Mcp\Tools\Http\InstitutaCheckTool;
 use App\Mcp\Tools\Http\InstitutaContextTool;
 use App\Mcp\Tools\Http\InstitutaExportTool;
 use App\Mcp\Tools\Http\InstitutaFeedbackTool;
@@ -77,6 +78,7 @@ class HttpBrainServer extends Server
 
     protected array $tools = [
         InstitutaContextTool::class,
+        InstitutaCheckTool::class,
         InstitutaExportTool::class,
         InstitutaSearchTool::class,
         InstitutaReadTool::class,

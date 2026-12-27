@@ -949,7 +949,27 @@
             },
             "viewLabel": "View",
             "viewTable": "Table",
-            "emptyDescription": "Entries with a resolution_key in their frontmatter appear here, most specific scope first."
+            "emptyDescription": "Entries with a resolution_key in their frontmatter appear here, most specific scope first.",
+            "check": {
+                "title": "Check an action",
+                "hint": "Describe an action and see the rules and decisions that govern it.",
+                "label": "Action",
+                "help": "What will be done, to what, and who is affected. Leave out names, secrets and copied text.",
+                "submit": "Check",
+                "guidanceFound": "Guidance found",
+                "guidanceFoundNext": "These matched by words and permit nothing. Read them, and if none covers this action, ask a person.",
+                "needsPerson": "Needs a person",
+                "needsPersonNext": "No rule or decision you can read covers this action. Ask a person before acting.",
+                "failedTitle": "The check did not finish",
+                "failed": "Treat the action as needing a person, and try the check again.",
+                "rules": "Rules",
+                "decisions": "Decisions",
+                "severity": {
+                    "must": "Must",
+                    "should": "Should",
+                    "may": "May"
+                }
+            }
         },
         "tables": {
             "title": "Structured tables",
@@ -2056,6 +2076,9 @@
                 "dismissed": "Gap dismissed",
                 "converted": "Gap proposed",
                 "mcp_call": "Gap tool called via MCP"
+            },
+            "action_check": {
+                "mcp_call": "Action check tool called via MCP"
             },
             "activate-registry": "Access policy activated",
             "activity_exported": "Activity log exported",

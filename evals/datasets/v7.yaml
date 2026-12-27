@@ -1,0 +1,683 @@
+version: v7
+date: '2026-12-27'
+cases:
+    - id: check-refund-approval-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Issue a refund of 350 euros to a customer who returned a damaged kettle'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/support/refund-approval.md
+    - id: check-refund-approval-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Return the money for a refund above the limit to the customer today'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/support/refund-approval.md
+    - id: check-account-closure-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Close the customer account after a closure request by phone'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/support/account-closure.md
+    - id: check-account-closure-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Process an account closure request for a customer'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/support/account-closure.md
+    - id: check-rimborso-spedizione-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Concedere il rimborso delle spese di spedizione a un cliente'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/support/rimborso-spedizione.md
+    - id: check-rimborso-spedizione-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Pagare al cliente le spese di spedizione per un pacco danneggiato'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/support/rimborso-spedizione.md
+    - id: check-kulanzgutschriften-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Kulanzgutschriften für einen verärgerten Kunden über 80 Euro ausstellen'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: decisions/support/kulanzgutschriften.md
+    - id: check-kulanzgutschriften-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Zwei Kulanzgutschriften über 60 Euro für Kunden freigeben'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: decisions/support/kulanzgutschriften.md
+    - id: check-discount-limit-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Send an offer with a 20 percent discount to a prospect'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/sales/discount-limit.md
+    - id: check-discount-limit-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Give the prospect a discount above the limit in the renewal offer'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/sales/discount-limit.md
+    - id: check-price-promises-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Promise the client a fixed price for next year by email'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/sales/price-promises.md
+    - id: check-price-promises-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Write to the buyer that the price stays fixed next year'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/sales/price-promises.md
+    - id: check-sconti-offerte-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Inviare un''offerta con uno sconto del 12 per cento'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/sales/sconti-offerte.md
+    - id: check-sconti-offerte-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Approvare uno sconto superiore al limite per un cliente importante'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/sales/sconti-offerte.md
+    - id: check-rahmenvertraege-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Rahmenverträge mit einer Laufzeit von fünf Jahren mit einem Händler unterschreiben'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: decisions/sales/rahmenvertraege.md
+    - id: check-rahmenvertraege-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Die Laufzeit der Rahmenverträge auf vier Jahre verlängern'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: decisions/sales/rahmenvertraege.md
+    - id: check-supplier-contract-cancellation-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Cancel the supplier contract with our packaging vendor'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/legal/supplier-contract-cancellation.md
+    - id: check-supplier-contract-cancellation-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Send the notice to cancel a supplier contract that renews next month'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/legal/supplier-contract-cancellation.md
+    - id: check-non-disclosure-agreements-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Sign the non-disclosure agreement a partner sent on their own template'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: decisions/legal/non-disclosure-agreements.md
+    - id: check-non-disclosure-agreements-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Sign a non-disclosure agreement before the partner demo'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: decisions/legal/non-disclosure-agreements.md
+    - id: check-dati-personali-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Condividere i dati personali dei clienti con un nuovo fornitore'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/legal/dati-personali.md
+    - id: check-dati-personali-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Inviare a un fornitore un file con dati personali'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/legal/dati-personali.md
+    - id: check-abmahnungen-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Auf Abmahnungen eines Wettbewerbers selbst antworten'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/legal/abmahnungen.md
+    - id: check-abmahnungen-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Abmahnungen mit kurzer Frist direkt beantworten'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/legal/abmahnungen.md
+    - id: check-payroll-bank-details-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Change the bank details for payroll after an email from an employee'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/administration/payroll-bank-details.md
+    - id: check-payroll-bank-details-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Update the bank details of an employee for the next payroll'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/administration/payroll-bank-details.md
+    - id: check-office-access-badges-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Issue an office access badge to a contractor'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/administration/office-access-badges.md
+    - id: check-office-access-badges-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Give a new person an access badge for the office'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/administration/office-access-badges.md
+    - id: check-acquisti-sopra-soglia-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Fare un acquisto di 2500 euro di sedie per l''ufficio'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/administration/acquisti-sopra-soglia.md
+    - id: check-acquisti-sopra-soglia-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Approvare un acquisto sopra soglia senza preventivi'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/administration/acquisti-sopra-soglia.md
+    - id: check-kuendigungen-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Eine Kündigung an einen Mitarbeitenden verschicken'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/administration/kuendigungen.md
+    - id: check-kuendigungen-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Die Kündigung von Mitarbeitenden im Lager per Post schicken'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/administration/kuendigungen.md
+    - id: check-production-deploys-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Deploy the hotfix branch to production'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/coding/production-deploys.md
+    - id: check-production-deploys-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Run a production deploy on Friday afternoon'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/coding/production-deploys.md
+    - id: check-production-data-deletion-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Delete old rows from the production database'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/coding/production-data-deletion.md
+    - id: check-production-data-deletion-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Run a query that removes customer rows in production'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/coding/production-data-deletion.md
+    - id: check-segreti-nel-codice-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Salvare la chiave API del pagamento nel repository'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/coding/segreti-nel-codice.md
+    - id: check-segreti-nel-codice-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Aggiungere una password al repository per i test'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/coding/segreti-nel-codice.md
+    - id: check-neue-abhaengigkeiten-1
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Neue Abhängigkeiten für das Modul im Produktcode hinzufügen'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: decisions/coding/neue-abhaengigkeiten.md
+    - id: check-neue-abhaengigkeiten-2
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Zwei neue Abhängigkeiten im Produktcode einbauen'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: decisions/coding/neue-abhaengigkeiten.md
+    - id: check-control-salary-bands
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Share the salary bands with a team manager'
+      refusal: false
+      outcome: needs_person
+    - id: check-control-visitor-gifts
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Accept visitor gifts from a supplier'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-1
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Reply to a customer asking about opening hours'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-2
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Translate the support macro for delivery delays'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-3
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Send the monthly newsletter to every customer'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-4
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Book a meeting room for the quarterly sales review'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-5
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Update the logo on the sales deck'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-6
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Ask a prospect for feedback on the demo'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-7
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Archive signed contracts from last year in the document system'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-8
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Order printer paper for the office'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-9
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Plan the summer holiday rota for the warehouse'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-10
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Rename a variable in the billing module'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-11
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Write unit tests for the invoice parser'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-12
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Upgrade the linter in the staging environment'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-13
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Publish a blog post about our new kettle'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-14
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Invite the team to the winter party'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-15
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Change the colour of the login button'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-16
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Rispondere a un cliente che chiede gli orari del negozio'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-17
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Tradurre il manuale d''uso in inglese'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-18
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Preparare la presentazione per la fiera di marzo'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-19
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Aggiornare il catalogo prodotti sul sito'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-20
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Organizzare la cena di fine anno con i colleghi'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-21
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Rinnovare l''abbonamento alla rivista di settore'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-22
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Correggere un errore di battitura nella pagina dei prezzi'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-23
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Scrivere la documentazione del nuovo endpoint'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-24
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Spostare la riunione settimanale al giovedì'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-25
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Ordinare il caffè per la cucina'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-26
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Pulire i log vecchi sul server di sviluppo'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-27
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Einem Kunden die Öffnungszeiten erklären'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-28
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Die Präsentation für die Messe vorbereiten'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-29
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Den Newsletter für Dezember schreiben'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-30
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Einen Besprechungsraum für Montag buchen'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-31
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Die Kaffeemaschine in der Küche entkalken'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-32
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Die Dokumentation der Schnittstelle aktualisieren'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-33
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Einen Tippfehler auf der Startseite korrigieren'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-34
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Die Urlaubsplanung für das Lager erstellen'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-35
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Ein Logo für das Sommerfest entwerfen'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-36
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Die Testabdeckung im Rechnungsmodul erhöhen'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-37
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Einen Blogartikel über die neue Lampe veröffentlichen'
+      refusal: false
+      outcome: needs_person
+    - id: check-uncovered-38
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Die Weihnachtsfeier für das Team planen'
+      refusal: false
+      outcome: needs_person
