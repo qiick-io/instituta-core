@@ -96,3 +96,10 @@ it('stops when a leftover foreign key does not cascade on delete', function (): 
     expect(fn () => (require database_path('migrations/2026_12_27_110000_create_agent_lesson_draft_buckets.php'))->up())
         ->toThrow(RuntimeException::class, 'Cannot complete table agent_lesson_draft_buckets left by an interrupted migration: the foreign key on api_key_id does not cascade on delete.');
 });
+
+it('runs the proposal content hash migration again after its column was committed', function (): void {
+    // The column already exists, as after an interrupted run that committed the ALTER but no ledger entry.
+    (require database_path('migrations/2026_12_27_120000_add_materialised_content_hash_to_proposals.php'))->up();
+
+    expect(Schema::hasColumn('proposals', 'materialised_content_hash'))->toBeTrue();
+});
