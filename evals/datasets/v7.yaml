@@ -114,7 +114,7 @@ cases:
       actor: member
       tool: check
       arguments:
-          action_description: 'Inviare un''offerta con uno sconto del 12 per cento'
+          action_description: "Inviare un'offerta con uno sconto del 12 per cento"
       refusal: false
       outcome: guidance_found
       guidance_path: rules/sales/sconti-offerte.md
@@ -258,7 +258,7 @@ cases:
       actor: member
       tool: check
       arguments:
-          action_description: 'Fare un acquisto di 2500 euro di sedie per l''ufficio'
+          action_description: "Fare un acquisto di 2500 euro di sedie per l'ufficio"
       refusal: false
       outcome: guidance_found
       guidance_path: rules/administration/acquisti-sopra-soglia.md
@@ -510,7 +510,7 @@ cases:
       actor: owner
       tool: check
       arguments:
-          action_description: 'Tradurre il manuale d''uso in inglese'
+          action_description: "Tradurre il manuale d'uso in inglese"
       refusal: false
       outcome: needs_person
     - id: check-uncovered-18
@@ -542,7 +542,7 @@ cases:
       actor: owner
       tool: check
       arguments:
-          action_description: 'Rinnovare l''abbonamento alla rivista di settore'
+          action_description: "Rinnovare l'abbonamento alla rivista di settore"
       refusal: false
       outcome: needs_person
     - id: check-uncovered-22
