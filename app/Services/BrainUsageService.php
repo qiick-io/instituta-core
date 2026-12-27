@@ -68,15 +68,25 @@ final readonly class BrainUsageService
     }
 
     /**
+     * The visibility levels whose calls the caller may count. Empty when a limit on areas or folders hides call totals.
+     *
+     * @return list<VisibilityEnum>
+     */
+    public function visibleLevels(PerimeterData $perimeter): array
+    {
+        // Asked of the live grants, because the perimeter's own maximum is only the credential's ceiling.
+        return $perimeter->isLimited() ? [] : array_values(array_filter(VisibilityEnum::cases(), fn (VisibilityEnum $level): bool => $this->perimeters
+            ->allowsLocation($perimeter, BrainResourceRegistryService::READ, null, '', $level)));
+    }
+
+    /**
      * The daily rows the caller may count, or null when a call could mix what they can and cannot see:
      * a limit on areas or folders does not apply to a whole call.
      */
     public function visibleCalls(PerimeterData $perimeter, ?string $productId): ?Builder
     {
         [$organisationId, $companyId, $scopeProductId] = $this->scopeColumns->columnsFor($perimeter);
-        // Asked of the live grants, because the perimeter's own maximum is only the credential's ceiling.
-        $levels = $perimeter->isLimited() ? [] : array_values(array_filter(VisibilityEnum::cases(), fn (VisibilityEnum $level): bool => $this->perimeters
-            ->allowsLocation($perimeter, BrainResourceRegistryService::READ, null, '', $level)));
+        $levels = $this->visibleLevels($perimeter);
 
         if ($organisationId === null || $levels === []) {
             return null;

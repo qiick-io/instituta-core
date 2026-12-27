@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\VisibilityEnum;
 use App\Data\StatsPeriodData;
 use App\Enums\AgentLessonDeliveryStateEnum;
 use App\Enums\AgentLessonEndingEnum;
 use App\Enums\AgentLessonOutcomeEnum;
+use App\Enums\BrainResultKindEnum;
 use App\Models\AgentLesson;
 use App\Models\Item;
 use App\Models\User;
@@ -55,7 +57,7 @@ final readonly class AgentLessonMetricsService
     {
         $lessons = $this->lessons($perimeter, $productId);
         $ids = $lessons->pluck('id')->all();
-        $columns = ['lesson_id', 'outcome', 'delivery', 'recorded_on', 'counted_on'];
+        $columns = ['lesson_id', 'outcome', 'delivery', 'recorded_on', 'counted_on', 'agent_session_id'];
         $range = [$period->previousFrom, $period->to];
         $outcomes = DB::table('agent_lesson_outcomes')->whereIn('lesson_id', $ids)->whereBetween('recorded_on', $range)->get([...$columns, 'task_item_id'])
             ->each(static function (\stdClass $row): void {
@@ -75,7 +77,10 @@ final readonly class AgentLessonMetricsService
         $endings = DB::table('agent_lesson_endings')->whereIn('lesson_id', $ids)->get(['lesson_id', 'ending', 'ended_at'])->keyBy('lesson_id');
         $readyOn = $this->readyDates($perimeter, $reviewer, $lessons, $endings);
 
-        $data = ['outcomes' => $outcomes, 'deliveries' => $deliveries, 'tasks' => $tasks, 'endings' => $endings, 'ready_on' => $readyOn];
+        $data = [
+            'outcomes' => $outcomes, 'deliveries' => $deliveries, 'tasks' => $tasks, 'endings' => $endings, 'ready_on' => $readyOn,
+            'countable' => $this->countableSessions($perimeter, $outcomes->flatten(1)),
+        ];
         [$current, $rows] = $this->window($lessons, $data, $period->from, $period->to);
         [$previous] = $this->window($lessons, $data, $period->previousFrom, $period->previousTo);
         usort($rows, static fn (array $first, array $second): int => [$second['repeat_errors']['count'], $first['lesson_id']] <=> [$first['repeat_errors']['count'], $second['lesson_id']]);
@@ -93,7 +98,7 @@ final readonly class AgentLessonMetricsService
 
     /**
      * @param  Collection<int, AgentLesson>  $lessons
-     * @param  array{outcomes: Collection<array-key, Collection<int, \stdClass>>, deliveries: Collection<array-key, Collection<int, \stdClass>>, tasks: Collection<int, \stdClass>|null, endings: Collection<array-key, \stdClass>, ready_on: array<string, string>}  $data
+     * @param  array{outcomes: Collection<array-key, Collection<int, \stdClass>>, deliveries: Collection<array-key, Collection<int, \stdClass>>, tasks: Collection<int, \stdClass>|null, endings: Collection<array-key, \stdClass>, ready_on: array<string, string>, countable: \Closure(\stdClass): bool}  $data
      * @return array{0: Window, 1: list<LessonRow>}
      */
     private function window(Collection $lessons, array $data, string $from, string $to): array
@@ -106,7 +111,7 @@ final readonly class AgentLessonMetricsService
         $reports = new Collection;
         foreach ($lessons as $lesson) {
             $outcomes = $data['outcomes']->get($lesson->id) ?? new Collection;
-            [$lessonRepeats, $lessonCounted] = $this->repeats($lesson, $outcomes, $isInside);
+            [$lessonRepeats, $lessonCounted] = $this->repeats($lesson, $outcomes, $isInside, $data['countable']);
             $lessonReports = $outcomes->filter(static fn (\stdClass $row): bool => $isInside($row->recorded_on) && in_array($row->delivery, self::DELIVERED, true))->values();
             $lessonDeliveries = (int) ($data['deliveries']->get($lesson->item_id) ?? new Collection)->filter(static fn (\stdClass $row): bool => $isInside($row->day))->sum('total');
             $rows[] = [
@@ -158,7 +163,7 @@ final readonly class AgentLessonMetricsService
      * @param  Collection<int, \stdClass>  $outcomes
      * @return array{int, int}
      */
-    private function repeats(AgentLesson $lesson, Collection $outcomes, \Closure $isInside): array
+    private function repeats(AgentLesson $lesson, Collection $outcomes, \Closure $isInside, \Closure $isCountable): array
     {
         $approvedOn = (string) $lesson->approved_at?->toDateString();
         $repeats = $outcomes->filter(static fn (\stdClass $row): bool => $row->outcome === AgentLessonOutcomeEnum::Repeated->value
@@ -166,9 +171,33 @@ final readonly class AgentLessonMetricsService
 
         return [
             $repeats->map(static fn (\stdClass $row): string => self::taskKey($row))->unique()->count(),
-            $repeats->filter(static fn (\stdClass $row): bool => $row->counted_on !== null && $isInside($row->counted_on))
+            $repeats->filter(static fn (\stdClass $row): bool => $row->counted_on !== null && $isInside($row->counted_on) && $isCountable($row))
                 ->map(static fn (\stdClass $row): string => self::taskKey($row))->unique()->count(),
         ];
+    }
+
+    /**
+     * Whether a repeat's own task is in the totals this reader's denominator holds: rolled up, and at a
+     * visibility level the usage view lets the reader count. A repeat whose session expired keeps no link
+     * to its call: it counts only for a reader whose totals have no level filter, as its rollup is long done.
+     *
+     * @param  Collection<int, \stdClass>  $outcomes
+     * @return \Closure(\stdClass): bool
+     */
+    private function countableSessions(PerimeterData $perimeter, Collection $outcomes): \Closure
+    {
+        $levels = array_column($this->usage->visibleLevels($perimeter), 'value');
+        $isUnfiltered = in_array(VisibilityEnum::Restricted->value, $levels, true);
+        $sessions = $outcomes->where('outcome', AgentLessonOutcomeEnum::Repeated->value)->whereNotNull('counted_on')->pluck('agent_session_id')->filter()->unique()->values()->all();
+        $countable = $sessions === [] || $levels === [] ? [] : DB::table('contract_calls')->whereIn('agent_session_id', $sessions)
+            ->where('is_task_start', true)->whereNotNull('rolled_up_at')
+            ->when(! $isUnfiltered, static fn ($calls) => $calls->where(static fn ($seen) => $seen->whereIn('top_visibility', $levels)
+                // The same rule as the daily totals: without a level, only a measured call that returned nothing counts.
+                ->orWhere(static fn ($empty) => $empty->whereNull('top_visibility')->whereNotNull('client_type')
+                    ->where(static fn ($kind) => $kind->whereNull('result_kind')->orWhereNotIn('result_kind', [BrainResultKindEnum::Governing->value, BrainResultKindEnum::Evidence->value])))))
+            ->pluck('agent_session_id')->flip()->all();
+
+        return static fn (\stdClass $row): bool => $row->agent_session_id === null ? $isUnfiltered : isset($countable[$row->agent_session_id]);
     }
 
     /** @param Collection<int, \stdClass>|null $tasks */
@@ -180,7 +209,7 @@ final readonly class AgentLessonMetricsService
     /**
      * The day each lesson became ready to end, for the lessons that are: open ones that the readiness check
      * finds ready for this reader now (readable cases and better result, the reviewer conditions), and ended
-     * ones, whose ending checked the same. The day is the third case or the first better result, whichever is later.
+     * ones that had the cases and a better result. The day is the third case or the first better result, whichever is later.
      * shortcut: the day is derived, as readiness is computed and not stored. Store a dated transition if it must be exact.
      *
      * @param  Collection<int, AgentLesson>  $lessons
@@ -207,16 +236,13 @@ final readonly class AgentLessonMetricsService
             $third = ($cases->get($lesson->id) ?? new Collection)
                 ->map(static fn (\stdClass $case): string => (string) ($case->recorded_on ?? $lesson->approved_at?->toDateString()))
                 ->sort()->values()->get(AgentLessonEndingService::MIN_CASES - 1);
-            $ending = $endings->get($lesson->id);
-            $dates[$lesson->id] = match (true) {
-                $third !== null && isset($helped[$lesson->id]) => max($third, (string) $helped[$lesson->id]),
-                // Cases a later erasure removed: the ending is the last day it was surely ready.
-                $ending !== null => CarbonImmutable::parse($ending->ended_at, 'UTC')->toDateString(),
-                default => null,
-            };
+            // An ending alone is no proof: a fix at the source can close a lesson that never had enough cases.
+            if ($third !== null && isset($helped[$lesson->id])) {
+                $dates[$lesson->id] = max($third, (string) $helped[$lesson->id]);
+            }
         }
 
-        return array_filter($dates);
+        return $dates;
     }
 
     /**

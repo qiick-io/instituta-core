@@ -947,7 +947,7 @@ it('measures repeat errors, useful recalls and graduation in the lessons view of
     }
 
     $answer = $stats();
-    expect($answer['current']['repeat_errors'])->toBe(['count' => 2, 'counted' => 2, 'tasks' => 0, 'rate' => null, 'insufficient_data' => true, 'is_available' => true])
+    expect($answer['current']['repeat_errors'])->toBe(['count' => 2, 'counted' => 0, 'tasks' => 0, 'rate' => null, 'insufficient_data' => true, 'is_available' => true])
         ->and($answer['previous']['repeat_errors']['count'])->toBe(1)
         ->and(Arr::only($answer['current']['recalls'], ['deliveries', 'helped', 'applied', 'tasks_with_outcome', 'useful_tasks', 'useful_share']))
         ->toBe(['deliveries' => 3, 'helped' => 1, 'applied' => 1, 'tasks_with_outcome' => 3, 'useful_tasks' => 2, 'useful_share' => null])
@@ -958,14 +958,27 @@ it('measures repeat errors, useful recalls and graduation in the lessons view of
         ->not->toContain((string) DB::table('agent_lesson_session_outcomes')->value('session_key'));
 
     // From 20 tasks the rate is shown per 100 tasks, summed over the period.
+    // The rate counts only repeats whose own task is in the totals the reader may count. The two above
+    // lost the link to their session, so a reader whose totals filter levels leaves them out.
     measuredTasks(1, 30);
     measuredTasks(3, 10);
-    expect($stats()['current']['repeat_errors'])->toEqual(['count' => 2, 'counted' => 2, 'tasks' => 40, 'rate' => 5.0, 'insufficient_data' => false, 'is_available' => true]);
-    // A repeat whose own task is not in the totals counts, but stays out of the rate.
+    expect($stats()['current']['repeat_errors'])->toEqual(['count' => 2, 'counted' => 0, 'tasks' => 40, 'rate' => 0.0, 'insufficient_data' => false, 'is_available' => true]);
+    $session = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');
     DB::table('agent_lesson_outcomes')->insert([
-        'lesson_id' => $lesson->id, 'task_item_id' => endingTask('uncounted'), 'outcome' => 'repeated', 'delivery' => 'not_delivered', 'recorded_on' => now('UTC')->toDateString(),
+        'lesson_id' => $lesson->id, 'task_item_id' => endingTask('linked'), 'outcome' => 'repeated', 'delivery' => 'delivered_after',
+        'recorded_on' => now('UTC')->toDateString(), 'counted_on' => now('UTC')->toDateString(), 'agent_session_id' => $session,
     ]);
-    expect($stats()['current']['repeat_errors'])->toEqual(['count' => 3, 'counted' => 2, 'tasks' => 40, 'rate' => 5.0, 'insufficient_data' => false, 'is_available' => true]);
+    $taskStart = DB::table('contract_calls')->where('agent_session_id', $session)->where('is_task_start', true);
+    expect($taskStart->clone()->count())->toBe(1);
+    // Still waiting for the hourly totals.
+    $taskStart->clone()->update(['rolled_up_at' => null]);
+    expect($stats()['current']['repeat_errors'])->toMatchArray(['count' => 3, 'counted' => 0]);
+    $taskStart->clone()->update(['rolled_up_at' => now('UTC'), 'top_visibility' => 'internal']);
+    expect($stats()['current']['repeat_errors'])->toEqual(['count' => 3, 'counted' => 1, 'tasks' => 40, 'rate' => 2.5, 'insufficient_data' => false, 'is_available' => true]);
+    // A level the reader cannot count stays out of both sides.
+    $taskStart->clone()->update(['top_visibility' => 'restricted']);
+    expect($stats()['current']['repeat_errors'])->toMatchArray(['count' => 3, 'counted' => 0]);
+    $taskStart->clone()->update(['top_visibility' => 'internal']);
 
     // A better result reported only on a session is no readable record, so the lesson is not ready yet.
     expect($stats()['current']['graduation']['ready_to_end'])->toBe(0);
@@ -984,12 +997,24 @@ it('measures repeat errors, useful recalls and graduation in the lessons view of
     ]);
     endingMcp('instituta_stats', ['view' => 'usage', 'cursor' => '50'])->assertSee('[validation_failed]', false);
 
-    // The dashboard reads the same numbers.
-    $answer = $stats();
+    // The dashboard reads the same numbers as a key with the owner's access.
+    $answer = endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14], endingKey($this->principal, ['maxVisibility' => VisibilityEnum::Restricted]))
+        ->json('result.structuredContent');
+    expect($answer['current']['repeat_errors']['counted'])->toBe(3);
     endingSession();
     $this->get(route('dashboard.value', ['period' => 14]))->assertOk()->assertInertia(fn (Assert $page) => $page
         ->loadDeferredProps(fn (Assert $deferred) => $deferred->where('lessonImpact.current', $answer['current'])->where('lessonImpact.previous', $answer['previous'])
             ->where('lessonImpact.lessons', $answer['lessons'])));
+});
+
+it('counts as graduated only a lesson that met readiness before it ended', function (): void {
+    $lesson = endingLesson();
+    // Fixed at the source without a single case or better result: an ending, but no graduation.
+    DB::table('agent_lesson_endings')->insert([
+        'lesson_id' => $lesson->id, 'ending' => 'fixed_at_source', 'is_sole_reviewer' => true, 'ended_at' => now('UTC'),
+    ]);
+    expect(Arr::only(endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14])->json('result.structuredContent.current.graduation'), ['ready_to_end', 'fixed_at_source', 'eligible']))
+        ->toBe(['ready_to_end' => 0, 'fixed_at_source' => 0, 'eligible' => 0]);
 });
 
 it('keeps the lessons view inside the scope and limits of the connection', function (): void {
