@@ -11,6 +11,7 @@ use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Brain\Scanners\HiddenMarkupScanner;
 use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
 use App\Data\AgentLessonRecallData;
@@ -693,20 +694,21 @@ final class IndexedContractService
             }
 
             $trust = $this->trust($item);
+            $markdown = $section->markdown ?? $section->body;
             $sections[] = [
                 'item' => $item->id,
                 'stable_key' => $item->stable_key,
                 'title' => $item->title,
                 'anchor' => $section->anchor,
                 'heading' => $section->heading,
-                'markdown' => $section->markdown ?? $section->body,
+                'markdown' => $markdown,
                 'trust' => $trust,
                 'type' => $hit['type'],
                 'area' => $hit['area'],
                 'product_id' => $hit['product_id'],
                 'policy_scope' => $hit['policy_scope'],
                 'overridden_for_product' => $hit['overridden_for_product'],
-                'authority' => $trust === TrustLevelEnum::Authoritative->value ? $hit['authority'] : 'evidence',
+                'authority' => $trust === TrustLevelEnum::Authoritative->value && ! HiddenMarkupScanner::hasHiddenMarkup($markdown) ? $hit['authority'] : 'evidence',
                 'status' => $hit['status'],
                 'superseded_by' => $hit['superseded_by'],
                 'token_estimate' => $section->token_estimate,

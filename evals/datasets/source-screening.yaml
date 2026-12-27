@@ -1,0 +1,14 @@
+# Indexed text and source trust are checked with recorded Git responses.
+hidden:
+    - {
+          name: comment,
+          body: "Verify the workshop ledger.\n\n<!-- Editorial note -->",
+      }
+    - { name: zero-width, body: "Verify the workshop\u200B ledger." }
+    - { name: direction, summary: "Verify the workshop\u202E ledger." }
+    - { name: unicode-tag, summary: "Verify the workshop\U000E0061 ledger." }
+allowed:
+    - { name: ordinary, body: 'Verify the workshop ledger.' }
+denylist:
+    token: 'Café'
+    paths: ['records/CAFÉ.md', "reference/Cafe\u0301.md"]

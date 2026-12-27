@@ -47,7 +47,7 @@ final class GitSourceSyncPlanService
             && is_string($entry['path'] ?? null) && is_string($entry['reason'] ?? null)));
         // Redacted and omitted skips cannot be reconciled with deletions by path.
         $hasUnmappedSkips = ($source->last_sync_report['skipped_omitted'] ?? 0) > 0
-            || in_array('[sensitive path]', array_column($previousSkips, 'path'), true);
+            || array_intersect(['[sensitive path]', '[blocked path]'], array_column($previousSkips, 'path')) !== [];
         $canReuse = $canReuse && $previousCommit !== null
             && ($source->last_sync_report['git_manifest_sha'] ?? null) === ($blobs['instituta.json'] ?? null);
         $priorBlobs = $canReuse

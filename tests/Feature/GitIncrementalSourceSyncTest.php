@@ -35,8 +35,98 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Symfony\Component\Finder\SplFileInfo;
+use Symfony\Component\Yaml\Yaml;
 
 require_once __DIR__.'/../Support/git-source-helpers.php';
+
+it('keeps hidden Markdown out of governing context and screens individual Git paths', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $dataset = Yaml::parseFile(base_path('evals/datasets/source-screening.yaml'));
+    setIngestDenylist([$dataset['denylist']['token']]);
+    $source = Source::factory()->create([
+        'provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test:443/brain.git', 'path' => null,
+        'maximum_trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Internal,
+    ]);
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $source->organisation, RoleEnum::Owner);
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $principal,
+        name: 'source screening reader',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $source->organisation_id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Internal,
+    )['plain'];
+
+    $files = [];
+    foreach ([...$dataset['hidden'], ...$dataset['allowed']] as $fixture) {
+        $summary = array_key_exists('summary', $fixture) ? 'summary: "'.$fixture['summary'].'"'."\n" : '';
+        $files['rules/'.$fixture['name'].'.md'] = "---\ntitle: Workshop ledger {$fixture['name']}\ntype: rule\nseverity: must\n{$summary}---\n\n## Workshop ledger\n\n"
+            .($fixture['body'] ?? 'Verify the workshop ledger.');
+    }
+
+    foreach ($dataset['denylist']['paths'] as $path) {
+        $files[$path] = '# Excluded document';
+    }
+
+    $head = $first = str_repeat('a', 40);
+    $second = str_repeat('b', 40);
+    $mirror = fakeIncrementalGitCheckout($source, [$first => $files, $second => [...$files, 'extra.md' => '# Extra note']], [$second => $first], $head);
+    try {
+        $sync = app(SourceSyncService::class);
+        $report = $sync->sync($source);
+        expect(array_count_values(array_column($report['issues'], 'code')))->toMatchArray(['hidden_markup' => 4])
+            ->and(array_column($report['skipped'], 'reason'))->toBe(['denylist', 'denylist'])
+            ->and(json_encode($report, JSON_UNESCAPED_UNICODE))->not->toContain('CAFÉ', 'Cafe');
+        expect($source->items()->where('trust_level', TrustLevelEnum::Authoritative)->pluck('path')->all())->toBe(['rules/ordinary.md']);
+        $this->assertDatabaseCount('items', 5);
+
+        $result = $this->postJson('/mcp', [
+            'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+            'params' => ['name' => 'instituta_context', 'arguments' => ['q' => 'workshop ledger']],
+        ], ['Authorization' => 'Bearer '.$key, 'Accept' => 'application/json, text/event-stream',
+            'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25'])
+            ->assertJsonPath('result.isError', false)->assertJsonCount(1, 'result.structuredContent.rules')
+            ->assertJsonPath('result.structuredContent.rules.0.citation.path', 'rules/ordinary.md')->json('result.structuredContent.sections');
+        foreach ($result as $section) {
+            if ($section['citation']['path'] !== 'rules/ordinary.md') {
+                expect($section['authority'])->toBe('evidence');
+            }
+        }
+
+        $head = $second;
+        $incremental = $sync->sync($source->fresh());
+        expect(array_count_values(array_column($incremental['issues'], 'code')))->toMatchArray(['hidden_markup' => 4])
+            ->and(array_column($incremental['skipped'], 'reason'))->toBe(['denylist', 'denylist']);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
+
+it('requires source trust confirmation after Git history is replaced', function (): void {
+    $source = Source::factory()->create([
+        'provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test:443/brain.git', 'path' => null,
+        'maximum_trust_level' => TrustLevelEnum::Authoritative,
+    ]);
+    [$first, $second, $rewritten] = [str_repeat('a', 40), str_repeat('b', 40), str_repeat('c', 40)];
+    $head = $first;
+    $files = ['notes.md' => '# Workshop notes'];
+    $mirror = fakeIncrementalGitCheckout($source, [$first => $files, $second => $files, $rewritten => $files], [$second => $first], $head);
+    try {
+        $sync = app(SourceSyncService::class);
+        expect($sync->sync($source)['commit'])->toBe($first);
+        $head = $second;
+        expect($sync->sync($source->fresh())['commit'])->toBe($second)
+            ->and($source->fresh()->trust_level)->toBe(TrustLevelEnum::Authoritative);
+
+        $head = $rewritten;
+        expect(array_column($sync->sync($source->fresh())['issues'], 'code'))->toContain('git_history_changed');
+        expect($source->fresh()->maximum_trust_level)->toBe(TrustLevelEnum::Reference)
+            ->and($source->fresh()->trust_level)->toBe(TrustLevelEnum::Reference)
+            ->and($source->items()->sole()->trust_level)->toBe(TrustLevelEnum::Reference);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
 
 it('keeps unchanged skip diagnostics until a Git file is repaired or removed', function (): void {
     $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test:443/brain.git', 'path' => null]);

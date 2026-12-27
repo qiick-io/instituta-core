@@ -542,6 +542,8 @@ What the last syncs left wrong in the perimeter (#231), for **owner** keys (othe
 
 The web dashboard shows the same list and counts to owners.
 
+Git and local syncs screen each relative file path with Unicode normalisation and case-insensitive comparison. A denylisted path is omitted from the index and its value is redacted in the report. Sync reports a `hidden_markup` warning when a document's text or summary contains hidden content and caps that document at reference trust. Invalid manifest trust declarations are capped at reference. When Git ancestry can no longer be verified, sync records `git_history_changed` and lowers the source ceiling to reference. Restoring authoritative trust uses the existing signed-in source confirmation.
+
 ### 3.13.2 `instituta_gaps` and `instituta_gap_resolve`
 
 Owners work through reported gaps from their own agent (#753). Both tools are MCP only. The credential needs the scope and the person who created it must currently own the credential's scope. Anyone else gets `forbidden`, and discovery hides the tools. A record is visible only when the credential and its creator can both read it. An unknown, closed or hidden gap ID refuses the whole call with `not_found` and names that ID. Unknown arguments return `validation_failed`. Other errors never repeat submitted values.
