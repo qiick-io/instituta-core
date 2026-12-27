@@ -1200,6 +1200,10 @@
                     "local": {
                         "title": "Folder on this server",
                         "description": "A folder in an approved import location"
+                    },
+                    "upload": {
+                        "title": "Upload files",
+                        "description": "Markdown or text files, saved in this scope"
                     }
                 },
                 "repositoryLink": "Repository link",
@@ -1957,6 +1961,43 @@
             "maxVisibilityLabel": "Visibility",
             "followsRole": "Follows the role",
             "followsRoleDescription": "Uses the role’s default ceiling (guest Public, member Internal, owner Restricted) unless you pick an explicit level."
+        },
+        "upload": {
+            "title": "Upload files",
+            "description": "Markdown and text files are saved in the native store of {{destination}}, through its publishing rule.",
+            "replaceTitle": "Replace document",
+            "replaceDescription": "The file becomes a new revision of “{{title}}”. The earlier one stays in the history.",
+            "dropZone": "Drop files here or choose them",
+            "limits_one": "Markdown or text, up to 64 KB of text, one file.",
+            "limits_other": "Markdown or text, up to 64 KB of text each, {{count}} files at a time. PDF and Word files go through your connected AI.",
+            "evidenceOnly": "Agents use uploaded text as Evidence only. Someone with trust permission can change this later. The file itself is not kept.",
+            "skipped_one": "1 file was left out: add it in a second drop.",
+            "skipped_other": "{{count}} files were left out: add them in a second drop.",
+            "statusList": "Uploaded files",
+            "done": "Done",
+            "open": "Open the document",
+            "openReview": "Open the proposal",
+            "extractWithAiLink": "How to do it",
+            "status": {
+                "queued": "Waiting",
+                "uploading": "Uploading",
+                "published": "Saved",
+                "in_review": "Waiting for review",
+                "rejected": "Not saved"
+            },
+            "reasons": {
+                "extract_with_ai": "Instituta does not read PDF or Office files yet. Ask your connected AI to read the file and save its text in Instituta.",
+                "unsupported_type": "Only Markdown (.md) and text (.txt) files can be uploaded.",
+                "too_large": "The file is too large: a document holds at most 64 KB of text.",
+                "text_too_long": "The text is longer than 64 KB. Split it into smaller files.",
+                "unreadable": "The file is empty or not UTF-8 text.",
+                "already_waiting": "A file with this name is already waiting for review. Decide that proposal first.",
+                "refused": "The file was refused.",
+                "failed": "The upload did not finish. Try again.",
+                "in_progress": "This file is still being saved. Wait a moment.",
+                "scope_changed": "You switched to another client or product in another tab. Reload the page and upload again."
+            },
+            "retry": "Try again"
         }
     },
     "activity": {
