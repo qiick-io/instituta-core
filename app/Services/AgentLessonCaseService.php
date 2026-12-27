@@ -109,18 +109,32 @@ final readonly class AgentLessonCaseService
         return is_string($startedAt) ? CarbonImmutable::parse($startedAt, 'UTC')->toDateString() : null;
     }
 
-    /** Adds one outcome. False when this task record already counts for the lesson. */
-    public function record(string $lessonId, string $taskItemId, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId, ?string $session, ?string $day = null): bool
+    /**
+     * Adds one outcome. False when this task record already counts for the lesson. Without a record the
+     * session stands for the task, and a later record report of that session replaces its reports.
+     */
+    public function record(string $lessonId, ?string $taskItemId, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId, ?string $session, ?string $day = null): bool
     {
-        if ($outcome !== AgentLessonOutcomeEnum::NewMistake
-            && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId)->sharedLock()->exists()) {
+        if ($taskItemId === null && $session === null) {
             return false;
         }
+        $outcomes = static fn () => DB::table('agent_lesson_outcomes')->where('lesson_id', $lessonId);
+        if ($taskItemId === null && $outcomes()->where('agent_session_id', $session)->whereNotNull('task_item_id')->sharedLock()->exists()) {
+            return false;
+        }
+        $occurrences = DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId);
+        $taskItemId === null ? $occurrences->where('agent_session_id', $session) : $occurrences->where('task_item_id', $taskItemId);
+        if ($outcome !== AgentLessonOutcomeEnum::NewMistake && $occurrences->sharedLock()->exists()) {
+            return false;
+        }
+        if ($taskItemId !== null && $session !== null) {
+            $outcomes()->whereNull('task_item_id')->where('occurrence_session_id', $session)->delete();
+        }
         // One task cannot both repeat the mistake and avoid it. The mistake wins, whichever report comes first.
-        $sameTask = DB::table('agent_lesson_outcomes')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId);
+        $sameTask = static fn () => $taskItemId === null ? $outcomes()->where('occurrence_session_id', $session) : $outcomes()->where('task_item_id', $taskItemId);
         if ($outcome === AgentLessonOutcomeEnum::Repeated) {
-            $sameTask->where('outcome', AgentLessonOutcomeEnum::Helped->value)->delete();
-        } elseif ($outcome === AgentLessonOutcomeEnum::Helped && $sameTask->where('outcome', AgentLessonOutcomeEnum::Repeated->value)->sharedLock()->exists()) {
+            $sameTask()->where('outcome', AgentLessonOutcomeEnum::Helped->value)->delete();
+        } elseif ($outcome === AgentLessonOutcomeEnum::Helped && $sameTask()->where('outcome', AgentLessonOutcomeEnum::Repeated->value)->sharedLock()->exists()) {
             return false;
         }
 
@@ -136,6 +150,7 @@ final readonly class AgentLessonCaseService
             'lesson_id' => $lessonId, 'task_item_id' => $taskItemId, 'outcome' => $outcome->value, 'delivery' => $delivery->value,
             'operator_key' => $this->operatorKey($lessonId, $userId), 'recorded_on' => $day ?? now('UTC')->toDateString(),
             'counted_on' => $outcome === AgentLessonOutcomeEnum::Repeated ? $this->countedOn($lessonId, $session) : null, 'agent_session_id' => $session,
+            'occurrence_session_id' => $taskItemId === null ? $session : null,
         ]) === 1;
     }
 
@@ -215,13 +230,15 @@ final readonly class AgentLessonCaseService
     public function rowsOf(array $lessonIds, bool $isLocking = false): Collection
     {
         $columns = ['lesson_id', 'task_item_id', 'operator_key', 'recorded_on'];
+        // A repeat reported on its session alone has no record, so the session tells its task apart.
+        $task = static fn (\stdClass $row): string => $row->task_item_id ?? 'session:'.($row->occurrence_session_id ?? '');
 
         return DB::table('agent_lesson_occurrences')->useWritePdo()->whereIn('lesson_id', $lessonIds)
             ->when($isLocking, fn ($query) => $query->sharedLock())->get($columns)
             ->concat(DB::table('agent_lesson_outcomes')->useWritePdo()->whereIn('lesson_id', $lessonIds)
                 ->where('outcome', AgentLessonOutcomeEnum::Repeated->value)
-                ->when($isLocking, fn ($query) => $query->sharedLock())->get($columns))
-            ->groupBy('lesson_id')->map(static fn (Collection $rows): Collection => $rows->unique('task_item_id')->sortByDesc('recorded_on')->values());
+                ->when($isLocking, fn ($query) => $query->sharedLock())->get([...$columns, 'occurrence_session_id']))
+            ->groupBy('lesson_id')->map(static fn (Collection $rows): Collection => $rows->unique($task)->sortByDesc('recorded_on')->values());
     }
 
     /**

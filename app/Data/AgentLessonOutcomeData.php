@@ -18,7 +18,8 @@ final readonly class AgentLessonOutcomeData
         public string $lessonId,
         public AgentLessonOutcomeEnum $outcome,
         public string $session,
-        public string $taskReference,
+        /** Null when the outcome stands on the session alone. */
+        public ?string $taskReference,
         public ?bool $wasDeliveredFirst,
     ) {}
 
@@ -28,12 +29,13 @@ final readonly class AgentLessonOutcomeData
         $lessonId = $fields['lesson_id'] ?? null;
         $outcome = is_string($fields['outcome'] ?? null) ? AgentLessonOutcomeEnum::tryFrom($fields['outcome']) : null;
         $session = $fields['session'] ?? null;
-        $reference = AgentLessonSignalData::taskReference($fields['occurrence_ref'] ?? null);
+        $hasReference = ($fields['occurrence_ref'] ?? null) !== null;
+        $reference = $hasReference ? AgentLessonSignalData::taskReference($fields['occurrence_ref']) : null;
         $wasDeliveredFirst = $fields['was_delivered_first'] ?? null;
         if (array_diff(array_keys($fields), self::FIELDS) !== [] || ! is_string($lessonId) || ! Str::isUuid($lessonId) || $outcome === null
-            || ! is_string($session) || ! Str::isUuid($session) || $reference === null
+            || ! is_string($session) || ! Str::isUuid($session) || ($hasReference && $reference === null)
             || ($wasDeliveredFirst !== null && ! is_bool($wasDeliveredFirst))) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'For kind lesson_outcome send only lesson: {lesson_id, outcome (repeated, new_mistake or helped), session, occurrence_ref, was_delivered_first}, and product_id when this connection covers more than one product.');
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'For kind lesson_outcome send only lesson: {lesson_id, outcome (repeated, new_mistake, helped, applied or not_helped), session, optional occurrence_ref, was_delivered_first}, and product_id when this connection covers more than one product.');
         }
 
         return new self(strtolower($lessonId), $outcome, strtolower($session), $reference, $wasDeliveredFirst);
