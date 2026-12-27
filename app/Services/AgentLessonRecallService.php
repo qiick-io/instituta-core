@@ -24,6 +24,7 @@ use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemRevision;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\VaultVersion;
@@ -116,9 +117,13 @@ final readonly class AgentLessonRecallService
 
         /** @var string $task */
         $task = $pack['q'];
-        $focusTerms = self::subjectStems($recall->focus ?? '');
+        $product = Product::query()->useWritePdo()->find($productId, ['name', 'slug']);
+        $ignored = $product === null ? [] : self::subjectStems($product->name.' '.$product->slug);
+        $focusTerms = array_values(array_diff(self::subjectStems($recall->focus ?? ''), $ignored));
         // The focus names the step and the task names the subject, so a lesson may need words from both.
-        $terms = array_slice(array_values(array_unique([...$focusTerms, ...self::subjectStems($task)])), 0, self::MAX_TASK_TERMS);
+        // The product's own name and slug fit every task of that product, so they do not count as a match.
+        $taskTerms = array_diff(self::subjectStems($task), $ignored);
+        $terms = array_slice(array_values(array_unique([...$focusTerms, ...$taskTerms])), 0, self::MAX_TASK_TERMS);
         if ($vault === null || count($terms) < self::MIN_MATCHED_TERMS) {
             return $this->emptyReason($perimeter, $key, $organisationId, $productId, $vault);
         }
@@ -155,7 +160,7 @@ final readonly class AgentLessonRecallService
                 continue;
             }
 
-            $trigger = array_slice(self::subjectStems($lesson->situation), 0, self::MAX_TRIGGER_TERMS);
+            $trigger = array_slice(array_values(array_diff(self::subjectStems($lesson->situation), $ignored)), 0, self::MAX_TRIGGER_TERMS);
             $matches = count(array_intersect($trigger, $terms));
             // A short task cannot repeat a third of a long situation, so the shorter text sets the share.
             if ($matches >= self::MIN_MATCHED_TERMS && $matches >= min(count($trigger), count($terms)) * self::MIN_COVERAGE) {
