@@ -1314,6 +1314,10 @@ components:
                     type: ['object', 'null']
                     additionalProperties: true
                     description: Update only. Frontmatter keys to set (null removes one), alone or with a body or section edit.
+                summary:
+                    type: ['string', 'null']
+                    maxLength: 1000
+                    description: Native create of a rule or decision only. The statement agents receive instead of the first paragraph. Kept through edits and restores.
         ProposalSummary:
             type: object
             properties:

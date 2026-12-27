@@ -1690,6 +1690,8 @@
                 "agent": "Agent",
                 "service": "Dienst"
             },
+            "fieldSummaryKept": "Zusammenfassung, beibehalten",
+            "fieldSummaryRestored": "Zusammenfassung, wiederhergestellt",
             "frontmatterHeading": "Änderungen an den Metadaten",
             "frontmatterRemoved": "entfernt",
             "risk": {

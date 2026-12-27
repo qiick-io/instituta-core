@@ -1690,6 +1690,8 @@
                 "agent": "Agent",
                 "service": "Service"
             },
+            "fieldSummaryKept": "Summary, kept",
+            "fieldSummaryRestored": "Summary, restored",
             "frontmatterHeading": "Metadata changes",
             "frontmatterRemoved": "removed",
             "risk": {

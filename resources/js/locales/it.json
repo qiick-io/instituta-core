@@ -1729,6 +1729,8 @@
                 "agent": "Agente",
                 "service": "Servizio"
             },
+            "fieldSummaryKept": "Sintesi, mantenuta",
+            "fieldSummaryRestored": "Sintesi, ripristinata",
             "frontmatterHeading": "Modifiche ai metadati",
             "frontmatterRemoved": "rimosso",
             "risk": {

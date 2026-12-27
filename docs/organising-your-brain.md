@@ -115,6 +115,8 @@ Instituta creates a **Native store** automatically for each organisation, compan
 
 Use `instituta_propose` with `target: "native"` to submit a note to the selected scope's native store. Provide a lowercase relative Markdown path, such as `notes/meeting.md`. The store generates the stable key and uses **Inbox** when you omit the area. The tool returns the source ID and either the published revision ID or a web review link.
 
+An agent with publish access can also create a rule or decision in the native store. It can give it a `summary`: the one-paragraph statement other agents receive. Without one, they receive the first paragraph. The review page shows the summary next to the text, and later edits keep it.
+
 For a create without a destination, Instituta uses the scope's sole writable Git, GitHub or local source. It uses the native store when no such source is available. If several sources are eligible, pass `source_id`. Each proposal keeps its destination through review.
 
 In **Add source → Review**, choose the organisation, company or product. The search fields show the destinations you can manage. With the relevant permission, create a client or product from Review.

@@ -90,7 +90,12 @@ function ChangedFields({
                 <ul>
                     {fields.map((field) => (
                         <li key={field.field}>
-                            {field.field}:{' '}
+                            {field.field === 'summary_kept'
+                                ? t('brain.proposals.fieldSummaryKept')
+                                : field.field === 'summary_restored'
+                                  ? t('brain.proposals.fieldSummaryRestored')
+                                  : field.field}
+                            :{' '}
                             {field.value ??
                                 t('brain.proposals.frontmatterRemoved')}
                         </li>

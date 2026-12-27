@@ -74,6 +74,7 @@ class InstitutaProposeTool extends Tool
             'type' => $schema->string()->enum(['rule', 'decision', 'reference'])->description('Native create only. Requires owner or delegated publish access.'),
             'trust' => $schema->string()->enum(['untrusted', 'reference', 'authoritative'])->description('Native create only. Defaults to untrusted and cannot exceed the store trust ceiling.'),
             'severity' => $schema->string()->enum(['must', 'should', 'may'])->description('Native rules only. Defaults to must.'),
+            'summary' => $schema->string()->description('Native rule or decision create only. The statement agents receive, at most '.ProposeBrainChangeData::MAX_SUMMARY_CHARACTERS.' characters. Defaults to the first paragraph.'),
         ];
 
         return [
@@ -100,7 +101,7 @@ class InstitutaProposeTool extends Tool
             'stable_key' => $schema->string()->description('Stable item key. Native creates generate a key.'),
             'title' => $schema->string()->description('Title. Required for a single proposal. Not for a lesson.'),
             'path' => $schema->string()->description('Relative path. Required for a single proposal. Not for a lesson. Native creates normalize it to lowercase.'),
-            ...Arr::only($document, ['type', 'trust', 'severity']),
+            ...Arr::only($document, ['type', 'trust', 'severity', 'summary']),
             'area' => $schema->string()->description('Optional area')->nullable(),
             'body' => $schema->string()->description('Proposed markdown: the whole file, or with section_anchor the new markdown of that section, heading line included (not audited)')->nullable(),
             'source_id' => $schema->string()->description('Source UUID. Required for native updates and deletes.')->nullable(),
@@ -265,7 +266,7 @@ class InstitutaProposeTool extends Tool
         }
 
         $documents = [];
-        $rules = Arr::only((new ProposeBrainChangeRequest)->rules(), ['title', 'path', 'area', 'type', 'trust', 'severity']);
+        $rules = Arr::only((new ProposeBrainChangeRequest)->rules(), ['title', 'path', 'area', 'type', 'trust', 'severity', 'summary']);
         $rules['body'] = ['required', 'string'];
         foreach ($arguments['documents'] as $index => $input) {
             if (! is_array($input) || array_diff_key($input, $rules) !== []) {
