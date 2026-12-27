@@ -3,38 +3,63 @@
 declare(strict_types=1);
 
 use Illuminate\Console\Application as ArtisanApplication;
-use Illuminate\Console\Scheduling\CallbackEvent;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 
 /**
- * The task id excubia-core sends in the report's schedule inventory: sha256(name NUL expression), where the name is
- * the description, else `artisan <command>` without arguments, else the executable's file name, else `Closure`.
+ * What would make excubia-app refuse the report's schedule inventory (HTTP 422 on a repeated task id).
+ * excubia-core names a task by its description, else `artisan <command>` without arguments, else by a
+ * normalised executable or `Closure`. Callbacks and shell commands must therefore carry a description, and
+ * sha256(name NUL expression) must differ for every task.
+ *
+ * @param  list<Event>  $events
+ * @return list<string>
  */
-function excubiaScheduleTaskId(Event $event): string
+function excubiaScheduleProblems(array $events): array
 {
     $artisanPrefix = ArtisanApplication::formatCommandString('');
-    $command = (string) $event->command;
-    $name = match (true) {
-        is_string($event->description) && $event->description !== '' => $event->description,
-        $command === '' => 'Closure',
-        str_starts_with($command, $artisanPrefix) => 'artisan '.strtok(ltrim(substr($command, strlen($artisanPrefix))), ' '),
-        default => basename(str_replace('\\', '/', (string) strtok(ltrim($command), ' '))),
-    };
+    $problems = [];
+    $taskIds = [];
 
-    return hash('sha256', $name."\0".$event->expression);
+    foreach ($events as $event) {
+        $command = (string) $event->command;
+        $isArtisan = $command !== '' && str_starts_with($command, $artisanPrefix);
+        $name = is_string($event->description) && $event->description !== '' ? $event->description
+            : ($isArtisan ? 'artisan '.strtok(ltrim(substr($command, strlen($artisanPrefix))), ' ') : null);
+
+        if ($name === null) {
+            $problems[] = 'unnamed: '.($command === '' ? 'callback' : $command);
+
+            continue;
+        }
+
+        $taskId = hash('sha256', $name."\0".$event->expression);
+        if (isset($taskIds[$taskId])) {
+            $problems[] = 'repeated: '.$name.' '.$event->expression;
+        }
+        $taskIds[$taskId] = true;
+    }
+
+    return $problems;
 }
 
-it('names every scheduled closure', function (): void {
-    $unnamed = collect(app(Schedule::class)->events())
-        ->filter(fn (Event $event): bool => $event instanceof CallbackEvent && in_array($event->description, [null, ''], true));
-
-    expect($unnamed)->toBeEmpty();
+it('gives every scheduled task its own named Excubia task id', function (): void {
+    expect(excubiaScheduleProblems(app(Schedule::class)->events()))->toBe([]);
 });
 
-it('gives every scheduled task its own Excubia task id', function (): void {
-    // excubia-app refuses the whole report (HTTP 422) when two schedule entries share a task id.
-    $taskIds = collect(app(Schedule::class)->events())->map(excubiaScheduleTaskId(...));
+it('finds the schedules Excubia would refuse', function (): void {
+    $schedule = new Schedule;
+    $schedule->call(fn (): null => null)->hourly();
+    $schedule->command('model:prune', ['--model' => ['A']])->daily();
+    $schedule->command('model:prune', ['--model' => ['B']])->daily();
+    $schedule->exec('/usr/bin/true')->daily();
+    $schedule->exec('APP_ENV=production /usr/bin/true')->daily();
+    $schedule->call(fn (): null => null)->everyMinute()->name('named');
 
-    expect($taskIds->duplicates()->all())->toBe([]);
+    expect(excubiaScheduleProblems($schedule->events()))->toBe([
+        'unnamed: callback',
+        'repeated: artisan model:prune 0 0 * * *',
+        'unnamed: /usr/bin/true',
+        'unnamed: APP_ENV=production /usr/bin/true',
+    ]);
 });
