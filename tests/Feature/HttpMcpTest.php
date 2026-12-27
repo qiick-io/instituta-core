@@ -471,6 +471,12 @@ it('reports same-layer policy claims from distinct sources as a conflict', funct
     $first = createExportRule($seed['source'], 'watch-inspection-a', ['resolution_key' => 'inspection', 'summary' => 'Inspect the workshop clock in the morning.']);
     exportRulesOverMcp($seed['plain'], ['product_id' => $productId])->assertJsonPath('result.structuredContent.rule_count', 1);
     $second = createExportRule($source, 'watch-inspection-b', ['resolution_key' => 'inspection', 'summary' => 'Inspect the workshop clock in the afternoon.']);
+    foreach ([$first, $second] as $item) {
+        ItemSection::factory()->for($item)->create([
+            'organisation_id' => $seed['org']->id, 'company_id' => $seed['company']->id, 'product_id' => $productId,
+            'heading' => 'Workshop clock', 'body' => $item->summary, 'markdown' => $item->summary,
+        ]);
+    }
 
     $reply = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://products/'.$productId.'/resolved'])->assertOk()
         ->json('result.contents.0.text');
@@ -478,6 +484,12 @@ it('reports same-layer policy claims from distinct sources as a conflict', funct
     expect(array_column($resolved['entries'], 'id'))->toEqualCanonicalizing([$first->id, $second->id]);
     foreach ($resolved['entries'] as $entry) {
         expect($entry)->toMatchArray(['resolution_key' => 'inspection', 'resolution_conflict' => true, 'trust' => 'untrusted', 'authority' => 'evidence']);
+    }
+
+    $hits = mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_search', 'arguments' => ['q' => 'workshop clock', 'product_id' => $productId]])
+        ->assertJsonPath('result.isError', false)->assertJsonCount(2, 'result.structuredContent.results')->json('result.structuredContent.results');
+    foreach ($hits as $hit) {
+        expect($hit)->toMatchArray(['resolution_conflict' => true, 'authority' => 'evidence']);
     }
 
     mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'watch inspection', 'product_id' => $productId]])

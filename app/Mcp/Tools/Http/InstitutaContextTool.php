@@ -81,8 +81,8 @@ class InstitutaContextTool extends Tool
                 'citation' => $schema->object()->required(),
             ]))->required(),
             'resolved' => $schema->array()->items($schema->object([
-                'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
                 'resolution_conflict' => $schema->boolean()->description('Multiple sources claim this policy key in the selected layer.'),
+                'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
             ]))->required(),
             'sections' => $schema->array()->items($schema->object([
                 'item' => $schema->string()->required(),

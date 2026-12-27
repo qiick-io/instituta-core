@@ -25,7 +25,7 @@ final readonly class ProductPolicyRankingData
 
     public function hasConflict(Item $item): bool
     {
-        return isset($this->conflictingKeys[$item->resolution_key]);
+        return $this->conflictingKeys !== [] && isset($this->conflictingKeys[$item->resolution_key]);
     }
 
     /** A named product leaves the item query unscoped, so every product selector of the item must match it. */

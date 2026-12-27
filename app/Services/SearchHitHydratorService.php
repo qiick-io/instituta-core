@@ -59,7 +59,7 @@ final class SearchHitHydratorService
         $items = $trust->withCurrentLevel(Item::query()->withinPerimeter($perimeter)
             ->whereIn('id', array_column($matches, 'item_id'))
             ->select(['id', 'organisation_id', 'company_id', 'product_id', 'source_id', 'stable_key', 'title', 'summary',
-                'status', 'superseded_by', 'path', 'commit', 'trust_level', 'visibility', 'type', 'area', 'frontmatter',
+                'status', 'superseded_by', 'path', 'commit', 'trust_level', 'visibility', 'type', 'area', 'frontmatter', 'resolution_key',
                 'effective_date', 'applies_to', 'severity']))
             ->get()->keyBy('id');
         $sections = ItemSection::query()->useWritePdo()->whereIn('item_id', $items->modelKeys())

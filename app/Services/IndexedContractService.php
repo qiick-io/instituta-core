@@ -616,12 +616,12 @@ final class IndexedContractService
             $oneLiner = [
                 'resolution_key' => $productEntry['resolution_key'],
                 'title' => $productEntry['title'],
+                ...(($productEntry['resolution_conflict'] ?? false) ? ['resolution_conflict' => true] : []),
                 'summary' => $productEntry['summary'],
                 'status' => $productEntry['status'],
                 'policy_scope' => $productEntry['policy_scope'],
                 'overridden_for_product' => $productEntry['overridden_for_product'],
                 'trust' => $productEntry['trust'],
-                ...(($productEntry['resolution_conflict'] ?? false) ? ['resolution_conflict' => true] : []),
                 'citation' => $productEntry['citation'],
             ];
             $cost = TokenEstimator::forText((string) json_encode($oneLiner));
@@ -708,10 +708,10 @@ final class IndexedContractService
                 'policy_scope' => $hit['policy_scope'],
                 'overridden_for_product' => $hit['overridden_for_product'],
                 'authority' => $trust === TrustLevelEnum::Authoritative->value ? $hit['authority'] : 'evidence',
-                ...(($hit['resolution_conflict'] ?? false) ? ['resolution_conflict' => true] : []),
                 'status' => $hit['status'],
                 'superseded_by' => $hit['superseded_by'],
                 'token_estimate' => $section->token_estimate,
+                ...(($hit['resolution_conflict'] ?? false) ? ['resolution_conflict' => true] : []),
                 'citation' => $item->citation($section->anchor),
             ];
         }
