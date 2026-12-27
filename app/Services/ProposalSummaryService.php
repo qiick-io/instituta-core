@@ -236,7 +236,7 @@ final readonly class ProposalSummaryService
         $links = $this->scan->newLinks($diff['current'] ?? '', $diff['proposed'] ?? '');
         $commands = $this->scan->newCommands($lines);
         [$fields, $isMetadataReadable] = $this->changedFields($proposal, $item, $isNative);
-        [$visibleFields, $isMetadataComplete] = $this->visibleFields($fields);
+        [$visibleFields, $isMetadataComplete] = $this->visibleFields([...$fields, ...$this->keptStatement($proposal, $item, $restored, $isNative, $fields)]);
 
         $before = $item === null ? null : [
             'visibility' => $item->visibility->value, 'trust' => $item->trust_level->value, 'governing' => $this->governs($item),
@@ -306,6 +306,28 @@ final readonly class ProposalSummaryService
         return $proposal->restore_revision_id === null ? null
             : $this->perimeters->restrict(ItemRevision::query(), $perimeter, recordIds: [$proposal->restore_revision_id])
                 ->where('organisation_id', $proposal->organisation_id)->where('source_id', $proposal->source_id)->first();
+    }
+
+    /**
+     * The typed statement an edit keeps or a restore brings back. Agents receive it instead of the text, so the
+     * reviewer sees it although the proposal does not change it. It is shown only, and is not a changed field.
+     *
+     * @param  array<string, mixed>  $fields
+     * @return array<string, string>
+     */
+    private function keptStatement(Proposal $proposal, ?Item $item, ?ItemRevision $restored, bool $isNative, array $fields): array
+    {
+        if (! $isNative || array_key_exists('summary', $fields)) {
+            return [];
+        }
+
+        $statement = match ($proposal->action) {
+            ProposalActionEnum::Update => $item?->frontmatter['summary'] ?? null,
+            ProposalActionEnum::Restore => json_decode((string) ($restored?->metadata['item']['frontmatter'] ?? 'null'), true)['summary'] ?? null,
+            default => null,
+        };
+
+        return is_string($statement) ? [$proposal->action === ProposalActionEnum::Update ? 'summary (kept)' : 'summary (restored)' => $statement] : [];
     }
 
     /**

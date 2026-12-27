@@ -8,6 +8,7 @@ use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\ProposeBrainChangeData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\Item;
 use App\Models\ItemRevision;
@@ -15,6 +16,7 @@ use App\Models\Organisation;
 use App\Models\Proposal;
 use App\Models\User;
 use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Mcp\Enums\ProtocolVersion;
 
 beforeEach(function (): void {
@@ -83,7 +85,10 @@ it('gives agents the typed summary of a native rule and keeps it through update 
     ];
     typedSummaryCall($this->publisher, 'instituta_propose', [...$update, 'summary' => 'Changed.'])
         ->assertJsonPath('result.isError', true);
-    acceptTypedSummaryProposal(typedSummaryCall($this->publisher, 'instituta_propose', $update)->json('result.structuredContent.id'));
+    $updated = typedSummaryCall($this->publisher, 'instituta_propose', $update)->json('result.structuredContent.id');
+    $this->actingAs($this->owner)->get(route('review.proposals.show', $updated))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('summary.what_changes.fields', fn ($fields): bool => collect($fields)->contains(['field' => 'summary (kept)', 'value' => $this->rule['summary']])));
+    acceptTypedSummaryProposal($updated);
     expect($item->refresh()->summary)->toBe($this->rule['summary']);
 
     $current = ItemRevision::query()->latest('revision_generation')->firstOrFail();
@@ -119,7 +124,16 @@ it('refuses a typed summary outside a new rule or decision, too long or unsafe',
     'reference' => [['type' => 'reference', 'trust' => 'reference', 'severity' => null]],
     'untyped note' => [['type' => null, 'trust' => null, 'severity' => null]],
     'blank' => [['summary' => '   ']],
+    'empty' => [['summary' => '']],
+    'explicit null' => [['summary' => null]],
     'too long' => [['summary' => str_repeat('a', 1001)]],
     'secret' => [['summary' => '-----BEGIN PRIVATE KEY-----']],
     'personal data' => [['summary' => 'Ask test-person@fixture-company.com']],
 ]);
+
+it('keeps the batch retry digest of a document without a summary unchanged', function (): void {
+    $document = ['action' => 'create', 'target' => 'native', 'title' => 'Notes', 'path' => 'notes.md', 'body' => 'Notes.'];
+
+    expect(json_encode(ProposeBrainChangeData::fromInput($document)))->not->toContain('summary')
+        ->and(json_encode(ProposeBrainChangeData::fromInput([...$document, 'type' => 'rule', 'summary' => 'Stated.'])))->toContain('"summary":"Stated."');
+});
