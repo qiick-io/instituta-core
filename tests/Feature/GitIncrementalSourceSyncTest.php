@@ -74,11 +74,11 @@ it('keeps hidden Markdown out of governing context and screens individual Git pa
     try {
         $sync = app(SourceSyncService::class);
         $report = $sync->sync($source);
-        expect(array_count_values(array_column($report['issues'], 'code')))->toMatchArray(['hidden_markup' => 4])
+        expect(array_count_values(array_column($report['issues'], 'code')))->toMatchArray(['hidden_markup' => count($dataset['hidden'])])
             ->and(array_column($report['skipped'], 'reason'))->toBe(['denylist', 'denylist'])
             ->and(json_encode($report, JSON_UNESCAPED_UNICODE))->not->toContain('CAFÉ', 'Cafe');
         expect($source->items()->where('trust_level', TrustLevelEnum::Authoritative)->pluck('path')->all())->toBe(['rules/ordinary.md']);
-        $this->assertDatabaseCount('items', 5);
+        $this->assertDatabaseCount('items', count($files) - count($dataset['denylist']['paths']));
 
         $result = $this->postJson('/mcp', [
             'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
@@ -95,7 +95,7 @@ it('keeps hidden Markdown out of governing context and screens individual Git pa
 
         $head = $second;
         $incremental = $sync->sync($source->fresh());
-        expect(array_count_values(array_column($incremental['issues'], 'code')))->toMatchArray(['hidden_markup' => 4])
+        expect(array_count_values(array_column($incremental['issues'], 'code')))->toMatchArray(['hidden_markup' => count($dataset['hidden'])])
             ->and(array_column($incremental['skipped'], 'reason'))->toBe(['denylist', 'denylist']);
     } finally {
         File::deleteDirectory($mirror);

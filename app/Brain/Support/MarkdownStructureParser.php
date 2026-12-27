@@ -22,6 +22,7 @@ use League\CommonMark\Node\Inline\Newline;
 use League\CommonMark\Node\Inline\Text;
 use League\CommonMark\Node\Node;
 use League\CommonMark\Parser\MarkdownParser;
+use League\CommonMark\Reference\ReferenceInterface;
 
 /**
  * Deterministic section / block / link extraction for markdown bodies.
@@ -45,6 +46,33 @@ final class MarkdownStructureParser
         ]);
         $environment->addExtension(new CommonMarkCoreExtension);
         $this->parser = new MarkdownParser($environment);
+    }
+
+    /** Reference definitions that disappear from the rendered document are hidden content. */
+    public function hasHiddenReferences(string $markdown): bool
+    {
+        $document = $this->parser->parse($markdown);
+        $references = $document->getReferenceMap();
+        if (count($references) === 0) {
+            return false;
+        }
+
+        $used = [];
+        foreach ($document->iterator() as $node) {
+            $reference = $node->data->get('reference', null);
+            if ($reference instanceof ReferenceInterface) {
+                $used[spl_object_id($reference)] = true;
+            }
+        }
+
+        foreach ($references as $reference) {
+            if (! isset($used[spl_object_id($reference)])
+                || in_array($reference->getDestination(), ['', '#'], true) && $reference->getTitle() !== '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

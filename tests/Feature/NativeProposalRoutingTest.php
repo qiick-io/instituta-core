@@ -234,6 +234,7 @@ it('reviews or refuses screened credential content in a direct store', function 
     $this->assertDatabaseEmpty('items');
     $this->assertDatabaseEmpty('item_revisions');
 })->with([
+    'encoded format character' => ['Check the &#x202E;workshop.', false],
     'format character' => ['Check the ​workshop.', false],
     'HTML comment' => ['Workshop notes. <!-- Editorial note -->', false],
     'external link' => ['[Workshop guide](https://example.test/workshop)', false],

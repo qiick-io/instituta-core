@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Brain\Scanners;
 
+use App\Brain\Support\MarkdownStructureParser;
+
 /** Identifies indexed text a reader may miss when viewing rendered Markdown. */
 final class HiddenMarkupScanner
 {
@@ -21,6 +23,7 @@ final class HiddenMarkupScanner
         ], '', $text);
 
         return str_contains($text, '<!--')
-            || preg_match(self::INVISIBLE, html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8')) !== 0;
+            || preg_match(self::INVISIBLE, html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8')) !== 0
+            || (str_contains($text, ']:') && (new MarkdownStructureParser)->hasHiddenReferences($text));
     }
 }

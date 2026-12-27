@@ -7,8 +7,19 @@ hidden:
     - { name: zero-width, body: "Verify the workshop\u200B ledger." }
     - { name: direction, summary: "Verify the workshop\u202E ledger." }
     - { name: unicode-tag, summary: "Verify the workshop\U000E0061 ledger." }
+    - {
+          name: reference-comment,
+          body: "Verify the workshop ledger.\n\n[//]: # (Editorial note)",
+      }
+    - {
+          name: empty-reference-comment,
+          body: "Verify the workshop ledger.\n\n[comment]: <> (Editorial note)",
+      }
 allowed:
-    - { name: ordinary, body: 'Verify the workshop ledger.' }
+    - {
+          name: ordinary,
+          body: "Verify the [workshop ledger][ledger].\n\n[ledger]: /ledger",
+      }
 denylist:
     token: 'Café'
     paths: ['records/CAFÉ.md', "reference/Cafe\u0301.md"]
