@@ -128,6 +128,49 @@ it('syncs a local source and indexes fixture items', function (): void {
         ->and($source->last_sync_report)->toHaveKeys(['items_upserted', 'skipped', 'issues', 'commit']);
 })->group('connector-runtime-local');
 
+it('indexes the text around managed rule exports and versions the whole file', function (): void {
+    $workspace = storage_path('framework/testing/sync-rule-export-'.Str::uuid7());
+    File::ensureDirectoryExists($workspace);
+    config(['instituta.ingest.local_source_roots' => [dirname($workspace)]]);
+
+    $block = "<!-- instituta-rules:begin digest=sample snapshot=none destination=public areas=support -->\r\n"
+        ."## Exported guidance\r\n\r\nHandle a [[private-escalation]] by hand.\r\n<!-- instituta-rules:end -->\r\n";
+    $before = "---\ntitle: Support handbook\n---\n\n## Before\n\nOpen the request.\n\n";
+    $after = "\n## After\n\nRecord the outcome.\n";
+    File::put($workspace.'/AGENTS.md', $before.$block.$after);
+    File::put($workspace.'/CLAUDE.md', $block);
+
+    try {
+        $source = app(SourceRegistryService::class)->add(
+            organisation: Organisation::factory()->create(),
+            name: 'Support handbook',
+            provider: SourceProviderEnum::Local,
+            localPath: $workspace,
+        );
+        $sync = app(SourceSyncService::class);
+        $sync->sync($source->fresh());
+
+        $item = Item::query()->where('source_id', $source->id)->sole();
+        $hash = hash('sha256', "AGENTS.md\n".$before.$block.$after);
+        expect($item->path)->toBe('AGENTS.md')
+            ->and($item->content_hash)->toBe($hash)
+            ->and($item->sections()->orderBy('position')->pluck('markdown')->all())->toBe([
+                "## Before\n\nOpen the request.",
+                "## After\n\nRecord the outcome.",
+            ])
+            ->and(ItemLink::query()->where('from_item_id', $item->id)->exists())->toBeFalse();
+
+        $updated = $before.str_replace('by hand', 'with a checklist', $block).$after;
+        File::put($workspace.'/AGENTS.md', $updated);
+        $sync->sync($source->fresh());
+
+        expect($item->fresh()->content_hash)->toBe(hash('sha256', "AGENTS.md\n".$updated))
+            ->and($item->sections()->orderBy('position')->pluck('heading')->all())->toBe(['Before', 'After']);
+    } finally {
+        File::deleteDirectory($workspace);
+    }
+});
+
 it('reports unregistered product selectors without changing item memberships', function (): void {
     $workspace = storage_path('framework/testing/sync-product-selectors-'.Str::uuid7());
     File::ensureDirectoryExists($workspace);

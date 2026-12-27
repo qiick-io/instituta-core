@@ -15,6 +15,7 @@ use App\Enums\SourceProviderEnum;
 use App\Jobs\MaterialiseProposalJob;
 use App\Models\Activity;
 use App\Models\GitCredential;
+use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Proposal;
 use App\Models\Source;
@@ -388,6 +389,59 @@ it('screens assembled Markdown before committing a frontmatter-only change', fun
 })->with([
     'literal PEM header' => ['-----BEGIN PRIVATE KEY-----'],
     'obfuscated PEM header' => ["-----BEGIN\u{200B} PRIVATE%20KEY-----"],
+]);
+
+it('preserves managed rule export bytes while materialising repository proposals', function (ProposalActionEnum $action, ?string $body, ?string $anchor, bool $isAllowed): void {
+    $source = Source::factory()->create(['path' => null]);
+    $fixture = storage_path('framework/testing/managed-rule-proposal-'.$source->id);
+    File::ensureDirectoryExists($fixture);
+    config(['instituta.ingest.local_source_roots' => [dirname($fixture)]]);
+    $source->update(['local_path' => $fixture]);
+
+    $block = "<!-- instituta-rules:begin digest=sample -->\r\n## Exported\r\n\r\nUse the checklist.\r\n<!-- instituta-rules:end -->\r\n";
+    $before = "---\ntitle: Support handbook\n---\n\n## Before\n\nOpen the request.\n\n";
+    $after = "\n## After\n\nRecord the outcome.\n";
+    $contents = $before.$block.$after;
+    File::put($fixture.'/AGENTS.md', $contents);
+    $proposal = Proposal::factory()->accepted()->create([
+        'organisation_id' => $source->organisation_id,
+        'scope_id' => $source->organisation_id,
+        'source_id' => $source->id,
+        'action' => $action,
+        'path' => 'AGENTS.md',
+        'body' => $body === 'same block' ? str_replace('Open the request.', 'Open the request today.', $contents) : $body,
+        'section_anchor' => $anchor,
+        'base_section_hash' => $anchor === null ? null : ItemSection::hashOf("## Before\n\nOpen the request."),
+        'base_content_hash' => hash('sha256', "AGENTS.md\n".$contents),
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
+    ]);
+    $workspace = storage_path('app/instituta/proposals/'.$proposal->id);
+    Process::fake();
+
+    try {
+        $result = app(MaterialiseProposalAction::class)->execute($proposal->fresh());
+
+        expect(File::get($fixture.'/AGENTS.md'))->toBe($contents);
+        if ($isAllowed) {
+            expect($result->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::LocalReview)
+                ->and(File::get($workspace.'/AGENTS.md'))->toBe(str_replace('Open the request.', 'Open the request today.', $contents));
+        } else {
+            expect($result->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Conflict)
+                ->and($result->materialisation_error)->toContain('managed Instituta rule export')
+                ->and(File::get($workspace.'/AGENTS.md'))->toBe($contents);
+            Process::assertNotRan(fn (PendingProcess $process): bool => in_array('commit', (array) $process->command, true));
+        }
+    } finally {
+        File::deleteDirectory($fixture);
+        File::deleteDirectory($workspace);
+    }
+})->with([
+    'replace only ordinary text' => [ProposalActionEnum::Update, 'same block', null, true],
+    'edit a section containing the block' => [ProposalActionEnum::Update, "## Before\n\nOpen the request today.", 'before', true],
+    'drop the block' => [ProposalActionEnum::Update, "## Before\n\nOpen the request today.", null, false],
+    'change the block' => [ProposalActionEnum::Update, "<!-- instituta-rules:begin digest=sample -->\nDifferent guidance.\n<!-- instituta-rules:end -->\n", null, false],
+    'delete the file' => [ProposalActionEnum::Delete, null, null, false],
+    'create over the file' => [ProposalActionEnum::Create, "## New file\n", null, false],
 ]);
 
 it('refuses unsafe relative paths', function (): void {

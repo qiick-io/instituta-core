@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Support\FrontmatterParser;
+use App\Brain\Support\ManagedRuleBlocksService;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Models\Item;
@@ -91,7 +92,13 @@ final class MergedProposalDetectorService
 
         // Same hash the sync stores: path + body without frontmatter (materialising keeps the
         // file's frontmatter when the proposal has none).
-        $proposedBody = $this->frontmatter->parse(rtrim($proposal->body ?? '', "\r\n")."\n")['body'];
+        $contents = $proposal->body;
+        $wholeFileHash = ManagedRuleBlocksService::wholeFileHash($proposal->path, $contents);
+        if ($wholeFileHash !== null) {
+            return hash_equals($item->content_hash, $wholeFileHash);
+        }
+
+        $proposedBody = $this->frontmatter->parse(rtrim($contents, "\r\n")."\n")['body'];
 
         return hash_equals($item->content_hash, hash('sha256', $proposal->path."\n".$proposedBody));
     }

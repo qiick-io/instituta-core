@@ -96,6 +96,12 @@ For a Git export, the agent checks the pull request target and the actual push r
 - If a destination becomes public or its visibility is uncertain, the agent stops the push and starts again with a public export and clean branch history. If a public repository already contains a private block, it stops and tells you without publishing the removed text in a diff.
 - Review the agent’s pull request, including its description, diff and commits. Approve it when they contain only material for the verified audience.
 
+## Syncing a repository that contains an export
+
+When a repository is both a source and an export destination, Instituta indexes the Markdown around the managed export. A file containing only the export creates no item. The original source documents remain where you approve and update the rules.
+
+Ask your agent for a section proposal to edit the surrounding Markdown. A proposal that would add, rewrite or remove a managed export conflicts when it is applied. Ask your agent to refresh the export through its own pull request.
+
 ## Related
 
 - [Is Instituta right for me?](use-cases.md)
