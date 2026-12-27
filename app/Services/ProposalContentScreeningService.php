@@ -22,6 +22,7 @@ final readonly class ProposalContentScreeningService
         private SecretPiiScanner $scanner = new SecretPiiScanner,
         private DenylistGuardService $denylist = new DenylistGuardService,
         private DenylistScanner $denylistScanner = new DenylistScanner,
+        private ProposalTextScanService $textScan = new ProposalTextScanService,
     ) {}
 
     /**
@@ -87,6 +88,16 @@ final readonly class ProposalContentScreeningService
                     throw $this->unsafeContent();
                 }
             }
+        }
+    }
+
+    /** @param list<string> $fields */
+    public function assertTaskRecord(#[SensitiveParameter] array $fields, bool $isCredential): void
+    {
+        $this->assertNoInlineCredentials($fields);
+        $text = implode("\n", $fields);
+        if ($isCredential && ($this->textScan->hasHiddenMarkup($text) || $this->textScan->newLinks('', $text) !== [])) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Submit a plain-text task record without links, comments or hidden characters.');
         }
     }
 

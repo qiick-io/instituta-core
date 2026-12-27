@@ -213,7 +213,7 @@ final readonly class PublishNativeProposalAction
         $this->screening->assertSafe([$body, $title, $proposal->path, $proposal->area, $proposal->stable_key]);
         if (AgentLessonTaskRecordService::isTaskRecordPath($proposal->path)) {
             // The whole text, so a section edit, a restore or a draft from an earlier version cannot carry one in.
-            $this->screening->assertNoInlineCredentials([$body, $title, (string) $proposal->area]);
+            $this->screening->assertTaskRecord([$body, $title, (string) $proposal->area], ! in_array($proposal->getRawOriginal('client_kind'), [null, 'web'], true));
         }
 
         return $body;

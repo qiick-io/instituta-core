@@ -22,6 +22,7 @@ use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Normalizer;
 
 /**
  * Describes an open proposal from its diff and the stored records (#784). Nothing the proposer
@@ -35,7 +36,7 @@ use Illuminate\Support\Collection;
 final readonly class ProposalSummaryService
 {
     /** Part of every digest: a decision set never survives a change to what the summary checks. */
-    private const int VERSION = 1;
+    private const int VERSION = 2;
 
     private const int MAX_TEXT = 160;
 
@@ -236,7 +237,13 @@ final readonly class ProposalSummaryService
         $links = $this->scan->newLinks($diff['current'] ?? '', $diff['proposed'] ?? '');
         $commands = $this->scan->newCommands($lines);
         [$fields, $isMetadataReadable] = $this->changedFields($proposal, $item, $isNative);
-        [$visibleFields, $isMetadataComplete] = $this->visibleFields([...$fields, ...$this->keptStatement($proposal, $item, $restored, $isNative, $fields)]);
+        $statementFields = $this->keptStatement($proposal, $item, $restored, $isNative, $fields);
+        [$visibleFields, $isMetadataComplete] = $this->visibleFields([...$fields, ...$statementFields]);
+        $statement = $fields['summary'] ?? $statementFields['summary_kept'] ?? $statementFields['summary_restored'] ?? null;
+        $proposedBody = $this->frontmatter->parse($diff['proposed'] ?? '')['body'];
+        if ($proposal->section_anchor !== null && $item !== null && is_string($statement)) {
+            $proposedBody .= "\n".$item->sections()->where('anchor', '<>', $proposal->section_anchor)->orderBy('position')->pluck('markdown')->implode("\n");
+        }
 
         $before = $item === null ? null : [
             'visibility' => $item->visibility->value, 'trust' => $item->trust_level->value, 'governing' => $this->governs($item),
@@ -255,7 +262,9 @@ final readonly class ProposalSummaryService
             Reason::AreaChanged->value => array_key_exists('area', $fields),
             Reason::Deletes->value => $proposal->action === ProposalActionEnum::Delete,
             Reason::Restores->value => $proposal->action === ProposalActionEnum::Restore,
-            Reason::HiddenCharacters->value => $this->hasHidden([$proposal->title, $proposal->path, $proposal->area, $proposal->section_anchor, json_encode($fields, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '', ...$added]),
+            Reason::HiddenCharacters->value => $this->hasHidden([$proposal->title, $proposal->path, $proposal->area, $proposal->section_anchor, $statement, json_encode($fields, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '', ...$added]),
+            Reason::SummaryNotInBody->value => is_string($statement) && ($after['governing'] ?? false)
+                && ! str_contains($this->normaliseStatementText($proposedBody), $this->normaliseStatementText($statement)),
             Reason::Commands->value => $commands !== [],
             Reason::EmbeddedContent->value => $this->scan->hasEmbeddedContent($added),
             Reason::CitationChanged->value => array_filter($citations, static fn (array $citation): bool => $citation['has_changed']) !== [],
@@ -299,6 +308,14 @@ final readonly class ProposalSummaryService
             'lines' => $lines,
             'is_comparable' => $isComparable && $isMetadataComplete,
         ];
+    }
+
+    /** Compare visible wording across line wraps, casing and canonically equivalent Unicode. */
+    private function normaliseStatementText(string $text): string
+    {
+        $normalised = Normalizer::normalize(mb_scrub($text, 'UTF-8'));
+
+        return trim(preg_replace('/\s+/u', ' ', mb_strtolower($normalised === false ? $text : $normalised)) ?? '');
     }
 
     private function restoredRevision(PerimeterData $perimeter, Proposal $proposal): ?ItemRevision
@@ -408,7 +425,7 @@ final readonly class ProposalSummaryService
     /** @param list<string|null> $texts */
     private function hasHidden(array $texts): bool
     {
-        return array_filter($texts, $this->scan->hasHidden(...)) !== [];
+        return array_any($texts, fn (?string $text): bool => $text !== null && $this->scan->hasHiddenMarkup($text));
     }
 
     /**

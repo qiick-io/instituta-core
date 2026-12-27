@@ -1710,8 +1710,7 @@
                 "agent": "Agent",
                 "service": "Dienst"
             },
-            "fieldSummaryKept": "Zusammenfassung, beibehalten",
-            "fieldSummaryRestored": "Zusammenfassung, wiederhergestellt",
+            "statementForAgents": "Aussage für Agenten",
             "frontmatterHeading": "Änderungen an den Metadaten",
             "frontmatterRemoved": "entfernt",
             "risk": {
@@ -1757,6 +1756,7 @@
                 "deletes": "Löscht ein Dokument",
                 "restores": "Stellt eine frühere Version wieder her",
                 "hidden_characters": "Enthält versteckte Zeichen, in den Änderungen ausgeschrieben",
+                "summary_not_in_body": "Die Aussage für Agenten weicht vom Dokumenttext ab",
                 "commands": "Fügt Befehle hinzu",
                 "embedded_content": "Fügt Bilder oder eingebettete Inhalte hinzu",
                 "citation_changed": "Eine zitierte Quelle hat sich seit dem Entwurf geändert",

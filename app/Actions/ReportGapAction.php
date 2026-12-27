@@ -25,9 +25,11 @@ use App\Services\ContractAuditService;
 use App\Services\CredentialLockService;
 use App\Services\IdempotencyKeyService;
 use App\Services\ItemReferenceService;
+use App\Services\Mcp\McpActingCredentialService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\ProposalContentScreeningService;
+use App\Services\ProposalTextScanService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -37,6 +39,10 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class ReportGapAction
 {
+    private const int REPORTS_PER_HOUR = 10;
+
+    private const int REPORT_WINDOW_SECONDS = 3600;
+
     public function __construct(
         private ContractAuditService $audit = new ContractAuditService,
         private ActivityEventLoggerService $activity = new ActivityEventLoggerService,
@@ -64,6 +70,15 @@ final readonly class ReportGapAction
 
         // An agent can paste the error it was working on, and every owner of the scope reads the report.
         $this->screening->assertNoInlineCredentials([$payload->summary, (string) $payload->question, ...array_column($payload->related, 'item'), ...array_map(strval(...), array_column($payload->related, 'anchor'))]);
+        $scan = app(ProposalTextScanService::class);
+        $question = str_replace(["\r\n", "\r"], "\n", $payload->question ?? '');
+        if (str_contains($payload->summary, "\n") || $scan->hasHidden($payload->summary) || $scan->hasHidden($question)) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Provide a one-line summary and remove hidden characters from the report.');
+        }
+
+        app(McpActingCredentialService::class)->hitLimit('instituta:gap-report:'.$perimeter->principalId, self::REPORTS_PER_HOUR,
+            'This reporter has reached the gap report limit.', self::REPORT_WINDOW_SECONDS);
+
         $related = array_map(fn (array $entry, int $index): array => $this->relatedEntry($perimeter, $entry['item'], $entry['anchor'], $index), $payload->related, array_keys($payload->related));
         $apiKey?->loadMissing('principal.user');
         $causer = $actor ?? $apiKey?->principal?->user;

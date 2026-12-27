@@ -43,6 +43,7 @@
     "it contains hidden characters": "der Vorschlag versteckte Zeichen enthält",
     "it adds commands": "der Vorschlag Befehle hinzufügt",
     "it adds images or embedded content": "der Vorschlag Bilder oder eingebettete Inhalte hinzufügt",
+    "the statement agents receive differs from the document text": "die Aussage für Agenten vom Dokumenttext abweicht",
     "a cited source changed since the draft was saved": "sich eine zitierte Quelle seit dem Entwurf geändert hat",
     "the document changed since the proposal was written": "sich das Dokument seit dem Vorschlag geändert hat",
     "another document already uses this path": "ein anderes Dokument diesen Pfad bereits nutzt",
