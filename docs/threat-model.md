@@ -16,7 +16,7 @@ The Value and Activity tabs filter before they add up, so a hidden item changes 
 
 ## Source ingestion
 
-Git and local sources check the instance denylist against each file path before ingest. The index caps documents with hidden Markdown content, including link titles, empty links and unused reference definitions, at reference trust, and source diagnostics identify files that need review. The reading view shows generated-block provenance only from currently authoritative items and sources. Replacing confirmed Git history lowers the source ceiling to reference until a person confirms it again.
+Git and local sources check the instance denylist against each file path before ingest. The index caps documents with hidden Markdown content, including link and image titles, empty links and unused reference definitions, at reference trust, and source diagnostics identify files that need review. The reading view shows generated-block provenance only from currently authoritative items and sources. Replacing confirmed Git history lowers the source ceiling to reference until a person confirms it again.
 
 ## Agent lesson capture
 

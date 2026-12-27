@@ -29,10 +29,14 @@ hidden:
       }
     - { name: empty-link, body: 'Verify the workshop ledger. [](/ledger)' }
     - { name: blank-link, body: 'Verify the workshop ledger. [ ](/ledger)' }
+    - {
+          name: image-title,
+          body: 'Verify the workshop ledger. ![Ledger photograph](/brain-assets/10d08ee0-9902-4c62-9cb6-c7432c13d7fc "Editorial note")',
+      }
 allowed:
     - {
           name: ordinary,
-          body: "Verify the [workshop ledger][ledger] and its [index](/index).\n\n[ledger]: /ledger",
+          body: "Verify the [workshop ledger][ledger] and its [index](/index). ![Ledger photograph](/brain-assets/10d08ee0-9902-4c62-9cb6-c7432c13d7fc)\n\n[ledger]: /ledger",
       }
 denylist:
     token: 'Café'

@@ -48,7 +48,7 @@ final class MarkdownStructureParser
         $this->parser = new MarkdownParser($environment);
     }
 
-    /** Link titles, empty links and unused definitions can disappear from the reading view. */
+    /** Link and image titles, empty links and unused definitions can disappear from the reading view. */
     public function hasHiddenLinks(string $markdown): bool
     {
         $document = $this->parser->parse($markdown);
@@ -56,7 +56,8 @@ final class MarkdownStructureParser
 
         $used = [];
         foreach ($document->iterator() as $node) {
-            if ($node instanceof Link && ($node->getTitle() !== null || ! $this->hasVisibleLinkLabel($node))) {
+            if ((($node instanceof Link || $node instanceof Image) && $node->getTitle() !== null)
+                || ($node instanceof Link && ! $this->hasVisibleLinkLabel($node))) {
                 return true;
             }
 
