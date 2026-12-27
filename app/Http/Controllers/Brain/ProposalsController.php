@@ -315,6 +315,7 @@ final class ProposalsController extends Controller
         }
 
         $diff = $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter);
+        $scan = app(ProposalTextScanService::class);
         $summary = $model?->status !== ProposalStatusEnum::Open || $isLesson ? null
             : $this->summaries->describe($perimeter, collect([$model]))[$model->id] ?? null;
 
@@ -322,7 +323,9 @@ final class ProposalsController extends Controller
             'proposal' => $row,
             'summary' => $summary,
             'diff' => $diff === null ? null : [
-                'is_too_large' => $diff['is_too_large'],
+                ...$diff,
+                'current' => $diff['current'] === null ? null : $scan->visible($diff['current']),
+                'proposed' => $diff['proposed'] === null ? null : $scan->visible($diff['proposed']),
                 'lines' => $this->diffs->visibleLines($diff['lines']),
             ],
             'lesson' => $isLessonWithheld ? null : $review,

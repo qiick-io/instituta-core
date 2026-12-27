@@ -292,7 +292,8 @@ it('shows hidden characters written out in every text it returns', function (): 
 
     expect(json_encode($detail, JSON_UNESCAPED_UNICODE))->toContain('\\\\u{202E}', '\\\\u{200B}')->not->toContain("\u{202E}")->not->toContain("\u{200B}");
     $this->actingAs($this->owner)->get(route('review.proposals.show', $proposal))->assertInertia(fn (Assert $page) => $page
-        ->missing('diff.proposed')->missing('diff.current')->where('diff.lines.2.text', 'Ask \\u{202E}first\\u{200B}.'));
+        ->where('diff.current', null)->where('diff.proposed', "# Note\n\nAsk \\u{202E}first\\u{200B}.")
+        ->where('diff.lines.2.text', 'Ask \\u{202E}first\\u{200B}.'));
 });
 
 it('classifies ordinary text without false alarms', function (string $text, bool $hasHidden, array $commands): void {
