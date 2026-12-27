@@ -1935,6 +1935,7 @@
         }
     },
     "activity": {
+        "unknownEvent": "Unknown event",
         "title": "Activity",
         "description": "Audit log for this organisation. Entries older than {{days}} days are pruned, except the latest and protected ones.",
         "tabs": {

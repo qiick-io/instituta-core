@@ -1935,6 +1935,7 @@
         }
     },
     "activity": {
+        "unknownEvent": "Unbekanntes Ereignis",
         "title": "Aktivität",
         "description": "Audit-Protokoll dieser Organisation. Einträge älter als {{days}} Tage werden bereinigt, außer den neuesten und geschützten.",
         "tabs": {

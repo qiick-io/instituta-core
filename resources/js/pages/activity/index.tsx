@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
+import { activityEventLabel } from '@/lib/activity-event-label';
 import {
     activityTimeRangePresets,
     dateRangePreset,
@@ -193,15 +194,8 @@ export default function ActivityIndex({
         });
     };
 
-    const eventLabel = (eventName: string | null | undefined): string => {
-        if (!eventName) {
-            return '—';
-        }
-
-        return t(`activity.events.${eventName}`, {
-            defaultValue: eventName,
-        });
-    };
+    const eventLabel = (eventName: string | null | undefined): string =>
+        activityEventLabel(t, eventName);
 
     const logNameLabel = (name: string): string =>
         t(`activity.logs.${name}`, { defaultValue: name });

@@ -1981,6 +1981,7 @@
         }
     },
     "activity": {
+        "unknownEvent": "Evento sconosciuto",
         "title": "Attività",
         "description": "Registro di audit di questa organizzazione. Le voci più vecchie di {{days}} giorni vengono eliminate, tranne quelle più recenti e quelle protette.",
         "tabs": {
@@ -2045,7 +2046,7 @@
             },
             "principal": {
                 "expired": "Principal scaduto",
-                "deactivated": "Identità di accesso disattivata"
+                "deactivated": "Principal disattivato"
             },
             "product": {
                 "created": "Prodotto creato",
@@ -2161,7 +2162,7 @@
             "personal_data": {
                 "exported": "Dati personali esportati"
             },
-            "principal-activation": "Identità di accesso attivata",
+            "principal-activation": "Principal attivato",
             "prune": "Accessi scaduti rimossi",
             "review": {
                 "decisions_cancelled": "Decisioni di revisione annullate",
