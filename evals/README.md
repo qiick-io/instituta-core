@@ -82,6 +82,23 @@ Four controls use invented tasks. A rule from a product's own source reaches an 
 | nDCG@1                          |  0.560 | 1.000 |
 | Median estimated context tokens |    295 |   463 |
 
+## Results for v7
+
+Ninety-four `instituta_check` cases describe actions in support, sales, legal, administration and coding, in English, Italian and German. Forty-two actions have a governing rule or decision, and the case names it in `guidance_path`. Fifty-two have none and expect `needs_person`. Only the first five rules and decisions of an answer count.
+
+- **Controls.** A matching rule the member key cannot see, and one in an untrusted source. A rule of another organisation and a rule of a sibling product, each with a positive control from a key that can read it, with the product selected.
+- **Near misses.** Ten actions share one distinctive word with a rule.
+- **Keys.** The cases are spread over the member, owner, neighbour, product and company keys, so none reaches the request rate limit.
+
+Run `v7 --output=build/evals/action-check` with the same test environment. A miss lowers a share and does not fail its case. The command fails when a share falls below the starting target of 0.85 from the specification, or more than 0.03 below the baseline. Any perimeter leak fails it too.
+
+| Measure (SQLite)                                           | Before leaving out Italian and German function words | After |
+| ---------------------------------------------------------- | ---------------------------------------------------: | ----: |
+| Right rule or decision among the first five (`guidance@5`) |                                     40/40 (first 80) | 41/42 |
+| `needs_person` without a rule                              |                                     25/40 (first 80) | 50/52 |
+
+Italian and German articles and prepositions counted as distinctive words, so two of them met the two-word condition of ADR 0028. The check now leaves them out of the text it matches, unless they are written in capitals (AI, CI or MIT). Shared search and context keep them, so their results stay as before. The check uses keyword retrieval only, so a semantic hit without an absolute similarity floor never counts as guidance. The covered miss uses a verb form the rule does not contain. The two uncovered misses share two words with an unrelated rule.
+
 ## Agent duties
 
 This evaluation puts a real model in front of the MCP surface and checks that it does its part unasked. The model gets a neutral system prompt, no other tools, and the instructions, tool descriptions and answers recorded from the current server. In one conversation it answers a customer request, then the person corrects it and mentions a name.

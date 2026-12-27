@@ -148,6 +148,16 @@ A registered phone gets a Web Push notification that opens a page of Instituta. 
 | A hostile push address makes the server call an internal service | Only HTTPS on port 443 of the Apple, Google, Mozilla and Microsoft push services, checked when a phone is registered and again for every message, through the outbound guard and without redirects | None known |
 | The database or a log leaks | The address and keys of a phone are encrypted. Logs and failed jobs hold only IDs, status codes and fixed texts. The VAPID private key is encrypted in the database and never shown | Someone with the application key and the database could send notifications. They still approve nothing |
 
+## Checking an action before acting
+
+`instituta_check` and **Check an action** on the Resolved page answer from the retrieval of `instituta_context`, with the key's access and its creator's live permissions.
+
+| Threat | Control | Residual risk |
+| ------ | ------- | ------------- |
+| The check reveals a hidden rule | Hidden and missing documents give the same answer. With `needs_person` the error leans towards asking a person | None known |
+| An agent takes `guidance_found` as permission | No `allowed` value, the strict match of ADR 0028 for rules and decisions, a weak match counts as none, and a fixed next step that says to read the rules and ask when none covers the action | An agent that ignores the text |
+| A description carries customer data or a secret | The description is used only for the keyword search and lesson matching of that call and never sent to an embedding provider. It is not stored in the database, the session, the audit or the logs. The web form sends it in a POST body, and an invalid form gets JSON 422 without a flash. An MCP tool failure from an external provider is reported with its class and status only, because the provider can repeat submitted text | An error of the search driver itself could still carry the query into a report |
+
 ## Exporting approved rules
 
 | Threat                                                        | Control                                                                                                                                                                                                                                                                                                                           | Residual risk                                                                                                                         |

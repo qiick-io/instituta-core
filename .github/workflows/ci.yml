@@ -54,6 +54,7 @@ jobs:
           php artisan instituta:evals v4 --output=build/evals/context-ranking --no-interaction
           php artisan instituta:evals v5 --output=build/evals/sentence-retrieval --no-interaction
           php artisan instituta:evals v6 --output=build/evals/governing-rules --no-interaction
+          php artisan instituta:evals v7 --output=build/evals/action-check --no-interaction
 
       - name: Publish job summary
         if: always() && hashFiles('build/evals/report.md') != ''
@@ -74,6 +75,9 @@ jobs:
           if [ -f build/evals/governing-rules/report.md ]; then
             cat build/evals/governing-rules/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ -f build/evals/action-check/report.md ]; then
+            cat build/evals/action-check/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload reports
         if: always() && hashFiles('build/evals/report.json') != ''
@@ -91,6 +95,8 @@ jobs:
             build/evals/context-ranking/report.md
             build/evals/sentence-retrieval/report.json
             build/evals/sentence-retrieval/report.md
+            build/evals/action-check/report.json
+            build/evals/action-check/report.md
 
   tests:
     name: PHP ${{ matrix.php }}

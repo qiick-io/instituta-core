@@ -102,6 +102,9 @@ final class IndexedContractService
     /** Leave room for sections. The rules past the limit are listed as omitted. */
     private const int CONTEXT_RULE_LIMIT = 5;
 
+    /** Internal pack key with the governing items that matched the task strictly. Removed before it leaves the server. */
+    public const string ACTION_CHECK_MATCHES = '_strict_matches';
+
     private const string RULE_CANDIDATE_SQL = 'trust_level = ? and severity is not null and (area = ? or type = ?)';
 
     private const array RULE_CANDIDATE_BINDINGS = [TrustLevelEnum::Authoritative->value, 'rules', 'rule'];
@@ -360,6 +363,8 @@ final class IndexedContractService
         ?int $embeddingTimeoutSeconds = null,
         ?AgentLessonRecallData $lessonRecall = null,
         int $reservedTokens = 0,
+        bool $isActionCheck = false,
+        ?string $productInferenceText = null,
     ): array {
         $budget = max(self::CONTEXT_MIN_BUDGET, min(self::CONTEXT_MAX_BUDGET, $budget));
         $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
@@ -376,13 +381,13 @@ final class IndexedContractService
         }
         $lessonTokens = $lessonRecall !== null && $lessonPerimeter?->scopeType === ScopeTypeEnum::Product ? AgentLessonRecallService::maximumTokens($budget) : 0;
         $lessonRoom = static fn (array $pack): int => min($lessonTokens, $budget - $reservedTokens - self::responseTokens($pack));
-        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom): array {
+        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom, $isActionCheck, $productInferenceText): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $read->freeze === null) {
                 $vault = $this->snapshots()->latest($perimeter);
             }
 
-            [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens);
+            [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens, $isActionCheck, $productInferenceText);
             $session = $vault !== null && $snapshot?->id === $vault->id ? $suppliedSession : null;
             $lessons = match (true) {
                 $lessonRecall === null => [],
@@ -402,7 +407,7 @@ final class IndexedContractService
 
         // A quota refusal must come before a lesson is claimed as delivered.
         $this->audit->recordRead(
-            'instituta_context', $perimeter, $apiKey, array_keys($usage->sections ?? []), $payload['token_estimate'],
+            $isActionCheck ? 'instituta_check' : 'instituta_context', $perimeter, $apiKey, array_keys($usage->sections ?? []), $payload['token_estimate'],
             $usage->forTask(
                 $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity,
                 $session,
@@ -440,6 +445,8 @@ final class IndexedContractService
         VaultReadData $read,
         ?QueryEmbeddingData $embedding,
         int $reservedTokens,
+        bool $isActionCheck = false,
+        ?string $productInferenceText = null,
     ): array {
         $tokensUsed = 0;
         $resolvedVisibilities = [];
@@ -485,10 +492,12 @@ final class IndexedContractService
             ? ($this->resolvedEntries($perimeter, $visibleProduct->id, $area, false, $read, visibleProduct: $visibleProduct) ?? [])
             : [];
         $policyRanking = $productId === null
-            ? $this->namedProductRanking($perimeter, $q, $items, $read)
+            // An action check matches filtered text, but a product name in the original text still selects its policy.
+            ? $this->namedProductRanking($perimeter, $productInferenceText ?? $q, $items, $read)
             : $this->policyRanking($productId, $productEntries);
         ['mode' => $modeUsed, 'results' => $hits, 'rules' => $ruleHits] = $this->searchFor(
-            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking, shouldRankRules: true,
+            // An action check matches by keyword only: a semantic hit has no absolute floor and would count as guidance.
+            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking, shouldRankRules: true,
         );
         $inheritedMatches = [];
         foreach ([...$hits, ...$ruleHits] as $hit) {
@@ -763,7 +772,8 @@ final class IndexedContractService
             omittedItemIds: array_keys($omittedItemIds),
         );
 
-        return [$response(), $usage];
+        // An action check counts a governing decision only when it matches as strictly as a rule (ADR 0028).
+        return [$isActionCheck ? [...$response(), self::ACTION_CHECK_MATCHES => array_keys($ruleScores)] : $response(), $usage];
     }
 
     /**

@@ -58,6 +58,8 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'passport.authorizations.deny',
     'phones.current', 'phones.destroy', 'phones.test',
     'repositories.sync',
+    // Checks an action and stores nothing. POST keeps the description out of URLs.
+    'resolved.check',
     'review.gaps.destroy',
     // Only stops a waiting set: nothing is applied.
     'review.decisions.cancel',

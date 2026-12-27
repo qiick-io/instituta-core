@@ -972,7 +972,27 @@
             },
             "viewLabel": "Vista",
             "viewTable": "Tabella",
-            "emptyDescription": "Qui compaiono le voci con una resolution_key nel frontmatter, dall'ambito più specifico."
+            "emptyDescription": "Qui compaiono le voci con una resolution_key nel frontmatter, dall'ambito più specifico.",
+            "check": {
+                "title": "Verifica un'azione",
+                "hint": "Descrivi un'azione e vedi le regole e le decisioni che la governano.",
+                "label": "Azione",
+                "help": "Cosa verrà fatto, su cosa e chi riguarda. Ometti nomi, segreti e testo copiato.",
+                "submit": "Verifica",
+                "guidanceFound": "Indicazioni trovate",
+                "guidanceFoundNext": "Corrispondono per parole e non permettono nulla. Leggile e, se nessuna copre questa azione, chiedi a una persona.",
+                "needsPerson": "Serve una persona",
+                "needsPersonNext": "Nessuna regola o decisione che puoi leggere copre questa azione. Chiedi a una persona prima di agire.",
+                "failedTitle": "La verifica non è stata completata",
+                "failed": "Considera l'azione come se servisse una persona e ripeti la verifica.",
+                "rules": "Regole",
+                "decisions": "Decisioni",
+                "severity": {
+                    "must": "Obbligatoria",
+                    "should": "Consigliata",
+                    "may": "Facoltativa"
+                }
+            }
         },
         "tables": {
             "title": "Tabelle strutturate",
@@ -2105,6 +2125,9 @@
                 "dismissed": "Lacuna archiviata",
                 "converted": "Lacuna proposta",
                 "mcp_call": "Strumento per le lacune chiamato tramite MCP"
+            },
+            "action_check": {
+                "mcp_call": "Strumento di verifica di un'azione chiamato tramite MCP"
             },
             "activate-registry": "Regole di accesso attivate",
             "activity_exported": "Registro attività esportato",

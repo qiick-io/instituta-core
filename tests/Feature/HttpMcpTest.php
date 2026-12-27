@@ -1322,11 +1322,11 @@ it('advertises the brain tools with structured output and operation hints', func
             ...mcpHeaders(), 'Authorization' => 'Bearer '.$seed['plain']])->assertOk()->json('result.tools');
 
     expect(array_column($tools, 'name'))->toBe([
-        'instituta_context', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_changes',
+        'instituta_context', 'instituta_check', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_changes',
         'instituta_propose', 'instituta_feedback', 'instituta_stats']);
 
     foreach ($tools as $tool) {
-        $isReadOnly = in_array($tool['name'], ['instituta_context', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_changes', 'instituta_stats'], true);
+        $isReadOnly = in_array($tool['name'], ['instituta_context', 'instituta_check', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_changes', 'instituta_stats'], true);
         $isOpenWorld = in_array($tool['name'], ['instituta_context', 'instituta_search'], true);
         expect($tool['outputSchema']['type'])->toBe('object')
             ->and($tool['outputSchema']['properties'])->not->toBeEmpty()

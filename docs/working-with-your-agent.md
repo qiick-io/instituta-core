@@ -84,6 +84,17 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **A section read stops at a heading.** Ask the agent to read the listed child anchors. A mistyped anchor also returns available anchors when the agent can read the note.
 
+## Check before acting
+
+Before an action that is hard to undo, reaches people outside, spends money, changes access or rights, publishes, deletes or makes a promise in someone's name, the agent can call `instituta_check` with a short description: what it will do, to what, and who is affected. Examples are sending an offer, cancelling a contract, deleting files and deploying. Reading and drafting need no check.
+
+- **Guidance found.** Instituta returns up to five rules and three decisions that match the description, and the lessons for it. They matched by words. The agent reads them and judges whether they cover the action, and asks you when in doubt.
+- **Needs a person.** No rule or decision you can read covers the action. The agent asks you before it acts. A rule hidden from its connection gives the same answer as a missing one.
+- **Never a permission.** The answer never says that an action is allowed, and Instituta does not see what the agent does next. If the check fails, the agent asks you.
+- **Report what is missing.** When no rule covers an action that needs one, the agent reports it with `instituta_feedback`, so an owner can write the rule. Instituta keeps no description from the check itself.
+
+On the **Resolved** page, **Check an action** gives the same answer for your own access.
+
 ## Export approved rules
 
 Ask your agent to export one product’s approved rules, and tell it where the rules will be read. Use `AGENTS.md` for repository guidance. If the repository already has a `CLAUDE.md`, the agent can add `@AGENTS.md` there to share the same guidance. Ask for the Cursor rule file when you use that format alone. For a handbook or project instructions outside Git, select plain text and tell the agent who can read the destination.
