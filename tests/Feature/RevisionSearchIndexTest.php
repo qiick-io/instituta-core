@@ -13,6 +13,7 @@ use App\Models\Item;
 use App\Models\ItemRevision;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Services\RevisionSearchIndexService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use App\Services\SourceWritePressureService;
@@ -202,7 +203,16 @@ function failNextWordInsert(int $mysqlError, string $message, string $sqlState =
     });
 }
 
+function rollsBackOnTimeout(): bool
+{
+    return DB::getDriverName() === 'mysql' && (int) DB::selectOne('SELECT @@GLOBAL.innodb_rollback_on_timeout AS enabled')->enabled === 1;
+}
+
 it('keeps a publication through a lock wait timeout on its words', function (): void {
+    if (rollsBackOnTimeout()) {
+        $this->markTestSkipped('This server rolls back the whole transaction on a lock wait timeout.');
+    }
+
     File::put($this->brainPath.'/decisions/hosting.md', "---\ntitle: Hosting decision\narea: decisions\n---\n\n# Hosting decision\n\n## Why\n\nWe host the brain on wombat servers.\n");
     failNextWordInsert(1205, 'Lock wait timeout exceeded; try restarting transaction');
 
@@ -236,4 +246,30 @@ it('fails the backfill with the number of revisions it could not index', functio
 
     expect(DB::table('revision_search_marks')->count())->toBe(ItemRevision::query()->count() - 1);
     $this->artisan('instituta:index-revision-search')->expectsOutputToContain('1 revisions indexed')->assertSuccessful();
+});
+
+it('fails the publication when a lock wait timeout rolled back its transaction', function (): void {
+    if (! rollsBackOnTimeout()) {
+        $this->markTestSkipped('Needs MySQL started with innodb_rollback_on_timeout=ON.');
+    }
+
+    File::put($this->brainPath.'/decisions/hosting.md', "---\ntitle: Hosting decision\narea: decisions\n---\n\n# Hosting decision\n\n## Why\n\nWe host the brain on wombat servers.\n");
+    failNextWordInsert(1205, 'Lock wait timeout exceeded; try restarting transaction');
+
+    app(SourceSyncService::class)->sync($this->source->fresh());
+
+    $report = $this->source->fresh()->last_sync_report;
+    expect($report['message'])->toBe('The database could not publish this source.')
+        ->and(json_encode($report))->not->toContain('wombat');
+});
+
+it('does not count a revision deleted before its mark was written', function (): void {
+    $revision = ItemRevision::query()->where('stable_key', 'decisions/hosting')->sole();
+    $stale = $revision->replicate()->forceFill(['id' => $revision->id]);
+    DB::table('revision_search_marks')->where('item_revision_id', $revision->id)->delete();
+    DB::table('vault_version_items')->where('item_revision_id', $revision->id)->delete();
+    $revision->delete();
+
+    expect(app(RevisionSearchIndexService::class)->index($stale))->toBeFalse()
+        ->and(DB::table('revision_search_marks')->where('item_revision_id', $revision->id)->exists())->toBeFalse();
 });

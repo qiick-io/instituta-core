@@ -58,20 +58,21 @@ final readonly class RevisionSearchIndexService
         }
 
         try {
-            DB::transaction(function () use ($revision, $rows): void {
+            return DB::transaction(function () use ($revision, $rows): bool {
                 foreach (array_chunk($rows, self::INSERT_BATCH_SIZE) as $chunk) {
                     DB::table('revision_search_terms')->insertOrIgnore($chunk);
                 }
 
-                DB::table('revision_search_marks')->insertOrIgnore(['item_revision_id' => $revision->id]);
+                // MySQL's INSERT IGNORE also skips a revision deleted meanwhile, which then has no mark.
+                return DB::table('revision_search_marks')->insertOrIgnore(['item_revision_id' => $revision->id]) === 1;
             });
-
-            return true;
         } catch (QueryException|DeadlockException $exception) {
-            // Laravel wraps concurrency errors of a nested transaction. A MySQL lock wait timeout undoes
-            // only its statement, so the caller can go on. A deadlock has rolled back the caller's whole
-            // transaction, which must not continue.
-            if (DB::transactionLevel() > 0 && $this->causedByConcurrencyError($exception) && ! self::isLockWaitTimeout($exception)) {
+            // Laravel wraps concurrency errors of a nested transaction. Only a lock wait timeout that
+            // undid just its own statement leaves the caller's transaction usable. A deadlock, or a
+            // timeout under innodb_rollback_on_timeout, has rolled it back, and a later write would
+            // autocommit, so the caller must fail and retry.
+            if (DB::transactionLevel() > 0 && $this->causedByConcurrencyError($exception)
+                && ! (self::isLockWaitTimeout($exception) && ! self::rollsBackTransactionOnTimeout())) {
                 throw $exception;
             }
 
@@ -79,6 +80,17 @@ final readonly class RevisionSearchIndexService
 
             return false;
         }
+    }
+
+    /** MySQL rolls back the whole transaction on a lock wait timeout only with this server option. */
+    private static function rollsBackTransactionOnTimeout(): bool
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            // Error 1205 comes from MySQL only.
+            return false;
+        }
+
+        return (int) (DB::selectOne('SELECT @@GLOBAL.innodb_rollback_on_timeout AS enabled')->enabled ?? 1) !== 0;
     }
 
     /** True for a MySQL lock wait timeout (error 1205), also when wrapped. */
