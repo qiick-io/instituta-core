@@ -24,6 +24,7 @@ use App\Models\Activity;
 use App\Models\AgentLesson;
 use App\Models\Company;
 use App\Models\ContextFreeze;
+use App\Models\ContractCall;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\Organisation;
@@ -745,7 +746,7 @@ function measuredTasks(int $daysAgo, int $tasks, ?string $activity = 'support'):
 {
     DB::table('brain_call_days')->insert([
         'day' => now('UTC')->subDays($daysAgo)->toDateString(), 'bucket' => Str::random(32), 'organisation_id' => test()->organisation->id,
-        'product_id' => test()->product->id, 'operation' => 'context', 'activity_type' => $activity, 'calls' => $tasks, 'tasks' => $tasks,
+        'product_id' => test()->product->id, 'operation' => 'context', 'activity_type' => $activity, 'top_visibility' => 'internal', 'calls' => $tasks, 'tasks' => $tasks,
         'governing_calls' => 0, 'evidence_calls' => 0, 'empty_calls' => 0, 'relevance_measured_calls' => 0, 'low_relevance_calls' => 0,
     ]);
 }
@@ -921,6 +922,160 @@ function endingReviews(array $arguments, string $key): array
 
     return $response->json('result.structuredContent');
 }
+
+it('measures repeat errors, useful recalls and graduation in the lessons view of instituta_stats', function (): void {
+    $this->travelTo(now('UTC')->subDays(40));
+    $lesson = endingLesson();
+    $this->travelBack();
+    $stats = function (array $arguments = []): array {
+        $response = endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14, ...$arguments]);
+        McpOutputSchemaAssertions::fromDiscovery(test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list', 'params' => new stdClass],
+            ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.test()->plain]))->assertOutput('instituta_stats', $response);
+
+        return $response->json('result.structuredContent');
+    };
+
+    // Two repeats now, one in the previous period, and a draft case from before approval that counts in neither.
+    measuredCases($lesson, 2, 2, isRepeat: true);
+    measuredCases($lesson, 20, 1, isRepeat: true);
+    measuredCases($lesson, 45, 1, isRepeat: false);
+    // One task in a session reports helped, another applied, a third did not fit.
+    foreach (['helped', 'applied', 'not_helped'] as $outcome) {
+        $session = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');
+        endingMcp('instituta_feedback', ['kind' => 'lesson_outcome', 'lesson' => [
+            'lesson_id' => $lesson->id, 'outcome' => $outcome, 'session' => $session, 'was_delivered_first' => true,
+        ]])->assertJsonPath('result.structuredContent.status', 'recorded');
+    }
+
+    $answer = $stats();
+    expect($answer['current']['repeat_errors'])->toBe(['count' => 2, 'counted' => 0, 'tasks' => 0, 'rate' => null, 'insufficient_data' => true, 'is_available' => true])
+        ->and($answer['previous']['repeat_errors']['count'])->toBe(1)
+        ->and(Arr::only($answer['current']['recalls'], ['deliveries', 'helped', 'applied', 'tasks_with_outcome', 'useful_tasks', 'useful_share']))
+        ->toBe(['deliveries' => 3, 'helped' => 1, 'applied' => 1, 'tasks_with_outcome' => 3, 'useful_tasks' => 2, 'useful_share' => null])
+        ->and($answer['current']['recalls']['not_helped'])->toBe(['total' => 1, 'not_helped' => 1, 'repeated' => 0, 'new_mistake' => 0])
+        ->and($answer['lessons'])->toHaveCount(1)->and($answer['lessons'][0]['lesson_id'])->toBe($lesson->id)->and($answer['next_cursor'])->toBeNull();
+    // No lesson text, person, credential or session leaves the view.
+    expect(json_encode($answer))->not->toContain($lesson->takeaway)->not->toContain($this->principal->id)
+        ->not->toContain((string) DB::table('agent_lesson_session_outcomes')->value('session_key'));
+
+    // From 20 tasks the rate is shown per 100 tasks, summed over the period.
+    // The rate counts only repeats whose own task is in the totals the reader may count. The two above
+    // lost the link to their session, so a reader whose totals filter levels leaves them out.
+    measuredTasks(1, 30);
+    measuredTasks(3, 10);
+    expect($stats()['current']['repeat_errors'])->toEqual(['count' => 2, 'counted' => 0, 'tasks' => 40, 'rate' => 0.0, 'insufficient_data' => false, 'is_available' => true]);
+    $session = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');
+    DB::table('agent_lesson_outcomes')->insert([
+        'lesson_id' => $lesson->id, 'task_item_id' => endingTask('linked'), 'outcome' => 'repeated', 'delivery' => 'delivered_after',
+        'recorded_on' => now('UTC')->toDateString(), 'counted_on' => now('UTC')->toDateString(), 'agent_session_id' => $session,
+    ]);
+    $taskStart = DB::table('contract_calls')->where('agent_session_id', $session)->where('is_task_start', true);
+    expect($taskStart->clone()->count())->toBe(1);
+    // Still waiting for the hourly totals.
+    $taskStart->clone()->update(['rolled_up_at' => null]);
+    expect($stats()['current']['repeat_errors'])->toMatchArray(['count' => 3, 'counted' => 0]);
+    $taskStart->clone()->update(['rolled_up_at' => now('UTC'), 'top_visibility' => 'internal']);
+    expect($stats()['current']['repeat_errors'])->toEqual(['count' => 3, 'counted' => 1, 'tasks' => 40, 'rate' => 2.5, 'insufficient_data' => false, 'is_available' => true]);
+    // A level the reader cannot count stays out of both sides.
+    $taskStart->clone()->update(['top_visibility' => 'restricted']);
+    expect($stats()['current']['repeat_errors'])->toMatchArray(['count' => 3, 'counted' => 0]);
+    $taskStart->clone()->update(['top_visibility' => 'internal']);
+
+    // A better result reported only on a session is no readable record, so the lesson is not ready yet.
+    expect($stats()['current']['graduation']['ready_to_end'])->toBe(0);
+    endingHelped($lesson, endingTask('better'))->assertJsonPath('result.structuredContent.status', 'recorded');
+    expect($stats()['current']['graduation'])->toEqual([
+        'ready_to_end' => 1, 'covered_by_rule' => 0, 'fixed_at_source' => 0, 'ended_within_days' => 0, 'eligible' => 0, 'ended_share' => null, 'insufficient_data' => true, 'median_days' => null,
+    ]);
+
+    // Replaced by a rule within 30 days. One lesson is below the sample for a share.
+    $rule = endingRule();
+    DB::table('agent_lesson_endings')->insert([
+        'lesson_id' => $lesson->id, 'ending' => 'promoted_to_rule', 'reference_item_id' => $rule->id, 'is_sole_reviewer' => true, 'ended_at' => now('UTC'),
+    ]);
+    expect($stats()['current']['graduation'])->toEqual([
+        'ready_to_end' => 1, 'covered_by_rule' => 1, 'fixed_at_source' => 0, 'ended_within_days' => 1, 'eligible' => 1, 'ended_share' => null, 'insufficient_data' => true, 'median_days' => 0.0,
+    ]);
+    endingMcp('instituta_stats', ['view' => 'usage', 'cursor' => '50'])->assertSee('[validation_failed]', false);
+
+    // The dashboard reads the same numbers as a key with the owner's access.
+    $answer = endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14], endingKey($this->principal, ['maxVisibility' => VisibilityEnum::Restricted]))
+        ->json('result.structuredContent');
+    // The two repeats without a session are younger than the retention cutoff: their session was invalidated, not aged out.
+    expect($answer['current']['repeat_errors']['counted'])->toBe(1);
+    endingSession();
+    $this->get(route('dashboard.value', ['period' => 14]))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->loadDeferredProps(fn (Assert $deferred) => $deferred->where('lessonImpact.current', $answer['current'])->where('lessonImpact.previous', $answer['previous'])
+            ->where('lessonImpact.lessons', $answer['lessons'])));
+});
+
+it('counts a repeat without a session only once its session aged out, and reads in one snapshot', function (): void {
+    $this->travelTo(now('UTC')->subDays(60));
+    $lesson = endingLesson();
+    $this->travelBack();
+    $restricted = endingKey($this->principal, ['maxVisibility' => VisibilityEnum::Restricted]);
+    measuredTasks(40, 20);
+    measuredTasks(1, 20);
+    // Pruned before the retention cutoff: an invalidated session. Pruned by age: older than the cutoff.
+    measuredCases($lesson, 2, 1, isRepeat: true);
+    measuredCases($lesson, 40, 1, isRepeat: true);
+
+    $levels = [];
+    $outside = DB::transactionLevel();
+    DB::listen(function ($query) use (&$levels): void {
+        foreach (['brain_call_days', 'contract_calls', 'agent_lesson_outcomes'] as $table) {
+            if (str_contains($query->sql, '"'.$table.'"') || str_contains($query->sql, '`'.$table.'`')) {
+                $levels[$table][] = DB::transactionLevel();
+            }
+        }
+    });
+    $errors = endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 90], $restricted)->json('result.structuredContent.current.repeat_errors');
+    expect(Arr::only($errors, ['count', 'counted', 'tasks']))->toBe(['count' => 2, 'counted' => 1, 'tasks' => 40])
+        // The totals, the rollup marks and the repeats come from one transaction.
+        ->and(collect($levels)->flatten()->unique()->all())->toBe([$outside + 1])->and(array_keys($levels))->toContain('brain_call_days', 'agent_lesson_outcomes');
+
+    // A task start of that product and day still waits for the totals: the old repeat cannot be proven and stays out.
+    $pending = ContractCall::factory()->create([
+        'organisation_id' => $this->organisation->id, 'scope_id' => $this->product->id, 'target_product_id' => $this->product->id,
+        'is_task_start' => true, 'called_at' => now('UTC')->subDays(40), 'rolled_up_at' => null,
+    ]);
+    expect(endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 90], $restricted)->json('result.structuredContent.current.repeat_errors.counted'))->toBe(0);
+    $pending->forceFill(['rolled_up_at' => now('UTC')])->save();
+    expect(endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 90], $restricted)->json('result.structuredContent.current.repeat_errors.counted'))->toBe(1);
+});
+
+it('counts as graduated only a lesson that met readiness before it ended', function (): void {
+    $lesson = endingLesson();
+    // Fixed at the source without a single case or better result: an ending, but no graduation.
+    DB::table('agent_lesson_endings')->insert([
+        'lesson_id' => $lesson->id, 'ending' => 'fixed_at_source', 'is_sole_reviewer' => true, 'ended_at' => now('UTC'),
+    ]);
+    expect(Arr::only(endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14])->json('result.structuredContent.current.graduation'), ['ready_to_end', 'fixed_at_source', 'eligible']))
+        ->toBe(['ready_to_end' => 0, 'fixed_at_source' => 0, 'eligible' => 0]);
+});
+
+it('keeps the lessons view inside the scope and limits of the connection', function (): void {
+    $lesson = endingLesson();
+    measuredCases($lesson, 2, 2, isRepeat: true);
+    measuredTasks(1, 30);
+    $lessons = fn (string $key): array => endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14], $key)->json('result.structuredContent');
+
+    // A key for another product sees none of these lessons and counts nothing.
+    $otherProduct = Product::factory()->for($this->company)->create();
+    $other = endingKey($this->principal, ['scopeId' => $otherProduct->id]);
+    $answer = $lessons($other);
+    expect($answer['lessons'])->toBe([])->and($answer['current']['repeat_errors']['count'])->toBe(0)
+        ->and(json_encode($answer))->not->toContain($lesson->id);
+
+    // A key limited to folders gets no task totals, as in the usage view, and so no rate.
+    $narrow = endingKey($this->principal, ['pathPrefixes' => ['agent-lessons', 'task-records']]);
+    endingMcp('instituta_stats', ['view' => 'usage', 'period_days' => 14], $narrow)->assertJsonPath('result.structuredContent.metrics.0.status', 'not_available');
+    expect(Arr::only($lessons($narrow)['current']['repeat_errors'], ['tasks', 'rate', 'is_available']))->toBe(['tasks' => null, 'rate' => null, 'is_available' => false]);
+
+    // A key whose visibility excludes the level of those tasks does not count them.
+    DB::table('brain_call_days')->update(['top_visibility' => 'restricted']);
+    expect($lessons(test()->plain)['current']['repeat_errors']['tasks'])->toBe(0);
+});
 
 it('counts a helped task only after delivery and never beside a repeat of the same task', function (): void {
     $lesson = endingLesson();

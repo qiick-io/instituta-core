@@ -352,14 +352,14 @@ Via MCP, `instituta_stats` with `view: items` lists the most opened, unread and 
 
 The Dashboard has two statistics tabs. Everyone with brain access can open them, and each number covers only what that person may read.
 
-- **Value** shows how often agents call the brain and what context calls return. It also shows lessons by activity, counting only lessons whose task record and pinned evidence you can read. Owners also see gaps, contradictions and review cost. Someone whose access is limited to areas or folders sees no call numbers, because one call can use several areas.
+- **Value** shows how often agents call the brain and what context calls return. It also shows whether lessons work: repeat errors after approval per 100 tasks, the share of useful recalls and the share of lessons ready to end that ended within 30 days, each with the previous period, and a table of lessons by repeat errors. `instituta_stats` with `view: lessons` returns the same numbers. Below are lessons by activity, counting only lessons whose task record and pinned evidence you can read. Owners also see gaps, contradictions and review cost. Someone whose access is limited to areas or folders sees no call numbers, because one call can use several areas.
 - **Activity** shows which areas are used on which days. Open an area for its items and an item for its sections. Choose one measure at a time: served, context, search, read or lessons delivered. Below are the most used items and sections, and active items that nobody used in 90 days.
 
 Days are UTC and totals are updated every hour. Days before recording started are shown as missing, not as zero.
 
 The numbers describe the brain, not people. There is no statistic per person. Calls by agent type appear only when at least three people used that type in the last 30 days, and smaller types are combined. A rate appears only from 20 tasks, or 20 decisions for reviews. In a very small organisation a colleague may still guess whose work a number describes.
 
-Repeated mistakes, low relevance and the time a reviewer spends are not measured yet.
+Low relevance and the time a reviewer spends are not measured yet.
 
 ## Related
 
