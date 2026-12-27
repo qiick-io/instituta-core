@@ -219,7 +219,7 @@ final readonly class McpProposalReviewService
      */
     public function lessons(McpReviewActorData $actor, array $proposalIds): array
     {
-        $ids = $proposalIds === [] ? [] : $this->openEntries($actor, isLesson: true)->whereKey($proposalIds)->orderBy('id')->pluck('id')->all();
+        $ids = $proposalIds === [] ? [] : $this->openEntryQueries($actor, isLesson: true)[0]->whereKey($proposalIds)->orderBy('id')->pluck('id')->all();
         if ($ids === []) {
             return [];
         }
@@ -277,10 +277,16 @@ final readonly class McpProposalReviewService
     {
         $visible = [];
         do {
-            $ids = array_values($this->openEntries($actor, $isLesson)
-                ->when($sourceId !== null, static fn (Builder $entries) => $entries->where('source_id', $sourceId))
-                ->when($after !== null, fn (Builder $entries) => $this->after($entries, (string) $after))
-                ->orderBy('id')->limit($limit)->pluck('id')->all());
+            $ids = [];
+            foreach ($this->openEntryQueries($actor, $isLesson) as $entries) {
+                $ids = [...$ids, ...$entries
+                    ->when($sourceId !== null, static fn (Builder $query) => $query->where('source_id', $sourceId))
+                    ->when($after !== null, fn (Builder $query) => $this->after($query, (string) $after))
+                    ->orderBy('id')->limit($limit)->pluck('id')->all()];
+            }
+            $ids = array_values(array_unique($ids));
+            sort($ids, SORT_STRING);
+            $ids = array_slice($ids, 0, $limit);
             $visible = [...$visible, ...$this->access->visibleEntryIds($actor, $ids)];
             $after = $ids === [] ? null : $ids[count($ids) - 1];
         } while (count($ids) === $limit && count($visible) < $limit);
@@ -384,13 +390,25 @@ final readonly class McpProposalReviewService
             ->reject(static fn (Proposal $entry): bool => AgentLessonService::isReservedPath($entry->path))->values();
     }
 
-    /** @return Builder<Proposal> */
-    private function openEntries(McpReviewActorData $actor, bool $isLesson = false): Builder
+    /**
+     * Separate queries, because one with an OR over both scopes reads every open proposal on MySQL.
+     *
+     * @return non-empty-list<Builder<Proposal>>
+     */
+    private function openEntryQueries(McpReviewActorData $actor, bool $isLesson = false): array
     {
-        $entries = Proposal::query();
-        $entries = $isLesson && $actor->keyPerimeter->scopeType !== ScopeTypeEnum::Product ? $entries->lessonsBelow($actor->keyPerimeter) : $entries->visibleIn($actor->keyPerimeter);
+        $listed = Proposal::query()->open()->reviewEntries()
+            ->whereLike('path', AgentLessonService::PATH_PREFIX.'%', not: ! $isLesson);
+        if ($isLesson && $actor->keyPerimeter->scopeType !== ScopeTypeEnum::Product) {
+            return [$listed->lessonsBelow($actor->keyPerimeter)];
+        }
 
-        return $entries->open()->reviewEntries()->whereLike('path', AgentLessonService::PATH_PREFIX.'%', not: ! $isLesson);
+        $queries = [(clone $listed)->visibleIn($actor->keyPerimeter)];
+        if (! $isLesson && $actor->keyPerimeter->scopeType !== ScopeTypeEnum::Product) {
+            $queries[] = $listed->ordinaryBelow($actor->keyPerimeter);
+        }
+
+        return $queries;
     }
 
     /**

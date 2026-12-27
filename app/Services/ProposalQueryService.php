@@ -135,9 +135,14 @@ final class ProposalQueryService
             ->when($search !== '', static fn (Builder $entries) => $entries->where(static fn (Builder $matches) => $matches->whereLike('title', '%'.$search.'%')
                 ->orWhereLike('path', '%'.$search.'%')->orWhereLike('stable_key', '%'.$search.'%')));
         $queries = [$filter($this->baseQuery($perimeter, $status))];
-        if ($perimeter->scopeType !== ScopeTypeEnum::Product && $isLesson !== false) {
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
             // A query of its own, because one with an OR over both scopes reads every open proposal on MySQL.
-            $queries[] = $filter($this->listed(Proposal::query()->lessonsBelow($perimeter), $status));
+            if ($isLesson !== false) {
+                $queries[] = $filter($this->listed(Proposal::query()->lessonsBelow($perimeter), $status));
+            }
+            if ($isLesson !== true) {
+                $queries[] = $filter($this->listed(Proposal::query()->ordinaryBelow($perimeter), $status));
+            }
         }
 
         $cursor = $this->usableCursor(CursorPaginator::resolveCurrentCursor());
@@ -265,7 +270,7 @@ final class ProposalQueryService
     }
 
     /**
-     * @param  list<string>|null  $proposalIds  Known proposals, checked exactly. Only these include lessons of the products below.
+     * @param  list<string>|null  $proposalIds  Known proposals, checked exactly. Only these include proposals of the products below.
      * @return Builder<Proposal> Proposals reviewers can write within the active scope.
      */
     public function forDecision(PerimeterData $perimeter, ?array $proposalIds = null): Builder

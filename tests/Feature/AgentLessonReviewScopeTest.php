@@ -366,6 +366,35 @@ it('lists, counts and opens lessons in the browser for people who may review the
     expect(Proposal::query()->whereKey([$id, $other])->where('status', 'rejected')->count())->toBe(2);
 });
 
+it('opens a product proposal from All companies and lists it with the organisation review', function (): void {
+    $source = Source::query()->where('product_id', $this->product->id)->sole();
+    $proposal = Proposal::factory()->create([
+        'organisation_id' => $this->organisation->id, 'company_id' => $this->product->company_id, 'product_id' => $this->product->id,
+        'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $this->product->id, 'source_id' => $source->id,
+        'proposed_by_principal_id' => $this->ownerPrincipal->id, 'path' => 'notes/task-record.md', 'stable_key' => 'notes/task-record',
+        'title' => 'Task record for review',
+    ]);
+    $owner = ($this->person)(RoleEnum::Owner);
+
+    ($this->browse)($owner, ScopeTypeEnum::Organisation, $this->organisation->id);
+    $this->get(route('review.proposals.show', $proposal->id))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('proposal.id', $proposal->id));
+    $this->get(route('review.proposals.index', ['type' => 'change']))->assertInertia(fn (Assert $page) => $page
+        ->has('proposals', 1)->where('proposals.0.id', $proposal->id)
+        ->loadDeferredProps(fn (Assert $deferred) => $deferred->where('review.open_proposals', 1)));
+
+    $review = ($this->key)($owner, $owner->principals()->sole(), RoleEnum::Owner, ['brain:read', 'brain-review:read']);
+    expect(($this->tool)($review, 'instituta_reviews', [])['structuredContent']['counts']['proposals'])->toBe(1)
+        ->and(array_column(($this->tool)($review, 'instituta_reviews', ['proposal_ids' => [$proposal->id]])['structuredContent']['proposals'], 'proposal_id'))->toBe([$proposal->id]);
+
+    $stranger = ($this->person)(RoleEnum::Member);
+    $productId = ($this->sibling)()['product_id'];
+    createBrainGrant(['principal_id' => $stranger->principals()->sole()->id, 'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $productId], isOwner: true);
+    ($this->browse)($stranger, ScopeTypeEnum::Organisation, $this->organisation->id);
+    $this->get(route('review.proposals.show', $proposal->id))->assertNotFound();
+    $this->get(route('review.proposals.index', ['type' => 'change']))->assertInertia(fn (Assert $page) => $page->has('proposals', 0));
+});
+
 it('pages through the proposals of the organisation and the lessons of its products in one order', function (): void {
     $expected = [];
     foreach (range(1, 4) as $day) {
