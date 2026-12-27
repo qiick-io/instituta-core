@@ -122,7 +122,7 @@ final class ProposeBrainChangeAction
         }
 
         $this->screening->assertSafe([
-            $payload->stableKey, $payload->title, $payload->path, $payload->area, $payload->body, $payload->sectionAnchor,
+            $payload->stableKey, $payload->title, $payload->path, $payload->area, $payload->body, $payload->sectionAnchor, $payload->summary,
         ], $payload->frontmatterChanges);
 
         // Draft intake can check evidence before the publication mutex. Review checks it again under the write lock.
@@ -210,7 +210,11 @@ final class ProposeBrainChangeAction
             }
 
             if ($payload->nativeMetadata() !== null && (! $isNative || ! $isCreate)) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Type, trust and severity are allowed on native creates only.');
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Type, trust, severity and summary are allowed on native creates only.');
+            }
+            if ($payload->summary !== null && (! in_array($payload->type, ['rule', 'decision'], true) || trim($payload->summary) === ''
+                || mb_strlen($payload->summary) > ProposeBrainChangeData::MAX_SUMMARY_CHARACTERS)) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A summary needs a new rule or decision and at most '.ProposeBrainChangeData::MAX_SUMMARY_CHARACTERS.' characters of text.');
             }
 
             if (! $isNative) {

@@ -3,7 +3,7 @@
  */
 
 import { CircleAlert } from 'lucide-react';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FormFooterActions } from '@/components/form-footer-actions';
 import { PasswordInput } from '@/components/password-input';
@@ -62,6 +62,8 @@ export function StepUpFeedback({
     isLoading,
     hasRecoveryAction,
     hasCredentialError,
+    blockedMessage,
+    blockedHelp,
 }: {
     errorId: string;
     problem?: StepUpProblem;
@@ -70,6 +72,8 @@ export function StepUpFeedback({
     isLoading: boolean;
     hasRecoveryAction: boolean;
     hasCredentialError: boolean;
+    blockedMessage?: string;
+    blockedHelp?: ReactNode;
 }) {
     const { t } = useTranslation();
     const isEnrollmentBlocked = problem === 'blocked';
@@ -84,10 +88,11 @@ export function StepUpFeedback({
                 <Alert id={errorId} variant="warning" role="status">
                     <CircleAlert aria-hidden="true" />
                     <AlertDescription>
-                        <p>{t('stepUp.blocked')}</p>
+                        <p>{blockedMessage ?? t('stepUp.blocked')}</p>
                         {hasRecoveryAction ? null : (
                             <p>{t('stepUp.enrolMethod')}</p>
                         )}
+                        {blockedHelp}
                     </AlertDescription>
                 </Alert>
             ) : null}

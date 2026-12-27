@@ -1690,6 +1690,8 @@
                 "agent": "Agent",
                 "service": "Dienst"
             },
+            "fieldSummaryKept": "Zusammenfassung, beibehalten",
+            "fieldSummaryRestored": "Zusammenfassung, wiederhergestellt",
             "frontmatterHeading": "Änderungen an den Metadaten",
             "frontmatterRemoved": "entfernt",
             "risk": {
@@ -2134,6 +2136,9 @@
             "rotated": "API-Schlüssel ersetzt",
             "rule_export": {
                 "mcp_call": "Regelexportwerkzeug über MCP aufgerufen"
+            },
+            "rule_import": {
+                "mcp_call": "Regelimportwerkzeug über MCP aufgerufen"
             },
             "settings_updated": "Einstellungen aktualisiert",
             "web_push": {

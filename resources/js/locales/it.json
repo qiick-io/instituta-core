@@ -1729,6 +1729,8 @@
                 "agent": "Agente",
                 "service": "Servizio"
             },
+            "fieldSummaryKept": "Sintesi, mantenuta",
+            "fieldSummaryRestored": "Sintesi, ripristinata",
             "frontmatterHeading": "Modifiche ai metadati",
             "frontmatterRemoved": "rimosso",
             "risk": {
@@ -2181,6 +2183,9 @@
             "rotated": "Chiave API sostituita",
             "rule_export": {
                 "mcp_call": "Strumento di esportazione delle regole chiamato tramite MCP"
+            },
+            "rule_import": {
+                "mcp_call": "Strumento di importazione delle regole chiamato tramite MCP"
             },
             "settings_updated": "Impostazioni aggiornate",
             "web_push": {
