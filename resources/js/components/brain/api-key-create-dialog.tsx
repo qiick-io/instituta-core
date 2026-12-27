@@ -2,14 +2,15 @@ import type { TFunction } from 'i18next';
 import { useForm } from '@inertiajs/react';
 import { KeyRound } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
 import { ApiKeyEffectiveAccessPreview } from '@/components/api-keys/api-key-effective-access';
-import {
-    ApiKeyForm,
-    focusApiKeyFormError,
-} from '@/components/api-keys/api-key-form';
-import type { ApiKeyScopeResource } from '@/components/api-keys/api-key-scope-picker';
+import { ApiKeyForm } from '@/components/api-keys/api-key-form';
+import type {
+    ApiKeyScopePickerChange,
+    ApiKeyScopeResource,
+} from '@/components/api-keys/api-key-scope-picker';
 import type { ApiKeyFormValues } from '@/components/api-keys/api-key-form';
 import {
     ApiKeyCreationScopeField,
@@ -30,7 +31,8 @@ import {
 } from '@/components/ui/drawer';
 import { useReturnFocus } from '@/hooks/use-return-focus';
 import { apiKeyExpiryBounds } from '@/lib/api-key-expiry';
-import { apiKeyAccessLevel } from '@/lib/api-key-scopes';
+import { apiKeyAccessLevel, withApiKeyAccessLevel } from '@/lib/api-key-scopes';
+import { scheduleFocusFirstInvalidField } from '@/lib/focus-first-invalid';
 import { effectiveAccess } from '@/routes/api-keys';
 
 type BrainKeyFormValues = ApiKeyFormValues & {
@@ -67,6 +69,50 @@ const EMPTY_API_KEY_FORM: BrainKeyFormValues = {
 };
 
 const CREATE_FORM_ID = 'api-key-create-form';
+
+/**
+ * Publish and delete stay disabled until Brain is Write, so the picker's
+ * Maximum available pass cannot grant them on the same click that raises Brain.
+ * A Set all to Write or Maximum available preset may grant them after Brain is
+ * Write, and only when the issuer can currently delegate those scopes. Changing
+ * one row never grants them. Lowering Brain drops them again. A new form still
+ * starts at Brain Read with both grants off.
+ */
+function scopesAfterPermissionChange(
+    nextScopes: readonly string[],
+    options: ReturnType<typeof useApiKeyScopeOptions>['options'],
+    role: string,
+    change?: ApiKeyScopePickerChange,
+): string[] {
+    if (apiKeyAccessLevel(nextScopes, 'brain') !== 'write') {
+        return nextScopes.filter(
+            (scope) =>
+                !scope.startsWith('brain-publish:') &&
+                !scope.startsWith('brain-delete:'),
+        );
+    }
+
+    const isGrantingPreset =
+        change?.preset === 'maximum' || change?.preset === 'write';
+    const canGrantWrite =
+        (options?.canIssueWriteKey ?? false) && role !== 'guest';
+
+    if (!isGrantingPreset || !canGrantWrite) {
+        return [...nextScopes];
+    }
+
+    let scopes = [...nextScopes];
+
+    if (options?.canIssuePublishKey) {
+        scopes = withApiKeyAccessLevel(scopes, 'brain-publish', 'write');
+    }
+
+    if (options?.canIssueDeleteKey) {
+        scopes = withApiKeyAccessLevel(scopes, 'brain-delete', 'write');
+    }
+
+    return scopes;
+}
 
 function accessPreviewQuery(values: BrainKeyFormValues): string {
     const previewQuery = new URLSearchParams({
@@ -152,21 +198,27 @@ function permissionResources(
                     'brain-publish',
                     t('brain.keys.nativePublish'),
                     t('brain.keys.nativePublishDescription'),
+                    t('brain.keys.nativePublishHelpLabel'),
+                    t('brain.keys.nativePublishHelp'),
                     canIssuePublishKey,
                 ],
                 [
                     'brain-delete',
                     t('brain.keys.nativeDelete'),
                     t('brain.keys.nativeDeleteDescription'),
+                    t('brain.keys.nativeDeleteHelpLabel'),
+                    t('brain.keys.nativeDeleteHelp'),
                     canIssueDeleteKey,
                 ],
             ] as const
         )
-            .filter(([, , , isAllowed]) => isAllowed)
-            .map(([resource, label, description]) => ({
+            .filter(([, , , , , isAllowed]) => isAllowed)
+            .map(([resource, label, description, helpLabel, help]) => ({
                 resource,
                 label,
                 description,
+                helpLabel,
+                help,
                 availableActions: ['write'] as const,
                 disabledActions:
                     canGrantWrite &&
@@ -175,6 +227,58 @@ function permissionResources(
                         : (['write'] as const),
             })),
     ];
+}
+
+/**
+ * Brain No access and Read both become `can_write: false` on the wire, and the
+ * issuing endpoint always grants at least `brain:read`. Refuse No access here
+ * so the shared form cannot issue a key the picker described as withheld.
+ */
+function createApiKeyFormErrors(
+    values: BrainKeyFormValues,
+    options: ReturnType<typeof useApiKeyScopeOptions>['options'],
+    resources: readonly ApiKeyScopeResource[],
+    t: TFunction,
+): Partial<Record<keyof BrainKeyFormValues, string>> {
+    const errors: Partial<Record<keyof BrainKeyFormValues, string>> = {};
+
+    if (values.scope_id === '') {
+        errors.scope_id = t('brain.keys.selectScope');
+    } else if (options === undefined) {
+        errors.scope_id = t('brain.keys.scopeLoading');
+    } else if (options === null) {
+        errors.scope_id = t('brain.keys.scopeUnavailable');
+    }
+
+    if (apiKeyAccessLevel(values.scopes, 'brain') === 'none') {
+        errors.scopes = t('brain.keys.scopeRequired');
+    } else if (
+        options &&
+        values.scopes.some((scope) => {
+            const resource = resources.find((option) =>
+                scope.startsWith(`${option.resource}:`),
+            );
+
+            if (!resource) {
+                return true;
+            }
+
+            const level = apiKeyAccessLevel(values.scopes, resource.resource);
+
+            return (
+                level !== 'none' &&
+                Boolean(resource.disabledActions?.includes(level))
+            );
+        })
+    ) {
+        errors.scopes = t('apiKeys.scopes.unavailableLevel');
+    }
+
+    if (values.principal === 'agent' && values.agent_name.trim() === '') {
+        errors.agent_name = t('brain.keys.agentNameRequired');
+    }
+
+    return errors;
 }
 
 function issuePayload(values: BrainKeyFormValues, expiryInstant: Date) {
@@ -295,63 +399,17 @@ export function ApiKeyCreateDialog({
         );
     };
 
-    const validate = (): Record<string, string> => {
-        const errors: Record<string, string> = {};
-        if (scope_id === '') {
-            errors.scope_id = t('brain.keys.selectScope');
-        } else if (options === undefined) {
-            errors.scope_id = t('brain.keys.scopeLoading');
-        } else if (options === null) {
-            errors.scope_id = t('brain.keys.scopeUnavailable');
-        }
-
-        if (apiKeyAccessLevel(form.data.scopes, 'brain') === 'none') {
-            errors.scopes = t('brain.keys.scopeRequired');
-        } else if (
-            options &&
-            form.data.scopes.some((scope) => {
-                const resource = resources.find((option) =>
-                    scope.startsWith(`${option.resource}:`),
-                );
-                if (!resource) {
-                    return true;
-                }
-
-                const level = apiKeyAccessLevel(
-                    form.data.scopes,
-                    resource.resource,
-                );
-
-                return (
-                    level !== 'none' &&
-                    resource.disabledActions?.includes(level)
-                );
-            })
-        ) {
-            errors.scopes = t('apiKeys.scopes.unavailableLevel');
-        }
-
-        if (
-            form.data.principal === 'agent' &&
-            form.data.agent_name.trim() === ''
-        ) {
-            errors.agent_name = t('brain.keys.agentNameRequired');
-        }
-
-        return errors;
-    };
-
     const submit = (expiryInstant: Date): void => {
         form.transform((values) => issuePayload(values, expiryInstant));
 
         form.post(KeysController.store.url(), {
             preserveScroll: true,
             onError: (errors) =>
-                focusApiKeyFormError(
-                    CREATE_FORM_ID,
+                scheduleFocusFirstInvalidField({
+                    getRoot: () => document.getElementById(CREATE_FORM_ID),
                     errors,
-                    t('a11y.fixHighlightedFields'),
-                ),
+                    summary: t('a11y.fixHighlightedFields'),
+                }),
             onSuccess: (page) => {
                 hasIssuedKey.current = true;
                 onOpenChange(false);
@@ -365,6 +423,42 @@ export function ApiKeyCreateDialog({
         Object.entries(form.errors).find(([field]) =>
             field.startsWith('ip_allowlist'),
         )?.[1];
+    const createFormErrorMessages = Object.entries(form.errors).filter(
+        ([, message]) => Boolean(message),
+    );
+
+    const refuseInvalidCreate = (event: FormEvent<HTMLDivElement>): void => {
+        if (
+            !(event.target instanceof HTMLFormElement) ||
+            event.target.id !== CREATE_FORM_ID
+        ) {
+            return;
+        }
+
+        const nextErrors = createApiKeyFormErrors(
+            form.data,
+            options,
+            resources,
+            t,
+        );
+
+        if (Object.keys(nextErrors).length === 0) {
+            return;
+        }
+
+        // The shared form only runs native validity. Product rules such as Brain
+        // No access and the agent name must stop submit before that handler.
+        event.preventDefault();
+        event.stopPropagation();
+        form.clearErrors();
+        form.setError(nextErrors);
+        scheduleFocusFirstInvalidField({
+            getRoot: () => document.getElementById(CREATE_FORM_ID),
+            errors: nextErrors,
+            summary: t('a11y.fixHighlightedFields'),
+            fallbackSelector: `#${CREATE_FORM_ID}-validation-summary`,
+        });
+    };
 
     return (
         <UnsavedChangesGuard
@@ -414,7 +508,25 @@ export function ApiKeyCreateDialog({
                             </DrawerDescription>
                         </DrawerHeader>
 
-                        <DrawerBody>
+                        <DrawerBody onSubmitCapture={refuseInvalidCreate}>
+                            {createFormErrorMessages.length > 0 && (
+                                <div
+                                    id={`${CREATE_FORM_ID}-validation-summary`}
+                                    tabIndex={-1}
+                                    className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+                                >
+                                    <p className="font-medium">
+                                        {t('a11y.fixHighlightedFields')}
+                                    </p>
+                                    <ul className="mt-2 list-disc space-y-1 pl-5">
+                                        {createFormErrorMessages.map(
+                                            ([field, message]) => (
+                                                <li key={field}>{message}</li>
+                                            ),
+                                        )}
+                                    </ul>
+                                </div>
+                            )}
                             <ApiKeyForm
                                 id={CREATE_FORM_ID}
                                 values={form.data}
@@ -429,12 +541,19 @@ export function ApiKeyCreateDialog({
                                     }));
                                     form.clearErrors(field);
                                 }}
-                                isProcessing={form.processing}
-                                validate={validate}
-                                onInvalid={(errors) => {
-                                    form.clearErrors();
-                                    form.setError(errors);
+                                onScopesChange={(scopes, change) => {
+                                    form.setData((current) => ({
+                                        ...current,
+                                        scopes: scopesAfterPermissionChange(
+                                            scopes,
+                                            options,
+                                            current.role,
+                                            change,
+                                        ),
+                                    }));
+                                    form.clearErrors('scopes');
                                 }}
+                                isProcessing={form.processing}
                                 resources={resources}
                                 expiry={{
                                     timeZone,

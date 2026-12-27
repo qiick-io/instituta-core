@@ -88,6 +88,7 @@ Names and logs follow the [fleet conventions](conventions.md): the event ends wi
 5. **Explicit, not cascade.** The eraser handles every personal column itself. Foreign-key cascades stay only as a safety net.
 6. **Caches.** The eraser forgets after commit every cache entry it can key from the person's data. A cache it cannot enumerate needs a TTL of 24 hours at most and is reported as `cache_ttl`.
 7. **No user row.** No eraser deletes the user row. Only the product's access step does.
+8. **Only this person's rows.** Rows that belong to no one, such as tokens whose client is gone, are left to the scheduled prune (F9). An eraser neither deletes nor counts them, so the zero counts of rule 1 stay true.
 
 ## The package conformance suite (`tests/Erasure/`)
 

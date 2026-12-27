@@ -8,6 +8,8 @@ API keys are bearer tokens (`Authorization: Bearer ik_…`). Keys are scoped to 
 
 In **Settings → API keys → Create API key**, **Scope** starts with the organisation, company or product selected in the header when you can issue keys there. If you have no owner grant there, choose one of the eligible scopes. Changing the form scope keeps the header selection and refreshes the available permissions and areas. The key is issued for the chosen scope, whose name appears in the list and the key details. The server verifies the owner grant, requested limits and ability delegation for that scope at issuance. See [ADR 0011](adr/0011-explicit-api-key-issuance-scope.md).
 
+A new key starts with Brain Read. **Publish native changes** and **Request native deletions** stay off on that default, and raising only Brain to Write leaves them off. **Set all to → Maximum available** grants them when Brain is Write and you can delegate those scopes, including after you lower Brain to Read and choose Maximum available again.
+
 ## REST (`/api/v1`)
 
 OpenAPI: `GET /api/v1/openapi.json`.

@@ -39,6 +39,10 @@ export type ApiKeyScopeResource = {
      * Read / Write mean for this row (omit levels the select does not offer).
      */
     description: string;
+    /** Accessible name for the optional per-row help control. */
+    helpLabel?: string;
+    /** Longer explanation shown in FieldHelp, so the visible description can stay short. */
+    help?: string;
     /** The actions the product offers on it; a resource that cannot be written passes `['read']`. */
     availableActions?: readonly ApiKeyScopeAction[];
     /**
@@ -48,11 +52,20 @@ export type ApiKeyScopeResource = {
     disabledActions?: readonly ApiKeyScopeAction[];
 };
 
+/** Extra detail when a scope change came from Set all to, not from one row. */
+export type ApiKeyScopePickerChange = {
+    preset?: ApiKeyAccessLevel | 'maximum';
+};
+
 export type ApiKeyScopePickerProps = {
     resources: readonly ApiKeyScopeResource[];
     /** The selected scopes, `<resource>:(read|write)`, one per resource. */
     value: readonly string[];
-    onChange: (scopes: string[]) => void;
+    /**
+     * Scope changes. Set all to also reports the chosen preset, so a product
+     * can grant a later row only after an earlier one becomes Write.
+     */
+    onChange: (scopes: string[], change?: ApiKeyScopePickerChange) => void;
     /** The server's validation message for the scopes. */
     error?: string;
     isDisabled?: boolean;
@@ -158,6 +171,7 @@ export function ApiKeyScopePicker({
                                 value,
                                 nextLevel as QuickSetLevel,
                             ),
+                            { preset: nextLevel as QuickSetLevel },
                         )
                     }
                 >
@@ -225,9 +239,19 @@ export function ApiKeyScopePicker({
                             className="justify-between gap-4 px-3 py-2 has-[>[data-slot=field-content]]:items-center"
                         >
                             <FieldContent>
-                                <FieldLabel htmlFor={selectId}>
-                                    {scopeResource.label}
-                                </FieldLabel>
+                                <div className="flex items-center gap-1">
+                                    <FieldLabel htmlFor={selectId}>
+                                        {scopeResource.label}
+                                    </FieldLabel>
+                                    {scopeResource.help &&
+                                    scopeResource.helpLabel ? (
+                                        <FieldHelp
+                                            label={scopeResource.helpLabel}
+                                        >
+                                            {scopeResource.help}
+                                        </FieldHelp>
+                                    ) : null}
+                                </div>
                                 {description ? (
                                     <FieldDescription id={descriptionId}>
                                         {description}
