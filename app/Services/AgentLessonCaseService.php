@@ -124,6 +124,14 @@ final readonly class AgentLessonCaseService
             return false;
         }
 
+        // A later report of the same repeat settles a delivery the first one could not tell.
+        if ($outcome === AgentLessonOutcomeEnum::Repeated && $delivery !== AgentLessonDeliveryStateEnum::Unknown
+            && DB::table('agent_lesson_outcomes')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId)
+                ->where('outcome', $outcome->value)->where('delivery', AgentLessonDeliveryStateEnum::Unknown->value)
+                ->update(['delivery' => $delivery->value]) > 0) {
+            return false;
+        }
+
         return DB::table('agent_lesson_outcomes')->insertOrIgnore([
             'lesson_id' => $lessonId, 'task_item_id' => $taskItemId, 'outcome' => $outcome->value, 'delivery' => $delivery->value,
             'operator_key' => $this->operatorKey($lessonId, $userId), 'recorded_on' => $day ?? now('UTC')->toDateString(),
