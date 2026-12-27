@@ -148,20 +148,30 @@ final readonly class VaultSnapshotService
         return $revision === null ? null : $this->item($revision);
     }
 
+    /** Return the live item or project its stored metadata without parsing historical sections. */
+    public function itemMetadata(Item|ItemRevision $record): Item
+    {
+        if ($record instanceof Item) {
+            return $record;
+        }
+
+        return (new Item)->newFromBuilder([
+            // Native revisions cite their revision ID and never needed a Git commit in storage.
+            'commit' => null,
+            ...$record->metadata['item'],
+            ...Arr::only($record->getAttributes(), ['organisation_id', 'company_id', 'product_id']),
+            'visibility' => $record->getRawOriginal('visibility'),
+            'revision_id' => $record->id,
+            SourceTrustService::CURRENT_LEVEL_ATTRIBUTE => $record->getAttribute(SourceTrustService::CURRENT_LEVEL_ATTRIBUTE),
+        ]);
+    }
+
     /** Search needs section text and item metadata only. */
     public function item(ItemRevision $revision, bool $shouldLoadDetails = true): Item
     {
         $metadata = $revision->metadata;
         $nativeMarkdown = $revision->getRawOriginal('native_markdown');
-        $item = (new Item)->newFromBuilder([
-            // Native revisions cite their revision ID and never needed a Git commit in storage.
-            'commit' => null,
-            ...$metadata['item'],
-            ...Arr::only($revision->getAttributes(), ['organisation_id', 'company_id', 'product_id']),
-            'visibility' => $revision->getRawOriginal('visibility'),
-            'revision_id' => $revision->id,
-            SourceTrustService::CURRENT_LEVEL_ATTRIBUTE => $revision->getAttribute(SourceTrustService::CURRENT_LEVEL_ATTRIBUTE),
-        ]);
+        $item = $this->itemMetadata($revision);
 
         $sections = is_string($nativeMarkdown)
             ? array_map(static function ($section): array {

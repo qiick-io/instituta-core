@@ -24,7 +24,8 @@ trait ValidatesToolArgumentsTrait
     {
         $rules = $this->argumentRules();
 
-        if (array_diff_key($arguments, $rules) !== []) {
+        $argumentNames = array_filter(array_keys($rules), static fn (string $name): bool => ! str_contains($name, '.'));
+        if (array_diff(array_keys($arguments), $argumentNames) !== []) {
             throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'An argument is not accepted by this tool.');
         }
 

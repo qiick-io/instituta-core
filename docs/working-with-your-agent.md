@@ -82,6 +82,18 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **A section read stops at a heading.** Ask the agent to read the listed child anchors. A mistyped anchor also returns available anchors when the agent can read the note.
 
+## Export approved rules
+
+Ask your agent to export one product’s approved rules, and tell it where the rules will be read. Use `AGENTS.md` for repository guidance. If the repository already has a `CLAUDE.md`, the agent can add `@AGENTS.md` there to share the same guidance. Ask for the Cursor rule file when you use that format alone. For a handbook or project instructions outside Git, select plain text and tell the agent who can read the destination.
+
+For a Git export, the agent checks the pull request target and the actual push repository with the Git host, including when it pushes through a fork. It checks both before asking Instituta for the export and immediately before every push, including retries. Public and unknown audiences receive only Public rules. Confirm that an internal repository’s full audience may read an Internal export.
+
+- If the rules exceed the token budget, choose areas and have the agent request the export again.
+- If the agent’s connection has limited access, use a connection covering the rules before replacing an existing block.
+- The agent preserves text outside the managed block, including any existing standards block. If the digest is current, it leaves the file as it is.
+- If a destination becomes public or its visibility is uncertain, the agent stops the push and starts again with a public export and clean branch history. If a public repository already contains a private block, it stops and tells you without publishing the removed text in a diff.
+- Review the agent’s pull request, including its description, diff and commits. Approve it when they contain only material for the verified audience.
+
 ## Related
 
 - [Is Instituta right for me?](use-cases.md)
