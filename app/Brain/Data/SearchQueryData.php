@@ -26,17 +26,6 @@ final readonly class SearchQueryData
     ];
 
     /**
-     * Italian and German function words, so that they never count as a distinctive match in those languages.
-     * Several are also English acronyms (AI, CI, MIT, DAS): written in capitals, they stay search terms.
-     */
-    private const array ITALIAN_GERMAN_FUNCTION_WORDS = [
-        'agli', 'ai', 'al', 'alla', 'alle', 'che', 'ci', 'con', 'da', 'dal', 'dalla', 'dei', 'del', 'della', 'delle', 'di',
-        'gli', 'il', 'la', 'le', 'lo', 'ma', 'nei', 'nel', 'nella', 'per', 'si', 'su', 'sul', 'sulla', 'un', 'una', 'uno',
-        'am', 'auf', 'aus', 'bei', 'das', 'dass', 'dem', 'den', 'der', 'des', 'die', 'ein', 'eine', 'einem', 'einen', 'einer',
-        'eines', 'es', 'für', 'im', 'ist', 'mit', 'nach', 'oder', 'sich', 'sie', 'über', 'und', 'vom', 'von', 'wir', 'zu', 'zum', 'zur',
-    ];
-
-    /**
      * Recall supplies additional stop words and requires a distinctive match.
      * Ordinary search can fall back to literal terms for an all-stop-word query.
      *
@@ -46,13 +35,10 @@ final readonly class SearchQueryData
     public static function terms(string $query, bool $isUnderscorePartOfWord = false, ?array $additionalStopWords = null): array
     {
         $word = $isUnderscorePartOfWord ? '/[\p{L}\p{N}_]+/u' : '/[\p{L}\p{N}]+/u';
-        preg_match_all($word, $query, $matches);
+        preg_match_all($word, mb_strtolower($query), $matches);
 
-        $acronyms = array_map(mb_strtolower(...), array_filter($matches[0],
-            static fn (string $term): bool => mb_strlen($term) > 1 && preg_match('/\A\p{Lu}+\z/u', $term) === 1));
-        $terms = array_values(array_unique(array_map(mb_strtolower(...), $matches[0])));
-        $functionWords = array_diff(self::ITALIAN_GERMAN_FUNCTION_WORDS, $acronyms);
-        $distinctive = array_values(array_filter(array_diff($terms, self::COMMON_WORDS, $functionWords, $additionalStopWords ?? []),
+        $terms = array_values(array_unique($matches[0]));
+        $distinctive = array_values(array_filter(array_diff($terms, self::COMMON_WORDS, $additionalStopWords ?? []),
             static fn (string $term): bool => mb_strlen($term) > 1 && preg_match('/^\p{N}+$/u', $term) !== 1));
 
         if ($additionalStopWords !== null) {
@@ -69,13 +55,12 @@ final readonly class SearchQueryData
     public static function phrases(string $query, bool $isUnderscorePartOfWord = false): array
     {
         $word = $isUnderscorePartOfWord ? '[\p{L}\p{N}_]+' : '[\p{L}\p{N}]+';
-        // Terms see the original case, so an acronym such as AI or CI keeps its phrases.
-        $terms = array_fill_keys(self::terms($query, $isUnderscorePartOfWord), true);
         $query = mb_strtolower($query);
         preg_match_all("/$word(?:-$word)+/u", $query, $compounds);
         $phrases = str_replace('-', ' ', $compounds[0]);
 
         preg_match_all("/$word/u", $query, $words);
+        $terms = array_fill_keys(self::terms($query, $isUnderscorePartOfWord), true);
         $words = array_map(self::wordPrefix(...), $words[0]);
         foreach (array_slice($words, 0, -1) as $position => $current) {
             $next = $words[$position + 1];

@@ -12,8 +12,8 @@ use App\Models\VaultVersion;
 
 /**
  * "Check before acting": the guidance that governs a described action, found with the retrieval of
- * instituta_context so both agree on which rules govern. It is advice. The server matches words and
- * never says that an action is allowed, so it has no such value. A weak match counts as none, and a
+ * instituta_context in keyword mode and without Italian and German function words. It is advice. The
+ * server matches words and never says that an action is allowed, so it has no such value. A weak match counts as none, and a
  * hidden document gives the same answer as a missing one.
  */
 final readonly class ActionCheckService
@@ -31,6 +31,18 @@ final readonly class ActionCheckService
     public const string NEXT_STEP_NEEDS_PERSON = 'No readable rule or decision covers this action, so ask a person before you act and report it with instituta_feedback.';
 
     private const int DECISION_LIMIT = 3;
+
+    /**
+     * Italian and German function words. Shared search keeps them, so its results do not change. Here they
+     * must not count as one of the two words a rule needs to match (ADR 0028). A word in capitals, such as
+     * the acronyms AI, CI or MIT, stays.
+     */
+    private const array FUNCTION_WORDS = [
+        'agli', 'ai', 'al', 'alla', 'alle', 'che', 'ci', 'con', 'da', 'dal', 'dalla', 'dei', 'del', 'della', 'delle', 'di',
+        'gli', 'il', 'la', 'le', 'lo', 'ma', 'nei', 'nel', 'nella', 'per', 'si', 'su', 'sul', 'sulla', 'un', 'una', 'uno',
+        'am', 'auf', 'aus', 'bei', 'das', 'dass', 'dem', 'den', 'der', 'des', 'die', 'ein', 'eine', 'einem', 'einen', 'einer',
+        'eines', 'es', 'für', 'im', 'ist', 'mit', 'nach', 'oder', 'sich', 'sie', 'über', 'und', 'vom', 'von', 'wir', 'zu', 'zum', 'zur',
+    ];
 
     public function __construct(private IndexedContractService $contract, private BrainResolvedService $resolved) {}
 
@@ -54,7 +66,7 @@ final readonly class ActionCheckService
         $pack = $this->contract->context(
             $perimeter,
             $apiKey,
-            $actionDescription,
+            self::matchText($actionDescription),
             $productId,
             budget: IndexedContractService::CONTEXT_DEFAULT_BUDGET,
             snapshot: $snapshot,
@@ -90,6 +102,17 @@ final readonly class ActionCheckService
             ...(isset($pack['snapshot']) ? ['snapshot' => $pack['snapshot']] : []),
             ...(isset($pack['session']) ? ['session' => $pack['session']] : []),
         ];
+    }
+
+    /** The description without Italian and German function words, or unchanged when nothing else is left. */
+    public static function matchText(string $actionDescription): string
+    {
+        $text = (string) preg_replace_callback('/[\p{L}\p{N}]+/u', static fn (array $word): string => preg_match('/\A\p{Lu}{2,}\z/u', $word[0]) !== 1
+            && in_array(mb_strtolower($word[0]), self::FUNCTION_WORDS, true) ? '' : $word[0], $actionDescription);
+
+        $text = trim((string) preg_replace('/\s+/u', ' ', $text));
+
+        return $text === '' ? $actionDescription : $text;
     }
 
     /** The product a broader credential means when the description names exactly one, as in context. */

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Brain\Data\SearchQueryData;
+use App\Services\ActionCheckService;
 
 it('uses short prefixes for regular English inflections', function (): void {
     expect(SearchQueryData::terms('Hashed keys, inspected latches, moved policies'))->toBe([
@@ -23,16 +24,19 @@ it('matches a singular and its plural at the same word position', function (): v
         ->and(SearchQueryData::matches($terms, '', '', 'Retrieve the archived record.'))->toBe([]);
 });
 
-it('never counts Italian or German function words as distinctive', function (): void {
-    expect(SearchQueryData::terms('Preparare la presentazione per la fiera di marzo'))->toBe(['preparare', 'presentazione', 'fiera', 'marzo'])
-        ->and(SearchQueryData::terms('Die Präsentation für die Messe vorbereiten'))->toBe(['präsentation', 'messe', 'vorbereiten']);
-});
+it('keeps shared search terms as on develop for acronyms and words that are also Italian or German', function (string $query, array $terms, array $phrases): void {
+    expect(SearchQueryData::terms($query))->toBe($terms)
+        ->and(SearchQueryData::phrases($query))->toBe($phrases);
+})->with([
+    'lowercase ai' => ['ai model rules', ['ai', 'model', 'rule'], ['ai model', 'model rule']],
+    'uppercase AI' => ['AI model rules', ['ai', 'model', 'rule'], ['ai model', 'model rule']],
+    'lowercase ci' => ['ci pipeline', ['ci', 'pipeline'], ['ci pipeline']],
+    'die casting' => ['die casting', ['die', 'casting'], ['die casting']],
+    'Italian' => ['fiera di marzo', ['fiera', 'di', 'marzo'], ['fiera di', 'di marzo']],
+]);
 
-it('keeps English acronyms that are also Italian or German function words', function (): void {
-    expect(SearchQueryData::terms('AI model rules'))->toBe(['ai', 'model', 'rule'])
-        ->and(SearchQueryData::phrases('AI model rules'))->toContain('ai model')
-        ->and(SearchQueryData::terms('CI pipeline'))->toBe(['ci', 'pipeline'])
-        ->and(SearchQueryData::phrases('CI pipeline'))->toBe(['ci pipeline'])
-        ->and(SearchQueryData::terms('Aggiornare la CI per il deploy'))->toBe(['aggiornare', 'ci', 'deploy'])
-        ->and(SearchQueryData::terms('Die CI-Pipeline für das Release'))->toBe(['ci', 'pipeline', 'release']);
+it('drops Italian and German function words only from the text an action check matches', function (): void {
+    expect(ActionCheckService::matchText('Preparare la presentazione per la fiera di marzo'))->toBe('Preparare presentazione fiera marzo')
+        ->and(ActionCheckService::matchText('Die CI-Pipeline für das Release'))->toBe('CI-Pipeline Release')
+        ->and(ActionCheckService::matchText('Per la'))->toBe('Per la');
 });
