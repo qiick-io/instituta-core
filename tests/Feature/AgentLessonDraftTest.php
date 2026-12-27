@@ -255,8 +255,11 @@ it('counts one task once and one more task as a second occurrence of the same dr
         ->where('lessonGroup.signal', 'user_correction')->where('lessonGroup.occurrence_count', 2)->where('lessonGroup.similar', [])->etc());
     expect($first->refresh()->what_happened)->toBe('The draft omitted the eligibility condition.');
     decideDraft($first);
-    // A decided draft takes no more reports.
-    expect(submittedDraft(['occurrence_ref' => 'TICKET-2'])->id)->not->toBe($first->id);
+    // An approved lesson takes the same text as a repeat after approval, and its own cases count once.
+    submitDraft(['occurrence_ref' => 'TICKET-2'])->assertJsonPath('result.structuredContent.id', $first->proposal_id)
+        ->assertJsonPath('result.structuredContent.case_result', 'already_recorded');
+    $this->assertDatabaseCount('proposals', 1);
+    $this->assertDatabaseEmpty('agent_lesson_outcomes');
 });
 
 it('keeps distinct pins on their cases and leaves near matches separate', function (): void {

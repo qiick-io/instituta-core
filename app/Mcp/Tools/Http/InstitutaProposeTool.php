@@ -18,6 +18,7 @@ use App\Exceptions\LessonDraftRateLimitedException;
 use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\Proposal;
+use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
 use App\Services\AgentLessonTaskRecordService;
 use App\Services\BrainWriteGateService;
@@ -120,7 +121,7 @@ class InstitutaProposeTool extends Tool
         return [
             'id' => $schema->string()->required(),
             'status' => $schema->string()->enum(['open', 'applied', 'rejected'])->required(),
-            'case_result' => $schema->string()->enum(['added', 'already_recorded', 'at_capacity', 'unattributed'])->description('Lesson only. The result of the original submission on the canonical proposal.'),
+            'case_result' => $schema->string()->enum(['added', 'already_recorded', 'at_capacity', 'unattributed', AgentLessonDraftIntakeService::REPEAT_COUNTED])->description('Lesson only. The result of the original submission on the canonical proposal. repeat_counted: the text matches an approved lesson, and this task counts as a repeat of it.'),
             'action' => $schema->string()->enum(['create', 'update', 'delete', 'restore'])->required(),
             'stable_key' => $schema->string()->required(),
             'title' => $schema->string()->required(),

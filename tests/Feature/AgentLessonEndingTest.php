@@ -278,6 +278,33 @@ it('counts a rejected draft as a repeat of the published lesson it describes', f
     expect(DB::table('agent_lesson_outcomes')->distinct()->count('operator_key'))->toBe(2);
 });
 
+it('counts a submission with the text of an approved lesson as a repeat after approval', function (): void {
+    $lesson = endingLesson();
+    $approvedAt = $lesson->approved_at?->toIso8601String();
+    $submit = fn (string $task, ?string $session = null): TestResponse => endingMcp('instituta_propose', [
+        'kind' => 'lesson', 'evidence' => [test()->evidence], 'activity_type' => 'support', 'outcome_kind' => 'mistake',
+        'situation' => $lesson->situation, 'what_happened' => $lesson->what_happened, 'takeaway' => $lesson->takeaway,
+        'scope' => ['product_id' => test()->product->id], 'expires_at' => now('UTC')->addDays(90)->format('Y-m-d\TH:i:s\Z'),
+        'signal' => 'reopened_ticket', 'occurrence_ref' => $task, ...($session === null ? [] : ['session' => $session]),
+    ]);
+
+    $missed = endingTask('missed');
+    $other = endingMcp('instituta_context', ['q' => 'Arrange an office move'])->json('result.structuredContent.session');
+    $submit($missed, $other)->assertJsonPath('result.structuredContent.id', $lesson->proposal_id)
+        ->assertJsonPath('result.structuredContent.case_result', 'repeat_counted');
+    $submit('task-records/missed.md')->assertJsonPath('result.structuredContent.case_result', 'already_recorded');
+    $delivered = endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)
+        ->json('result.structuredContent.session');
+    $submit(endingTask('delivered'), $delivered)->assertJsonPath('result.structuredContent.case_result', 'repeat_counted');
+
+    expect(DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->orderBy('delivery')->get(['outcome', 'delivery'])->map(fn ($row) => [$row->outcome, $row->delivery])->all())
+        ->toBe([['repeated', 'not_delivered'], ['repeated', 'unknown']])
+        // No new draft, and the approved lesson keeps its text and approval.
+        ->and(AgentLesson::query()->whereNull('item_id')->count())->toBe(0)
+        ->and($lesson->refresh()->approved_at?->toIso8601String())->toBe($approvedAt);
+    endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+});
+
 it('cannot join the operators of two lessons, and forgets an erased one', function (): void {
     $first = endingLesson();
     $second = endingLesson(['situation' => 'Preparing a renewal quotation for review.', 'activity_type' => 'sales']);
