@@ -17,9 +17,12 @@ use App\Models\ItemRevision;
 use App\Models\Organisation;
 use App\Models\Proposal;
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Laravel\Mcp\Enums\ProtocolVersion;
 
@@ -62,7 +65,7 @@ it('publishes Markdown as sections, records how it was read and deletes the uplo
         ->and($item->trust_level->value)->toBe('untrusted')
         ->and($item->sections()->orderBy('position')->pluck('anchor')->all())->toBe(['travel-policy', 'travel-policy/trains', 'travel-policy/claims'])
         ->and(ItemRevision::query()->sole()->native_markdown)->toBe("# Travel policy\n\n## Trains\n\nBook trains first.\n\n## Claims\n\nClaim within 30 days.")
-        ->and(ItemRevision::query()->sole()->metadata['ingest'])->toBe([
+        ->and(Arr::except(ItemRevision::query()->sole()->metadata['ingest'], ['input_hash']))->toBe([
             'schema' => 1, 'delivery_id' => DB::table('connector_deliveries')->value('id'), 'format' => 'md', 'bytes' => strlen($contents),
             'extractor' => 'native-text', 'extractor_version' => 1,
         ])
@@ -237,4 +240,48 @@ it('never lets an upload replace a document with more than Evidence only trust',
     $this->post(route('review.proposals.documents.store'), [...$replacement(), 'file' => uploadedDocument('rule.md', '# Rule v3')])
         ->assertUnprocessable()->assertJsonPath('message', 'An uploaded file can only replace an Evidence only native document.');
     expect(ItemRevision::query()->count())->toBe(1);
+});
+
+it('replays only the same file and takes over a claim a stopped request left behind', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review'])->save();
+    $fields = uploadFields();
+    $this->actingAs($this->owner)->post(route('review.proposals.documents.store'), [...$fields, 'file' => uploadedDocument('lease.md', '# Lease')])
+        ->assertCreated();
+
+    $this->post(route('review.proposals.documents.store'), [...$fields, 'file' => uploadedDocument('lease.md', '# Other text')])
+        ->assertUnprocessable()->assertJsonPath('code', 'idempotency_payload_mismatch');
+
+    // The request stopped after claiming: the claim blocks retries until its lease runs out.
+    Proposal::query()->delete();
+    DB::table('connector_deliveries')->update(['state' => 'received', 'updated_at' => now()]);
+    $this->post(route('review.proposals.documents.store'), [...$fields, 'file' => uploadedDocument('lease.md', '# Lease')])
+        ->assertUnprocessable()->assertJsonPath('reason', 'in_progress');
+
+    $this->travel(6)->minutes();
+    $this->post(route('review.proposals.documents.store'), [...$fields, 'file' => uploadedDocument('lease.md', '# Lease')])
+        ->assertCreated()->assertJsonPath('status', 'in_review');
+    expect(DB::table('connector_deliveries')->sole())->toMatchObject(['state' => 'processed', 'proposal_id' => Proposal::query()->sole()->id]);
+});
+
+it('does not replay a saved file to a person who lost access', function (): void {
+    $fields = uploadFields();
+    $this->actingAs($this->owner)->post(route('review.proposals.documents.store'), [...$fields, 'file' => uploadedDocument('gone.md', '# Gone')])
+        ->assertCreated();
+    app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Guest);
+
+    $this->post(route('review.proposals.documents.store'), [...$fields, 'file' => uploadedDocument('gone.md', '# Gone')])
+        ->assertUnprocessable()->assertJsonPath('code', 'guest_refused');
+});
+
+it('can run the upload intake migration again after a stopped run', function (): void {
+    $migration = require database_path('migrations/2026_12_27_130000_add_upload_intake_columns.php');
+    Schema::table('connector_deliveries', function (Blueprint $table): void {
+        $table->dropForeign(['proposal_id']);
+    });
+
+    $migration->up();
+    $migration->up();
+
+    expect(array_column(Schema::getForeignKeys('connector_deliveries'), 'columns'))->toContain(['proposal_id'])
+        ->and(Schema::hasIndex('connector_deliveries', ['proposal_id']))->toBeTrue();
 });

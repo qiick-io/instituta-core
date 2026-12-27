@@ -15,12 +15,27 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('proposals', function (Blueprint $table): void {
-            $table->json('ingest_metadata')->nullable();
-        });
-        Schema::table('connector_deliveries', function (Blueprint $table): void {
-            $table->foreignUuid('proposal_id')->nullable()->index()->constrained('proposals')->nullOnDelete();
-        });
+        // MySQL commits each statement, so every step checks first: a run stopped half way can simply start again.
+        if (! Schema::hasColumn('proposals', 'ingest_metadata')) {
+            Schema::table('proposals', function (Blueprint $table): void {
+                $table->json('ingest_metadata')->nullable();
+            });
+        }
+        if (! Schema::hasColumn('connector_deliveries', 'proposal_id')) {
+            Schema::table('connector_deliveries', function (Blueprint $table): void {
+                $table->uuid('proposal_id')->nullable();
+            });
+        }
+        if (! Schema::hasIndex('connector_deliveries', ['proposal_id'])) {
+            Schema::table('connector_deliveries', function (Blueprint $table): void {
+                $table->index('proposal_id');
+            });
+        }
+        if (! in_array(['proposal_id'], array_column(Schema::getForeignKeys('connector_deliveries'), 'columns'), true)) {
+            Schema::table('connector_deliveries', function (Blueprint $table): void {
+                $table->foreign('proposal_id')->references('id')->on('proposals')->nullOnDelete();
+            });
+        }
     }
 
     public function down(): void

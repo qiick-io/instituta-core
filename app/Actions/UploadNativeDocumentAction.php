@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\RoleEnum;
 use App\Data\DocumentReplacementData;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
@@ -21,6 +22,7 @@ use App\Services\ActivityEventLoggerService;
 use App\Services\NativeProposalIntakeService;
 use App\Services\PerimeterScopeColumnsService;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -55,6 +57,9 @@ final readonly class UploadNativeDocumentAction
 
     private const string FOLDER = 'uploads';
 
+    /** A claim older than this was abandoned by a stopped request and can be taken over. */
+    private const int CLAIM_LEASE_SECONDS = 300;
+
     /** How long a delivery row and its request key are kept for retries. Nothing else is stored in it. */
     private const int DELIVERY_RETENTION_DAYS = 30;
 
@@ -80,20 +85,20 @@ final readonly class UploadNativeDocumentAction
             if ($scopeId !== $perimeter->scopeId) {
                 throw new DocumentUploadRejectedException(DocumentUploadRejectionEnum::ScopeChanged);
             }
+            // A replay returns proposal details, so it needs the same right to propose as a new upload.
+            if ($perimeter->role === RoleEnum::Guest) {
+                throw new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guests cannot propose changes.');
+            }
 
             $markdown = $this->text($file, $extension, $bytes);
-            ['id' => $deliveryId, 'replay' => $replay] = $this->claim($perimeter, $requestId);
+            $fingerprint = $this->fingerprint($markdown, $replacement);
+            ['id' => $deliveryId, 'replay' => $replay] = $this->claim($perimeter, $requestId, $fingerprint);
             if ($replay !== null) {
                 return $replay;
             }
 
             $title = $replacement->title ?? $this->title($file->getClientOriginalName());
             $path = $replacement->path ?? self::FOLDER.'/'.$this->slug($title).'.md';
-
-            // A friendlier answer than a second draft when the same file is dropped again under a new request ID.
-            if ($replacement === null && $this->isAlreadyWaiting($perimeter, $path)) {
-                throw new DocumentUploadRejectedException(DocumentUploadRejectionEnum::AlreadyWaiting);
-            }
 
             $proposal = $this->propose->execute($perimeter, null, new ProposeBrainChangeData(
                 action: $replacement === null ? ProposalActionEnum::Create : ProposalActionEnum::Update,
@@ -108,10 +113,17 @@ final readonly class UploadNativeDocumentAction
                 baseRevisionId: $replacement?->baseRevisionId,
                 ingestMetadata: [
                     'schema' => self::INGEST_SCHEMA, 'delivery_id' => $deliveryId, 'format' => $format, 'bytes' => $bytes,
-                    'extractor' => 'native-text', 'extractor_version' => self::EXTRACTOR_VERSION,
+                    'extractor' => 'native-text', 'extractor_version' => self::EXTRACTOR_VERSION, 'input_hash' => $fingerprint,
                 ],
-            ), 'web', $actor);
-            $this->settle($deliveryId, 'processed', $proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied ? 'published' : 'in_review', $proposal->id);
+            ), 'web', $actor, prepareResult: function (Proposal $proposal) use ($perimeter, $replacement, $deliveryId): Proposal {
+                // Inside the proposal's transaction and publication lock: the result commits with the delivery, or neither does.
+                if ($replacement === null && $this->isAlreadyWaiting($perimeter, $proposal)) {
+                    throw new DocumentUploadRejectedException(DocumentUploadRejectionEnum::AlreadyWaiting);
+                }
+                $this->settle($deliveryId, 'processed', $proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied ? 'published' : 'in_review', $proposal->id);
+
+                return $proposal;
+            });
         } catch (DocumentUploadRejectedException $exception) {
             $this->settle($deliveryId, 'rejected', $exception->reason->value);
             $this->activity->documentUploadRejected($perimeter, $actor, $format, $bytes, $exception->reason);
@@ -140,7 +152,7 @@ final readonly class UploadNativeDocumentAction
      *
      * @return array{id: string, replay: Proposal|null}
      */
-    private function claim(PerimeterData $perimeter, string $requestId): array
+    private function claim(PerimeterData $perimeter, string $requestId, string $fingerprint): array
     {
         [$organisationId, $companyId, $productId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
         $sourceId = DB::table('sources')->where('organisation_id', $organisationId)->where('company_id', $companyId)
@@ -174,16 +186,28 @@ final readonly class UploadNativeDocumentAction
             return ['id' => $id, 'replay' => null];
         }
 
-        $delivery = DB::table('connector_deliveries')->where($identity)->first(['id', 'state', 'proposal_id']);
-        if ($delivery === null || $delivery->state === 'received') {
+        $delivery = DB::table('connector_deliveries')->where($identity)->first(['id', 'state', 'proposal_id', 'updated_at']);
+        if ($delivery === null) {
+            throw new DocumentUploadRejectedException(DocumentUploadRejectionEnum::InProgress);
+        }
+        $isLeaseLive = $delivery->state === 'received' && Date::parse((string) $delivery->updated_at)->gt($now->copy()->subSeconds(self::CLAIM_LEASE_SECONDS));
+        if ($isLeaseLive) {
             throw new DocumentUploadRejectedException(DocumentUploadRejectionEnum::InProgress);
         }
         $saved = $delivery->state === 'processed' && is_string($delivery->proposal_id) ? Proposal::query()->find($delivery->proposal_id) : null;
         if ($saved !== null) {
+            if (! hash_equals((string) ($saved->ingest_metadata['input_hash'] ?? ''), $fingerprint)) {
+                throw new ContractException(ContractErrorCodeEnum::IdempotencyPayloadMismatch, 'This request ID was used for a different file.');
+            }
+            // The person's access may have changed since the first attempt.
+            if (! Proposal::query()->visibleIn($perimeter, [$saved->id])->exists()) {
+                throw new ContractException(ContractErrorCodeEnum::NotFound, 'The proposal is no longer available.');
+            }
+
             return ['id' => $delivery->id, 'replay' => $saved];
         }
-        // The proposal of a processed delivery can be gone (withdrawn or erased): the file is then new again.
-        if (DB::table('connector_deliveries')->where('id', $delivery->id)->where('state', $delivery->state)
+        // A refused, failed or abandoned attempt, or a processed one whose proposal is gone, is taken over by this one.
+        if (DB::table('connector_deliveries')->where('id', $delivery->id)->where('state', $delivery->state)->where('updated_at', $delivery->updated_at)
             ->update(['state' => 'received', 'outcome_code' => null, 'proposal_id' => null, 'updated_at' => $now]) !== 1) {
             throw new DocumentUploadRejectedException(DocumentUploadRejectionEnum::InProgress);
         }
@@ -201,7 +225,8 @@ final readonly class UploadNativeDocumentAction
     private function settle(?string $deliveryId, string $state, string $outcome, ?string $proposalId = null): void
     {
         if ($deliveryId !== null) {
-            DB::table('connector_deliveries')->where('id', $deliveryId)->update([
+            // Only the attempt that holds the claim settles it, so a late error never undoes a processed delivery.
+            DB::table('connector_deliveries')->where('id', $deliveryId)->where('state', 'received')->update([
                 'state' => $state, 'outcome_code' => $outcome, 'proposal_id' => $proposalId, 'processed_at' => now(), 'updated_at' => now(),
             ]);
         }
@@ -254,11 +279,17 @@ final readonly class UploadNativeDocumentAction
         return $slug === '' ? 'document' : $slug;
     }
 
-    /** A second submit of the same file while the first waits for review would open a duplicate. */
-    private function isAlreadyWaiting(PerimeterData $perimeter, string $path): bool
+    /** Another open draft of the same file by the same person, checked under the publication lock. */
+    private function isAlreadyWaiting(PerimeterData $perimeter, Proposal $proposal): bool
     {
         return Proposal::query()->where('scope_type', $perimeter->scopeType)->where('scope_id', $perimeter->scopeId)
             ->where('proposed_by_principal_id', $perimeter->principalId)->where('action', ProposalActionEnum::Create)
-            ->where('status', ProposalStatusEnum::Open)->where('path', $path)->exists();
+            ->where('status', ProposalStatusEnum::Open)->where('path', $proposal->path)->whereKeyNot($proposal->id)->exists();
+    }
+
+    /** Keyed, so the stored value cannot confirm a guess of the text. */
+    private function fingerprint(string $markdown, ?DocumentReplacementData $replacement): string
+    {
+        return hash_hmac('sha256', json_encode([$markdown, $replacement?->stableKey, $replacement?->baseRevisionId], JSON_THROW_ON_ERROR), config()->string('app.key'));
     }
 }
