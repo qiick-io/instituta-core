@@ -2135,6 +2135,9 @@
             "rule_export": {
                 "mcp_call": "Rule export tool called via MCP"
             },
+            "rule_import": {
+                "mcp_call": "Rule import tool called via MCP"
+            },
             "settings_updated": "Settings updated",
             "web_push": {
                 "ended": "Push notifications ended",

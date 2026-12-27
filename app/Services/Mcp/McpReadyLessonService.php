@@ -6,26 +6,17 @@ namespace App\Services\Mcp;
 
 use App\Actions\EndCoveredLessonsAction;
 use App\Brain\Data\PerimeterData;
-use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\McpReviewActorData;
 use App\Enums\AgentLessonEndingEnum;
 use App\Enums\ContractErrorCodeEnum;
-use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\AgentLesson;
-use App\Models\Item;
 use App\Models\Product;
-use App\Models\Source;
 use App\Services\AgentLessonEndingService;
 use App\Services\AgentLessonReadinessService;
 use App\Services\AgentLessonService;
-use App\Services\Authorization\BrainPerimeterQueryService;
-use App\Services\Authorization\SharedSourceReadService;
-use App\Services\ProductPolicyScopeService;
 use App\Services\ProposalTextScanService;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -37,10 +28,6 @@ use Illuminate\Support\Str;
 final readonly class McpReadyLessonService
 {
     private const int MAX_RECORDS = 10;
-
-    private const int MAX_TARGETS = 5;
-
-    private const int MAX_RULES_READ = 1000;
 
     private const int SLUG_WORDS = 6;
 
@@ -65,8 +52,7 @@ final readonly class McpReadyLessonService
         private AgentLessonReadinessService $readiness,
         private McpReviewAccessService $access,
         private AgentLessonService $lessons,
-        private SharedSourceReadService $layers,
-        private BrainPerimeterQueryService $perimeters,
+        private VisibleGitSourceService $gitSources,
         private ProposalTextScanService $scan,
     ) {}
 
@@ -162,58 +148,22 @@ final readonly class McpReadyLessonService
     }
 
     /**
-     * The authoritative Git sources that cover the product, with or without rules today, the one with the most
-     * rules first. Only those that the credential and the person may both see as sources.
+     * The Git sources the rule can go to, each with a path for the new rule file.
      *
      * @return list<array{kind: string, source_id: string, source_name: string, host: string|null, branch: string|null, folder: string|null, path_suggestion: string, rule_folders: list<string>}>
      */
     private function targets(McpReviewActorData $actor, AgentLesson $lesson): array
     {
         $product = Product::query()->useWritePdo()->findOrFail($lesson->product_id);
-        // A readable rule does not open the settings of its source: the check is the one of instituta_sources.
-        $readable = fn (PerimeterData $perimeter): Builder => $this->perimeters->restrict(Source::query()->useWritePdo(), $perimeter)
-            ->whereIn('provider', [SourceProviderEnum::Github->value, SourceProviderEnum::Git->value])
-            ->where('trust_level', TrustLevelEnum::Authoritative->value)
-            ->where(fn (Builder $layers): Builder => $layers->where('product_id', $product->id)
-                ->when($product->inherits_from_parent, fn (Builder $parents): Builder => $parents
-                    ->orWhere(static fn (Builder $own): Builder => $own->whereNull('product_id')
-                        ->where(static fn (Builder $scope): Builder => $scope->whereNull('company_id')->orWhere('company_id', $product->company_id)))
-                    ->orWhereIn('id', $this->layers->sourcesFor($lesson->organisation_id, $product->company_id)->select('id'))));
-        $sources = $readable($actor->keyPerimeter)->orderBy('name')->orderBy('id')->get();
-        $forPerson = $sources->isEmpty() ? [] : $this->access->asPerson($actor, static fn (PerimeterData $perimeter): array => $readable($perimeter)->pluck('id')->all());
-        $sources = $sources->whereIn('id', $forPerson)->values();
-        if ($sources->isEmpty()) {
-            return [];
-        }
+        $targets = $this->gitSources->targets($actor, $product, fn (): PerimeterData => $this->lessons->withinProduct($actor->keyPerimeter, $lesson->product_id));
 
-        $perimeter = $this->lessons->withinProduct($actor->keyPerimeter, $lesson->product_id);
-        $rules = $this->layers->productLayer(Item::query()->withinPerimeter($perimeter), $perimeter, shouldIncludeParentPolicies: true)
-            ->where('type', 'rule')->where('status', ItemStatusEnum::Active->value)->where('trust_level', TrustLevelEnum::Authoritative->value)
-            ->whereIn('source_id', $sources->modelKeys());
-        ProductPolicyScopeService::matchProduct($rules, $product);
-        // shortcut: ranks at most this many rules, count in the database once a product has more.
-        $rules = $rules->orderBy('id')->limit(self::MAX_RULES_READ)->get(['id', 'source_id', 'path']);
-        $visible = array_flip($this->access->visibleItemIds($actor, array_values($rules->map(static fn (Item $rule): string => $rule->id)->all())));
-        $bySource = $rules->toBase()->filter(static fn (Item $rule): bool => isset($visible[$rule->id]))->groupBy('source_id');
+        return array_map(function (array $target) use ($lesson): array {
+            $folder = $target['rule_folders'][0] ?? self::RULES_FOLDER;
+            $folders = $target['rule_folders'];
+            unset($target['rule_folders']);
 
-        return array_values($sources->toBase()->sortByDesc(static fn (Source $source): int => count($bySource->get($source->id) ?? []))->take(self::MAX_TARGETS)
-            ->map(function (Source $source) use ($bySource, $lesson): array {
-                $folders = ($bySource->get($source->id) ?? new Collection)->countBy(static fn (Item $rule): string => dirname($rule->path))
-                    ->sortDesc()->keys()->take(self::MAX_RECORDS)->map(fn (string $folder): string => $this->scan->visible($folder));
-                $folder = (string) ($folders->first() ?? self::RULES_FOLDER);
-
-                return [
-                    'kind' => 'git',
-                    'source_id' => $source->id,
-                    'source_name' => $this->scan->visible($source->name),
-                    // Never the whole address: it can hold a credential.
-                    'host' => parse_url($source->remote_url ?? '', PHP_URL_HOST) ?: null,
-                    'branch' => $source->ref,
-                    'folder' => $source->path,
-                    'path_suggestion' => ($folder === '.' ? '' : $folder.'/').$this->fileName($lesson),
-                    'rule_folders' => array_values($folders->all()),
-                ];
-            })->all());
+            return [...$target, 'path_suggestion' => ($folder === '.' ? '' : $folder.'/').$this->fileName($lesson), 'rule_folders' => $folders];
+        }, $targets);
     }
 
     /** A plain file name from the first words of the takeaway. */
