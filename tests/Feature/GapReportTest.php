@@ -296,6 +296,18 @@ it('shows reports to owners only and never another tenant\'s', function (): void
         ->assertInertia(fn (Assert $page) => $page->has('gaps', 0));
 });
 
+it('preserves related items hidden from an owner dismissing a report', function (): void {
+    $gap = GapReport::query()->findOrFail(reportGap()->assertCreated()->json('id'));
+    $limitedOwner = User::factory()->create();
+    $principal = Principal::factory()->create(['user_id' => $limitedOwner->id, 'organisation_id' => $this->organisation->id]);
+    createBrainGrant(['principal_id' => $principal->id, 'areas' => ['rules']], isOwner: true);
+
+    $this->actingAs($limitedOwner)->delete(route('review.gaps.destroy', $gap->id))
+        ->assertRedirect(route('review.gaps.index'));
+    expect($gap->fresh()->status)->toBe(GapReportStatusEnum::Dismissed)
+        ->and($gap->fresh()->related)->toBe($gap->related);
+});
+
 it('lets an owner dismiss a report, but not a member', function (): void {
     $gapId = reportGap()->json('id');
     $member = User::factory()->create();
