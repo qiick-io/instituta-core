@@ -588,6 +588,19 @@ it('keeps export selection within a fixed query ceiling as the fleet grows', fun
     }
 
     expect($measure(140))->toBeLessThanOrEqual($firstQueryCount)->toBeLessThanOrEqual(80);
+
+    $snapshot = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
+    app(PublishVaultSnapshotAction::class)->writeRevisions($snapshot, Item::query()->where('source_id', $seed['source']->id)->pluck('id')->all());
+    ContextFreeze::factory()->create([
+        'organisation_id' => $seed['org']->id,
+        'vault_version_id' => $snapshot->id,
+        'frozen_by_principal_id' => $seed['principal']->id,
+    ]);
+
+    exportRulesOverMcp($seed['plain'], ['product_id' => $seed['product']->id, 'target' => 'plain'])
+        ->assertOk()
+        ->assertJsonPath('result.structuredContent.snapshot', $snapshot->label)
+        ->assertJsonPath('result.structuredContent.rule_count', 140);
 });
 
 it('returns 404 when MCP is disabled', function (): void {

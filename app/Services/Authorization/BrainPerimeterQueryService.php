@@ -114,6 +114,8 @@ final readonly class BrainPerimeterQueryService
             // Authorize the typed candidate only: never scan the multi-type UNION ALL view.
             $authorized = $this->evaluator->constraintFor($request, $table)->query();
             $isMysql = $connection->getDriverName() === 'mysql';
+            $shouldMaterializePostgresKeys = $connection->getDriverName() === 'pgsql' && $shouldMaterializeKeys && $recordIds === null
+                && in_array($table, ['items', 'item_revisions'], true);
             $hasIndexedKey = $isMysql && in_array($table, ['items', 'item_revisions'], true);
             // Below the organisation the product memberships multiply the candidates, so prove each
             // record on its own instead of holding the memberships of every record in the organisation.
@@ -121,7 +123,7 @@ final readonly class BrainPerimeterQueryService
                 && ($shouldUseRecordLookup || $perimeter->scopeType !== ScopeTypeEnum::Organisation);
 
             $hasMysqlTypedScope = $isMysql && (in_array($table, ['items', 'item_revisions', 'item_aliases', 'products', 'sources', 'companies'], true) || $recordId !== null);
-            if ($hasMysqlTypedScope || ($recordIds !== null && in_array($connection->getDriverName(), ['mysql', 'pgsql'], true))) {
+            if ($hasMysqlTypedScope || $shouldMaterializePostgresKeys || ($recordIds !== null && in_array($connection->getDriverName(), ['mysql', 'pgsql'], true))) {
                 $candidates = $connection->table($candidateTable)
                     ->select('record_key', 'record_type', 'organisation_id', 'company_id', 'product_id')
                     ->where('organisation_id', $request->organisationId);
@@ -134,12 +136,15 @@ final readonly class BrainPerimeterQueryService
                 $productScope = $this->views->productScopeSql('brain_scoped_candidates', $shouldUseRecordLookup || $table === 'sources');
                 $bounded = '';
                 $bindings = [];
-                if ($recordIds !== null) {
-                    // Bound both the evaluator's candidates and its product memberships to this page.
+                if ($shouldMaterializePostgresKeys || $recordIds !== null) {
+                    // Bound both the evaluator's candidates and its product memberships to this organisation or page.
                     // A nonrecursive PostgreSQL CTE can use its own name to read the underlying view.
                     $view = $isMysql ? $connection->getDatabaseName().'.'.$candidateTable : $candidateTable;
                     $typed = $connection->table($view)
-                        ->where('organisation_id', $request->organisationId)->whereIn('record_id', $recordIds);
+                        ->where('organisation_id', $request->organisationId);
+                    if ($recordIds !== null) {
+                        $typed->whereIn('record_id', $recordIds);
+                    }
                     $bounded = "{$candidateTable} AS ({$typed->toSql()}), ";
                     $bindings = $typed->getBindings();
                 }
@@ -169,8 +174,10 @@ final readonly class BrainPerimeterQueryService
                 // A single EXISTS keeps nested proposal checks within the SQLite 3.45 parser stack.
                 $authorized->join("{$candidateTable} as brain_records", fn (JoinClause $join): JoinClause => $join
                     ->on('brain_records.record_key', '=', 'access_authorized.record_key')
-                    ->on('brain_records.organisation_id', '=', 'access_authorized.boundary_key'))
-                    ->whereColumn('brain_records.record_id', $model->getQualifiedKeyName());
+                    ->on('brain_records.organisation_id', '=', 'access_authorized.boundary_key'));
+                if (! $shouldMaterializePostgresKeys) {
+                    $authorized->whereColumn('brain_records.record_id', $model->getQualifiedKeyName());
+                }
             }
 
             $shared = $this->shared->itemKeys($perimeter, $request, $table, $candidateTable, $recordIds);
@@ -184,6 +191,14 @@ final readonly class BrainPerimeterQueryService
             $rows = $alsoReadable === null ? $eligible : $eligible->forNestedWhere();
             if ($shouldUseRecordLookup || $isReviewProof) {
                 $this->whereRecordProof($rows, $authorized, $model, $request->scope);
+            } elseif ($shouldMaterializePostgresKeys) {
+                // Prevent PostgreSQL from folding the proof into a per-item product membership lookup.
+                $authorized->select('brain_records.record_id');
+                $authorizedIds = $connection->query()->fromSub(
+                    "WITH authorized_ids AS MATERIALIZED ({$authorized->toSql()}) SELECT record_id FROM authorized_ids",
+                    'authorized_items',
+                )->addBinding($authorized->getBindings(), 'from')->select('record_id');
+                $rows->whereIn($model->getQualifiedKeyName(), $authorizedIds);
             } else {
                 $rows->whereExists($authorized);
             }

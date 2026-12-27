@@ -1929,9 +1929,13 @@ final class IndexedContractService
                 throw new ContractException(ContractErrorCodeEnum::ValidationFailed, app(McpCredentialGuidanceService::class)->productSelector($perimeter));
             }
 
-            $resolved = $this->resolvedEntries($perimeter, $product->id, null, false, $read, shouldResolveOnlyPolicies: true, visibleProduct: $product) ?? [];
+            $shouldMaterializeSnapshotKeys = ! $read->usesLiveIndex() && DB::getDriverName() === 'pgsql';
+            $resolved = $this->resolvedEntries(
+                $perimeter, $product->id, null, false, $read, shouldResolveOnlyPolicies: true, visibleProduct: $product,
+                shouldMaterializeSnapshotKeys: $shouldMaterializeSnapshotKeys,
+            ) ?? [];
             $winners = array_column(array_filter($resolved, static fn (array $entry): bool => ! $entry['overridden_for_product']), 'id', 'resolution_key');
-            $candidates = $this->searchItemsQuery($perimeter, null, $product->id, $read, $product);
+            $candidates = $this->searchItemsQuery($perimeter, null, $product->id, $read, $product, $shouldMaterializeSnapshotKeys);
             $this->onlyRules($candidates);
 
             $candidateTable = $candidates->getModel()->getTable();
@@ -2001,8 +2005,16 @@ final class IndexedContractService
      *
      * @return list<array<string, mixed>>|null
      */
-    private function resolvedEntries(PerimeterData $perimeter, string $productId, ?string $area, bool $includeInactive, VaultReadData $read, bool $shouldResolveOnlyPolicies = false, ?Product $visibleProduct = null): ?array
-    {
+    private function resolvedEntries(
+        PerimeterData $perimeter,
+        string $productId,
+        ?string $area,
+        bool $includeInactive,
+        VaultReadData $read,
+        bool $shouldResolveOnlyPolicies = false,
+        ?Product $visibleProduct = null,
+        bool $shouldMaterializeSnapshotKeys = false,
+    ): ?array {
         $product = $visibleProduct ?? $this->visibleProduct($perimeter, $productId);
         $company = $product?->company;
 
@@ -2020,7 +2032,7 @@ final class IndexedContractService
                     'decision_date', 'effective_date', 'review_date',
                 ]), $read->freeze,
             ))
-            : $this->readRevisions($perimeter, $read))
+            : $this->readRevisions($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeSnapshotKeys))
             ->where('type', '<>', 'archive')
             ->whereNotNull('resolution_key')
             ->where('resolution_key', '!=', '');
@@ -2396,12 +2408,18 @@ final class IndexedContractService
      *
      * @return Builder<Item>|Builder<ItemRevision>
      */
-    private function searchItemsQuery(PerimeterData $perimeter, ?string $area, ?string $productId, VaultReadData $read, ?Product $visibleProduct = null): Builder
-    {
+    private function searchItemsQuery(
+        PerimeterData $perimeter,
+        ?string $area,
+        ?string $productId,
+        VaultReadData $read,
+        ?Product $visibleProduct = null,
+        bool $shouldMaterializeSnapshotKeys = false,
+    ): Builder {
         // The MySQL index probes a small candidate page. Materializing all authorized keys
         // would duplicate work for that page and for the context reads that reuse this query.
-        $shouldMaterializeKeys = $read->usesLiveIndex()
-            && (DB::getDriverName() !== 'mysql' || ! app(MysqlKeywordIndexService::class)->canSearchLive());
+        $shouldMaterializeKeys = $shouldMaterializeSnapshotKeys || ($read->usesLiveIndex()
+            && (DB::getDriverName() !== 'mysql' || ! app(MysqlKeywordIndexService::class)->canSearchLive()));
         $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeKeys, shouldIncludeParentPolicies: true)->where('type', '<>', 'archive');
 
         if ($area !== null && $area !== '') {
