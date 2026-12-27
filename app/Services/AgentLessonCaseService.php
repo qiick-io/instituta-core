@@ -128,10 +128,10 @@ final readonly class AgentLessonCaseService
             return false;
         }
         if ($taskItemId !== null && $session !== null) {
-            $outcomes()->whereNull('task_item_id')->where('occurrence_session_id', $session)->delete();
+            $outcomes()->whereNull('task_item_id')->where('occurrence_key', $session)->delete();
         }
         // One task cannot both repeat the mistake and avoid it. The mistake wins, whichever report comes first.
-        $sameTask = static fn () => $taskItemId === null ? $outcomes()->where('occurrence_session_id', $session) : $outcomes()->where('task_item_id', $taskItemId);
+        $sameTask = static fn () => $outcomes()->where('occurrence_key', $taskItemId ?? $session);
         if ($outcome === AgentLessonOutcomeEnum::Repeated) {
             $sameTask()->where('outcome', AgentLessonOutcomeEnum::Helped->value)->delete();
         } elseif ($outcome === AgentLessonOutcomeEnum::Helped && $sameTask()->where('outcome', AgentLessonOutcomeEnum::Repeated->value)->sharedLock()->exists()) {
@@ -150,7 +150,7 @@ final readonly class AgentLessonCaseService
             'lesson_id' => $lessonId, 'task_item_id' => $taskItemId, 'outcome' => $outcome->value, 'delivery' => $delivery->value,
             'operator_key' => $this->operatorKey($lessonId, $userId), 'recorded_on' => $day ?? now('UTC')->toDateString(),
             'counted_on' => $outcome === AgentLessonOutcomeEnum::Repeated ? $this->countedOn($lessonId, $session) : null, 'agent_session_id' => $session,
-            'occurrence_session_id' => $taskItemId === null ? $session : null,
+            'occurrence_key' => $taskItemId ?? $session,
         ]) === 1;
     }
 
@@ -230,14 +230,14 @@ final readonly class AgentLessonCaseService
     public function rowsOf(array $lessonIds, bool $isLocking = false): Collection
     {
         $columns = ['lesson_id', 'task_item_id', 'operator_key', 'recorded_on'];
-        // A repeat reported on its session alone has no record, so the session tells its task apart.
-        $task = static fn (\stdClass $row): string => $row->task_item_id ?? 'session:'.($row->occurrence_session_id ?? '');
+        // A repeat reported on its session alone has no record, so its occurrence key tells its task apart.
+        $task = static fn (\stdClass $row): string => (string) ($row->occurrence_key ?? $row->task_item_id);
 
         return DB::table('agent_lesson_occurrences')->useWritePdo()->whereIn('lesson_id', $lessonIds)
             ->when($isLocking, fn ($query) => $query->sharedLock())->get($columns)
             ->concat(DB::table('agent_lesson_outcomes')->useWritePdo()->whereIn('lesson_id', $lessonIds)
                 ->where('outcome', AgentLessonOutcomeEnum::Repeated->value)
-                ->when($isLocking, fn ($query) => $query->sharedLock())->get([...$columns, 'occurrence_session_id']))
+                ->when($isLocking, fn ($query) => $query->sharedLock())->get([...$columns, 'occurrence_key']))
             ->groupBy('lesson_id')->map(static fn (Collection $rows): Collection => $rows->unique($task)->sortByDesc('recorded_on')->values());
     }
 

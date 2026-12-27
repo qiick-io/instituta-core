@@ -244,7 +244,7 @@ it('accepts an outcome on the context session alone, once, for a lesson that ses
     $report($session)->assertJsonPath('result.structuredContent.status', 'recorded');
     $report($session)->assertJsonPath('result.structuredContent.status', 'already_counted');
     $report($session, ['outcome' => 'not_helped', 'was_delivered_first' => false])->assertJsonPath('result.structuredContent.status', 'recorded');
-    expect(DB::table('agent_lesson_outcomes')->whereNull('task_item_id')->where('occurrence_session_id', $session)->orderBy('outcome')->pluck('outcome')->all())
+    expect(DB::table('agent_lesson_outcomes')->whereNull('task_item_id')->where('occurrence_key', $session)->orderBy('outcome')->pluck('outcome')->all())
         ->toBe(['helped', 'not_helped']);
 
     // A record report of the same task replaces the session ones, and later session reports count no more.
@@ -667,9 +667,10 @@ function measuredTasks(int $daysAgo, int $tasks, ?string $activity = 'support'):
 function measuredCases(AgentLesson $lesson, int $daysAgo, int $count, bool $isRepeat): void
 {
     for ($case = 0; $case < $count; $case++) {
+        $task = endingTask(Str::uuid7()->toString());
         DB::table($isRepeat ? 'agent_lesson_outcomes' : 'agent_lesson_occurrences')->insert([
-            'lesson_id' => $lesson->id, 'task_item_id' => endingTask(Str::uuid7()->toString()), 'recorded_on' => now('UTC')->subDays($daysAgo)->toDateString(), 'counted_on' => now('UTC')->subDays($daysAgo)->toDateString(),
-            ...($isRepeat ? ['outcome' => 'repeated', 'delivery' => 'not_delivered'] : ['is_origin' => false]),
+            'lesson_id' => $lesson->id, 'task_item_id' => $task, 'recorded_on' => now('UTC')->subDays($daysAgo)->toDateString(), 'counted_on' => now('UTC')->subDays($daysAgo)->toDateString(),
+            ...($isRepeat ? ['outcome' => 'repeated', 'delivery' => 'not_delivered', 'occurrence_key' => $task] : ['is_origin' => false]),
         ]);
     }
 }

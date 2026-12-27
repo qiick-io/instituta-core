@@ -132,7 +132,7 @@ final readonly class AgentLessonEffectService
                 if ($isTotalled($repeat) && $repeat->delivery !== AgentLessonDeliveryStateEnum::Unknown->value) {
                     $deliveredBefore['repeats']++;
                     // One task can repeat several mistakes, and several workers can share one. Take the smaller count.
-                    $task = $repeat->task_item_id ?? 'session:'.$repeat->occurrence_session_id;
+                    $task = $repeat->occurrence_key;
                     $repeatedTasks['records'][$task] = true;
                     $repeatedTasks['sessions'][$repeat->agent_session_id ?? $task] = true;
                     $deliveredBefore['before'] += (int) ($repeat->delivery === AgentLessonDeliveryStateEnum::Before->value);
