@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Brain;
 
 use App\Actions\DecideGapReportAction;
+use App\Actions\DismissGapsAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Database\ReviewMySqlConnection;
 use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Brain\BulkDismissGapsRequest;
 use App\Http\Requests\Brain\IndexBrainGapsRequest;
 use App\Models\User;
 use App\Services\GapReportQueryService;
@@ -32,6 +34,7 @@ final class GapsController extends Controller
         private readonly SessionPerimeterService $sessions,
         private readonly GapReportQueryService $gapReports,
         private readonly DecideGapReportAction $decide,
+        private readonly DismissGapsAction $dismissGaps,
     ) {}
 
     public function index(IndexBrainGapsRequest $request): Response
@@ -100,6 +103,28 @@ final class GapsController extends Controller
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Gap dismissed.')]);
+
+        return redirect()->route('review.gaps.index');
+    }
+
+    /**
+     * Dismisses the selected open reports of the current Gaps page.
+     */
+    public function bulkDismiss(BulkDismissGapsRequest $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User, 401);
+
+        $perimeter = $this->sessions->requirePerimeter($request);
+        abort_unless($perimeter->role === RoleEnum::Owner, 403);
+
+        try {
+            $this->dismissGaps->execute($perimeter, $user, $request->gapIds());
+        } catch (ContractException $exception) {
+            return back()->withErrors(['gap' => $exception->getMessage()]);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Gaps dismissed.')]);
 
         return redirect()->route('review.gaps.index');
     }

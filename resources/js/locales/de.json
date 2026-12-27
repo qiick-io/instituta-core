@@ -1872,6 +1872,10 @@
             "ownersOnly": "Lückenmeldungen sehen die Owner dieses Bereichs.",
             "confirmDismissTitle": "Diese Lücke verwerfen?",
             "confirmDismissDescription": "Sie verlässt die offene Liste; das Gehirn ändert sich nicht.",
+            "confirmDismissManyTitle_one": "{{count}} Lücke verwerfen?",
+            "confirmDismissManyTitle_other": "{{count}} Lücken verwerfen?",
+            "confirmDismissManyDescription": "Sie verlassen die offene Liste; das Gehirn ändert sich nicht.",
+            "dismissSelected": "Verwerfen",
             "kind": {
                 "missing": "Fehlt",
                 "contradiction": "Widerspruch",

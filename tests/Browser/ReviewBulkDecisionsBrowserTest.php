@@ -6,6 +6,7 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Models\AgentLesson;
 use App\Models\Company;
@@ -22,6 +23,30 @@ use Tests\Support\LessonEvidenceFixture;
 
 require_once __DIR__.'/BrowserIdentityConfirmation.php';
 require_once __DIR__.'/../Support/gap-review-helpers.php';
+
+it('dismisses the selected gaps from the open list', function (string $scheme): void {
+    $this->organisation = Organisation::factory()->create();
+    $this->owner = User::factory()->create(['locale' => 'en']);
+    $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $first = openGap('Document the return policy');
+    $second = openGap('Explain shipping options');
+    $this->actingAs($this->owner);
+
+    $pending = visit(route('review.gaps.index', absolute: false));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $page->waitForText($first->summary)
+        ->click('thead button[role="checkbox"]')
+        ->click('[data-test="bulk-dismiss"]')
+        ->waitForText('Dismiss 2 gaps?')
+        ->click('[data-test="confirm-destructive"]')
+        ->waitForText('Gaps dismissed.')
+        ->assertDontSee($first->summary)
+        ->assertDontSee($second->summary)
+        ->assertNoJavaScriptErrors();
+
+    expect($first->fresh()->status)->toBe(GapReportStatusEnum::Dismissed)
+        ->and($second->fresh()->status)->toBe(GapReportStatusEnum::Dismissed);
+})->with(['light', 'dark']);
 
 it('selects lessons and proposals and confirms them once, all selected at first', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);

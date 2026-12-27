@@ -1,4 +1,6 @@
 {
+    "Gaps dismissed.": "Lücken wurden geschlossen.",
+    "One or more selected gaps are already closed.": "Mindestens eine ausgewählte Lücke ist bereits geschlossen.",
     "If an account exists for this address, we have emailed a password reset link.": "Falls ein Konto für diese Adresse existiert, haben wir einen Link zum Zurücksetzen des Passworts gesendet.",
     "Unknown scope": "Unbekannter Geltungsbereich",
     "You cannot create API keys in this scope. Choose a scope you own.": "Du kannst in diesem Geltungsbereich keine API-Schlüssel erstellen. Wähle einen Geltungsbereich, in dem du Inhaber bist.",

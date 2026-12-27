@@ -312,6 +312,36 @@ it('lets an owner dismiss a report, but not a member', function (): void {
         ->assertInertia(fn (Assert $page) => $page->where('statusFilter', 'dismissed')->has('gaps', 1));
 });
 
+it('lets an owner dismiss several open reports at once, but not a member', function (): void {
+    $first = reportGap()->json('id');
+    $second = reportGap(['summary' => 'Second gap'])->json('id');
+    $member = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
+
+    $this->actingAs($member)->post(route('review.gaps.bulk-dismiss'), ['ids' => [$first, $second]])->assertForbidden();
+
+    $this->actingAs($this->owner)->post(route('review.gaps.bulk-dismiss'), ['ids' => [$first, $second]])
+        ->assertRedirect(route('review.gaps.index'));
+    expect(GapReport::query()->whereKey([$first, $second])->where('status', GapReportStatusEnum::Dismissed)->count())->toBe(2);
+
+    $third = reportGap(['summary' => 'Third gap'])->json('id');
+    $this->actingAs($this->owner)->post(route('review.gaps.bulk-dismiss'), ['ids' => [$third, $first]])
+        ->assertSessionHasErrors('gap');
+    expect(GapReport::query()->findOrFail($third)->status)->toBe(GapReportStatusEnum::Open);
+});
+
+it('preserves related items hidden from the owner dismissing an open report in bulk', function (): void {
+    $gap = GapReport::query()->findOrFail(reportGap()->assertCreated()->json('id'));
+    $limitedOwner = User::factory()->create();
+    $principal = Principal::factory()->create(['user_id' => $limitedOwner->id, 'organisation_id' => $this->organisation->id]);
+    createBrainGrant(['principal_id' => $principal->id, 'areas' => ['rules']], isOwner: true);
+
+    $this->actingAs($limitedOwner)->post(route('review.gaps.bulk-dismiss'), ['ids' => [$gap->id]])
+        ->assertRedirect(route('review.gaps.index'));
+    expect($gap->fresh()->status)->toBe(GapReportStatusEnum::Dismissed)
+        ->and($gap->fresh()->related)->toBe($gap->related);
+});
+
 it('converts a report when the owner opens the proposal that answers it', function (): void {
     $gapId = reportGap()->json('id');
 

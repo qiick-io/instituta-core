@@ -158,6 +158,7 @@ Route::middleware(['auth', 'verified'])->whereUuid([
     Route::post('review/proposals/{proposal}/lesson-ending', EndAgentLessonController::class)
         ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.end');
     Route::get('review/gaps', [GapsController::class, 'index'])->name('review.gaps.index');
+    Route::post('review/gaps/bulk-dismiss', [GapsController::class, 'bulkDismiss'])->name('review.gaps.bulk-dismiss');
     Route::delete('review/gaps/{gap}', [GapsController::class, 'destroy'])->name('review.gaps.destroy');
 
     // Brain settings: the repositories the brain reads and the API keys agents use.

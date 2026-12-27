@@ -1918,6 +1918,11 @@
             "ownersOnly": "Le segnalazioni sono visibili agli owner di questo ambito.",
             "confirmDismissTitle": "Archiviare questa lacuna?",
             "confirmDismissDescription": "Esce dall'elenco delle aperte; il cervello non cambia.",
+            "confirmDismissManyTitle_one": "Archiviare {{count}} lacuna?",
+            "confirmDismissManyTitle_many": "Archiviare {{count}} lacune?",
+            "confirmDismissManyTitle_other": "Archiviare {{count}} lacune?",
+            "confirmDismissManyDescription": "Escono dall'elenco delle aperte; il cervello non cambia.",
+            "dismissSelected": "Archivia",
             "kind": {
                 "missing": "Mancante",
                 "contradiction": "Contraddizione",

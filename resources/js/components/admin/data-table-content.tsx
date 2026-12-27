@@ -228,6 +228,9 @@ export function DataTableContent<TData>({
     getRowProps,
     renderExpandedRow,
 }: DataTableContentProps<TData>) {
+    'use no memo';
+
+    // The stable TanStack table instance serves the current row selection through its methods.
     const { t } = useTranslation();
     const spacePressedRow = useRef<HTMLTableRowElement>(null);
     const sortedColumnId = sorting[0]?.id;

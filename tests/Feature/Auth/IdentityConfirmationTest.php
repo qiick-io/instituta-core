@@ -58,7 +58,7 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'passport.authorizations.deny',
     'phones.current', 'phones.destroy', 'phones.test',
     'repositories.sync',
-    'review.gaps.destroy',
+    'review.gaps.bulk-dismiss', 'review.gaps.destroy',
     // Only stops a waiting set: nothing is applied.
     'review.decisions.cancel',
     // Collects a selection into a set. Confirming that set asks for the strong step-up.

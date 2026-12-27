@@ -1872,6 +1872,10 @@
             "ownersOnly": "Gap reports are visible to the owners of this scope.",
             "confirmDismissTitle": "Dismiss this gap?",
             "confirmDismissDescription": "It leaves the open list; the brain does not change.",
+            "confirmDismissManyTitle_one": "Dismiss {{count}} gap?",
+            "confirmDismissManyTitle_other": "Dismiss {{count}} gaps?",
+            "confirmDismissManyDescription": "They leave the open list; the brain does not change.",
+            "dismissSelected": "Dismiss",
             "kind": {
                 "missing": "Missing",
                 "contradiction": "Contradiction",

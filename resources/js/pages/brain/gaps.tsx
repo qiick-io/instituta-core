@@ -1,9 +1,12 @@
-import type { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef, RowSelectionState } from '@tanstack/react-table';
 import { Head, Link, router } from '@inertiajs/react';
 import { CircleHelp, FilePenLine, X } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTable } from '@/components/admin/data-table';
+import {
+    DataTable,
+    dataTableSelectColumn,
+} from '@/components/admin/data-table';
 import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
@@ -27,7 +30,10 @@ import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { index as reviewIndex } from '@/routes/review';
 import { show as reading } from '@/routes/explorer';
-import { destroy as gapsDestroy } from '@/routes/review/gaps';
+import {
+    bulkDismiss as gapsBulkDismiss,
+    destroy as gapsDestroy,
+} from '@/routes/review/gaps';
 import type { BreadcrumbItem } from '@/types';
 
 type RelatedItem = {
@@ -49,6 +55,23 @@ type GapRow = {
     proposal_id: string | null;
     created_at: string | null;
 };
+
+type DismissSelection = { gapId: string } | { gapIds: string[] };
+
+/** Keeps the report linked when the draft that answers it is submitted. */
+function proposalTargetForGap(gap: GapRow): ProposeChangeTarget {
+    const firstRelated = gap.related[0];
+
+    return {
+        mode: 'create',
+        area: firstRelated ? firstRelated.path.split('/')[0] : null,
+        title: gap.summary,
+        draftRequest: [gap.summary, gap.question]
+            .filter((part) => part !== null && part !== '')
+            .join('\n'),
+        gapReportId: gap.id,
+    };
+}
 
 type Props = {
     pagination: AdjacentPages;
@@ -80,10 +103,16 @@ export default function BrainGaps({
     const [search, setSearch] = useState(searchFromUrl);
     const [proposeTarget, setProposeTarget] =
         useState<ProposeChangeTarget | null>(null);
-    const [pendingDismiss, setPendingDismiss] = useState<GapRow | null>(null);
+    const [dismissal, setDismissal] = useState<DismissSelection | null>(null);
     const [isRetrying, setIsRetrying] = useState(false);
-    const [isDismissing, setIsDismissing] = useState(false);
-    const visit = useFilterBarVisit();
+    const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+    const visit = useFilterBarVisit({
+        onSuccess: () => setRowSelection({}),
+    });
+    const canSelect = isOwner && statusFilter === 'open';
+    const selectedIds = canSelect
+        ? gaps.filter(({ id }) => rowSelection[id]).map(({ id }) => id)
+        : [];
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -140,21 +169,16 @@ export default function BrainGaps({
         });
     };
 
-    const proposeFromGap = (gap: GapRow): void => {
-        const firstRelated = gap.related[0];
-
-        setProposeTarget({
-            mode: 'create',
-            area: firstRelated ? firstRelated.path.split('/')[0] : null,
-            title: gap.summary,
-            draftRequest: [gap.summary, gap.question]
-                .filter((part) => part !== null && part !== '')
-                .join('\n'),
-            gapReportId: gap.id,
-        });
-    };
-
     const columns: ColumnDef<GapRow>[] = [
+        ...(canSelect
+            ? [
+                  dataTableSelectColumn<GapRow>({
+                      selectAllLabel: t('a11y.selectAll'),
+                      getRowLabel: ({ summary }) =>
+                          t('a11y.selectRow', { name: summary }),
+                  }),
+              ]
+            : []),
         {
             id: 'summary',
             header: t('brain.gaps.colSummary'),
@@ -240,7 +264,11 @@ export default function BrainGaps({
                             variant="outline"
                             size="icon-sm"
                             label={t('brain.gaps.propose')}
-                            onClick={() => proposeFromGap(row.original)}
+                            onClick={() =>
+                                setProposeTarget(
+                                    proposalTargetForGap(row.original),
+                                )
+                            }
                         >
                             <FilePenLine className="size-3.5" />
                         </HeaderIconButton>
@@ -250,7 +278,9 @@ export default function BrainGaps({
                             size="icon-sm"
                             className="text-destructive hover:text-destructive"
                             label={t('brain.gaps.dismiss')}
-                            onClick={() => setPendingDismiss(row.original)}
+                            onClick={() =>
+                                setDismissal({ gapId: row.original.id })
+                            }
                         >
                             <X className="size-3.5" />
                         </HeaderIconButton>
@@ -288,6 +318,26 @@ export default function BrainGaps({
                                     search: null,
                                 });
                             }}
+                            selectedCount={selectedIds.length}
+                            onClearSelection={() => setRowSelection({})}
+                            bulkActions={
+                                selectedIds.length === 0
+                                    ? []
+                                    : [
+                                          {
+                                              id: 'dismiss',
+                                              label: t(
+                                                  'brain.gaps.dismissSelected',
+                                              ),
+                                              icon: X,
+                                              onSelect: () =>
+                                                  setDismissal({
+                                                      gapIds: selectedIds,
+                                                  }),
+                                              isDestructive: true,
+                                          },
+                                      ]
+                            }
                         />
                     )
                 }
@@ -319,6 +369,8 @@ export default function BrainGaps({
                         columns={columns}
                         data={gaps}
                         getRowId={(gap) => gap.id}
+                        rowSelection={canSelect ? rowSelection : undefined}
+                        onRowSelectionChange={setRowSelection}
                     />
                 )}
                 <AdjacentPageLinks pagination={pagination} />
@@ -340,30 +392,82 @@ export default function BrainGaps({
                 />
             </Drawer>
 
-            <ConfirmDestructiveDialog
-                open={pendingDismiss !== null}
-                onOpenChange={(isOpen) => {
-                    if (!isOpen) {
-                        setPendingDismiss(null);
-                    }
-                }}
-                title={t('brain.gaps.confirmDismissTitle')}
-                description={t('brain.gaps.confirmDismissDescription')}
-                confirmLabel={t('brain.gaps.dismiss')}
-                confirming={isDismissing}
-                onConfirm={() => {
-                    if (pendingDismiss === null) {
-                        return;
-                    }
-
-                    setIsDismissing(true);
-                    router.delete(gapsDestroy.url(pendingDismiss.id), {
-                        preserveScroll: true,
-                        onFinish: () => setIsDismissing(false),
-                        onSuccess: () => setPendingDismiss(null),
-                    });
+            <GapDismissDialog
+                selection={dismissal}
+                onClose={() => setDismissal(null)}
+                onDismissed={() => {
+                    setDismissal(null);
+                    setRowSelection({});
                 }}
             />
         </AppLayout>
+    );
+}
+
+/** Keeps the chosen reports and server feedback in the confirmation until the write finishes. */
+function GapDismissDialog({
+    selection,
+    onClose,
+    onDismissed,
+}: {
+    selection: DismissSelection | null;
+    onClose: () => void;
+    onDismissed: () => void;
+}) {
+    const { t } = useTranslation();
+    const [isDismissing, setIsDismissing] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const isBulk = selection !== null && 'gapIds' in selection;
+
+    return (
+        <ConfirmDestructiveDialog
+            open={selection !== null}
+            onOpenChange={(isOpen) => {
+                if (!isOpen && !isDismissing) {
+                    setError(null);
+                    onClose();
+                }
+            }}
+            title={
+                isBulk
+                    ? t('brain.gaps.confirmDismissManyTitle', {
+                          count: selection.gapIds.length,
+                      })
+                    : t('brain.gaps.confirmDismissTitle')
+            }
+            description={t(
+                isBulk
+                    ? 'brain.gaps.confirmDismissManyDescription'
+                    : 'brain.gaps.confirmDismissDescription',
+            )}
+            confirmLabel={t('brain.gaps.dismiss')}
+            confirming={isDismissing}
+            error={error}
+            onConfirm={() => {
+                if (selection === null) {
+                    return;
+                }
+
+                setIsDismissing(true);
+                setError(null);
+                const options = {
+                    preserveScroll: true,
+                    onFinish: () => setIsDismissing(false),
+                    onSuccess: onDismissed,
+                    onError: (errors: Record<string, string>) =>
+                        setError(errors.gap ?? errors.ids ?? null),
+                };
+
+                if ('gapId' in selection) {
+                    router.delete(gapsDestroy.url(selection.gapId), options);
+                } else {
+                    router.post(
+                        gapsBulkDismiss.url(),
+                        { ids: selection.gapIds },
+                        options,
+                    );
+                }
+            }}
+        />
     );
 }

@@ -1,4 +1,6 @@
 {
+    "Gaps dismissed.": "Lacune archiviate.",
+    "One or more selected gaps are already closed.": "Una o più lacune selezionate sono già chiuse.",
     "If an account exists for this address, we have emailed a password reset link.": "Se esiste un account per questo indirizzo, abbiamo inviato un link per reimpostare la password.",
     "Unknown scope": "Ambito sconosciuto",
     "You cannot create API keys in this scope. Choose a scope you own.": "Non puoi creare chiavi API in questo ambito. Scegli un ambito di cui sei titolare.",
