@@ -221,7 +221,9 @@ final readonly class AgentLessonMetricsService
         $retainedFrom = AgentSession::retentionCutoff()->toDateString();
         $products = $lessons->pluck('product_id', 'id')->all();
         // Without the session, its rollup is proven only when no task start of that product and day still waits.
-        $pendingDays = ! $isUnfiltered ? [] : DB::table('contract_calls')->where('is_task_start', true)->whereNull('rolled_up_at')
+        $hasUnlinked = $outcomes->where('outcome', AgentLessonOutcomeEnum::Repeated->value)->whereNull('agent_session_id')
+            ->contains(static fn (\stdClass $row): bool => $row->counted_on !== null && (string) $row->counted_on < $retainedFrom);
+        $pendingDays = ! $isUnfiltered || ! $hasUnlinked ? [] : DB::table('contract_calls')->where('is_task_start', true)->whereNull('rolled_up_at')
             ->whereIn('target_product_id', array_values(array_unique($products)))
             ->selectRaw('distinct target_product_id, date(called_at) as day')->get()
             ->mapWithKeys(static fn (\stdClass $call): array => [$call->target_product_id.'|'.$call->day => true])->all();
