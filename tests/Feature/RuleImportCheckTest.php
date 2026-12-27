@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
+use App\Actions\ResetLegacySourceSharingAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -14,6 +15,7 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
+use App\Models\Setting;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\Mcp\McpImportCheckService;
@@ -193,6 +195,37 @@ it('applies the person\'s visibility before the comparison limit', function (): 
     expect($result['candidates'][0]['duplicates'][0]['item_id'] ?? null)->toBe($visible->id)
         ->and($result['is_partial'])->toBeFalse()
         ->and(json_encode($result))->not->toContain('invoice');
+});
+
+it('finds a rule that another client shares with the selected product', function (): void {
+    $client = Company::factory()->for($this->organisation)->create();
+    $product = Product::factory()->for($client)->create(['inherits_from_parent' => true]);
+    $otherClient = Company::factory()->for($this->organisation)->create();
+    $shared = Source::factory()->for($this->organisation)->create([
+        'scope_type' => ScopeTypeEnum::Company, 'company_id' => $otherClient->id, 'product_id' => null, 'is_shared' => true,
+        'trust_level' => TrustLevelEnum::Authoritative, 'maximum_trust_level' => TrustLevelEnum::Authoritative,
+    ]);
+    Setting::query()->firstOrCreate(ResetLegacySourceSharingAction::marker(), ['value' => true]);
+    $rule = Item::factory()->for($shared)->create([
+        'organisation_id' => $this->organisation->id, 'company_id' => $otherClient->id, 'product_id' => null,
+        'type' => 'rule', 'status' => 'active', 'trust_level' => TrustLevelEnum::Authoritative, 'visibility' => VisibilityEnum::Internal,
+        'path' => 'rules/escalation.md', 'stable_key' => 'escalation', 'title' => 'Escalation', 'summary' => 'Escalate a blocked order to the duty lead within an hour.',
+    ]);
+    $companyKey = gapKey(scopes: ['brain:read', 'brain-review:read'], overrides: ['scopeType' => ScopeTypeEnum::Company, 'scopeId' => $client->id]);
+    $organisationKey = $this->plain;
+
+    foreach ([$companyKey, $organisationKey] as $key) {
+        $result = gapTool('instituta_import', ['action' => 'check', 'product_id' => $product->id, 'candidates' => [importCandidate($rule->summary)]], $key);
+
+        expect($result['candidates'][0]['suggestion'])->toBe('skip')
+            ->and($result['candidates'][0]['duplicates'][0]['item_id'])->toBe($rule->id);
+    }
+
+    // The person keeps only the recipient client, which reads the shared rule within its inheriting product.
+    DB::table('resource_grants')->where('principal_id', $this->principal->id)->update(['revoked_at' => now()]);
+    createBrainGrant(['principal_id' => $this->principal->id, 'scope_type' => ScopeTypeEnum::Company, 'scope_id' => $client->id, 'role' => RoleEnum::Owner]);
+    $result = gapTool('instituta_import', ['action' => 'check', 'product_id' => $product->id, 'candidates' => [importCandidate($rule->summary)]], $companyKey);
+    expect($result['candidates'][0]['duplicates'][0]['item_id'] ?? null)->toBe($rule->id);
 });
 
 it('normalises and compares text the same way for gaps and imports', function (): void {

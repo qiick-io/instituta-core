@@ -69,14 +69,14 @@ final readonly class McpImportCheckService
      */
     public function check(McpReviewActorData $actor, ?string $productId, array $candidates): array
     {
-        [$product, $perimeter] = $this->scope($actor, $productId);
+        [$product, $perimeter, $readers] = $this->scope($actor, $productId);
 
         $named = array_values(array_unique(array_merge(...array_map(static fn (ImportCandidateData $candidate): array => array_column($candidate->conflictsWith, 'item_id'), $candidates))));
-        if ($named !== [] && array_diff($named, $this->access->visibleItemIds($actor, $named)) !== []) {
+        if ($named !== [] && array_diff($named, $this->access->visibleItemIds($readers, $named)) !== []) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'An item in conflicts_with was not found.');
         }
 
-        [$items, $isPartial] = $this->comparableItems($actor, $product, $perimeter);
+        [$items, $isPartial] = $this->comparableItems($readers, $product, $perimeter);
         $items = array_values($items->all());
         $existing = array_map(fn (Item $item): array => $this->fingerprint($item->title, $item->summary ?? $item->title), $items);
         $proposed = array_map(fn (ImportCandidateData $candidate): array => $this->fingerprint($candidate->title, $candidate->statement), $candidates);
@@ -145,7 +145,10 @@ final readonly class McpImportCheckService
      * belong to the whole scope of the key. The product must be visible to the key and to the person: an
      * unknown product, one outside the scope and one hidden by a limit all get the same answer.
      *
-     * @return array{0: Product|null, 1: PerimeterData}
+     * The third value reads as the key and the person within that product, so content another client
+     * shares with an inheriting product counts as it does for every other read there.
+     *
+     * @return array{0: Product|null, 1: PerimeterData, 2: McpReviewActorData}
      */
     private function scope(McpReviewActorData $actor, ?string $productId): array
     {
@@ -156,21 +159,23 @@ final readonly class McpImportCheckService
                 throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'This connection covers only its own product. Send product_id '.$perimeter->scopeId.' or leave it out.');
             }
 
-            return [Product::query()->useWritePdo()->findOrFail($perimeter->scopeId), $perimeter];
+            return [Product::query()->useWritePdo()->findOrFail($perimeter->scopeId), $perimeter, $actor];
         }
 
         if ($productId === null) {
-            return [null, $perimeter];
+            return [null, $perimeter, $actor];
         }
 
         $hidden = new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'This connection does not cover that product_id.');
         $narrowed = $this->scopeColumns->withinProduct($perimeter, $productId) ?? throw $hidden;
         $product = $this->products->visibleProducts($perimeter)->find($productId) ?? throw $hidden;
-        if (! $this->access->asPerson($actor, fn (PerimeterData $person): bool => $this->products->visibleProducts($person)->whereKey($productId)->exists())) {
+        $person = $this->scopeColumns->withinProduct($actor->personPerimeter, $productId) ?? throw $hidden;
+        // find(), not exists(): with shared sources the query is already as deep as SQLite parses.
+        if (! $this->access->asPerson($actor, fn (PerimeterData $person): bool => $this->products->visibleProducts($person)->find($productId) !== null)) {
             throw $hidden;
         }
 
-        return [$product, $narrowed];
+        return [$product, $narrowed, new McpReviewActorData($actor->key, $narrowed, $actor->person, $person)];
     }
 
     /**
