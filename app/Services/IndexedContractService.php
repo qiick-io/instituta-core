@@ -904,6 +904,7 @@ final class IndexedContractService
 
             if ($severity === null || ! SectionRetrievalService::canProjectWholeRule($item)
                 || ! SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $policyProduct)
+                || HiddenMarkupScanner::hasHiddenMarkup($item->summary ?? $item->title)
                 || isset($policyRanking?->overriddenItems[$item->id])
                 || ($position !== null && ($preferredProductItems[$resolutionKey] ?? null) !== $item->id
                     && ($ruleScores[$item->id] === 0.0 || $ruleScores[$rules[$position]['item']] > 0.0))) {

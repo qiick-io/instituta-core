@@ -53,7 +53,8 @@ final class SectionRetrievalService
 
         $sections = $itemDeclaration['sections'] ?? null;
         $itemSuccessor = $item->superseded_by ?? null;
-        $canGovern = $itemStatus->isCurrent() && self::canGovern($item, $trust, $effectiveAt, $productId);
+        $canGovern = $itemStatus->isCurrent() && self::canGovern($item, $trust, $effectiveAt, $productId)
+            && ! HiddenMarkupScanner::hasHiddenMarkup($item->summary ?? $item->title);
 
         return static function (string $anchor) use ($sections, $itemStatus, $itemSuccessor, $canGovern): array {
             $declaration = is_array($sections) ? ($sections[$anchor] ?? null) : null;
@@ -116,7 +117,6 @@ final class SectionRetrievalService
 
         return ($item->type === 'decision' || self::isRule($item))
             && $trust === TrustLevelEnum::Authoritative->value
-            && ! HiddenMarkupScanner::hasHiddenMarkup($item->summary ?? $item->title)
             && $item->status->isCurrent()
             && ! in_array($item->frontmatter['status'] ?? null, ['proposed', 'in_review'], true)
             && ! ($item->effective_date ?? null)?->greaterThan($effectiveAt)

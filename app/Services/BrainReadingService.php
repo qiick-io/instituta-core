@@ -31,6 +31,12 @@ final class BrainReadingService
         $item->load(['sections', 'structuredTables.rows', 'source:id,name,trust_level']);
         [$urlsByLinkTarget, $anchorsByLinkTarget] = $this->linkTargets($perimeter, $item, $item->sections);
         $revisionId = $item->citation()['revision_id'] ?? null;
+        $generatedBlocks = [];
+        if ($item->trust_level === TrustLevelEnum::Authoritative && ($item->source->trust_level ?? null) === TrustLevelEnum::Authoritative) {
+            $generatedBlocks = $item->sections->sortBy('position')
+                ->flatMap(static fn (ItemSection $section): array => SectionHtmlRendererService::generatedBlocks((string) $section->markdown))
+                ->uniqueStrict()->values()->all();
+        }
 
         return [
             'id' => $item->id,
@@ -54,39 +60,32 @@ final class BrainReadingService
                 ...($revisionId === null ? [] : ['revision_id' => $revisionId]),
             ],
             'asset' => $this->assetPayload($perimeter, $item),
-            'generated_blocks' => $item->trust_level === TrustLevelEnum::Authoritative
-                && ($item->source->trust_level ?? null) === TrustLevelEnum::Authoritative ? array_values(array_unique(
-                    $item->sections
-                        ->sortBy('position')
-                        ->flatMap(static fn (ItemSection $section): array => SectionHtmlRendererService::generatedBlocks((string) $section->markdown))
-                        ->all(),
-                    SORT_REGULAR,
-                )) : [],
+            'generated_blocks' => $generatedBlocks,
             'sections' => $item->sections
                 ->sortBy('position')
                 ->values()
                 ->map(fn (ItemSection $section): array => [
-                        'anchor' => $section->anchor,
-                        'heading' => $section->heading,
-                        'level' => $section->level,
-                        'position' => $section->position,
-                        'body' => $section->body,
-                        'markdown' => $section->markdown,
-                        'html' => $this->sectionHtml->render($section->markdown, $urlsByLinkTarget, $anchorsByLinkTarget),
-                        'section_hash' => ItemSection::hashOf($section->markdown),
-                        'blocks' => $section->blocks ?? [],
-                    ])
+                    'anchor' => $section->anchor,
+                    'heading' => $section->heading,
+                    'level' => $section->level,
+                    'position' => $section->position,
+                    'body' => $section->body,
+                    'markdown' => $section->markdown,
+                    'html' => $this->sectionHtml->render($section->markdown, $urlsByLinkTarget, $anchorsByLinkTarget),
+                    'section_hash' => ItemSection::hashOf($section->markdown),
+                    'blocks' => $section->blocks ?? [],
+                ])
                 ->all(),
             'tables' => $item->structuredTables
                 ->sortBy('position')
                 ->values()
                 ->map(static fn (StructuredTable $table): array => [
-                        'table_key' => $table->table_key,
-                        'columns' => $table->columns,
-                        'rows' => $table->rows->sortBy('position')->values()->map(
-                            static fn ($row): array => $row->values,
-                        )->all(),
-                    ])
+                    'table_key' => $table->table_key,
+                    'columns' => $table->columns,
+                    'rows' => $table->rows->sortBy('position')->values()->map(
+                        static fn ($row): array => $row->values,
+                    )->all(),
+                ])
                 ->all(),
         ];
     }
