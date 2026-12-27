@@ -22,6 +22,9 @@ final class StoreDocumentUploadRequest extends FormRequest
     {
         return [
             'file' => ['required', 'file'],
+            // The browser's ID for this file, reused on retries, and the scope its page showed.
+            'request_id' => ['required', 'uuid'],
+            'scope_id' => ['required', 'uuid'],
             // A replacement pins the native item and the version the person was reading.
             'stable_key' => ['nullable', 'string', 'max:255'],
             'source_id' => ['required_with:stable_key', 'nullable', 'uuid'],

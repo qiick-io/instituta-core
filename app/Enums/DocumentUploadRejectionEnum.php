@@ -14,4 +14,8 @@ enum DocumentUploadRejectionEnum: string
     case TextTooLong = 'text_too_long';
     case Unreadable = 'unreadable';
     case AlreadyWaiting = 'already_waiting';
+    /** The same file, by its request ID, is still being saved. */
+    case InProgress = 'in_progress';
+    /** The current scope changed after the page showed its destination. */
+    case ScopeChanged = 'scope_changed';
 }

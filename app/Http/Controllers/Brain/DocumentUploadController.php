@@ -31,6 +31,8 @@ final class DocumentUploadController
                 $sessions->requirePerimeter($request),
                 $user,
                 $file,
+                (string) $request->validated('request_id'),
+                (string) $request->validated('scope_id'),
                 DocumentReplacementData::fromValidated($request->validated()),
             );
         } catch (DocumentUploadRejectedException $exception) {

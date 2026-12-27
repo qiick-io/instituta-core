@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\ManagedRuleBlocksService;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonSignalData;
@@ -209,8 +210,9 @@ final class ProposeBrainChangeAction
                 $this->screening->assertSafe([$path]);
             }
 
-            if ($payload->ingestMetadata !== null && ! $isNative) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Uploaded documents can only replace native items.');
+            if ($payload->ingestMetadata !== null && (! $isNative || ($item !== null && $item->trust_level !== TrustLevelEnum::Untrusted))) {
+                // A replacement would keep the item's trust, so uploaded text could otherwise become governing.
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'An uploaded file can only replace an Evidence only native document.');
             }
             if ($payload->nativeMetadata() !== null && (! $isNative || ! $isCreate)) {
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Type, trust, severity and summary are allowed on native creates only.');

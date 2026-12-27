@@ -233,8 +233,11 @@ A repository can be both a source and an export destination. The reader pairs ea
 
 | Threat | Control | What remains |
 | --- | --- | --- |
-| A crafted file exhausts memory or CPU | Only Markdown and text are read, at most 20 MiB per file and 64 KiB of stored text. 20 uploads a minute per person. PDF and Office files are refused before any parsing | None known |
+| A crafted file exhausts memory or CPU | Only Markdown and text are read, at most 128 KiB per file, checked before reading, and 64 KiB of stored text. 20 uploads a minute per person. PDF and Office files are refused before any parsing | The web server still receives the request body up to its own limit |
 | A file name escapes a folder | Nothing is written to disk from the file. The stored path is a slug of the file name under `uploads/`, checked like every native path | None known |
+| A retry or a double submit opens a second draft | Each file claims a delivery with a unique key built from the browser's request ID, the person and the scope. A retry returns the first proposal | A new drop of the same file under a new request ID opens a new draft unless an open one is at the same path |
+| An upload replaces a rule or decision that agents follow | Uploads only replace untrusted native documents, checked when the proposal is opened and again at publication | None known |
+| A scope switch in another tab moves a file | The page sends the scope it shows, and the server refuses a file when the session's scope differs | None known |
 | File text steers agents or claims authority (prompt injection) | The text is stored as untrusted Markdown, so agents receive it as Evidence only, quoted with its source and trust label. Frontmatter in the file cannot change type or trust. Uploading changes no setting, approval or tool behaviour. Raising trust stays a separate step for a person with the trust permission | Instituta has no detector for instruction patterns. Agents still read the text, as with any evidence |
 | A file carries a secret or personal data | The text goes through the same screening and publishing rule as any native proposal. The original is deleted before the request ends | Screening does not find everything |
 | A person writes outside their perimeter | The upload uses the signed-in session, the scope's native source and the existing write checks. Guests are refused | None known |
