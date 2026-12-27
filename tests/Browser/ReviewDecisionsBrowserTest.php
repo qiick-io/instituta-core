@@ -19,6 +19,30 @@ use App\Models\User;
 require_once __DIR__.'/BrowserIdentityConfirmation.php';
 require_once __DIR__.'/../Support/gap-review-helpers.php';
 
+it('guides a password-only owner to Security when a decision requires a second factor', function (string $scheme): void {
+    config(['instituta.mcp.enabled' => true]);
+    $this->organisation = Organisation::factory()->create();
+    $this->owner = User::factory()->create(['locale' => 'en']);
+    $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $this->plain = gapKey();
+    $gap = openGap('Opening hours are missing');
+    $prepared = gapTool('instituta_review_prepare', [
+        'decisions' => [['gap_id' => $gap->id, 'decision' => 'dismiss']],
+    ]);
+    app('request')->attributes->remove('instituta.api_key');
+    $this->actingAs($this->owner);
+
+    $pending = visit(parse_url($prepared['confirm_url'], PHP_URL_PATH));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $page->click('button:has-text("Dismiss 1")')
+        ->waitForText('This action needs a passkey, or a password and an authenticator code.')
+        ->assertVisible('[role="alertdialog"] a[href$="/settings/passkeys/recover"]')
+        ->click('Set up passkey or 2FA');
+    confirmBrowserIdentity($page, isDialog: false)->assertPathIs('/settings/security');
+
+    expect($gap->fresh()->status)->toBe(GapReportStatusEnum::Open);
+})->with(['light', 'dark']);
+
 /** The full path of #784: the agent prepares over MCP, the person confirms once in the browser. */
 it('confirms what the agent prepared with one second factor', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);

@@ -3281,6 +3281,7 @@
         "loading": "Verifica dei metodi disponibili…",
         "loadFailed": "Impossibile verificare i metodi di conferma disponibili.",
         "blocked": "Non è disponibile un metodo di conferma per questa azione.",
+        "strongMethodNeeded": "Questa azione richiede una passkey, oppure password e codice di autenticazione. Configura una passkey o un'app di autenticazione in Impostazioni, poi Sicurezza.",
         "enrolMethod": "Aggiungi un metodo di conferma nelle impostazioni di sicurezza per continuare.",
         "setUpMethod": "Configura passkey o 2FA",
         "expired": "La conferma è scaduta. Conferma di nuovo per continuare.",

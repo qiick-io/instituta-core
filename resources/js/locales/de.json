@@ -3212,6 +3212,7 @@
         "loading": "Verfügbare Methoden werden geprüft…",
         "loadFailed": "Verfügbare Bestätigungsmethoden konnten nicht geprüft werden.",
         "blocked": "Für diese Aktion ist keine geeignete Bestätigungsmethode verfügbar.",
+        "strongMethodNeeded": "Diese Aktion braucht einen Passkey oder Passwort und Authenticator-Code. Richte einen Passkey oder eine Authenticator-App unter Einstellungen, dann Sicherheit, ein.",
         "enrolMethod": "Füge in den Sicherheitseinstellungen eine Bestätigungsmethode hinzu, um fortzufahren.",
         "setUpMethod": "Passkey oder 2FA einrichten",
         "expired": "Deine Bestätigung ist abgelaufen. Bestätige deine Identität erneut.",

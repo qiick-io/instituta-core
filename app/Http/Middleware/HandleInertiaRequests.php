@@ -70,6 +70,7 @@ class HandleInertiaRequests extends Middleware
                 'permissions' => $user instanceof User ? $permissionResolver->permissionsFor($user) : [],
                 'roleNames' => $user instanceof User ? $permissionResolver->roleNamesFor($user) : [],
                 'isSuperAdmin' => $user instanceof User && $permissionResolver->isSuperAdmin($user),
+                'hasLocalPassword' => $user instanceof User && $user->password !== null,
                 'canAddSource' => (bool) $user?->can('create', [Source::class, $session->perimeter]),
                 'canManageAgentLessons' => app(AgentLessonSettingsService::class)->manageableScopes($session) !== [],
                 'canManageSettings' => (bool) $user?->can('update', Setting::class),

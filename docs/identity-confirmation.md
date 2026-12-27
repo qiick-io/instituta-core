@@ -8,6 +8,8 @@ Confirming the decisions or changes your agent prepared asks once for the whole 
 
 Adding a private repository asks once: confirming the first check of its token also covers the rest of that flow.
 
+Turning on an authenticator app asks once: confirming **Enable** also covers the QR code, the setup key and the code that confirms the app. Reading the setup key again later, and showing or replacing recovery codes, still asks for that action.
+
 A confirmation for the Security and Sessions pages can be reused for five minutes. Every sensitive action asks again when you submit it, and the confirmation only applies to what you submitted. Your form stays open while you confirm.
 
 ## Which method you can use
@@ -22,7 +24,7 @@ Some actions accept fewer methods:
 | Raise a source to **Background**, move it, allow personal data, apply such a request from an agent | Password | Passkey, or password and authenticator code together |
 | Raise a source to **Rules to follow**, or apply an agent's request for it | Not available: set up a passkey or an authenticator app first | Passkey, or password and authenticator code together |
 | Remove a passkey, turn off the authenticator app, show or replace recovery codes | Not applicable | Passkey, or password and authenticator code together |
-| Approve an app, revoke another person's app or browser sessions, confirm decisions or changes prepared by your agent | Not available: set up a passkey or an authenticator app first | Passkey, or password and authenticator code together |
+| Approve an app, revoke another person's app or browser sessions, confirm decisions or changes prepared by your agent | Not available: set up a passkey or an authenticator app first. The confirmation dialog says so and links to **Settings → Security**. | Passkey, or password and authenticator code together |
 | Everything else in the list above | Password | Passkey, authenticator code or password |
 
 You cannot remove your only passkey while the account has no password. Add another passkey or set a password first.
