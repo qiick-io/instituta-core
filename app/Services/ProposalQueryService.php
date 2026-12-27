@@ -309,9 +309,7 @@ final class ProposalQueryService
                 'Area = '.json_encode($document->area, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
             ];
             foreach ($document->frontmatter_changes ?? [] as $field => $value) {
-                if (is_string($value)) {
-                    $lines[] = $field.' = '.$value;
-                }
+                $lines[] = $field.' = '.(is_string($value) ? $value : json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE));
             }
 
             $body = str_replace(["\r\n", "\r"], "\n", $document->body ?? '');

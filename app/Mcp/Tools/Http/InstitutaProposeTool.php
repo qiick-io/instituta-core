@@ -6,6 +6,7 @@ namespace App\Mcp\Tools\Http;
 
 use App\Actions\ProposeBrainChangeAction;
 use App\Actions\ProposeNativeBatchAction;
+use App\Brain\Data\RejectedOptionData;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonSignalData;
 use App\Data\IdempotencyKeyData;
@@ -75,6 +76,14 @@ class InstitutaProposeTool extends Tool
             'trust' => $schema->string()->enum(['untrusted', 'reference', 'authoritative'])->description('Native create only. Defaults to untrusted and cannot exceed the store trust ceiling.'),
             'severity' => $schema->string()->enum(['must', 'should', 'may'])->description('Native rules only. Defaults to must.'),
             'summary' => $schema->string()->description('Native rule or decision create only. The statement agents receive, at most '.ProposeBrainChangeData::MAX_SUMMARY_CHARACTERS.' characters. Defaults to the first paragraph.'),
+            'rejected_options' => $schema->array()->max(RejectedOptionData::MAX_OPTIONS)->items($schema->object([
+                'key' => $schema->string()->description('Unique lowercase slug, such as agent-approves-alone.')->required(),
+                'option' => $schema->string()->description('The rejected option, at most 200 characters.')->required(),
+                'reason' => $schema->string()->description('Why it was rejected, at most 400 characters.')->required(),
+                'reconsider_when' => $schema->string()->description('Optional. What would reopen it, at most 200 characters.'),
+                'aliases' => $schema->array()->max(RejectedOptionData::MAX_ALIASES)->items($schema->string())->description('Optional. Other words for the option, also in other languages.'),
+                'reopened_by' => $schema->string()->description('Optional. The later decision that chose the option after all. Its warning stops.'),
+            ]))->description('Native decision only, on create or on an update with its body. Options the decision rejected. The whole list replaces the stored one, and an empty list clears it.'),
         ];
 
         return [
@@ -101,7 +110,7 @@ class InstitutaProposeTool extends Tool
             'stable_key' => $schema->string()->description('Stable item key. Native creates generate a key.'),
             'title' => $schema->string()->description('Title. Required for a single proposal. Not for a lesson.'),
             'path' => $schema->string()->description('Relative path. Required for a single proposal. Not for a lesson. Native creates normalize it to lowercase.'),
-            ...Arr::only($document, ['type', 'trust', 'severity', 'summary']),
+            ...Arr::only($document, ['type', 'trust', 'severity', 'summary', 'rejected_options']),
             'area' => $schema->string()->description('Optional area')->nullable(),
             'body' => $schema->string()->description('Proposed markdown: the whole file, or with section_anchor the new markdown of that section, heading line included (not audited)')->nullable(),
             'source_id' => $schema->string()->description('Source UUID. Required for native updates and deletes.')->nullable(),
@@ -266,7 +275,7 @@ class InstitutaProposeTool extends Tool
         }
 
         $documents = [];
-        $rules = Arr::only((new ProposeBrainChangeRequest)->rules(), ['title', 'path', 'area', 'type', 'trust', 'severity', 'summary']);
+        $rules = Arr::only((new ProposeBrainChangeRequest)->rules(), ['title', 'path', 'area', 'type', 'trust', 'severity', 'summary', 'rejected_options']);
         $rules['body'] = ['required', 'string'];
         foreach ($arguments['documents'] as $index => $input) {
             if (! is_array($input) || array_diff_key($input, $rules) !== []) {

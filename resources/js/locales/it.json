@@ -2521,7 +2521,8 @@
             "broken_link": "Link rotto",
             "missing_superseded_by": "superseded_by errato",
             "duplicate_resolution_key": "Chiave duplicata",
-            "review_overdue": "Revisione scaduta"
+            "review_overdue": "Revisione scaduta",
+            "invalid_rejected_options": "Opzioni scartate non valide"
         },
         "tabs": {
             "ariaLabel": "Viste della dashboard",

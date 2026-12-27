@@ -2471,7 +2471,8 @@
             "broken_link": "Broken link",
             "missing_superseded_by": "Bad superseded_by",
             "duplicate_resolution_key": "Duplicate key",
-            "review_overdue": "Review overdue"
+            "review_overdue": "Review overdue",
+            "invalid_rejected_options": "Bad rejected options"
         },
         "tabs": {
             "ariaLabel": "Dashboard views",

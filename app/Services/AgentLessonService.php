@@ -496,14 +496,14 @@ final readonly class AgentLessonService
         if ($narrow !== null) {
             $narrow($policies);
         }
-        // Approvals sign the stored text. MySQL formats JSON its own way, so there the query removes the key.
+        // Approvals sign the stored text. MySQL formats JSON its own way, so there the query removes the unsigned keys.
         $isMysql = $policies->getModel()->getConnection()->getDriverName() === 'mysql';
         $rows = $policies->join('sources', 'sources.id', '=', 'items.source_id')
             ->where('items.trust_level', TrustLevelEnum::Authoritative->value)
             ->orderBy('items.id')
             ->toBase()->get([
                 'items.id', 'items.revision_generation', 'items.content_hash', 'items.visibility',
-                $isMysql ? DB::raw("JSON_REMOVE(items.frontmatter, '$.".Item::TAGS_KEY."') as frontmatter") : 'items.frontmatter',
+                $isMysql ? DB::raw('JSON_REMOVE(items.frontmatter, '.implode(', ', array_map(static fn (string $key): string => "'$.{$key}'", Item::UNSIGNED_FRONTMATTER_KEYS)).') as frontmatter') : 'items.frontmatter',
                 'items.severity', 'items.effective_date', 'items.applies_to', 'sources.trust_level as source_trust', 'sources.maximum_trust_level',
                 'sources.default_visibility', 'sources.scope_rewrite_id',
             ])

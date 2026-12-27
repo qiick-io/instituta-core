@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Data\RejectedOptionData;
 use App\Brain\Enums\RoleEnum;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonSignalData;
@@ -48,6 +49,7 @@ use App\Services\ProposalDestinationService;
 use App\Services\StepUp\InstitutaStepUpService;
 use App\Services\VaultSnapshotService;
 use Closure;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -105,6 +107,12 @@ final class ProposeBrainChangeAction
             throw new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guests cannot propose changes.');
         }
 
+        try {
+            $nativeMetadata = $payload->nativeMetadata();
+        } catch (InvalidArgumentException $exception) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidFrontmatter, $exception->getMessage());
+        }
+
         [$organisationId, $companyId, $productId] = $this->scopeColumns->columnsFor($perimeter);
 
         if ($organisationId === null || $organisationId === '') {
@@ -123,6 +131,9 @@ final class ProposeBrainChangeAction
         $this->screening->assertSafe([
             $payload->stableKey, $payload->title, $payload->path, $payload->area, $payload->body, $payload->sectionAnchor, $payload->summary,
         ], $payload->frontmatterChanges);
+        if (isset($nativeMetadata[RejectedOptionData::FIELD])) {
+            $this->screening->assertSafe([], Arr::only($nativeMetadata, RejectedOptionData::FIELD));
+        }
 
         // Draft intake can check evidence before the publication mutex. Review checks it again under the write lock.
         $hasReadableEvidence = $lesson === null
@@ -208,12 +219,16 @@ final class ProposeBrainChangeAction
                 $this->screening->assertSafe([$path]);
             }
 
-            if ($payload->nativeMetadata() !== null && (! $isNative || ! $isCreate)) {
+            if ($payload->hasClassification() && (! $isNative || ! $isCreate)) {
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Type, trust, severity and summary are allowed on native creates only.');
             }
             if ($payload->summary !== null && (! in_array($payload->type, ['rule', 'decision'], true) || trim($payload->summary) === ''
                 || mb_strlen($payload->summary) > ProposeBrainChangeData::MAX_SUMMARY_CHARACTERS)) {
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A summary needs a new rule or decision and at most '.ProposeBrainChangeData::MAX_SUMMARY_CHARACTERS.' characters of text.');
+            }
+            if ($payload->rejectedOptions !== null && (! $isNative || ! in_array($payload->action, [ProposalActionEnum::Create, ProposalActionEnum::Update], true)
+                || ($isCreate ? $payload->type : $item?->type) !== 'decision')) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Rejected options belong to a native decision, on create or on an update.');
             }
 
             if (! $isNative) {

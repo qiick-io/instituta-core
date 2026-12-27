@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Data\RejectedOptionData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Models\Item;
 use App\Models\ItemLink;
@@ -14,6 +15,7 @@ use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 /**
  * The brain's health (#231): what the last syncs left wrong, read from the index they wrote, so
@@ -36,13 +38,16 @@ final class BrainHealthService
 
     public const string CODE_REVIEW_OVERDUE = 'review_overdue';
 
+    /** A malformed list gives no warnings, so the owner must learn about it here. */
+    public const string CODE_INVALID_REJECTED_OPTIONS = 'invalid_rejected_options';
+
     /**
      * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, counts: array<string, int>, error_count: int, warning_count: int, skipped_file_count: int|null}
      */
     public function check(PerimeterData $perimeter): array
     {
         $items = Item::query()->withinPerimeter($perimeter)->get([
-            'id', 'organisation_id', 'company_id', 'product_id', 'path', 'stable_key', 'status', 'superseded_by', 'resolution_key', 'review_date', 'frontmatter',
+            'id', 'organisation_id', 'company_id', 'product_id', 'path', 'stable_key', 'type', 'status', 'superseded_by', 'resolution_key', 'review_date', 'frontmatter',
         ]);
         $canReadReports = app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope(
             $perimeter, BrainResourceRegistryService::READ,
@@ -56,6 +61,7 @@ final class BrainHealthService
             ...$this->missingSupersededBy($perimeter, $items),
             ...$this->duplicateResolutionKeys($items),
             ...$this->overdueReviews($items),
+            ...$this->invalidRejectedOptions($items),
         ];
 
         $counts = array_count_values(array_column($issues, 'code'));
@@ -251,6 +257,40 @@ final class BrainHealthService
                 'Review the entry and move review_date forward, or mark it deprecated.',
             ))
             ->all());
+    }
+
+    /**
+     * @param  Collection<int, Item>  $items
+     * @return list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
+     */
+    private function invalidRejectedOptions(Collection $items): array
+    {
+        $issues = [];
+        foreach ($items as $item) {
+            if (! array_key_exists(RejectedOptionData::FIELD, $item->frontmatter ?? [])) {
+                continue;
+            }
+
+            try {
+                RejectedOptionData::listFrom($item->frontmatter[RejectedOptionData::FIELD]);
+                $problem = $item->type === 'decision' ? null : 'Only decisions keep rejected options.';
+            } catch (InvalidArgumentException $exception) {
+                $problem = $exception->getMessage();
+            }
+
+            if ($problem !== null) {
+                $issues[] = $this->issue(
+                    self::CODE_INVALID_REJECTED_OPTIONS,
+                    'error',
+                    $item,
+                    $item->path,
+                    $problem.' The decision gives no rejected-option warnings until it is fixed.',
+                    'Give each option a key, option and reason within the limits of the format, then sync the source.',
+                );
+            }
+        }
+
+        return $issues;
     }
 
     private static function isInternalTarget(string $target): bool

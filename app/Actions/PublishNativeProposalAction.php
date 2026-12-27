@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Data\RejectedOptionData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -38,7 +39,7 @@ use Normalizer;
 final readonly class PublishNativeProposalAction
 {
     /** Native documents refuse general frontmatter. Only these fields are typed, checked and kept. */
-    private const array TYPED_FIELDS = ['summary'];
+    private const array TYPED_FIELDS = ['summary', RejectedOptionData::FIELD];
 
     public function __construct(
         private MarkdownStructureParser $markdown,
@@ -46,6 +47,7 @@ final readonly class PublishNativeProposalAction
         private PublishVaultSnapshotAction $snapshots,
         private IndexNativeItemSectionsAction $index,
         private ActivityEventLoggerService $activity,
+        private IndexRejectedOptionsAction $rejectedOptions,
     ) {}
 
     public function execute(Proposal $proposal, Source $source, ?Item $current, ?string $reviewerId = null, ?string $note = null, ApiKey|User|null $directActor = null, ?string $lessonReviewHash = null, ?PerimeterData $reviewerPerimeter = null, ?bool $isLessonRemovingCheck = null): Proposal
@@ -78,7 +80,7 @@ final readonly class PublishNativeProposalAction
         $generation = $base === null ? 1 : (int) $base->getRawOriginal('revision_generation') + 1;
         $body = $isDelete ? null : $this->body($proposal, $base, $target);
         $structure = $body === null || $lesson !== null ? [] : $this->markdown->parse($body, $proposal->path)['sections'];
-        $typedFields = $this->typedFields($classification, $current, $target);
+        $typedFields = $this->typedFields($proposal->frontmatter_changes, $current, $target);
         $item = $current ?? new Item;
 
         if ($current === null) {
@@ -118,6 +120,7 @@ final readonly class PublishNativeProposalAction
         }
 
         $this->index->execute($item, $structure);
+        $this->rejectedOptions->execute($item);
 
         $revision = $this->recordRevision($proposal, $item, $body, $generation, $target);
         if ($isDelete) {
@@ -166,21 +169,22 @@ final readonly class PublishNativeProposalAction
     }
 
     /**
-     * The typed fields a native document keeps as its frontmatter. A create takes them from the validated
-     * proposal, an edit keeps the current ones and a restore copies those of the revision it restores.
+     * The typed fields a native document keeps as its frontmatter. An edit keeps the current ones and replaces
+     * those the validated proposal sets, where an empty list clears one. A restore copies the restored revision.
      *
-     * @param  array<string, mixed>|null  $classification
+     * @param  array<string, mixed>|null  $changes
      * @return array<string, mixed>
      */
-    private function typedFields(?array $classification, ?Item $current, ?ItemRevision $target): array
+    private function typedFields(?array $changes, ?Item $current, ?ItemRevision $target): array
     {
-        $fields = match (true) {
-            $target !== null => json_decode((string) ($target->metadata['item']['frontmatter'] ?? 'null'), true, flags: JSON_THROW_ON_ERROR),
-            $classification !== null => $classification,
-            default => $current?->frontmatter,
-        };
+        $fields = $target !== null
+            ? json_decode((string) ($target->metadata['item']['frontmatter'] ?? 'null'), true, flags: JSON_THROW_ON_ERROR)
+            : [...($current->frontmatter ?? []), ...($changes ?? [])];
 
-        return Arr::only(is_array($fields) ? $fields : [], self::TYPED_FIELDS);
+        return array_filter(
+            Arr::only(is_array($fields) ? $fields : [], self::TYPED_FIELDS),
+            static fn (mixed $value): bool => $value !== null && $value !== [],
+        );
     }
 
     private function base(Proposal $proposal, ?Item $item): ItemRevision

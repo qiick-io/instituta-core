@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Brain\Data\RejectedOptionData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -101,7 +102,13 @@ class Item extends Model
 
     protected $attributes = ['trust_level' => 'untrusted', 'personal_data_consent_id' => null];
 
-    /** Stored frontmatter without the tags the sync derives. Text without them comes back byte for byte. */
+    /**
+     * Frontmatter keys that lesson approvals and pinned evidence ignore: the tags the sync derives, and the
+     * rejected options a decision gains later, so that recording old options keeps the lessons that depend on it.
+     */
+    public const array UNSIGNED_FRONTMATTER_KEYS = [self::TAGS_KEY, RejectedOptionData::FIELD];
+
+    /** Stored frontmatter without the unsigned keys. Text without them comes back byte for byte. */
     public static function authoredFrontmatter(?string $frontmatter): ?string
     {
         // The sync stores frontmatter without fields as null, so nothing left after the removal is null too.
@@ -109,10 +116,10 @@ class Item extends Model
             return null;
         }
         $fields = json_decode($frontmatter, true, flags: JSON_THROW_ON_ERROR);
-        if (! array_key_exists(self::TAGS_KEY, $fields)) {
+        if (array_intersect_key($fields, array_flip(self::UNSIGNED_FRONTMATTER_KEYS)) === []) {
             return $frontmatter;
         }
-        unset($fields[self::TAGS_KEY]);
+        $fields = array_diff_key($fields, array_flip(self::UNSIGNED_FRONTMATTER_KEYS));
 
         return $fields === [] ? null : json_encode($fields, JSON_THROW_ON_ERROR);
     }
