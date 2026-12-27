@@ -1206,3 +1206,14 @@ it('does not let covered lessons use up the recall limit of a reader', function 
     }
     endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
 });
+
+it('keeps the native step for a readable lesson when the key has no Git source and an area limit', function (): void {
+    [$lesson] = readyLesson();
+    // Every area the lesson and its cases use: the lesson stays readable, but the area limit excludes the lesson folder.
+    $areas = Item::query()->where('organisation_id', $this->organisation->id)->distinct()->pluck('area')->filter()->values()->all();
+    $key = readyKey($this->principal, ['scopeType' => ScopeTypeEnum::Organisation, 'scopeId' => $this->organisation->id, 'areas' => $areas]);
+
+    $brief = endingReviews(['rule_brief_for' => $lesson->proposal_id], $key)['rule_brief'];
+
+    expect($brief['targets'])->toHaveCount(1)->and($brief['targets'][0]['kind'])->toBe('native');
+});

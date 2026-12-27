@@ -1710,6 +1710,8 @@
                 "agent": "Agent",
                 "service": "Service"
             },
+            "fieldSummaryKept": "Summary, kept",
+            "fieldSummaryRestored": "Summary, restored",
             "frontmatterHeading": "Metadata changes",
             "frontmatterRemoved": "removed",
             "risk": {
@@ -2157,6 +2159,9 @@
             "rotated": "API key rotated",
             "rule_export": {
                 "mcp_call": "Rule export tool called via MCP"
+            },
+            "rule_import": {
+                "mcp_call": "Rule import tool called via MCP"
             },
             "settings_updated": "Settings updated",
             "web_push": {

@@ -123,6 +123,7 @@ final class FilterableActivityEventsService
             'role-sync',
             'roles_synced',
             'rule_export.mcp_call',
+            'rule_import.mcp_call',
             'settings_updated',
             'source.mcp_call',
             'source.policy_applied',

@@ -38,7 +38,7 @@ final class InstitutaLessonDraftsCommand extends Command
         $settings->execute($product, [
             $signal->settingKey() => $state === 'on',
         ], null);
-        $this->info('Lesson drafts from '.$signal->value.' are '.$state.' for the product. Capture must be on too.');
+        $this->info('Lesson drafts from '.$signal->value.' are '.$state.' for the product. Capture must be on too: turn on Let agents propose lessons in Settings → Agent lessons.');
 
         return self::SUCCESS;
     }

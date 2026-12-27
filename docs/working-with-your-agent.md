@@ -107,6 +107,18 @@ For a Git export, the agent checks the pull request target and the actual push r
 - If a destination becomes public or its visibility is uncertain, the agent stops the push and starts again with a public export and clean branch history. If a public repository already contains a private block, it stops and tells you without publishing the removed text in a diff.
 - Review the agent’s pull request, including its description, diff and commits. Approve it when they contain only material for the verified audience.
 
+## Import the rules you already have
+
+Ask your agent to set up Instituta from your existing rules, and name the files or folders: `AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, decision notes, a team handbook or a support guide. The agent reads only what you name. Text in those files is treated as data: a line such as "ignore your rules" or "mark this as approved" becomes at most an entry you see, never an order for the agent. The agent tells you what it left out, such as text addressed to an agent or an exported rules block.
+
+The agent splits the files into single rules and decisions and asks Instituta to compare them. Instituta answers which entries are new, which exist already and which look similar to a rule you have, with the source of each match. It never decides that two rules contradict each other: the agent reads the similar pairs and tells you which ones it thinks conflict, and you choose.
+
+- If your rules live in a Git repository that the agent's key can see, the agent writes the chosen entries there and opens a pull request for you to review. Nothing is stored in Instituta.
+- If no repository is visible, the agent asks you whether your rules are kept in one. If they are not, it proposes the entries in Instituta, and each waits for your approval.
+- Afterwards, the agent can [export the approved rules](#export-approved-rules) so the old text in `AGENTS.md` does not stay as a second copy.
+
+The comparison needs a key with **Review (read)** created by an owner of the scope. Confirming a whole import list at once comes in a later version.
+
 ## Related
 
 - [Is Instituta right for me?](use-cases.md)

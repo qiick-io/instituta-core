@@ -114,10 +114,7 @@ final readonly class McpGapReviewService
      */
     public function detail(McpReviewActorData $actor, array $gapIds): array
     {
-        $gapReports = $this->visible($actor, $gapIds);
-        if ($gapReports->contains(static fn (GapReport $gapReport): bool => $gapReport->status !== GapReportStatusEnum::Open)) {
-            throw $this->notFound();
-        }
+        $gapReports = $this->visible($actor, $gapIds, isOpenRequired: true);
 
         $groups = $this->grouping->group($gapReports);
 
@@ -144,18 +141,21 @@ final readonly class McpGapReviewService
     }
 
     /**
-     * Every requested gap, or one refusal that does not say which is missing or hidden.
+     * Every requested gap, or one refusal that names the missing, hidden and, with $isOpenRequired, closed IDs without saying which case applies.
      *
      * @param  non-empty-list<string>  $gapIds
      * @return Collection<int, GapReport>
      *
      * @throws ContractException
      */
-    public function visible(McpReviewActorData $actor, array $gapIds): Collection
+    public function visible(McpReviewActorData $actor, array $gapIds, bool $isOpenRequired = false): Collection
     {
         $gapReports = $this->visibleToPerson($actor, $this->gapReports->findManyInPerimeter($actor->keyPerimeter, $gapIds));
+        $usable = $gapReports->filter(static fn (GapReport $gapReport): bool => ! $isOpenRequired || $gapReport->status === GapReportStatusEnum::Open)
+            ->map(static fn (GapReport $gapReport): string => $gapReport->id)->all();
+        $refused = array_values(array_diff($gapIds, $usable));
 
-        return $gapReports->count() === count($gapIds) ? $gapReports : throw $this->notFound();
+        return $refused === [] ? $gapReports : throw $this->notOpen($refused);
     }
 
     /**
@@ -171,9 +171,16 @@ final readonly class McpGapReviewService
             ->map(static fn (GapReport $gapReport): string => $gapReport->id)->all());
     }
 
-    private function notFound(): ContractException
+    /**
+     * Names only request UUIDs, with the same refusal for closed, hidden and unknown reports.
+     *
+     * @param  non-empty-list<string>  $gapIds
+     */
+    public function notOpen(array $gapIds): ContractException
     {
-        return new ContractException(ContractErrorCodeEnum::NotFound, 'A gap is not open in your perimeter. List them with instituta_gaps.');
+        $named = count($gapIds) === 1 ? 'Gap '.$gapIds[0].' is' : 'Gaps '.implode(', ', $gapIds).' are';
+
+        return new ContractException(ContractErrorCodeEnum::NotFound, $named.' not open in your perimeter. List them with instituta_gaps.');
     }
 
     /**
