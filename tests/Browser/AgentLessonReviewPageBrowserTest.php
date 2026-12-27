@@ -95,7 +95,7 @@ it('shows one lesson as a review screen before and after its approval', function
     $lesson = AgentLesson::query()->where('proposal_id', $proposal)->sole();
     $case = LessonEvidenceFixture::create($source, 'task-records/second-reply.md')['item_id'];
     DB::table('agent_lesson_outcomes')->insert([
-        'lesson_id' => $lesson->id, 'task_item_id' => $case, 'occurrence_key' => $case, 'outcome' => 'repeated', 'delivery' => 'not_delivered', 'recorded_on' => now('UTC')->toDateString(),
+        'lesson_id' => $lesson->id, 'task_item_id' => $case, 'outcome' => 'repeated', 'delivery' => 'not_delivered', 'recorded_on' => now('UTC')->toDateString(),
     ]);
     // As after a change of the rules the approval was bound to. Markup in a lesson is text to read, never markup of the page.
     $markup = 'Quote the <b>current</b> eligibility condition in the first paragraph.';

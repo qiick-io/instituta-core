@@ -95,8 +95,7 @@ final class CreateMigrationSchemaService
                         continue;
                     }
 
-                    // A later migration lets a lesson outcome stand on its context session, without a task record.
-                    $isNullable = $column->boolean('nullable') || $qualifiedName === 'agent_lesson_outcomes.task_item_id';
+                    $isNullable = $column->boolean('nullable');
 
                     if ($isNullable !== $liveColumn['nullable']) {
                         $problems[] = "Column [{$qualifiedName}] must be ".($isNullable ? 'nullable.' : 'non-nullable.');

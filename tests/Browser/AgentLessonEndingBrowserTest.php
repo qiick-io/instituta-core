@@ -70,10 +70,10 @@ it('counts a draft as a repeat and closes the lesson with a rule', function (str
         ->assertSessionHasNoErrors();
     $lesson = AgentLesson::query()->where('proposal_id', $published)->sole();
     DB::table('agent_lesson_outcomes')->insert(array_map(fn (string $case): array => [
-        'lesson_id' => $lesson->id, 'task_item_id' => $case, 'occurrence_key' => $case, 'outcome' => 'repeated', 'delivery' => 'not_delivered', 'recorded_on' => now('UTC')->toDateString(),
+        'lesson_id' => $lesson->id, 'task_item_id' => $case, 'outcome' => 'repeated', 'delivery' => 'not_delivered', 'recorded_on' => now('UTC')->toDateString(),
     ], array_slice($cases, 0, 2)));
     DB::table('agent_lesson_outcomes')->insert([
-        'lesson_id' => $lesson->id, 'task_item_id' => $cases[3], 'occurrence_key' => $cases[3], 'outcome' => 'helped', 'delivery' => 'delivered_before', 'recorded_on' => now('UTC')->toDateString(),
+        'lesson_id' => $lesson->id, 'task_item_id' => $cases[3], 'outcome' => 'helped', 'delivery' => 'delivered_before', 'recorded_on' => now('UTC')->toDateString(),
     ]);
     $draft = $propose('Quote the eligibility condition.', ['signal' => 'reopened_ticket', 'occurrence_ref' => $cases[2]]);
 
