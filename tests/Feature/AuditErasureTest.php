@@ -281,6 +281,8 @@ it('snapshots only verified contacts for the audit job', function (bool $hasVeri
 })->with([true, false]);
 
 it('uses audit relationships to select entries and removes only known identifiers from shared text', function (): void {
+    $this->allowSyntheticActivityEvents('linked note', 'unlinked note');
+
     $text = 'Zelda Quill (zeldaquill) at ZELDA.QUILL@EXAMPLE.COM from 203.0.113.9 for '.$this->person->public_id;
     activity()->causedBy($this->person)->performedOn($this->other)->event('linked note')->log($text);
     activity()->causedBy($this->other)->event('unlinked note')->log($text);
