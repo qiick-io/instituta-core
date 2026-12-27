@@ -146,6 +146,35 @@ final readonly class SearchQueryData
         return $matches;
     }
 
+    /**
+     * The distinct words matchNormalised() can match in this text, for the revision search index.
+     *
+     * @return list<string>
+     */
+    public static function words(string $text): array
+    {
+        return array_values(array_unique(preg_split('/ +/', trim(self::normalise($text)), flags: PREG_SPLIT_NO_EMPTY) ?: []));
+    }
+
+    /**
+     * Word prefixes that every match of these query features starts with. A phrase matches only
+     * where its first word is a whole word, so that word's prefix narrows enough.
+     *
+     * @param  list<string>  $terms
+     * @return list<string>
+     */
+    public static function wordPrefixes(array $terms): array
+    {
+        $prefixes = [];
+        foreach ($terms as $term) {
+            foreach (self::prefixVariants($term) as $variant) {
+                $prefixes[] = explode(' ', mb_convert_case($variant, MB_CASE_FOLD))[0];
+            }
+        }
+
+        return array_values(array_unique($prefixes));
+    }
+
     private static function normalise(string $text): string
     {
         return ' '.preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_convert_case($text, MB_CASE_FOLD));
