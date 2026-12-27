@@ -96,7 +96,7 @@ final readonly class AgentLessonMetricsService
 
         $data = [
             'outcomes' => $outcomes, 'deliveries' => $deliveries, 'tasks' => $tasks, 'endings' => $endings, 'ready_on' => $readyOn,
-            'countable' => $this->countableSessions($perimeter, $outcomes->flatten(1)),
+            'countable' => $this->countableSessions($perimeter, $outcomes->flatten(1), $lessons),
         ];
         [$current, $rows] = $this->window($lessons, $data, $period->from, $period->to);
         [$previous] = $this->window($lessons, $data, $period->previousFrom, $period->previousTo);
@@ -196,12 +196,14 @@ final readonly class AgentLessonMetricsService
     /**
      * Whether a repeat's own task is in the totals this reader's denominator holds: rolled up, and at a
      * visibility level the usage view lets the reader count. A repeat whose session was pruned keeps no link
-     * to its call: it counts only for a reader whose totals have no level filter, and only after the retention cutoff.
+     * to its call: it counts only for a reader whose totals have no level filter, after the retention cutoff,
+     * and once every task start of its product on that day is rolled up.
      *
      * @param  Collection<int, \stdClass>  $outcomes
+     * @param  Collection<int, AgentLesson>  $lessons
      * @return \Closure(\stdClass): bool
      */
-    private function countableSessions(PerimeterData $perimeter, Collection $outcomes): \Closure
+    private function countableSessions(PerimeterData $perimeter, Collection $outcomes, Collection $lessons): \Closure
     {
         $levels = array_column($this->usage->visibleLevels($perimeter), 'value');
         $isUnfiltered = in_array(VisibilityEnum::Restricted->value, $levels, true);
@@ -217,9 +219,15 @@ final readonly class AgentLessonMetricsService
         // A session pruned before the retention cutoff left its rollup long done. One gone sooner was invalidated,
         // and nothing proves its task reached the totals, so its repeat stays out.
         $retainedFrom = AgentSession::retentionCutoff()->toDateString();
+        $products = $lessons->pluck('product_id', 'id')->all();
+        // Without the session, its rollup is proven only when no task start of that product and day still waits.
+        $pendingDays = ! $isUnfiltered ? [] : DB::table('contract_calls')->where('is_task_start', true)->whereNull('rolled_up_at')
+            ->whereIn('target_product_id', array_values(array_unique($products)))
+            ->selectRaw('distinct target_product_id, date(called_at) as day')->get()
+            ->mapWithKeys(static fn (\stdClass $call): array => [$call->target_product_id.'|'.$call->day => true])->all();
 
         return static fn (\stdClass $row): bool => $row->agent_session_id === null
-            ? $isUnfiltered && (string) $row->counted_on < $retainedFrom
+            ? $isUnfiltered && (string) $row->counted_on < $retainedFrom && ! isset($pendingDays[($products[$row->lesson_id] ?? '').'|'.$row->counted_on])
             : isset($countable[$row->agent_session_id]);
     }
 

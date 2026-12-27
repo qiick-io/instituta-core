@@ -24,6 +24,7 @@ use App\Models\Activity;
 use App\Models\AgentLesson;
 use App\Models\Company;
 use App\Models\ContextFreeze;
+use App\Models\ContractCall;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\Organisation;
@@ -1032,6 +1033,15 @@ it('counts a repeat without a session only once its session aged out, and reads 
     expect(Arr::only($errors, ['count', 'counted', 'tasks']))->toBe(['count' => 2, 'counted' => 1, 'tasks' => 40])
         // The totals, the rollup marks and the repeats come from one transaction.
         ->and(collect($levels)->flatten()->unique()->all())->toBe([$outside + 1])->and(array_keys($levels))->toContain('brain_call_days', 'agent_lesson_outcomes');
+
+    // A task start of that product and day still waits for the totals: the old repeat cannot be proven and stays out.
+    $pending = ContractCall::factory()->create([
+        'organisation_id' => $this->organisation->id, 'scope_id' => $this->product->id, 'target_product_id' => $this->product->id,
+        'is_task_start' => true, 'called_at' => now('UTC')->subDays(40), 'rolled_up_at' => null,
+    ]);
+    expect(endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 90], $restricted)->json('result.structuredContent.current.repeat_errors.counted'))->toBe(0);
+    $pending->forceFill(['rolled_up_at' => now('UTC')])->save();
+    expect(endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 90], $restricted)->json('result.structuredContent.current.repeat_errors.counted'))->toBe(1);
 });
 
 it('counts as graduated only a lesson that met readiness before it ended', function (): void {
