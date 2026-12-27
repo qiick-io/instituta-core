@@ -32,6 +32,7 @@ use Illuminate\Support\Str;
 
 /** An account with a key held by an agent it owns, and one audit row per way a row can be theirs. */
 beforeEach(function (): void {
+    $this->allowSyntheticActivityEvents('legacy prompt', 'durable', 'agent', 'other', 'held');
     useSharedLockStore();
     $this->organisation = Organisation::factory()->create();
     $this->person = User::factory()->create(['first_name' => 'Zelda', 'last_name' => 'Quill', 'email' => 'zelda.quill@example.com', 'username' => 'zeldaquill']);
@@ -161,6 +162,7 @@ function longHistory(User $person): int
 }
 
 it('revokes access at once and leaves the activity to batches that resume after an interruption', function (): void {
+    $this->allowSyntheticActivityEvents('history');
     Queue::fake();
     DB::table('activity_log')->update(['retain_until' => null]);
     longHistory($this->person);
@@ -261,6 +263,7 @@ it('takes over an erasure that waited for a legal hold in the previous release',
 });
 
 it('shows a deleted person as erased on every surface until the job has finished', function (bool $isReadable): void {
+    $this->allowSyntheticActivityEvents('reviewed', 'nested', 'mine');
     Queue::fake();
     Log::spy();
     $viewer = User::factory()->create(['first_name' => 'Olive', 'last_name' => 'Owner']);

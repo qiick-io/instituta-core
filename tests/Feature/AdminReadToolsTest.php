@@ -374,6 +374,7 @@ it('applies the visibility limit of the key to activity, whatever its creator ma
 })->with(['internal', 'public']);
 
 it('never shows a proposal, gap, lesson or source event to a key with a visibility limit, whatever record it names', function (): void {
+    $this->allowSyntheticActivityEvents('an.event_added_later');
     Activity::query()->delete();
     // The production entry that names an API key instead of the proposal.
     app(ActivityEventLoggerService::class)->proposalAuthorityRefused($this->organisation->id, $this->principal->id, ApiKey::query()->sole());

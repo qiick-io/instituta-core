@@ -25,17 +25,6 @@ use App\Services\SourceRegistryService;
 use Illuminate\Support\Facades\File;
 use Inertia\Testing\AssertableInertia;
 use Qiick\Audit\Audit;
-use Tests\Support\ActivityEventLabelsTestTrait;
-
-pest()->use(ActivityEventLabelsTestTrait::class);
-
-beforeEach(function (): void {
-    $this->recordActivityEventsForLabelCheck();
-});
-
-afterEach(function (): void {
-    $this->assertRecordedActivityEventLabels();
-});
 
 beforeEach(function (): void {
     $this->withoutVite();

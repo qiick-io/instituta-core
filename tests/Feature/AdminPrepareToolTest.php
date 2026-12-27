@@ -269,6 +269,7 @@ it('refuses shorter retention from anyone but a super-admin', function (): void 
 });
 
 it('shortens retention once, with what the next purges would delete', function (): void {
+    $this->allowSyntheticActivityEvents('old');
     useSuperAdmin();
     $settings = app(SettingsRepositoryService::class);
     $settings->save(['activity_retention_days' => 730, 'activity_keep_latest' => 5000, 'activity_max_rows' => null]);
