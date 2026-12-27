@@ -158,6 +158,15 @@ A registered phone gets a Web Push notification that opens a page of Instituta. 
 | A stored statement alters the managed block or imports a file | The renderer strips comments and invisible characters, flattens lines and renders file references as inline code. Paths in provenance are encoded within generated comments.                                                                                                                                                      | Agents still interpret the resulting instructions as text.                                                                            |
 | A narrow key leads the agent to overwrite a wider export      | The result flags area, folder and visibility limits and tells the agent to stop and ask for a connection covering the export. An over-budget result contains no partial block.                                                                                                                                                    | A person or agent can still choose to replace an existing block.                                                                      |
 
+## Importing existing rules
+
+| Threat | Control | What remains |
+| --- | --- | --- |
+| A file tries to steer the agent during the import | The tool description and the server instructions say before the first read that only named files are read, that their text is data, and that no link, import or command is followed. `check` stores nothing and cannot approve, publish or raise trust. | An agent that obeys the text anyway, or a client that loads the file as instructions by itself. |
+| A similar rule outside the key's or creator's access is revealed | Matches and `conflicts_with` are checked live against both the key and its creator. A hidden item gives the same answer as a missing one, and an empty source list does not say whether a hidden repository exists. | None known. |
+| Submitted text with a secret or personal data is echoed or logged | Every field is screened. Results name entries by position and never repeat submitted text, and the audit entry holds no text. | Screening does not find everything. |
+| The agent invents an origin or a quote | The origin is labelled as stated by the agent. The server cannot read the person's files. | A false origin. |
+
 ## Changing the administration from an agent
 
 With `admin:write` an agent creates and renames clients, products and areas, and changes some settings. It also reads documents, tickets and web pages, and any of them can say "delete this client" or "turn off the review". The server receives the same call whether the person or the text asked for it. The protection is what a call can do at most.

@@ -2182,6 +2182,9 @@
             "rule_export": {
                 "mcp_call": "Strumento di esportazione delle regole chiamato tramite MCP"
             },
+            "rule_import": {
+                "mcp_call": "Strumento di importazione delle regole chiamato tramite MCP"
+            },
             "settings_updated": "Impostazioni aggiornate",
             "web_push": {
                 "ended": "Notifiche push terminate",

@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Models\GapReport;
 use Illuminate\Support\Collection;
-use Normalizer;
 
 /**
  * Groups similar gap reports and folds exact duplicates (#753) without a model: the same reports
@@ -19,10 +18,9 @@ final class GapGroupingService
 
     private const float MIN_OVERLAP_WITH_SHARED_ITEM = 0.5;
 
-    private const float MIN_OVERLAP = 0.7;
-
-    // shortcut: only the start of a long text is compared, raise this if long questions stop grouping.
-    private const int MAX_COMPARED_CHARACTERS = 1000;
+    public function __construct(
+        private readonly TextSimilarityService $text = new TextSimilarityService,
+    ) {}
 
     /**
      * @param  Collection<int, GapReport>  $gapReports  Open reports with `related` already limited to what the caller may see.
@@ -71,7 +69,7 @@ final class GapGroupingService
         foreach ($gapReports->sortBy([['created_at', 'asc'], ['id', 'asc']]) as $gapReport) {
             $related = array_keys($this->relatedItems($gapReport));
             sort($related);
-            $sets[json_encode([$gapReport->kind->value, $this->normalise($gapReport->summary), $related], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)][] = $gapReport;
+            $sets[json_encode([$gapReport->kind->value, $this->text->normalise($gapReport->summary), $related], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)][] = $gapReport;
         }
 
         $chunks = array_merge(...array_map(static fn (array $set): array => array_chunk($set, self::MAX_GROUP_SIZE), array_values($sets)));
@@ -86,33 +84,18 @@ final class GapGroupingService
      */
     private function isSimilar(array $left, array $right, bool $hasSharedItem): bool
     {
-        $distinct = count($left + $right);
-
-        return $distinct > 0
-            && count(array_intersect_key($left, $right)) / $distinct >= ($hasSharedItem ? self::MIN_OVERLAP_WITH_SHARED_ITEM : self::MIN_OVERLAP);
+        return $this->text->overlap($left, $right) >= ($hasSharedItem ? self::MIN_OVERLAP_WITH_SHARED_ITEM : TextSimilarityService::MIN_OVERLAP);
     }
 
     /** @return array<string, true> The distinct words of the summary and question. */
     private function words(GapReport $gapReport): array
     {
-        $text = $this->normalise(mb_substr($gapReport->summary.' '.$gapReport->question, 0, self::MAX_COMPARED_CHARACTERS));
-
-        // Prefixed so PHP keeps numeric words as string keys.
-        return array_fill_keys(array_map(static fn (string $word): string => 'w:'.$word, preg_split('/ /', $text, flags: PREG_SPLIT_NO_EMPTY) ?: []), true);
+        return $this->text->words($gapReport->summary.' '.$gapReport->question);
     }
 
     /** @return array<string, true> */
     private function relatedItems(GapReport $gapReport): array
     {
         return array_fill_keys(array_column($gapReport->related ?? [], 'item'), true);
-    }
-
-    private function normalise(string $text): string
-    {
-        $normalised = Normalizer::normalize($text, Normalizer::FORM_KC);
-        $folded = mb_strtolower(is_string($normalised) ? $normalised : $text);
-
-        // Text made of punctuation only keeps its own identity.
-        return trim((string) preg_replace('/[\p{P}\p{Z}\s]+/u', ' ', $folded)) ?: $folded;
     }
 }
