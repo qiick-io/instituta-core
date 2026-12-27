@@ -16,6 +16,8 @@ use App\Models\Principal;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use App\Services\SourceWritePressureService;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
@@ -181,4 +183,57 @@ it('pauses the backfill while the database is under write pressure', function ()
 
     Sleep::assertSleptTimes(1);
     expect(DB::table('revision_search_marks')->count())->toBe(ItemRevision::query()->count());
+});
+
+/** Fail the next word insert like MySQL does, with the content words in the formatted SQL. */
+function failNextWordInsert(int $mysqlError, string $message, string $sqlState = 'HY000'): void
+{
+    $hasFailed = false;
+    DB::listen(static function (QueryExecuted $query) use (&$hasFailed, $mysqlError, $message, $sqlState): void {
+        if ($hasFailed || ! str_contains($query->sql, 'revision_search_terms') || ! str_starts_with(strtolower($query->sql), 'insert')) {
+            return;
+        }
+
+        $hasFailed = true;
+        $pdo = new PDOException("SQLSTATE[$sqlState]: General error: $mysqlError $message");
+        $pdo->errorInfo = [$sqlState, $mysqlError, $message];
+
+        throw new QueryException($query->connectionName, $query->sql, $query->bindings, $pdo);
+    });
+}
+
+it('keeps a publication through a lock wait timeout on its words', function (): void {
+    File::put($this->brainPath.'/decisions/hosting.md', "---\ntitle: Hosting decision\narea: decisions\n---\n\n# Hosting decision\n\n## Why\n\nWe host the brain on wombat servers.\n");
+    failNextWordInsert(1205, 'Lock wait timeout exceeded; try restarting transaction');
+
+    app(SourceSyncService::class)->sync($this->source->fresh());
+
+    $revision = ItemRevision::query()->where('stable_key', 'decisions/hosting')->latest('id')->firstOrFail();
+    expect($this->source->fresh()->last_sync_report['reason'] ?? null)->toBeNull()
+        ->and($revision->getRawOriginal('metadata'))->toContain('wombat')
+        ->and(DB::table('revision_search_marks')->where('item_revision_id', $revision->id)->exists())->toBeFalse();
+});
+
+it('stores no SQL or content words when a deadlock fails the publication', function (): void {
+    File::put($this->brainPath.'/decisions/hosting.md', "---\ntitle: Hosting decision\narea: decisions\n---\n\n# Hosting decision\n\n## Why\n\nWe host the brain on wombat servers.\n");
+    failNextWordInsert(1213, 'Deadlock found when trying to get lock; try restarting transaction', '40001');
+
+    app(SourceSyncService::class)->sync($this->source->fresh());
+
+    $report = $this->source->fresh()->last_sync_report;
+    expect($report['reason'])->toBe('sync_failed')
+        ->and($report['message'])->toBe('The database could not publish this source.')
+        ->and(json_encode($report))->not->toContain('wombat')->not->toContain('revision_search_terms');
+});
+
+it('fails the backfill with the number of revisions it could not index', function (): void {
+    DB::table('revision_search_marks')->delete();
+    failNextWordInsert(1366, 'Incorrect string value');
+
+    $this->artisan('instituta:index-revision-search')
+        ->expectsOutputToContain('1 revisions are still not indexed')
+        ->assertFailed();
+
+    expect(DB::table('revision_search_marks')->count())->toBe(ItemRevision::query()->count() - 1);
+    $this->artisan('instituta:index-revision-search')->expectsOutputToContain('1 revisions indexed')->assertSuccessful();
 });

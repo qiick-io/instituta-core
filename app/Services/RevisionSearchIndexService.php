@@ -7,12 +7,14 @@ namespace App\Services;
 use App\Brain\Data\SearchQueryData;
 use App\Models\ItemRevision;
 use Closure;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Sleep;
+use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -35,17 +37,24 @@ final readonly class RevisionSearchIndexService
 
     private const int PRESSURE_PAUSE_SECONDS = 5;
 
+    private const int MYSQL_LOCK_WAIT_TIMEOUT = 1205;
+
+    /** Seconds the backfill waits for a row lock, so source removal and erasure are never held up for long. */
+    private const int BACKFILL_LOCK_WAIT_SECONDS = 5;
+
     public function __construct(private VaultSnapshotService $snapshots, private SourceWritePressureService $pressure) {}
 
     /**
      * Write the words and then the mark in one short transaction. Inside a publication it runs
      * in a savepoint, so a failure leaves the revision unmarked and the publication intact.
+     *
+     * @return bool Whether the revision is now marked complete.
      */
-    public function index(ItemRevision $revision): void
+    public function index(ItemRevision $revision): bool
     {
         $rows = $this->rows($revision);
         if ($rows === null) {
-            return;
+            return false;
         }
 
         try {
@@ -56,14 +65,32 @@ final readonly class RevisionSearchIndexService
 
                 DB::table('revision_search_marks')->insertOrIgnore(['item_revision_id' => $revision->id]);
             });
-        } catch (QueryException $exception) {
-            // A deadlock has already rolled back the caller's whole transaction, which must not continue.
-            if (DB::transactionLevel() > 0 && $this->causedByConcurrencyError($exception)) {
+
+            return true;
+        } catch (QueryException|DeadlockException $exception) {
+            // Laravel wraps concurrency errors of a nested transaction. A MySQL lock wait timeout undoes
+            // only its statement, so the caller can go on. A deadlock has rolled back the caller's whole
+            // transaction, which must not continue.
+            if (DB::transactionLevel() > 0 && $this->causedByConcurrencyError($exception) && ! self::isLockWaitTimeout($exception)) {
                 throw $exception;
             }
 
             report($exception);
+
+            return false;
         }
+    }
+
+    /** True for a MySQL lock wait timeout (error 1205), also when wrapped. */
+    private static function isLockWaitTimeout(Throwable $exception): bool
+    {
+        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            if ($current instanceof PDOException && ($current->errorInfo[1] ?? null) === self::MYSQL_LOCK_WAIT_TIMEOUT) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -100,19 +127,19 @@ final readonly class RevisionSearchIndexService
      * MySQL is under write pressure.
      *
      * @param  (Closure(int): void)|null  $progress
+     * @return array{indexed: int, remaining: int} Remaining revisions stay unmarked and are scanned.
      */
-    public function backfill(?Closure $progress = null): int
+    public function backfill(?Closure $progress = null): array
     {
-        return $this->withBackfillLock(function () use ($progress): int {
+        return $this->withBackfillLock(function () use ($progress): array {
             $indexed = 0;
             $after = null;
             while (true) {
-                $ids = DB::table('item_revisions')->useWritePdo()
-                    ->whereNotExists(fn (Builder $mark): Builder => $mark->from('revision_search_marks')->whereColumn('revision_search_marks.item_revision_id', 'item_revisions.id'))
-                    ->when($after !== null, fn (Builder $query): Builder => $query->where('id', '>', $after))
+                $ids = $this->unmarked()->when($after !== null, fn (Builder $query): Builder => $query->where('id', '>', $after))
                     ->orderBy('id')->limit(self::BACKFILL_BATCH_SIZE)->pluck('id')->all();
                 if ($ids === []) {
-                    return $indexed;
+                    // Revisions deleted meanwhile are gone from this count, revisions that failed are not.
+                    return ['indexed' => $indexed, 'remaining' => $this->unmarked()->count()];
                 }
 
                 while ($this->pressure->isUnderPressure()) {
@@ -121,16 +148,23 @@ final readonly class RevisionSearchIndexService
 
                 $revisions = ItemRevision::query()->useWritePdo()->whereKey($ids)->orderBy('id')
                     ->get(['id', 'item_id', 'path', 'metadata', 'native_markdown', 'organisation_id', 'company_id', 'product_id', 'visibility']);
+                $batch = 0;
                 foreach ($revisions as $revision) {
-                    // A revision deleted meanwhile fails its foreign key and is skipped.
-                    $this->index($revision);
+                    // A revision deleted meanwhile fails its foreign key and is not counted.
+                    $batch += (int) $this->index($revision);
                 }
 
                 $after = (string) end($ids);
-                $indexed += $revisions->count();
-                $progress?->__invoke($revisions->count());
+                $indexed += $batch;
+                $progress?->__invoke($batch);
             }
         });
+    }
+
+    private function unmarked(): Builder
+    {
+        return DB::table('item_revisions')->useWritePdo()
+            ->whereNotExists(fn (Builder $mark): Builder => $mark->from('revision_search_marks')->whereColumn('revision_search_marks.item_revision_id', 'item_revisions.id'));
     }
 
     /** @return list<array{term: string, item_revision_id: string}>|null Null when the revision cannot be read. */
@@ -196,9 +230,15 @@ final readonly class RevisionSearchIndexService
             throw new RuntimeException('The revision search index is already being backfilled.');
         }
 
+        $previousWait = $connection->selectOne('SELECT @@SESSION.innodb_lock_wait_timeout AS seconds', [], false)->seconds ?? null;
+        $connection->statement('SET SESSION innodb_lock_wait_timeout = '.self::BACKFILL_LOCK_WAIT_SECONDS);
+
         try {
             return $work();
         } finally {
+            if (is_numeric($previousWait)) {
+                $connection->statement('SET SESSION innodb_lock_wait_timeout = '.(int) $previousWait);
+            }
             $connection->selectOne('SELECT RELEASE_LOCK(?)', [$name], false);
         }
     }

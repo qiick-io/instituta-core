@@ -16,8 +16,19 @@ final class IndexRevisionSearchCommand extends Command
 
     public function handle(RevisionSearchIndexService $index): int
     {
-        $total = $index->backfill(fn (int $count) => $this->line("Indexed {$count} revisions."));
-        $this->info("Revision search index complete: {$total} revisions indexed in this run.");
+        $total = 0;
+        ['indexed' => $indexed, 'remaining' => $remaining] = $index->backfill(function (int $count) use (&$total): void {
+            $total += $count;
+            $this->line("Indexed {$total} revisions.");
+        });
+
+        if ($remaining > 0) {
+            $this->error("Indexed {$indexed} revisions. {$remaining} revisions are still not indexed and pinned search scans them. Check the log and run the command again.");
+
+            return self::FAILURE;
+        }
+
+        $this->info("Revision search index complete: {$indexed} revisions indexed in this run.");
 
         return self::SUCCESS;
     }
