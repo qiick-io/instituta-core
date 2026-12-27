@@ -9,6 +9,8 @@ use App\Contracts\SearchIndexContract;
 use App\Data\ProductPolicyRankingData;
 use App\Models\Item;
 use App\Models\ItemSection;
+use Closure;
+use DateTimeInterface;
 use Illuminate\Support\Collection;
 
 /**
@@ -81,7 +83,7 @@ final class SearchHitHydratorService
      * @param  Collection<array-key, ItemSection>  $sections
      * @return list<SearchHit>
      */
-    private function poolHits(array $matches, Collection $items, Collection $sections, \DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking, ?int $wordCount): array
+    private function poolHits(array $matches, Collection $items, Collection $sections, DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking, ?int $wordCount): array
     {
         $trust = app(SourceTrustService::class);
         $hits = [];
@@ -111,28 +113,26 @@ final class SearchHitHydratorService
     }
 
     /** @return SearchHit */
-    public function hit(Item $item, ItemSection $section, string $trust, string $snippet, float $score, \DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking = null): array
+    public function hit(Item $item, ItemSection $section, string $trust, string $snippet, float $score, DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking = null): array
     {
-        $metadata = SectionRetrievalService::metadata($item, $section, $trust, $effectiveAt, $policyRanking?->productFor($item));
+        return $this->projector($item, $trust, $effectiveAt, $policyRanking)($section, $snippet, $score);
+    }
+
+    /**
+     * Prepare the item's shared policy, citation and mirror scope once for a scan of its sections.
+     *
+     * @return Closure(ItemSection, string, float): SearchHit
+     */
+    public function projector(Item $item, string $trust, DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking): Closure
+    {
+        $sectionPolicy = SectionRetrievalService::sectionPolicy($item, $trust, $effectiveAt, $policyRanking?->productFor($item));
+        $sectionMirror = SectionRetrievalService::sectionMirror($item, $trust);
         $isOverridden = isset($policyRanking?->overriddenItems[$item->id]);
-        if ($isOverridden) {
-            $metadata['authority'] = 'evidence';
-        }
+        $isPolicyNote = $trust === 'authoritative' && in_array($item->type, ['rule', 'decision', 'convention'], true);
+        $citation = $item->citation();
+        $visibility = $item->visibility;
 
-        if (! $isOverridden && $metadata['status'] === 'active') {
-            if ($metadata['authority'] === 'governing' && $section->token_estimate <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS) {
-                $score *= self::GOVERNING_RULE_WEIGHT;
-            } elseif ($trust === 'authoritative' && in_array($item->type, ['rule', 'decision', 'convention'], true)) {
-                $score *= self::POLICY_NOTE_WEIGHT;
-            }
-        }
-
-        $text = $section->getAttributes()['mirror_text'] ?? $section->markdown ?? $section->body ?? '';
-        if (is_string($text) && preg_match('/\A#{1,6} [^\r\n]+\z/', trim($text)) === 1) {
-            $score *= self::HEADING_ONLY_WEIGHT;
-        }
-
-        return [
+        $itemFields = [
             'id' => $item->id,
             'stable_key' => $item->stable_key,
             'title' => $item->title,
@@ -142,18 +142,45 @@ final class SearchHitHydratorService
             'product_id' => $item->product_id,
             'policy_scope' => SectionRetrievalService::policyScope($item),
             'overridden_for_product' => $isOverridden,
-            ...$metadata,
-            'anchor' => $section->anchor,
-            'heading' => $section->heading,
-            'token_estimate' => $section->token_estimate,
-            'snippet' => $snippet,
-            'trust' => $trust,
-            'score' => round($score, 6),
-            'citation' => $item->citation($section->anchor),
-            '_visibility' => $item->visibility,
-            '_navigation' => $this->isNavigation($section->heading, $text),
-            '_mirror' => SectionRetrievalService::mirror($item, $section, $trust, $metadata),
         ];
+
+        return function (ItemSection $section, string $snippet, float $score) use ($sectionPolicy, $sectionMirror, $isOverridden, $isPolicyNote, $citation, $visibility, $itemFields, $trust): array {
+            $anchor = $section->anchor;
+            $heading = $section->heading;
+            $tokens = $section->token_estimate;
+            $metadata = $sectionPolicy($anchor);
+            if ($isOverridden) {
+                $metadata['authority'] = 'evidence';
+            }
+
+            if (! $isOverridden && $metadata['status'] === 'active') {
+                if ($metadata['authority'] === 'governing' && $tokens <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS) {
+                    $score *= self::GOVERNING_RULE_WEIGHT;
+                } elseif ($isPolicyNote) {
+                    $score *= self::POLICY_NOTE_WEIGHT;
+                }
+            }
+
+            $text = $section->getAttributes()['mirror_text'] ?? $section->markdown ?? $section->body ?? '';
+            if (is_string($text) && preg_match('/\A#{1,6} [^\r\n]+\z/', trim($text)) === 1) {
+                $score *= self::HEADING_ONLY_WEIGHT;
+            }
+
+            return [
+                ...$itemFields,
+                ...$metadata,
+                'anchor' => $anchor,
+                'heading' => $heading,
+                'token_estimate' => $tokens,
+                'snippet' => $snippet,
+                'trust' => $trust,
+                'score' => round($score, 6),
+                'citation' => [...$citation, 'section' => $anchor],
+                '_visibility' => $visibility,
+                '_navigation' => $this->isNavigation($heading, $text),
+                '_mirror' => $sectionMirror($section, $metadata),
+            ];
+        };
     }
 
     /**

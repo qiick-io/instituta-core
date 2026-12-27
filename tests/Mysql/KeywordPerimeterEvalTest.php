@@ -168,8 +168,14 @@ it('keeps a longer full-coverage section ahead of a full shortlist of short part
 
 it('finds the SSO step-up answer in live and pinned context with over 2048 candidate postings', function (): void {
     [$source, $key] = mysqlKeywordEvalScope();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative]);
     $notes = Item::factory()->for($source)->create(['title' => 'MFA rollout notes']);
-    $policy = Item::factory()->for($source)->create(['title' => 'Identity assurance']);
+    $policy = Item::factory()->for($source)->create([
+        'title' => 'Identity assurance',
+        'trust_level' => TrustLevelEnum::Authoritative,
+        'type' => 'rule',
+        'severity' => 'must',
+    ]);
     $sections = app(SearchIndexWriterService::class);
     // Four common words each hit the per-term cap before the distinctive probes are read.
     $sections->batchSections($notes->id, fn () => ItemSection::factory()->for($notes)->count(600)
@@ -206,8 +212,20 @@ it('finds the SSO step-up answer in live and pinned context with over 2048 candi
     ])->assertOk()->assertJsonPath('result.isError', false);
 
     $live = $context($arguments)->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
+
+    $snapshotSearches = 0;
+    DB::listen(static function (QueryExecuted $query) use (&$snapshotSearches): void {
+        if (str_contains($query->sql, 'brain_scoped_item_revisions')
+            && ! str_contains($query->sql, 'current_source_trust_level')
+            && ! str_contains($query->sql, 'order by CASE WHEN product_id IS NOT NULL THEN 0')) {
+            $snapshotSearches++;
+        }
+    });
+
     $context([...$arguments, 'session' => $live->json('result.structuredContent.session')])
-        ->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
+        ->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up')
+        ->assertJsonPath('result.structuredContent.rules.0.item', $policy->id);
+    expect($snapshotSearches)->toBe(1);
 });
 
 it('keeps the same member results when restricted postings overflow the term limit', function (): void {

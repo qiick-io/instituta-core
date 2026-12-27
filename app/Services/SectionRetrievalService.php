@@ -9,9 +9,15 @@ use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\MarkdownStructureParser;
 use App\Models\Item;
 use App\Models\ItemSection;
+use Closure;
 use DateTimeInterface;
 
-/** Reads retrieval policy from indexed frontmatter without changing source trust or authorization. */
+/**
+ * Reads retrieval policy from indexed frontmatter without changing source trust or authorization.
+ *
+ * @phpstan-type SectionPolicy array{status: string, superseded_by: string|null, authority: 'governing'|'evidence'}
+ * @phpstan-type SectionMirror array{mirror: string, canonical: string, is_generated: bool}
+ */
 final class SectionRetrievalService
 {
     public const int SHORT_SECTION_MAX_TOKENS = 500;
@@ -19,8 +25,18 @@ final class SectionRetrievalService
     /** Leave very large candidate bodies in the database and use their existing text hash. */
     public const int MIRROR_TEXT_LIMIT = 65536;
 
-    /** @return array{status: string, superseded_by: string|null, authority: 'governing'|'evidence'} */
+    /** @return SectionPolicy */
     public static function metadata(Item $item, ItemSection $section, string $trust, DateTimeInterface $effectiveAt, ?string $productId = null): array
+    {
+        return self::sectionPolicy($item, $trust, $effectiveAt, $productId)($section->anchor);
+    }
+
+    /**
+     * Read the item's declarations and eligibility once for all its matching sections.
+     *
+     * @return Closure(string): SectionPolicy
+     */
+    public static function sectionPolicy(Item $item, string $trust, DateTimeInterface $effectiveAt, ?string $productId): Closure
     {
         $itemStatus = $item->status;
         $itemDeclaration = $item->frontmatter ?? [];
@@ -30,18 +46,21 @@ final class SectionRetrievalService
         }
 
         $sections = $itemDeclaration['sections'] ?? null;
-        $declaration = is_array($sections) ? ($sections[$section->anchor] ?? null) : null;
-        $sectionStatus = is_array($declaration) ? self::sectionStatus($declaration) : null;
-        $successor = is_array($declaration) ? ($declaration['superseded_by'] ?? null) : null;
-        $status = $itemStatus->isCurrent() ? ($sectionStatus ?? $itemStatus) : $itemStatus;
+        $itemSuccessor = $item->superseded_by ?? null;
+        $canGovern = $itemStatus->isCurrent() && self::canGovern($item, $trust, $effectiveAt, $productId);
 
-        $canGovern = $status->isCurrent() && self::canGovern($item, $trust, $effectiveAt, $productId);
+        return static function (string $anchor) use ($sections, $itemStatus, $itemSuccessor, $canGovern): array {
+            $declaration = is_array($sections) ? ($sections[$anchor] ?? null) : null;
+            $sectionStatus = is_array($declaration) ? self::sectionStatus($declaration) : null;
+            $successor = is_array($declaration) ? ($declaration['superseded_by'] ?? null) : null;
+            $status = $itemStatus->isCurrent() ? ($sectionStatus ?? $itemStatus) : $itemStatus;
 
-        return [
-            'status' => $status->value,
-            'superseded_by' => is_string($successor) && trim($successor) !== '' ? trim($successor) : ($item->superseded_by ?? null),
-            'authority' => $canGovern ? 'governing' : 'evidence',
-        ];
+            return [
+                'status' => $status->value,
+                'superseded_by' => is_string($successor) && trim($successor) !== '' ? trim($successor) : $itemSuccessor,
+                'authority' => $status->isCurrent() && $canGovern ? 'governing' : 'evidence',
+            ];
+        };
     }
 
     /** @param  array<mixed>  $declaration */
@@ -156,28 +175,33 @@ final class SectionRetrievalService
      * default equality only collapses within one source. A declared canonical key joins copies
      * across sources after both have been authorized and checked against their current trust.
      *
-     * @param  array{status: string, superseded_by: string|null, authority: string}  $metadata
-     * @return array{mirror: string, canonical: string, is_generated: bool}
+     * @return Closure(ItemSection, SectionPolicy): SectionMirror
      */
-    public static function mirror(Item $item, ItemSection $section, string $trust, array $metadata): array
+    public static function sectionMirror(Item $item, string $trust): Closure
     {
         $canonical = self::canonicalKey($item);
-        $attributes = $section->getAttributes();
-        $text = array_key_exists('mirror_text', $attributes) ? $attributes['mirror_text'] : ($section->markdown ?? $section->body);
-        $fingerprint = is_string($text)
-            ? hash('sha256', trim(preg_replace('/^[ \t]*<!--.*?-->[ \t]*(?:\R|$)/ms', '', $text) ?? $text))
-            : $section->embedding_input_hash;
+        $sourceId = $item->source_id;
+        $isGenerated = $canonical !== $item->stable_key || str_starts_with($item->path, 'docs/agents/');
         $scope = [
             $item->organisation_id, $item->company_id, $item->product_id, $item->visibility->value, $item->area, self::declaredProduct($item),
             $trust, $item->type, $item->applies_to ?? null, ($item->effective_date ?? null)?->toDateString(),
-            ($item->severity ?? null)?->value, $metadata, $section->heading, $fingerprint,
+            ($item->severity ?? null)?->value,
         ];
 
-        return [
-            'mirror' => hash('sha256', serialize([$item->source_id, ...$scope])),
-            'canonical' => hash('sha256', serialize([$canonical, ...$scope])),
-            'is_generated' => $canonical !== $item->stable_key || str_starts_with($item->path, 'docs/agents/'),
-        ];
+        return static function (ItemSection $section, array $metadata) use ($scope, $sourceId, $canonical, $isGenerated): array {
+            $attributes = $section->getAttributes();
+            $text = array_key_exists('mirror_text', $attributes) ? $attributes['mirror_text'] : ($section->markdown ?? $section->body);
+            $fingerprint = is_string($text)
+                ? hash('sha256', trim(preg_replace('/^[ \t]*<!--.*?-->[ \t]*(?:\R|$)/ms', '', $text) ?? $text))
+                : $section->embedding_input_hash;
+            $sectionScope = [...$scope, $metadata, $section->heading, $fingerprint];
+
+            return [
+                'mirror' => hash('sha256', serialize([$sourceId, ...$sectionScope])),
+                'canonical' => hash('sha256', serialize([$canonical, ...$sectionScope])),
+                'is_generated' => $isGenerated,
+            ];
+        };
     }
 
     private static function canonicalKey(Item $item): string
