@@ -611,7 +611,7 @@ it('forgets the address when the set expires or the person is erased', function 
     expect(app(ForgetAdminChangeDetailsAction::class)->execute())->toBe(1)->and(ReviewDecisionEntry::query()->whereNotNull('payload')->count())->toBe(0);
 });
 
-it('matches email-linked records only by verified email during account deletion', function (bool $hasVerifiedEmail): void {
+it('clears password resets and uses only verified email for invitation cleanup during account deletion', function (bool $hasVerifiedEmail): void {
     useSharedLockStore();
     $email = 'invitee@example.test';
     $setId = prepareChange('invite_user', ['email' => $email, 'roles' => ['reader']])['decision_set_id'];
@@ -632,7 +632,7 @@ it('matches email-linked records only by verified email during account deletion'
     $shouldKeepEmailMatches = ! $hasVerifiedEmail;
     expect(OrganisationInvitation::query()->whereKey($invitation->id)->exists())->toBe($shouldKeepEmailMatches)
         ->and(ReviewDecisionEntry::query()->where('review_decision_set_id', $setId)->exists())->toBe($shouldKeepEmailMatches)
-        ->and(DB::table('password_reset_tokens')->where('email', $email)->exists())->toBe($shouldKeepEmailMatches);
+        ->and(DB::table('password_reset_tokens')->where('email', $email)->exists())->toBeFalse();
 })->with(['verified email' => true, 'unverified email' => false]);
 
 it('works in the organisation of the set when the browser is in another one', function (): void {

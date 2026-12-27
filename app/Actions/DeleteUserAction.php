@@ -80,9 +80,8 @@ class DeleteUserAction
         DB::table('sessions')->where('user_id', $user->id)->delete();
         DB::table('web_push_subscriptions')->where('user_id', $user->id)->delete();
         DB::table('user_recovery_code_generations')->where('user_id', $user->id)->delete();
-        if ($verifiedEmail !== null) {
-            DB::table('password_reset_tokens')->where('email', $verifiedEmail)->delete();
-        }
+        // Reset tokens belong to the account that holds this unique email.
+        DB::table('password_reset_tokens')->where('email', $user->email)->delete();
         $user->passkeys()->delete();
         app(EraseUserInvitationsAction::class)->execute($user, $verifiedEmail);
         DB::table('notifications')
