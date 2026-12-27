@@ -1935,6 +1935,7 @@
         }
     },
     "activity": {
+        "unknownEvent": "Unknown event",
         "title": "Activity",
         "description": "Audit log for this organisation. Entries older than {{days}} days are pruned, except the latest and protected ones.",
         "tabs": {
@@ -1994,10 +1995,12 @@
                 "lifted": "Freeze lifted"
             },
             "offboarding": {
-                "erased": "Client erased"
+                "erased": "Client erased",
+                "exported": "Client data exported"
             },
             "principal": {
-                "expired": "Principal expired"
+                "expired": "Principal expired",
+                "deactivated": "Access identity deactivated"
             },
             "product": {
                 "created": "Product created",
@@ -2013,7 +2016,12 @@
             "proposal": {
                 "accepted": "Proposal accepted",
                 "opened": "Proposal opened",
-                "rejected": "Proposal rejected"
+                "rejected": "Proposal rejected",
+                "authority_refused": "Proposal denied by publishing authority",
+                "materialisation_failed": "Proposal could not be applied",
+                "materialisation_retried": "Proposal application retried",
+                "published_directly": "Proposal published directly",
+                "withdrawn": "Proposal withdrawn"
             },
             "settings": {
                 "updated": "Settings updated"
@@ -2021,7 +2029,20 @@
             "source": {
                 "added": "Source added",
                 "synced": "Source synced",
-                "scanner_skip": "Files skipped"
+                "scanner_skip": "Files skipped",
+                "disclosure_changed": "Source visibility changed",
+                "mcp_call": "Source tool called via MCP",
+                "moved": "Source moved",
+                "personal_data_changed": "Source personal data setting changed",
+                "policy_applied": "Source policy applied",
+                "policy_rejected": "Source policy change rejected",
+                "policy_requested": "Source policy change requested",
+                "reconnected": "Source reconnected",
+                "removed": "Source removed",
+                "skipped_folders_purged": "Items from skipped folders removed",
+                "sync_failed": "Source sync failed",
+                "trust_changed": "Source trust level changed",
+                "trust_lowered": "Source trust level lowered"
             },
             "two_factor": {
                 "disabled": "2FA disabled",
@@ -2030,7 +2051,93 @@
             "gap": {
                 "reported": "Gap reported",
                 "dismissed": "Gap dismissed",
-                "converted": "Gap proposed"
+                "converted": "Gap proposed",
+                "mcp_call": "Gap tool called via MCP"
+            },
+            "activate-registry": "Access policy activated",
+            "activity_exported": "Activity log exported",
+            "activity_purged": "Activity log purged",
+            "admin": {
+                "changes_confirmed": "Administrative changes confirmed",
+                "mcp_call": "Administration tool called via MCP"
+            },
+            "ai_assistant_disabled": "In-app assistant disabled",
+            "ai_assistant_enabled": "In-app assistant enabled",
+            "ai_prompt": "AI prompt",
+            "ai_response": "AI response",
+            "anonymised": "Activity anonymised",
+            "area": {
+                "created": "Area created",
+                "updated": "Area updated"
+            },
+            "brain_access_synced": "Brain access updated",
+            "browser_sessions_revoked": "Browser sessions signed out",
+            "bypass": "Access check bypassed",
+            "create": "Access granted",
+            "erase": "Access records erased",
+            "erasure": {
+                "completed": "Account erasure completed"
+            },
+            "group-delete": "Group deleted",
+            "group-force-delete": "Group permanently deleted",
+            "group-grant-removal": "Group access removed",
+            "group-member-removal": "Group member removed",
+            "group-membership": "Group member added",
+            "group-restore": "Group restored",
+            "group-role-sync": "Group roles updated",
+            "groups_synced": "Groups updated",
+            "identity_confirmation": "Identity confirmation",
+            "mcp_cimd_disabled": "MCP client metadata documents disabled",
+            "mcp_cimd_enabled": "MCP client metadata documents enabled",
+            "mcp_oauth_disabled": "MCP OAuth connections disabled",
+            "mcp_oauth_enabled": "MCP OAuth connections enabled",
+            "members_synced": "Group members updated",
+            "native": {
+                "publishing_rule_updated": "Publishing rule updated"
+            },
+            "oauth_cimd_credentials_revoked": "MCP client metadata credentials revoked",
+            "oauth_client_blocked": "OAuth client blocked",
+            "oauth_client_organisation_reassigned": "OAuth client moved to another organisation",
+            "oauth_consent_approved": "OAuth consent granted",
+            "oauth_consent_denied": "OAuth consent denied",
+            "oauth_grant": {
+                "replacements_linked": "Replacement OAuth grants linked"
+            },
+            "oauth_grant_revoked": "OAuth grant revoked",
+            "oauth_redirect_host_blocked": "OAuth redirect host blocked",
+            "oauth_redirect_host_unblocked": "OAuth redirect host unblocked",
+            "oauth_refresh_token_reused": "OAuth refresh token reuse detected",
+            "organisation_invitation_accepted": "Organisation invitation accepted",
+            "organisation_invitation_created": "Organisation invitation sent",
+            "organisation_invitation_resent": "Organisation invitation resent",
+            "organisation_invitation_revoked": "Organisation invitation revoked",
+            "organisation_settings_deleted": "Organisation settings deleted",
+            "permissions_synced": "Permissions updated",
+            "personal_data": {
+                "exported": "Personal data exported"
+            },
+            "principal-activation": "Access identity activated",
+            "prune": "Expired access removed",
+            "review": {
+                "decisions_cancelled": "Review decisions cancelled",
+                "decisions_confirmed": "Review decisions confirmed",
+                "decisions_notified": "Review decision notification sent",
+                "mcp_call": "Review tool called via MCP"
+            },
+            "revoke": "Access revoked",
+            "revoked": "API key revoked",
+            "role-sync": "Roles updated",
+            "roles_synced": "Roles updated",
+            "rotated": "API key rotated",
+            "rule_export": {
+                "mcp_call": "Rule export tool called via MCP"
+            },
+            "settings_updated": "Settings updated",
+            "web_push": {
+                "ended": "Push notifications ended",
+                "keys_rotated": "Push notification keys replaced",
+                "moved": "Push notifications moved to another account",
+                "registered": "Device registered for push notifications"
             }
         },
         "logs": {
@@ -2043,6 +2150,13 @@
             "source": {
                 "scanner_skip_one": "Skipped {{count}} file",
                 "scanner_skip_other": "Skipped {{count}} files"
+            },
+            "identity_confirmation": "An identity confirmation event was recorded.",
+            "review": {
+                "mcp_call": "A review tool was called through MCP.",
+                "decisions_confirmed": "The prepared review decisions were confirmed.",
+                "decisions_notified": "A notification was sent for the prepared review decisions.",
+                "decisions_cancelled": "The prepared review decisions were cancelled."
             }
         },
         "exportHint": "Exports at most {{limit}} matching rows.",

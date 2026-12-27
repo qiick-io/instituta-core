@@ -24,6 +24,7 @@ use App\Services\SettingsRepositoryService;
 use App\Services\SourceRegistryService;
 use Illuminate\Support\Facades\File;
 use Inertia\Testing\AssertableInertia;
+use Qiick\Audit\Audit;
 
 beforeEach(function (): void {
     $this->withoutVite();
@@ -479,3 +480,15 @@ it('writes activity csv exports that hold no formula for a reader with any separ
             ->and(array_column($rows, array_search('description', $rows[0], true)))->toContain("'=1+1", 'Mozilla\\",=1+1,"');
     }
 })->with(['comma' => ',', 'semicolon' => ';', 'tab' => "\t"]);
+
+it('logs a package erasure proof with a translated event type', function (): void {
+    $entry = activity()->event('updated')->log('Audit label fixture');
+
+    expect($entry)->not->toBeNull();
+
+    $entry->getConnection()->transaction(fn () => Audit::recordErasure([$entry->public_id]));
+
+    $proofEvent = Activity::query()->where('is_erasure_record', true)->sole()->event;
+
+    expect($this->recordedActivityEvents)->toHaveKey($proofEvent);
+});

@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\DB;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Resources\ResourceRoleWriteContextService;
 use Spatie\Permission\Contracts\Role;
+use Tests\Support\ActivityEventLabelsTestTrait;
 use Tests\Support\ConnectorSchemaGuardService;
 use Tests\Support\TruncatesCommittedRowsTrait;
 use Tests\TestCase;
@@ -41,8 +42,9 @@ use Tests\TestCase;
 */
 
 pest()->extend(TestCase::class)
-    ->use(RefreshDatabase::class)
+    ->use(RefreshDatabase::class, ActivityEventLabelsTestTrait::class)
     ->beforeEach(function (): void {
+        $this->recordActivityEventsForLabelCheck();
         $this->withoutVite();
         config(['instituta.ingest.local_source_roots' => [
             base_path('tests/Unit/Brain/Fixtures'), storage_path('framework/testing'), database_path('demo'),
@@ -55,6 +57,8 @@ pest()->extend(TestCase::class)
         if ($this->app->bound(ConnectorSchemaGuardService::class)) {
             $this->app->make(ConnectorSchemaGuardService::class)->finish();
         }
+
+        $this->assertRecordedActivityEventLabels();
     })
     ->in('Feature');
 

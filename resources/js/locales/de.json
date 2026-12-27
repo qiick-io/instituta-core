@@ -1935,6 +1935,7 @@
         }
     },
     "activity": {
+        "unknownEvent": "Unbekanntes Ereignis",
         "title": "Aktivität",
         "description": "Audit-Protokoll dieser Organisation. Einträge älter als {{days}} Tage werden bereinigt, außer den neuesten und geschützten.",
         "tabs": {
@@ -1994,10 +1995,12 @@
                 "lifted": "Freeze aufgehoben"
             },
             "offboarding": {
-                "erased": "Kunde gelöscht"
+                "erased": "Kunde gelöscht",
+                "exported": "Kundendaten exportiert"
             },
             "principal": {
-                "expired": "Principal abgelaufen"
+                "expired": "Principal abgelaufen",
+                "deactivated": "Zugriffsidentität deaktiviert"
             },
             "product": {
                 "created": "Produkt angelegt",
@@ -2013,7 +2016,12 @@
             "proposal": {
                 "accepted": "Vorschlag angenommen",
                 "opened": "Vorschlag eröffnet",
-                "rejected": "Vorschlag abgelehnt"
+                "rejected": "Vorschlag abgelehnt",
+                "authority_refused": "Vorschlag wegen fehlender Veröffentlichungsberechtigung abgelehnt",
+                "materialisation_failed": "Vorschlag konnte nicht angewendet werden",
+                "materialisation_retried": "Anwendung des Vorschlags erneut versucht",
+                "published_directly": "Vorschlag direkt veröffentlicht",
+                "withdrawn": "Vorschlag zurückgezogen"
             },
             "settings": {
                 "updated": "Einstellungen geändert"
@@ -2021,7 +2029,20 @@
             "source": {
                 "added": "Quelle hinzugefügt",
                 "synced": "Quelle synchronisiert",
-                "scanner_skip": "Dateien übersprungen"
+                "scanner_skip": "Dateien übersprungen",
+                "disclosure_changed": "Sichtbarkeit der Quelle geändert",
+                "mcp_call": "Quellenwerkzeug über MCP aufgerufen",
+                "moved": "Quelle verschoben",
+                "personal_data_changed": "Einstellung für personenbezogene Daten der Quelle geändert",
+                "policy_applied": "Quellenrichtlinie angewendet",
+                "policy_rejected": "Änderung der Quellenrichtlinie abgelehnt",
+                "policy_requested": "Änderung der Quellenrichtlinie angefordert",
+                "reconnected": "Quelle erneut verbunden",
+                "removed": "Quelle entfernt",
+                "skipped_folders_purged": "Einträge aus übersprungenen Ordnern entfernt",
+                "sync_failed": "Synchronisierung der Quelle fehlgeschlagen",
+                "trust_changed": "Vertrauensstufe der Quelle geändert",
+                "trust_lowered": "Vertrauensstufe der Quelle gesenkt"
             },
             "two_factor": {
                 "disabled": "2FA deaktiviert",
@@ -2030,7 +2051,93 @@
             "gap": {
                 "reported": "Lücke gemeldet",
                 "dismissed": "Lücke verworfen",
-                "converted": "Lücke vorgeschlagen"
+                "converted": "Lücke vorgeschlagen",
+                "mcp_call": "Lückenwerkzeug über MCP aufgerufen"
+            },
+            "activate-registry": "Zugriffsrichtlinie aktiviert",
+            "activity_exported": "Aktivitätsprotokoll exportiert",
+            "activity_purged": "Aktivitätsprotokoll bereinigt",
+            "admin": {
+                "changes_confirmed": "Administrative Änderungen bestätigt",
+                "mcp_call": "Verwaltungswerkzeug über MCP aufgerufen"
+            },
+            "ai_assistant_disabled": "Integrierter Assistent deaktiviert",
+            "ai_assistant_enabled": "Integrierter Assistent aktiviert",
+            "ai_prompt": "KI-Prompt",
+            "ai_response": "KI-Antwort",
+            "anonymised": "Aktivität anonymisiert",
+            "area": {
+                "created": "Bereich erstellt",
+                "updated": "Bereich aktualisiert"
+            },
+            "brain_access_synced": "Brain-Zugriff aktualisiert",
+            "browser_sessions_revoked": "Browsersitzungen abgemeldet",
+            "bypass": "Zugriffsprüfung umgangen",
+            "create": "Zugriff gewährt",
+            "erase": "Zugriffsdatensätze gelöscht",
+            "erasure": {
+                "completed": "Kontolöschung abgeschlossen"
+            },
+            "group-delete": "Gruppe gelöscht",
+            "group-force-delete": "Gruppe endgültig gelöscht",
+            "group-grant-removal": "Gruppenzugriff entfernt",
+            "group-member-removal": "Gruppenmitglied entfernt",
+            "group-membership": "Gruppenmitglied hinzugefügt",
+            "group-restore": "Gruppe wiederhergestellt",
+            "group-role-sync": "Gruppenrollen aktualisiert",
+            "groups_synced": "Gruppen aktualisiert",
+            "identity_confirmation": "Identitätsbestätigung",
+            "mcp_cimd_disabled": "Metadatendokumente für MCP-Clients deaktiviert",
+            "mcp_cimd_enabled": "Metadatendokumente für MCP-Clients aktiviert",
+            "mcp_oauth_disabled": "MCP-OAuth-Verbindungen deaktiviert",
+            "mcp_oauth_enabled": "MCP-OAuth-Verbindungen aktiviert",
+            "members_synced": "Gruppenmitglieder aktualisiert",
+            "native": {
+                "publishing_rule_updated": "Veröffentlichungsregel aktualisiert"
+            },
+            "oauth_cimd_credentials_revoked": "Zugangsdaten aus MCP-Client-Metadatendokumenten widerrufen",
+            "oauth_client_blocked": "OAuth-Client gesperrt",
+            "oauth_client_organisation_reassigned": "OAuth-Client einer anderen Organisation zugewiesen",
+            "oauth_consent_approved": "OAuth-Einwilligung erteilt",
+            "oauth_consent_denied": "OAuth-Einwilligung verweigert",
+            "oauth_grant": {
+                "replacements_linked": "Ersatzberechtigungen für OAuth verknüpft"
+            },
+            "oauth_grant_revoked": "OAuth-Berechtigung widerrufen",
+            "oauth_redirect_host_blocked": "OAuth-Weiterleitungshost gesperrt",
+            "oauth_redirect_host_unblocked": "OAuth-Weiterleitungshost entsperrt",
+            "oauth_refresh_token_reused": "Wiederverwendung eines OAuth-Aktualisierungstokens erkannt",
+            "organisation_invitation_accepted": "Organisationseinladung angenommen",
+            "organisation_invitation_created": "Organisationseinladung gesendet",
+            "organisation_invitation_resent": "Organisationseinladung erneut gesendet",
+            "organisation_invitation_revoked": "Organisationseinladung widerrufen",
+            "organisation_settings_deleted": "Organisationseinstellungen gelöscht",
+            "permissions_synced": "Berechtigungen aktualisiert",
+            "personal_data": {
+                "exported": "Personenbezogene Daten exportiert"
+            },
+            "principal-activation": "Zugriffsidentität aktiviert",
+            "prune": "Abgelaufene Zugriffsrechte entfernt",
+            "review": {
+                "decisions_cancelled": "Prüfentscheidungen abgebrochen",
+                "decisions_confirmed": "Prüfentscheidungen bestätigt",
+                "decisions_notified": "Benachrichtigung zu Prüfentscheidungen gesendet",
+                "mcp_call": "Prüfwerkzeug über MCP aufgerufen"
+            },
+            "revoke": "Zugriff widerrufen",
+            "revoked": "API-Schlüssel widerrufen",
+            "role-sync": "Rollen aktualisiert",
+            "roles_synced": "Rollen aktualisiert",
+            "rotated": "API-Schlüssel ersetzt",
+            "rule_export": {
+                "mcp_call": "Regelexportwerkzeug über MCP aufgerufen"
+            },
+            "settings_updated": "Einstellungen aktualisiert",
+            "web_push": {
+                "ended": "Push-Benachrichtigungen beendet",
+                "keys_rotated": "Push-Benachrichtigungsschlüssel ersetzt",
+                "moved": "Push-Benachrichtigungen zu einem anderen Konto verschoben",
+                "registered": "Gerät für Push-Benachrichtigungen registriert"
             }
         },
         "logs": {
@@ -2043,6 +2150,13 @@
             "source": {
                 "scanner_skip_one": "{{count}} Datei übersprungen",
                 "scanner_skip_other": "{{count}} Dateien übersprungen"
+            },
+            "identity_confirmation": "Ein Ereignis zur Identitätsbestätigung wurde protokolliert.",
+            "review": {
+                "mcp_call": "Ein Prüfwerkzeug wurde über MCP aufgerufen.",
+                "decisions_confirmed": "Die vorbereiteten Prüfentscheidungen wurden bestätigt.",
+                "decisions_notified": "Eine Benachrichtigung zu den vorbereiteten Prüfentscheidungen wurde gesendet.",
+                "decisions_cancelled": "Die vorbereiteten Prüfentscheidungen wurden abgebrochen."
             }
         },
         "exportHint": "Exportiert höchstens {{limit}} passende Zeilen.",
