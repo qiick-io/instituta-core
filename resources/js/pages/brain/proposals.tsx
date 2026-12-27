@@ -47,6 +47,12 @@ import { ReviewTabs } from '@/components/brain/review-tabs';
 import { index as reviewIndex } from '@/routes/review';
 
 const MAX_BULK_LESSONS = 100;
+const CLEAR_LESSON_FILTERS = {
+    product_id: null,
+    activity_type: null,
+    signal: null,
+    max_age_days: null,
+};
 
 type ProposalRow = {
     id: string;
@@ -122,6 +128,84 @@ function useBulkDecisions(proposalIds: string[]): FilterBarBulkAction[] {
     ];
 }
 
+/** Keeps filter changes in the URL and discards a selection when the query changes. */
+function useProposalFilters({
+    lessonQueue,
+    statusFilter,
+    typeFilter,
+    riskFilter,
+    onResetSelection,
+}: Pick<Props, 'lessonQueue' | 'statusFilter' | 'typeFilter' | 'riskFilter'> & {
+    onResetSelection: () => void;
+}) {
+    const { t } = useTranslation();
+    const searchFromUrl =
+        typeof window === 'undefined'
+            ? ''
+            : (new URLSearchParams(window.location.search).get('search') ?? '');
+    const [search, setSearch] = useState(searchFromUrl);
+    const visit = useFilterBarVisit({ onSuccess: onResetSelection });
+
+    const statusFilters = proposalFilterDefinitions(
+        lessonQueue,
+        statusFilter,
+        t,
+    );
+
+    const applyFilterValues = (next: FilterValues): void => {
+        const params = filterValuesToParams(statusFilters, next);
+
+        visit({
+            ...CLEAR_LESSON_FILTERS,
+            risk: null,
+            ...params,
+            ...(params.type === 'lesson' && !params.status
+                ? {}
+                : CLEAR_LESSON_FILTERS),
+            lesson_cursor: null,
+            cursor: null,
+        });
+    };
+
+    const onDebouncedSearch = useCallback(
+        (value: string): void => {
+            visit({ search: value || null, lesson_cursor: null, cursor: null });
+        },
+        [visit],
+    );
+
+    useDebouncedServerSearch(search, searchFromUrl, onDebouncedSearch);
+
+    const clearFilters = (): void => {
+        setSearch('');
+        visit({
+            ...CLEAR_LESSON_FILTERS,
+            search: null,
+            status: null,
+            type: null,
+            risk: null,
+            lesson_cursor: null,
+            cursor: null,
+        });
+    };
+
+    // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
+    const hasActiveFilters =
+        search.trim() !== '' ||
+        statusFilter !== 'open' ||
+        typeFilter !== 'all' ||
+        riskFilter !== null;
+
+    return {
+        search,
+        setSearch,
+        statusFilters,
+        applyFilterValues,
+        clearFilters,
+        hasActiveFilters,
+    };
+}
+
 /**
  * Write proposals index: status filter, DataTable, row opens the detail page.
  */
@@ -145,14 +229,20 @@ export default function BrainProposals({
 }: Props) {
     const { t } = useTranslation();
     const { errors } = usePage().props;
-    const searchFromUrl =
-        typeof window === 'undefined'
-            ? ''
-            : (new URLSearchParams(window.location.search).get('search') ?? '');
-    const [search, setSearch] = useState(searchFromUrl);
     const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-    const visit = useFilterBarVisit({
-        onSuccess: () => setRowSelection({}),
+    const {
+        search,
+        setSearch,
+        statusFilters,
+        applyFilterValues,
+        clearFilters,
+        hasActiveFilters,
+    } = useProposalFilters({
+        lessonQueue,
+        statusFilter,
+        typeFilter,
+        riskFilter,
+        onResetSelection: () => setRowSelection({}),
     });
     const canSelect = canDecide && statusFilter === 'open';
     const isLessonQueue = !!lessonQueue;
@@ -176,71 +266,6 @@ export default function BrainProposals({
 
     const layoutProps = { breadcrumbs };
 
-    const statusFilters = proposalFilterDefinitions(
-        lessonQueue,
-        statusFilter,
-        t,
-    );
-
-    const applyFilterValues = (next: FilterValues): void => {
-        const params = filterValuesToParams(statusFilters, next);
-
-        visit({
-            status: params.status ?? null,
-            type: params.type ?? null,
-            risk: params.risk ?? null,
-            product_id:
-                params.type === 'lesson' && !params.status
-                    ? (params.product_id ?? null)
-                    : null,
-            activity_type:
-                params.type === 'lesson' && !params.status
-                    ? (params.activity_type ?? null)
-                    : null,
-            signal:
-                params.type === 'lesson' && !params.status
-                    ? (params.signal ?? null)
-                    : null,
-            max_age_days:
-                params.type === 'lesson' && !params.status
-                    ? (params.max_age_days ?? null)
-                    : null,
-            lesson_cursor: null,
-            cursor: null,
-        });
-    };
-
-    const onDebouncedSearch = useCallback(
-        (value: string): void => {
-            visit({ search: value || null, lesson_cursor: null, cursor: null });
-        },
-        [visit],
-    );
-
-    useDebouncedServerSearch(search, searchFromUrl, onDebouncedSearch);
-
-    const clearFilters = (): void => {
-        setSearch('');
-        visit({
-            search: null,
-            status: null,
-            type: null,
-            risk: null,
-            product_id: null,
-            activity_type: null,
-            signal: null,
-            max_age_days: null,
-            lesson_cursor: null,
-            cursor: null,
-        });
-    };
-
-    // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
-    const hasActiveFilters =
-        search.trim() !== '' ||
-        statusFilter !== 'open' ||
-        typeFilter !== 'all' ||
-        riskFilter !== null;
     const isListEmpty = proposals.length === 0;
     // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
     const isFirstUse = proposals.length === 0 && !hasActiveFilters;
