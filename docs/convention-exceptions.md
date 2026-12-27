@@ -14,6 +14,6 @@ Instituta Core follows the fleet conventions (`docs/agents/conventions.md`, `doc
 
 **Reason.** The production installation holds real data and is never reset. Folding the migrations would need a production reset, which would lose that data.
 
-**Recorded in.** `qiick-standards.json` → `divergences.C34`, and the list in `FoldedCreateMigrationsTest`. Decision: `knowledge/decisions/2026-12-27-instituta-additive-migrations` (the maintainer, 2026-12-27). Excubia App has the same exception for the same reason.
+**Recorded in.** `qiick-standards.json` → `divergences.C34`, and the list in `FoldedCreateMigrationsTest`. Decision: `knowledge/decisions/2026-12-27-instituta-1-0-scope` (the maintainer, 2026-12-27). Rule: `knowledge/rules/migrations/instituta-production-additive`. Excubia App has the same exception for the same reason.
 
 **Ends.** At the first stable tag the fleet freeze covers the same ground, and `migrations-frozen` enforces it. Until then no CI check blocks an in-place edit: review catches it.
