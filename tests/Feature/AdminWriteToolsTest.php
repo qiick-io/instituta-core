@@ -107,7 +107,8 @@ it('shows the write tools only with admin:write, which includes reading', functi
     }
 
     expect([...adminState(), 'principals' => null, 'resource_grants' => null])->toBe([...$before, 'principals' => null, 'resource_grants' => null])
-        ->and(adminToolNames())->toContain('instituta_admin', STRUCTURE, SETTINGS)
+        ->and(adminMcp('tools/list')->json('result.nextCursor'))->toBeNull()
+        ->and(adminToolNames())->toContain('instituta_admin', STRUCTURE, SETTINGS, 'instituta_admin_prepare')
         ->and(adminTool(['view' => 'structure'])['structure']['companies'])->toHaveCount(1);
     $tools = collect(adminMcp('tools/list')->json('result.tools'))->keyBy('name');
     expect($tools[STRUCTURE]['annotations'])->toMatchArray(['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => false])

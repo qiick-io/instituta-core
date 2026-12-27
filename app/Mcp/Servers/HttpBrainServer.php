@@ -76,6 +76,12 @@ class HttpBrainServer extends Server
 
     private ?JsonRpcException $toolProtocolError = null;
 
+    /**
+     * Laravel MCP paginates `tools/list` at 15. Several clients ignore `nextCursor`, so the
+     * admin write tools on the second page never appear. The package maximum is 50.
+     */
+    public int $defaultPaginationLength = 50;
+
     protected array $tools = [
         InstitutaContextTool::class,
         InstitutaExportTool::class,
