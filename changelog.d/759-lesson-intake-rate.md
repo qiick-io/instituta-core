@@ -4,4 +4,4 @@
 
 ### Upgrade notes
 
-- The three daily draft limit settings stay in storage and stop applying after the upgrade.
+- A data migration removes the stored rows of the three retired daily draft limit settings, so `settings:verify` passes after the upgrade.
