@@ -44,6 +44,7 @@ Only when the spec asks for one: REST under `/api/v1`, `*Resource` responses, a 
 
 ## Logging and audit
 
+- Every activity log event type has a label in every shipped locale, enforced by `ActivityEventLabelsTest` for the registry and by the runtime label guard across the Feature suite for events written by application and package code, including event names supplied through variables. Display a human-readable label for an unknown event and log the missing label.
 - Every domain model a user can change uses `app/Traits/LogsApplicationActivityTrait.php` (`spatie/laravel-activitylog`: all attributes, only dirty, never empty), excluding secrets (`password`, `two_factor_*`, `remember_token`, key hashes).
 - Log names: `default`, `auth`, `settings`, `ai`, plus one per domain area; `ip` and `user_agent` are added to every entry. The activity log is a page behind `can-show-activity-logs`.
 - Application logs go to the stock `config/logging.php` channels (`stack` → `single` / `daily`, `stderr` in Docker). No personal data or secrets in log messages.
