@@ -22,6 +22,7 @@ use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\UserGroupController;
 use App\Http\Controllers\Admin\UserGroupTrashController;
 use App\Http\Controllers\Admin\UserPasswordResetController;
+use App\Http\Middleware\ValidateUserGroupBulkActionMiddleware;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified'])->whereUuid(['invitation', 'user'])->group(function (): void {
@@ -108,6 +109,7 @@ Route::middleware(['auth', 'verified'])->whereUuid(['invitation', 'user'])->grou
 
     // The permission depends on the action: BulkUserGroupActionRequest checks it.
     Route::post('groups/bulk-actions', [UserGroupTrashController::class, 'bulkActions'])
+        ->middleware(ValidateUserGroupBulkActionMiddleware::class)
         ->name('groups.bulk-actions');
 
     Route::prefix('settings')->group(function (): void {

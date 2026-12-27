@@ -10,6 +10,8 @@ Adding a private repository asks once: confirming the first check of its token a
 
 A confirmation for the Security and Sessions pages can be reused for five minutes. Every sensitive action asks again when you submit it, and the confirmation only applies to what you submitted. Your form stays open while you confirm.
 
+Bulk group actions validate the selection format before requesting confirmation. The selection sends each group's public UUID. The instance super-admin group cannot be selected.
+
 ## Which method you can use
 
 When more than one method is eligible, the same dialog lists them as radio cards and preselects the first method the server returned. Choosing password or password with authenticator reveals those fields inline without moving focus off the radio group. A sole method is named in the dialog. **Continue** runs the selected method. Cancel stays available while a confirmation is pending.

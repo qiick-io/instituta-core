@@ -106,5 +106,6 @@
     "reject :count": ":count ablehnen",
     "dismiss :count": ":count verwerfen",
     ":count decision waits for you|:count decisions wait for you": ":count Entscheidung wartet auf dich|:count Entscheidungen warten auf dich",
+    "The instance super-admin group cannot be deleted or restored.": "Die Superadmin-Gruppe der Instanz kann weder gelöscht noch wiederhergestellt werden.",
     "Reference :reference.": "Referenz :reference."
 }

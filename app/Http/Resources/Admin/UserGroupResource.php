@@ -71,6 +71,7 @@ class UserGroupResource extends JsonResource
             'user_ids' => $this->whenLoaded('users', fn (): array => $group->users->pluck('public_id')->values()->all(), []),
             'role_ids' => $this->whenLoaded('roles', fn (): array => $group->roles->pluck('id')->values()->all(), []),
             'can_update' => Gate::allows('update', $group),
+            'is_instance' => $group->is_instance,
             'can_delete' => Gate::allows('delete', $group),
             'can_restore' => Gate::allows('restore', $group),
             'can_force_delete' => Gate::allows('forceDelete', $group),

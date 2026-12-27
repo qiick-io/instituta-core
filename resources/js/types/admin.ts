@@ -81,6 +81,7 @@ export type AdminGroupRow = {
         path_prefixes: string[];
     }[];
     can_update: boolean;
+    is_instance: boolean;
     can_delete: boolean;
     can_restore: boolean;
     can_force_delete: boolean;

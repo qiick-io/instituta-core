@@ -6,13 +6,14 @@ namespace App\Http\Requests\Admin;
 
 use App\Enums\PermissionEnum;
 use App\Models\User;
-use App\Rules\RecordIdRule;
+use App\Models\UserGroup;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\Authorization\RoleGrantService;
-use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Exists;
+use Illuminate\Validation\Rules\In;
 use Illuminate\Validation\Validator;
 use LogicException;
 use Qiick\Access\Contracts\TeamContextContract;
@@ -21,7 +22,8 @@ use Qiick\Access\Contracts\TeamContextContract;
  * Validates bulk delete, restore and permanent delete of user groups.
  *
  * The whole batch is rejected when it touches a group carrying a role the actor could not
- * grant (the same reach rule as UserGroupPolicy).
+ * grant (the same reach rule as UserGroupPolicy). Forms send the public UUID, as the other
+ * group routes do.
  *
  * Copied from externa-core.
  */
@@ -47,14 +49,27 @@ class BulkUserGroupActionRequest extends FormRequest
     }
 
     /**
-     * @return array<string, ValidationRule|array<mixed>|string>
+     * @return array<string, list<Exists|In|string>>
      */
     public function rules(): array
     {
+        $rules = self::inputRules();
+        $rules['ids.*'][] = $this->writableGroupRule();
+
+        return $rules;
+    }
+
+    /**
+     * The shape can be checked before step-up without looking up any group.
+     *
+     * @return array<string, list<In|string>>
+     */
+    public static function inputRules(): array
+    {
         return [
             'action' => ['required', 'string', Rule::in(self::ACTIONS)],
-            'ids' => ['required', 'array', 'min:1'],
-            'ids.*' => ['required', new RecordIdRule, $this->writableGroupRule()],
+            'ids' => ['required', 'array', 'list', 'min:1'],
+            'ids.*' => ['bail', 'required', 'uuid', 'distinct:ignore_case'],
         ];
     }
 
@@ -67,9 +82,12 @@ class BulkUserGroupActionRequest extends FormRequest
     {
         $actor = $this->user();
         $isSuperAdmin = $actor instanceof User && app(EffectivePermissionResolverService::class)->isSuperAdmin($actor);
-        $groups = Rule::exists('user_groups', 'id')->where('organisation_id', app(TeamContextContract::class)->currentId());
+        $organisationId = app(TeamContextContract::class)->currentId();
+        $groups = Rule::exists('user_groups', 'public_id');
 
-        return $isSuperAdmin ? $groups : $groups->where('is_instance', false);
+        return $isSuperAdmin
+            ? $groups->where(fn (Builder $query) => $query->where('organisation_id', $organisationId)->orWhere('is_instance', true))
+            : $groups->where('organisation_id', $organisationId)->where('is_instance', false);
     }
 
     /**
@@ -83,6 +101,12 @@ class BulkUserGroupActionRequest extends FormRequest
             }
 
             $actor = $this->user();
+            $groups = UserGroup::withTrashed()->whereIn('public_id', $this->array('ids'))->get();
+            if ($groups->contains(static fn (UserGroup $group): bool => $group->is_instance)) {
+                $validator->errors()->add('ids', __('The instance super-admin group cannot be deleted or restored.'));
+
+                return;
+            }
 
             if (! $actor instanceof User || ! app(RoleGrantService::class)->canGrantGroups($actor, $this->groupIds())) {
                 $validator->errors()->add('ids', __('You cannot change groups that carry roles you cannot grant.'));
@@ -91,12 +115,15 @@ class BulkUserGroupActionRequest extends FormRequest
     }
 
     /**
-     * The validated IDs, the same for the grant check and the action.
+     * The validated IDs as internal keys, the same for the grant check and the action.
      *
      * @return list<int>
      */
     public function groupIds(): array
     {
-        return RecordIdRule::parseList($this->array('ids')) ?? throw new LogicException('Group IDs are read only after validation.');
+        $publicIds = array_values(array_filter($this->array('ids'), is_string(...)));
+        $ids = UserGroup::withTrashed()->whereIn('public_id', $publicIds)->pluck('id')->all();
+
+        return $ids === [] ? throw new LogicException('Group IDs are read only after validation.') : array_values(array_map(intval(...), $ids));
     }
 }
