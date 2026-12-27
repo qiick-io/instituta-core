@@ -134,12 +134,14 @@ After you add a source, keep the scheduler and queue worker running so sync stay
 
 ## Uploading files
 
-In **Settings → Sources**, choose **Add source → Upload files** and drop Markdown (`.md`) or text (`.txt`) files, up to 10 at a time and 20 MB each. They go to the native store of the scope you are working in, so they follow its publishing rule: each file is saved at once or waits for review. Every file gets its own status, with a link to the saved document or to the proposal, or the reason it was not saved.
+In **Settings → Sources**, choose **Add source → Upload files** and drop Markdown (`.md`) or text (`.txt`) files, up to 10 at a time, each with at most 64 KB of text. They go to the native store of the scope you are working in, so they follow its publishing rule: each file is saved at once or waits for review. Every file gets its own status, with a link to the saved document or to the proposal, or the reason it was not saved.
 
 - Only the text is kept. The file itself is deleted right away.
 - Headings become sections that agents can cite. The file name becomes the title.
 - Agents use the text as **Evidence only**, also when the file claims to be a rule. Someone with trust permission can change that later.
-- The text goes through the same secret and personal-data checks as other native changes. A document longer than 64 KB of text must be split.
+- The text goes through the same secret and personal-data checks as other native changes. A longer document is refused, never cut: split it first.
+- If you switch to another client or product in another tab, files from the open page are refused instead of landing in the new scope. Reload the page.
+- Sending the same file again after a lost connection does not save it twice.
 - Instituta does not read PDF or Word files yet. Ask your connected AI to read the file and save its text: see [Save a PDF or Word file](working-with-your-agent.md#save-a-pdf-or-word-file).
 
 ## Reviewing changes

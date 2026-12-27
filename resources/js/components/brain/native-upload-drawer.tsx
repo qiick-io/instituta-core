@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { CircleAlert, CircleCheck, Clock, Upload } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { DragEvent } from 'react';
@@ -54,6 +54,8 @@ export function NativeUploadDrawer({
     replacement?: UploadReplacement;
 }) {
     const { t } = useTranslation();
+    // The scope this page shows: a switch in another tab makes the server refuse instead of moving the file.
+    const scopeId = usePage().props.instituta?.perimeter?.scope_id ?? '';
     const inputId = useId();
     const [entries, setEntries] = useState<UploadEntry[]>([]);
     const [skipped, setSkipped] = useState(0);
@@ -97,7 +99,12 @@ export function NativeUploadDrawer({
             }
 
             update(entry.id, { status: 'uploading' });
-            const result = await uploadDocument(file, replacement);
+            const result = await uploadDocument(
+                file,
+                entry.id,
+                scopeId,
+                replacement,
+            );
             update(
                 entry.id,
                 result.status === 'rejected'

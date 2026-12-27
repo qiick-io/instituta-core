@@ -3,9 +3,10 @@ import { store as documentsStore } from '@/routes/review/proposals/documents';
 
 /** Mirrors `UploadNativeDocumentAction`: the server checks again and has the last word. */
 export const UPLOAD_LIMITS = {
-    MAX_FILE_BYTES: 20 * 1024 * 1024,
     /** Every native document, uploaded or written, holds at most 64 KiB of Markdown. */
     MAX_TEXT_BYTES: 64 * 1024,
+    /** Room for 64 KiB of text with Windows line ends and a byte order mark. */
+    MAX_FILE_BYTES: 2 * 64 * 1024 + 3,
     MAX_FILES_PER_DROP: 10,
     EXTENSIONS: ['md', 'markdown', 'txt'],
     EXTRACT_WITH_AI: ['pdf', 'docx', 'doc', 'pptx', 'xlsx', 'odt', 'rtf'],
@@ -18,6 +19,8 @@ export type UploadReason =
     | 'text_too_long'
     | 'unreadable'
     | 'already_waiting'
+    | 'in_progress'
+    | 'scope_changed'
     | 'refused'
     | 'failed';
 
@@ -77,13 +80,21 @@ export async function precheckUpload(file: File): Promise<UploadReason | null> {
         : null;
 }
 
-/** Sends one file. Any answer other than a saved file or a known refusal reads as `failed`. */
+/**
+ * Sends one file. `requestId` stays the same for every attempt at this file, so the server saves it
+ * once; `scopeId` is the scope the page showed. Any other answer than a saved file or a known
+ * refusal reads as `failed`.
+ */
 export async function uploadDocument(
     file: File,
+    requestId: string,
+    scopeId: string,
     replacement?: UploadReplacement,
 ): Promise<UploadResult> {
     const body = new FormData();
     body.append('file', file);
+    body.append('request_id', requestId);
+    body.append('scope_id', scopeId);
     Object.entries(replacement ?? {}).forEach(([key, value]) =>
         body.append(key, value),
     );
