@@ -1,6 +1,6 @@
 # Organising your brain
 
-> **Working name.** "Instituta" is a working name pending legal clearance. This repository stays private; do not publish Packagist, GHCR, npm or a public domain until the maintainer says so.
+> **Working name.** "Instituta" is a working name and may still change until legal clearance. Do not publish Packagist, GHCR, npm or a public domain until the maintainer says so.
 
 How to place organisations, companies, products and sources so inheritance and perimeters stay clear. Grounded in [`SPEC.md`](SPEC.md) cases 1–8 and 10 (case 9 schema only) and the shipped tenancy model (`organisation` → `company` kind `own`|`client` → `product` with `inherits_from_parent`). For whether Instituta fits at all, start with [`use-cases.md`](use-cases.md).
 

@@ -1,6 +1,6 @@
 # Is Instituta right for me?
 
-> **Working name.** "Instituta" is a working name pending legal clearance. This repository stays private; do not publish Packagist, GHCR, npm or a public domain until the maintainer says so.
+> **Working name.** "Instituta" is a working name and may still change until legal clearance. Do not publish Packagist, GHCR, npm or a public domain until the maintainer says so.
 
 Short guide for people (and their agents) deciding whether Instituta fits. Product scope matches [`SPEC.md`](SPEC.md) cases 1–8 and 10; case 9 is schema only. How to structure a brain after you install: [`organising-your-brain.md`](organising-your-brain.md).
 
