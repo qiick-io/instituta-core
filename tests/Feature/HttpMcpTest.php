@@ -79,6 +79,35 @@ function mcpHttpCall(string $plainKey, string $method, array $parameters): TestR
         'jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters], [...mcpHeaders(), 'Authorization' => 'Bearer '.$plainKey]);
 }
 
+it('keeps indexed text out of user-role prompt messages', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $product = $seed['product'];
+    $item = Item::factory()->for($product)->create([
+        'organisation_id' => $seed['org']->id,
+        'company_id' => $product->company_id,
+        'source_id' => $seed['source']->id,
+        'resolution_key' => 'workshop.reference',
+        'summary' => 'Workshop reference marker',
+    ]);
+    ItemSection::factory()->for($item)->create(['markdown' => 'Workshop reference marker']);
+
+    foreach ([
+        'instituta_product_context' => ['product_id' => $product->id],
+        'instituta_propose_change' => ['item' => $item->id],
+    ] as $name => $arguments) {
+        $messages = mcpHttpCall($seed['plain'], 'prompts/get', ['name' => $name, 'arguments' => $arguments])
+            ->assertOk()->assertJsonPath('result.messages.0.role', 'user')->assertJsonPath('result.messages.1.role', 'assistant')
+            ->json('result.messages');
+        expect($messages[0]['content']['text'])->not->toContain('Workshop reference marker')
+            ->and($messages[1]['content']['text'])->toContain('Workshop reference marker', '"trust": "untrusted"');
+        if ($name === 'instituta_product_context') {
+            expect(json_decode($messages[1]['content']['text'], true, flags: JSON_THROW_ON_ERROR)['untrusted_references'][0]['authority'])
+                ->toBe('evidence');
+        }
+    }
+});
+
 it('discovers and validates product selectors without disclosing inaccessible products', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();

@@ -621,6 +621,7 @@ final class IndexedContractService
                 'policy_scope' => $productEntry['policy_scope'],
                 'overridden_for_product' => $productEntry['overridden_for_product'],
                 'trust' => $productEntry['trust'],
+                'authority' => $productEntry['authority'],
                 'citation' => $productEntry['citation'],
             ];
             $cost = TokenEstimator::forText((string) json_encode($oneLiner));
@@ -712,6 +713,19 @@ final class IndexedContractService
                 'token_estimate' => $section->token_estimate,
                 'citation' => $item->citation($section->anchor),
             ];
+        }
+
+        $revisionIds = array_values(array_unique(array_filter(array_map(
+            static fn (array $section): ?string => $section['citation']['revision_id'] ?? null,
+            $sections,
+        ))));
+        if ($revisionIds !== [] && $hitItems->first() !== null) {
+            $provenance = app(NativePublicationProvenanceService::class)->forRevisions($hitItems->first()->organisation_id, $revisionIds);
+            foreach ($sections as $index => $section) {
+                if (($provenance[$section['citation']['revision_id'] ?? ''] ?? null) === 'agent_unreviewed') {
+                    $sections[$index]['origin'] = 'agent_unreviewed';
+                }
+            }
         }
 
         $freeze = $this->freezeMeta($read->freeze);
@@ -2093,6 +2107,7 @@ final class IndexedContractService
                 'id' => $item->id,
                 'resolution_key' => $key,
                 'trust' => $trust,
+                'authority' => SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $productId) ? 'governing' : 'evidence',
                 ...($isAuthoritative ? ['severity' => $item->severity?->value] : []),
                 'applies_to' => $item->applies_to ?: (object) [],
                 'title' => $item->title,

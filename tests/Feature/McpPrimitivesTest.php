@@ -109,7 +109,7 @@ it('lists the prompts and resources on the HTTP server', function (): void {
 it('loads the resolved context of a product as a prompt', function (): void {
     HttpBrainServer::prompt(InstitutaProductContextPrompt::class, ['product_id' => $this->product->id])
         ->assertOk()
-        ->assertSee(["You are working on product {$this->product->id}", 'instituta_read', 'Resolved view:']);
+        ->assertSee(["You are working on product {$this->product->id}", 'instituta_read', 'authoritative_entries']);
 });
 
 it('prepares a change with the section markdown and version hashes', function (): void {

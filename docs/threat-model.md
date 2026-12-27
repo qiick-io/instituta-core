@@ -74,13 +74,17 @@ An outcome report takes identifiers and fixed values only, so it brings no untru
 
 Someone with the database and `APP_KEY` can still test whether a known user matches a hash. Erasing the user clears their hashes, and any hash that matches no remaining person.
 
+## Prompt data
+
+MCP prompts return indexed material in an assistant-role message. The in-app proposal writer receives the current document as a JSON string separate from the person’s request. These boundaries preserve provenance in the prompt. Model behavior still depends on the client and provider.
+
 ## Gap review by agents
 
 Anyone who can read may report a gap, so its summary, question and count are attacker-controlled. An owner's agent reads that text and holds a credential that can save drafts. The server therefore assumes that the agent may follow a hostile report.
 
 - **No decision or publication.** The gap tools cannot approve, reject, dismiss or publish. A draft waits for a signed-in reviewer even in Direct modes and with `brain-publish:write`. Four-eyes rules still count the key's creator as the author.
 - **No governing change.** Rules and decisions are refused as targets whatever their status, and drafts cannot carry frontmatter or a classification. The check runs again when a person accepts the draft, and on the repository file before a commit is written, because frontmatter alone can turn a note into a rule.
-- **Checked evidence.** Quotes are compared with the live section inside the transaction that stores the draft. An exact quote proves that the source contains those words. It does not prove that the draft reads them correctly, or that the source is true. An agent could publish an untrusted note and then cite it, so the reviewer sees each source and quote and must judge them.
+- **Checked evidence.** Quotes are compared with the live section inside the transaction that stores the draft. At least one cited item outside the target, task records and lessons must have current reference or authoritative trust. Acceptance and repository materialisation recheck that requirement. Reviewers see each citation's trust and publication method and judge how well the quoted words support the draft.
 - **No wider audience.** The server compares visibility and scope, including product inheritance and shared sources. It also reads the live grants: everyone whose area and folder limits reach the draft must reach each cited item.
 - **Derived text keeps its audience.** Instituta records which items a draft cites and keeps that record on the item it publishes. A person or credential reads the proposal, or the published item with its history, only when it can currently read every cited item and every source that item's own text came from. When an item gains a source, text drafted from it earlier inherits that source in the same transaction. Acceptance is refused if that would add more than 5,000 records. An API key narrowed below its owner's access therefore does not see the item at all. The rule covers search, reads, pinned sessions, changes, lists and proposals. It stays on an item that is edited later, because the server cannot tell which words came from a source. An item changed from a gap in a repository is limited from the moment of approval. Copying the text by hand into another item is outside this control.
 - **Bounded checks.** A draft stores its cited items and the sources they inherit, at most 100, so no read follows a chain. A list or search evaluates the newest 5,000 of these records in the organisation. It leaves out text with older ones and never assumes that it is readable. That text still opens by its exact ID, key or path, and so does a proposal by its ID. This applies to owners too.

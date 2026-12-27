@@ -58,7 +58,7 @@ beforeEach(function (): void {
     $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
     $this->native = app(ProvisionNativeSourceAction::class)->execute($this->organisation, $this->owner);
     $this->plain = gapKey();
-    $this->terms = gapDocument('terms.md', "# Terms\n\n## Refunds\n\nCustomers can ask for a refund within 30 days of delivery.");
+    $this->terms = gapDocument('terms.md', "# Terms\n\n## Refunds\n\nCustomers can ask for a refund within 30 days of delivery.", isReference: true);
     $this->organisation->forceFill(['native_publish_mode' => 'always_review'])->save();
 });
 

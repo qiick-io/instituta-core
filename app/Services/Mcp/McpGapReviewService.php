@@ -15,9 +15,11 @@ use App\Enums\ProposalStatusEnum;
 use App\Exceptions\ContractException;
 use App\Models\GapReport;
 use App\Models\GapTriage;
+use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Proposal;
 use App\Services\AgentLessonService;
+use App\Services\GapDraftPolicyService;
 use App\Services\GapGroupingService;
 use App\Services\GapReportQueryService;
 use App\Services\HybridSearchService;
@@ -285,6 +287,7 @@ final readonly class McpGapReviewService
         $hits = $this->contract->search($actor->keyPerimeter, $actor->key, trim(mb_substr($query, 0, self::MAX_QUERY_CHARACTERS)),
             limit: self::SEARCHED_CANDIDATES, mode: HybridSearchService::MODE_KEYWORD)['results'];
         $visibleItems = $this->access->visibleItemIds($actor, array_values(array_unique(array_column($hits, 'id'))));
+        $items = Item::query()->useWritePdo()->whereKey($visibleItems)->with('source')->get()->keyBy('id');
         $sections = ItemSection::query()->useWritePdo()->whereIn('item_id', $visibleItems)
             ->whereIn('anchor', array_values(array_filter(array_column($hits, 'anchor'), is_string(...))))
             ->get(['id', 'item_id', 'anchor', 'markdown'])
@@ -292,8 +295,9 @@ final readonly class McpGapReviewService
 
         $candidates = [];
         foreach ($hits as $hit) {
+            $item = $items->get($hit['id']);
             $sectionHash = ItemSection::hashOf($sections->get($hit['id'].'#'.$hit['anchor'])?->markdown);
-            if ($sectionHash === null || AgentLessonService::isReservedPath($hit['citation']['path'])) {
+            if ($item === null || $sectionHash === null || AgentLessonService::isReservedPath($hit['citation']['path'])) {
                 continue;
             }
 
@@ -306,6 +310,7 @@ final readonly class McpGapReviewService
                 'source_id' => $hit['citation']['source'],
                 'trust' => $hit['trust'],
                 'authority' => $hit['authority'],
+                'can_support_draft' => GapDraftPolicyService::canSupportDraft($item),
                 'citation' => $hit['citation'],
             ];
         }

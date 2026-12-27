@@ -38,7 +38,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Saves a cited draft for review, or what is missing, for gaps the agent worked on (#753). */
 #[Name('instituta_gap_resolve')]
-#[Description('Record what you found for up to 25 open gaps on one topic. outcome draft saves a change with 1 to 10 citations: every fact must come from a cited section, and each quote is checked word for word. The draft always waits for a signed-in reviewer and is never published by this tool. It cannot change rules, decisions, trust or frontmatter. outcome unanswered saves one line on what is missing and who could answer. Use it when no source answers or sources disagree. The gaps stay open. Needs brain-review:write, plus brain:write for a draft, and the person who created the key must own the scope. Ask the person before calling it. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
+#[Description('Record what you found for up to 25 open gaps on one topic. outcome draft saves a change with 1 to 10 citations: every fact must come from a cited section, and each quote is checked word for word. Include at least one reference or authoritative item outside the target, task records and lessons. The draft always waits for a signed-in reviewer and is never published by this tool. It cannot change rules, decisions, trust or frontmatter. outcome unanswered saves one line on what is missing and who could answer. Use it when no source answers or sources disagree. The gaps stay open. Needs brain-review:write, plus brain:write for a draft, and the person who created the key must own the scope. Ask the person before calling it. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]

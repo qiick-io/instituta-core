@@ -1697,6 +1697,13 @@
             "citationsHeading": "Zitierte Quellen",
             "citationsDescription": "Jedes Zitat stand beim Speichern des Entwurfs wortgleich im zitierten Abschnitt. Prüfe, ob es die Änderung belegt.",
             "citationChanged": "Seit dem Speichern des Entwurfs geändert",
+            "citationPublication": {
+                "agent_unreviewed": "Vom Agenten ohne Prüfung veröffentlicht",
+                "direct": "Direkt veröffentlicht",
+                "reviewed": "Nach Prüfung veröffentlicht",
+                "source_sync": "Aus einer Quelle synchronisiert",
+                "unknown": "Veröffentlichungsart unbekannt"
+            },
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",
             "diffTooLarge": "Die Datei ist zu groß für einen Vergleich hier; öffne den Branch oder Pull Request.",
             "diffLine": {
@@ -1739,6 +1746,7 @@
                 "governing": "Regel oder Entscheidung, die gilt",
                 "trust": {
                     "authoritative": "Maßgeblich",
+                    "reference": "Referenz",
                     "untrusted": "Nur als Beleg"
                 },
                 "reasons": "Grund für das Risiko",

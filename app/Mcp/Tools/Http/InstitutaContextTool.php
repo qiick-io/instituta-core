@@ -82,12 +82,14 @@ class InstitutaContextTool extends Tool
             ]))->required(),
             'resolved' => $schema->array()->items($schema->object([
                 'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
+                'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
             ]))->required(),
             'sections' => $schema->array()->items($schema->object([
                 'item' => $schema->string()->required(),
                 'anchor' => $schema->string()->required(),
                 'markdown' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
+                'origin' => $schema->string()->enum(['agent_unreviewed'])->description('Present for native content published directly by a credential.'),
                 'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
                 // JSON Schema intersects the type and enum constraints, so both must allow null.
                 'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
