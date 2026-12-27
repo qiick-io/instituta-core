@@ -42,6 +42,12 @@ Brain health checks for repeated keys within each product scope. A registered pr
 
 Visibility, source trust and credential grants still determine what can be read and used as a rule. Selecting an isolated product with an organisation or company credential can include fleet policy that the credential already covers. A product-only credential follows the configured inheritance boundary.
 
+### Options a decision rejected
+
+When a decision turns an option down, list it under `rejected_options` in the decision's frontmatter, with a short `key`, the `option` and the `reason` ([format](FORMAT.md#421-rejected-options)). Add `aliases` for other words or languages, and `reconsider_when` for what would reopen the question. If a later decision chooses the option after all, set `reopened_by` to it. Instituta does not read options from an "Alternatives" heading, because such lists also hold options kept for later. A list it cannot read shows up in **Brain health** as **Bad rejected options**. For a decision in the native store, an agent sends `rejected_options` with `instituta_propose` when it creates or edits the decision.
+
+Adding only `rejected_options` to a decision in Git keeps the approvals of lessons that depend on it. Any other change in the same commit ends them as before. Every edit of a native decision ends them, so set the options when you create it.
+
 ## Shared sources
 
 **Share across clients and products** (`is_shared`) makes a company-level source readable in the other companies and their inheriting products within the same organisation. Visibility, folder, credential and personal-data limits still apply. Products with **Inherit from parent** off stay isolated. Writes, export and ownership require their own permissions. Changing sharing requires `can-manage-source-disclosure` and is recorded in Activity.

@@ -731,6 +731,7 @@ paths:
                                                             missing_superseded_by,
                                                             duplicate_resolution_key,
                                                             review_overdue,
+                                                            invalid_rejected_options,
                                                         ]
                                                 severity:
                                                     type: string
@@ -1318,6 +1319,36 @@ components:
                     type: ['string', 'null']
                     maxLength: 1000
                     description: Native create of a rule or decision only. The statement agents receive instead of the first paragraph. Kept through edits and restores.
+                rejected_options:
+                    type: ['array', 'null']
+                    maxItems: 20
+                    description: Native decision only, on create or on an update with its body. The whole list replaces the stored one, and an empty list clears it. See FORMAT.md section 4.2.1.
+                    items:
+                        type: object
+                        required: [key, option, reason]
+                        additionalProperties: false
+                        properties:
+                            key:
+                                type: string
+                                maxLength: 64
+                            option:
+                                type: string
+                                maxLength: 200
+                            reason:
+                                type: string
+                                maxLength: 400
+                            reconsider_when:
+                                type: string
+                                maxLength: 200
+                            aliases:
+                                type: array
+                                maxItems: 10
+                                items:
+                                    type: string
+                                    maxLength: 200
+                            reopened_by:
+                                type: string
+                                maxLength: 255
         ProposalSummary:
             type: object
             properties:

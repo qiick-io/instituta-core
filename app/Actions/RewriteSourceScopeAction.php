@@ -33,6 +33,7 @@ final readonly class RewriteSourceScopeAction
         'item_sections' => 'item_id',
         'structured_tables' => 'item_id',
         'structured_rows' => 'item_id',
+        'rejected_options' => 'item_id',
         'item_links' => 'from_item_id',
     ];
 

@@ -34,6 +34,7 @@ import {
 import { ProposalRiskBadge } from '@/components/brain/proposal-summary';
 import type { ProposalSummaryData } from '@/components/brain/proposal-summary';
 import { ProposalSummarySection } from '@/components/brain/proposal-summary-section';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
     DecisionReason,
     type ProposerKeyData,
@@ -103,6 +104,8 @@ type Props = {
         key: ProposerKeyData | null;
     } | null;
     isLessonHidden: boolean;
+    /** A native edit of a rule or decision ends the approvals of lessons that depend on it. */
+    endsLessonApprovals: boolean;
     retryAttempt: number | null;
 };
 
@@ -223,6 +226,7 @@ export default function BrainProposalShow({
     lessonApprovalBlock,
     proposerRefusal,
     isLessonHidden,
+    endsLessonApprovals,
     retryAttempt,
 }: Props) {
     const { t } = useTranslation();
@@ -394,6 +398,14 @@ export default function BrainProposalShow({
                 <OverlappingProposals
                     proposalIds={proposal.overlapping_open_proposals}
                 />
+
+                {endsLessonApprovals ? (
+                    <Alert className="mt-6">
+                        <AlertDescription>
+                            {t('brain.proposals.endsLessonApprovals')}
+                        </AlertDescription>
+                    </Alert>
+                ) : null}
 
                 {proposal.frontmatter_changes &&
                 Object.keys(proposal.frontmatter_changes).length > 0 ? (

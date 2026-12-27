@@ -29,9 +29,11 @@ use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
+use App\Models\RejectedOption;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\VaultVersion;
+use App\Services\AgentLessonEvidenceService;
 use App\Services\AgentLessonService;
 use App\Services\PersonalDataExportService;
 use App\Services\ProductPolicyScopeService;
@@ -296,6 +298,59 @@ it('keeps approvals of the previous release when a sync adds derived tags, and d
         "tags: [returns, area/other]\naliases: [Résumé]\nurl: https://example.test/a\nweight: 1.50\nwhole: 2.0\nnested: {b: 1, a: [x, {c: null}]}\n",
     ],
     'tags in the text only' => ['', "effective_date: 2026-12-01\n"],
+]);
+
+it('keeps approvals of the previous release when a decision gains rejected options, and ends them when anything else changes', function (string $change, bool $isKept, string $type = 'decision'): void {
+    $vault = storage_path('framework/testing/lesson-decisions-'.uniqid());
+    $decision = static fn (string $fields, string $text): string => "---\ntype: {$type}\narea: notes\ntags: [returns]\n{$fields}---\n\n# Return eligibility\n\n{$text} #returns\n";
+    $options = "rejected_options:\n  - key: skip-eligibility\n    option: Skip the eligibility check for small returns\n    reason: Small returns were the ones most often wrong\n    aliases: [no check]\n";
+    try {
+        File::ensureDirectoryExists($vault.'/decisions');
+        File::put($vault.'/decisions/returns.md', $decision('', 'Check eligibility before every return.'));
+        $decisions = app(SourceRegistryService::class)->add($this->organisation, 'Decisions', SourceProviderEnum::Local, localPath: $vault,
+            scopeType: ScopeTypeEnum::Product, companyId: $this->company->id, productId: $this->product->id);
+        $decisions->forceFill(['trust_level' => TrustLevelEnum::Authoritative, 'maximum_trust_level' => TrustLevelEnum::Authoritative])->save();
+        $sync = static fn (): array => app(SourceSyncService::class)->sync($decisions->fresh());
+        $sync();
+
+        // One lesson depends on the decision through its area, the other cites it directly.
+        $this->plain = lessonKey(['agent-lessons', 'task-records', 'decisions']);
+        $item = Item::query()->where('source_id', $decisions->id)->sole();
+        $pin = DB::table('vault_version_items')->join('vault_versions', 'vault_versions.id', '=', 'vault_version_id')
+            ->where('item_id', $item->id)->whereNotNull('sequence')->orderByDesc('sequence')->value('item_revision_id');
+        $throughArea = approveLessonForRecall([]);
+        $citing = approveLessonForRecall([
+            'evidence' => [$this->evidence, ['item_id' => $item->id, 'revision_id' => $pin]],
+            'situation' => 'A return was approved after reading the return decision.',
+            'takeaway' => 'When approving a return, check eligibility first as the return decision says.',
+        ]);
+        $fingerprints = static fn (): array => [
+            app(AgentLessonService::class)->policyFingerprints($throughArea), app(AgentLessonService::class)->policyFingerprints($citing),
+        ];
+        $signed = $fingerprints();
+        $isEvidenceCurrent = fn (): bool => app(AgentLessonEvidenceService::class)->validSetKeys([$citing->refresh()->evidence], $this->organisation->id) === [0];
+        expect($isEvidenceCurrent())->toBeTrue();
+
+        File::put($vault.'/decisions/returns.md', match ($change) {
+            'rejected options' => $decision($options, 'Check eligibility before every return.'),
+            'text' => $decision('', 'Check eligibility before most returns.'),
+            'another field' => $decision("owner: returns-team\n", 'Check eligibility before every return.'),
+            'text and rejected options' => $decision($options, 'Check eligibility before most returns.'),
+        });
+        $sync();
+
+        expect(RejectedOption::query()->where('item_id', $item->id)->exists())->toBe($type === 'decision' && str_contains($change, 'rejected options'))
+            ->and($fingerprints() === $signed)->toBe($isKept)
+            ->and($isEvidenceCurrent())->toBe($isKept);
+    } finally {
+        File::deleteDirectory($vault);
+    }
+})->with([
+    'only rejected options added' => ['rejected options', true],
+    'text changed' => ['text', false],
+    'another field changed' => ['another field', false],
+    'text and rejected options in one commit' => ['text and rejected options', false],
+    'rejected options added to a rule' => ['rejected options', false, 'rule'],
 ]);
 
 it('keeps evidence of the previous release when a sync adds derived data, and drops it when the record changes', function (string $from, string $to): void {

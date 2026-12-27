@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Actions\EndCoveredLessonsAction;
+use App\Actions\IndexRejectedOptionsAction;
 use App\Actions\PublishVaultSnapshotAction;
 use App\Actions\WithdrawUnsupportedGapDraftsAction;
 use App\Brain\Data\BrainRepositoryData;
@@ -1149,6 +1150,7 @@ final class SourceSyncService
         }
 
         $this->upsertTables($source, $item, $itemData->tables);
+        app(IndexRejectedOptionsAction::class)->execute($item);
 
         return $sectionCount;
     }

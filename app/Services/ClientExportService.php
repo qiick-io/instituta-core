@@ -15,6 +15,7 @@ use App\Models\ItemSection;
 use App\Models\OffboardingRequest;
 use App\Models\Organisation;
 use App\Models\Product;
+use App\Models\RejectedOption;
 use App\Models\Source;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
@@ -113,6 +114,10 @@ final class ClientExportService
             ? collect()
             : StructuredRow::query()->whereIn('structured_table_id', $tableIds)->orderBy('position')->get();
 
+        $rejectedOptions = $itemIds === []
+            ? collect()
+            : RejectedOption::query()->whereIn('item_id', $itemIds)->orderBy('item_id')->orderBy('option_key')->get();
+
         File::ensureDirectoryExists($root);
 
         $manifest = [
@@ -204,6 +209,10 @@ final class ClientExportService
             'rows' => $rows->map(fn (StructuredRow $row): array => $row->only([
                 'id', 'structured_table_id', 'item_id', 'organisation_id', 'company_id',
                 'product_id', 'values', 'position',
+            ]))->values()->all(),
+            'rejected_options' => $rejectedOptions->map(fn (RejectedOption $option): array => $option->only([
+                'id', 'item_id', 'source_id', 'organisation_id', 'company_id', 'product_id',
+                'option_key', 'option', 'reason', 'reconsider_when', 'aliases', 'reopened_by',
             ]))->values()->all(),
         ];
 

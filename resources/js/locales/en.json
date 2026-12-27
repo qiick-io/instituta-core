@@ -1692,6 +1692,7 @@
             },
             "fieldSummaryKept": "Summary, kept",
             "fieldSummaryRestored": "Summary, restored",
+            "endsLessonApprovals": "Publishing this edit ends the approvals of agent lessons that depend on this rule or decision. Reviewers must approve those lessons again.",
             "frontmatterHeading": "Metadata changes",
             "frontmatterRemoved": "removed",
             "risk": {
@@ -2471,7 +2472,8 @@
             "broken_link": "Broken link",
             "missing_superseded_by": "Bad superseded_by",
             "duplicate_resolution_key": "Duplicate key",
-            "review_overdue": "Review overdue"
+            "review_overdue": "Review overdue",
+            "invalid_rejected_options": "Bad rejected options"
         },
         "tabs": {
             "ariaLabel": "Dashboard views",

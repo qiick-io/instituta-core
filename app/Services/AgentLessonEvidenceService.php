@@ -148,7 +148,9 @@ final readonly class AgentLessonEvidenceService
     {
         $item = array_diff_key($revision->metadata['item'], array_flip(self::DERIVED_ITEM_FIELDS));
         ksort($item);
-        $frontmatter = Item::authoredFrontmatter($revision->metadata['item']['frontmatter'] ?? null);
+        // A native revision keeps its Markdown, so only a decision from Git leaves out its rejected options.
+        $isGitDecision = $revision->getRawOriginal('native_markdown') === null && ($revision->metadata['item']['type'] ?? null) === 'decision';
+        $frontmatter = Item::authoredFrontmatter($revision->metadata['item']['frontmatter'] ?? null, $isGitDecision);
 
         return [
             'item' => $item,

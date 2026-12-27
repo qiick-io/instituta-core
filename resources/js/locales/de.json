@@ -1692,6 +1692,7 @@
             },
             "fieldSummaryKept": "Zusammenfassung, beibehalten",
             "fieldSummaryRestored": "Zusammenfassung, wiederhergestellt",
+            "endsLessonApprovals": "Wenn diese Änderung veröffentlicht wird, enden die Freigaben der Agent-Lektionen, die von dieser Regel oder Entscheidung abhängen. Sie müssen erneut freigegeben werden.",
             "frontmatterHeading": "Änderungen an den Metadaten",
             "frontmatterRemoved": "entfernt",
             "risk": {
@@ -2471,7 +2472,8 @@
             "broken_link": "Defekter Link",
             "missing_superseded_by": "Falsches superseded_by",
             "duplicate_resolution_key": "Doppelter Schlüssel",
-            "review_overdue": "Review überfällig"
+            "review_overdue": "Review überfällig",
+            "invalid_rejected_options": "Ungültige verworfene Optionen"
         },
         "tabs": {
             "ariaLabel": "Dashboard-Ansichten",

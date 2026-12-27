@@ -95,6 +95,7 @@ Native and Basic Memory notes use YAML frontmatter. Recognised fields (all optio
 | `applies_to` | Optional map of `products` (product UUIDs), `paths` (source-relative globs), `languages` and `tasks`. Each value is a list of strings. |
 | `lesson_ending` | On a rule: the ID of the agent lesson it replaces, or a list of IDs. See [closing by sync](CONTRACTS.md#310-instituta_propose--post-proposals) |
 | `relations` | Optional list of explicit edges with `relation` and `target` |
+| `rejected_options` | On a decision: the options it considered and rejected. See [Rejected options](#421-rejected-options) |
 
 Unknown frontmatter keys are preserved in the indexed `frontmatter` JSON blob. Malformed rule conditions or severity are reported at sync and keep the item in evidence only. Context selects rules whose known conditions match the request. The current context contract supplies the product selector. Rules with path, language or task conditions remain available as evidence with their applicability metadata.
 
@@ -105,6 +106,27 @@ An eligible fleet rule and product rule that lack a shared `resolution_key` both
 Markdown notes can declare a successor with a `- superseded_by [[new-stable-key]]` bullet directly under `## Relations` or a banner such as `> **Superseded** by [[new-stable-key]].` at the top of the note, optionally after its title. The index takes a non-empty frontmatter `superseded_by` first, then the Relations bullet, then the banner's wiki target. A leading banner without a target still sets the note's status to `superseded`. A partly superseded banner also makes the whole note historical. To keep individual sections current, declare supersession on the affected anchors in `sections`.
 
 Keep the key unchanged when moving a file. A keyless move is recognised when exactly one missing file and one new file have the same content. Set `stable_key` to the existing indexed key before a move that also edits the file or is otherwise ambiguous. The next sync preserves the item UUID and serves the former path as an alias. If a new keyless file takes that path, it receives its own generated key. Duplicate explicit keys fail the sync before publication.
+
+#### 4.2.1 Rejected options
+
+A decision can list the options it rejected, so that Instituta can warn an agent that is about to propose one again. The text section for people stays as it is.
+
+```yaml
+rejected_options:
+  - key: agent-approves-alone
+    option: Let an agent approve low-risk changes without a person
+    reason: A misled agent could then change what other agents follow
+    reconsider_when: Measured data shows no wrong approval in a long pilot
+    aliases:
+      - auto-approval
+      - approvazione automatica
+```
+
+- `key` (a lowercase slug, unique in the decision), `option` and `reason` are required. `reconsider_when`, `aliases` and `reopened_by` are optional. `reopened_by` names the later decision that chose the option after all: its warning stops and the history stays.
+- At most 20 options, 200 characters for `option` and `reconsider_when`, 400 for `reason`, and 10 aliases. Matching uses words, so an option in another language needs an alias.
+- Only decisions keep them. A malformed list, or one on another type, gives no warnings and is reported in brain health as `invalid_rejected_options`. The rest of the document is read as usual.
+- Instituta does not read options from headings such as "Alternatives", because such lists also hold options kept for later or chosen afterwards.
+- Adding or changing only `rejected_options` keeps the approvals of agent lessons that depend on a decision in Git. Any other change in the same commit ends them as usual. For native decisions every edit ends them, so set the options when the decision is created.
 
 **Three dates are separate.** Knowledge items never collapse decision / effective / review into one due date. Instituta is not a Gantt: no tickets, assignees, or progress bars in the format.
 

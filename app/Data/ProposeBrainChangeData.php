@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Data;
 
+use App\Brain\Data\RejectedOptionData;
 use App\Enums\ProposalActionEnum;
 use JsonSerializable;
 
@@ -20,7 +21,7 @@ readonly class ProposeBrainChangeData implements JsonSerializable
     public const int MAX_SUMMARY_CHARACTERS = 1000;
 
     /** Fields added after batch retries were first stored. */
-    private const array LATER_FIELDS = ['summary'];
+    private const array LATER_FIELDS = ['summary', 'rejectedOptions'];
 
     public function __construct(
         public ProposalActionEnum $action,
@@ -43,6 +44,8 @@ readonly class ProposeBrainChangeData implements JsonSerializable
         public ?string $severity = null,
         /** The statement of a new native rule or decision, instead of its first paragraph. */
         public ?string $summary = null,
+        /** @var list<mixed>|null Rejected options of a native decision as sent. The action checks them with the format parser. */
+        public ?array $rejectedOptions = null,
     ) {}
 
     /**
@@ -61,12 +64,25 @@ readonly class ProposeBrainChangeData implements JsonSerializable
         return new self(...[...get_object_vars($this), 'stableKey' => $stableKey]);
     }
 
-    /** @return array{type?: string, trust?: string, severity?: string, summary?: string}|null */
+    /**
+     * The typed native fields. Rejected options are stored as the parser normalised them, and an empty list clears them.
+     *
+     * @return array{type?: string, trust?: string, severity?: string, summary?: string, rejected_options?: list<array<string, mixed>>}|null
+     */
     public function nativeMetadata(): ?array
     {
         $fields = array_filter(['type' => $this->type, 'trust' => $this->trust, 'severity' => $this->severity, 'summary' => $this->summary], is_string(...));
+        if ($this->rejectedOptions !== null) {
+            $fields[RejectedOptionData::FIELD] = array_map(static fn (RejectedOptionData $option): array => $option->toArray(), RejectedOptionData::listFrom($this->rejectedOptions));
+        }
 
         return $fields === [] ? null : $fields;
+    }
+
+    /** Whether the create-only classification fields are set. Rejected options may also come with an edit. */
+    public function hasClassification(): bool
+    {
+        return array_diff_key($this->nativeMetadata() ?? [], [RejectedOptionData::FIELD => true]) !== [];
     }
 
     /** Canonicalize before checking grants, path collisions and erasure suppressions. */
@@ -123,6 +139,7 @@ readonly class ProposeBrainChangeData implements JsonSerializable
             severity: $optionalString('severity'),
             // An explicit blank summary reaches the action, which refuses it instead of falling back to the first paragraph.
             summary: isset($input['summary']) && is_string($input['summary']) ? $input['summary'] : null,
+            rejectedOptions: isset($input['rejected_options']) && is_array($input['rejected_options']) ? array_values($input['rejected_options']) : null,
         );
     }
 }

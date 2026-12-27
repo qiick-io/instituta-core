@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Brain\Data\RejectedOptionData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -101,20 +102,30 @@ class Item extends Model
 
     protected $attributes = ['trust_level' => 'untrusted', 'personal_data_consent_id' => null];
 
-    /** Stored frontmatter without the tags the sync derives. Text without them comes back byte for byte. */
-    public static function authoredFrontmatter(?string $frontmatter): ?string
+    /**
+     * Stored frontmatter without the tags the sync derives. A decision in Git also leaves out its rejected options,
+     * so that recording old options keeps the lessons that depend on it. Text without them comes back byte for byte.
+     */
+    public static function authoredFrontmatter(?string $frontmatter, bool $isGitDecision = false): ?string
     {
         // The sync stores frontmatter without fields as null, so nothing left after the removal is null too.
         if ($frontmatter === null || $frontmatter === '{}') {
             return null;
         }
         $fields = json_decode($frontmatter, true, flags: JSON_THROW_ON_ERROR);
-        if (! array_key_exists(self::TAGS_KEY, $fields)) {
+        $unsigned = array_flip(self::unsignedFrontmatterKeys($isGitDecision));
+        if (array_intersect_key($fields, $unsigned) === []) {
             return $frontmatter;
         }
-        unset($fields[self::TAGS_KEY]);
+        $fields = array_diff_key($fields, $unsigned);
 
         return $fields === [] ? null : json_encode($fields, JSON_THROW_ON_ERROR);
+    }
+
+    /** @return list<string> */
+    public static function unsignedFrontmatterKeys(bool $isGitDecision): array
+    {
+        return $isGitDecision ? [self::TAGS_KEY, RejectedOptionData::FIELD] : [self::TAGS_KEY];
     }
 
     public function hasPersonalData(): bool

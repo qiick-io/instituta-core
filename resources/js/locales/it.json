@@ -1731,6 +1731,7 @@
             },
             "fieldSummaryKept": "Sintesi, mantenuta",
             "fieldSummaryRestored": "Sintesi, ripristinata",
+            "endsLessonApprovals": "Pubblicando questa modifica terminano le approvazioni delle lezioni degli agenti che dipendono da questa regola o decisione. Vanno approvate di nuovo.",
             "frontmatterHeading": "Modifiche ai metadati",
             "frontmatterRemoved": "rimosso",
             "risk": {
@@ -2521,7 +2522,8 @@
             "broken_link": "Link rotto",
             "missing_superseded_by": "superseded_by errato",
             "duplicate_resolution_key": "Chiave duplicata",
-            "review_overdue": "Revisione scaduta"
+            "review_overdue": "Revisione scaduta",
+            "invalid_rejected_options": "Opzioni scartate non valide"
         },
         "tabs": {
             "ariaLabel": "Viste della dashboard",

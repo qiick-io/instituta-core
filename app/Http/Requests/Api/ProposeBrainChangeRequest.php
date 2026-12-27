@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Api;
 
+use App\Brain\Data\RejectedOptionData;
 use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\ProposeBrainChangeData;
@@ -44,6 +45,7 @@ class ProposeBrainChangeRequest extends FormRequest
             'trust' => ['nullable', 'string', 'prohibited_unless:action,create', Rule::enum(TrustLevelEnum::class)],
             'severity' => ['nullable', 'string', 'prohibited_unless:type,rule', Rule::enum(RuleSeverityEnum::class)],
             'summary' => ['sometimes', 'filled', 'string', 'prohibited_unless:action,create', 'prohibited_unless:type,rule,decision', 'max:'.ProposeBrainChangeData::MAX_SUMMARY_CHARACTERS],
+            'rejected_options' => ['nullable', 'array', 'list', 'max:'.RejectedOptionData::MAX_OPTIONS, 'prohibited_unless:action,create,update'],
             'frontmatter' => ['nullable', 'array'],
         ];
     }
