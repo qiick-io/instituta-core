@@ -14,6 +14,7 @@ use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\LessonDraftRateLimitedException;
 use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\Proposal;
@@ -118,6 +119,7 @@ class InstitutaProposeTool extends Tool
         return [
             'id' => $schema->string()->required(),
             'status' => $schema->string()->enum(['open', 'applied', 'rejected'])->required(),
+            'case_result' => $schema->string()->enum(['added', 'already_recorded', 'at_capacity', 'unattributed'])->description('Lesson only. The result of the original submission on the canonical proposal.'),
             'action' => $schema->string()->enum(['create', 'update', 'delete', 'restore'])->required(),
             'stable_key' => $schema->string()->required(),
             'title' => $schema->string()->required(),
@@ -236,10 +238,17 @@ class InstitutaProposeTool extends Tool
                 ),
                 'mcp',
                 idempotency: $idempotency,
-                prepareResult: fn (Proposal $proposal): ResponseFactory => Response::structured($this->queries->toProposedSummary($perimeter, $proposal)),
+                prepareResult: fn (Proposal $proposal): ResponseFactory => Response::structured([
+                    ...$this->queries->toProposedSummary($perimeter, $proposal),
+                    ...($proposal->lesson_case_result === null ? [] : ['case_result' => $proposal->lesson_case_result]),
+                ]),
                 lesson: $lesson,
                 signal: $signal,
             );
+        } catch (LessonDraftRateLimitedException $exception) {
+            request()->attributes->set(LessonDraftRateLimitedException::REQUEST_ATTRIBUTE, $exception->retryAfter);
+
+            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
         } catch (ContractException $exception) {
             return Response::error($exception->errorCode->mcpText($exception->getMessage()));
         }

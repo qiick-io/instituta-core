@@ -69,6 +69,7 @@ class InstitutaReviewPrepareTool extends Tool
         return [
             'decisions' => $schema->array()->items($schema->object([
                 'proposal_id' => $schema->string()->format('uuid')->description('An open proposal or lesson draft from instituta_reviews. Send this or gap_id.'),
+                'review_version' => $schema->string()->description('The opaque version returned by instituta_reviews for this lesson.'),
                 'gap_id' => $schema->string()->format('uuid')->description('An open gap from instituta_gaps, only to dismiss it.'),
                 'decision' => $schema->string()->enum(ReviewDecisionEnum::class)->description('approve or reject for a proposal, dismiss for a gap.')->required(),
                 'note' => $schema->string()->max(self::MAX_NOTE_CHARACTERS)->description('Optional reason. The person sees it as prepared by the agent, and it is stored with the decision. For an approved lesson it is not stored as the reason of the approval.'),
@@ -210,12 +211,13 @@ class InstitutaReviewPrepareTool extends Tool
     {
         return [
             'decisions' => ['required', 'array', 'list', 'min:1', 'max:'.PrepareReviewDecisionsAction::MAX_ENTRIES],
-            'decisions.*' => ['required', 'array:proposal_id,gap_id,decision,note,removes_check'],
+            'decisions.*' => ['required', 'array:proposal_id,gap_id,decision,note,removes_check,review_version'],
             'decisions.*.proposal_id' => ['required_without:decisions.*.gap_id', 'prohibits:decisions.*.gap_id', 'nullable', 'string', 'uuid'],
             'decisions.*.gap_id' => ['required_without:decisions.*.proposal_id', 'nullable', 'string', 'uuid'],
             'decisions.*.decision' => ['required', 'string', Rule::enum(ReviewDecisionEnum::class)],
             'decisions.*.note' => ['nullable', 'string', 'max:'.self::MAX_NOTE_CHARACTERS, self::VISIBLE_TEXT],
             // Only a warning can be sent. Whether a lesson keeps every check is for the person to say.
+            'decisions.*.review_version' => ['nullable', 'string', 'regex:/\A[0-9a-f]{64}\z/'],
             'decisions.*.removes_check' => ['nullable', 'boolean:strict', Rule::in([true])],
         ];
     }

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\DeleteUserAction;
 use App\Actions\EraseUserInvitationsAction;
 use App\Actions\ForgetAdminChangeDetailsAction;
 use App\Actions\GrantOrganisationAccessAction;
@@ -269,6 +270,7 @@ it('refuses shorter retention from anyone but a super-admin', function (): void 
 });
 
 it('shortens retention once, with what the next purges would delete', function (): void {
+    $this->allowSyntheticActivityEvents('old');
     useSuperAdmin();
     $settings = app(SettingsRepositoryService::class);
     $settings->save(['activity_retention_days' => 730, 'activity_keep_latest' => 5000, 'activity_max_rows' => null]);
@@ -609,6 +611,30 @@ it('forgets the address when the set expires or the person is erased', function 
     $this->travel(31)->minutes();
     expect(app(ForgetAdminChangeDetailsAction::class)->execute())->toBe(1)->and(ReviewDecisionEntry::query()->whereNotNull('payload')->count())->toBe(0);
 });
+
+it('clears password resets and uses only verified email for invitation cleanup during account deletion', function (bool $hasVerifiedEmail): void {
+    useSharedLockStore();
+    $email = 'invitee@example.test';
+    $setId = prepareChange('invite_user', ['email' => $email, 'roles' => ['reader']])['decision_set_id'];
+    $invitation = OrganisationInvitation::query()->create([
+        'organisation_id' => $this->organisation->id,
+        'email' => $email,
+        'roles' => [],
+        'token_hash' => hash('sha256', Str::random()),
+        'invited_by_user_id' => $this->owner->id,
+        'expires_at' => now()->addDay(),
+    ]);
+    $user = User::factory()->create(['email' => $email, 'email_verified_at' => $hasVerifiedEmail ? now() : null]);
+    DB::table('password_reset_tokens')->insert(['email' => $email, 'token' => 'reset-token-fixture', 'created_at' => now()]);
+
+    app(DeleteUserAction::class)->execute($user);
+
+    $this->assertSoftDeleted($user);
+    $shouldKeepEmailMatches = ! $hasVerifiedEmail;
+    expect(OrganisationInvitation::query()->whereKey($invitation->id)->exists())->toBe($shouldKeepEmailMatches)
+        ->and(ReviewDecisionEntry::query()->where('review_decision_set_id', $setId)->exists())->toBe($shouldKeepEmailMatches)
+        ->and(DB::table('password_reset_tokens')->where('email', $email)->exists())->toBeFalse();
+})->with(['verified email' => true, 'unverified email' => false]);
 
 it('works in the organisation of the set when the browser is in another one', function (): void {
     $second = Organisation::factory()->create();

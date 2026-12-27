@@ -36,6 +36,7 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `review_decision_sets`, `review_decision_entries` | Decisions an agent prepared for a person, or that the person selected under Review: the person, the key, proposal and gap references, the choice, an optional note, whether the agent marked a lesson as removing a check, a digest of the content and the result | 30 days after the set expires. An entry is deleted with its proposal or gap, and a set with the person's account. The retry key is cleared when the API key is revoked, deleted or erased |
 | `review_decision_entries`: `kind`, `payload` (encrypted) | An admin change an agent prepared: the email address and roles of an invitation, the person and roles of a role change, or the permissions or retention values | Deleted when the set is confirmed or outdated, and within a minute after it expires (30 minutes). An invitation is also deleted when the person with that address is erased. The export shows only the kind, because the details can name someone else |
 | `agent_lessons` | Situation, observed result, takeaway, outcome, activity, proposal and scope references, pinned task record IDs, reviewer, approval time and rationale, and expiry | Deleted on rejection, approved withdrawal, submitter or reviewer erasure, or erasure of the parent source or scope. Expiry ends recall eligibility |
+| `agent_lesson_draft_buckets` | Organisation and key IDs, remaining credits, and refill time | Deleted on issuer erasure, or with the key or organisation |
 | `agent_lesson_occurrences` | Lesson, the item ID of the task record cited with a draft, whether the text came from it, the day, the opaque context session if sent, and a keyed hash of the lesson and the key's issuer | Deleted with the lesson or the task record. The session reference is cleared when the session expires, the hash when the issuer is erased |
 | `agent_lesson_outcomes` | Lesson, the item ID of the task record, whether the mistake returned, the lesson caused a new one or it helped, whether the lesson had been delivered, the day, the opaque context session, and the same kind of keyed hash | Deleted with the lesson or the task record. The session reference is cleared when the session expires, the hash when the issuer is erased |
 | `agent_lesson_endings` | How a lesson was closed, the linked rule or corrected entry, the cases and the better result as item IDs, the reviewer (none when a synced rule closed it), time and note | Deleted with the lesson. Reviewer and note are cleared when the reviewer is erased |
@@ -76,6 +77,8 @@ Have I Been Pwned (`api.pwnedpasswords.com`) is contacted only when an admin tur
 passwords found in known data breaches** in Settings → Authentication & security. It then receives
 the first five characters of a new password's SHA-1 hash (k-anonymity range request, padded),
 never the password, the full hash or the account.
+
+Lesson occurrences can also hold case-level pinned revisions and a reported signal. Approved lessons retain a digest of the case evidence reviewed. Changed or erased case evidence invalidates the approval. Recall checks the recipient’s access to the lesson’s own evidence and origin task.
 
 ## Records of processing
 
@@ -195,9 +198,11 @@ becomes an anonymised, soft-deleted tombstone; principals are detached, deactiva
 their keys are revoked and renamed; sessions, notifications, password resets and assistant
 conversations are deleted. All of this happens at once.
 
-A queued job then replaces the person's values in the activity log with `erased`, 500 entries at a
-time. From the moment of the deletion, the Activity page, its search and export, the Dashboard and the
-personal data export of other people show these entries as erased. Until the job finishes, the
+A queued job then replaces personal fields in activity entries linked to the account with `erased`,
+500 entries at a time. In free text, the account's search keys are its verified email, recorded sign-in IP
+and public UUIDs. Names and usernames in narrative text may remain. From the moment of the deletion,
+the Activity page, its search and export, the Dashboard and the personal data export of other people
+show these entries as erased. Until the job finishes, the
 database still holds the original values, `users.erasure_pending_at` is set and `erasure_requests`
 holds what the job needs, encrypted. 100,000 entries took about 90
 seconds in a local test. An interrupted job continues after the last saved batch, and an hourly task

@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $note Prepared by the agent and shown as such.
  * @property bool|null $is_marked_removing_check The agent says this lesson removes a check. Never set to false by one.
  * @property string $digest
+ * @property string|null $lesson_review_version
  * @property ReviewEntryResultEnum|null $result
  * @property string|null $reason A fixed code, never text.
  */

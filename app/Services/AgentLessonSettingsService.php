@@ -28,12 +28,12 @@ final readonly class AgentLessonSettingsService
     public function __construct(private BrainGrantService $grants, private PerimeterScopeColumnsService $scopeColumns) {}
 
     /** Limits that all products share, so only the organisation stores them. */
-    public const array ORGANISATION_KEYS = [AgentLessonService::PERSON_DRAFT_LIMIT, AgentLessonService::ORGANISATION_DRAFT_LIMIT, AgentLessonService::OPEN_DRAFT_LIMIT];
+    public const array ORGANISATION_KEYS = [AgentLessonService::DRAFT_RATE_PER_HOUR, AgentLessonService::DRAFT_BURST, AgentLessonService::OPEN_DRAFT_LIMIT];
 
     /** @return list<string> The keys that a product, a client and the organisation can each store. */
     public static function keys(): array
     {
-        return [...self::switches(), AgentLessonService::DAILY_DRAFT_LIMIT];
+        return self::switches();
     }
 
     /** @return list<string> */
@@ -48,20 +48,23 @@ final readonly class AgentLessonSettingsService
     public static function defaultValue(string $key): bool|int
     {
         return match ($key) {
-            AgentLessonService::DAILY_DRAFT_LIMIT => AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT,
-            AgentLessonService::PERSON_DRAFT_LIMIT => AgentLessonService::DEFAULT_PERSON_DRAFT_LIMIT,
-            AgentLessonService::ORGANISATION_DRAFT_LIMIT => AgentLessonService::DEFAULT_ORGANISATION_DRAFT_LIMIT,
+            AgentLessonService::DRAFT_RATE_PER_HOUR => AgentLessonService::DEFAULT_DRAFT_RATE_PER_HOUR,
+            AgentLessonService::DRAFT_BURST => AgentLessonService::DEFAULT_DRAFT_BURST,
             AgentLessonService::OPEN_DRAFT_LIMIT => AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT,
             default => true,
         };
     }
 
-    /** @return array{0: int, 1: int, 2: int} Daily person and organisation caps, and open drafts per person in a product. */
+    /** @return array{0: int, 1: int, 2: int} Hourly rate, burst and open drafts per person in a product. */
     public function sharedDraftLimits(string $organisationId): array
     {
         $resolved = $this->resolveChain([$organisationId], self::ORGANISATION_KEYS);
 
-        return array_map(static fn (string $key): int => (int) $resolved[$key]['value'], self::ORGANISATION_KEYS);
+        return [
+            max(1, min(AgentLessonService::MAX_DRAFT_RATE_PER_HOUR, (int) $resolved[AgentLessonService::DRAFT_RATE_PER_HOUR]['value'])),
+            max(1, min(AgentLessonService::MAX_DRAFT_BURST, (int) $resolved[AgentLessonService::DRAFT_BURST]['value'])),
+            (int) $resolved[AgentLessonService::OPEN_DRAFT_LIMIT]['value'],
+        ];
     }
 
     public function forProduct(string $organisationId, string $productId): AgentLessonSettingsData
@@ -71,7 +74,7 @@ final readonly class AgentLessonSettingsService
         // A product outside the organisation never falls back to defaults that are on.
         return AgentLessonSettingsData::fromValues($chain === null
             ? array_fill_keys(self::switches(), false)
-            : array_column($this->resolveChain($chain, [...self::keys(), AgentLessonService::OPEN_DRAFT_LIMIT]), 'value', 'key'));
+            : array_column($this->resolveChain($chain), 'value', 'key'));
     }
 
     public function isEnabled(string $organisationId, string $productId, string $key): bool
@@ -226,10 +229,9 @@ final readonly class AgentLessonSettingsService
             'defaults' => $parent === null ? null : AgentLessonSettingsData::fromValues(array_column($this->resolve($parent), 'value', 'key'))->toArray(),
             'isInheriting' => $parent !== null && ! in_array(false, array_column($resolved, 'is_inherited'), true),
             'overrideCount' => $this->overridesBelow($scope)->unique('scope_id')->count(),
-            'maximumDailyDrafts' => AgentLessonService::MAX_DAILY_DRAFT_LIMIT,
             'sharedLimits' => $scope instanceof Organisation ? [
-                'person_draft_limit' => ['value' => $resolved[AgentLessonService::PERSON_DRAFT_LIMIT]['value'], 'maximum' => AgentLessonService::MAX_PERSON_DRAFT_LIMIT],
-                'organisation_draft_limit' => ['value' => $resolved[AgentLessonService::ORGANISATION_DRAFT_LIMIT]['value'], 'maximum' => AgentLessonService::MAX_ORGANISATION_DRAFT_LIMIT],
+                'draft_rate_per_hour' => ['value' => $resolved[AgentLessonService::DRAFT_RATE_PER_HOUR]['value'], 'maximum' => AgentLessonService::MAX_DRAFT_RATE_PER_HOUR],
+                'draft_burst' => ['value' => $resolved[AgentLessonService::DRAFT_BURST]['value'], 'maximum' => AgentLessonService::MAX_DRAFT_BURST],
                 'open_draft_limit' => ['value' => $resolved[AgentLessonService::OPEN_DRAFT_LIMIT]['value'], 'maximum' => AgentLessonService::MAX_OPEN_DRAFT_LIMIT],
             ] : null,
         ];
@@ -258,6 +260,7 @@ final readonly class AgentLessonSettingsService
     {
         return Setting::query()->useWritePdo()
             ->where('organisation_id', $organisationId)->where('group', AgentLessonService::GROUP)->whereNotNull('value')
+            ->whereIn('key', [...self::keys(), ...self::ORGANISATION_KEYS])
             ->whereIn('scope', [ScopeTypeEnum::Organisation->value, ScopeTypeEnum::Company->value, ScopeTypeEnum::Product->value]);
     }
 }

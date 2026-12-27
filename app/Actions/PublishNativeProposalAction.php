@@ -121,7 +121,7 @@ final readonly class PublishNativeProposalAction
             WithdrawUnsupportedGapDraftsAction::afterRemoval();
         } elseif ($lesson !== null && $reviewerId !== null && $reviewedPolicy !== null) {
             $lesson->forceFill(['item_id' => $item->id, 'native_revision_id' => $revision->id]);
-            $lessons->recordApproval($lesson, $reviewerId, $reviewedPolicy, $note);
+            $lessons->recordApproval($lesson, $reviewerId, $reviewedPolicy, $note, $reviewerPerimeter);
         }
 
         $vault = $this->snapshots->publishNativeRevision($source, $revision, $isDelete);

@@ -282,7 +282,7 @@ final readonly class ReviewDecisionSetService
      */
     public static function lessonCandidate(Proposal $entry, array $draft, ?ReviewBlockEnum $block): array
     {
-        return ['id' => $entry->id, 'digest' => $draft['digest'], 'block' => $block, 'risk' => null, 'documents' => 0, 'paths' => []];
+        return ['id' => $entry->id, 'digest' => hash('sha256', $draft['digest'].'|'.($block->value ?? 'eligible')), 'block' => $block, 'risk' => null, 'documents' => 0, 'paths' => []];
     }
 
     /**
@@ -430,10 +430,13 @@ final readonly class ReviewDecisionSetService
         return [
             ...$this->row($entry),
             ...($lesson === null ? [] : ['kind' => 'lesson']),
-            'lesson' => $lesson === null ? null : [...$lesson['text'], 'evidence' => array_map(static fn (array $record): array => [
-                'title' => $record['title'],
-                'href' => route('explorer.show', ['item' => $record['item_id']], absolute: false),
-            ], $lesson['text']['evidence'])],
+            'lesson' => $lesson === null ? null : [
+                ...$lesson['text'],
+                'cases' => app(AgentLessonReviewCaseService::class)->forBrowser($lesson['cases']),
+                'evidence' => array_map(static fn (array $record): array => [
+                    'title' => $record['title'],
+                    'href' => route('explorer.show', ['item' => $record['item_id']], absolute: false),
+                ], $lesson['text']['evidence'])],
             'block' => $live['block']?->value,
             'summary' => $summary,
             'files' => $live['files'],

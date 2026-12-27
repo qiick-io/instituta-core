@@ -6,7 +6,7 @@ What to do first when the product is down, slow, or something leaked (fleet conv
 
 1. **Is it a security incident** (a leaked secret, data seen by the wrong person, an unknown admin)? Rotate first (`secrets.md`, "After a leak"), then go on.
 2. **Look:** `GET /health/ready`, `php artisan excubia:check`, `storage/logs/laravel.log` (or the log driver in `.env`), `php artisan queue:failed`.
-3. **Contain:** `php artisan down --secret=<token>` keeps users out while you can still reach the app; `php artisan queue:pause` (or stop the workers) stops a runaway job.
+3. **Contain:** `php artisan down --secret=<token>` keeps users out while you can still reach the app; stopping the workers stops a runaway job (the workers do not poll `queue:pause`, to save two cache reads per loop).
 4. **Recover:** roll back (`deploy.md`) or restore (`backup.md`), then `php artisan up`.
 
 ## Agent lesson incident

@@ -26,6 +26,13 @@ it('chooses the product in the settings page without a product in the header', f
         ->waitForText('Agent lesson defaults for all products of Harbor Group')
         ->assertVisible('nav a[aria-current="page"]:has-text("Agent lessons")')
         ->assertAttribute('#is_capture_enabled', 'aria-checked', 'true')
+        ->fill('#draft_rate_per_hour', '121')
+        ->click('[data-test="agent-lesson-settings-save"]')
+        ->waitForText('must be between 1 and 120')
+        ->fill('#draft_rate_per_hour', '45')
+        ->fill('#draft_burst', '9')
+        ->click('[data-test="agent-lesson-settings-save"]')
+        ->waitForText('Saved')
         ->click('#agent_lesson_scope')
         ->click('[role="option"]:has-text("Harbor Coffee / Online shop")')
         ->waitForText('Agent lessons in Online shop')
@@ -35,12 +42,8 @@ it('chooses the product in the settings page without a product in the header', f
         ->assertNoAccessibilityIssues()
         ->keys('#is_inheriting', 'Space')
         ->keys('#is_recall_enabled', 'Space')
-        ->fill('#daily_draft_limit', '21')
-        ->click('[data-test="agent-lesson-settings-save"]')
-        ->waitForText('must be between 1 and 20')
-        ->fill('#daily_draft_limit', '5')
-        ->assertDontSee('must be between 1 and 20')
-        ->assertAttributeMissing('#daily_draft_limit', 'aria-invalid')
+        ->assertMissing('#draft_rate_per_hour')
+        ->assertMissing('#draft_burst')
         ->click('[data-test="agent-lesson-settings-save"]')
         ->waitForText('Saved')
         ->assertNoAccessibilityIssues()
@@ -48,7 +51,8 @@ it('chooses the product in the settings page without a product in the header', f
         ->screenshot(filename: 'agent-lessons-'.$scheme);
 
     $saved = app(AgentLessonSettingsService::class)->forProduct($this->organisation->id, $this->product->id);
-    expect($saved->isCaptureEnabled)->toBeTrue()->and($saved->isRecallEnabled)->toBeFalse()->and($saved->dailyDraftLimit)->toBe(5);
+    expect($saved->isCaptureEnabled)->toBeTrue()->and($saved->isRecallEnabled)->toBeFalse();
+    expect(app(AgentLessonSettingsService::class)->sharedDraftLimits($this->organisation->id))->toBe([45, 9, 5]);
 
     // The client's defaults, then for the product as well, after a confirmation.
     $page->click('#agent_lesson_scope')

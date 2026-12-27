@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Console\QueueResumeCommand;
 use App\Console\ResilientQueueWorkCommand;
 use App\Contracts\SearchIndexContract;
 use App\Database\ReviewMySqlConnection;
@@ -71,7 +72,9 @@ use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Queue\Console\ResumeCommand;
 use Illuminate\Queue\Console\WorkCommand;
+use Illuminate\Queue\Worker;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -124,6 +127,7 @@ class AppServiceProvider extends ServiceProvider
     {
         Connection::resolverFor('mysql', static fn ($pdo, $database, $prefix, $config) => new ReviewMySqlConnection($pdo, $database, $prefix, $config));
         $this->app->singleton(HttpFactory::class, OutboundHttpFactory::class);
+        $this->app->extend(ResumeCommand::class, fn (): ResumeCommand => new QueueResumeCommand);
         $this->app->extend(WorkCommand::class, fn (): WorkCommand => new ResilientQueueWorkCommand(
             $this->app->make('queue.worker'), $this->app->make('cache.store'),
         ));
@@ -174,6 +178,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Pause polling costs two cache reads per worker loop on the database store. Off for every
+        // process, so queue:pause and queue:resume refuse instead of claiming a pause no worker reads.
+        Worker::$pausable = false;
         $this->app->make(ScopeRegistry::class)->register('company');
         $this->app->make(ScopeRegistry::class)->register('product');
         $this->configureDefaults();

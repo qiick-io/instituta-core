@@ -15,6 +15,12 @@ export type LessonReview = {
     expires_at: string;
     evidence: { title: string; href: string }[] | null;
     review_hash?: string;
+    cases?: {
+        title: string;
+        href: string;
+        signal: string | null;
+        evidence: { title: string; href: string }[];
+    }[];
 };
 
 export type LessonGroup = {
@@ -160,6 +166,47 @@ export function LessonRecords({
     );
 }
 
+/** Cases are quoted task records with independently pinned evidence. */
+export function LessonCases({ cases }: { cases?: LessonReview['cases'] }) {
+    const { t } = useTranslation();
+
+    if (!cases?.length) {
+        return null;
+    }
+
+    return (
+        <details className="space-y-2 rounded-lg border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">
+                {t('brain.proposals.lesson.occurrences', {
+                    count: cases.length,
+                })}
+            </summary>
+            <ul className="divide-y">
+                {cases.map((record) => (
+                    <li key={record.href} className="space-y-2 py-2">
+                        <ExternalLink
+                            href={record.href}
+                            className="wrap-anywhere underline"
+                        >
+                            {record.title}
+                        </ExternalLink>
+                        {record.signal && (
+                            <p className="text-xs text-muted-foreground">
+                                {t(
+                                    `brain.proposals.lesson.signals.${record.signal}`,
+                                )}
+                            </p>
+                        )}
+                        {record.evidence.length > 0 && (
+                            <LessonRecords evidence={record.evidence} />
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </details>
+    );
+}
+
 /** Everything about a lesson except its takeaway, with the records that support it. */
 export function LessonDetails({ lesson }: { lesson: LessonReview }) {
     const { t } = useTranslation();
@@ -169,6 +216,7 @@ export function LessonDetails({ lesson }: { lesson: LessonReview }) {
         <>
             <LessonFactGrid facts={facts} />
             <LessonAccount lesson={lesson} />
+            <LessonCases cases={lesson.cases} />
             {lesson.evidence ? (
                 <div className="space-y-1">
                     <p className="text-xs text-muted-foreground">

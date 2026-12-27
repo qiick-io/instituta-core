@@ -174,8 +174,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         $definitions[] = Definition::string(VapidKeyService::SETTING_KEY)->in(VapidKeyService::GROUP)->secret();
         // A product follows its client, and a client its organisation: AgentLessonSettingsService resolves that.
         foreach (AgentLessonSettingsService::keys() as $key) {
-            $definition = $key === AgentLessonService::DAILY_DRAFT_LIMIT ? Definition::int($key) : Definition::bool($key);
-            $definitions[] = $definition->in(AgentLessonService::GROUP)->scopes('organisation', 'company', 'product')
+            $definitions[] = Definition::bool($key)->in(AgentLessonService::GROUP)->scopes('organisation', 'company', 'product')
                 ->default(AgentLessonSettingsService::defaultValue($key));
         }
         foreach (AgentLessonSettingsService::ORGANISATION_KEYS as $key) {

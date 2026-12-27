@@ -615,20 +615,18 @@
                     "hint": "Un revisore chiede una modifica."
                 }
             },
-            "dailyLimit": "Bozze al giorno",
-            "dailyLimitHint": "Per ogni chiave o app collegata, in ogni prodotto. Da 1 a {{maximum}}.",
             "sharedLimits": {
-                "person_draft_limit": {
-                    "label": "Bozze al giorno per persona",
-                    "hint": "Per tutte le chiavi e le app collegate create da una persona, in tutti i prodotti. Da 1 a {{maximum}}."
+                "draft_rate_per_hour": {
+                    "label": "Invii di lezioni all’ora per connessione",
+                    "hint": "Vale per tutti i prodotti in cui la connessione può scrivere. Da 1 a {{maximum}}."
                 },
                 "open_draft_limit": {
                     "label": "Bozze di lezione aperte per persona e prodotto",
                     "hint": "Tutte le chiavi e le app collegate create da una persona condividono questo limite in ciascun prodotto. Da 1 a {{maximum}}."
                 },
-                "organisation_draft_limit": {
-                    "label": "Bozze al giorno nell'organizzazione",
-                    "hint": "Per tutte le persone insieme. Valgono anche i limiti precedenti. Da 1 a {{maximum}}."
+                "draft_burst": {
+                    "label": "Invii di lezioni immediati per connessione",
+                    "hint": "Quanti invii sono possibili insieme quando la disponibilità è piena. Da 1 a {{maximum}}."
                 }
             },
             "scope": "Impostazioni per",
@@ -1578,6 +1576,12 @@
                 "keepsChecks": "Mantiene le verifiche e i passaggi esistenti",
                 "removesChecks": "Elimina una verifica o un passaggio",
                 "reviewReason": "Motivo per eliminare la verifica o il passaggio",
+                "queueSignal": "Segnale",
+                "queueAge": "Età",
+                "queueWithinDays": "Ultimi {{days}} giorni",
+                "queueDaysOpen_one": "Aperta da {{count}} giorno",
+                "queueDaysOpen_many": "Aperta da {{count}} giorni",
+                "queueDaysOpen_other": "Aperta da {{count}} giorni",
                 "taskRecords": "Record delle attività fissati",
                 "taskRecordsUnavailable": "I record fissati non sono disponibili. Invia una nuova bozza con evidenze aggiornate.",
                 "recallAvailable": "Il richiamo della lezione è disponibile.",
@@ -1981,6 +1985,7 @@
         }
     },
     "activity": {
+        "unknownEvent": "Evento sconosciuto",
         "title": "Attività",
         "description": "Registro di audit di questa organizzazione. Le voci più vecchie di {{days}} giorni vengono eliminate, tranne quelle più recenti e quelle protette.",
         "tabs": {
@@ -2040,10 +2045,12 @@
                 "lifted": "Freeze rimosso"
             },
             "offboarding": {
-                "erased": "Cliente cancellato"
+                "erased": "Cliente cancellato",
+                "exported": "Dati del cliente esportati"
             },
             "principal": {
-                "expired": "Principal scaduto"
+                "expired": "Principal scaduto",
+                "deactivated": "Principal disattivato"
             },
             "product": {
                 "created": "Prodotto creato",
@@ -2059,7 +2066,12 @@
             "proposal": {
                 "accepted": "Proposta accettata",
                 "opened": "Proposta aperta",
-                "rejected": "Proposta rifiutata"
+                "rejected": "Proposta rifiutata",
+                "authority_refused": "Proposta negata dalle regole di pubblicazione",
+                "materialisation_failed": "Impossibile applicare la proposta",
+                "materialisation_retried": "Applicazione della proposta ritentata",
+                "published_directly": "Proposta pubblicata direttamente",
+                "withdrawn": "Proposta ritirata"
             },
             "settings": {
                 "updated": "Impostazioni modificate"
@@ -2067,7 +2079,20 @@
             "source": {
                 "added": "Sorgente aggiunta",
                 "synced": "Sorgente sincronizzata",
-                "scanner_skip": "File saltati"
+                "scanner_skip": "File saltati",
+                "disclosure_changed": "Visibilità della fonte modificata",
+                "mcp_call": "Strumento per le fonti chiamato tramite MCP",
+                "moved": "Fonte spostata",
+                "personal_data_changed": "Impostazione sui dati personali della fonte modificata",
+                "policy_applied": "Regola per la fonte applicata",
+                "policy_rejected": "Modifica della regola per la fonte rifiutata",
+                "policy_requested": "Modifica della regola per la fonte richiesta",
+                "reconnected": "Fonte ricollegata",
+                "removed": "Fonte rimossa",
+                "skipped_folders_purged": "Elementi delle cartelle ignorate rimossi",
+                "sync_failed": "Sincronizzazione della fonte non riuscita",
+                "trust_changed": "Livello di attendibilità della fonte modificato",
+                "trust_lowered": "Livello di attendibilità della fonte ridotto"
             },
             "two_factor": {
                 "disabled": "2FA disattivata",
@@ -2076,7 +2101,93 @@
             "gap": {
                 "reported": "Lacuna segnalata",
                 "dismissed": "Lacuna archiviata",
-                "converted": "Lacuna proposta"
+                "converted": "Lacuna proposta",
+                "mcp_call": "Strumento per le lacune chiamato tramite MCP"
+            },
+            "activate-registry": "Regole di accesso attivate",
+            "activity_exported": "Registro attività esportato",
+            "activity_purged": "Registro attività ripulito",
+            "admin": {
+                "changes_confirmed": "Modifiche amministrative confermate",
+                "mcp_call": "Strumento di amministrazione chiamato tramite MCP"
+            },
+            "ai_assistant_disabled": "Assistente integrato disattivato",
+            "ai_assistant_enabled": "Assistente integrato attivato",
+            "ai_prompt": "Prompt IA",
+            "ai_response": "Risposta IA",
+            "anonymised": "Attività anonimizzata",
+            "area": {
+                "created": "Area creata",
+                "updated": "Area aggiornata"
+            },
+            "brain_access_synced": "Accesso al brain aggiornato",
+            "browser_sessions_revoked": "Sessioni del browser disconnesse",
+            "bypass": "Controllo di accesso ignorato",
+            "create": "Accesso concesso",
+            "erase": "Registrazioni di accesso cancellate",
+            "erasure": {
+                "completed": "Cancellazione dell’account completata"
+            },
+            "group-delete": "Gruppo eliminato",
+            "group-force-delete": "Gruppo eliminato definitivamente",
+            "group-grant-removal": "Accesso del gruppo rimosso",
+            "group-member-removal": "Membro rimosso dal gruppo",
+            "group-membership": "Membro aggiunto al gruppo",
+            "group-restore": "Gruppo ripristinato",
+            "group-role-sync": "Ruoli del gruppo aggiornati",
+            "groups_synced": "Gruppi aggiornati",
+            "identity_confirmation": "Conferma dell’identità",
+            "mcp_cimd_disabled": "Documenti metadati dei client MCP disattivati",
+            "mcp_cimd_enabled": "Documenti metadati dei client MCP attivati",
+            "mcp_oauth_disabled": "Connessioni OAuth MCP disattivate",
+            "mcp_oauth_enabled": "Connessioni OAuth MCP attivate",
+            "members_synced": "Membri del gruppo aggiornati",
+            "native": {
+                "publishing_rule_updated": "Regola di pubblicazione aggiornata"
+            },
+            "oauth_cimd_credentials_revoked": "Credenziali dei documenti metadati dei client MCP revocate",
+            "oauth_client_blocked": "Client OAuth bloccato",
+            "oauth_client_organisation_reassigned": "Client OAuth trasferito a un’altra organizzazione",
+            "oauth_consent_approved": "Consenso OAuth concesso",
+            "oauth_consent_denied": "Consenso OAuth negato",
+            "oauth_grant": {
+                "replacements_linked": "Autorizzazioni OAuth sostitutive collegate"
+            },
+            "oauth_grant_revoked": "Autorizzazione OAuth revocata",
+            "oauth_redirect_host_blocked": "Host di reindirizzamento OAuth bloccato",
+            "oauth_redirect_host_unblocked": "Host di reindirizzamento OAuth sbloccato",
+            "oauth_refresh_token_reused": "Rilevato riutilizzo del token di aggiornamento OAuth",
+            "organisation_invitation_accepted": "Invito all’organizzazione accettato",
+            "organisation_invitation_created": "Invito all’organizzazione inviato",
+            "organisation_invitation_resent": "Invito all’organizzazione inviato di nuovo",
+            "organisation_invitation_revoked": "Invito all’organizzazione revocato",
+            "organisation_settings_deleted": "Impostazioni dell’organizzazione eliminate",
+            "permissions_synced": "Permessi aggiornati",
+            "personal_data": {
+                "exported": "Dati personali esportati"
+            },
+            "principal-activation": "Principal attivato",
+            "prune": "Accessi scaduti rimossi",
+            "review": {
+                "decisions_cancelled": "Decisioni di revisione annullate",
+                "decisions_confirmed": "Decisioni di revisione confermate",
+                "decisions_notified": "Notifica delle decisioni di revisione inviata",
+                "mcp_call": "Strumento di revisione chiamato tramite MCP"
+            },
+            "revoke": "Accesso revocato",
+            "revoked": "Chiave API revocata",
+            "role-sync": "Ruoli aggiornati",
+            "roles_synced": "Ruoli aggiornati",
+            "rotated": "Chiave API sostituita",
+            "rule_export": {
+                "mcp_call": "Strumento di esportazione delle regole chiamato tramite MCP"
+            },
+            "settings_updated": "Impostazioni aggiornate",
+            "web_push": {
+                "ended": "Notifiche push terminate",
+                "keys_rotated": "Chiavi delle notifiche push sostituite",
+                "moved": "Notifiche push trasferite a un altro account",
+                "registered": "Dispositivo registrato per le notifiche push"
             }
         },
         "logs": {
@@ -2090,6 +2201,13 @@
                 "scanner_skip_one": "{{count}} file saltato",
                 "scanner_skip_many": "{{count}} file saltati",
                 "scanner_skip_other": "{{count}} file saltati"
+            },
+            "identity_confirmation": "È stato registrato un evento di conferma dell’identità.",
+            "review": {
+                "mcp_call": "Uno strumento di revisione è stato chiamato tramite MCP.",
+                "decisions_confirmed": "Le decisioni di revisione preparate sono state confermate.",
+                "decisions_notified": "È stata inviata una notifica per le decisioni di revisione preparate.",
+                "decisions_cancelled": "Le decisioni di revisione preparate sono state annullate."
             }
         },
         "exportHint": "Esporta al massimo {{limit}} righe corrispondenti.",
