@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Data\AgentLessonQueueFiltersData;
 use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ReviewDecisionEnum;
 use App\Exceptions\ContractException;
 use App\Models\Proposal;
 use Closure;
@@ -54,6 +55,10 @@ final class AgentLessonQueueService
             $ranks = [];
             $products = [];
             foreach ($entries as $entryId => $entry) {
+                if (! $this->isEligible($entry)) {
+                    continue;
+                }
+
                 $products[$entry['draft']['lesson']->product_id] = $entry['draft']['text']['product_name'];
                 $rank = $this->rank($entry['entry'], $entry['draft']['cases'], $now);
                 if ($this->matches($entry, $rank, $filters)) {
@@ -91,7 +96,7 @@ final class AgentLessonQueueService
             $current = $cursor === null ? $entries : $reload($chunk);
             foreach ($chunk as $entryId) {
                 $entry = $current[$entryId] ?? null;
-                if ($entry !== null) {
+                if ($entry !== null && $this->isEligible($entry)) {
                     $rank = $this->rank($entry['entry'], $entry['draft']['cases'], $snapshot['at']);
                     if ($this->matches($entry, $rank, $filters)) {
                         if (count($page) === $limit) {
@@ -110,6 +115,14 @@ final class AgentLessonQueueService
             'next_cursor' => $next < count($snapshot['ids']) ? $this->cursor($id, $next) : null,
             'previous_cursor' => $position > 0 ? $this->cursor($id, max(0, $position - $limit)) : null,
         ];
+    }
+
+    /** @param QueueEntry $entry A reviewer may discard a draft whose approval is blocked. */
+    private function isEligible(array $entry): bool
+    {
+        $block = $entry['block'];
+
+        return $block === null || ReviewDecisionSetService::isRejectableDespite($block, ReviewDecisionEnum::Reject);
     }
 
     /**
