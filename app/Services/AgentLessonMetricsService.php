@@ -11,6 +11,7 @@ use App\Enums\AgentLessonEndingEnum;
 use App\Enums\AgentLessonOutcomeEnum;
 use App\Models\AgentLesson;
 use App\Models\Item;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -20,9 +21,9 @@ use Illuminate\Support\Facades\DB;
  * before it. Shared by the lessons view of instituta_stats and the dashboard, so both agree. It returns
  * lesson IDs and counts only: no person, credential, session or lesson text.
  *
- * @phpstan-type RepeatErrors array{count: int, tasks: int, rate: float|null, insufficient_data: bool}
+ * @phpstan-type RepeatErrors array{count: int, counted: int, tasks: int|null, rate: float|null, insufficient_data: bool, is_available: bool}
  * @phpstan-type Recalls array{deliveries: int, helped: int, applied: int, not_helped: array{total: int, not_helped: int, repeated: int, new_mistake: int}, tasks_with_outcome: int, useful_tasks: int, useful_share: float|null, reported_share: float|null, insufficient_data: bool}
- * @phpstan-type Graduation array{ready_to_end: int, covered_by_rule: int, fixed_at_source: int, ended_within_days: int, eligible: int, ended_share: float|null, median_days: float|null}
+ * @phpstan-type Graduation array{ready_to_end: int, covered_by_rule: int, fixed_at_source: int, ended_within_days: int, eligible: int, ended_share: float|null, insufficient_data: bool, median_days: float|null}
  * @phpstan-type Window array{repeat_errors: RepeatErrors, recalls: Recalls, graduation: Graduation}
  * @phpstan-type LessonRow array{lesson_id: string, activity_type: string, outcome_kind: string, repeat_errors: RepeatErrors, recalls: Recalls}
  */
@@ -30,28 +31,49 @@ final readonly class AgentLessonMetricsService
 {
     public const int PAGE_SIZE = 50;
 
+    /** The page size the readiness check accepts. */
+    private const int READINESS_PAGE = 25;
+
     private const int PER_TASKS = 100;
+
+    /** Below this many lessons whose 30 days are over, only counts are shown. */
+    public const int MIN_GRADUATION_SAMPLE = 5;
 
     private const array DELIVERED = [AgentLessonDeliveryStateEnum::Before->value, AgentLessonDeliveryStateEnum::After->value];
 
-    public function __construct(private PerimeterScopeColumnsService $scopeColumns, private AgentLessonCaseService $cases) {}
+    public function __construct(
+        private PerimeterScopeColumnsService $scopeColumns,
+        private AgentLessonCaseService $cases,
+        private AgentLessonReadinessService $readiness,
+        private BrainUsageService $usage,
+    ) {}
 
     /**
      * @return array{period: array{from: string, to: string, days: int}, previous_period: array{from: string, to: string, days: int}, measured_since: string|null, current: Window, previous: Window, lessons: list<LessonRow>, next_cursor: string|null}
      */
-    public function metrics(PerimeterData $perimeter, StatsPeriodData $period, ?string $productId, int $offset = 0): array
+    public function metrics(PerimeterData $perimeter, ?User $reviewer, StatsPeriodData $period, ?string $productId, int $offset = 0): array
     {
         $lessons = $this->lessons($perimeter, $productId);
         $ids = $lessons->pluck('id')->all();
-        $outcomes = DB::table('agent_lesson_outcomes')->whereIn('lesson_id', $ids)->whereBetween('recorded_on', [$period->previousFrom, $period->to])
-            ->get(['lesson_id', 'occurrence_key', 'outcome', 'delivery', 'recorded_on'])->groupBy('lesson_id');
+        $columns = ['lesson_id', 'outcome', 'delivery', 'recorded_on', 'counted_on'];
+        $range = [$period->previousFrom, $period->to];
+        $outcomes = DB::table('agent_lesson_outcomes')->whereIn('lesson_id', $ids)->whereBetween('recorded_on', $range)->get([...$columns, 'task_item_id'])
+            ->each(static function (\stdClass $row): void {
+                $row->task = (string) $row->task_item_id;
+            })
+            ->concat(DB::table('agent_lesson_session_outcomes')->whereIn('lesson_id', $ids)->whereBetween('recorded_on', $range)->get([...$columns, 'session_key'])
+                ->each(static function (\stdClass $row): void {
+                    $row->task = 'session:'.$row->session_key;
+                }))
+            ->groupBy('lesson_id');
         $deliveries = DB::table('brain_item_days')->whereIn('item_id', $lessons->pluck('item_id')->all())->whereBetween('day', [$period->previousFrom, $period->to])
             ->groupBy('item_id', 'day')->selectRaw('item_id, day, sum(lesson_deliveries) as total')->get()->groupBy('item_id');
-        $tasks = DB::table('brain_call_days')->whereIn('product_id', $lessons->pluck('product_id')->unique()->values()->all())
-            ->whereIn('activity_type', $lessons->pluck('activity_type')->unique()->values()->all())->whereBetween('day', [$period->previousFrom, $period->to])
+        // The task totals the usage view would show this reader, or null when its limits hide them there.
+        $tasks = $this->usage->visibleCalls($perimeter, $productId)?->whereIn('product_id', $lessons->pluck('product_id')->unique()->values()->all())
+            ->whereIn('activity_type', $lessons->pluck('activity_type')->unique()->values()->all())->whereBetween('day', $range)
             ->groupBy('product_id', 'activity_type', 'day')->selectRaw('product_id, activity_type, day, sum(tasks) as total')->get();
         $endings = DB::table('agent_lesson_endings')->whereIn('lesson_id', $ids)->get(['lesson_id', 'ending', 'ended_at'])->keyBy('lesson_id');
-        $readyOn = $this->readyDates($lessons);
+        $readyOn = $this->readyDates($perimeter, $reviewer, $lessons, $endings);
 
         $data = ['outcomes' => $outcomes, 'deliveries' => $deliveries, 'tasks' => $tasks, 'endings' => $endings, 'ready_on' => $readyOn];
         [$current, $rows] = $this->window($lessons, $data, $period->from, $period->to);
@@ -71,7 +93,7 @@ final readonly class AgentLessonMetricsService
 
     /**
      * @param  Collection<int, AgentLesson>  $lessons
-     * @param  array{outcomes: Collection<array-key, Collection<int, \stdClass>>, deliveries: Collection<array-key, Collection<int, \stdClass>>, tasks: Collection<int, \stdClass>, endings: Collection<array-key, \stdClass>, ready_on: array<string, string>}  $data
+     * @param  array{outcomes: Collection<array-key, Collection<int, \stdClass>>, deliveries: Collection<array-key, Collection<int, \stdClass>>, tasks: Collection<int, \stdClass>|null, endings: Collection<array-key, \stdClass>, ready_on: array<string, string>}  $data
      * @return array{0: Window, 1: list<LessonRow>}
      */
     private function window(Collection $lessons, array $data, string $from, string $to): array
@@ -79,30 +101,32 @@ final readonly class AgentLessonMetricsService
         $isInside = static fn (mixed $day): bool => (string) $day >= $from && (string) $day <= $to;
         $rows = [];
         $repeats = 0;
+        $counted = 0;
         $deliveries = 0;
         $reports = new Collection;
         foreach ($lessons as $lesson) {
             $outcomes = $data['outcomes']->get($lesson->id) ?? new Collection;
-            $lessonRepeats = $this->repeats($lesson, $outcomes, $isInside);
+            [$lessonRepeats, $lessonCounted] = $this->repeats($lesson, $outcomes, $isInside);
             $lessonReports = $outcomes->filter(static fn (\stdClass $row): bool => $isInside($row->recorded_on) && in_array($row->delivery, self::DELIVERED, true))->values();
             $lessonDeliveries = (int) ($data['deliveries']->get($lesson->item_id) ?? new Collection)->filter(static fn (\stdClass $row): bool => $isInside($row->day))->sum('total');
             $rows[] = [
                 'lesson_id' => $lesson->id, 'activity_type' => $lesson->activity_type, 'outcome_kind' => $lesson->outcome_kind,
-                'repeat_errors' => self::repeatErrors($lessonRepeats, $this->taskCount($data['tasks'], $lesson->product_id, $lesson->activity_type, $isInside)),
+                'repeat_errors' => self::repeatErrors($lessonRepeats, $lessonCounted, $this->taskCount($data['tasks'], $lesson->product_id, $lesson->activity_type, $isInside)),
                 'recalls' => self::recalls($lessonDeliveries, $lessonReports),
             ];
             $repeats += $lessonRepeats;
+            $counted += $lessonCounted;
             $deliveries += $lessonDeliveries;
             $reports = $reports->concat($lessonReports);
         }
         // Summed counts over the summed tasks of each product and activity once, never an average of rates.
-        $tasks = 0;
+        $tasks = $data['tasks'] === null ? null : 0;
         foreach ($lessons->unique(static fn (AgentLesson $lesson): string => $lesson->product_id.'|'.$lesson->activity_type) as $lesson) {
-            $tasks += $this->taskCount($data['tasks'], $lesson->product_id, $lesson->activity_type, $isInside);
+            $tasks = $tasks === null ? null : $tasks + (int) $this->taskCount($data['tasks'], $lesson->product_id, $lesson->activity_type, $isInside);
         }
 
         return [[
-            'repeat_errors' => self::repeatErrors($repeats, $tasks),
+            'repeat_errors' => self::repeatErrors($repeats, $counted, $tasks),
             'recalls' => self::recalls($deliveries, $reports),
             'graduation' => $this->graduation($lessons, $data['ready_on'], $data['endings'], $isInside),
         ], $rows];
@@ -128,49 +152,71 @@ final readonly class AgentLessonMetricsService
 
     /**
      * Distinct tasks, after the approval date, that repeated the mistake: a case merged into the lesson
-     * or a repeated report. One task counts once even when both happen.
+     * or a repeated report. One task counts once even when both happen. The second number holds only the
+     * repeats whose own task is in the daily totals, so a rate never has a repeat without its task.
      *
      * @param  Collection<int, \stdClass>  $outcomes
+     * @return array{int, int}
      */
-    private function repeats(AgentLesson $lesson, Collection $outcomes, \Closure $isInside): int
+    private function repeats(AgentLesson $lesson, Collection $outcomes, \Closure $isInside): array
     {
         $approvedOn = (string) $lesson->approved_at?->toDateString();
+        $repeats = $outcomes->filter(static fn (\stdClass $row): bool => $row->outcome === AgentLessonOutcomeEnum::Repeated->value
+            && $isInside($row->recorded_on) && (string) $row->recorded_on >= $approvedOn);
 
-        return $outcomes->filter(static fn (\stdClass $row): bool => $row->outcome === AgentLessonOutcomeEnum::Repeated->value
-            && $isInside($row->recorded_on) && (string) $row->recorded_on >= $approvedOn)
-            ->map(static fn (\stdClass $row): string => self::taskKey($row))->unique()->count();
+        return [
+            $repeats->map(static fn (\stdClass $row): string => self::taskKey($row))->unique()->count(),
+            $repeats->filter(static fn (\stdClass $row): bool => $row->counted_on !== null && $isInside($row->counted_on))
+                ->map(static fn (\stdClass $row): string => self::taskKey($row))->unique()->count(),
+        ];
     }
 
-    /** @param Collection<int, \stdClass> $tasks */
-    private function taskCount(Collection $tasks, string $productId, string $activity, \Closure $isInside): int
+    /** @param Collection<int, \stdClass>|null $tasks */
+    private function taskCount(?Collection $tasks, string $productId, string $activity, \Closure $isInside): ?int
     {
-        return (int) $tasks->filter(static fn (\stdClass $row): bool => $row->product_id === $productId && $row->activity_type === $activity && $isInside($row->day))->sum('total');
+        return $tasks === null ? null : (int) $tasks->filter(static fn (\stdClass $row): bool => $row->product_id === $productId && $row->activity_type === $activity && $isInside($row->day))->sum('total');
     }
 
     /**
-     * The day a lesson became ready to end: its third separate case and a better result reported.
-     * shortcut: derived from the case dates, as readiness is computed and not stored. Store a dated transition if readiness gets more conditions.
+     * The day each lesson became ready to end, for the lessons that are: open ones that the readiness check
+     * finds ready for this reader now (readable cases and better result, the reviewer conditions), and ended
+     * ones, whose ending checked the same. The day is the third case or the first better result, whichever is later.
+     * shortcut: the day is derived, as readiness is computed and not stored. Store a dated transition if it must be exact.
      *
      * @param  Collection<int, AgentLesson>  $lessons
+     * @param  Collection<string, \stdClass>  $endings
      * @return array<string, string>
      */
-    private function readyDates(Collection $lessons): array
+    private function readyDates(PerimeterData $perimeter, ?User $reviewer, Collection $lessons, Collection $endings): array
     {
-        $ids = array_values($lessons->pluck('id')->all());
+        $open = array_values($lessons->reject(static fn (AgentLesson $lesson): bool => $endings->has($lesson->id))->pluck('id')->all());
+        $ready = $endings->keys()->flip()->all();
+        if ($reviewer !== null) {
+            foreach (array_chunk($open, self::READINESS_PAGE) as $page) {
+                foreach ($this->readiness->ready($perimeter, $reviewer, $page) as $entry) {
+                    $ready[$entry['lesson']->id] = true;
+                }
+            }
+        }
+        $ids = array_keys($ready);
         $cases = $this->cases->rowsOf($ids);
         $helped = DB::table('agent_lesson_outcomes')->whereIn('lesson_id', $ids)->where('outcome', AgentLessonOutcomeEnum::Helped->value)
             ->groupBy('lesson_id')->selectRaw('lesson_id, min(recorded_on) as first_on')->pluck('first_on', 'lesson_id');
         $dates = [];
-        foreach ($lessons as $lesson) {
+        foreach ($lessons->filter(static fn (AgentLesson $lesson): bool => isset($ready[$lesson->id])) as $lesson) {
             $third = ($cases->get($lesson->id) ?? new Collection)
                 ->map(static fn (\stdClass $case): string => (string) ($case->recorded_on ?? $lesson->approved_at?->toDateString()))
                 ->sort()->values()->get(AgentLessonEndingService::MIN_CASES - 1);
-            if ($third !== null && isset($helped[$lesson->id])) {
-                $dates[$lesson->id] = max($third, (string) $helped[$lesson->id]);
-            }
+            $ending = $endings->get($lesson->id);
+            $dates[$lesson->id] = match (true) {
+                $third !== null && isset($helped[$lesson->id]) => max($third, (string) $helped[$lesson->id]),
+                // Cases a later erasure removed: the ending is the last day it was surely ready.
+                $ending !== null => CarbonImmutable::parse($ending->ended_at, 'UTC')->toDateString(),
+                default => null,
+            };
         }
 
-        return $dates;
+        return array_filter($dates);
     }
 
     /**
@@ -207,17 +253,25 @@ final readonly class AgentLessonMetricsService
 
         return [
             ...$result,
-            'ended_share' => $result['eligible'] === 0 ? null : round($result['ended_within_days'] / $result['eligible'] * 100, 1),
+            'ended_share' => $result['eligible'] < self::MIN_GRADUATION_SAMPLE ? null : round($result['ended_within_days'] / $result['eligible'] * 100, 1),
+            'insufficient_data' => $result['eligible'] < self::MIN_GRADUATION_SAMPLE,
             'median_days' => $median === null ? null : round((float) $median, 1),
         ];
     }
 
-    /** @return RepeatErrors */
-    private static function repeatErrors(int $count, int $tasks): array
+    /**
+     * @param  int|null  $tasks  Null when the reader's limits hide the task totals.
+     * @return RepeatErrors
+     */
+    private static function repeatErrors(int $count, int $counted, ?int $tasks): array
     {
-        $isMeasured = $tasks >= AgentLessonEffectService::MIN_TASKS;
+        $isMeasured = $tasks !== null && $tasks >= AgentLessonEffectService::MIN_TASKS;
 
-        return ['count' => $count, 'tasks' => $tasks, 'rate' => $isMeasured ? round($count / $tasks * self::PER_TASKS, 2) : null, 'insufficient_data' => ! $isMeasured];
+        return [
+            'count' => $count, 'counted' => $counted, 'tasks' => $tasks,
+            'rate' => $isMeasured ? round($counted / $tasks * self::PER_TASKS, 2) : null,
+            'insufficient_data' => $tasks !== null && ! $isMeasured, 'is_available' => $tasks !== null,
+        ];
     }
 
     /**
@@ -251,6 +305,6 @@ final readonly class AgentLessonMetricsService
     /** A record, or the session of an outcome reported without one. */
     private static function taskKey(\stdClass $row): string
     {
-        return (string) $row->occurrence_key;
+        return (string) $row->task;
     }
 }

@@ -72,9 +72,11 @@ export type LessonMetrics = {
 
 export type LessonRepeatErrors = {
     count: number;
-    tasks: number;
+    counted: number;
+    tasks: number | null;
     rate: number | null;
     insufficient_data: boolean;
+    is_available: boolean;
 };
 
 export type LessonRecalls = {
@@ -104,6 +106,7 @@ export type LessonImpactWindow = {
         ended_within_days: number;
         eligible: number;
         ended_share: number | null;
+        insufficient_data: boolean;
         median_days: number | null;
     };
 };

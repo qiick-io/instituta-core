@@ -59,14 +59,20 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
                 <KpiTile
                     label={t('dashboard.value.repeatErrors')}
                     value={
-                        current.repeat_errors.rate === null
-                            ? insufficient
-                            : t('dashboard.value.perHundredTasks', {
-                                  value: formatNumber(
-                                      current.repeat_errors.rate,
-                                      { maximumFractionDigits: 2 },
-                                  ),
-                              })
+                        !current.repeat_errors.is_available ? (
+                            <span className="text-base text-muted-foreground">
+                                {t('dashboard.value.limitedTitle')}
+                            </span>
+                        ) : current.repeat_errors.rate === null ? (
+                            insufficient
+                        ) : (
+                            t('dashboard.value.perHundredTasks', {
+                                value: formatNumber(
+                                    current.repeat_errors.rate,
+                                    { maximumFractionDigits: 2 },
+                                ),
+                            })
+                        )
                     }
                     delta={pointsDelta(
                         t,
@@ -74,11 +80,21 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
                         previous.repeat_errors.rate,
                         false,
                     )}
-                    secondary={t('dashboard.value.repeatErrorsCounts', {
-                        repeats: formatNumber(current.repeat_errors.count),
-                        tasks: formatNumber(current.repeat_errors.tasks),
-                        previous: formatNumber(previous.repeat_errors.count),
-                    })}
+                    secondary={
+                        current.repeat_errors.tasks === null
+                            ? undefined
+                            : t('dashboard.value.repeatErrorsCounts', {
+                                  repeats: formatNumber(
+                                      current.repeat_errors.count,
+                                  ),
+                                  tasks: formatNumber(
+                                      current.repeat_errors.tasks,
+                                  ),
+                                  previous: formatNumber(
+                                      previous.repeat_errors.count,
+                                  ),
+                              })
+                    }
                 />
                 <KpiTile
                     label={t('dashboard.value.usefulRecalls')}
@@ -158,11 +174,16 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
                             {
                                 label: t('dashboard.value.colRepeatRate'),
                                 cell: (row) =>
-                                    row.repeat_errors.rate === null
-                                        ? t('dashboard.stats.insufficient')
-                                        : formatNumber(row.repeat_errors.rate, {
-                                              maximumFractionDigits: 2,
-                                          }),
+                                    !row.repeat_errors.is_available
+                                        ? '—'
+                                        : row.repeat_errors.rate === null
+                                          ? t('dashboard.stats.insufficient')
+                                          : formatNumber(
+                                                row.repeat_errors.rate,
+                                                {
+                                                    maximumFractionDigits: 2,
+                                                },
+                                            ),
                             },
                             {
                                 label: t('dashboard.value.colDeliveries'),

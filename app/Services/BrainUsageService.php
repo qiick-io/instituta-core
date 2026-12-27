@@ -71,7 +71,7 @@ final readonly class BrainUsageService
      * The daily rows the caller may count, or null when a call could mix what they can and cannot see:
      * a limit on areas or folders does not apply to a whole call.
      */
-    private function visibleCalls(PerimeterData $perimeter, ?string $productId): ?Builder
+    public function visibleCalls(PerimeterData $perimeter, ?string $productId): ?Builder
     {
         [$organisationId, $companyId, $scopeProductId] = $this->scopeColumns->columnsFor($perimeter);
         // Asked of the live grants, because the perimeter's own maximum is only the credential's ceiling.

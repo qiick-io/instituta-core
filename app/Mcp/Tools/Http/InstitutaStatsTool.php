@@ -7,6 +7,7 @@ namespace App\Mcp\Tools\Http;
 use App\Data\StatsPeriodData;
 use App\Mcp\Concerns\ValidatesToolArgumentsTrait;
 use App\Mcp\Support\HttpBrainContext;
+use App\Models\User;
 use App\Services\AgentLessonMetricsService;
 use App\Services\BrainItemUsageService;
 use App\Services\BrainUsageService;
@@ -111,7 +112,8 @@ class InstitutaStatsTool extends Tool
                 'fixed_at_source' => $count(),
                 'ended_within_days' => $count()->description('Ready lessons that ended within 30 days.'),
                 'eligible' => $count()->description('Ready lessons that ended in time or whose 30 days have passed.'),
-                'ended_share' => $schema->number()->nullable()->required()->description('Percent of eligible lessons that ended within 30 days.'),
+                'ended_share' => $schema->number()->nullable()->required()->description('Percent of eligible lessons that ended within 30 days. Null below 5 eligible lessons.'),
+                'insufficient_data' => $schema->boolean()->required(),
                 'median_days' => $schema->number()->nullable()->required(),
             ])->withoutAdditionalProperties()->required(),
         ])->withoutAdditionalProperties();
@@ -121,9 +123,11 @@ class InstitutaStatsTool extends Tool
     {
         return $schema->object([
             'count' => $schema->integer()->required()->description('Distinct tasks after approval that repeated the mistake.'),
-            'tasks' => $schema->integer()->required()->description('Tasks of the lesson product and activity.'),
-            'rate' => $schema->number()->nullable()->required()->description('Repeats per 100 tasks. Null below 20 tasks.'),
+            'counted' => $schema->integer()->required()->description('Those whose own task is in the task totals. Only they enter the rate.'),
+            'tasks' => $schema->integer()->nullable()->required()->description('Tasks of the lesson product and activity. Null when the limits of this connection hide task totals, as in the usage view.'),
+            'rate' => $schema->number()->nullable()->required()->description('Counted repeats per 100 tasks. Null below 20 tasks or without task totals.'),
             'insufficient_data' => $schema->boolean()->required(),
+            'is_available' => $schema->boolean()->required(),
         ])->withoutAdditionalProperties();
     }
 
@@ -156,7 +160,7 @@ class InstitutaStatsTool extends Tool
         $days = (int) ($arguments['period_days'] ?? BrainUsageService::DEFAULT_PERIOD_DAYS);
         $usage = match ($arguments['view']) {
             'items' => $items->items($perimeter, $days, $productId),
-            'lessons' => $lessons->metrics($perimeter, new StatsPeriodData($days), $productId, (int) ($arguments['cursor'] ?? 0)),
+            'lessons' => $lessons->metrics($perimeter, User::query()->find($brain->apiKey()->created_by), new StatsPeriodData($days), $productId, (int) ($arguments['cursor'] ?? 0)),
             default => $this->usage->usage($perimeter, $days, $productId),
         };
         $contractCalls->recordRead($this->name(), $perimeter, $brain->apiKey(), []);

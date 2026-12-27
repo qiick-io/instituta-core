@@ -745,7 +745,7 @@ function measuredTasks(int $daysAgo, int $tasks, ?string $activity = 'support'):
 {
     DB::table('brain_call_days')->insert([
         'day' => now('UTC')->subDays($daysAgo)->toDateString(), 'bucket' => Str::random(32), 'organisation_id' => test()->organisation->id,
-        'product_id' => test()->product->id, 'operation' => 'context', 'activity_type' => $activity, 'calls' => $tasks, 'tasks' => $tasks,
+        'product_id' => test()->product->id, 'operation' => 'context', 'activity_type' => $activity, 'top_visibility' => 'internal', 'calls' => $tasks, 'tasks' => $tasks,
         'governing_calls' => 0, 'evidence_calls' => 0, 'empty_calls' => 0, 'relevance_measured_calls' => 0, 'low_relevance_calls' => 0,
     ]);
 }
@@ -947,7 +947,7 @@ it('measures repeat errors, useful recalls and graduation in the lessons view of
     }
 
     $answer = $stats();
-    expect($answer['current']['repeat_errors'])->toBe(['count' => 2, 'tasks' => 0, 'rate' => null, 'insufficient_data' => true])
+    expect($answer['current']['repeat_errors'])->toBe(['count' => 2, 'counted' => 2, 'tasks' => 0, 'rate' => null, 'insufficient_data' => true, 'is_available' => true])
         ->and($answer['previous']['repeat_errors']['count'])->toBe(1)
         ->and(Arr::only($answer['current']['recalls'], ['deliveries', 'helped', 'applied', 'tasks_with_outcome', 'useful_tasks', 'useful_share']))
         ->toBe(['deliveries' => 3, 'helped' => 1, 'applied' => 1, 'tasks_with_outcome' => 3, 'useful_tasks' => 2, 'useful_share' => null])
@@ -955,20 +955,32 @@ it('measures repeat errors, useful recalls and graduation in the lessons view of
         ->and($answer['lessons'])->toHaveCount(1)->and($answer['lessons'][0]['lesson_id'])->toBe($lesson->id)->and($answer['next_cursor'])->toBeNull();
     // No lesson text, person, credential or session leaves the view.
     expect(json_encode($answer))->not->toContain($lesson->takeaway)->not->toContain($this->principal->id)
-        ->not->toContain((string) DB::table('agent_lesson_outcomes')->whereNull('task_item_id')->value('occurrence_key'));
+        ->not->toContain((string) DB::table('agent_lesson_session_outcomes')->value('session_key'));
 
     // From 20 tasks the rate is shown per 100 tasks, summed over the period.
     measuredTasks(1, 30);
     measuredTasks(3, 10);
-    expect($stats()['current']['repeat_errors'])->toEqual(['count' => 2, 'tasks' => 40, 'rate' => 5.0, 'insufficient_data' => false]);
+    expect($stats()['current']['repeat_errors'])->toEqual(['count' => 2, 'counted' => 2, 'tasks' => 40, 'rate' => 5.0, 'insufficient_data' => false, 'is_available' => true]);
+    // A repeat whose own task is not in the totals counts, but stays out of the rate.
+    DB::table('agent_lesson_outcomes')->insert([
+        'lesson_id' => $lesson->id, 'task_item_id' => endingTask('uncounted'), 'outcome' => 'repeated', 'delivery' => 'not_delivered', 'recorded_on' => now('UTC')->toDateString(),
+    ]);
+    expect($stats()['current']['repeat_errors'])->toEqual(['count' => 3, 'counted' => 2, 'tasks' => 40, 'rate' => 5.0, 'insufficient_data' => false, 'is_available' => true]);
 
-    // Ready from its third case and a better result, and replaced by a rule within 30 days.
+    // A better result reported only on a session is no readable record, so the lesson is not ready yet.
+    expect($stats()['current']['graduation']['ready_to_end'])->toBe(0);
+    endingHelped($lesson, endingTask('better'))->assertJsonPath('result.structuredContent.status', 'recorded');
+    expect($stats()['current']['graduation'])->toEqual([
+        'ready_to_end' => 1, 'covered_by_rule' => 0, 'fixed_at_source' => 0, 'ended_within_days' => 0, 'eligible' => 0, 'ended_share' => null, 'insufficient_data' => true, 'median_days' => null,
+    ]);
+
+    // Replaced by a rule within 30 days. One lesson is below the sample for a share.
     $rule = endingRule();
     DB::table('agent_lesson_endings')->insert([
         'lesson_id' => $lesson->id, 'ending' => 'promoted_to_rule', 'reference_item_id' => $rule->id, 'is_sole_reviewer' => true, 'ended_at' => now('UTC'),
     ]);
     expect($stats()['current']['graduation'])->toEqual([
-        'ready_to_end' => 1, 'covered_by_rule' => 1, 'fixed_at_source' => 0, 'ended_within_days' => 1, 'eligible' => 1, 'ended_share' => 100.0, 'median_days' => 0.0,
+        'ready_to_end' => 1, 'covered_by_rule' => 1, 'fixed_at_source' => 0, 'ended_within_days' => 1, 'eligible' => 1, 'ended_share' => null, 'insufficient_data' => true, 'median_days' => 0.0,
     ]);
     endingMcp('instituta_stats', ['view' => 'usage', 'cursor' => '50'])->assertSee('[validation_failed]', false);
 
@@ -978,6 +990,29 @@ it('measures repeat errors, useful recalls and graduation in the lessons view of
     $this->get(route('dashboard.value', ['period' => 14]))->assertOk()->assertInertia(fn (Assert $page) => $page
         ->loadDeferredProps(fn (Assert $deferred) => $deferred->where('lessonImpact.current', $answer['current'])->where('lessonImpact.previous', $answer['previous'])
             ->where('lessonImpact.lessons', $answer['lessons'])));
+});
+
+it('keeps the lessons view inside the scope and limits of the connection', function (): void {
+    $lesson = endingLesson();
+    measuredCases($lesson, 2, 2, isRepeat: true);
+    measuredTasks(1, 30);
+    $lessons = fn (string $key): array => endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14], $key)->json('result.structuredContent');
+
+    // A key for another product sees none of these lessons and counts nothing.
+    $otherProduct = Product::factory()->for($this->company)->create();
+    $other = endingKey($this->principal, ['scopeId' => $otherProduct->id]);
+    $answer = $lessons($other);
+    expect($answer['lessons'])->toBe([])->and($answer['current']['repeat_errors']['count'])->toBe(0)
+        ->and(json_encode($answer))->not->toContain($lesson->id);
+
+    // A key limited to folders gets no task totals, as in the usage view, and so no rate.
+    $narrow = endingKey($this->principal, ['pathPrefixes' => ['agent-lessons', 'task-records']]);
+    endingMcp('instituta_stats', ['view' => 'usage', 'period_days' => 14], $narrow)->assertJsonPath('result.structuredContent.metrics.0.status', 'not_available');
+    expect(Arr::only($lessons($narrow)['current']['repeat_errors'], ['tasks', 'rate', 'is_available']))->toBe(['tasks' => null, 'rate' => null, 'is_available' => false]);
+
+    // A key whose visibility excludes the level of those tasks does not count them.
+    DB::table('brain_call_days')->update(['top_visibility' => 'restricted']);
+    expect($lessons(test()->plain)['current']['repeat_errors']['tasks'])->toBe(0);
 });
 
 it('counts a helped task only after delivery and never beside a repeat of the same task', function (): void {
