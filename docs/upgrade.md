@@ -18,13 +18,13 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 A new daily task, `instituta:prune-oauth-tokens`, deletes the OAuth tokens and authorization codes of AI clients 30 days after they expire. Nothing deleted them before, so **the first run after the upgrade (00:00 UTC by default) deletes the whole backlog**. It deletes 500 rows at a time and commits each batch, and an interrupted run continues the next day. To see how many rows will go, run `php artisan instituta:prune-oauth-tokens --dry-run` first. Connected AI clients stay connected. Only a database backup brings the rows back.
 
-## Audit 1.0.0-rc.14
+## Audit 1.0.0-rc.15
 
-This release fixes GHSA-c6mc-4387-6jgj. Upgrade promptly.
+This release includes the rc.14 fix for GHSA-c6mc-4387-6jgj. Upgrade promptly.
 
 1. Stop the scheduler during the deploy so `audit:seal` and the daily purge do not run while the migration does. Keep every key that sealed retained entries in `APP_KEY`, `APP_PREVIOUS_KEYS` or `AUDIT_CHAIN_PREVIOUS_KEYS`.
-2. `instituta:upgrade` runs an additive migration. It adds `activity_log.retention_digest` and the `audit_chain_evidence` table, then signs the legal holds of sealed entries and records a checkpoint for each chain in one transaction. If it fails, nothing is recorded and the next run starts again. Database backups include the new table.
-3. Run `php artisan audit:check --quick`, `php artisan audit:seal` and `php artisan audit:verify --json`. The migration lists gaps it found in existing chains. Compare each one with a backup or export before you acknowledge it with the package's signed `Audit::acknowledgeHistoricalGap()` or `Audit::acknowledgeHistoricalBreak()`. [Audit upgrade guide](https://github.com/qiick-io/laravel-audit/blob/v1.0.0-rc.14/UPGRADING.md#from-100-rc13-to-100-rc14)
+2. `instituta:upgrade` runs an additive migration. It adds `activity_log.retention_digest` and the `audit_chain_evidence` table, then signs the legal holds of sealed entries and records a checkpoint for each chain in one transaction. If the backfill fails, nothing is recorded and the next run starts again. If the backfill committed but the migration was not marked as run, the next run checks the existing evidence the same way `audit:verify` does and finishes without changes. If that check fails, it stops and lists the findings: run `php artisan audit:verify --json` and investigate before migrating again. Database backups include the new table.
+3. Run `php artisan audit:check --quick`, `php artisan audit:seal` and `php artisan audit:verify --json`. The migration lists gaps it found in existing chains. Compare each one with a backup or export before you acknowledge it with the package's signed `Audit::acknowledgeHistoricalGap()` or `Audit::acknowledgeHistoricalBreak()`. [Audit upgrade guide](https://github.com/qiick-io/laravel-audit/blob/v1.0.0-rc.15/UPGRADING.md#from-100-rc13-to-100-rc14)
 4. Place new legal holds with `Audit::placeLegalHold()`, never by writing `retain_until` directly. Instituta itself does not write holds.
 
 The daily purge now skips a chain with a recorded break and keeps purging the others. Settings then shows the last purge as failed, and the job reports the skipped chains in the application log.
