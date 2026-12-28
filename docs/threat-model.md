@@ -14,6 +14,10 @@ Daily totals are not filtered by perimeter. `top_visibility` keeps the highest v
 
 The Value and Activity tabs filter before they add up, so a hidden item changes no total, scale, count or start date. Viewers with area or path limits get no call numbers. Calls by client label can single out a colleague, so the daily job allows a label only for three people and combines the others until the combination has three people and two labels. It counts only people whose calls are in the totals. The whole breakdown is hidden when a label was not checked, when the decision is not from today, or when a combined label has no calls in the chosen period. Only a viewer of the whole organisation without a product filter sees it.
 
+## Source ingestion
+
+Git and local sources check the instance denylist against each file path before ingest. The index caps documents with hidden Markdown content, including link and image titles, empty links and unused reference definitions, at reference trust, and source diagnostics identify files that need review. The reading view shows generated-block provenance only from currently authoritative items and sources. Replacing confirmed Git history lowers the source ceiling to reference until a person confirms it again.
+
 ## Agent lesson capture
 
 A credential that covers a product with capture on, which is the default, can submit a situation, observed result and takeaway as a mistake or a success. This is an untrusted input channel. A compromised credential or a mistaken contributor can supply plausible false advice, claim policy authority, or include personal data. Describe the process and omit names and personal details.

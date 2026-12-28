@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Brain\Scanners\HiddenMarkupScanner;
 use App\Brain\Support\MarkdownStructureParser;
 use App\Models\Item;
 use App\Models\ItemSection;
@@ -28,7 +29,12 @@ final class SectionRetrievalService
     /** @return SectionPolicy */
     public static function metadata(Item $item, ItemSection $section, string $trust, DateTimeInterface $effectiveAt, ?string $productId = null): array
     {
-        return self::sectionPolicy($item, $trust, $effectiveAt, $productId)($section->anchor);
+        $policy = self::sectionPolicy($item, $trust, $effectiveAt, $productId)($section->anchor);
+        if ($policy['authority'] === 'governing' && HiddenMarkupScanner::hasHiddenMarkup($section->markdown ?? $section->body ?? '')) {
+            $policy['authority'] = 'evidence';
+        }
+
+        return $policy;
     }
 
     /**
@@ -47,7 +53,8 @@ final class SectionRetrievalService
 
         $sections = $itemDeclaration['sections'] ?? null;
         $itemSuccessor = $item->superseded_by ?? null;
-        $canGovern = $itemStatus->isCurrent() && self::canGovern($item, $trust, $effectiveAt, $productId);
+        $canGovern = $itemStatus->isCurrent() && self::canGovern($item, $trust, $effectiveAt, $productId)
+            && ! HiddenMarkupScanner::hasHiddenMarkup($item->summary ?? $item->title);
 
         return static function (string $anchor) use ($sections, $itemStatus, $itemSuccessor, $canGovern): array {
             $declaration = is_array($sections) ? ($sections[$anchor] ?? null) : null;

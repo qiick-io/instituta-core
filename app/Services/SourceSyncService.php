@@ -16,6 +16,7 @@ use App\Brain\Data\SkippedFileData;
 use App\Brain\Data\StructuredTableData;
 use App\Brain\Data\ValidationIssueData;
 use App\Brain\Enums\ItemStatusEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Readers\BrainReader;
@@ -251,10 +252,12 @@ final class SourceSyncService
             $workspace = $this->prepareWorkspace($source);
             [$readRoot, $commit, $versions] = $workspace;
             $git = $workspace['git'] ?? null;
+            $hasReplacedHistory = $git !== null && $this->capTrustForReplacedHistory($source, $git['mirror'], $commit);
+
             $denylist = $this->denylist->tokens();
             $fingerprintKey = $git === null ? 'local_index_fingerprint' : 'git_index_fingerprint';
             $fingerprint = $git === null
-                ? hash('sha256', app(IngestFingerprintService::class)->fingerprint().'|'.$source->default_visibility->value)
+                ? hash('sha256', serialize([app(IngestFingerprintService::class)->fingerprint(), $source->default_visibility->value, $denylist]))
                 : $this->gitPlans->fingerprint($source, $git['blobs'], $denylist);
             $canReuse = ! $shouldRebuild
                 && ($source->last_sync_report[$fingerprintKey] ?? null) === $fingerprint
@@ -327,6 +330,20 @@ final class SourceSyncService
             $skipped = [...($plan->preservedSkips ?? []), ...array_map(static fn (SkippedFileData $skip): array => $skip->toArray(), $repo->skipped)];
             $issues = array_map(static fn (ValidationIssueData $issue): array => $issue->toArray(),
                 [...$counts['issues'], ...$repo->issues, ...$this->unregisteredProductWarnings($source)]);
+            if ($hasReplacedHistory) {
+                $issues[] = (new ValidationIssueData('', 'git_history_changed',
+                    'Repository history changed. Review the source before restoring authoritative trust.', severity: 'warning'))->toArray();
+            }
+
+            if ($plan?->isIncremental) {
+                foreach ((array) ($source->last_sync_report['issues'] ?? []) as $issue) {
+                    if (is_array($issue) && ($issue['code'] ?? null) === 'hidden_markup' && is_string($issue['path'] ?? null)
+                        && isset($plan->blobs[$issue['path']]) && ! in_array($issue['path'], $plan->paths, true)) {
+                        $issues[] = $issue;
+                    }
+                }
+            }
+
             $report = [
                 'items_upserted' => $counts['items'],
                 'sections_upserted' => $counts['sections'],
@@ -719,6 +736,32 @@ final class SourceSyncService
         }
 
         return [$readRoot, $commit, $versions, 'git' => ['mirror' => $mirror, 'blobs' => $blobs]];
+    }
+
+    /** Demote before indexing replaced history, using the existing source trust confirmation to restore it. */
+    private function capTrustForReplacedHistory(Source $source, string $mirror, string $commit): bool
+    {
+        $previousCommit = $source->last_synced_commit;
+        if ($source->maximum_trust_level !== TrustLevelEnum::Authoritative || $previousCommit === null || $previousCommit === $commit
+            || app(GitSourceSyncService::class)->hasAncestor($mirror, $previousCommit, $commit)) {
+            return false;
+        }
+
+        DB::transaction(function () use ($source): void {
+            $current = $this->chunks->lockSource($source)->refresh();
+            if ($source->last_synced_commit !== $current->last_synced_commit) {
+                throw new SourceSyncSettingsChangedException('Source history changed while preparing the sync.');
+            }
+
+            $current->forceFill([
+                'maximum_trust_level' => TrustLevelEnum::Reference,
+                'trust_level' => $current->trust_level->cappedBy(TrustLevelEnum::Reference),
+            ])->save();
+            app(SourceTrustService::class)->recordCeilingChange($current, TrustLevelEnum::Authoritative, null);
+            $source->setRawAttributes($current->getAttributes(), sync: true);
+        }, attempts: 3);
+
+        return true;
     }
 
     private function resolveLocalCommit(string $root): string
@@ -1354,7 +1397,7 @@ final class SourceSyncService
                 : $source->default_visibility->effectiveFor($itemData->declaredVisibility),
             'declared_visibility' => $itemData->declaredVisibility?->value,
             'personal_data_consent_id' => $itemData->hasPersonalData ? $source->personal_data_consent_id : null,
-            'trust_level' => $source->trust_level,
+            'trust_level' => $itemData->hasHiddenMarkup ? $source->trust_level->cappedBy(TrustLevelEnum::Reference) : $source->trust_level,
             'severity' => $itemData->applicability?->severity,
             'applies_to' => $itemData->applicability?->conditions,
             'commit' => IndexStringService::fit($itemData->citation->commit ?? $commit),
