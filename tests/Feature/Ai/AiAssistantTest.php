@@ -249,3 +249,20 @@ it('refuses any conversation_id, also an explicit null', function (mixed $conver
     $this->actingAs($this->user)->postJson(route('ai.chat'), ['message' => 'Hi', 'conversation_id' => $conversationId])->assertUnprocessable();
     AppAssistant::assertNeverPrompted();
 })->with(['null' => [null], 'empty' => [''], 'uuid' => ['01a2bdea-4341-7aa3-9370-01774acce813']]);
+
+it('keeps running when the browser disconnects, so the measured usage is still recorded', function (): void {
+    $wasIgnoringAbort = ignore_user_abort(false);
+    $isIgnoringAbortWhileStreaming = null;
+    AppAssistant::fake([function () use (&$isIgnoringAbortWhileStreaming): string {
+        $isIgnoringAbortWhileStreaming = (bool) ignore_user_abort();
+
+        return 'Teal.';
+    }]);
+
+    $this->actingAs($this->user)->post(route('ai.chat'), ['message' => 'Which colour?'])->streamedContent();
+
+    expect($isIgnoringAbortWhileStreaming)->toBeTrue()
+        ->and((bool) ignore_user_abort())->toBeFalse()
+        ->and(Activity::query()->where('log_name', 'ai')->where('event', 'ai_response')->count())->toBe(1);
+    ignore_user_abort((bool) $wasIgnoringAbort);
+});

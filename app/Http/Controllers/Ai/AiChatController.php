@@ -88,9 +88,8 @@ final class AiChatController extends Controller
 
     /**
      * Emits the agent stream as SSE, then the sources the tools returned and `[DONE]`.
-     */
-    /**
-     * @param  Closure(): void  $recordResponse  Writes the one `ai_response` row of the question, on success and on failure.
+     *
+     * @param  Closure(): void  $recordResponse  Writes the one `ai_response` row of the question, on success, failure and disconnect.
      */
     private function streamResponse(StreamableAgentResponse $stream, PerimeterData $perimeter, User $user, string $organisationId, Closure $recordResponse): StreamedResponse
     {
@@ -113,11 +112,18 @@ final class AiChatController extends Controller
                 flush();
             };
 
+            // A closed tab must not stop PHP at the next write before the measured usage is recorded.
+            $wasIgnoringAbort = ignore_user_abort(true);
+
             try {
                 $this->activity->prompt($user, $organisationId, ['surface' => 'chat']);
 
                 $toolResults = [];
                 foreach ($stream as $event) {
+                    if (connection_aborted() === 1) {
+                        break;
+                    }
+
                     if ($event instanceof ToolResult) {
                         if ($event->successful && ! $event->preliminary) {
                             $toolResults[] = $event->toolResult->result;
@@ -141,6 +147,8 @@ final class AiChatController extends Controller
                 $recordResponse();
                 $emit(['type' => 'error', 'message' => __('The assistant stopped.')]);
                 $emit('[DONE]');
+            } finally {
+                ignore_user_abort((bool) $wasIgnoringAbort);
             }
         }, headers: [
             'Content-Type' => 'text/event-stream',
