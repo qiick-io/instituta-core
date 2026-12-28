@@ -45,7 +45,7 @@ final class MysqlKeywordRankingService
             }
         }
 
-        $documents = count($candidates);
+        $score = SearchQueryData::scopedScorer($frequencies, count($candidates));
         $matches = [];
 
         foreach ($candidates as $candidate) {
@@ -57,7 +57,7 @@ final class MysqlKeywordRankingService
                 'section_id' => $candidate['section_id'],
                 'item_id' => $candidate['item_id'],
                 'snippet' => $candidate['snippet'],
-                'score' => SearchQueryData::scopedScore($candidate['matches'], $frequencies, $documents, $candidate['tokens']),
+                'score' => $score($candidate['matches'], $candidate['tokens']),
                 'keyword_matches' => SearchQueryData::matchedWords($candidate['matches'], $wordCount),
             ];
         }

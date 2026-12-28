@@ -214,10 +214,15 @@ it('finds the SSO step-up answer in live and pinned context with over 2048 candi
     $live = $context($arguments)->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
 
     $snapshotSearches = 0;
-    DB::listen(static function (QueryExecuted $query) use (&$snapshotSearches): void {
-        if (str_contains($query->sql, 'brain_scoped_item_revisions')
-            && ! str_contains($query->sql, 'current_source_trust_level')
-            && ! str_contains($query->sql, 'order by CASE WHEN product_id IS NOT NULL THEN 0')) {
+    $ruleReads = [];
+    DB::listen(static function (QueryExecuted $query) use (&$snapshotSearches, &$ruleReads): void {
+        if (! str_contains($query->sql, 'brain_scoped_item_revisions')) {
+            return;
+        }
+
+        if (str_contains($query->sql, 'order by CASE WHEN product_id IS NOT NULL THEN 0')) {
+            $ruleReads[] = $query->sql;
+        } elseif (! str_contains($query->sql, 'current_source_trust_level')) {
             $snapshotSearches++;
         }
     });
@@ -225,7 +230,9 @@ it('finds the SSO step-up answer in live and pinned context with over 2048 candi
     $context([...$arguments, 'session' => $live->json('result.structuredContent.session')])
         ->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up')
         ->assertJsonPath('result.structuredContent.rules.0.item', $policy->id);
-    expect($snapshotSearches)->toBe(1);
+    expect($snapshotSearches)->toBe(1)
+        ->and($ruleReads)->toHaveCount(1)
+        ->and($ruleReads[0])->toContain('current_source_trust_level');
 });
 
 it('keeps the same member results when restricted postings overflow the term limit', function (): void {

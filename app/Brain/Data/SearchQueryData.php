@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Brain\Data;
 
+use Closure;
+
 /** Literal wildcard prefixes shared by the keyword engines and historical search. */
 final readonly class SearchQueryData
 {
@@ -127,10 +129,44 @@ final readonly class SearchQueryData
      */
     public static function matchNormalised(array $terms, string $topic, string $text): array
     {
+        return self::matchPrefixes(self::matchingPrefixes($terms), $topic, $text);
+    }
+
+    /**
+     * Prepare the folded prefixes once when many sections share the same query.
+     *
+     * @param  list<string>  $terms
+     * @return Closure(string, string, string): array<int, bool>
+     */
+    public static function sectionMatcher(array $terms): Closure
+    {
+        $prefixes = self::matchingPrefixes($terms);
+
+        return static fn (string $title, string $heading, string $body): array => self::matchPrefixes(
+            $prefixes, self::normalise($title.' '.$heading), self::normalise($body),
+        );
+    }
+
+    /**
+     * @param  list<string>  $terms
+     * @return list<non-empty-list<string>>
+     */
+    private static function matchingPrefixes(array $terms): array
+    {
+        return array_map(static fn (string $term): array => array_map(
+            static fn (string $variant): string => ' '.mb_convert_case($variant, MB_CASE_FOLD), self::prefixVariants($term),
+        ), $terms);
+    }
+
+    /**
+     * @param  list<non-empty-list<string>>  $prefixes
+     * @return array<int, bool>
+     */
+    private static function matchPrefixes(array $prefixes, string $topic, string $text): array
+    {
         $matches = [];
-        foreach ($terms as $position => $term) {
-            foreach (self::prefixVariants($term) as $variant) {
-                $prefix = ' '.mb_convert_case($variant, MB_CASE_FOLD);
+        foreach ($prefixes as $position => $variants) {
+            foreach ($variants as $prefix) {
                 if (str_contains($topic, $prefix)) {
                     $matches[$position] = true;
 
@@ -181,17 +217,22 @@ final readonly class SearchQueryData
     }
 
     /**
-     * @param  array<int, bool>  $matches
-     * @param  non-empty-array<int, int>  $frequencies
+     * The corpus fixes each term's weight. Reuse it for every candidate in that corpus.
+     *
+     * @param  array<int, int>  $frequencies
+     * @return Closure(array<int, bool>, int): float
      */
-    public static function scopedScore(array $matches, array $frequencies, int $documents, int $tokens): float
+    public static function scopedScorer(array $frequencies, int $documents): Closure
     {
-        $strength = 0.0;
-        foreach ($matches as $position => $isTopical) {
-            $idf = 0.5 + log((1 + $documents) / (1 + $frequencies[$position]));
-            $strength += $idf * ($isTopical ? 1.75 : 1);
-        }
+        $weights = array_map(static fn (int $frequency): float => 0.5 + log((1 + $documents) / (1 + $frequency)), $frequencies);
 
-        return $strength * (1 + count($matches) / count($frequencies)) / max(1.0, $tokens / self::BODY_LENGTH_PIVOT);
+        return static function (array $matches, int $tokens) use ($weights): float {
+            $strength = 0.0;
+            foreach ($matches as $position => $isTopical) {
+                $strength += $weights[$position] * ($isTopical ? 1.75 : 1);
+            }
+
+            return $strength * (1 + count($matches) / count($weights)) / max(1.0, $tokens / self::BODY_LENGTH_PIVOT);
+        };
     }
 }
