@@ -98,6 +98,20 @@ it('locks setup for an existing account including a soft-deleted account', funct
     $this->artisan('instituta:setup-link')->assertFailed();
 })->with([false, true]);
 
+it('keeps setup closed when a closure marker is all that remains', function (bool|array $closure): void {
+    $tokens = app(SetupTokenService::class);
+    $token = $tokens->issue();
+    Setting::query()->where('group', 'setup')->sole()->update(['value' => $closure]);
+
+    expect($tokens->isClosed())->toBeTrue()
+        ->and($tokens->isValid($token))->toBeFalse()
+        ->and($tokens->issue())->toBeNull()
+        ->and($tokens->claimFromInstaller(fn () => throw new LogicException('Setup is closed.')))->toBeNull();
+})->with([
+    'legacy marker during upgrade' => [true],
+    'current marker' => [['is_closed' => true]],
+]);
+
 it('checks the instance password policy and keeps the token out of flashed input', function (): void {
     $token = app(SetupTokenService::class)->issue();
 
@@ -147,7 +161,7 @@ it('creates and signs in the first owner, then permanently consumes the link', f
         ->and($principal->organisation_id)->toBe($organisation->id)
         ->and(brainGrantsFor($principal)->sole()->role)->toBe(RoleEnum::Owner)
         ->and(ApiKey::query()->exists())->toBeFalse()
-        ->and(Setting::query()->where('group', 'setup')->sole()->value)->toBeTrue();
+        ->and(Setting::query()->where('group', 'setup')->sole()->value)->toBe(['is_closed' => true]);
 
     $this->get(route('setup.show'))
         ->assertOk()

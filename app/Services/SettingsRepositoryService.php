@@ -176,9 +176,8 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             $definitions[] = $definition->default($default);
         }
 
-        // The private setup row also stores a pending link. Keep the legacy closed marker.
-        $definitions[] = Definition::json(SetupTokenService::SETTING_KEY)->in('setup')
-            ->version(2, static fn (mixed $value): mixed => $value === true ? ['is_closed' => true] : $value);
+        // The private setup row stores either a pending link or the permanent closure marker.
+        $definitions[] = Definition::json(SetupTokenService::SETTING_KEY)->in('setup');
         $definitions[] = Definition::bool(ResetLegacySourceSharingAction::MARKER_KEY)->in('upgrades');
         $definitions[] = Definition::bool(ReindexNativeSectionAnchorsAction::MARKER_KEY)->in('upgrades');
         $definitions[] = Definition::bool(self::OUTBOUND_ENCRYPTION_UPGRADED)->in('upgrades');
