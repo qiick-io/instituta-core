@@ -42,6 +42,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_27_100000_add_canonical_lesson_cases.php',
         '2026_12_27_120000_add_materialised_content_hash_to_proposals.php',
         '2026_12_27_130000_add_upload_intake_columns.php',
+        '2026_12_27_220000_add_audit_chain_evidence.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();

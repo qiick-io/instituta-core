@@ -18,6 +18,28 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 A new daily task, `instituta:prune-oauth-tokens`, deletes the OAuth tokens and authorization codes of AI clients 30 days after they expire. Nothing deleted them before, so **the first run after the upgrade (00:00 UTC by default) deletes the whole backlog**. It deletes 500 rows at a time and commits each batch, and an interrupted run continues the next day. To see how many rows will go, run `php artisan instituta:prune-oauth-tokens --dry-run` first. Connected AI clients stay connected. Only a database backup brings the rows back.
 
+## Audit 1.0.0-rc.16
+
+This release includes the rc.14 fix for GHSA-c6mc-4387-6jgj. Upgrade promptly.
+
+1. Stop the scheduler during the deploy so `audit:seal` and the daily purge do not run while the migration does. Keep every key that sealed retained entries in `APP_KEY`, `APP_PREVIOUS_KEYS` or `AUDIT_CHAIN_PREVIOUS_KEYS`.
+2. `instituta:upgrade` runs an additive migration. It adds `activity_log.retention_digest` and the `audit_chain_evidence` table, then signs the legal holds of sealed entries and records a checkpoint for each chain in one transaction. If the backfill fails, nothing is recorded and the next run starts again. If the backfill committed but the migration was not marked as run, the next run checks the existing evidence the same way `audit:verify` does and finishes without changes. If that check fails, it stops and lists the findings: run `php artisan audit:verify --json` and investigate before migrating again. Database backups include the new table.
+3. `instituta:upgrade` then runs `audit:verify`. It aborts on a break. If the only findings are historical gaps awaiting attribution and review (missing seal positions that no retention receipt explains, recorded by the migration), the upgrade finishes and prints each gap with the review step below, also when it continued in a fresh process because the configuration was cached. It includes one acknowledgement call per chain with an empty reason for you to fill in. Until the review is recorded, `php artisan audit:verify --json` lists the gaps under `reviews` and exits 1, and the daily purge skips those chains.
+4. Attribute each listed range with the backups, exports or purge records from before the upgrade, and review it. Then record one acknowledgement per chain from trusted maintenance code, for example in `php artisan tinker`, with a non-blank reason and the stored user who did the review. Use `null` for the instance chain, and pass the `first_position` values of the report you reviewed:
+
+   ```php
+   use App\Models\User;
+   use Qiick\Audit\Audit;
+
+   // Write what you compared and what you found between the quotes. The package refuses an empty reason.
+   Audit::acknowledgeHistoricalGaps(null, [1], '', User::query()->where('email', 'reviewer@example.com')->firstOrFail());
+   ```
+
+   Run `php artisan audit:verify --json` again: it must pass. A break that you have preserved and investigated is acknowledged with `Audit::acknowledgeHistoricalBreak()`. [Audit upgrade guide](https://github.com/qiick-io/laravel-audit/blob/v1.0.0-rc.16/UPGRADING.md#from-100-rc15-to-100-rc16)
+5. Place new legal holds with `Audit::placeLegalHold()`, never by writing `retain_until` directly. Instituta itself does not write holds.
+
+The daily purge now skips a chain with a recorded break or an unreviewed historical gap, and keeps purging the others. Settings then shows the last purge as failed, and the job reports the skipped chains in the application log.
+
 ## Package security releases of 27 December
 
 These releases fix GHSA-7rvv-w5rp-w6m2 (Access), GHSA-h4cv-jrq6-fh72 (MCP OAuth) and GHSA-m74w-v24f-9vjr (Outbound). Upgrade promptly.

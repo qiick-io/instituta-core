@@ -89,6 +89,7 @@ final class FilterableActivityEventsService
             'group-restore',
             'group-role-sync',
             'groups_synced',
+            'historical-gaps-acknowledged',
             'identity_confirmation',
             'mcp_cimd_disabled',
             'mcp_cimd_enabled',
