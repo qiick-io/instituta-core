@@ -534,7 +534,7 @@ it('reads every view with a fixed number of queries', function (): void {
         $source = Source::factory()->create(['organisation_id' => $this->organisation->id]);
         foreach (range(1, 8) as $number) {
             $person = adminPerson(['role' => RoleEnum::Member]);
-            writeGroupFixture($group, fn () => $group->users()->attach($person));
+            writeGroupFixture($group, fn ($write) => $write->addMember($group, $person, isProvisioning: true));
             Product::factory()->for(Company::factory()->for($this->organisation)->client())->create();
             Item::factory()->for($source)->create(['organisation_id' => $this->organisation->id]);
         }

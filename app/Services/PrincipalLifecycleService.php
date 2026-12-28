@@ -12,10 +12,10 @@ use App\Models\Principal;
 use App\Models\User;
 use App\Services\Mcp\McpOAuthGrantService;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\DeactivationReasonEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
-use Qiick\Access\SuperAdminMutex;
 
 /**
  * Deactivation / expiry cascades: owned agent principals and keys stop working.
@@ -37,14 +37,14 @@ final class PrincipalLifecycleService
     public function revokeCredentialsForInactiveUsers(): bool
     {
         $connection = DB::connection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
         $oauthGrants = app(McpOAuthGrantService::class);
         $revokeOAuth = app(RevokeMcpOAuthAfterAccountChangeAction::class);
         $isComplete = true;
 
         foreach (User::query()->where('is_active', false)->lazyById() as $user) {
             $connection->transaction(function () use ($connection, $user): void {
-                SuperAdminMutex::acquire($connection, shouldAdvance: false);
+                AccessAuthorityLockService::acquire($connection, shouldAdvance: false);
                 if (User::query()->whereKey($user->id)->where('is_active', false)->exists()) {
                     $this->revokeApiKeysForUser($user);
                 }

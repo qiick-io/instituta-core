@@ -8,10 +8,10 @@ use App\Enums\RoleEnum;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Contracts\ActorResolverContract;
 use Qiick\Access\ExclusiveSuperAdmin;
 use Qiick\Access\Resources\ResourceRoleWriteContextService;
-use Qiick\Access\SuperAdminMutex;
 use Spatie\Permission\PermissionRegistrar;
 
 /**
@@ -44,7 +44,7 @@ final class InstanceSuperAdminGroupService
         $connection = (new UserGroup)->getConnection();
 
         return $connection->transaction(function () use ($connection): UserGroup {
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
             $group = UserGroup::query()->where('is_instance', true)->lockForUpdate()->first();
 
             if ($group === null) {

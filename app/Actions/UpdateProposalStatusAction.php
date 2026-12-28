@@ -35,7 +35,7 @@ use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalQueryService;
 use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Support\Facades\DB;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 
 /**
  * Accepts or rejects an open proposal inside the caller's perimeter.
@@ -80,10 +80,10 @@ final class UpdateProposalStatusAction
         app(ProposalContentScreeningService::class)->assertNoInlineCredentials([(string) $payload->note]);
 
         $connection = $proposal->getConnection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
         $proposal = $connection->transaction(function () use ($connection, $perimeter, $proposal, $payload, $actor): Proposal {
             // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
 
             if (! User::query()->useWritePdo()->whereKey($actor->id)->where('is_active', true)->exists()
                 || ! $actor->principals()->useWritePdo()->active()->whereKey($perimeter->principalId)->where('type', Principal::HUMAN_TYPE)->exists()) {

@@ -31,16 +31,14 @@ use Qiick\Access\Testing\PerimeterConformanceService;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
 use Qiick\McpOAuth\Contracts\AdminSwitchContract;
 use Qiick\McpOAuth\Contracts\ClientMetadataDocumentFetcherContract;
-use Qiick\McpOAuth\Contracts\GrantStoreContract;
 use Qiick\McpOAuth\Data\ClientMetadataDocumentData;
 use Qiick\McpOAuth\Enums\ClientMetadataFetchStatusEnum;
-use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 use Qiick\McpOAuth\McpOAuthServer;
-use Qiick\McpOAuth\Services\PendingRevocationsService;
 use Qiick\McpOAuth\Testing\FakeAdminSwitch;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
+use Tests\Support\PendingOAuthRevocationFixtureService;
 
 function oauthMcpHeaders(?string $token = null): array
 {
@@ -517,9 +515,7 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
     if ($isCimd) {
         $this->deleteJson($revokeUrl)->assertNoContent();
     } else {
-        $grant = app(GrantStoreContract::class)->find($credential->id);
-        PendingRevocationsService::ensureClientLock($grant->clientId);
-        PendingRevocationsService::claim($grant, RevocationReasonEnum::User, fn (): bool => true);
+        PendingOAuthRevocationFixtureService::interrupt($owner, $credential->id);
         $this->deleteJson($revokeUrl)->assertConflict();
         $this->getJson($connectedAppsWithHistory)->assertJsonPath('pendingGrantIds.0', $credential->id)
             ->assertJsonPath('connectedApps.0.id', $credential->id)->assertJsonCount(0, 'revokedApps');

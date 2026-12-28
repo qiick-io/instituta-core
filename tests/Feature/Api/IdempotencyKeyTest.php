@@ -453,7 +453,7 @@ it('clears the binding of a keyed create that committed before the revocation to
 
 /**
  * The credential locks a callback takes, in order: 1 the super-admin mutex, 2 principal rows,
- * 3 API key rows (the shapes CredentialLockService and SuperAdminMutex issue).
+ * 3 API key rows (the shapes CredentialLockService and AccessAuthorityLockService issue).
  *
  * @return list<int>
  */
