@@ -66,7 +66,6 @@
     "Risk: medium, because :reason.": "Risiko: mittel, weil :reason.",
     "Risk: low.": "Risiko: niedrig.",
     "Dismisses the report “:summary”.": "Verwirft die Meldung „:summary“.",
-    "The explanation could not be written.": "Die Erklärung konnte nicht geschrieben werden.",
     "Only the signed-in person who asked for these decisions can confirm them.": "Nur die angemeldete Person, die diese Entscheidungen angefordert hat, kann sie bestätigen.",
     "Confirm your identity to apply these decisions.": "Bestätige deine Identität, um diese Entscheidungen anzuwenden.",
     "The key that prepared these decisions is no longer active.": "Der Schlüssel, mit dem diese Entscheidungen vorbereitet wurden, ist nicht mehr aktiv.",

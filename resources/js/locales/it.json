@@ -1826,12 +1826,6 @@
                 "other_type": "Non è una nota ordinaria",
                 "long_document": "È un documento lungo"
             },
-            "explanation": {
-                "title": "Spiegazione AI",
-                "hint": "Invia il riepilogo e le righe modificate al provider AI di questa istanza. La risposta può essere errata e non cambia il rischio né la tua decisione.",
-                "action": "Spiega con l’AI",
-                "loading": "Sto spiegando…"
-            },
             "type": {
                 "label": "Tipo",
                 "all": "Tutti i tipi",
@@ -1927,11 +1921,6 @@
             "fieldMarkdown": "Markdown",
             "markdownHint": "Mantieni la riga del titolo. Se il contenuto è cambiato da quando l'hai aperto, la proposta viene rifiutata e puoi rileggerlo.",
             "submit": "Apri proposta",
-            "aiLabel": "Scrivi con l'AI",
-            "aiPlaceholder": "es. cambia il colore primario in blu",
-            "aiDraft": "Scrivi bozza",
-            "aiDrafting": "Sto scrivendo…",
-            "aiHint": "La bozza sostituisce il markdown qui sotto. Rileggila prima di aprire la proposta.",
             "fieldStatus": "Stato",
             "statusUnchanged": "Invariato",
             "fieldSupersededBy": "Sostituita da",

@@ -1786,12 +1786,6 @@
                 "other_type": "Is not an ordinary note",
                 "long_document": "Is a long document"
             },
-            "explanation": {
-                "title": "AI explanation",
-                "hint": "Sends the summary and the changed lines to the AI provider of this instance. The answer can be wrong and does not change the risk or your decision.",
-                "action": "Explain with AI",
-                "loading": "Explaining…"
-            },
             "type": {
                 "label": "Type",
                 "all": "All types",
@@ -1880,11 +1874,6 @@
             "fieldMarkdown": "Markdown",
             "markdownHint": "Keep the heading line. If the content changed since you opened it, the proposal is refused and you can re-read it.",
             "submit": "Open proposal",
-            "aiLabel": "Draft with AI",
-            "aiPlaceholder": "e.g. switch the primary colour to blue",
-            "aiDraft": "Draft",
-            "aiDrafting": "Drafting…",
-            "aiHint": "The draft replaces the markdown below. Review it before opening the proposal.",
             "fieldStatus": "Status",
             "statusUnchanged": "Unchanged",
             "fieldSupersededBy": "Superseded by",

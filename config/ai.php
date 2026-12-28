@@ -30,7 +30,7 @@ return [
     |--------------------------------------------------------------------------
     |
     | The in-app assistant (App\Ai\Agents\AppAssistant): it answers from the
-    | brain inside the user's perimeter and drafts proposals, never writes.
+    | brain inside the user's perimeter, with read tools only, never writes.
     | Off until an admin turns it on in Settings → AI → Models (an audited
     | instance setting, not an env switch) and sets a provider. The
     | default provider is the local OpenAI-compatible endpoint (Ollama, LM
@@ -48,7 +48,7 @@ return [
 
     /*
     | Per-user daily budget, counted from midnight in the app timezone. 0 = off.
-    | Both cover the chat and proposal drafts (externa-core #275).
+    | Both cover the chat (externa-core #275).
     */
 
     'daily_prompt_limit' => (int) env('AI_DAILY_PROMPT_LIMIT', 0),
@@ -56,11 +56,6 @@ return [
 
     // Exact numeric origins, scoped to AI HTTP. Metadata stays blocked.
     'private_origins' => env('AI_PRIVATE_ORIGINS', 'http://127.0.0.1:11434'),
-
-    'drafts' => [
-        // Caps one proposal draft response (#203).
-        'max_tokens' => (int) env('AI_DRAFTS_MAX_TOKENS', 2000),
-    ],
 
     'embeddings' => [
         'enabled' => (bool) env('AI_EMBEDDINGS_ENABLED', false),

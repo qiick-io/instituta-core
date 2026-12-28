@@ -7,7 +7,7 @@ import {
     applyToolResult,
     closeReasoning,
 } from '@/lib/ai-message-parts';
-import type { AiMessagePart } from '@/lib/ai-message-parts';
+import type { AiMessagePart, AiSource } from '@/lib/ai-message-parts';
 
 export type AiChatMessage = {
     id: string;
@@ -15,6 +15,8 @@ export type AiChatMessage = {
     content: string;
     /** Live answer parts (reasoning, tool lines, text); empty for reloaded messages. */
     parts: AiMessagePart[];
+    /** The brain items the tools returned for this answer, from the server. */
+    sources: AiSource[];
     isError: boolean;
 };
 
@@ -74,6 +76,7 @@ export function useAiChat(
                     role: 'user',
                     content: question,
                     parts: [],
+                    sources: [],
                     isError: false,
                 },
                 {
@@ -81,6 +84,7 @@ export function useAiChat(
                     role: 'assistant',
                     content: '',
                     parts: [],
+                    sources: [],
                     isError: false,
                 },
             ]);
@@ -133,6 +137,11 @@ export function useAiChat(
                             error: detail.error,
                             denied: false,
                         }),
+                    })),
+                onSources: (sources) =>
+                    updateAnswer(answerId, (message) => ({
+                        ...message,
+                        sources,
                     })),
                 onConversationId: (id) => {
                     setConversationId((current) => {
@@ -193,6 +202,7 @@ export function useAiChat(
                     role: message.role === 'user' ? 'user' : 'assistant',
                     content: message.content,
                     parts: [],
+                    sources: message.sources ?? [],
                     isError: false,
                 })),
         );

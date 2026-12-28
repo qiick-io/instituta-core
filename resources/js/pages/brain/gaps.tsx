@@ -147,9 +147,6 @@ export default function BrainGaps({
             mode: 'create',
             area: firstRelated ? firstRelated.path.split('/')[0] : null,
             title: gap.summary,
-            draftRequest: [gap.summary, gap.question]
-                .filter((part) => part !== null && part !== '')
-                .join('\n'),
             gapReportId: gap.id,
         });
     };

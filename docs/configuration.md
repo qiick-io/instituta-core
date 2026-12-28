@@ -68,11 +68,10 @@ The key comes from `APP_KEY`, or from `AUDIT_CHAIN_KEY` when you set a dedicated
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` | `15` | Lifetime of a newly issued MCP access token |
 | `INSTITUTA_GIT_ALLOWED_HOSTS` | `github.com:443` | Comma-separated `host:port` allowlist for Git remotes and for hosts selectable when creating a Git credential |
 | `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |
-| `AI_ASSISTANT_PROVIDER` | `openai-compatible` | `openai-compatible` (local Ollama / LM Studio at `OPENAI_COMPATIBLE_URL`), `anthropic`, `openai` or `gemini` (with their `*_API_KEY`) |
+| `AI_ASSISTANT_PROVIDER` | `openai-compatible` | The one provider of the assistant for the whole instance: `openai-compatible` (local Ollama / LM Studio at `OPENAI_COMPATIBLE_URL`), `anthropic`, `openai` or `gemini` (with their `*_API_KEY`). The key comes from the instance configuration; there are no per-organisation keys. **Settings → AI → Models** shows the provider in use. |
 | `AI_PRIVATE_ORIGINS` | `http://127.0.0.1:11434` | Comma-separated list of exact numeric origins for trusted private AI endpoints. An empty value disables the allowance. |
-| `AI_DAILY_PROMPT_LIMIT` | `0` | Prompts per user per day (chat and drafts); `0` = no limit |
+| `AI_DAILY_PROMPT_LIMIT` | `0` | Assistant prompts per user per day; `0` = no limit |
 | `AI_DAILY_TOKEN_BUDGET` | `0` | Tokens per user per day; `0` = no limit |
-| `AI_DRAFTS_MAX_TOKENS` | `2000` | Cap on one proposal draft |
 | `AI_EMBEDDINGS_ENABLED` | `false` | Section embeddings: hybrid search (words and meaning) in every search, plus `/api/v1/similar`. Locally: `ollama pull nomic-embed-text`, then `AI_EMBEDDINGS_ENABLED=true` and `php artisan instituta:embed` once; afterwards every sync embeds new and changed sections on the queue |
 | `AI_EMBEDDINGS_PROVIDER_MODEL` | `nomic-embed-text` | Model used by the local OpenAI-compatible provider. After switching models, run `php artisan instituta:embed` to restore semantic search coverage as sections are re-embedded. |
 | `AI_EMBEDDINGS_MODEL_VERSION` | `1` | Increase when changing the dimensions or replacing a model under the same name. |

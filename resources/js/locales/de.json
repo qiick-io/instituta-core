@@ -1786,12 +1786,6 @@
                 "other_type": "Ist keine gewöhnliche Notiz",
                 "long_document": "Ist ein langes Dokument"
             },
-            "explanation": {
-                "title": "KI-Erklärung",
-                "hint": "Sendet die Zusammenfassung und die geänderten Zeilen an den KI-Anbieter dieser Instanz. Die Antwort kann falsch sein und ändert weder das Risiko noch deine Entscheidung.",
-                "action": "Mit KI erklären",
-                "loading": "Erkläre…"
-            },
             "type": {
                 "label": "Typ",
                 "all": "Alle Typen",
@@ -1880,11 +1874,6 @@
             "fieldMarkdown": "Markdown",
             "markdownHint": "Behalte die Überschriftszeile. Hat sich der Inhalt seit dem Öffnen geändert, wird der Vorschlag abgelehnt und du kannst ihn neu lesen.",
             "submit": "Vorschlag öffnen",
-            "aiLabel": "Mit KI entwerfen",
-            "aiPlaceholder": "z. B. Primärfarbe auf Blau ändern",
-            "aiDraft": "Entwerfen",
-            "aiDrafting": "Entwerfe…",
-            "aiHint": "Der Entwurf ersetzt das Markdown unten. Prüfe ihn, bevor du den Vorschlag öffnest.",
             "fieldStatus": "Status",
             "statusUnchanged": "Unverändert",
             "fieldSupersededBy": "Ersetzt durch",

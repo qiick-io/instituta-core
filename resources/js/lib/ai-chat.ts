@@ -1,4 +1,5 @@
 import i18n from '@/lib/i18n';
+import type { AiSource } from '@/lib/ai-message-parts';
 
 /**
  * Client for the assistant endpoints (#203), cut down from externa-core's `lib/ai-chat.ts`:
@@ -32,6 +33,7 @@ export type AiStoredMessage = {
     id: string;
     role: string;
     content: string;
+    sources?: AiSource[];
     created_at: string | null;
 };
 
@@ -54,6 +56,8 @@ export type AiStreamHandlers = {
     ) => void;
     onReasoningDelta?: (reasoningId: string, delta: string) => void;
     onReasoningEnd?: (reasoningId: string) => void;
+    /** The sources the server took from the tool results, never from the model's text. */
+    onSources?: (sources: AiSource[]) => void;
     onConversationId?: (conversationId: string) => void;
     onDone?: () => void;
     onError?: (error: Error) => void;
@@ -76,6 +80,7 @@ type ParsedSsePayload = {
     error?: string | null;
     preliminary?: boolean;
     reasoning_id?: string;
+    sources?: AiSource[];
 };
 
 /**
@@ -197,6 +202,10 @@ function dispatchEvent(
             if (parsed.conversation_id) {
                 handlers.onConversationId?.(parsed.conversation_id);
             }
+
+            return true;
+        case 'sources':
+            handlers.onSources?.(parsed.sources ?? []);
 
             return true;
         case 'tool_call': {
@@ -348,46 +357,4 @@ export async function streamAiChat(
             );
         }
     }
-}
-
-/**
- * Drafts the propose drawer's markdown from a request (#203): the whole item, one section
- * (`sectionAnchor`) or, without `stableKey`, a new file. Returns markdown, never a proposal.
- */
-export async function draftProposalMarkdown(
-    request: string,
-    stableKey: string | null,
-    sectionAnchor: string | null,
-): Promise<string> {
-    const response = await fetch('/ai/drafts', {
-        method: 'POST',
-        headers: requestHeaders(),
-        credentials: 'same-origin',
-        body: JSON.stringify({
-            request,
-            stable_key: stableKey,
-            section_anchor: sectionAnchor,
-        }),
-    });
-
-    if (!response.ok) {
-        throw new Error(await errorMessage(response));
-    }
-
-    return ((await response.json()) as { markdown: string }).markdown;
-}
-
-/** Plain text about an open proposal from the instance's provider. It is not stored. */
-export async function explainProposal(proposalId: string): Promise<string> {
-    const response = await fetch(`/ai/proposals/${proposalId}/explanation`, {
-        method: 'POST',
-        headers: requestHeaders(),
-        credentials: 'same-origin',
-    });
-
-    if (!response.ok) {
-        throw new Error(await errorMessage(response));
-    }
-
-    return ((await response.json()) as { explanation: string }).explanation;
 }

@@ -395,12 +395,7 @@ export default function BrainProposalShow({
                 }
                 scrollContent
             >
-                {summary ? (
-                    <ProposalSummarySection
-                        proposalId={proposal.id}
-                        summary={summary}
-                    />
-                ) : null}
+                {summary ? <ProposalSummarySection summary={summary} /> : null}
                 {!isLessonPage ? <ProposalFacts proposal={proposal} /> : null}
 
                 <OverlappingProposals

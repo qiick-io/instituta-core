@@ -14,16 +14,11 @@ use Laravel\Ai\Models\ConversationMessage;
  * (`ai.daily_token_budget`), both 0 = off. Copied from externa-core's AiDailyBudgetService.
  *
  * "Today" starts at midnight in the app timezone. Prompts are today's `ai_prompt` activity rows
- * (chat and drafts). Tokens are the input + output tokens of today's assistant messages plus the
- * usage recorded on draft and explanation prompts, which keep no conversation.
+ * (chat). Tokens are the input + output tokens of today's assistant messages.
  */
 final class AiDailyBudgetService
 {
     public const string SURFACE_CHAT = 'chat';
-
-    public const string SURFACE_DRAFT = 'draft';
-
-    public const string SURFACE_EXPLANATION = 'explanation';
 
     public function promptLimit(): int
     {
@@ -82,20 +77,13 @@ final class AiDailyBudgetService
 
     public function tokensUsedToday(User $user): int
     {
-        $conversationTokens = ConversationMessage::query()
+        return (int) ConversationMessage::query()
             ->where('participant_type', $user->getMorphClass())
             ->where('participant_id', $user->id)
             ->where('role', 'assistant')
             ->where('created_at', '>=', now()->startOfDay())
             ->pluck('usage')
             ->sum(fn (mixed $usage): int => $this->totalTokens($usage));
-
-        $draftTokens = $this->todaysPrompts($user)
-            ->whereIn('properties->surface', [self::SURFACE_DRAFT, self::SURFACE_EXPLANATION])
-            ->pluck('properties')
-            ->sum(fn (mixed $properties): int => $this->totalTokens(data_get($properties, 'usage')));
-
-        return (int) $conversationTokens + (int) $draftTokens;
     }
 
     /**

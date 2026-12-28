@@ -68,7 +68,8 @@ Assistant prompts and responses are stored in the conversation tables. The curre
 **Usage totals.** Instituta counts brain calls to show whether the brain is used. The totals describe work, never people. In a very small organisation, or for a product with one person, a colleague may still guess whose work a number describes. A breakdown by client label must combine groups of fewer than three people before anyone sees it. No page or tool shows these totals yet.
 
 **Outbound destinations.** An AI provider receives questions and brain excerpts only when the
-operator turns the assistant on (Settings → AI → Models). An authenticated Git operation sends its
+operator turns the assistant on (Settings → AI → Models). It is the one provider the operator sets
+for the instance with `AI_ASSISTANT_PROVIDER` and its key in the instance configuration. An authenticated Git operation sends its
 Git credential to the allowlisted remote host. Incoming source webhooks present a signature that
 Instituta checks against the stored verifier. The verifier is shared with the sender when the
 operator sets up that route. Git credentials, push verifiers and their ciphertext are excluded from

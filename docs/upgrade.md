@@ -315,6 +315,10 @@ If MCP requests fail on Laravel Cloud or a Cloudflare-fronted host with HTTP 403
 
 The upgrade marks older web drafts from their submission audit, so a reviewer can still decide them after that audit expires. If a draft had no audit left at the time of the upgrade, submit a new draft in the web editor.
 
+## Assistant: AI draft and AI explanation removed
+
+**Draft with AI** in the propose drawer and **Explain with AI** on a proposal are gone, with their `POST /ai/drafts` and `POST /ai/proposals/{proposal}/explanation` endpoints and `AI_DRAFTS_MAX_TOKENS`. Write proposals in the drawer or with your own agent over MCP. The in-app assistant stays: it only answers questions with read tools, is off until an administrator turns it on, and lists under each answer the sources its tools returned, linked to the brain. Conversations, their export and their erasure are unchanged. Remove `AI_DRAFTS_MAX_TOKENS` from `.env` if you set it.
+
 ## In-app assistant and security headers
 
 `AI_ASSISTANT_ENABLED` is retired. The assistant is now the audited **Turn on the in-app assistant** switch under **Settings → AI → Models**, off on every install until an administrator turns it on, so an install that set the variable to `true` turns it on again there. `SECURITY_HEADERS_ENABLED` is retired too: the browser defence headers are always on, and their values stay tunable with `SECURITY_X_FRAME_OPTIONS`, `SECURITY_REFERRER_POLICY`, `SECURITY_PERMISSIONS_POLICY` and `SECURITY_CSP`. Remove both variables from `.env` after upgrading.

@@ -5,16 +5,19 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Ai;
 
 use App\Ai\Agents\AppAssistant;
+use App\Brain\Data\PerimeterData;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ai\SendAiChatMessageRequest;
 use App\Models\User;
 use App\Policies\InstitutaConversationPolicy;
 use App\Services\Ai\AiActivityLoggerService;
 use App\Services\Ai\AiConversationService;
+use App\Services\Ai\AssistantSourceService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Responses\StreamedAgentResponse;
+use Laravel\Ai\Streaming\Events\ToolResult;
 use Qiick\AiConversations\Models\ConversationContext;
 use Qiick\AiConversations\Services\ConversationTurnService;
 use Symfony\Component\HttpFoundation\Response;
@@ -37,6 +40,7 @@ final class AiChatController extends Controller
         private readonly AiActivityLoggerService $activity,
         private readonly InstitutaConversationPolicy $conversationScope,
         private readonly ConversationTurnService $turns,
+        private readonly AssistantSourceService $sources,
     ) {}
 
     public function __invoke(SendAiChatMessageRequest $request): StreamedResponse
@@ -63,7 +67,8 @@ final class AiChatController extends Controller
         }
 
         $message = (string) $validated['message'];
-        $agent = new AppAssistant($perimeter->forAgent());
+        $agentPerimeter = $perimeter->forAgent();
+        $agent = new AppAssistant($agentPerimeter);
         $conversationId !== null ? $agent->continue($conversationId, as: $user) : $agent->forUser($user);
 
         $stream = $agent->stream($message)->then(function (StreamedAgentResponse $response) use ($user, $organisationId): void {
@@ -79,15 +84,15 @@ final class AiChatController extends Controller
         // Include both provider attempts per step, retry delays and local tool work.
         $leaseSeconds = $agent->maxSteps() * (2 * $agent->timeout() + 10) + 60;
 
-        return $this->streamResponse($stream, $user, $organisationId, $conversationId, $leaseSeconds);
+        return $this->streamResponse($stream, $agentPerimeter, $user, $organisationId, $conversationId, $leaseSeconds);
     }
 
     /**
-     * Emits the agent stream as SSE, closing with the conversation id and `[DONE]`.
+     * Emits the agent stream as SSE, then the sources the tools returned, the conversation id and `[DONE]`.
      */
-    private function streamResponse(StreamableAgentResponse $stream, User $user, string $organisationId, ?string $conversationId, int $leaseSeconds): StreamedResponse
+    private function streamResponse(StreamableAgentResponse $stream, PerimeterData $perimeter, User $user, string $organisationId, ?string $conversationId, int $leaseSeconds): StreamedResponse
     {
-        return response()->stream(function () use ($stream, $user, $organisationId, $conversationId, $leaseSeconds): void {
+        return response()->stream(function () use ($stream, $perimeter, $user, $organisationId, $conversationId, $leaseSeconds): void {
             if (! app()->runningUnitTests()) {
                 while (ob_get_level() > 0) {
                     ob_end_flush();
@@ -107,13 +112,20 @@ final class AiChatController extends Controller
             };
 
             try {
-                $this->turns->run($user, $conversationId, $leaseSeconds, function () use ($stream, $user, $organisationId, $conversationId, $emit): void {
+                $toolResults = [];
+                $this->turns->run($user, $conversationId, $leaseSeconds, function () use ($stream, $user, $organisationId, $conversationId, $emit, &$toolResults): void {
                     $this->activity->prompt($user, $organisationId, $this->publicId($conversationId), ['surface' => 'chat']);
 
                     foreach ($stream as $event) {
+                        if ($event instanceof ToolResult && $event->successful && ! $event->preliminary) {
+                            $toolResults[] = $event->toolResult->result;
+                        }
+
                         $emit((string) $event);
                     }
                 });
+
+                $emit(['type' => 'sources', 'sources' => $this->sources->fromToolResults($perimeter, $toolResults)]);
 
                 if ($stream->conversationId !== null) {
                     $emit(['type' => 'conversation', 'conversation_id' => $stream->conversationId]);
