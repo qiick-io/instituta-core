@@ -67,6 +67,8 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'review.decisions.store',
     // Closing a lesson uses the same signed-in review as an ordinary proposal decision.
     'review.proposals.lesson.end', 'review.proposals.retry', 'review.proposals.store',
+    // An upload is an ordinary native proposal: the scope's publishing rule decides, like the editor.
+    'review.proposals.documents.store',
     'scope.update', 'verification.send',
 ];
 

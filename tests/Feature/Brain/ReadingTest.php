@@ -102,6 +102,22 @@ it('resolves reading view by stable_key', function (): void {
             ->where('item.stable_key', 'rules/coding'));
 });
 
+it('shows generated-block provenance only for authoritative items on authoritative sources', function (): void {
+    $seed = readingSeed();
+    $item = $seed['item'];
+    $item->sections()->update(['markdown' => "<!-- qiick-standards:begin -->\n\nDocument text.\n\n<!-- qiick-standards:end -->"]);
+    $item->source()->update(['trust_level' => 'authoritative', 'maximum_trust_level' => 'authoritative']);
+    $url = route('explorer.show', ['item' => $item->id]);
+    $this->actingAs($seed['user'])->get($url)->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->has('item.generated_blocks', 0));
+
+    $item->forceFill(['trust_level' => 'authoritative'])->save();
+    $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where('item.generated_blocks.0.source', 'qiick-standards'));
+
+    $item->source()->update(['trust_level' => 'reference']);
+    $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->has('item.generated_blocks', 0));
+});
+
 it('returns 404 when the item is outside the perimeter', function (): void {
     $seed = readingSeed();
     $other = Item::factory()->create([

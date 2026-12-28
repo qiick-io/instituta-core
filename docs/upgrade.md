@@ -18,6 +18,14 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 A new daily task, `instituta:prune-oauth-tokens`, deletes the OAuth tokens and authorization codes of AI clients 30 days after they expire. Nothing deleted them before, so **the first run after the upgrade (00:00 UTC by default) deletes the whole backlog**. It deletes 500 rows at a time and commits each batch, and an interrupted run continues the next day. To see how many rows will go, run `php artisan instituta:prune-oauth-tokens --dry-run` first. Connected AI clients stay connected. Only a database backup brings the rows back.
 
+## Package security releases of 27 December
+
+These releases fix GHSA-7rvv-w5rp-w6m2 (Access), GHSA-h4cv-jrq6-fh72 (MCP OAuth) and GHSA-m74w-v24f-9vjr (Outbound). Upgrade promptly.
+
+- **Outbound.** Pause the queue workers during the upgrade. `instituta:upgrade` runs the new additive migration, which adds the `webhook_encryption_conversions` table and records the conversion that the rc.6 cutover already finished. Instituta sends no outbound webhooks and sets no per-call HTTP deadlines, so the package's new `proc_open` requirement does not apply. [Outbound upgrade guide](https://github.com/qiick-io/laravel-outbound/blob/v1.0.0-rc.7/UPGRADING.md#to-100-rc7)
+- **MCP OAuth.** Instituta has no screen for blocking redirect hosts. If you blocked hosts in the package's tables some other way, block each one again after the upgrade so the current policy applies to existing clients. [MCP OAuth upgrade guide](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.11/UPGRADING.md#100-rc11)
+- **Access.** No schema change. `permission.teams` is already a boolean. Rebuild the configuration cache and restart long-lived workers. [Access upgrade guide](https://github.com/qiick-io/laravel-access/blob/v1.0.0-rc.10/UPGRADING.md#from-100-rc9-to-100-rc10)
+
 ## Package release candidates of 26 December
 
 - **Outbound.** Follow the [one-time Outbound cutover](../UPGRADING.md#outbound-100-rc6) before switching builds. Later upgrades validate existing webhook data with legacy reads disabled.

@@ -15,7 +15,7 @@ use App\Models\Source;
 /** Checks native proposal fields before they can become a stored draft. */
 final class NativeProposalIntakeService
 {
-    private const int MAX_BODY_BYTES = 64 * 1024;
+    public const int MAX_BODY_BYTES = 64 * 1024;
 
     private const int MAX_PATH_BYTES = 255;
 

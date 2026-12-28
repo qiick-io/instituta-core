@@ -126,6 +126,16 @@ The agent splits the files into single rules and decisions and asks Instituta to
 
 The comparison needs a key with **Review (read)** created by an owner of the scope. Confirming a whole import list at once comes in a later version.
 
+## Save a PDF or Word file
+
+Instituta does not read PDF or Word files itself yet. Your connected AI can:
+
+1. Give the file to your AI client, for example by attaching it to the chat.
+2. Ask it to save the text in Instituta, for example: "Save the text of this file in Instituta as a note, keep the headings, and tell me the link."
+3. The agent saves the text with `instituta_propose` in the native store of your scope. It follows the scope's publishing rule, so the note is saved at once or waits for your review, and agents use it as **Evidence only**.
+
+Check that the agent kept the whole text: a scanned page has no text for it to read. The file itself stays with your AI client, not in Instituta. For Markdown and text files, use [Upload files](organising-your-brain.md#uploading-files) in the app.
+
 ## Related
 
 - [Is Instituta right for me?](use-cases.md)

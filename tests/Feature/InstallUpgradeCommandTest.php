@@ -190,6 +190,9 @@ function legacyOutboundHeaders(array $headers): string
 {
     $legacyKeyId = substr(hash_hmac('sha256', 'qiick-outbound-key-id', Crypt::getKey()), 0, 16);
 
+    // An rc.5 database still holds legacy values when Outbound's conversion migration runs, so it has no completion record.
+    DB::table('webhook_encryption_conversions')->delete();
+
     return implode(':', ['v1', config('app.cipher'), $legacyKeyId, Crypt::encryptString(json_encode($headers, JSON_THROW_ON_ERROR))]);
 }
 
@@ -240,7 +243,7 @@ it('rolls back outbound re-encryption and its marker when strict validation fail
 
     $this->artisan('instituta:upgrade', ['--no-migrate' => true])
         ->expectsOutputToContain('Re-encrypted 1 rows of webhook_endpoints.headers.')
-        ->expectsOutputToContain('Outbound validation failed')
+        ->expectsOutputToContain('The legacy conversion did not complete')
         ->assertFailed();
 
     expect(config('outbound.encryption.should_accept_legacy'))->toBeFalse()

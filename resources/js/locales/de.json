@@ -1200,6 +1200,10 @@
                     "local": {
                         "title": "Ordner auf diesem Server",
                         "description": "Ein Ordner in einem erlaubten Importverzeichnis"
+                    },
+                    "upload": {
+                        "title": "Dateien hochladen",
+                        "description": "Markdown- oder Textdateien, in diesem Bereich gespeichert"
                     }
                 },
                 "repositoryLink": "Repository-Link",
@@ -1717,8 +1721,7 @@
                 "agent": "Agent",
                 "service": "Dienst"
             },
-            "fieldSummaryKept": "Zusammenfassung, beibehalten",
-            "fieldSummaryRestored": "Zusammenfassung, wiederhergestellt",
+            "statementForAgents": "Aussage für Agenten",
             "frontmatterHeading": "Änderungen an den Metadaten",
             "frontmatterRemoved": "entfernt",
             "risk": {
@@ -1765,6 +1768,7 @@
                 "deletes": "Löscht ein Dokument",
                 "restores": "Stellt eine frühere Version wieder her",
                 "hidden_characters": "Enthält versteckte Zeichen, in den Änderungen ausgeschrieben",
+                "summary_not_in_body": "Die Aussage für Agenten weicht vom Dokumenttext ab",
                 "commands": "Fügt Befehle hinzu",
                 "embedded_content": "Fügt Bilder oder eingebettete Inhalte hinzu",
                 "citation_changed": "Eine zitierte Quelle hat sich seit dem Entwurf geändert",
@@ -1965,6 +1969,43 @@
             "maxVisibilityLabel": "Sichtbarkeit",
             "followsRole": "Folgt der Rolle",
             "followsRoleDescription": "Nutzt die Standardobergrenze der Rolle (Gast Öffentlich, Mitglied Intern, Inhaber Eingeschränkt), bis du eine ausdrückliche Stufe wählst."
+        },
+        "upload": {
+            "title": "Dateien hochladen",
+            "description": "Markdown- und Textdateien werden im nativen Speicher von {{destination}} gespeichert, nach dessen Veröffentlichungsregel.",
+            "replaceTitle": "Dokument ersetzen",
+            "replaceDescription": "Die Datei wird eine neue Revision von „{{title}}“. Die frühere bleibt im Verlauf.",
+            "dropZone": "Dateien hier ablegen oder auswählen",
+            "limits_one": "Markdown oder Text, bis 64 KB Text, eine Datei.",
+            "limits_other": "Markdown oder Text, je bis 64 KB Text, {{count}} Dateien auf einmal. PDF- und Word-Dateien gehen über deine verbundene KI.",
+            "evidenceOnly": "Agenten nutzen hochgeladenen Text nur als Beleg. Wer die Vertrauensberechtigung hat, kann das später ändern. Die Datei selbst wird nicht aufbewahrt.",
+            "skipped_one": "1 Datei wurde ausgelassen: Lege sie in einem zweiten Schritt ab.",
+            "skipped_other": "{{count}} Dateien wurden ausgelassen: Lege sie in einem zweiten Schritt ab.",
+            "statusList": "Hochgeladene Dateien",
+            "done": "Fertig",
+            "open": "Dokument öffnen",
+            "openReview": "Vorschlag öffnen",
+            "extractWithAiLink": "So geht es",
+            "status": {
+                "queued": "Wartet",
+                "uploading": "Wird hochgeladen",
+                "published": "Gespeichert",
+                "in_review": "Wartet auf Prüfung",
+                "rejected": "Nicht gespeichert"
+            },
+            "reasons": {
+                "extract_with_ai": "Instituta liest PDF- und Office-Dateien noch nicht. Bitte deine verbundene KI, die Datei zu lesen und ihren Text in Instituta zu speichern.",
+                "unsupported_type": "Nur Markdown- (.md) und Textdateien (.txt) können hochgeladen werden.",
+                "too_large": "Die Datei ist zu groß: Ein Dokument enthält höchstens 64 KB Text.",
+                "text_too_long": "Der Text ist länger als 64 KB. Teile ihn in kleinere Dateien auf.",
+                "unreadable": "Die Datei ist leer oder kein UTF-8-Text.",
+                "already_waiting": "Eine Datei mit diesem Namen wartet bereits auf Prüfung. Entscheide zuerst über diesen Vorschlag.",
+                "refused": "Die Datei wurde abgelehnt.",
+                "failed": "Das Hochladen wurde nicht abgeschlossen. Versuche es erneut.",
+                "in_progress": "Diese Datei wird noch gespeichert. Warte einen Moment.",
+                "scope_changed": "Du hast in einem anderen Tab zu einem anderen Kunden oder Produkt gewechselt. Lade die Seite neu und lade erneut hoch."
+            },
+            "retry": "Erneut versuchen"
         }
     },
     "activity": {
@@ -2045,6 +2086,10 @@
                 "recall_resumed": "Abruf des Lernhinweises fortgesetzt",
                 "promoted_to_rule": "Lernhinweis durch eine Regel ersetzt",
                 "fixed_at_source": "Lernhinweis abgeschlossen, Ursache behoben"
+            },
+            "document": {
+                "uploaded": "Dokument hochgeladen",
+                "upload_rejected": "Hochladen des Dokuments abgelehnt"
             },
             "proposal": {
                 "accepted": "Vorschlag angenommen",
@@ -2531,8 +2576,6 @@
         },
         "value": {
             "title": "Nutzen des Brains",
-            "repeatedMistakes": "Wiederholte Fehler nach einer Lektion",
-            "repeatedMistakesHint": "Wiederholungen werden noch nicht erfasst",
             "governingShare": "Kontextaufrufe mit verbindlichen Vorgaben",
             "governingCounts": "{{governing}} von {{total}} Aufrufen · {{tasks}} Aufgaben",
             "contextCalls": "Kontextaufrufe",
@@ -2572,7 +2615,7 @@
             "colDecisionTime": "Zeit bis zur Entscheidung",
             "colFixTime": "Zeit bis zur Behebung",
             "lessonsTitle": "Lektionen",
-            "lessonsHelp": "Abgelaufen und ausgesetzt beziehen sich auf diesen Zeitraum. Eine Auslieferung beweist nicht, dass eine Lektion genutzt wurde. Wiederholte Fehler, der Zeitpunkt einer Auslieferung und gemeldete Nutzung werden noch nicht gemessen.",
+            "lessonsHelp": "Abgelaufene und ausgesetzte zählen in diesem Zeitraum. Eine Zustellung beweist nicht, dass eine Lektion genutzt wurde.",
             "colActivity": "Tätigkeit",
             "colActive": "Aktiv",
             "colExpired": "Abgelaufen",
@@ -2589,7 +2632,23 @@
             "colOldest": "Älteste",
             "colDecided": "Entschieden",
             "colRejected": "Abgelehnt",
-            "colRejectionRate": "Ablehnungsquote"
+            "colRejectionRate": "Ablehnungsquote",
+            "impactTitle": "Wirken die Lektionen?",
+            "impactHelp": "Wiederholte Fehler: verschiedene Aufgaben nach der Freigabe, die den Fehler einer Lektion wiederholten, je 100 Aufgaben ihres Produkts und ihrer Tätigkeit. Es sind gemeldete Fälle, sie ändern sich also damit, wie oft Agenten melden. Nützliche Abrufe: Aufgaben, die eine Lektion erhielten und „geholfen“ oder „angewendet“ meldeten, von allen mit einem Ergebnis. Abschluss: abschlussreife Lektionen, die innerhalb von 30 Tagen endeten. Quoten brauchen 20 Aufgaben. Nach wiederholten Fehlern geordnet, die ersten 50.",
+            "repeatErrors": "Wiederholte Fehler nach der Freigabe",
+            "perHundredTasks": "{{value}} je 100 Aufgaben",
+            "repeatErrorsCounts": "{{repeats}} Wiederholungen in {{tasks}} Aufgaben · {{previous}} davor",
+            "usefulRecalls": "Nützliche Abrufe",
+            "usefulRecallsCounts": "{{useful}} von {{tasks}} Aufgaben mit Ergebnis · {{deliveries}} Zustellungen",
+            "graduation": "Innerhalb von 30 Tagen beendete Lektionen",
+            "graduationCounts": "{{ended}} von {{eligible}} abschlussreifen · {{rules}} durch eine Regel, {{fixes}} durch eine Korrektur",
+            "colLesson": "Lektion",
+            "colRepeats": "Wiederholungen",
+            "colRepeatRate": "Je 100 Aufgaben",
+            "colDeliveries": "Zustellungen",
+            "colHelped": "Geholfen",
+            "colApplied": "Angewendet",
+            "colNotHelped": "Nicht geholfen"
         },
         "brainActivity": {
             "title": "Aktivität des Brains",

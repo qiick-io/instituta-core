@@ -499,7 +499,7 @@ it('serves both tabs from the daily totals without reading a call or naming a pe
 
     expect(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'contract_calls')))->toBe([]);
 })->with([
-    'value' => ['dashboard.value', ['usage', 'gaps', 'reviews', 'lessons']],
+    'value' => ['dashboard.value', ['usage', 'gaps', 'reviews', 'lessons', 'lessonImpact']],
     'activity' => ['dashboard.activity', ['activity', 'unused']],
 ]);
 

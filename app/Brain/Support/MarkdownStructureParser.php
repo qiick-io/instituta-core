@@ -22,6 +22,7 @@ use League\CommonMark\Node\Inline\Newline;
 use League\CommonMark\Node\Inline\Text;
 use League\CommonMark\Node\Node;
 use League\CommonMark\Parser\MarkdownParser;
+use League\CommonMark\Reference\ReferenceInterface;
 
 /**
  * Deterministic section / block / link extraction for markdown bodies.
@@ -45,6 +46,46 @@ final class MarkdownStructureParser
         ]);
         $environment->addExtension(new CommonMarkCoreExtension);
         $this->parser = new MarkdownParser($environment);
+    }
+
+    /** Link and image titles, empty links and unused definitions can disappear from the reading view. */
+    public function hasHiddenLinks(string $markdown): bool
+    {
+        $document = $this->parser->parse($markdown);
+        $references = $document->getReferenceMap();
+
+        $used = [];
+        foreach ($document->iterator() as $node) {
+            if ((($node instanceof Link || $node instanceof Image) && $node->getTitle() !== null)
+                || ($node instanceof Link && ! $this->hasVisibleLinkLabel($node))) {
+                return true;
+            }
+
+            $reference = $node->data->get('reference', null);
+            if ($reference instanceof ReferenceInterface) {
+                $used[spl_object_id($reference)] = true;
+            }
+        }
+
+        foreach ($references as $reference) {
+            if (! isset($used[spl_object_id($reference)]) || $reference->getTitle() !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function hasVisibleLinkLabel(Link $link): bool
+    {
+        foreach ($link->iterator() as $node) {
+            if ($node instanceof Image
+                || ($node instanceof Text || $node instanceof Code) && preg_match('/[^\s\p{Z}]/u', $node->getLiteral()) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

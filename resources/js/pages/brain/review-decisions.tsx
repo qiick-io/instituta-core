@@ -41,6 +41,7 @@ type Props = {
 };
 
 const DECISIONS = ['approve', 'reject', 'dismiss'] as const;
+const MAX_FOLDED_ENTRIES = 5;
 
 /**
  * Where a person confirms, once, the decisions or admin changes their agent prepared, or the
@@ -89,7 +90,7 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
     )
         ? unanswered[0]
         : undefined;
-    // Access, deletions, high risk and marked lessons are never behind a click, and neither is a single entry.
+    // Keep medium-risk approvals visible in longer lists prepared by an agent.
     const [openIds, setOpenIds] = useState<string[]>(() =>
         entries
             .filter(
@@ -97,6 +98,10 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
                     isAdmin ||
                     entries.length === 1 ||
                     entry.summary?.risk === 'high' ||
+                    (!decisionSet.is_prepared_in_browser &&
+                        entries.length > MAX_FOLDED_ENTRIES &&
+                        entry.decision === 'approve' &&
+                        entry.summary?.risk === 'medium') ||
                     (isApprovedLesson(entry) && entry.is_marked_removing_check),
             )
             .map(({ id }) => id),

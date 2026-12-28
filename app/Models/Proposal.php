@@ -47,6 +47,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $idempotency_fingerprint
  * @property string|null $replay_hash Keyed hash of an open native create's content, to find its retry.
  * @property array<string, mixed>|null $frontmatter_changes Frontmatter keys to set (null removes) (#219).
+ * @property array<string, int|string>|null $ingest_metadata How an uploaded document's text was extracted; copied to its revision.
  * @property string|null $base_revision_id The native revision the author read.
  * @property string|null $restore_revision_id
  * @property string|null $base_content_hash
@@ -89,6 +90,7 @@ use Illuminate\Support\Carbon;
     'replay_hash',
     'body',
     'frontmatter_changes',
+    'ingest_metadata',
     'base_revision_id',
     'restore_revision_id',
     'client_kind',
@@ -126,6 +128,7 @@ class Proposal extends Model
             'materialised_at' => 'datetime',
             'merged_at' => 'datetime',
             'frontmatter_changes' => 'array',
+            'ingest_metadata' => 'array',
         ];
     }
 

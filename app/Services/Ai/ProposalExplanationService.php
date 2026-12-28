@@ -54,10 +54,23 @@ final readonly class ProposalExplanationService
             }
         }
         $isCut = mb_strlen($changes) > self::MAX_DIFF_CHARACTERS;
+        $documents = $described['summary']['documents'] ?: [[
+            'path' => $described['summary']['path'],
+            'fields' => $described['summary']['what_changes']['fields'],
+        ]];
+        $statements = [];
+        foreach ($documents as $document) {
+            foreach ($document['fields'] as $field) {
+                if (in_array($field['field'], ['summary', 'summary_kept', 'summary_restored'], true)) {
+                    $statements[] = ['path' => $document['path'], 'statement' => $field['value']];
+                }
+            }
+        }
 
         $response = (new ProposalExplainer(self::MAX_TOKENS))->prompt(implode("\n\n", [
             'Answer in the language with the code '.app()->getLocale().'.',
             'Summary by the server: '.$described['summary']['sentence'],
+            'Statements agents receive, as JSON: '.json_encode($statements, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
             'Changed lines, as JSON'.($isCut ? ' (cut, the change is longer)' : '').': '.json_encode(mb_substr($changes, 0, self::MAX_DIFF_CHARACTERS), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
         ]));
 

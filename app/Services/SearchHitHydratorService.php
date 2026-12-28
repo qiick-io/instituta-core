@@ -59,7 +59,7 @@ final class SearchHitHydratorService
         $items = $trust->withCurrentLevel(Item::query()->withinPerimeter($perimeter)
             ->whereIn('id', array_column($matches, 'item_id'))
             ->select(['id', 'organisation_id', 'company_id', 'product_id', 'source_id', 'stable_key', 'title', 'summary',
-                'status', 'superseded_by', 'path', 'commit', 'trust_level', 'visibility', 'type', 'area', 'frontmatter',
+                'status', 'superseded_by', 'path', 'commit', 'trust_level', 'visibility', 'type', 'area', 'frontmatter', 'resolution_key',
                 'effective_date', 'applies_to', 'severity']))
             ->get()->keyBy('id');
         $sections = ItemSection::query()->useWritePdo()->whereIn('item_id', $items->modelKeys())
@@ -128,6 +128,7 @@ final class SearchHitHydratorService
         $sectionPolicy = SectionRetrievalService::sectionPolicy($item, $trust, $effectiveAt, $policyRanking?->productFor($item));
         $sectionMirror = SectionRetrievalService::sectionMirror($item, $trust);
         $isOverridden = isset($policyRanking?->overriddenItems[$item->id]);
+        $hasConflict = $policyRanking?->hasConflict($item) ?? false;
         $isPolicyNote = $trust === 'authoritative' && in_array($item->type, ['rule', 'decision', 'convention'], true);
         $citation = $item->citation();
         $visibility = $item->visibility;
@@ -142,14 +143,15 @@ final class SearchHitHydratorService
             'product_id' => $item->product_id,
             'policy_scope' => SectionRetrievalService::policyScope($item),
             'overridden_for_product' => $isOverridden,
+            ...($hasConflict ? ['resolution_conflict' => true] : []),
         ];
 
-        return function (ItemSection $section, string $snippet, float $score) use ($sectionPolicy, $sectionMirror, $isOverridden, $isPolicyNote, $citation, $visibility, $itemFields, $trust): array {
+        return function (ItemSection $section, string $snippet, float $score) use ($sectionPolicy, $sectionMirror, $isOverridden, $hasConflict, $isPolicyNote, $citation, $visibility, $itemFields, $trust): array {
             $anchor = $section->anchor;
             $heading = $section->heading;
             $tokens = $section->token_estimate;
             $metadata = $sectionPolicy($anchor);
-            if ($isOverridden) {
+            if ($isOverridden || $hasConflict) {
                 $metadata['authority'] = 'evidence';
             }
 

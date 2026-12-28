@@ -60,6 +60,10 @@ final readonly class PublishNativeProposalAction
         $lesson = $lessons->forPublication($proposal, $source, $directActor === null ? $reviewerId : null, $lessonReviewHash, $reviewerPerimeter);
         $isCreate = $proposal->action === ProposalActionEnum::Create;
         $isDelete = $proposal->action === ProposalActionEnum::Delete;
+        // Checked again here because a person may raise the document's trust while the upload waits for review.
+        if ($proposal->ingest_metadata !== null && $current !== null && $current->trust_level !== TrustLevelEnum::Untrusted) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'An uploaded file can only replace an Evidence only document.');
+        }
         $reviewedPolicy = $lesson !== null && $isCreate && $reviewerPerimeter !== null
             ? $lessons->assertReviewedContent($lesson, $lessonReviewHash, $reviewerPerimeter, $isLessonRemovingCheck, $note)
             : null;
@@ -213,7 +217,7 @@ final readonly class PublishNativeProposalAction
         $this->screening->assertSafe([$body, $title, $proposal->path, $proposal->area, $proposal->stable_key]);
         if (AgentLessonTaskRecordService::isTaskRecordPath($proposal->path)) {
             // The whole text, so a section edit, a restore or a draft from an earlier version cannot carry one in.
-            $this->screening->assertNoInlineCredentials([$body, $title, (string) $proposal->area]);
+            $this->screening->assertTaskRecord([$body, $title, (string) $proposal->area], ! in_array($proposal->getRawOriginal('client_kind'), [null, 'web'], true));
         }
 
         return $body;
@@ -252,6 +256,7 @@ final readonly class PublishNativeProposalAction
                 'sections' => [],
                 'tables' => [],
                 'links' => [],
+                ...($proposal->ingest_metadata === null ? [] : ['ingest' => $proposal->ingest_metadata]),
             ],
             'created_at' => now(),
         ]);
