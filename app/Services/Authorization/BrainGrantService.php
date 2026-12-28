@@ -51,18 +51,32 @@ final readonly class BrainGrantService
 
         $actor = new PerimeterActorData($principal->id, $organisationId, 'web');
 
-        return $this->inventory->forEffectiveActor($actor, BrainResourceRegistryService::RESOURCE, now('UTC')->toDateTimeImmutable())
-            ->filter(static fn (ResourceGrantInventoryData $row): bool => $row->grant->bundleVersion === 1)
-            ->map(static fn (ResourceGrantInventoryData $row): BrainGrantData => self::displayGrant(
-                (string) $row->grant->scope->publicId,
-                $row->grant->scope->kind,
-                $row->grant->actionKey,
-                $row->grant->constraints,
-                $row->grant->expiresAt,
-                $row->publicId,
-                $row->grant->subjectKind,
-                $row->grant->subject,
-            ))->values();
+        $grants = $this->inventory->forEffectiveActor($actor, BrainResourceRegistryService::RESOURCE, now('UTC')->toDateTimeImmutable())
+            ->filter(static fn (ResourceGrantInventoryData $row): bool => $row->grant->bundleVersion === 1);
+        $relationalGrantIds = $grants->filter(static fn (ResourceGrantInventoryData $row): bool => in_array(
+            $row->grant->subjectKind, [GrantSubjectEnum::Group, GrantSubjectEnum::Role], true,
+        ))->pluck('publicId');
+
+        // The inventory exposes UUIDs. The product uses local group and role keys in its grant DTO.
+        // Read only those keys so the inventory remains the source of the selected grants and predicates.
+        $localSubjects = $relationalGrantIds->isEmpty() ? collect() : DB::table('resource_grants')->useWritePdo()
+            ->where('organisation_id', $organisationId)->whereIn('public_id', $relationalGrantIds)
+            ->get(['public_id', 'user_group_id', 'role_id'])->keyBy('public_id');
+
+        return $grants->map(static fn (ResourceGrantInventoryData $row): BrainGrantData => self::displayGrant(
+            (string) $row->grant->scope->publicId,
+            $row->grant->scope->kind,
+            $row->grant->actionKey,
+            $row->grant->constraints,
+            $row->grant->expiresAt,
+            $row->publicId,
+            $row->grant->subjectKind,
+            match ($row->grant->subjectKind) {
+                GrantSubjectEnum::Group => $localSubjects->get($row->publicId)?->user_group_id,
+                GrantSubjectEnum::Role => $localSubjects->get($row->publicId)?->role_id,
+                default => $row->grant->subject,
+            },
+        ))->values();
     }
 
     /** @return Collection<int, BrainGrantData> */
