@@ -1,7 +1,10 @@
-import { Folder, GitBranch, GitFork, Upload } from 'lucide-react';
+import { FilePen, Folder, GitBranch, GitFork, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import type { SourceKind } from './source-onboarding-fields';
+
+/** Content written straight into the scope's native store instead of a connected source. */
+export type NativeContentKind = 'upload' | 'note';
 
 const KINDS = { github: GitFork, git: GitBranch, local: Folder };
 
@@ -9,11 +12,11 @@ const KINDS = { github: GitFork, git: GitBranch, local: Folder };
 export function SourceKindChooser({
     kinds,
     choose,
-    onUpload,
+    onNative,
 }: {
     kinds: SourceKind[];
     choose: (kind: SourceKind) => void;
-    onUpload?: () => void;
+    onNative?: (kind: NativeContentKind) => void;
 }) {
     const { t } = useTranslation();
     const choices = [
@@ -22,7 +25,16 @@ export function SourceKindChooser({
             Icon: KINDS[kind],
             pick: () => choose(kind),
         })),
-        ...(onUpload ? [{ kind: 'upload', Icon: Upload, pick: onUpload }] : []),
+        ...(onNative
+            ? [
+                  {
+                      kind: 'upload',
+                      Icon: Upload,
+                      pick: () => onNative('upload'),
+                  },
+                  { kind: 'note', Icon: FilePen, pick: () => onNative('note') },
+              ]
+            : []),
     ];
 
     return choices.map(({ kind, Icon, pick }) => (

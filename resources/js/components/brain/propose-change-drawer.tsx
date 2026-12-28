@@ -27,12 +27,12 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
 import { draftProposalMarkdown } from '@/lib/ai-chat';
 import { STRING_LIMITS } from '@/lib/string-limits';
 import { store as proposalsStore } from '@/routes/review/proposals';
+import { MarkdownEditorField } from './markdown-editor-field';
 
 /**
  * What the drawer proposes: a new item, a whole existing item, or one section of it. The base
@@ -491,19 +491,14 @@ export function ProposeChangeDrawer({
                             <FieldLabel htmlFor="proposal_body">
                                 {t('brain.propose.fieldMarkdown')} *
                             </FieldLabel>
-                            <Textarea
+                            <MarkdownEditorField
                                 id="proposal_body"
                                 value={form.data.body}
-                                onChange={(event) =>
-                                    form.setData('body', event.target.value)
+                                onChange={(value) =>
+                                    form.setData('body', value)
                                 }
-                                required
-                                rows={16}
-                                className="font-mono text-sm"
-                                aria-invalid={
-                                    form.errors.body ? true : undefined
-                                }
-                                aria-describedby="proposal-body-hint proposal-body-error"
+                                isInvalid={Boolean(form.errors.body)}
+                                describedBy="proposal-body-hint proposal-body-error"
                             />
                             <FieldDescription id="proposal-body-hint">
                                 {t('brain.propose.markdownHint')}

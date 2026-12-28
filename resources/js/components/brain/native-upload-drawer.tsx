@@ -56,8 +56,8 @@ export function NativeUploadDrawer({
 }: {
     open: boolean;
     onClose: () => void;
-    /** The scope whose native store receives the files. */
-    destination: string;
+    /** The scope whose native store receives new files. */
+    destination?: string;
     /** Replace one document instead of adding new ones. */
     replacement?: UploadReplacement;
 }) {

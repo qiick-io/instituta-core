@@ -422,9 +422,15 @@ final class ProposalsController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 401);
 
+        $perimeter = $this->sessions->requirePerimeter($request);
+        $shownScopeId = $request->validated('scope_id');
+        if (is_string($shownScopeId) && $shownScopeId !== $perimeter->scopeId) {
+            return back()->withErrors(['body' => __('You switched to another client or product in another tab. Copy your text, reload the page and save again.')]);
+        }
+
         try {
             $proposal = $this->propose->execute(
-                $this->sessions->requirePerimeter($request),
+                $perimeter,
                 null,
                 ProposeBrainChangeData::fromInput($request->validated()),
                 'web',

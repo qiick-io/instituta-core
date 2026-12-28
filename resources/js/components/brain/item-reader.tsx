@@ -103,6 +103,7 @@ export type Item = {
     asset: ItemAsset | null;
     area: string;
     type: string;
+    trust_level: string;
     visibility: string;
     has_personal_data: boolean;
     path: string;

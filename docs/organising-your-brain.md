@@ -144,6 +144,15 @@ In **Settings → Sources**, choose **Add source → Upload files** and drop Mar
 - Sending the same file again after a lost connection does not save it twice.
 - Instituta does not read PDF or Word files yet. Ask your connected AI to read the file and save its text: see [Save a PDF or Word file](working-with-your-agent.md#save-a-pdf-or-word-file).
 
+## Writing notes
+
+Choose **Add source → New note** to write a note in Markdown in the native store of the scope you are working in. **Preview** shows it as the reading view will. If you switch to another client or product in another tab, the save is refused and your text stays in the editor. Headings become sections that agents can cite, and agents use the note as **Evidence only** until someone with trust permission changes it. Saving follows the scope's publishing rule, like an upload.
+
+To change a native note or document, open it in the **Explorer**:
+
+- **Propose change** opens the same editor with the current text. If someone else changed the note in the meantime, the save is refused with a message and your text stays in the editor: copy it, reopen the note and apply your change again.
+- **Replace with a file** uploads a Markdown or text file as a new revision. The title stays, and the earlier revision stays in the history. It is offered only for **Evidence only** documents: uploaded text never replaces a document that agents treat as a rule or reference.
+
 ## Reviewing changes
 
 Open **Review → Proposals** to accept or reject a proposal in your scope. You need a signed-in reviewer account. When you submit a Git proposal, Instituta checks its Markdown and metadata for detected secrets, personal data and the ingest denylist. It screens the final Markdown again before creating a review commit. If a check blocks publication, remove the sensitive material and submit the clean change for review. International phone numbers and numbers with contact labels are screened even if they resemble trademark registrations.

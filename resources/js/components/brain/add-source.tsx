@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { useDrawerDeepLink } from '@/hooks/use-drawer-deep-link';
 import { AddSourceDrawer, type SourceReturnTo } from './add-source-drawer';
 import { NativeUploadDrawer } from './native-upload-drawer';
+import { NoteEditorDrawer } from './note-editor-drawer';
+import type { NativeContentKind } from './source-kind-chooser';
 import { sourceScopeLabel } from './source-scope-picker';
 import type { SourceCreationOptions, SourceDraft } from './source-form-drawer';
 
@@ -18,7 +20,9 @@ export function useAddSource(
 ) {
     const { t } = useTranslation();
     const [isOpen, setIsOpen] = useState(false);
-    const [isUploadOpen, setIsUploadOpen] = useState(false);
+    const [nativeKind, setNativeKind] = useState<NativeContentKind | null>(
+        null,
+    );
     const [instance, setInstance] = useState(0);
     const draft = usePage().flash.sourceDraft as SourceDraft | undefined;
     const [closedDraft, setClosedDraft] = useState<SourceDraft>();
@@ -43,6 +47,9 @@ export function useAddSource(
         default_id: defaultId,
     } = sourceCreation.scopePicker;
     const scope = options.find((option) => option.id === defaultId);
+    const destination = scope
+        ? sourceScopeLabel(organisation, scope)
+        : organisation;
 
     const close = (): void => {
         setIsOpen(false);
@@ -75,20 +82,22 @@ export function useAddSource(
                     draft={draft}
                     onClose={close}
                     returnTo={returnTo}
-                    onUpload={() => {
+                    onNative={(kind) => {
                         close();
-                        setIsUploadOpen(true);
+                        setNativeKind(kind);
                     }}
                 />
                 <NativeUploadDrawer
                     key={`upload-${instance}`}
-                    open={isUploadOpen}
-                    onClose={() => setIsUploadOpen(false)}
-                    destination={
-                        scope
-                            ? sourceScopeLabel(organisation, scope)
-                            : organisation
-                    }
+                    open={nativeKind === 'upload'}
+                    onClose={() => setNativeKind(null)}
+                    destination={destination}
+                />
+                <NoteEditorDrawer
+                    key={`note-${instance}`}
+                    open={nativeKind === 'note'}
+                    onClose={() => setNativeKind(null)}
+                    destination={destination}
                 />
             </>
         ),

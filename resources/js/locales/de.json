@@ -1204,6 +1204,10 @@
                     "upload": {
                         "title": "Dateien hochladen",
                         "description": "Markdown- oder Textdateien, in diesem Bereich gespeichert"
+                    },
+                    "note": {
+                        "title": "Neue Notiz",
+                        "description": "Markdown schreiben, in diesem Bereich gespeichert"
                     }
                 },
                 "repositoryLink": "Repository-Link",
@@ -1997,7 +2001,20 @@
                 "in_progress": "Diese Datei wird noch gespeichert. Warte einen Moment.",
                 "scope_changed": "Du hast in einem anderen Tab zu einem anderen Kunden oder Produkt gewechselt. Lade die Seite neu und lade erneut hoch."
             },
-            "retry": "Erneut versuchen"
+            "retry": "Erneut versuchen",
+            "replace": "Durch eine Datei ersetzen"
+        },
+        "editor": {
+            "modes": "Editormodus",
+            "write": "Schreiben",
+            "preview": "Vorschau",
+            "previewLoading": "Vorschau wird geladen",
+            "previewFailed": "Die Vorschau konnte nicht geladen werden. Dein Text bleibt unverändert.",
+            "previewEmpty": "Noch nichts für die Vorschau.",
+            "newNote": "Neue Notiz",
+            "newNoteDescription": "Die Notiz wird im nativen Speicher von {{destination}} gespeichert, nach dessen Veröffentlichungsregel.",
+            "evidenceOnly": "Markdown. Überschriften werden zu Abschnitten, die Agenten zitieren können. Agenten nutzen die Notiz nur als Beleg, bis jemand mit Vertrauensberechtigung das ändert.",
+            "save": "Notiz speichern"
         }
     },
     "activity": {
