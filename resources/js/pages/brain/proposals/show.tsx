@@ -71,6 +71,8 @@ type ProposalCitation = {
     path: string;
     anchor: string;
     quote: string | null;
+    trust: string;
+    publication_method: string;
     has_changed: boolean;
 };
 
@@ -129,6 +131,16 @@ function ProposalCitations({ citations }: { citations: ProposalCitation[] }) {
                             <span className="ml-2 font-mono text-xs text-muted-foreground">
                                 {citation.path} #{citation.anchor}
                             </span>
+                            <Badge variant="outline" className="ml-2">
+                                {t(
+                                    `brain.proposals.summary.trust.${citation.trust}`,
+                                )}
+                            </Badge>
+                            <Badge variant="outline" className="ml-2">
+                                {t(
+                                    `brain.proposals.citationPublication.${citation.publication_method}`,
+                                )}
+                            </Badge>
                             {citation.has_changed ? (
                                 <Badge variant="outline" className="ml-2">
                                     {t('brain.proposals.citationChanged')}

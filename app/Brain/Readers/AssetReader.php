@@ -13,6 +13,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Exceptions\DocumentScreeningException;
 use App\Brain\Scanners\AssetArchiveScanner;
 use App\Brain\Scanners\AssetMetadataScanner;
+use App\Brain\Scanners\DenylistScanner;
 use App\Brain\Scanners\SecretPiiScanner;
 use App\Brain\Support\DocumentTextExtractor;
 use App\Brain\Support\PathHelper;
@@ -138,6 +139,13 @@ final class AssetReader
         ?ManifestData $manifest,
         callable $areaFromPath,
     ): array {
+        $denylist = new DenylistScanner;
+        foreach (['.meta.yml', '.meta.yaml'] as $suffix) {
+            if (is_file($absolutePath.$suffix) && $denylist->firstMatch($request->denylist, [$relativePath.$suffix]) !== null) {
+                return ['item' => null, 'skip_reason' => 'denylist'];
+            }
+        }
+
         $bytes = @filesize($absolutePath);
 
         if ($bytes === false) {

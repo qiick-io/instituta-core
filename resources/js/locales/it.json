@@ -1225,6 +1225,14 @@
                     "local": {
                         "title": "Cartella su questo server",
                         "description": "Una cartella in una posizione di importazione consentita"
+                    },
+                    "upload": {
+                        "title": "Carica file",
+                        "description": "File Markdown o di testo, salvati in questo ambito"
+                    },
+                    "note": {
+                        "title": "Nuova nota",
+                        "description": "Scrivi in Markdown, salvata in questo ambito"
                     }
                 },
                 "repositoryLink": "Link del repository",
@@ -1735,6 +1743,13 @@
             "citationsHeading": "Fonti citate",
             "citationsDescription": "Ogni citazione era presente parola per parola nella sezione citata al salvataggio della bozza. Verifica che sostenga la modifica.",
             "citationChanged": "Modificata dopo il salvataggio della bozza",
+            "citationPublication": {
+                "agent_unreviewed": "Pubblicata da un agente senza revisione",
+                "direct": "Pubblicata direttamente",
+                "reviewed": "Pubblicata dopo la revisione",
+                "source_sync": "Sincronizzata da una fonte",
+                "unknown": "Modalità di pubblicazione sconosciuta"
+            },
             "diffDescription": "Contenuto indicizzato attuale confrontato con la proposta. Il frontmatter non è mostrato.",
             "diffTooLarge": "Il file è troppo grande per il confronto qui; apri il branch o la pull request.",
             "diffLine": {
@@ -1777,6 +1792,7 @@
                 "governing": "Regola o decisione da seguire",
                 "trust": {
                     "authoritative": "Autorevole",
+                    "reference": "Riferimento",
                     "untrusted": "Solo come riscontro"
                 },
                 "reasons": "Perché questo rischio",
@@ -2004,6 +2020,58 @@
             "maxVisibilityLabel": "Visibilità",
             "followsRole": "Segue il ruolo",
             "followsRoleDescription": "Usa il tetto predefinito del ruolo (ospite Pubblica, membro Interna, titolare Riservata) finché non scegli un livello esplicito."
+        },
+        "upload": {
+            "title": "Carica file",
+            "description": "I file Markdown e di testo vengono salvati nell’archivio nativo di {{destination}}, secondo la sua regola di pubblicazione.",
+            "replaceTitle": "Sostituisci documento",
+            "replaceDescription": "Il file diventa una nuova revisione di “{{title}}”. Quella precedente resta nella cronologia.",
+            "dropZone": "Trascina qui i file o sceglili",
+            "limits_one": "Markdown o testo, fino a 64 KB di testo, un file.",
+            "limits_other": "Markdown o testo, fino a 64 KB di testo ciascuno, {{count}} file alla volta. I file PDF e Word passano dall’AI collegata.",
+            "limits_many": "Markdown o testo, fino a 64 KB di testo ciascuno, {{count}} file alla volta. I file PDF e Word passano dall’AI collegata.",
+            "evidenceOnly": "Gli agenti usano il testo caricato solo come evidenza. Chi ha il permesso sulla fiducia può cambiarlo in seguito. Il file non viene conservato.",
+            "skipped_one": "1 file è stato escluso: aggiungilo con un secondo caricamento.",
+            "skipped_other": "{{count}} file sono stati esclusi: aggiungili con un secondo caricamento.",
+            "skipped_many": "{{count}} file sono stati esclusi: aggiungili con un secondo caricamento.",
+            "statusList": "File caricati",
+            "done": "Fatto",
+            "open": "Apri il documento",
+            "openReview": "Apri la proposta",
+            "extractWithAiLink": "Come fare",
+            "status": {
+                "queued": "In attesa",
+                "uploading": "Caricamento",
+                "published": "Salvato",
+                "in_review": "In attesa di revisione",
+                "rejected": "Non salvato"
+            },
+            "reasons": {
+                "extract_with_ai": "Instituta non legge ancora i file PDF e Office. Chiedi all’AI collegata di leggere il file e salvarne il testo in Instituta.",
+                "unsupported_type": "Si possono caricare solo file Markdown (.md) e di testo (.txt).",
+                "too_large": "Il file è troppo grande: un documento contiene al massimo 64 KB di testo.",
+                "text_too_long": "Il testo supera i 64 KB. Dividilo in file più piccoli.",
+                "unreadable": "Il file è vuoto o non è testo UTF-8.",
+                "already_waiting": "Un file con questo nome è già in attesa di revisione. Decidi prima quella proposta.",
+                "refused": "Il file è stato rifiutato.",
+                "failed": "Il caricamento non è terminato. Riprova.",
+                "in_progress": "Questo file è ancora in salvataggio. Attendi un momento.",
+                "scope_changed": "In un’altra scheda sei passato a un altro cliente o prodotto. Ricarica la pagina e carica di nuovo."
+            },
+            "retry": "Riprova",
+            "replace": "Sostituisci con un file"
+        },
+        "editor": {
+            "modes": "Modalità dell’editor",
+            "write": "Scrivi",
+            "preview": "Anteprima",
+            "previewLoading": "Caricamento dell’anteprima",
+            "previewFailed": "Non è stato possibile caricare l’anteprima. Il tuo testo non è cambiato.",
+            "previewEmpty": "Ancora niente da mostrare.",
+            "newNote": "Nuova nota",
+            "newNoteDescription": "La nota viene salvata nell’archivio nativo di {{destination}}, secondo la sua regola di pubblicazione.",
+            "evidenceOnly": "Markdown. I titoli diventano sezioni che gli agenti possono citare. Gli agenti usano la nota solo come evidenza finché chi ha il permesso sulla fiducia non la cambia.",
+            "save": "Salva nota"
         }
     },
     "activity": {
@@ -2084,6 +2152,10 @@
                 "recall_resumed": "Richiamo della lezione ripreso",
                 "promoted_to_rule": "Lezione sostituita da una regola",
                 "fixed_at_source": "Lezione chiusa, causa corretta all'origine"
+            },
+            "document": {
+                "uploaded": "Documento caricato",
+                "upload_rejected": "Caricamento del documento rifiutato"
             },
             "proposal": {
                 "accepted": "Proposta accettata",
@@ -2575,8 +2647,6 @@
         },
         "value": {
             "title": "Valore del brain",
-            "repeatedMistakes": "Errori ripetuti dopo una lezione",
-            "repeatedMistakesHint": "Le ripetizioni non sono ancora registrate",
             "governingShare": "Chiamate di contesto con indicazioni vincolanti",
             "governingCounts": "{{governing}} di {{total}} chiamate · {{tasks}} attività",
             "contextCalls": "Chiamate di contesto",
@@ -2616,7 +2686,7 @@
             "colDecisionTime": "Tempo di decisione",
             "colFixTime": "Tempo di risoluzione",
             "lessonsTitle": "Lezioni",
-            "lessonsHelp": "Scadute e sospese si riferiscono a questo periodo. Una consegna non prova che la lezione sia stata usata. Errori ripetuti, momento della consegna e uso dichiarato non sono ancora misurati.",
+            "lessonsHelp": "Scadute e sospese contano in questo periodo. Una consegna non prova che una lezione sia stata usata.",
             "colActivity": "Attività",
             "colActive": "Attive",
             "colExpired": "Scadute",
@@ -2633,7 +2703,23 @@
             "colOldest": "Più vecchia",
             "colDecided": "Decise",
             "colRejected": "Rifiutate",
-            "colRejectionRate": "Tasso di rifiuto"
+            "colRejectionRate": "Tasso di rifiuto",
+            "impactTitle": "Le lezioni funzionano?",
+            "impactHelp": "Errori ripetuti: attività distinte dopo l’approvazione che hanno ripetuto l’errore di una lezione, ogni 100 attività del suo prodotto e della sua attività. Sono casi segnalati, quindi cambiano con la frequenza delle segnalazioni degli agenti. Richiami utili: attività che hanno ricevuto una lezione e hanno segnalato aiutato o applicato, su quelle con un esito. Chiusura: lezioni pronte a chiudersi che si sono chiuse entro 30 giorni. I tassi richiedono 20 attività. Ordinate per errori ripetuti, le prime 50.",
+            "repeatErrors": "Errori ripetuti dopo l’approvazione",
+            "perHundredTasks": "{{value}} ogni 100 attività",
+            "repeatErrorsCounts": "{{repeats}} ripetizioni in {{tasks}} attività · {{previous}} prima",
+            "usefulRecalls": "Richiami utili",
+            "usefulRecallsCounts": "{{useful}} di {{tasks}} attività con esito · {{deliveries}} consegne",
+            "graduation": "Lezioni chiuse entro 30 giorni",
+            "graduationCounts": "{{ended}} di {{eligible}} pronte · {{rules}} con una regola, {{fixes}} con una correzione",
+            "colLesson": "Lezione",
+            "colRepeats": "Ripetizioni",
+            "colRepeatRate": "Ogni 100 attività",
+            "colDeliveries": "Consegne",
+            "colHelped": "Aiutato",
+            "colApplied": "Applicato",
+            "colNotHelped": "Non aiutato"
         },
         "brainActivity": {
             "title": "Attività del brain",

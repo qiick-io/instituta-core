@@ -6,6 +6,7 @@ use App\Actions\EraseActivityAction;
 use App\Actions\ForgetAdminChangeDetailsAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\PurgeActivityAction;
+use App\Actions\UploadNativeDocumentAction;
 use App\Actions\WithdrawUnsupportedGapDraftsAction;
 use App\Models\ReviewDecisionSet;
 use App\Services\InstanceHealthService;
@@ -23,6 +24,7 @@ Schedule::call(fn () => app(PurgeActivityAction::class)->execute())->dailyAt('03
 Schedule::call(fn () => app(EraseActivityAction::class)->resume())->hourly()->name('activity:resume-erasures')->onOneServer();
 Schedule::command('instituta:prune-client-exports')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-notifications')->daily();
+Schedule::call(fn () => app(UploadNativeDocumentAction::class)->pruneDeliveries())->daily()->name('uploads:prune-deliveries')->onOneServer();
 Schedule::command('model:prune', ['--model' => [ReviewDecisionSet::class]])->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:roll-up-brain-stats')->hourly()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-brain-stats')->daily()->onOneServer()->withoutOverlapping();

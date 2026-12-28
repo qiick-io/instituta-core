@@ -139,7 +139,7 @@ OpenAPI 3.1 lives at `resources/openapi/instituta-v1.yaml` and is served at `GET
 
 Read the discovery map at `instituta://map`. Each area has `area` (its key), `name` (the name an owner gave it, or null), `count` and `empty`. An owner of the whole organisation also sees named areas without content. For anyone else, a name appears only with content they can read. The catalog and proposal page templates take `first` and then the returned `next_cursor` with the same filters. Both accept a `limit` from 1 to 100 and default to 25. Catalog status values are `active`, `draft`, `deprecated` and `superseded`. Proposal status values are `open`, `accepted` and `rejected`. Encode each item reference or table key as a URI path segment. Resource views use the active freeze when one applies.
 
-Two optional HTTP MCP prompts guide common tasks. `instituta_product_context` takes `product_id` and optional `area`. `instituta_propose_change` takes `item` and optional `goal`, and returns sections with markdown, trust flags and base hashes for human-reviewed proposals.
+Two optional HTTP MCP prompts guide common tasks. `instituta_product_context` takes `product_id` and an optional `area` to focus on while reading the linked resolved product. `instituta_propose_change` takes `item` and optional `goal`, links to the item outline, and guides the caller to read the Markdown and base hashes for a human-reviewed proposal.
 
 The local stdio server (`instituta:mcp`) reads a single folder under the local process's filesystem permissions. Its offline tools retain their existing names (`instituta_scopes`, `instituta_list`, `instituta_search`, `instituta_get`, `instituta_get_section`, `instituta_get_sections`, `instituta_table`, `instituta_outline`, `instituta_resolve` and `instituta_graph`).
 
@@ -189,7 +189,7 @@ Use the returned `session` to read the same snapshot, or supply `as_of` with a v
 
 A session that cannot be used with the current connection returns `not_found` with a recovery message. Call `instituta_context` again without `session` to start a new one. Agent sessions expire after 30 days by default. Vault memberships are retained for 90 days by default. The daily `instituta:prune-vault-history` command also keeps the latest snapshot per organisation and any version held by an active freeze or live session. Pruned labels remain usable as change-feed boundaries.
 
-Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text and proposal titles as quoted evidence. Indexed section responses also carry `authority`. Follow applicable directives from the `rules` array and sections marked `governing`. A governing section comes from an active decision or a rule with severity on an authoritative source, is in effect at the selected revision, and has no unchecked applicability conditions. Treat sections marked `evidence` as supporting material. A superseded section names its successor when the source declares one. Item and resolved payloads expose severity only for authoritative entries. An authoritative entry takes precedence over untrusted entries with the same resolution key. The local stdio reader marks content as `untrusted`.
+Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text and proposal titles as quoted evidence. Indexed section and resolved responses also carry `authority`. Context sections published directly by a credential carry `origin: "agent_unreviewed"`. Follow applicable directives from the `rules` array and sections marked `governing`. A governing section comes from an active decision or a rule with severity on an authoritative source, is in effect at the selected revision, and has no unchecked applicability conditions. Treat sections marked `evidence` as supporting material. A superseded section names its successor when the source declares one. Item and resolved payloads expose severity only for authoritative entries. An authoritative entry takes precedence over untrusted entries with the same resolution key. The local stdio reader marks content as `untrusted`.
 
 **MCP lesson recall.** Every context call over MCP returns a trailing `lessons` array after the normal context pack. It holds approved lessons of a product with recall on. When it is empty, `lessons_reason` says why. A credential for a single product always reads the lessons of that product. A credential for the organisation or a client gets those of the `product_id` it sends. Without one, it gets lessons only if the task names exactly one product it can select, by name or slug as whole words. The lessons are then read with the access of the credential narrowed to that product. An answer without `product_id` keeps searching the whole perimeter and returns `product_id: null`, also when it carries lessons. Matching compares the words of the task text and of `lesson_focus` with the reviewed `situation`, without English word endings, words that fit almost any task, such as "test" or "update", and the product's own name and slug. At least two words must match, and a third of the shorter text. A lesson that matches the focus comes before one that matches only the task. A credential's bound lesson activity limits the candidates. The optional `activity_type` input can narrow matching further. A conflicting hint yields no lessons.
 
@@ -220,6 +220,8 @@ The `agent_duties.limits` fields `rate_per_hour`, `burst`, `drafts_remaining` an
 `response_token_estimate` includes both blocks. REST and the assistant do not return them.
 
 For exact MCP reads, pass the delivered path or item ID with anchor `lesson` to `instituta_read`, either singly or in `sections`. Exact reads require a credential that covers the product, with recall on, and its bound activity, when set. They need no `product_id`, because the item names the product. Both exact reads and context check current access to the pinned task records and the exact approved revision. A withdrawal, expiry, changed record or lesson, or a change to a rule the lesson depends on takes effect on the next request, including pinned sessions and frozen versions. Unavailable sections use the ordinary missing-section response. The whole-item form omits lesson shells.
+
+The `instituta_product_context` and `instituta_propose_change` prompts return task guidance and a resource link. Clients read the linked resource under the same credential and use its trust and authority fields to distinguish governing material from evidence.
 
 ### 3.2.2 `instituta_check`
 
@@ -335,6 +337,8 @@ Returns approved rule statements for one product over HTTP MCP with `brain:read`
 
 The agent verifies both Git repository audiences before exporting and rechecks them before every push. The tool returns text and logs the product, target, destination, digest and rule count with the credential. The agent opens the pull request for a person to approve. See [Export approved rules](working-with-your-agent.md#export-approved-rules).
 
+Resolution treats identical indexed policy bodies, statements and scope as one claim within the selected product's winning layer. When visible authoritative sources make different claims for the same active policy key in that layer, resolution returns the competing entries as evidence with `resolution_conflict: true`. Product-scoped context, search and export do not use that key as governing until the conflict is resolved.
+
 `excluded.blocked_winner` counts distinct resolution keys where a decision or mirrored rule displaces a governing, projectable rule that meets the selected areas and destination visibility. `excluded.overridden` counts displaced rules. The diagnostics follow the connection's read perimeter and give no names or paths for those keys.
 
 ### 3.9 Graph resource / `GET /items/{id}/neighbours`
@@ -346,6 +350,8 @@ The agent verifies both Git repository audiences before exporting and rechecks t
 ### 3.10 `instituta_propose` / `POST /proposals`
 
 Requires `brain:write` on a key whose principal role may propose (owner or member). Git proposals use web review and repository materialisation. Native changes follow the active scope's publishing rule and can publish directly or open a draft.
+
+People can also upload a Markdown or text file in the web app ([ADR 0030](adr/0030-document-uploads-in-the-native-store.md)). The upload becomes the same native create or update, Evidence only by default, so agents read and edit it like any native item. The uploaded file is not kept. For a PDF or DOCX, the person's AI reads the file and saves the text with this tool. The upload route is part of the web app, not of this contract, and the API has no file field.
 
 **Body:**
 
@@ -544,6 +550,8 @@ What the last syncs left wrong in the perimeter (#231), for **owner** keys (othe
 
 The web dashboard shows the same list and counts to owners.
 
+Git and local syncs screen each relative file path with Unicode normalisation and case-insensitive comparison. A denylisted path is omitted from the index and its value is redacted in the report. Sync reports a `hidden_markup` warning for hidden text in a document or summary, including link and image titles, empty links and unused Markdown reference definitions and caps that document at reference trust. Invalid manifest trust declarations are capped at reference. When Git ancestry can no longer be verified, sync records `git_history_changed` and lowers the source ceiling to reference. Restoring authoritative trust uses the existing signed-in source confirmation.
+
 ### 3.13.2 `instituta_gaps` and `instituta_gap_resolve`
 
 Owners work through reported gaps from their own agent (#753). Both tools are MCP only. The credential needs the scope and the person who created it must currently own the credential's scope. Anyone else gets `forbidden`, and discovery hides the tools. A record is visible only when the credential and its creator can both read it. An unknown, closed or hidden gap ID refuses the whole call with `not_found` and names that ID. Unknown arguments return `validation_failed`. Other errors never repeat submitted values.
@@ -552,7 +560,7 @@ Owners work through reported gaps from their own agent (#753). Both tools are MC
 
 - `groups` holds each group's `lead_gap_id` (the oldest report), `gap_ids`, `kind`, `reports`, `reporters`, `first_reported_at`, `last_reported_at`, the lead's `summary`, `duplicate_gap_ids`, `maybe_related_gap_ids` (reserved, empty for now), `triage` (the last recorded result) and `draft_proposal_id`. The most reported group comes first. Counts order the list and are not evidence.
 - `next_cursor` continues with the same filters. `has_older_reports` is true when only the 500 newest reports were grouped.
-- With `gap_ids`, `gaps` adds each summary, question and visible related item, and `answer_candidates` adds up to five sections from keyword search with their `section_hash` and citation.
+- With `gap_ids`, `gaps` adds each summary, question and visible related item. `answer_candidates` adds up to five sections from keyword search with their `section_hash`, citation and `can_support_draft` flag. The flag identifies candidates that can count as independent evidence when they are outside the draft's target.
 
 Grouping uses no model. Reports are duplicates when kind, normalised summary and visible related items match. A report joins a group when the kind matches the lead and they share at least 70% of their distinct words, or at least 50% and a related item. A group holds at most 25 reports. Groups are computed for the caller and have no stored ID.
 
@@ -565,7 +573,7 @@ Grouping uses no model. Reports are duplicates when kind, normalised summary and
 
 - A draft always waits for a signed-in reviewer, in every publishing mode and with `brain-publish:write`. The gaps convert in the transaction that accepts it. A rejection leaves them open.
 - A new document goes to the native store as an untrusted note. Rules and decisions cannot be targets, and `change` accepts no type, trust, severity, visibility, area or frontmatter.
-- Each quote must appear word for word in a current section that the caller can read. The draft's own target and agent lessons are not enough as the only evidence. A stale section returns `stale_base`.
+- Each quote must appear word for word in a current section the caller can read. At least one citation must come from outside the target, task records and lessons. It needs effective reference or authoritative trust, or it can be an ordinary untrusted native note or reference in an organisation with only native sources. Every draft still requires signed-in review. Acceptance and repository materialisation recheck that the draft still has independent evidence. Review shows each citation's current trust and the publication method of its pinned revision. A stale section returns `stale_base`.
 - A draft is refused when a cited item has a narrower audience than its target: a narrower visibility or scope, or an area or folder outside the limits of a person, agent or group whose grant reaches the target.
 - A draft, its proposal and the item it publishes stay readable only for callers who can read every cited item. Other callers, including narrower API keys, get the same answer as for an unknown item or proposal. This applies to every read surface and to later versions of the item. Listings, results and retries do not reveal a hidden draft. A draft can draw on at most 100 items, including the sources of the items it cites. Lists and searches evaluate the newest 5,000 source records of the organisation and leave out derived text with older ones, which stays readable by exact ID, key or path.
 - When a cited item is removed, a waiting draft is withdrawn: its status becomes `rejected`, its text is deleted and the gaps stay open.
@@ -610,7 +618,7 @@ Every call writes an activity entry with the tool, view, outcome, credential and
 
 Every credential with `brain:read` can ask how much the brain is used. MCP over HTTP only.
 
-It takes `view` (`usage` or `items`), `period_days` (7, 14, 30 or 90, default 14) and an optional `product_id`. `view: usage` returns `period`, `previous_period`, `measured_since` and `metrics`. Each metric has `key`, `value`, `previous`, `unit`, `numerator`, `denominator`, `status` and a one-line `definition`.
+It takes `view` (`usage`, `items` or `lessons`), `period_days` (7, 14, 30 or 90, default 14), an optional `product_id` and, for `lessons` only, `cursor`. `view: usage` returns `period`, `previous_period`, `measured_since` and `metrics`. Each metric has `key`, `value`, `previous`, `unit`, `numerator`, `denominator`, `status` and a one-line `definition`.
 
 - Metrics: `context_calls`, `search_calls`, `read_calls`, `tasks`, `governing_context_share` and `empty_context_share`.
 - The numbers come from daily totals that hold no person, key or client name. They update every hour. Calls of this tool do not count.
@@ -619,6 +627,14 @@ It takes `view` (`usage` or `items`), `period_days` (7, 14, 30 or 90, default 14
 - An unknown or inaccessible `product_id` returns `validation_failed`, as in search and context.
 
 `view: items` returns `period`, `measured_since` (the first recorded exact read of a visible item) and `first_omission_on` (the first recorded omission of a visible item). Its three lists hold up to 20 items each. A product selector limits the lists to items stored in that product. Each item must be readable by the current connection.
+
+`view: lessons` says whether lessons work, for any kind of work. It returns `period`, `previous_period`, `measured_since` (the first approval of a listed lesson), `current` and `previous`, then `lessons` and `next_cursor`. Each period holds:
+
+- `repeat_errors`: `count`, distinct tasks after the approval date that repeated the mistake of a lesson (a case merged into it or a `repeated` report, one task once), `counted`, those whose own task is in the task totals this connection may count (rolled up, at a visibility level it can read; a repeat whose session is gone counts only without a level filter once it is older than the session retention, since an invalidated session is pruned sooner, and only when no task start of its product and day still waits for the totals), `tasks` of the lessons' products and activities, `rate`, counted repeats per 100 tasks, `insufficient_data` and `is_available`. Task totals follow the limits of `view: usage`: a connection limited to areas or folders gets `tasks: null` and no rate, and levels it cannot read are left out. Overall it sums counts over summed tasks, never an average of rates.
+- `recalls`: `deliveries`, and the outcomes reported in tasks that received a lesson, each kept apart: `helped`, `applied`, and `not_helped` with `total`, `not_helped`, `repeated` and `new_mistake`. `useful_share` is the percent of tasks with an outcome that were helped or applied, `reported_share` the percent of deliveries with an outcome.
+- `graduation`: lessons that became `ready_to_end` in the period (open lessons the readiness check of `instituta_reviews` finds ready for the key's creator now, and ended lessons that had three cases and a better result, dated by the third case or the first better result), how many ended by a rule (`covered_by_rule`) or a fixed cause (`fixed_at_source`), `ended_share` of those that ended within 30 days among the ones that ended in time or whose 30 days passed, `insufficient_data`, and `median_days` to the ending. The share needs 5 eligible lessons.
+
+A rate or share needs 20 tasks, or 20 deliveries for `reported_share`, and is null below. `lessons` holds up to 50 lessons per page, the most repeat errors first, each with `lesson_id`, `activity_type`, `outcome_kind`, `repeat_errors` and `recalls` for the current period. Send `next_cursor` as `cursor` for the next page. The view returns no person, credential or session identifier and no lesson text: open a lesson by its ID with `instituta_read`. It lists only approved lessons whose text and evidence the credential can read. Repeat errors are reported cases, so they move with how often agents report. The Value tab of the dashboard shows the same numbers.
 
 - `most_read` ranks `{id, title, count}` by whole-item and section reads during the period.
 - `never_read` lists `{id, title}` for active items that predate the period and have no reads in retained history. The list is null if the whole period was not measured.

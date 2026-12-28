@@ -132,6 +132,27 @@ In **Settings → Sources**, use **Move to another client or product** to reassi
 
 After you add a source, keep the scheduler and queue worker running so sync stays current ([installation](installation.md#keeping-the-brain-fresh)).
 
+## Uploading files
+
+In **Settings → Sources**, choose **Add source → Upload files** and drop Markdown (`.md`) or text (`.txt`) files, up to 10 at a time, each with at most 64 KB of text. They go to the native store of the scope you are working in, so they follow its publishing rule: each file is saved at once or waits for review. Every file gets its own status, with a link to the saved document or to the proposal, or the reason it was not saved.
+
+- Only the text is kept. The file itself is deleted right away.
+- Headings become sections that agents can cite. The file name becomes the title.
+- Agents use the text as **Evidence only**, also when the file claims to be a rule. Someone with trust permission can change that later.
+- The text goes through the same secret and personal-data checks as other native changes. A longer document is refused, never cut: split it first.
+- If you switch to another client or product in another tab, files from the open page are refused instead of landing in the new scope. Reload the page.
+- Sending the same file again after a lost connection does not save it twice.
+- Instituta does not read PDF or Word files yet. Ask your connected AI to read the file and save its text: see [Save a PDF or Word file](working-with-your-agent.md#save-a-pdf-or-word-file).
+
+## Writing notes
+
+Choose **Add source → New note** to write a note in Markdown in the native store of the scope you are working in. **Preview** shows it as the reading view will. If you switch to another client or product in another tab, the save is refused and your text stays in the editor. Headings become sections that agents can cite, and agents use the note as **Evidence only** until someone with trust permission changes it. Saving follows the scope's publishing rule, like an upload.
+
+To change a native note or document, open it in the **Explorer**:
+
+- **Propose change** opens the same editor with the current text. If someone else changed the note in the meantime, the save is refused with a message and your text stays in the editor: copy it, reopen the note and apply your change again.
+- **Replace with a file** uploads a Markdown or text file as a new revision. The title stays, and the earlier revision stays in the history. It is offered only for **Evidence only** documents: uploaded text never replaces a document that agents treat as a rule or reference.
+
 ## Reviewing changes
 
 Open **Review → Proposals** to accept or reject a proposal in your scope. You need a signed-in reviewer account. When you submit a Git proposal, Instituta checks its Markdown and metadata for detected secrets, personal data and the ingest denylist. It screens the final Markdown again before creating a review commit. If a check blocks publication, remove the sensitive material and submit the clean change for review. International phone numbers and numbers with contact labels are screened even if they resemble trademark registrations.
@@ -352,14 +373,14 @@ Via MCP, `instituta_stats` with `view: items` lists the most opened, unread and 
 
 The Dashboard has two statistics tabs. Everyone with brain access can open them, and each number covers only what that person may read.
 
-- **Value** shows how often agents call the brain and what context calls return. It also shows lessons by activity, counting only lessons whose task record and pinned evidence you can read. Owners also see gaps, contradictions and review cost. Someone whose access is limited to areas or folders sees no call numbers, because one call can use several areas.
+- **Value** shows how often agents call the brain and what context calls return. It also shows whether lessons work: repeat errors after approval per 100 tasks, the share of useful recalls and the share of lessons ready to end that ended within 30 days, each with the previous period, and a table of lessons by repeat errors. `instituta_stats` with `view: lessons` returns the same numbers. Below are lessons by activity, counting only lessons whose task record and pinned evidence you can read. Owners also see gaps, contradictions and review cost. Someone whose access is limited to areas or folders sees no call numbers, because one call can use several areas.
 - **Activity** shows which areas are used on which days. Open an area for its items and an item for its sections. Choose one measure at a time: served, context, search, read or lessons delivered. Below are the most used items and sections, and active items that nobody used in 90 days.
 
 Days are UTC and totals are updated every hour. Days before recording started are shown as missing, not as zero.
 
 The numbers describe the brain, not people. There is no statistic per person. Calls by agent type appear only when at least three people used that type in the last 30 days, and smaller types are combined. A rate appears only from 20 tasks, or 20 decisions for reviews. In a very small organisation a colleague may still guess whose work a number describes.
 
-Repeated mistakes, low relevance and the time a reviewer spends are not measured yet.
+Low relevance and the time a reviewer spends are not measured yet.
 
 ## Related
 

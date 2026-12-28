@@ -230,17 +230,12 @@ final class GitSourceSyncService
      */
     public function ancestorBlobs(string $mirror, string $previous, string $commit): ?array
     {
-        if (preg_match('/\A'.self::OBJECT_ID.'\z/', $previous) !== 1) {
+        if (! $this->hasAncestor($mirror, $previous, $commit)) {
             return null;
         }
 
         $environment = $this->environment();
         $limit = Config::integer('instituta.ingest.git_max_mib') * 1024 * 1024;
-        $ancestor = trim($this->git($mirror, ['merge-base', $previous, $commit], $environment, 30, $limit, canFail: true));
-
-        if ($ancestor !== $previous) {
-            return null;
-        }
 
         try {
             return $this->checkoutBlobs($mirror, $previous, $limit, $environment, shouldCheckSize: false);
@@ -248,6 +243,18 @@ final class GitSourceSyncService
             // The new checkout is valid even when the mirror cannot enumerate the old tree.
             return null;
         }
+    }
+
+    /** Trust approval follows verified history, including when the old tree cannot be enumerated. */
+    public function hasAncestor(string $mirror, string $previous, string $commit): bool
+    {
+        if (preg_match('/\A'.self::OBJECT_ID.'\z/', $previous) !== 1) {
+            return false;
+        }
+
+        $limit = Config::integer('instituta.ingest.git_max_mib') * 1024 * 1024;
+
+        return trim($this->git($mirror, ['merge-base', $previous, $commit], $this->environment(), 30, $limit, canFail: true)) === $previous;
     }
 
     /**

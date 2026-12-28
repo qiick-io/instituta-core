@@ -1200,6 +1200,14 @@
                     "local": {
                         "title": "Folder on this server",
                         "description": "A folder in an approved import location"
+                    },
+                    "upload": {
+                        "title": "Upload files",
+                        "description": "Markdown or text files, saved in this scope"
+                    },
+                    "note": {
+                        "title": "New note",
+                        "description": "Write Markdown, saved in this scope"
                     }
                 },
                 "repositoryLink": "Repository link",
@@ -1697,6 +1705,13 @@
             "citationsHeading": "Cited sources",
             "citationsDescription": "Each quote was found word for word in the cited section when the draft was saved. Check that it supports the change.",
             "citationChanged": "Changed since the draft was saved",
+            "citationPublication": {
+                "agent_unreviewed": "Published by an agent without review",
+                "direct": "Published directly",
+                "reviewed": "Published after review",
+                "source_sync": "Synced from a source",
+                "unknown": "Publication method unavailable"
+            },
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",
             "diffTooLarge": "The file is too large to compare here; open the branch or pull request.",
             "diffLine": {
@@ -1738,6 +1753,7 @@
                 "governing": "Rule or decision to follow",
                 "trust": {
                     "authoritative": "Authoritative",
+                    "reference": "Reference",
                     "untrusted": "Evidence only"
                 },
                 "reasons": "Why this risk",
@@ -1957,6 +1973,56 @@
             "maxVisibilityLabel": "Visibility",
             "followsRole": "Follows the role",
             "followsRoleDescription": "Uses the role’s default ceiling (guest Public, member Internal, owner Restricted) unless you pick an explicit level."
+        },
+        "upload": {
+            "title": "Upload files",
+            "description": "Markdown and text files are saved in the native store of {{destination}}, through its publishing rule.",
+            "replaceTitle": "Replace document",
+            "replaceDescription": "The file becomes a new revision of “{{title}}”. The earlier one stays in the history.",
+            "dropZone": "Drop files here or choose them",
+            "limits_one": "Markdown or text, up to 64 KB of text, one file.",
+            "limits_other": "Markdown or text, up to 64 KB of text each, {{count}} files at a time. PDF and Word files go through your connected AI.",
+            "evidenceOnly": "Agents use uploaded text as Evidence only. Someone with trust permission can change this later. The file itself is not kept.",
+            "skipped_one": "1 file was left out: add it in a second drop.",
+            "skipped_other": "{{count}} files were left out: add them in a second drop.",
+            "statusList": "Uploaded files",
+            "done": "Done",
+            "open": "Open the document",
+            "openReview": "Open the proposal",
+            "extractWithAiLink": "How to do it",
+            "status": {
+                "queued": "Waiting",
+                "uploading": "Uploading",
+                "published": "Saved",
+                "in_review": "Waiting for review",
+                "rejected": "Not saved"
+            },
+            "reasons": {
+                "extract_with_ai": "Instituta does not read PDF or Office files yet. Ask your connected AI to read the file and save its text in Instituta.",
+                "unsupported_type": "Only Markdown (.md) and text (.txt) files can be uploaded.",
+                "too_large": "The file is too large: a document holds at most 64 KB of text.",
+                "text_too_long": "The text is longer than 64 KB. Split it into smaller files.",
+                "unreadable": "The file is empty or not UTF-8 text.",
+                "already_waiting": "A file with this name is already waiting for review. Decide that proposal first.",
+                "refused": "The file was refused.",
+                "failed": "The upload did not finish. Try again.",
+                "in_progress": "This file is still being saved. Wait a moment.",
+                "scope_changed": "You switched to another client or product in another tab. Reload the page and upload again."
+            },
+            "retry": "Try again",
+            "replace": "Replace with a file"
+        },
+        "editor": {
+            "modes": "Editor mode",
+            "write": "Write",
+            "preview": "Preview",
+            "previewLoading": "Loading preview",
+            "previewFailed": "The preview could not be loaded. Your text is unchanged.",
+            "previewEmpty": "Nothing to preview yet.",
+            "newNote": "New note",
+            "newNoteDescription": "The note is saved in the native store of {{destination}}, through its publishing rule.",
+            "evidenceOnly": "Markdown. Headings become sections agents can cite. Agents use the note as Evidence only until someone with trust permission changes it.",
+            "save": "Save note"
         }
     },
     "activity": {
@@ -2037,6 +2103,10 @@
                 "recall_resumed": "Lesson recall resumed",
                 "promoted_to_rule": "Lesson replaced by a rule",
                 "fixed_at_source": "Lesson closed, fixed at the source"
+            },
+            "document": {
+                "uploaded": "Document uploaded",
+                "upload_rejected": "Document upload refused"
             },
             "proposal": {
                 "accepted": "Proposal accepted",
@@ -2524,8 +2594,6 @@
         },
         "value": {
             "title": "Brain value",
-            "repeatedMistakes": "Repeated mistakes after a lesson",
-            "repeatedMistakesHint": "Repeats are not recorded yet",
             "governingShare": "Context calls with governing guidance",
             "governingCounts": "{{governing}} of {{total}} calls · {{tasks}} tasks",
             "contextCalls": "Context calls",
@@ -2565,7 +2633,7 @@
             "colDecisionTime": "Time to decision",
             "colFixTime": "Time to fix",
             "lessonsTitle": "Lessons",
-            "lessonsHelp": "Expired and suspended count this period. A delivery is not proof that a lesson was used. Repeated mistakes, the moment of a delivery and reported use are not measured yet.",
+            "lessonsHelp": "Expired and suspended count this period. A delivery is not proof that a lesson was used.",
             "colActivity": "Activity",
             "colActive": "Active",
             "colExpired": "Expired",
@@ -2582,7 +2650,23 @@
             "colOldest": "Oldest",
             "colDecided": "Decided",
             "colRejected": "Rejected",
-            "colRejectionRate": "Rejection rate"
+            "colRejectionRate": "Rejection rate",
+            "impactTitle": "Do lessons work?",
+            "impactHelp": "Repeat errors: distinct tasks after approval that repeated the mistake of a lesson, per 100 tasks of its product and activity. They are reported cases, so they move with how often agents report. Useful recalls: tasks that received a lesson and reported helped or applied, out of those with any outcome. Graduation: lessons ready to end that ended within 30 days. Rates need 20 tasks. Ordered by repeat errors, the first 50.",
+            "repeatErrors": "Repeat errors after approval",
+            "perHundredTasks": "{{value}} per 100 tasks",
+            "repeatErrorsCounts": "{{repeats}} repeats in {{tasks}} tasks · {{previous}} before",
+            "usefulRecalls": "Useful recalls",
+            "usefulRecallsCounts": "{{useful}} of {{tasks}} tasks with an outcome · {{deliveries}} deliveries",
+            "graduation": "Lessons ended within 30 days",
+            "graduationCounts": "{{ended}} of {{eligible}} ready · {{rules}} by a rule, {{fixes}} by a fix",
+            "colLesson": "Lesson",
+            "colRepeats": "Repeats",
+            "colRepeatRate": "Per 100 tasks",
+            "colDeliveries": "Deliveries",
+            "colHelped": "Helped",
+            "colApplied": "Applied",
+            "colNotHelped": "Not helped"
         },
         "brainActivity": {
             "title": "Brain activity",

@@ -206,6 +206,8 @@ jobs:
           tests/Browser/GitCredentialTestConnectionBrowserTest.php
           tests/Browser/SourceTrustBrowserTest.php
           tests/Browser/SourceOnboardingBrowserTest.php
+          tests/Browser/DocumentUploadBrowserTest.php
+          tests/Browser/NoteEditorBrowserTest.php
           tests/Browser/SourcePersonalDataBrowserTest.php
           tests/Browser/ApiKeyCreateFormBrowserTest.php
           tests/Browser/ReviewDecisionsBrowserTest.php

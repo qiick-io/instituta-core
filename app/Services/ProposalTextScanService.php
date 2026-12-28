@@ -48,7 +48,9 @@ final class ProposalTextScanService
     /** HTML comments and invisible characters can disappear in rendered Markdown. */
     public function hasHiddenMarkup(string $text): bool
     {
-        return str_contains($text, '<!--') || $this->hasHidden(str_replace(["\r\n", "\r"], "\n", $text));
+        $decoded = html_entity_decode(str_replace(["\r\n", "\r"], "\n", $text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return str_contains($text, '<!--') || $this->hasHidden($decoded);
     }
 
     /** An explicit request to discard existing instructions always needs a human reading. */

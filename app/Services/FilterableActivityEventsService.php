@@ -45,6 +45,8 @@ final class FilterableActivityEventsService
             'offboarding.erased',
             'personal_data.exported',
             'erasure.completed',
+            'document.uploaded',
+            'document.upload_rejected',
             'proposal.opened',
             'proposal.published_directly',
             'proposal.accepted',
