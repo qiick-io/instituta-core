@@ -48,7 +48,7 @@
         "settings": "Settings"
     },
     "ai": {
-        "fabDescription": "Quick assistant drawer. Open the full page for history.",
+        "fabDescription": "Quick assistant drawer. Each question is answered on its own and nothing is kept after you leave the page.",
         "fabTitle": "New chat",
         "openFullPage": "Open full page",
         "reasoning": {
@@ -2709,21 +2709,15 @@
     "assistant": {
         "title": "Assistant",
         "newChat": "New chat",
-        "conversations": "Conversations",
-        "noConversations": "No conversations yet.",
-        "recent": "Recent",
-        "untitled": "Untitled conversation",
-        "deleteConversation": "Delete conversation",
         "composerLabel": "Ask the brain",
         "send": "Send",
         "placeholder": "Ask about your rules, brand, decisions…",
         "offTitle": "The assistant is off",
-        "offDescription": "An admin can turn it on in Settings → AI → Models and configure a provider: a local model (Ollama, LM Studio) by default, or Anthropic, OpenAI or Gemini.",
+        "offDescription": "The assistant needs an AI provider in the instance configuration (AI_ASSISTANT_PROVIDER: a local model with OPENAI_COMPATIBLE_URL, or Anthropic, OpenAI or Gemini with their key), and an admin must turn it on in Settings → AI → Models.",
         "emptyTitle": "Ask the brain",
         "emptyDescription": "Answers come from your brain, inside your perimeter, with the sources they cite.",
+        "notStoredHint": "Each question is answered on its own. Questions and answers stay on this page until you leave it and are not stored.",
         "offlineDescription": "The local model does not answer right now. Check that Ollama or LM Studio is running.",
-        "confirmDeleteTitle": "Delete this conversation?",
-        "confirmDeleteDescription": "Its messages are removed. This cannot be undone.",
         "thinking": "Thinking…",
         "responseStatus": "Response status",
         "answerReady": "Answer ready.",

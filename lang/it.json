@@ -108,7 +108,5 @@
     ":count decision waits for you|:count decisions wait for you": ":count decisione ti aspetta|:count decisioni ti aspettano",
     "Reference :reference.": "Riferimento :reference.",
     "You switched to another client or product in another tab. Copy your text, reload the page and save again.": "In un’altra scheda sei passato a un altro cliente o prodotto. Copia il testo, ricarica la pagina e salva di nuovo.",
-    "The assistant is off. It needs an AI provider in the instance configuration and the switch in Settings → AI → Models.": "L’assistente è spento. Servono un provider AI nella configurazione dell’istanza e l’interruttore in Impostazioni → AI → Modelli.",
-    "This answer is hidden: it used brain content you can no longer read.": "Questa risposta è nascosta: usava contenuti del brain che non puoi più leggere.",
-    "This conversation used brain content you can no longer read. Start a new conversation.": "Questa conversazione usava contenuti del brain che non puoi più leggere. Inizia una nuova conversazione."
+    "The assistant is off. It needs an AI provider in the instance configuration and the switch in Settings → AI → Models.": "L’assistente è spento. Servono un provider AI nella configurazione dell’istanza e l’interruttore in Impostazioni → AI → Modelli."
 }

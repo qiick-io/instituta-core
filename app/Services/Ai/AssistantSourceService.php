@@ -14,10 +14,8 @@ use Illuminate\Support\Str;
  * The sources under an assistant answer, taken from the citations the brain tools returned, never
  * from the model's text: a path the model writes but no tool returned is not shown.
  *
- * Every citation is authorized again for the reader now, against what it names: a native revision
- * must still be readable at the cited path, and a Git item must be readable at the cited path
- * today. A stored answer whose citations are not all readable is hidden, so a person who lost
- * access gets neither the text nor the sources of an earlier answer.
+ * Every citation is authorized for the reader against what it names: a native revision must be
+ * readable at the cited path, and a Git item must be readable at the cited path now.
  */
 final readonly class AssistantSourceService
 {
@@ -62,41 +60,6 @@ final readonly class AssistantSourceService
         return $sources;
     }
 
-    /**
-     * Whether the reader may still read everything the tools returned for an answer.
-     *
-     * @param  iterable<mixed>  $toolResults
-     */
-    public function isReadable(PerimeterData $perimeter, iterable $toolResults): bool
-    {
-        $citations = $this->citations($toolResults);
-
-        return count($this->authorizedItemIds($perimeter, $citations)) === count($citations);
-    }
-
-    /**
-     * The tool results kept in the stored `steps` of an answer.
-     *
-     * @return list<mixed>
-     */
-    public function storedResults(mixed $steps): array
-    {
-        $steps = is_string($steps) ? json_decode($steps, true) : $steps;
-        $results = [];
-        foreach (is_array($steps) ? $steps : [] as $step) {
-            // The SDK keeps results in `tool_results`; the conversation store folds them into `tool_calls`.
-            foreach (['tool_results', 'tool_calls'] as $key) {
-                foreach (is_array($step) && is_array($step[$key] ?? null) ? $step[$key] : [] as $toolResult) {
-                    if (is_array($toolResult) && array_key_exists('result', $toolResult)) {
-                        $results[] = $toolResult['result'];
-                    }
-                }
-            }
-        }
-
-        return $results;
-    }
-
     /** The Git commit or native revision the tool read, short, as the brain shows it. */
     private function revisionLabel(?string $commit, ?string $revisionId): string
     {
@@ -135,7 +98,8 @@ final readonly class AssistantSourceService
             $section = $citation['section'] ?? $node['anchor'] ?? null;
             $section = is_string($section) && $section !== '' ? $section : null;
             $revisionId = is_string($citation['revision_id'] ?? null) && Str::isUuid($citation['revision_id']) ? strtolower($citation['revision_id']) : null;
-            $citations[$citation['uri'].'#'.$section.'@'.$revisionId] ??= [
+            // The path is part of the key: a Git item read at two paths is authorized at each of them.
+            $citations[$citation['uri'].'#'.$section.'@'.$revisionId.'|'.$citation['path']] ??= [
                 'source' => strtolower($parts[1]),
                 'stable_key' => rawurldecode($parts[2]),
                 'path' => $citation['path'],

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { fetchAiConversation, streamAiChat } from '@/lib/ai-chat';
+import { streamAiChat } from '@/lib/ai-chat';
 import {
     addToolCall,
     appendReasoning,
@@ -13,7 +13,7 @@ export type AiChatMessage = {
     id: string;
     role: 'user' | 'assistant';
     content: string;
-    /** Live answer parts (reasoning, tool lines, text); empty for reloaded messages. */
+    /** Live answer parts (reasoning, tool lines, text). */
     parts: AiMessagePart[];
     /** The brain items the tools returned for this answer, from the server. */
     sources: AiSource[];
@@ -31,20 +31,16 @@ function localId(): string {
 }
 
 /**
- * One assistant conversation (#203), shared by the Assistant page and the ⌘J panel: send a
- * question, build the answer's parts live from the SSE stream with the `ai-message-parts`
- * reducers, load or start a conversation. `onConversationStarted` lets the page refresh its list.
+ * The assistant thread of one page view (#203), shared by the Assistant page and the ⌘J panel:
+ * send a question and build the answer's parts live from the SSE stream with the
+ * `ai-message-parts` reducers. Each question is sent on its own: earlier questions and answers
+ * stay in this state only, are never stored and never go back to the server.
  */
-export function useAiChat(
-    options: { onConversationStarted?: (id: string) => void } = {},
-) {
+export function useAiChat() {
     const [messages, setMessages] = useState<AiChatMessage[]>([]);
-    const [conversationId, setConversationId] = useState<string | null>(null);
     const [isStreaming, setIsStreaming] = useState(false);
     const [turnStatus, setTurnStatus] = useState<AiTurnStatus>('idle');
     const abortRef = useRef<AbortController | null>(null);
-    const onStartedRef = useRef(options.onConversationStarted);
-    onStartedRef.current = options.onConversationStarted;
 
     const updateAnswer = useCallback(
         (
@@ -94,7 +90,7 @@ export function useAiChat(
             abortRef.current = controller;
             let hasError = false;
 
-            await streamAiChat(question, conversationId, {
+            await streamAiChat(question, {
                 signal: controller.signal,
                 onToken: (token) =>
                     updateAnswer(answerId, (message) => ({
@@ -143,15 +139,6 @@ export function useAiChat(
                         ...message,
                         sources,
                     })),
-                onConversationId: (id) => {
-                    setConversationId((current) => {
-                        if (current === null) {
-                            onStartedRef.current?.(id);
-                        }
-
-                        return id;
-                    });
-                },
                 onError: (error) => {
                     hasError = true;
                     updateAnswer(answerId, (message) => ({
@@ -174,47 +161,21 @@ export function useAiChat(
             setIsStreaming(false);
             setTurnStatus(hasError ? 'error' : 'complete');
         },
-        [conversationId, isStreaming, updateAnswer],
+        [isStreaming, updateAnswer],
     );
 
-    const startNew = useCallback(() => {
+    const clear = useCallback(() => {
         abortRef.current?.abort();
         setMessages([]);
-        setConversationId(null);
         setIsStreaming(false);
         setTurnStatus('idle');
-    }, []);
-
-    const open = useCallback(async (id: string) => {
-        abortRef.current?.abort();
-        setIsStreaming(false);
-        setTurnStatus('idle');
-        setConversationId(id);
-        const stored = await fetchAiConversation(id);
-        setMessages(
-            stored
-                .filter(
-                    (message) =>
-                        message.role === 'user' || message.role === 'assistant',
-                )
-                .map((message) => ({
-                    id: message.id,
-                    role: message.role === 'user' ? 'user' : 'assistant',
-                    content: message.content,
-                    parts: [],
-                    sources: message.sources ?? [],
-                    isError: false,
-                })),
-        );
     }, []);
 
     return {
         messages,
-        conversationId,
         isStreaming,
         turnStatus,
         send,
-        startNew,
-        open,
+        clear,
     };
 }

@@ -77,7 +77,8 @@ final readonly class AiProviderStatusService
             return null;
         }
 
-        $credential = config('ai.providers.'.$provider.'.'.($provider === self::LOCAL_PROVIDER ? 'url' : 'key'));
+        // The local endpoint has a loopback default in config/ai.php; only an explicit URL counts.
+        $credential = $provider === self::LOCAL_PROVIDER ? config('ai.assistant.local_url') : config('ai.providers.'.$provider.'.key');
 
         return is_string($credential) && trim($credential) !== '' ? $provider : null;
     }

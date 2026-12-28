@@ -9,6 +9,7 @@ use App\Ai\Tools\ReadBrainSectionTool;
 use App\Ai\Tools\ResolveProductTool;
 use App\Ai\Tools\SearchBrainTool;
 use App\Ai\Tools\SimilarBrainSectionsTool;
+use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\RoleEnum as AppRoleEnum;
 use App\Models\Item;
@@ -82,11 +83,6 @@ it('lists the sources the tools returned, linked to the brain, and not the paths
         ->and($sources[0]['path'])->toBe($this->item->path)
         ->and($sources[0]['url'])->toBe(route('explorer.show', ['item' => $this->item->id]))
         ->and($content)->not->toContain('"path":"rules/invented-by-the-model.md"');
-
-    $conversationId = $this->actingAs($this->user)->getJson(route('ai.conversations.index'))->json('conversations.0.id');
-    $messages = $this->actingAs($this->user)->getJson(route('ai.conversations.show', $conversationId))->assertOk()->json('messages');
-    $answer = collect($messages)->firstWhere('role', 'assistant');
-    expect($answer['sources'][0]['path'] ?? null)->toBe($this->item->path);
 });
 
 it('drops a citation the reader cannot see, even if a tool result names it', function (): void {
@@ -111,13 +107,25 @@ it('drops a citation the reader cannot see, even if a tool result names it', fun
         ->and($sources[0]['url'])->toBe(route('explorer.show', ['item' => $this->item->id]).'#intro');
 });
 
-/** Streams one answer that read the item with the given tool call, and returns the conversation ID. */
-function streamAnswerThatRead(object $test, ToolCall $call): string
+/** Streams one answer that read the brain with the given tool call, and returns the sources event. */
+function sourcesOfAnswerThatRead(object $test, ToolCall $call): array
 {
     AppAssistant::fake([$call, 'Teal is primary.']);
-    $test->actingAs($test->user)->post(route('ai.chat'), ['message' => 'Which colour is primary?'])->streamedContent();
+    $content = $test->actingAs($test->user)->post(route('ai.chat'), ['message' => 'Which colour is primary?'])->streamedContent();
+    preg_match('~^data: (\{"type":"sources".*\})$~m', $content, $match);
 
-    return (string) $test->actingAs($test->user)->getJson(route('ai.conversations.index'))->json('conversations.0.id');
+    return json_decode($match[1] ?? '{}', true)['sources'] ?? [];
+}
+
+/** The agent perimeter of the signed-in test user. */
+function agentPerimeterOf(object $test): PerimeterData
+{
+    $request = Request::create('/');
+    $request->setUserResolver(fn (): User => $test->user);
+    $request->setLaravelSession(app('session.store'));
+    $test->actingAs($test->user);
+
+    return app(SessionPerimeterService::class)->requirePerimeter($request)->forAgent();
 }
 
 it('keeps the assistant unavailable without a provider in the environment, whatever the switch says', function (?string $provider, string $credentialKey): void {
@@ -128,8 +136,8 @@ it('keeps the assistant unavailable without a provider in the environment, whate
     $this->actingAs($this->user)->getJson(route('ai.status'))->assertOk()->assertJsonPath('configured', false)->assertJsonPath('online', false);
     AppAssistant::assertNeverPrompted();
 })->with([
-    'no provider' => [null, 'ai.providers.openai-compatible.url'],
-    'local provider without URL' => ['openai-compatible', 'ai.providers.openai-compatible.url'],
+    'no provider' => [null, 'ai.assistant.local_url'],
+    'local provider without URL' => ['openai-compatible', 'ai.assistant.local_url'],
     'cloud provider without key' => ['anthropic', 'ai.providers.anthropic.key'],
     'unknown provider' => ['nonexistent', 'ai.providers.nonexistent.key'],
 ]);
@@ -141,45 +149,41 @@ it('keeps the assistant off with a configured provider while the switch is off',
     $this->actingAs($this->user)->post(route('ai.chat'), ['message' => 'Hello?'])->assertServiceUnavailable();
 });
 
-it('hides a reopened answer and refuses to continue the chat once the reader lost access to what it read', function (): void {
-    $conversationId = streamAnswerThatRead($this, new ToolCall('call-1', 'OutlineBrainItemTool', ['item' => $this->item->id]));
-    $this->item->delete();
-
-    $response = $this->actingAs($this->user)->getJson(route('ai.conversations.show', $conversationId))->assertOk();
-    $answer = collect($response->json('messages'))->firstWhere('role', 'assistant');
-    expect($answer['is_hidden'])->toBeTrue()
-        ->and($answer['sources'])->toBe([])
-        ->and($answer)->not->toHaveKey('steps')
-        ->and($response->getContent())->not->toContain('Teal is primary')
-        ->and($response->getContent())->not->toContain($this->item->path);
-
-    $this->actingAs($this->user)->post(route('ai.chat'), ['message' => 'And now?', 'conversation_id' => $conversationId])->assertStatus(409);
-    AppAssistant::assertNotPrompted('And now?');
-});
-
-it('never sends raw tool results to the browser, live or reopened', function (): void {
-    $this->item->update(['title' => 'Unique outline marker']);
+it('never sends raw tool results to the browser', function (): void {
     AppAssistant::fake([new ToolCall('call-1', 'OutlineBrainItemTool', ['item' => $this->item->id]), 'Done.']);
 
     $content = $this->actingAs($this->user)->post(route('ai.chat'), ['message' => 'Outline?'])->streamedContent();
-    expect($content)->toContain('"type":"tool_result"')->and($content)->not->toContain('"result":');
 
-    $conversationId = $this->actingAs($this->user)->getJson(route('ai.conversations.index'))->json('conversations.0.id');
-    $answer = collect($this->actingAs($this->user)->getJson(route('ai.conversations.show', $conversationId))->json('messages'))->firstWhere('role', 'assistant');
-    expect($answer)->not->toHaveKey('steps')->and($answer['is_hidden'])->toBeFalse();
+    expect($content)->toContain('"type":"tool_result"')->and($content)->not->toContain('"result":');
 });
 
 it('drops a source whose cited path the reader is not reading now, even with the same item key', function (): void {
-    $conversationId = streamAnswerThatRead($this, new ToolCall('call-1', 'OutlineBrainItemTool', ['item' => $this->item->id]));
-    $citedPath = $this->item->path;
-    $this->item->update(['path' => 'moved/'.basename($citedPath)]);
+    $citation = $this->item->citation();
+    $this->item->update(['path' => 'moved/'.basename($this->item->path)]);
 
-    $response = $this->actingAs($this->user)->getJson(route('ai.conversations.show', $conversationId));
-    $answer = collect($response->json('messages'))->firstWhere('role', 'assistant');
+    expect(app(AssistantSourceService::class)->fromToolResults(agentPerimeterOf($this), [json_encode(['citation' => $citation])]))->toBe([]);
+});
 
-    expect($answer['sources'])->toBe([])
-        ->and($answer['is_hidden'])->toBeTrue()
-        ->and($response->getContent())->not->toContain($citedPath);
+it('authorizes each path a Git item was cited at, not only the first one', function (): void {
+    $atOldPath = [...$this->item->citation(), 'path' => 'old/'.basename($this->item->path)];
+
+    $sources = app(AssistantSourceService::class)->fromToolResults(agentPerimeterOf($this), [
+        json_encode(['citation' => $atOldPath]),
+        json_encode(['citation' => $this->item->citation()]),
+    ]);
+
+    expect(array_column($sources, 'path'))->toBe([$this->item->path]);
+});
+
+it('counts the local provider as configured only with an explicit endpoint URL', function (): void {
+    config(['ai.assistant.provider' => 'openai-compatible', 'ai.assistant.local_url' => null, 'ai.providers.openai-compatible.url' => 'http://127.0.0.1:11434/v1']);
+    AppAssistant::fake(['Never sent.']);
+
+    $this->actingAs($this->user)->post(route('ai.chat'), ['message' => 'Hello?'])->assertServiceUnavailable();
+    $this->actingAs($this->user)->getJson(route('ai.status'))->assertJsonPath('configured', false);
+
+    config(['ai.assistant.local_url' => 'http://127.0.0.1:11434/v1']);
+    $this->actingAs($this->user)->getJson(route('ai.status'))->assertJsonPath('configured', true);
 });
 
 it('authorizes a cited native revision, not the current item', function (): void {
@@ -197,12 +201,11 @@ it('authorizes a cited native revision, not the current item', function (): void
     expect($sources)->toBe([]);
 });
 
-it('keeps the section of an exact section read, live and reopened', function (): void {
+it('keeps the section of an exact section read', function (): void {
     $section = ItemSection::factory()->for($this->item)->create(['anchor' => 'colours/primary', 'heading' => 'Primary']);
 
-    $conversationId = streamAnswerThatRead($this, new ToolCall('call-1', 'ReadBrainSectionTool', ['item' => $this->item->id, 'anchor' => $section->anchor]));
+    $sources = sourcesOfAnswerThatRead($this, new ToolCall('call-1', 'ReadBrainSectionTool', ['item' => $this->item->id, 'anchor' => $section->anchor]));
 
-    $answer = collect($this->actingAs($this->user)->getJson(route('ai.conversations.show', $conversationId))->json('messages'))->firstWhere('role', 'assistant');
-    expect($answer['sources'][0]['section'] ?? null)->toBe('colours/primary')
-        ->and($answer['sources'][0]['url'])->toBe(route('explorer.show', ['item' => $this->item->id]).'#colours/primary');
+    expect($sources[0]['section'] ?? null)->toBe('colours/primary')
+        ->and($sources[0]['url'])->toBe(route('explorer.show', ['item' => $this->item->id]).'#colours/primary');
 });

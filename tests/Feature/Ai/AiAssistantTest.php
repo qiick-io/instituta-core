@@ -19,9 +19,10 @@ use Illuminate\Http\Client\Request as OutboundRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
+use Laravel\Ai\Contracts\Conversational;
 use Laravel\Ai\Models\Conversation;
+use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Tools\Request as ToolRequest;
 use Qiick\AiConversations\Models\ConversationContext;
 use Qiick\Outbound\Contracts\HostResolverContract;
@@ -111,8 +112,8 @@ it('needs the can-use-ai permission', function (): void {
     $this->actingAs($reader)->postJson(route('ai.chat'), ['message' => 'Hello'])->assertForbidden();
 });
 
-it('streams an answer, remembers the conversation and logs the prompt without the answer text', function (): void {
-    AppAssistant::fake(['Teal is the primary colour.']);
+it('streams an answer to one question, stores no conversation and logs the prompt without its text', function (): void {
+    AppAssistant::fake(['Teal is the primary colour.', 'Still teal.']);
 
     $response = $this->actingAs($this->user)->post(route('ai.chat'), ['message' => 'Which colour is primary?']);
 
@@ -121,25 +122,32 @@ it('streams an answer, remembers the conversation and logs the prompt without th
 
     $content = $response->streamedContent();
     expect($content)->toContain('"type":"text_delta"')
-        ->and($content)->toContain('"type":"conversation"')
+        ->and($content)->not->toContain('"type":"conversation"')
         ->and($content)->toContain('data: [DONE]');
 
-    AppAssistant::assertPrompted('Which colour is primary?');
+    $this->actingAs($this->user)->post(route('ai.chat'), ['message' => 'And the secondary?'])->streamedContent();
 
-    $prompt = Activity::query()->where('log_name', 'ai')->where('event', 'ai_prompt')->sole();
-    $answer = Activity::query()->where('log_name', 'ai')->where('event', 'ai_response')->sole();
+    // The second question reaches the provider alone, without the first one or its answer.
+    AppAssistant::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->prompt === 'And the secondary?' && ($prompt->messages ?? []) === [] && ! $prompt->agent instanceof Conversational);
+    expect(Conversation::query()->count())->toBe(0)
+        ->and(DB::table(ConversationContext::TABLE)->count())->toBe(0);
+
+    $prompt = Activity::query()->where('log_name', 'ai')->where('event', 'ai_prompt')->firstOrFail();
+    $answer = Activity::query()->where('log_name', 'ai')->where('event', 'ai_response')->firstOrFail();
     expect($prompt->properties['organisation_id'])->toBe($this->organisation->id)
         ->and($prompt->properties['surface'])->toBe('chat')
         ->and(json_encode($prompt->properties))->not->toContain('Which colour is primary?')
-        ->and(json_encode($answer->properties))->not->toContain('Teal is the primary');
+        ->and(json_encode($answer->properties))->not->toContain('Teal is the primary')
+        ->and($answer->properties['usage'])->toHaveKeys(['input', 'output']);
+});
 
-    $conversationId = $this->actingAs($this->user)->getJson(route('ai.conversations.index'))->json('conversations.0.id');
-    expect($conversationId)->toBeString();
+it('counts the token budget from the recorded responses', function (): void {
+    config(['ai.daily_token_budget' => 100]);
+    activity('ai')->causedBy($this->user)->event('ai_response')->withProperties(['usage' => ['input' => 70, 'output' => 30]])->log('ai_response');
+    AppAssistant::fake(['Never sent']);
 
-    $this->actingAs($this->user)
-        ->getJson(route('ai.conversations.show', $conversationId))
-        ->assertOk()
-        ->assertJsonPath('messages.0.role', 'user');
+    $this->actingAs($this->user)->postJson(route('ai.chat'), ['message' => 'One more'])->assertStatus(429);
+    AppAssistant::assertNeverPrompted();
 });
 
 it('refuses a new prompt once the daily prompt limit is used', function (): void {
@@ -156,35 +164,6 @@ it('refuses a new prompt once the daily prompt limit is used', function (): void
 
     setAiAssistantEnabled(true);
     $this->actingAs($this->user)->getJson(route('ai.status'))->assertJsonPath('daily_usage.prompts_used', 1);
-});
-
-it('keeps conversations private to their owner', function (): void {
-    $conversationId = (string) Str::uuid7();
-    Conversation::query()->create([
-        'id' => $conversationId,
-        'participant_type' => $this->user->getMorphClass(),
-        'participant_id' => $this->user->id,
-        'title' => 'Brand questions',
-    ]);
-    DB::table(ConversationContext::TABLE)->insert([
-        'public_id' => (string) Str::uuid7(),
-        'conversation_id' => $conversationId,
-        'organisation_id' => $this->organisation->id,
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
-    $other = assignOrganisationRole(
-        User::factory()->create(),
-        AppRoleEnum::Admin->value,
-        $this->organisation->id,
-    );
-
-    $this->actingAs($other)->getJson(route('ai.conversations.show', $conversationId))->assertNotFound();
-    $this->actingAs($other)->deleteJson(route('ai.conversations.destroy', $conversationId))->assertNotFound();
-    $this->actingAs($other)->postJson(route('ai.chat'), ['message' => 'Hi', 'conversation_id' => $conversationId])->assertNotFound();
-
-    $this->actingAs($this->user)->deleteJson(route('ai.conversations.destroy', $conversationId))->assertOk();
-    expect(Conversation::query()->find($conversationId))->toBeNull();
 });
 
 it('answers 404 to a user without a brain perimeter', function (): void {
@@ -227,7 +206,7 @@ it('renders the assistant page with its status, also while the assistant is off'
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->component('ai/index')
             ->where('status.enabled', false)
-            ->where('conversations', []));
+        );
 
     $reader = assignOrganisationRole(User::factory()->create(), AppRoleEnum::Reader->value);
     $this->actingAs($reader)->get(route('ai.index'))->assertForbidden();

@@ -3,7 +3,7 @@ import type { AiSource } from '@/lib/ai-message-parts';
 
 /**
  * Client for the assistant endpoints (#203), cut down from externa-core's `lib/ai-chat.ts`:
- * status, the SSE chat stream and the user's conversations. No attachments, context pickers or
+ * status and the SSE stream of one question; no conversation is stored. No attachments, context pickers or
  * tool approvals: Instituta's assistant only reads the brain.
  */
 
@@ -23,20 +23,6 @@ export type AiDailyUsage = {
     prompt_limit: number | null;
     tokens_used: number;
     token_budget: number | null;
-};
-
-export type AiConversationSummary = {
-    id: string;
-    title: string | null;
-    updated_at: string | null;
-};
-
-export type AiStoredMessage = {
-    id: string;
-    role: string;
-    content: string;
-    sources?: AiSource[];
-    created_at: string | null;
 };
 
 export type AiToolResultDetail = {
@@ -60,7 +46,6 @@ export type AiStreamHandlers = {
     onReasoningEnd?: (reasoningId: string) => void;
     /** The sources the server took from the tool results, never from the model's text. */
     onSources?: (sources: AiSource[]) => void;
-    onConversationId?: (conversationId: string) => void;
     onDone?: () => void;
     onError?: (error: Error) => void;
     signal?: AbortSignal;
@@ -71,7 +56,6 @@ type ParsedSsePayload = {
     delta?: string;
     text?: string;
     message?: string;
-    conversation_id?: string;
     tool_name?: string;
     tool_id?: string;
     id?: string;
@@ -144,54 +128,6 @@ export async function fetchAiStatus(signal?: AbortSignal): Promise<AiStatus> {
     return (await response.json()) as AiStatus;
 }
 
-export async function fetchAiConversations(): Promise<AiConversationSummary[]> {
-    const response = await fetch('/ai/conversations', {
-        headers: requestHeaders(),
-        credentials: 'same-origin',
-    });
-
-    if (!response.ok) {
-        throw new Error(await errorMessage(response));
-    }
-
-    return (
-        (await response.json()) as { conversations: AiConversationSummary[] }
-    ).conversations;
-}
-
-export async function fetchAiConversation(
-    conversationId: string,
-): Promise<AiStoredMessage[]> {
-    const response = await fetch(
-        `/ai/conversations/${encodeURIComponent(conversationId)}`,
-        { headers: requestHeaders(), credentials: 'same-origin' },
-    );
-
-    if (!response.ok) {
-        throw new Error(await errorMessage(response));
-    }
-
-    return ((await response.json()) as { messages: AiStoredMessage[] })
-        .messages;
-}
-
-export async function deleteAiConversation(
-    conversationId: string,
-): Promise<void> {
-    const response = await fetch(
-        `/ai/conversations/${encodeURIComponent(conversationId)}`,
-        {
-            method: 'DELETE',
-            headers: requestHeaders(),
-            credentials: 'same-origin',
-        },
-    );
-
-    if (!response.ok) {
-        throw new Error(await errorMessage(response));
-    }
-}
-
 /**
  * Handles one parsed SSE event; returns false when the stream should stop (an error event).
  */
@@ -200,12 +136,6 @@ function dispatchEvent(
     handlers: AiStreamHandlers,
 ): boolean {
     switch (parsed.type) {
-        case 'conversation':
-            if (parsed.conversation_id) {
-                handlers.onConversationId?.(parsed.conversation_id);
-            }
-
-            return true;
         case 'sources':
             handlers.onSources?.(parsed.sources ?? []);
 
@@ -275,7 +205,6 @@ function dispatchEvent(
  */
 export async function streamAiChat(
     message: string,
-    conversationId: string | null,
     handlers: AiStreamHandlers = {},
 ): Promise<void> {
     let response: Response;
@@ -286,10 +215,8 @@ export async function streamAiChat(
             headers: { ...requestHeaders(), Accept: 'text/event-stream' },
             credentials: 'same-origin',
             signal: handlers.signal,
-            body: JSON.stringify({
-                message,
-                conversation_id: conversationId,
-            }),
+            // Only this question: earlier turns stay in the browser.
+            body: JSON.stringify({ message }),
         });
     } catch (error) {
         if (!isAbortError(error)) {

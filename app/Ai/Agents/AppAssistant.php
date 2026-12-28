@@ -11,9 +11,7 @@ use App\Ai\Tools\ResolveProductTool;
 use App\Ai\Tools\SearchBrainTool;
 use App\Ai\Tools\SimilarBrainSectionsTool;
 use App\Brain\Data\PerimeterData;
-use Laravel\Ai\Concerns\RemembersConversations;
 use Laravel\Ai\Contracts\Agent;
-use Laravel\Ai\Contracts\Conversational;
 use Laravel\Ai\Contracts\HasTools;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Promptable;
@@ -21,13 +19,13 @@ use Laravel\Ai\Promptable;
 /**
  * The in-app assistant (#203): answers questions from the company brain, inside the signed-in
  * user's perimeter, with citations. Shaped after externa-core's AppAssistant (provider from
- * `ai.assistant.provider`, conversations remembered per user). Only the read tools below are
- * registered, and the SDK runs no tool outside this list, so the assistant cannot write.
+ * `ai.assistant.provider`). Each question stands alone: no conversation is remembered or sent
+ * back. Only the read tools below are registered, and the SDK runs no tool outside this list, so
+ * the assistant cannot write.
  */
-class AppAssistant implements Agent, Conversational, HasTools
+class AppAssistant implements Agent, HasTools
 {
     use Promptable;
-    use RemembersConversations;
 
     public function __construct(
         private readonly PerimeterData $perimeter,

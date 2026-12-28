@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Enums\PermissionEnum;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Ai\AiChatController;
-use App\Http\Controllers\Ai\AiConversationController;
 use App\Http\Controllers\Ai\AiPageController;
 use App\Http\Controllers\Ai\AiStatusController;
 use App\Http\Controllers\Auth\AcceptInvitationController;
@@ -258,8 +257,5 @@ Route::middleware(['auth', 'verified', 'permission:'.PermissionEnum::CanUseAi->v
 
         Route::middleware(EnsureAiAssistantEnabledMiddleware::class)->group(function (): void {
             Route::post('chat', AiChatController::class)->middleware('throttle:20,1')->name('chat');
-            Route::get('conversations', [AiConversationController::class, 'index'])->name('conversations.index');
-            Route::get('conversations/{conversation}', [AiConversationController::class, 'show'])->whereUuid('conversation')->name('conversations.show');
-            Route::delete('conversations/{conversation}', [AiConversationController::class, 'destroy'])->whereUuid('conversation')->name('conversations.destroy');
         });
     });

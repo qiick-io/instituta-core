@@ -42,6 +42,9 @@ return [
     'assistant' => [
         // No provider, no assistant: the switch alone does not turn it on.
         'provider' => env('AI_ASSISTANT_PROVIDER'),
+        // The local endpoint as the environment sets it, without the loopback default below:
+        // `openai-compatible` counts as configured only with an explicit OPENAI_COMPATIBLE_URL.
+        'local_url' => env('OPENAI_COMPATIBLE_URL'),
         // Tool calls in one answer: search, outline and a few sections, then the reply.
         'max_steps' => (int) env('AI_ASSISTANT_MAX_STEPS', 12),
         'timeout' => (int) env('AI_ASSISTANT_TIMEOUT', 300),
