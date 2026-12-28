@@ -63,7 +63,6 @@ use Laravel\Mcp\Enums\ProtocolVersion;
 use Laravel\Mcp\Exceptions\JsonRpcException;
 use Laravel\Mcp\Facades\Mcp;
 use Qiick\Access\Resources\WriteResourceGrantAction;
-use RuntimeException;
 use Tests\Support\ExpectedFailureTestServer;
 use Tests\Support\McpOutputSchemaAssertions;
 
