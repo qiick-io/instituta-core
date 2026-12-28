@@ -65,7 +65,7 @@ type AssistantPanelProps = {
     onOpenWithPrompt?: (prompt: string) => void;
     /** Defaults to "New chat". */
     title?: ReactNode;
-    /** Defaults to the hint that nothing is stored. */
+    /** Defaults to the "open the full page for history" hint. */
     description?: ReactNode;
     /** Shows the "Open full page" header button. */
     onOpenFullPage?: () => void;
