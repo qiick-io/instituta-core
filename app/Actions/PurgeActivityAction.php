@@ -8,6 +8,7 @@ use App\Services\ActivityRetentionService;
 use Illuminate\Support\Facades\Log;
 use Qiick\Audit\Audit;
 use Qiick\Audit\Data\RetentionPurgeResultData;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -20,7 +21,7 @@ final class PurgeActivityAction
 
     public function __construct(private readonly ActivityRetentionService $retention) {}
 
-    /** @throws Throwable the reason the purge failed, after the failure is recorded */
+    /** @throws Throwable the reason the purge failed or skipped a damaged chain, after the outcome is recorded */
     public function execute(): void
     {
         try {
@@ -33,6 +34,11 @@ final class PurgeActivityAction
         }
 
         $this->record($result);
+
+        // Like audit:prune, a run that skipped damaged chains fails after purging the healthy ones.
+        if ($result->failedChains !== []) {
+            throw new RuntimeException('The activity purge skipped audit chains whose verification failed: '.implode(', ', $result->failedChains).'. Run php artisan audit:verify for findings.');
+        }
     }
 
     /**
@@ -42,12 +48,13 @@ final class PurgeActivityAction
     private function record(?RetentionPurgeResultData $result): void
     {
         $outcome = [
-            'is_successful' => $result !== null,
+            'is_successful' => $result !== null && $result->failedChains === [],
             'deleted_rows' => $result === null ? null : $result->generalRows + $result->securityRows,
             'cleared_rows' => $result?->clearedContextRows,
             // A run that stopped at its budget has not shown yet that the remaining entries are protected.
             'is_over_limit' => $result !== null && $result->unmetCaps !== [] && ! $result->hasRemainingWork,
             'has_remaining_work' => $result?->hasRemainingWork,
+            'failed_chains' => $result?->failedChains,
         ];
 
         try {
