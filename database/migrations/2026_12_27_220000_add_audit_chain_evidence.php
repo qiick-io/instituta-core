@@ -9,6 +9,7 @@ use Illuminate\Database\Migrations\Migration;
  * records checkpoints for the sealed rows already stored. Instituta owns the activity table and does not load
  * the package's migrations, so it runs that one here. The schema steps are additive and skip what exists. The
  * backfill commits in one transaction, and from rc.15 a rerun after it committed only verifies the evidence.
+ * Not named `_create_`: instituta:check replays create migrations, and this one reads and writes the live chain.
  */
 return new class extends Migration
 {

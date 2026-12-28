@@ -2169,7 +2169,8 @@
                 "keys_rotated": "Push-Benachrichtigungsschlüssel ersetzt",
                 "moved": "Push-Benachrichtigungen zu einem anderen Konto verschoben",
                 "registered": "Gerät für Push-Benachrichtigungen registriert"
-            }
+            },
+            "historical-gaps-acknowledged": "Historische Lücken im Aktivitätsprotokoll geprüft"
         },
         "logs": {
             "default": "Anwendung",

@@ -2216,7 +2216,8 @@
                 "keys_rotated": "Chiavi delle notifiche push sostituite",
                 "moved": "Notifiche push trasferite a un altro account",
                 "registered": "Dispositivo registrato per le notifiche push"
-            }
+            },
+            "historical-gaps-acknowledged": "Lacune storiche del registro attività verificate"
         },
         "logs": {
             "default": "Applicazione",

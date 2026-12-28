@@ -16,12 +16,16 @@ use App\Services\SettingsRepositoryService;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
+use Illuminate\Console\OutputStyle;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
 use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Throwable;
 
 /**
@@ -174,6 +178,10 @@ class UpgradeCommand extends Command
             }
         }
 
+        if ($this->verifyAuditChains() !== self::SUCCESS) {
+            return self::FAILURE;
+        }
+
         if (DB::getDriverName() === 'mysql' && $this->call('instituta:index-mysql-keywords') !== self::SUCCESS) {
             return self::FAILURE;
         }
@@ -245,6 +253,40 @@ class UpgradeCommand extends Command
                 $connection->rollBack($transactionLevel);
             }
         }
+    }
+
+    /**
+     * Fails on a break. Gaps that an earlier release's purge left without receipts are listed under `reviews`:
+     * the upgrade is complete, but a person must review them before the chain verifies and its purge resumes.
+     */
+    private function verifyAuditChains(): int
+    {
+        // An OutputStyle of its own, so the report is never written to (or swallowed by) this command's output.
+        $buffer = new BufferedOutput;
+        if (Artisan::call('audit:verify', ['--json' => true], new OutputStyle(new ArrayInput([]), $buffer)) === self::SUCCESS) {
+            return self::SUCCESS;
+        }
+
+        $report = json_decode(trim($buffer->fetch()), true);
+
+        if (! is_array($report) || ($report['breaks'] ?? null) !== [] || ! is_array($report['reviews'] ?? null) || $report['reviews'] === []) {
+            $this->error('Audit verification failed. Run php artisan audit:verify for details.');
+
+            return self::FAILURE;
+        }
+
+        $this->warn('Upgrade complete, with one manual step: these audit chains have historical gaps from purges of an earlier release.');
+        foreach ($report['reviews'] as $gaps) {
+            foreach ($gaps as $gap) {
+                $chain = $gap['organisation_id'] ?? 'instance';
+                $this->line("  chain {$chain}: seal positions {$gap['first_position']}-{$gap['last_position']}");
+            }
+        }
+        $this->line('Compare each range with the backups, exports or purge records from before the upgrade. Then record the review once per chain from trusted maintenance code, with a non-blank reason and a stored reviewer user (null for the instance chain):');
+        $this->line('  Audit::acknowledgeHistoricalGaps($organisationId, $firstPositions, $reason, $reviewer);');
+        $this->line('Afterwards run php artisan audit:verify --json, which must pass. Until then the purge skips these chains. See docs/upgrade.md.');
+
+        return self::SUCCESS;
     }
 
     private function checkOutbound(): int

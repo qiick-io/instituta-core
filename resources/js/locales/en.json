@@ -2169,7 +2169,8 @@
                 "keys_rotated": "Push notification keys replaced",
                 "moved": "Push notifications moved to another account",
                 "registered": "Device registered for push notifications"
-            }
+            },
+            "historical-gaps-acknowledged": "Historical audit gaps reviewed"
         },
         "logs": {
             "default": "Application",
