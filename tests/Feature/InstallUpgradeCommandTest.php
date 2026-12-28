@@ -5,13 +5,18 @@ declare(strict_types=1);
 use App\Actions\ReindexNativeSectionAnchorsAction;
 use App\Actions\ResetLegacySourceSharingAction;
 use App\Console\Commands\InstallCommand;
+use App\Console\Commands\UpgradeCommand;
 use App\Models\User;
 use App\Services\InitialSuperAdminPasswordService;
 use App\Services\SettingsRepositoryService;
+use App\Services\Upgrade\UpgradeCacheWorkflow;
+use Illuminate\Console\OutputStyle;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Events\MigrationsStarted;
 use Illuminate\Database\Events\NoPendingMigrations;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Process\FakeProcessResult;
+use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +27,7 @@ use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
 use Qiick\Outbound\Models\WebhookEndpoint;
 use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 
 it('protects the runtime-configured environment under every installer command spelling', function (string $commandName): void {
@@ -380,7 +386,7 @@ it('finishes the upgrade with a review step for gaps of an earlier purge and ver
     migrateAuditEvidence();
 
     $this->artisan('instituta:upgrade', ['--no-migrate' => true])
-        ->expectsOutputToContain('historical gaps from purges of an earlier release')
+        ->expectsOutputToContain('historical gaps awaiting attribution and review')
         ->expectsOutputToContain("Audit::acknowledgeHistoricalGaps(null, [1], '', \$reviewer);")
         ->assertSuccessful();
 
@@ -397,6 +403,54 @@ it('finishes the upgrade with a review step for gaps of an earlier purge and ver
     Audit::acknowledgeHistoricalGaps(null, array_column($gaps, 'first_position'), 'Compared with the backup taken before the upgrade.', User::factory()->create());
 
     $this->artisan('audit:verify')->assertSuccessful();
+});
+
+it('shows the audit reviews of the fresh worker when the upgrade started from a cached configuration', function (): void {
+    useSharedLockStore();
+    chainSealedByAnEarlierRelease();
+    migrateAuditEvidence();
+    $cachedConfigurationPath = sys_get_temp_dir().'/instituta-upgrade-'.bin2hex(random_bytes(6)).'-config.php';
+    File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");
+    putenv('APP_CONFIG_CACHE='.$cachedConfigurationPath);
+    $_ENV['APP_CONFIG_CACHE'] = $_SERVER['APP_CONFIG_CACHE'] = $cachedConfigurationPath;
+    $this->app->instance('config_loaded_from_cache', true);
+    // The fresh worker runs in this process against the same database; its own output is never relayed.
+    Process::fake(function (PendingProcess $process): FakeProcessResult {
+        if (! str_contains(implode(' ', (array) $process->command), 'instituta:upgrade')) {
+            return Process::result();
+        }
+        app()->instance('config_loaded_from_cache', false);
+        putenv(UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE.'=1');
+
+        try {
+            // Its own command instance: Artisan's shared one would take over the output of the parent.
+            $worker = app(UpgradeCommand::class);
+            $worker->setLaravel(app());
+            $worker->setApplication(Artisan::all()['audit:verify']->getApplication());
+            $exitCode = $worker->run(new ArrayInput(['--no-migrate' => true]), new OutputStyle(new ArrayInput([]), new BufferedOutput));
+        } finally {
+            putenv(UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE);
+        }
+
+        return Process::result(output: 'Internal worker output', exitCode: $exitCode);
+    });
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('continuing in a fresh process')
+            ->expectsOutputToContain('historical gaps awaiting attribution and review')
+            ->expectsOutputToContain('chain instance: seal positions 1-1')
+            ->expectsOutputToContain("Audit::acknowledgeHistoricalGaps(null, [1], '', \$reviewer);")
+            ->doesntExpectOutputToContain('Internal worker output')
+            ->assertSuccessful();
+    } finally {
+        putenv('APP_CONFIG_CACHE');
+        unset($_ENV['APP_CONFIG_CACHE'], $_SERVER['APP_CONFIG_CACHE']);
+        File::delete($cachedConfigurationPath);
+    }
+
+    expect(File::exists(storage_path('framework/instituta-upgrade-audit-reviews.json')))->toBeFalse();
+    $this->artisan('audit:verify', ['--json' => true])->assertFailed();
 });
 
 it('upgrades sealed entries from before the evidence table without losing or changing any', function (): void {

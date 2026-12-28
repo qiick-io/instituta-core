@@ -14,11 +14,13 @@ use App\Services\ActivityRetentionService;
 use App\Services\PrincipalLifecycleService;
 use App\Services\SettingsRepositoryService;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
+use App\Services\Upgrade\UpgradeCacheWorkflow;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
 use Illuminate\Console\OutputStyle;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
 use RuntimeException;
@@ -51,6 +53,9 @@ class UpgradeCommand extends Command
 
     private const int INCOMPLETE_APP_REVOCATION_EXIT_CODE = 4;
 
+    /** The fresh worker never relays its output, so it hands the audit reviews to the parent in this file. */
+    private const string AUDIT_REVIEWS_PATH = 'framework/instituta-upgrade-audit-reviews.json';
+
     private const string OUTBOUND_LEGACY_ENCRYPTION = 'outbound.encryption.should_accept_legacy';
 
     private const array PACKAGE_CHECKS = [
@@ -82,8 +87,13 @@ class UpgradeCommand extends Command
 
     public function handle(): int
     {
+        if (! UpgradeCacheWorkflow::isCacheWorker()) {
+            File::delete(storage_path(self::AUDIT_REVIEWS_PATH));
+        }
+
         if (($exitCode = $this->beginUpgradeWithFreshConfiguration()) !== null) {
             $this->reportUpgradeFailure($exitCode);
+            $this->reportAuditReviewsOfFreshWorker($exitCode);
 
             return $exitCode;
         }
@@ -255,8 +265,8 @@ class UpgradeCommand extends Command
     }
 
     /**
-     * Fails on a break. Gaps that an earlier release's purge left without receipts are listed under `reviews`:
-     * the upgrade is complete, but a person must review them before the chain verifies and its purge resumes.
+     * Fails on a break. Historical gaps that no retention receipt explains are listed under `reviews`: the upgrade
+     * is complete, but a person must attribute and review them before the chain verifies and its purge resumes.
      */
     private function verifyAuditChains(): int
     {
@@ -275,21 +285,49 @@ class UpgradeCommand extends Command
             return self::FAILURE;
         }
 
-        $this->warn('Upgrade complete, with one manual step: these audit chains have historical gaps from purges of an earlier release.');
-        foreach ($report['reviews'] as $gaps) {
-            foreach ($gaps as $gap) {
+        if (UpgradeCacheWorkflow::isCacheWorker()) {
+            File::put(storage_path(self::AUDIT_REVIEWS_PATH), json_encode($report['reviews'], JSON_THROW_ON_ERROR));
+        }
+        $this->printAuditReviewStep($report['reviews']);
+
+        return self::SUCCESS;
+    }
+
+    /** Prints the reviews the fresh worker found, which its unrelayed output would otherwise drop. */
+    private function reportAuditReviewsOfFreshWorker(int $exitCode): void
+    {
+        $path = storage_path(self::AUDIT_REVIEWS_PATH);
+        if ($exitCode !== self::SUCCESS || UpgradeCacheWorkflow::isCacheWorker() || ! File::exists($path)) {
+            return;
+        }
+
+        $reviews = json_decode(File::get($path), true);
+        File::delete($path);
+
+        if (is_array($reviews) && $reviews !== []) {
+            $this->printAuditReviewStep($reviews);
+        } else {
+            $this->warn('Upgrade complete, with one manual step: the audit chains have historical gaps awaiting attribution and review. Run php artisan audit:verify --json and see docs/upgrade.md.');
+        }
+    }
+
+    /** @param  array<array-key, mixed>  $reviews  the `reviews` of `audit:verify --json`, keyed by chain */
+    private function printAuditReviewStep(array $reviews): void
+    {
+        $this->warn('Upgrade complete, with one manual step: these audit chains have historical gaps awaiting attribution and review.');
+        foreach ($reviews as $gaps) {
+            foreach ((array) $gaps as $gap) {
                 $chain = $gap['organisation_id'] ?? 'instance';
                 $this->line("  chain {$chain}: seal positions {$gap['first_position']}-{$gap['last_position']}");
             }
         }
-        $this->line('Compare each range with the backups, exports or purge records from before the upgrade. Then record the review once per chain from trusted maintenance code. $reviewer is the stored user who did the review. Write the reason between the quotes: the package refuses an empty one.');
-        foreach ($report['reviews'] as $gaps) {
-            $organisationId = $gaps[0]['organisation_id'] === null ? 'null' : var_export($gaps[0]['organisation_id'], true);
+        $this->line('Attribute each range with the backups, exports or purge records from before the upgrade. Then record the review once per chain from trusted maintenance code. $reviewer is the stored user who did the review. Write the reason between the quotes: the package refuses an empty one.');
+        foreach ($reviews as $gaps) {
+            $gaps = array_values((array) $gaps);
+            $organisationId = ($gaps[0]['organisation_id'] ?? null) === null ? 'null' : var_export($gaps[0]['organisation_id'], true);
             $this->line("  Audit::acknowledgeHistoricalGaps({$organisationId}, [".implode(', ', array_column($gaps, 'first_position'))."], '', \$reviewer);");
         }
         $this->line('Afterwards run php artisan audit:verify --json, which must pass. Until then the purge skips these chains. See docs/upgrade.md.');
-
-        return self::SUCCESS;
     }
 
     private function checkOutbound(): int
