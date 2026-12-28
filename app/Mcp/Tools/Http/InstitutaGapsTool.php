@@ -110,6 +110,7 @@ class InstitutaGapsTool extends Tool
                 'source_id' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
                 'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
+                'can_support_draft' => $schema->boolean()->description('Whether this section can supply independent evidence if it is outside the target.')->required(),
                 'citation' => $schema->object()->required(),
             ]))->description('Only with gap_ids.'),
         ];

@@ -496,12 +496,17 @@ final class ProposalQueryService
     /**
      * The evidence of a draft made from a gap (#753). The perimeter hides the proposal from anyone who cannot read all of it.
      *
-     * @return list<array{id: string, title: string, path: string, anchor: string, quote: string|null, has_changed: bool}>
+     * @return list<array{id: string, title: string, path: string, anchor: string, quote: string|null, trust: string, publication_method: string, has_changed: bool}>
      */
     private function citations(PerimeterData $perimeter, Proposal $proposal): array
     {
         $citations = ProposalCitation::query()->where('proposal_id', $proposal->id)->orderBy('id')->get();
-        $items = Item::query()->withinPerimeter($perimeter)->whereKey($citations->pluck('item_id')->unique()->all())->get()->keyBy('id');
+        $items = Item::query()->withinPerimeter($perimeter)->whereKey($citations->pluck('item_id')->unique()->all())->with('source')->get()->keyBy('id');
+        $revisionIds = $citations->filter(fn (ProposalCitation $citation): bool => $items->has($citation->item_id))
+            ->map(static fn (ProposalCitation $citation): ?string => $citation->item_revision_id)->all();
+        $revisionIds = array_values(array_unique(array_filter($revisionIds, is_string(...))));
+        $provenance = app(NativePublicationProvenanceService::class)->forRevisions($proposal->organisation_id, $revisionIds);
+        $scan = app(ProposalTextScanService::class);
         $rows = [];
 
         foreach ($citations as $citation) {
@@ -516,7 +521,9 @@ final class ProposalQueryService
                 'title' => $item->title,
                 'path' => $item->path,
                 'anchor' => $citation->anchor,
-                'quote' => $citation->quote,
+                'quote' => $citation->quote === null ? null : $scan->visible($citation->quote),
+                'trust' => $item->trust_level->cappedBy($item->source->trust_level ?? TrustLevelEnum::Untrusted)->value,
+                'publication_method' => $provenance[$citation->item_revision_id ?? ''] ?? ($item->source?->provider === SourceProviderEnum::Native ? 'unknown' : 'source_sync'),
                 'has_changed' => ItemSection::hashOf($section?->markdown) !== $citation->section_hash,
             ];
         }

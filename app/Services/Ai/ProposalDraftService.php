@@ -35,7 +35,7 @@ final class ProposalDraftService
 
         $prompt = $current === null
             ? "Write a new brain document.\n\nRequest:\n{$request}"
-            : "Current markdown:\n<<<\n{$current}\n>>>\n\nRequest:\n{$request}";
+            : 'Current markdown, as JSON: '.json_encode($current, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)."\n\nRequest:\n{$request}";
 
         $response = (new ProposalDraftWriter((int) config('ai.drafts.max_tokens', 2000)))->prompt($prompt);
 

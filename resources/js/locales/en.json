@@ -1705,6 +1705,13 @@
             "citationsHeading": "Cited sources",
             "citationsDescription": "Each quote was found word for word in the cited section when the draft was saved. Check that it supports the change.",
             "citationChanged": "Changed since the draft was saved",
+            "citationPublication": {
+                "agent_unreviewed": "Published by an agent without review",
+                "direct": "Published directly",
+                "reviewed": "Published after review",
+                "source_sync": "Synced from a source",
+                "unknown": "Publication method unavailable"
+            },
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",
             "diffTooLarge": "The file is too large to compare here; open the branch or pull request.",
             "diffLine": {
@@ -1746,6 +1753,7 @@
                 "governing": "Rule or decision to follow",
                 "trust": {
                     "authoritative": "Authoritative",
+                    "reference": "Reference",
                     "untrusted": "Evidence only"
                 },
                 "reasons": "Why this risk",

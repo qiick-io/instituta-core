@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Actions\ProposeBrainChangeAction;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\FrontmatterParser;
 use App\Data\BrainGrantData;
 use App\Data\McpReviewActorData;
@@ -95,6 +96,7 @@ final readonly class GapDraftPolicyService
         }
 
         $this->screening->assertSafe(array_column($citations, 'quote'));
+        $isNativeOnly = self::isNativeOnly($source->organisation_id);
         $hasIndependentEvidence = false;
         $checked = [];
 
@@ -120,8 +122,7 @@ final readonly class GapDraftPolicyService
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A cited item has a narrower audience than the draft. Choose another target or record the gap as unanswered.');
             }
 
-            $hasIndependentEvidence = $hasIndependentEvidence
-                || ($item->id !== $target?->id && ! AgentLessonService::isReservedPath($item->path));
+            $hasIndependentEvidence = $hasIndependentEvidence || $this->isIndependentEvidence($item, $proposal, $isNativeOnly);
 
             $checked[] = (new ProposalCitation)->forceFill([
                 'organisation_id' => $item->organisation_id,
@@ -136,10 +137,39 @@ final readonly class GapDraftPolicyService
         }
 
         if (! $hasIndependentEvidence) {
-            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A draft needs evidence outside its own target and agent lessons.');
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A draft needs independent reference or authoritative evidence outside its target, task records and agent lessons.');
         }
 
         return $checked;
+    }
+
+    /** A task record and the draft's target can provide context but cannot establish its answer. */
+    private function isIndependentEvidence(Item $item, Proposal $proposal, bool $isNativeOnly): bool
+    {
+        return ($item->source_id !== $proposal->source_id || $item->path !== $proposal->path)
+            && self::canSupportDraft($item, $isNativeOnly);
+    }
+
+    public static function isNativeOnly(?string $organisationId): bool
+    {
+        return $organisationId !== null && ! Source::query()->useWritePdo()->where('organisation_id', $organisationId)
+            ->where('provider', '<>', SourceProviderEnum::Native)->exists();
+    }
+
+    /** Whether a cited item could count as independent evidence before choosing the draft target. */
+    public static function canSupportDraft(Item $item, bool $isNativeOnly): bool
+    {
+        $hasReferenceTrust = $item->trust_level->cappedBy($item->source->trust_level ?? TrustLevelEnum::Untrusted) !== TrustLevelEnum::Untrusted;
+
+        // Native-only stores can still submit independent native notes to the existing signed-in review.
+        // A previously trusted item on a demoted source does not qualify as a default-untrusted note.
+        $isNativeNote = $isNativeOnly && $item->source?->provider === SourceProviderEnum::Native
+            && $item->trust_level === TrustLevelEnum::Untrusted && ! SectionRetrievalService::isRule($item)
+            && in_array($item->type, ['note', 'reference'], true);
+
+        return ! AgentLessonService::isReservedPath($item->path)
+            && ! AgentLessonTaskRecordService::isTaskRecordPath($item->path)
+            && ($hasReferenceTrust || $isNativeNote);
     }
 
     /**
@@ -209,9 +239,12 @@ final readonly class GapDraftPolicyService
             ->map(static fn (EvidenceDependency $dependency): string => $dependency->cited_item_id)->all();
 
         // Lock the rows, which an aggregate cannot do on PostgreSQL.
-        $live = Item::query()->useWritePdo()->whereKey($citedIds)->sharedLock()->get(['id'])->map(static fn (Item $item): string => $item->id)->all();
+        $live = Item::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id)->whereKey($citedIds)
+            ->with('source')->sharedLock()->get();
+        $isNativeOnly = self::isNativeOnly($proposal->organisation_id);
 
-        return array_diff($citedIds, $live) === [];
+        return $live->count() === count(array_unique($citedIds))
+            && $live->contains(fn (Item $item): bool => $this->isIndependentEvidence($item, $proposal, $isNativeOnly));
     }
 
     public static function isGapDraft(Proposal $proposal): bool
@@ -232,7 +265,7 @@ final readonly class GapDraftPolicyService
         }
 
         if (! $this->hasLiveEvidence($proposal)) {
-            throw new ProposalConflictException('A source this draft cites was removed. Write the change again from current sources.');
+            throw new ProposalConflictException('A source this draft cites was removed or the draft no longer has independent evidence. Write the change again from current sources.');
         }
 
         $parsed = $this->frontmatter->parse($currentContents);

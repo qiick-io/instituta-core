@@ -79,6 +79,37 @@ function mcpHttpCall(string $plainKey, string $method, array $parameters): TestR
         'jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters], [...mcpHeaders(), 'Authorization' => 'Bearer '.$plainKey]);
 }
 
+it('links to authorised resources without putting indexed text in prompt messages', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $product = $seed['product'];
+    $item = Item::factory()->for($product)->create([
+        'organisation_id' => $seed['org']->id,
+        'company_id' => $product->company_id,
+        'source_id' => $seed['source']->id,
+        'resolution_key' => 'workshop.reference',
+        'summary' => 'Workshop reference marker',
+    ]);
+    ItemSection::factory()->for($item)->create(['heading' => 'Workshop reference marker', 'markdown' => 'Workshop reference marker']);
+
+    foreach ([
+        'instituta_product_context' => [['product_id' => $product->id, 'area' => 'support'], 'instituta://products/'.$product->id.'/resolved'],
+        'instituta_propose_change' => [['item' => $item->id], 'instituta://items/'.$item->id.'/outline'],
+    ] as $name => [$arguments, $uri]) {
+        $messages = mcpHttpCall($seed['plain'], 'prompts/get', ['name' => $name, 'arguments' => $arguments])
+            ->assertOk()->assertJsonCount(2, 'result.messages')->assertJsonPath('result.messages.0.role', 'user')
+            ->assertJsonPath('result.messages.1.content.type', 'resource_link')->assertJsonPath('result.messages.1.content.uri', $uri)
+            ->json('result.messages');
+        expect(json_encode($messages, JSON_THROW_ON_ERROR))->not->toContain('Workshop reference marker');
+        $resource = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => $uri])->assertOk()->json('result.contents.0.text');
+        expect($resource)->toContain('Workshop reference marker', '"trust":"untrusted"');
+        if ($name === 'instituta_product_context') {
+            expect(json_decode($resource, true, flags: JSON_THROW_ON_ERROR)['entries'][0]['authority'])
+                ->toBe('evidence');
+        }
+    }
+});
+
 it('discovers and validates product selectors without disclosing inaccessible products', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();

@@ -735,7 +735,8 @@ function concurrencyGapDraft(): array
     $owner = User::factory()->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
     $native = app(ProvisionNativeSourceAction::class)->execute($organisation, $owner);
-    $item = Item::factory()->for($native)->create(['organisation_id' => $organisation->id]);
+    $native->forceFill(['trust_level' => TrustLevelEnum::Reference, 'maximum_trust_level' => TrustLevelEnum::Reference])->save();
+    $item = Item::factory()->for($native)->create(['organisation_id' => $organisation->id, 'trust_level' => TrustLevelEnum::Reference]);
     $section = ItemSection::factory()->for($item)->create(['markdown' => 'Refunds take 30 days.']);
     $gapReport = GapReport::query()->create([
         'organisation_id' => $organisation->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id,
