@@ -116,7 +116,11 @@ export default function AiModelsSettingsPage({
                                     {t('settings.aiModels.provider')}
                                 </dt>
                                 <dd className="font-mono text-sm">
-                                    {assistant.provider}
+                                    {assistant.provider !== ''
+                                        ? assistant.provider
+                                        : t(
+                                              'settings.aiModels.providerNotConfigured',
+                                          )}
                                 </dd>
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">

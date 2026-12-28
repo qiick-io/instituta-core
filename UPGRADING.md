@@ -4,7 +4,7 @@ See the [general upgrade guide](docs/upgrade.md) for all upgrade steps and other
 
 ## AI draft and AI explanation removed
 
-The **Draft with AI** and **Explain with AI** buttons are gone, with their endpoints and `AI_DRAFTS_MAX_TOKENS`. The in-app assistant only answers questions, with sources taken from its tool results. No migration: conversations stay as they are. See [the upgrade guide](docs/upgrade.md#assistant-ai-draft-and-ai-explanation-removed).
+The **Draft with AI** and **Explain with AI** buttons are gone, with their endpoints and `AI_DRAFTS_MAX_TOKENS`. The in-app assistant only answers questions, with sources taken from its tool results. The assistant now also needs `AI_ASSISTANT_PROVIDER` set, which no longer defaults to `openai-compatible`. No migration: conversations stay as they are. See [the upgrade guide](docs/upgrade.md#assistant-ai-draft-and-ai-explanation-removed).
 
 ## Revision search index
 

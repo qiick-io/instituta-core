@@ -9,6 +9,8 @@ import type { AiSource } from '@/lib/ai-message-parts';
 
 export type AiStatus = {
     enabled: boolean;
+    /** The environment names a provider with its URL or key. */
+    configured: boolean;
     provider: string;
     online: boolean;
     model: string | null;

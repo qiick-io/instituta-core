@@ -8,7 +8,6 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Policies\InstitutaConversationPolicy;
 use App\Services\Ai\AiConversationService;
-use App\Services\Ai\AssistantSourceService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,7 +21,6 @@ final class AiConversationController extends Controller
     public function __construct(
         private readonly AiConversationService $conversations,
         private readonly InstitutaConversationPolicy $conversationScope,
-        private readonly AssistantSourceService $sources,
         private readonly SessionPerimeterService $sessions,
     ) {}
 
@@ -41,10 +39,7 @@ final class AiConversationController extends Controller
         return response()->json([
             'id' => (string) $model->getKey(),
             'title' => $this->conversations->titleOf($model),
-            'messages' => array_map(fn (array $message): array => [
-                ...$message,
-                'sources' => $message['role'] === 'assistant' ? $this->sources->fromStoredSteps($perimeter, $message['steps']) : [],
-            ], $this->conversations->messagesOf($user, $model)),
+            'messages' => $this->conversations->historyOf($user, $model, $perimeter),
         ]);
     }
 

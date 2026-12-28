@@ -660,6 +660,7 @@
             "enable": "Turn on the in-app assistant",
             "enableDescription": "When on, questions and the brain sections the assistant reads are sent to the configured provider (a local model by default). The change is recorded in the activity log.",
             "provider": "Provider",
+            "providerNotConfigured": "Not configured (set AI_ASSISTANT_PROVIDER)",
             "status": "Status",
             "online": "Online",
             "offline": "Offline",

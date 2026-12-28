@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Ai;
 
+use App\Brain\Data\PerimeterData;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Laravel\Ai\Models\Conversation;
@@ -24,6 +25,7 @@ final class AiConversationService
     public function __construct(
         private readonly ConversationAccessService $access,
         private readonly ConversationLifecycleService $lifecycle,
+        private readonly AssistantSourceService $sources,
     ) {}
 
     public function findOwned(User $user, string $conversationId): ?Conversation
@@ -91,6 +93,44 @@ final class AiConversationService
         }
 
         return $rows;
+    }
+
+    /**
+     * The conversation as the browser shows it, checked against the reader's perimeter now: an
+     * answer whose tool results the reader can no longer read loses its text and sources, and no
+     * stored tool result reaches the browser.
+     *
+     * @return list<array{id: string, role: string, content: string, sources: list<array<string, string|null>>, is_hidden: bool, created_at: string|null}>
+     */
+    public function historyOf(User $user, Conversation $conversation, PerimeterData $perimeter): array
+    {
+        $rows = [];
+        foreach ($this->messagesOf($user, $conversation) as $message) {
+            $results = $message['role'] === 'assistant' ? $this->sources->storedResults($message['steps']) : [];
+            $isHidden = ! $this->sources->isReadable($perimeter, $results);
+            $rows[] = [
+                'id' => $message['id'],
+                'role' => $message['role'],
+                'content' => $isHidden ? (string) __('This answer is hidden: it used brain content you can no longer read.') : $message['content'],
+                'sources' => $isHidden ? [] : $this->sources->fromToolResults($perimeter, $results),
+                'is_hidden' => $isHidden,
+                'created_at' => $message['created_at'],
+            ];
+        }
+
+        return $rows;
+    }
+
+    /** Whether every stored answer is still readable, so the SDK may send the history to the provider again. */
+    public function isReadable(User $user, Conversation $conversation, PerimeterData $perimeter): bool
+    {
+        foreach ($this->messagesOf($user, $conversation) as $message) {
+            if ($message['role'] === 'assistant' && ! $this->sources->isReadable($perimeter, $this->sources->storedResults($message['steps']))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function delete(User $user, string $conversationId): void

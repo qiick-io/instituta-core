@@ -68,7 +68,7 @@ The key comes from `APP_KEY`, or from `AUDIT_CHAIN_KEY` when you set a dedicated
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` | `15` | Lifetime of a newly issued MCP access token |
 | `INSTITUTA_GIT_ALLOWED_HOSTS` | `github.com:443` | Comma-separated `host:port` allowlist for Git remotes and for hosts selectable when creating a Git credential |
 | `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |
-| `AI_ASSISTANT_PROVIDER` | `openai-compatible` | The one provider of the assistant for the whole instance: `openai-compatible` (local Ollama / LM Studio at `OPENAI_COMPATIBLE_URL`), `anthropic`, `openai` or `gemini` (with their `*_API_KEY`). The key comes from the instance configuration; there are no per-organisation keys. **Settings → AI → Models** shows the provider in use. |
+| `AI_ASSISTANT_PROVIDER` | empty | The one provider of the assistant for the whole instance. Empty, or without its URL or key, keeps the assistant off whatever the switch in **Settings → AI → Models** says: `openai-compatible` (local Ollama / LM Studio at `OPENAI_COMPATIBLE_URL`), `anthropic`, `openai` or `gemini` (with their `*_API_KEY`). The key comes from the instance configuration; there are no per-organisation keys. **Settings → AI → Models** shows the provider in use. |
 | `AI_PRIVATE_ORIGINS` | `http://127.0.0.1:11434` | Comma-separated list of exact numeric origins for trusted private AI endpoints. An empty value disables the allowance. |
 | `AI_DAILY_PROMPT_LIMIT` | `0` | Assistant prompts per user per day; `0` = no limit |
 | `AI_DAILY_TOKEN_BUDGET` | `0` | Tokens per user per day; `0` = no limit |

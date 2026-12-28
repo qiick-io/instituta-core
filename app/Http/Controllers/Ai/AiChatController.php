@@ -58,6 +58,10 @@ final class AiChatController extends Controller
         if ($conversationId !== null) {
             $conversation = $this->conversations->findOwned($user, $conversationId);
             abort_if($conversation === null, Response::HTTP_NOT_FOUND);
+            // The SDK sends the stored tool results to the provider again: only while the reader may still read them.
+            abort_unless($this->conversations->isReadable($user, $conversation, $perimeter->forAgent()), response()->json([
+                'message' => __('This conversation used brain content you can no longer read. Start a new conversation.'),
+            ], Response::HTTP_CONFLICT));
             $conversationId = (string) $conversation->getKey();
         }
 
@@ -117,8 +121,15 @@ final class AiChatController extends Controller
                     $this->activity->prompt($user, $organisationId, $this->publicId($conversationId), ['surface' => 'chat']);
 
                     foreach ($stream as $event) {
-                        if ($event instanceof ToolResult && $event->successful && ! $event->preliminary) {
-                            $toolResults[] = $event->toolResult->result;
+                        if ($event instanceof ToolResult) {
+                            if ($event->successful && ! $event->preliminary) {
+                                $toolResults[] = $event->toolResult->result;
+                            }
+
+                            // The browser shows a line per tool call; the brain content reaches it only as authorized sources.
+                            $emit(array_diff_key($event->toArray(), ['result' => true]));
+
+                            continue;
                         }
 
                         $emit((string) $event);

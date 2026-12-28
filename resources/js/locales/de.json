@@ -660,6 +660,7 @@
             "enable": "In-App-Assistenten einschalten",
             "enableDescription": "Wenn eingeschaltet, werden Fragen und die vom Assistenten gelesenen Abschnitte des Brains an den konfigurierten Anbieter gesendet (standardmäßig ein lokales Modell). Die Änderung wird im Aktivitätsprotokoll erfasst.",
             "provider": "Anbieter",
+            "providerNotConfigured": "Nicht konfiguriert (AI_ASSISTANT_PROVIDER setzen)",
             "status": "Status",
             "online": "Online",
             "offline": "Offline",

@@ -677,6 +677,7 @@
             "enable": "Accendi l’assistente integrato",
             "enableDescription": "Quando è acceso, le domande e le sezioni del brain lette dall’assistente vengono inviate al provider configurato (per impostazione predefinita un modello locale). La modifica viene registrata nel log delle attività.",
             "provider": "Provider",
+            "providerNotConfigured": "Non configurato (imposta AI_ASSISTANT_PROVIDER)",
             "status": "Stato",
             "online": "Online",
             "offline": "Offline",
