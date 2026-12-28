@@ -48,7 +48,7 @@
         "settings": "Settings"
     },
     "ai": {
-        "fabDescription": "Quick assistant drawer. Open the full page for history.",
+        "fabDescription": "Quick assistant drawer. Each question is answered on its own and nothing is kept after you leave the page.",
         "fabTitle": "New chat",
         "openFullPage": "Open full page",
         "reasoning": {
@@ -660,6 +660,7 @@
             "enable": "Turn on the in-app assistant",
             "enableDescription": "When on, questions and the brain sections the assistant reads are sent to the configured provider (a local model by default). The change is recorded in the activity log.",
             "provider": "Provider",
+            "providerNotConfigured": "Not configured (set AI_ASSISTANT_PROVIDER)",
             "status": "Status",
             "online": "Online",
             "offline": "Offline",
@@ -1786,12 +1787,6 @@
                 "other_type": "Is not an ordinary note",
                 "long_document": "Is a long document"
             },
-            "explanation": {
-                "title": "AI explanation",
-                "hint": "Sends the summary and the changed lines to the AI provider of this instance. The answer can be wrong and does not change the risk or your decision.",
-                "action": "Explain with AI",
-                "loading": "Explaining…"
-            },
             "type": {
                 "label": "Type",
                 "all": "All types",
@@ -1880,11 +1875,6 @@
             "fieldMarkdown": "Markdown",
             "markdownHint": "Keep the heading line. If the content changed since you opened it, the proposal is refused and you can re-read it.",
             "submit": "Open proposal",
-            "aiLabel": "Draft with AI",
-            "aiPlaceholder": "e.g. switch the primary colour to blue",
-            "aiDraft": "Draft",
-            "aiDrafting": "Drafting…",
-            "aiHint": "The draft replaces the markdown below. Review it before opening the proposal.",
             "fieldStatus": "Status",
             "statusUnchanged": "Unchanged",
             "fieldSupersededBy": "Superseded by",
@@ -2719,21 +2709,15 @@
     "assistant": {
         "title": "Assistant",
         "newChat": "New chat",
-        "conversations": "Conversations",
-        "noConversations": "No conversations yet.",
-        "recent": "Recent",
-        "untitled": "Untitled conversation",
-        "deleteConversation": "Delete conversation",
         "composerLabel": "Ask the brain",
         "send": "Send",
         "placeholder": "Ask about your rules, brand, decisions…",
         "offTitle": "The assistant is off",
-        "offDescription": "An admin can turn it on in Settings → AI → Models and configure a provider: a local model (Ollama, LM Studio) by default, or Anthropic, OpenAI or Gemini.",
+        "offDescription": "The assistant needs an AI provider in the instance configuration (AI_ASSISTANT_PROVIDER: a local model with OPENAI_COMPATIBLE_URL, or Anthropic, OpenAI or Gemini with their key), and an admin must turn it on in Settings → AI → Models.",
         "emptyTitle": "Ask the brain",
         "emptyDescription": "Answers come from your brain, inside your perimeter, with the sources they cite.",
+        "notStoredHint": "Each question is answered on its own. Questions and answers stay on this page until you leave it and are not stored.",
         "offlineDescription": "The local model does not answer right now. Check that Ollama or LM Studio is running.",
-        "confirmDeleteTitle": "Delete this conversation?",
-        "confirmDeleteDescription": "Its messages are removed. This cannot be undone.",
         "thinking": "Thinking…",
         "responseStatus": "Response status",
         "answerReady": "Answer ready.",

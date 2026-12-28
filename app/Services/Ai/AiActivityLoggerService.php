@@ -9,36 +9,39 @@ use App\Models\User;
 /**
  * Activity rows for the assistant (log name `ai`), copied from externa-core's AiActivityLogger.
  *
- * The daily prompt cap counts these events. Conversation content stays in the conversation store.
+ * The daily prompt cap counts the prompts and the token budget the usage on the responses. The
+ * question and the answer are never stored: each question stands alone.
  */
 final class AiActivityLoggerService
 {
     /**
-     * @param  array<string, mixed>  $extra  e.g. `surface` and token `usage` for drafts, which keep no conversation
+     * @param  array<string, mixed>  $extra  e.g. `surface`
      */
-    public function prompt(User $user, ?string $organisationId, ?string $publicId = null, array $extra = []): void
+    public function prompt(User $user, ?string $organisationId, array $extra = []): void
     {
         activity('ai')
             ->causedBy($user)
             ->event('ai_prompt')
             ->withProperties([
                 'organisation_id' => $organisationId,
-                'public_id' => $publicId,
                 ...$extra,
             ])
             ->log('ai_prompt');
     }
 
-    public function response(User $user, ?string $organisationId, ?string $publicId, ?string $provider, ?string $model): void
+    /**
+     * @param  array{input: int, output: int}  $usage  Token counts. The audit log redacts keys that name tokens, so the keys do not.
+     */
+    public function response(User $user, ?string $organisationId, ?string $provider, ?string $model, array $usage): void
     {
         activity('ai')
             ->causedBy($user)
             ->event('ai_response')
             ->withProperties([
                 'organisation_id' => $organisationId,
-                'public_id' => $publicId,
                 'provider' => $provider,
                 'model' => $model,
+                'usage' => $usage,
             ])
             ->log('ai_response');
     }

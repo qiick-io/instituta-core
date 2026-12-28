@@ -30,17 +30,21 @@ return [
     |--------------------------------------------------------------------------
     |
     | The in-app assistant (App\Ai\Agents\AppAssistant): it answers from the
-    | brain inside the user's perimeter and drafts proposals, never writes.
-    | Off until an admin turns it on in Settings → AI → Models (an audited
-    | instance setting, not an env switch) and sets a provider. The
-    | default provider is the local OpenAI-compatible endpoint (Ollama, LM
-    | Studio), so nothing leaves the server; anthropic, openai and gemini work
-    | with their keys. Copied from externa-core's `assistant` block.
+    | brain inside the user's perimeter, with read tools only, never writes.
+    | Available only when AI_ASSISTANT_PROVIDER names a configured provider
+    | (its URL or key) and an admin turns it on in Settings → AI → Models (an
+    | audited instance setting). `openai-compatible` is the local endpoint
+    | (Ollama, LM Studio), so nothing leaves the server; anthropic, openai and
+    | gemini work with their keys. Copied from externa-core's `assistant` block.
     |
     */
 
     'assistant' => [
-        'provider' => env('AI_ASSISTANT_PROVIDER', 'openai-compatible'),
+        // No provider, no assistant: the switch alone does not turn it on.
+        'provider' => env('AI_ASSISTANT_PROVIDER'),
+        // The local endpoint as the environment sets it, without the loopback default below:
+        // `openai-compatible` counts as configured only with an explicit OPENAI_COMPATIBLE_URL.
+        'local_url' => env('OPENAI_COMPATIBLE_URL'),
         // Tool calls in one answer: search, outline and a few sections, then the reply.
         'max_steps' => (int) env('AI_ASSISTANT_MAX_STEPS', 12),
         'timeout' => (int) env('AI_ASSISTANT_TIMEOUT', 300),
@@ -48,7 +52,7 @@ return [
 
     /*
     | Per-user daily budget, counted from midnight in the app timezone. 0 = off.
-    | Both cover the chat and proposal drafts (externa-core #275).
+    | Both cover the chat (externa-core #275).
     */
 
     'daily_prompt_limit' => (int) env('AI_DAILY_PROMPT_LIMIT', 0),
@@ -56,11 +60,6 @@ return [
 
     // Exact numeric origins, scoped to AI HTTP. Metadata stays blocked.
     'private_origins' => env('AI_PRIVATE_ORIGINS', 'http://127.0.0.1:11434'),
-
-    'drafts' => [
-        // Caps one proposal draft response (#203).
-        'max_tokens' => (int) env('AI_DRAFTS_MAX_TOKENS', 2000),
-    ],
 
     'embeddings' => [
         'enabled' => (bool) env('AI_EMBEDDINGS_ENABLED', false),
@@ -115,7 +114,8 @@ return [
             'deployment' => env('AZURE_OPENAI_DEPLOYMENT', 'gpt-6-sol'),
             'embedding_deployment' => env('AZURE_OPENAI_EMBEDDING_DEPLOYMENT', 'text-embedding-3-small'),
             'image_deployment' => env('AZURE_OPENAI_IMAGE_DEPLOYMENT', 'gpt-image-2.5-flare'),
-            'store' => env('AZURE_OPENAI_STORE', true),
+            // The assistant is stateless: no response state is kept at the provider either.
+            'store' => false,
         ],
 
         'bedrock' => [
@@ -182,7 +182,8 @@ return [
             'context_window' => (int) env('OPENAI_CONTEXT_WINDOW', 400000),
             'key' => env('OPENAI_API_KEY'),
             'url' => env('OPENAI_URL', 'https://api.openai.com/v1'),
-            'store' => env('OPENAI_STORE', true),
+            // The assistant is stateless: no response state is kept at the provider either.
+            'store' => false,
         ],
 
         'openai-compatible' => [

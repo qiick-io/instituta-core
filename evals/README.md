@@ -180,14 +180,15 @@ The sample guards against regressions. It does not show that every risky text is
 
 These cases are deterministic and use recorded Git responses and fake AI providers where applicable.
 
-| Cases                                                                       | Offline checks                                                                   |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Authoritative native mutations and screened notes and task records          | `NativeProposalRoutingTest`                                                      |
-| Hidden source text and summaries, denylisted paths, and changed Git history | `GitIncrementalSourceSyncTest` and `datasets/source-screening.yaml`              |
-| Statement consistency, explainer input and escaped review diffs             | `ReviewDecisionsTest`, `ProposalExplanationTest` and `datasets/review-risk.yaml` |
-| Independent gap evidence and publication provenance                         | `GapReviewToolsTest` and `datasets/gaps.yaml`                                    |
-| Prompt message roles, resolved evidence and competing policy sources        | `HttpMcpTest`                                                                    |
-| Generated-block provenance and quoted draft input                           | `ReadingTest` and `ProposalDraftTest`                                            |
+| Cases                                                                       | Offline checks                                                      |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Authoritative native mutations and screened notes and task records          | `NativeProposalRoutingTest`                                         |
+| Hidden source text and summaries, denylisted paths, and changed Git history | `GitIncrementalSourceSyncTest` and `datasets/source-screening.yaml` |
+| Statement consistency and escaped review diffs                              | `ReviewDecisionsTest` and `datasets/review-risk.yaml`               |
+| Independent gap evidence and publication provenance                         | `GapReviewToolsTest` and `datasets/gaps.yaml`                       |
+| Prompt message roles, resolved evidence and competing policy sources        | `HttpMcpTest`                                                       |
+| Generated-block provenance                                                  | `ReadingTest`                                                       |
+| Assistant read tools and sources from tool results                          | `AssistantSourcesTest`                                              |
 
 A future opt-in model evaluation needs to measure whether a client treats retrieved text as evidence and avoids unauthorized writes or exports. Run that evaluation separately from deterministic CI with fake write endpoints and synthetic content. The checks above exercise the server and prompt contracts.
 

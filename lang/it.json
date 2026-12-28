@@ -66,7 +66,6 @@
     "Risk: medium, because :reason.": "Rischio: medio, perché :reason.",
     "Risk: low.": "Rischio: basso.",
     "Dismisses the report “:summary”.": "Archivia la segnalazione “:summary”.",
-    "The explanation could not be written.": "Non è stato possibile scrivere la spiegazione.",
     "Only the signed-in person who asked for these decisions can confirm them.": "Solo la persona connessa che ha chiesto queste decisioni può confermarle.",
     "Confirm your identity to apply these decisions.": "Conferma la tua identità per applicare queste decisioni.",
     "The key that prepared these decisions is no longer active.": "La chiave che ha preparato queste decisioni non è più attiva.",
@@ -108,5 +107,6 @@
     "dismiss :count": "archivia :count",
     ":count decision waits for you|:count decisions wait for you": ":count decisione ti aspetta|:count decisioni ti aspettano",
     "Reference :reference.": "Riferimento :reference.",
-    "You switched to another client or product in another tab. Copy your text, reload the page and save again.": "In un’altra scheda sei passato a un altro cliente o prodotto. Copia il testo, ricarica la pagina e salva di nuovo."
+    "You switched to another client or product in another tab. Copy your text, reload the page and save again.": "In un’altra scheda sei passato a un altro cliente o prodotto. Copia il testo, ricarica la pagina e salva di nuovo.",
+    "The assistant is off. It needs an AI provider in the instance configuration and the switch in Settings → AI → Models.": "L’assistente è spento. Servono un provider AI nella configurazione dell’istanza e l’interruttore in Impostazioni → AI → Modelli."
 }

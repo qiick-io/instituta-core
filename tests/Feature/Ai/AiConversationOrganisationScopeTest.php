@@ -23,9 +23,9 @@ use Qiick\AiConversations\Export\ConversationExporterService;
 use Qiick\AiConversations\Models\ConversationContext;
 
 /**
- * Assistant conversations follow the organisation perimeter (#439): one user who is a member of
- * two organisations sees, resumes and deletes in each only the history opened there; a history
- * without a context row is denied; erasure and the personal export cover every organisation.
+ * Conversations stored before the assistant became stateless stay in the organisation perimeter
+ * (#439): the web assistant neither stores nor continues them, the SDK store stays scoped to the
+ * organisation, and erasure and the personal export cover every organisation.
  * Runs on SQLite, and in CI on MySQL and PostgreSQL too.
  */
 beforeEach(function (): void {
@@ -74,47 +74,17 @@ function storedConversation(User $user, ?Organisation $organisation, string $tit
     return $conversationId;
 }
 
-it('records the organisation of a new conversation and keeps it out of the other organisation', function (): void {
+it('stores no conversation for a question and refuses to continue a stored one', function (): void {
+    $conversationId = storedConversation($this->user, $this->organisationA);
     AppAssistant::fake(['Teal is the primary colour.']);
 
     ($this->inOrganisation)($this->organisationA)->post(route('ai.chat'), ['message' => 'Which colour is primary?'])->assertOk()->streamedContent();
+    ($this->inOrganisation)($this->organisationA)->postJson(route('ai.chat'), ['message' => 'Go on', 'conversation_id' => $conversationId])->assertUnprocessable();
 
-    $conversationId = (string) Conversation::query()->sole()->getKey();
-    $context = DB::table(ConversationContext::TABLE)->sole();
-    expect($context->conversation_id)->toBe($conversationId)
-        ->and($context->organisation_id)->toBe($this->organisationA->id)
-        ->and(Str::isUuid($context->public_id))->toBeTrue();
-
-    ($this->inOrganisation)($this->organisationA)->getJson(route('ai.conversations.index'))->assertJsonPath('conversations.0.id', $conversationId);
-    ($this->inOrganisation)($this->organisationA)->getJson(route('ai.conversations.show', $conversationId))->assertOk();
-
-    ($this->inOrganisation)($this->organisationB)->getJson(route('ai.conversations.index'))->assertJsonPath('conversations', []);
-    ($this->inOrganisation)($this->organisationB)->getJson(route('ai.conversations.show', $conversationId))->assertNotFound();
-    ($this->inOrganisation)($this->organisationB)->postJson(route('ai.chat'), ['message' => 'Go on', 'conversation_id' => $conversationId])->assertNotFound();
-    ($this->inOrganisation)($this->organisationB)->deleteJson(route('ai.conversations.destroy', $conversationId))->assertNotFound();
-    expect(Conversation::query()->find($conversationId))->not->toBeNull();
-});
-
-it('resumes a conversation in its own organisation', function (): void {
-    $conversationId = storedConversation($this->user, $this->organisationA);
-    AppAssistant::fake(['Still teal.']);
-
-    ($this->inOrganisation)($this->organisationA)
-        ->post(route('ai.chat'), ['message' => 'Go on', 'conversation_id' => $conversationId])
-        ->assertOk()
-        ->streamedContent();
-
-    expect(ConversationMessage::query()->where('conversation_id', $conversationId)->count())->toBe(3)
+    expect(Conversation::query()->pluck('id')->all())->toBe([$conversationId])
+        ->and(ConversationMessage::query()->where('conversation_id', $conversationId)->count())->toBe(1)
         ->and(DB::table(ConversationContext::TABLE)->count())->toBe(1);
-});
-
-it('denies a conversation that has no context row, even to its owner', function (): void {
-    $conversationId = storedConversation($this->user, null);
-
-    ($this->inOrganisation)($this->organisationA)->getJson(route('ai.conversations.index'))->assertJsonPath('conversations', []);
-    ($this->inOrganisation)($this->organisationA)->getJson(route('ai.conversations.show', $conversationId))->assertNotFound();
-    ($this->inOrganisation)($this->organisationA)->postJson(route('ai.chat'), ['message' => 'Go on', 'conversation_id' => $conversationId])->assertNotFound();
-    ($this->inOrganisation)($this->organisationA)->deleteJson(route('ai.conversations.destroy', $conversationId))->assertNotFound();
+    AppAssistant::assertNotPrompted('Go on');
 });
 
 it('scopes the SDK store itself to the organisation of the request', function (): void {
@@ -176,13 +146,4 @@ it('exports the conversations of every organisation for the person', function ()
     ])
         ->and($export['agent_conversation_messages']['rows'])->toHaveCount(2)
         ->and($export['agent_conversation_messages']['rows'][0])->toMatchArray(['basis' => 'provided', 'role' => 'user', 'content' => 'Which colour is primary?']);
-});
-
-it('resolves a context public ID only inside the active organisation', function (): void {
-    $conversation = storedConversation($this->user, $this->organisationA);
-    $publicId = ConversationContext::query()->where('conversation_id', $conversation)->sole()->public_id;
-
-    ($this->inOrganisation)($this->organisationA)->getJson(route('ai.conversations.show', $publicId))
-        ->assertOk()->assertJsonPath('id', $conversation);
-    ($this->inOrganisation)($this->organisationB)->getJson(route('ai.conversations.show', $publicId))->assertNotFound();
 });

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
-use App\Ai\Agents\ProposalDraftWriter;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -235,18 +234,6 @@ it('blocks common plain password notations even with the flag on', function (str
     'short basic auth header' => 'Authorization: Basic dTpw',
     'bearer header' => 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345',
 ]);
-
-it('never sends a protected item to the AI draft provider', function (): void {
-    assignOrganisationRole($this->owner, ApplicationRoleEnum::Admin, $this->organisation->id);
-    File::put($this->brainPath.'/directory.md', "---\nid: people/directory\n---\n# Directory\n\nContact coordinator@fixture.localhost.");
-    $this->actingAs($this->owner)->patch(route('repositories.personal-data.update', $this->source), probeEnable($this->source))->assertRedirect();
-    app(SourceSyncService::class)->sync($this->source);
-    $item = Item::query()->where('path', 'directory.md')->sole();
-    expect($item->hasPersonalData())->toBeTrue();
-    ProposalDraftWriter::fake(['# x']);
-    $this->postJson(route('ai.drafts'), ['request' => 'Rewrite', 'stable_key' => $item->stable_key])->assertUnprocessable();
-    ProposalDraftWriter::assertNeverPrompted();
-});
 
 it('refuses a CLI key export that would omit protected live items or revisions', function (): void {
     $company = Company::factory()->client()->create(['organisation_id' => $this->organisation->id]);

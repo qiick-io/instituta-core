@@ -137,7 +137,7 @@ An owner's agent reads proposals that anyone may have written, and holds a crede
 
 The risk level uses patterns. It can miss a command written in an unusual way, and it cannot judge whether a text is true. It orders the work and is not a filter that approves. A person who confirms without reading can still publish a harmful note, which starts as untrusted evidence unless the page says otherwise.
 
-The optional AI explanation sends the summary and the changed lines to the configured provider, only when a person asks. Hostile text can influence it, so it stands below the computed summary, has no tools and changes neither the risk nor the digest.
+The web app has no AI explanation or AI draft of a proposal. The in-app assistant only answers questions: it has read tools only, so hostile text in the brain cannot make it open, change or decide a proposal. The sources under an answer come from the citations its tools returned, not from the model's text, and link only to items the reader can see.
 
 ## Phone notifications
 
@@ -237,7 +237,7 @@ With `admin:write` an agent can also prepare invitations, role and permission ch
 
 A credential with delegated publish access can automate ordinary native publication in Direct modes. A compromised credential could otherwise change the instructions that agents follow. Under the same locks used for native publication, submission checks the current item and the classification of the proposed result. A credential submission that affects authoritative rules or active decisions, including policy with a future effective date, or that increases document trust must wait for signed-in review. This also covers restores and batches. Lowering a source’s trust suppresses its authority on reads. Review still checks stored document trust so a later increase cannot make unreviewed changes authoritative. The review decision is made through the authenticated web session and uses live access and the scope’s existing four-eyes rule. Source-level trust increases use the existing human source-policy review. Git-backed changes continue through repository review.
 
-A typed `summary` on a new native rule or decision becomes the statement agents receive. Signed-in review shows it in a labelled block and flags `summary_not_in_body` when its normalised wording is absent from the proposed text. The review digest covers it, and the optional explanation receives it as quoted data. Deterministic text comparison cannot judge whether a paraphrase preserves the meaning. The reviewer decides whether the statement represents the text.
+A typed `summary` on a new native rule or decision becomes the statement agents receive. Signed-in review shows it in a labelled block and flags `summary_not_in_body` when its normalised wording is absent from the proposed text. The review digest covers it. Deterministic text comparison cannot judge whether a paraphrase preserves the meaning. The reviewer decides whether the statement represents the text.
 
 The native publishing mode permits direct writes from eligible credentials for routine content. The current and resulting classifications are checked before publication, and authoritative content and screened changes require human review. Credential-authored task records must pass plain-text validation before publication.
 

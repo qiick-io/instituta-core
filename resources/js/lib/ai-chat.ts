@@ -1,13 +1,16 @@
 import i18n from '@/lib/i18n';
+import type { AiSource } from '@/lib/ai-message-parts';
 
 /**
  * Client for the assistant endpoints (#203), cut down from externa-core's `lib/ai-chat.ts`:
- * status, the SSE chat stream and the user's conversations. No attachments, context pickers or
+ * status and the SSE stream of one question; no conversation is stored. No attachments, context pickers or
  * tool approvals: Instituta's assistant only reads the brain.
  */
 
 export type AiStatus = {
     enabled: boolean;
+    /** The environment names a provider with its URL or key. */
+    configured: boolean;
     provider: string;
     online: boolean;
     model: string | null;
@@ -20,19 +23,6 @@ export type AiDailyUsage = {
     prompt_limit: number | null;
     tokens_used: number;
     token_budget: number | null;
-};
-
-export type AiConversationSummary = {
-    id: string;
-    title: string | null;
-    updated_at: string | null;
-};
-
-export type AiStoredMessage = {
-    id: string;
-    role: string;
-    content: string;
-    created_at: string | null;
 };
 
 export type AiToolResultDetail = {
@@ -54,7 +44,8 @@ export type AiStreamHandlers = {
     ) => void;
     onReasoningDelta?: (reasoningId: string, delta: string) => void;
     onReasoningEnd?: (reasoningId: string) => void;
-    onConversationId?: (conversationId: string) => void;
+    /** The sources the server took from the tool results, never from the model's text. */
+    onSources?: (sources: AiSource[]) => void;
     onDone?: () => void;
     onError?: (error: Error) => void;
     signal?: AbortSignal;
@@ -65,7 +56,6 @@ type ParsedSsePayload = {
     delta?: string;
     text?: string;
     message?: string;
-    conversation_id?: string;
     tool_name?: string;
     tool_id?: string;
     id?: string;
@@ -76,6 +66,7 @@ type ParsedSsePayload = {
     error?: string | null;
     preliminary?: boolean;
     reasoning_id?: string;
+    sources?: AiSource[];
 };
 
 /**
@@ -137,54 +128,6 @@ export async function fetchAiStatus(signal?: AbortSignal): Promise<AiStatus> {
     return (await response.json()) as AiStatus;
 }
 
-export async function fetchAiConversations(): Promise<AiConversationSummary[]> {
-    const response = await fetch('/ai/conversations', {
-        headers: requestHeaders(),
-        credentials: 'same-origin',
-    });
-
-    if (!response.ok) {
-        throw new Error(await errorMessage(response));
-    }
-
-    return (
-        (await response.json()) as { conversations: AiConversationSummary[] }
-    ).conversations;
-}
-
-export async function fetchAiConversation(
-    conversationId: string,
-): Promise<AiStoredMessage[]> {
-    const response = await fetch(
-        `/ai/conversations/${encodeURIComponent(conversationId)}`,
-        { headers: requestHeaders(), credentials: 'same-origin' },
-    );
-
-    if (!response.ok) {
-        throw new Error(await errorMessage(response));
-    }
-
-    return ((await response.json()) as { messages: AiStoredMessage[] })
-        .messages;
-}
-
-export async function deleteAiConversation(
-    conversationId: string,
-): Promise<void> {
-    const response = await fetch(
-        `/ai/conversations/${encodeURIComponent(conversationId)}`,
-        {
-            method: 'DELETE',
-            headers: requestHeaders(),
-            credentials: 'same-origin',
-        },
-    );
-
-    if (!response.ok) {
-        throw new Error(await errorMessage(response));
-    }
-}
-
 /**
  * Handles one parsed SSE event; returns false when the stream should stop (an error event).
  */
@@ -193,10 +136,8 @@ function dispatchEvent(
     handlers: AiStreamHandlers,
 ): boolean {
     switch (parsed.type) {
-        case 'conversation':
-            if (parsed.conversation_id) {
-                handlers.onConversationId?.(parsed.conversation_id);
-            }
+        case 'sources':
+            handlers.onSources?.(parsed.sources ?? []);
 
             return true;
         case 'tool_call': {
@@ -264,7 +205,6 @@ function dispatchEvent(
  */
 export async function streamAiChat(
     message: string,
-    conversationId: string | null,
     handlers: AiStreamHandlers = {},
 ): Promise<void> {
     let response: Response;
@@ -275,10 +215,8 @@ export async function streamAiChat(
             headers: { ...requestHeaders(), Accept: 'text/event-stream' },
             credentials: 'same-origin',
             signal: handlers.signal,
-            body: JSON.stringify({
-                message,
-                conversation_id: conversationId,
-            }),
+            // Only this question: earlier turns stay in the browser.
+            body: JSON.stringify({ message }),
         });
     } catch (error) {
         if (!isAbortError(error)) {
@@ -348,46 +286,4 @@ export async function streamAiChat(
             );
         }
     }
-}
-
-/**
- * Drafts the propose drawer's markdown from a request (#203): the whole item, one section
- * (`sectionAnchor`) or, without `stableKey`, a new file. Returns markdown, never a proposal.
- */
-export async function draftProposalMarkdown(
-    request: string,
-    stableKey: string | null,
-    sectionAnchor: string | null,
-): Promise<string> {
-    const response = await fetch('/ai/drafts', {
-        method: 'POST',
-        headers: requestHeaders(),
-        credentials: 'same-origin',
-        body: JSON.stringify({
-            request,
-            stable_key: stableKey,
-            section_anchor: sectionAnchor,
-        }),
-    });
-
-    if (!response.ok) {
-        throw new Error(await errorMessage(response));
-    }
-
-    return ((await response.json()) as { markdown: string }).markdown;
-}
-
-/** Plain text about an open proposal from the instance's provider. It is not stored. */
-export async function explainProposal(proposalId: string): Promise<string> {
-    const response = await fetch(`/ai/proposals/${proposalId}/explanation`, {
-        method: 'POST',
-        headers: requestHeaders(),
-        credentials: 'same-origin',
-    });
-
-    if (!response.ok) {
-        throw new Error(await errorMessage(response));
-    }
-
-    return ((await response.json()) as { explanation: string }).explanation;
 }

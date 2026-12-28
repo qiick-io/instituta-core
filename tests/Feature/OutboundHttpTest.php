@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use App\Ai\Agents\ProposalDraftWriter;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Laravel\Ai\AnonymousAgent;
 use Laravel\Ai\Embeddings;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
@@ -68,7 +68,7 @@ it('does not follow redirects even when a caller enables them', function (): voi
     Http::assertSentCount(1);
 });
 
-it('pins the SDK draft and embedding requests and disables redirects and proxies', function (): void {
+it('pins the SDK text and embedding requests and disables redirects and proxies', function (): void {
     app()->instance(HostResolverContract::class, new FakeHostResolver(['ai.example' => ['93.184.215.14']]));
     app()->forgetInstance(RemoteUrlGuard::class);
     config(['ai.providers.openai-compatible.url' => 'https://ai.example/v1']);
@@ -82,7 +82,7 @@ it('pins the SDK draft and embedding requests and disables redirects and proxies
             : Http::response(['choices' => [['message' => ['content' => 'A draft.'], 'finish_reason' => 'stop']]]);
     });
 
-    expect((new ProposalDraftWriter(2000))->prompt('Draft a page.', provider: 'openai-compatible')->text)->toBe('A draft.');
+    expect((new AnonymousAgent('Answer briefly.', [], []))->prompt('Draft a page.', provider: 'openai-compatible')->text)->toBe('A draft.');
     expect(Embeddings::for(['A section.'])->generate(provider: 'openai-compatible')->embeddings)->toBe([[0.1, 0.2]]);
     Http::assertSentCount(2);
 });

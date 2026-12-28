@@ -51,7 +51,7 @@
         "settings": "Impostazioni"
     },
     "ai": {
-        "fabDescription": "Drawer rapido dell'assistente. Apri la pagina completa per la cronologia.",
+        "fabDescription": "Drawer rapido dell'assistente. Ogni domanda riceve una risposta a sé e non resta nulla quando lasci la pagina.",
         "fabTitle": "Nuova chat",
         "openFullPage": "Apri a schermo intero",
         "reasoning": {
@@ -677,6 +677,7 @@
             "enable": "Accendi l’assistente integrato",
             "enableDescription": "Quando è acceso, le domande e le sezioni del brain lette dall’assistente vengono inviate al provider configurato (per impostazione predefinita un modello locale). La modifica viene registrata nel log delle attività.",
             "provider": "Provider",
+            "providerNotConfigured": "Non configurato (imposta AI_ASSISTANT_PROVIDER)",
             "status": "Stato",
             "online": "Online",
             "offline": "Offline",
@@ -1826,12 +1827,6 @@
                 "other_type": "Non è una nota ordinaria",
                 "long_document": "È un documento lungo"
             },
-            "explanation": {
-                "title": "Spiegazione AI",
-                "hint": "Invia il riepilogo e le righe modificate al provider AI di questa istanza. La risposta può essere errata e non cambia il rischio né la tua decisione.",
-                "action": "Spiega con l’AI",
-                "loading": "Sto spiegando…"
-            },
             "type": {
                 "label": "Tipo",
                 "all": "Tutti i tipi",
@@ -1927,11 +1922,6 @@
             "fieldMarkdown": "Markdown",
             "markdownHint": "Mantieni la riga del titolo. Se il contenuto è cambiato da quando l'hai aperto, la proposta viene rifiutata e puoi rileggerlo.",
             "submit": "Apri proposta",
-            "aiLabel": "Scrivi con l'AI",
-            "aiPlaceholder": "es. cambia il colore primario in blu",
-            "aiDraft": "Scrivi bozza",
-            "aiDrafting": "Sto scrivendo…",
-            "aiHint": "La bozza sostituisce il markdown qui sotto. Rileggila prima di aprire la proposta.",
             "fieldStatus": "Stato",
             "statusUnchanged": "Invariato",
             "fieldSupersededBy": "Sostituita da",
@@ -2777,21 +2767,15 @@
     "assistant": {
         "title": "Assistente",
         "newChat": "Nuova chat",
-        "conversations": "Conversazioni",
-        "noConversations": "Ancora nessuna conversazione.",
-        "recent": "Recenti",
-        "untitled": "Conversazione senza titolo",
-        "deleteConversation": "Elimina conversazione",
         "composerLabel": "Chiedi al brain",
         "send": "Invia",
         "placeholder": "Chiedi delle tue regole, del brand, delle decisioni…",
         "offTitle": "L'assistente è spento",
-        "offDescription": "Un admin può accenderlo in Impostazioni → AI → Modelli e configurare un provider: un modello locale (Ollama, LM Studio) per impostazione predefinita, oppure Anthropic, OpenAI o Gemini.",
+        "offDescription": "L'assistente richiede un provider AI nella configurazione dell'istanza (AI_ASSISTANT_PROVIDER: un modello locale con OPENAI_COMPATIBLE_URL, oppure Anthropic, OpenAI o Gemini con la loro chiave) e un admin deve accenderlo in Impostazioni → AI → Modelli.",
         "emptyTitle": "Chiedi al brain",
         "emptyDescription": "Le risposte vengono dal tuo brain, dentro il tuo perimetro, con le fonti citate.",
+        "notStoredHint": "Ogni domanda riceve una risposta a sé. Domande e risposte restano su questa pagina finché non la lasci e non vengono salvate.",
         "offlineDescription": "Il modello locale non risponde. Controlla che Ollama o LM Studio siano avviati.",
-        "confirmDeleteTitle": "Eliminare questa conversazione?",
-        "confirmDeleteDescription": "I suoi messaggi vengono rimossi. Non si può annullare.",
         "thinking": "Sto pensando…",
         "responseStatus": "Stato della risposta",
         "answerReady": "Risposta pronta.",
