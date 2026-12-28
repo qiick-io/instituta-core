@@ -36,7 +36,7 @@ function twoOrganisations(): array
     Principal::factory()->create(['organisation_id' => $organisationB, 'user_id' => $userB->id]);
     $groupMemberB = User::factory()->create(['first_name' => 'Ben', 'last_name' => 'Grouped', 'email' => 'ben@b.example']);
     $groupB = UserGroup::factory()->create(['name' => 'B team', 'organisation_id' => $organisationB]);
-    writeGroupFixture($groupB, fn () => $groupB->users()->attach($groupMemberB->id));
+    writeGroupFixture($groupB, fn ($write) => $write->addMember($groupB, $groupMemberB, isProvisioning: true));
     $roleB = Role::query()->create(['name' => 'b-auditors', 'guard_name' => 'web', 'organisation_id' => $organisationB]);
 
     // Organisation A last, so it is the permissions team the requests start from.
@@ -46,7 +46,7 @@ function twoOrganisations(): array
     $inactiveA = assignOrganisationRole(User::factory()->create(['first_name' => 'Ivo', 'last_name' => 'Inactive', 'email' => 'ivo@a.example', 'is_active' => false]), RoleEnum::Reader->value, $organisationA);
     $groupMemberA = User::factory()->create(['first_name' => 'Gia', 'last_name' => 'Grouped', 'email' => 'gia@a.example']);
     $groupA = UserGroup::factory()->create(['name' => 'A team', 'organisation_id' => $organisationA]);
-    writeGroupFixture($groupA, fn () => $groupA->users()->attach($groupMemberA->id));
+    writeGroupFixture($groupA, fn ($write) => $write->addMember($groupA, $groupMemberA, isProvisioning: true));
     $roleA = Role::query()->create(['name' => 'a-auditors', 'guard_name' => 'web', 'organisation_id' => $organisationA]);
 
     return compact('organisationA', 'organisationB', 'adminA', 'readerA', 'inactiveA', 'groupMemberA', 'userB', 'groupMemberB', 'roleA', 'roleB', 'groupA', 'groupB');
@@ -130,7 +130,7 @@ function sharedAccount(array $setup): User
 {
     $shared = assignOrganisationRole(User::factory()->create(['first_name' => 'Sam', 'last_name' => 'Shared', 'email' => 'sam@shared.example']), RoleEnum::Reader->value, $setup['organisationA'], withPerimeter: false);
     Principal::factory()->create(['organisation_id' => $setup['organisationB'], 'user_id' => $shared->id]);
-    writeGroupFixture($setup['groupB'], fn () => $setup['groupB']->users()->attach($shared->id));
+    writeGroupFixture($setup['groupB'], fn ($write) => $write->addMember($setup['groupB'], $shared, isProvisioning: true));
     setPermissionsTeamId($setup['organisationA']);
 
     return $shared->fresh();
@@ -237,7 +237,7 @@ it('neither shows nor grants another organisation\'s role attached to a group', 
     $setup['roleB']->givePermissionTo(PermissionEnum::CanDeleteUsers->value);
     // Simulate a pre-existing malformed pivot. Guarded writes refuse this assignment.
     DB::table('user_group_role')->insert(['user_group_id' => $setup['groupA']->id, 'role_id' => $setup['roleB']->id]);
-    writeGroupFixture($setup['groupA'], fn () => $setup['groupA']->users()->attach($setup['readerA']->id));
+    DB::table('user_group_user')->insert(['user_group_id' => $setup['groupA']->id, 'user_id' => $setup['readerA']->id]);
 
     $row = collect($this->actingAs($setup['adminA'])->getJson(route('groups.index'))->json('data'))->firstWhere('name', 'A team');
     expect(array_column($row['roles'], 'name'))->toBe([]);
@@ -273,12 +273,12 @@ it('keeps a shared account active when the update leaves the active state out', 
 it('keeps a shared user\'s seat in another organisation\'s trashed group, and logs only the admin\'s seats', function (): void {
     $setup = twoOrganisations();
     $shared = sharedAccount($setup);
-    writeGroupFixture($setup['groupB'], fn () => $setup['groupB']->delete());
+    writeGroupFixture($setup['groupB'], fn ($write) => $write->delete($setup['groupB'], isProvisioning: true));
 
     $this->actingAs($setup['adminA'])->put(route('users.update', $shared), unchangedAccountPayload($shared, ['group_ids' => [$setup['groupA']->id]]))
         ->assertSessionHasNoErrors();
 
-    writeGroupFixture($setup['groupB'], fn () => $setup['groupB']->restore());
+    writeGroupFixture($setup['groupB'], fn ($write) => $write->restore($setup['groupB'], isProvisioning: true));
     expect($shared->groups()->pluck('user_groups.id')->sort()->values()->all())
         ->toBe(collect([$setup['groupA']->id, $setup['groupB']->id])->sort()->values()->all());
 

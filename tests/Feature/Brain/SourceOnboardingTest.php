@@ -35,7 +35,6 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Access\StepUp\StepUpService;
-use Qiick\Access\StepUp\StepUpStoreService;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Http\PinnedHttpClient;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
@@ -778,7 +777,7 @@ it('reads the private repository cover again once the covered step holds the acc
     // What happens while the next step waits for the account lock: it is applied when the lock is taken.
     $hasWaited = false;
     DB::listen(function (QueryExecuted $query) use (&$hasWaited, $change): void {
-        if ($hasWaited || ! str_contains($query->sql, StepUpStoreService::TABLE)) {
+        if ($hasWaited || ! str_contains($query->sql, 'access_step_up_states')) {
             return;
         }
         $hasWaited = true;

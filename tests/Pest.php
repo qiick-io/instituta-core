@@ -11,6 +11,7 @@ use App\Data\BrainGrantData;
 use App\Enums\RoleEnum;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Role as ApplicationRole;
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Services\Authorization\BrainGrantGovernanceService;
@@ -22,8 +23,10 @@ use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\Contracts\TeamContextContract;
 use Qiick\Access\Enums\GrantSubjectEnum;
-use Qiick\Access\Resources\ResourceRoleWriteContextService;
+use Qiick\Access\Groups\WriteResourceGroupAction;
+use Qiick\Access\Resources\SyncResourceRolesAction;
 use Spatie\Permission\Contracts\Role;
 use Tests\Support\ActivityEventLabelsTestTrait;
 use Tests\Support\ConnectorSchemaGuardService;
@@ -160,14 +163,21 @@ function setAiAssistantEnabled(bool $isEnabled): void
  */
 function grantInstanceSuperAdmin(User $user): User
 {
-    // Test setup grants this role as a system write, before any web actor can be resolved.
+    withoutRoleFixtureActor(fn () => app(InstanceSuperAdminGroupService::class)->grant($user));
+
+    return $user;
+}
+
+/** Test role fixtures are unattended provisioning even when a test is already signed in. */
+function withoutRoleFixtureActor(Closure $prepare): void
+{
     $guard = Auth::guard('web');
     $signedIn = $guard->hasUser() ? $guard->user() : null;
     $sessionUserId = session()->pull($guard->getName());
     $guard->forgetUser();
 
     try {
-        app(InstanceSuperAdminGroupService::class)->grant($user);
+        $prepare();
     } finally {
         if ($sessionUserId !== null) {
             session()->put($guard->getName(), $sessionUserId);
@@ -176,8 +186,6 @@ function grantInstanceSuperAdmin(User $user): User
             $guard->setUser($signedIn);
         }
     }
-
-    return $user;
 }
 
 /**
@@ -202,7 +210,11 @@ function assignOrganisationRole(
     }
 
     $organisationId = permissionsOrganisation($organisationId);
-    $user->getConnection()->transaction(fn () => app(ResourceRoleWriteContextService::class)->run($user, fn () => $user->assignRole($role)));
+    $role = $role instanceof Role ? $role : ApplicationRole::findByName($roleName);
+    $roleIds = $user->roles()->allRelatedIds()->push($role->id)->map(intval(...))->unique()->values()->all();
+    withoutRoleFixtureActor(fn () => app(BrainGrantGovernanceService::class)->provision(
+        fn () => app(SyncResourceRolesAction::class)->execute($user, $roleIds, $organisationId, isProvisioning: true),
+    ));
 
     if ($withPerimeter) {
         $organisation = Organisation::query()->findOrFail($organisationId);
@@ -243,10 +255,20 @@ function brainGrantsFor(Principal|string $principal): Collection
     return app(BrainGrantService::class)->availableFor(is_string($principal) ? Principal::query()->findOrFail($principal) : $principal);
 }
 
-/** Mutate group fixtures under the package's write context, including deliberately invalid test data. */
+/** @param Closure(WriteResourceGroupAction): void $mutation */
 function writeGroupFixture(UserGroup $group, Closure $mutation): void
 {
-    $group->getConnection()->transaction(fn () => app(ResourceRoleWriteContextService::class)->run($group, $mutation));
+    $teams = app(TeamContextContract::class);
+    $previous = $teams->currentId();
+    $teams->switchTo($group->organisation_id);
+
+    try {
+        withoutRoleFixtureActor(fn () => app(BrainGrantGovernanceService::class)->provision(
+            fn () => $mutation(app(WriteResourceGroupAction::class)),
+        ));
+    } finally {
+        $teams->switchTo($previous);
+    }
 }
 
 /** laravel-audit refuses the array store of the suite, because other processes cannot see its locks. */

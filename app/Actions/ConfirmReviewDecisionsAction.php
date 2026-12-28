@@ -45,7 +45,7 @@ use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 
 /**
  * Applies a decision set after the person who created its key confirmed it (#784, #812). Every entry
@@ -91,10 +91,10 @@ final readonly class ConfirmReviewDecisionsAction
         }
 
         $connection = DB::connection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
 
         return $connection->transaction(function () use ($connection, $set, $person, $tickedEntryIds, $hasConfirmedIdentity, $lessonAnswers): ReviewDecisionSet {
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
             $keys = $this->lockCredentials($set, $person);
             Organisation::query()->lockForUpdate()->findOrFail($set->organisation_id);
             // Access read before the locks is not evidence any more.

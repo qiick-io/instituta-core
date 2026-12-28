@@ -171,7 +171,8 @@ return [
         $assert($resolver->isSuperAdmin($user), 'The instance super-admin group must grant super-admin.');
         $assert($resolver->permissionsFor($user) === PermissionEnum::values(), 'The instance super-admin group must grant every permission.');
 
-        writeGroupFixture($group, fn () => $group->delete());
+        // Load the old stored state directly because the public writer protects the last administrator.
+        $group->getConnection()->table('user_groups')->where('id', $group->id)->update(['deleted_at' => now()]);
         $resolver->forget($user);
 
         $assert(! $resolver->isSuperAdmin($user), 'A soft-deleted instance super-admin group must not grant super-admin.');

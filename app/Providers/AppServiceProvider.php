@@ -105,8 +105,8 @@ use Qiick\ApiKeys\Contracts\ScopeVocabularyContract;
 use Qiick\Audit\Contracts\AuditActorResolverContract;
 use Qiick\Settings\Contracts\SettingsChangeRecorderContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
+use Qiick\Settings\Data\SettingChangeData;
 use Qiick\Settings\ScopeRegistry;
-use Qiick\Settings\Support\NullSettingsChangeRecorder;
 use Spatie\Activitylog\Facades\Activity as ActivityFacade;
 use Spatie\Permission\Models\Permission;
 use Symfony\Component\HttpFoundation\Response;
@@ -275,7 +275,10 @@ class AppServiceProvider extends ServiceProvider
 
         // laravel-audit would log every setting with its value, including the never-ingest tokens and
         // the setup link. The settings pages log the changed keys instead.
-        $this->app->bind(SettingsChangeRecorderContract::class, NullSettingsChangeRecorder::class);
+        $this->app->bind(SettingsChangeRecorderContract::class, static fn (): SettingsChangeRecorderContract => new class implements SettingsChangeRecorderContract
+        {
+            public function record(SettingChangeData $change): void {}
+        });
 
         // A purge by hand deletes activity with the policy of Settings → General.
         Event::listen(CommandStarting::class, static function (CommandStarting $event): void {

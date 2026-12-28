@@ -10,7 +10,6 @@ use Illuminate\Support\Facades\Route;
 use League\OAuth2\Server\AuthorizationServer;
 use Pest\Browser\Playwright\Client;
 use Pest\Browser\Playwright\Page;
-use Qiick\McpOAuth\Bridge\McpResourceServer;
 use Qiick\McpOAuth\Contracts\ClientMetadataDocumentFetcherContract;
 use Qiick\McpOAuth\Data\ClientMetadataDocumentData;
 use Qiick\McpOAuth\Enums\ClientMetadataFetchStatusEnum;
@@ -143,7 +142,6 @@ it('connects a CIMD client and lists tools as the first owner', function (bool $
         $browser->goto($origin.MCP_CONNECT_CALLBACK);
         // Pest shares a container across the app and loopback callback origins.
         app()->forgetInstance(AuthorizationServer::class);
-        app()->forgetInstance(McpResourceServer::class);
         $token = mcpClientRequest($browser, $discovery['token_endpoint'], [
             'method' => 'POST',
             'headers' => ['Content-Type' => 'application/x-www-form-urlencoded'],

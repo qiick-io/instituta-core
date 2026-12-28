@@ -13,10 +13,8 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Pest\Browser\Support\Selector;
-use Qiick\McpOAuth\Contracts\GrantStoreContract;
-use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 use Qiick\McpOAuth\McpOAuthServer;
-use Qiick\McpOAuth\Services\PendingRevocationsService;
+use Tests\Support\PendingOAuthRevocationFixtureService;
 
 require_once __DIR__.'/BrowserIdentityConfirmation.php';
 
@@ -396,9 +394,7 @@ it('keeps a pending Connected app visible and updates its reason after refresh',
     $credential = ApiKey::factory()->create(['created_by' => $user->id, 'oauth_client_id' => $client]);
     $page = visit('/settings/connected-apps')->waitForText('Loopback client');
 
-    $grant = app(GrantStoreContract::class)->find($credential->id);
-    PendingRevocationsService::ensureClientLock($client);
-    PendingRevocationsService::claim($grant, RevocationReasonEnum::User, fn (): bool => true);
+    PendingOAuthRevocationFixtureService::interrupt($user, $credential->id);
     $page->click('button[aria-label="Revoke access for Loopback client"]')->click('[data-test="confirm-destructive"]');
     confirmBrowserIdentity($page)
         ->waitForText('Revocation pending')->assertSee('Credentials are disabled.')

@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use LogicException;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 
 /**
  * Keeps at least one active super-admin, so the instance never locks itself out. A user counts
@@ -49,10 +49,10 @@ class SuperAdminGuardService
     public function preventLosingLastSuperAdmin(Closure $change, string $errorKey = 'roles'): mixed
     {
         $connection = DB::connection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
 
         return $connection->transaction(function () use ($change, $errorKey, $connection): mixed {
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
             $hadSuperAdmin = $this->activeSuperAdmins()->exists();
             try {
                 $result = $change();

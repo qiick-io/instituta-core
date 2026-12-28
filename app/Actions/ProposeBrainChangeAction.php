@@ -53,7 +53,7 @@ use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 
 /**
  * Opens a scoped brain write proposal (never mutates the durable git store).
@@ -131,11 +131,11 @@ final class ProposeBrainChangeAction
             || app(AgentLessonEvidenceService::class)->readable($lesson->evidence, $organisationId, $perimeter) !== null;
 
         $connection = DB::connection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
         $store = function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication, $lesson, $lessons, $hasReadableEvidence, $signal): Proposal {
             // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
             if (! $shouldDeferNativePublication) {
-                SuperAdminMutex::acquire($connection);
+                AccessAuthorityLockService::acquire($connection);
             }
             $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
             $publishing = app(NativePublishingPolicyService::class);

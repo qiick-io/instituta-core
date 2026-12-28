@@ -20,7 +20,6 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
-use Qiick\Access\Resources\ResourceRoleWriteContextService;
 use Qiick\Access\Resources\SyncResourceRolesAction;
 use Spatie\Activitylog\Models\Activity;
 
@@ -98,7 +97,10 @@ it('P3 re-checks the inviter authority at accept time (inviter demoted before ac
     rtInvite($organisation, $admin, 'p3@example.test', 'p3-token-demoted', [RoleEnum::Admin->value]);
 
     setPermissionsTeamId($organisation->id);
-    app(ResourceRoleWriteContextService::class)->run($admin, fn () => $admin->syncRoles([RoleEnum::Reader->value]));
+    $readerRole = Role::findByName(RoleEnum::Reader->value);
+    app(BrainGrantGovernanceService::class)->provision(
+        fn () => app(SyncResourceRolesAction::class)->execute($admin, [(int) $readerRole->getKey()], $organisation->id, isProvisioning: true),
+    );
 
     $this->actingAs($invitee)->post(route('invitations.accept.store', ['token' => 'p3-token-demoted']));
 

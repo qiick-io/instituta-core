@@ -24,8 +24,8 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Resources\WriteResourceGrantAction;
-use Qiick\Access\SuperAdminMutex;
 
 beforeEach(function (): void {
     if (DB::getDriverName() !== 'mysql') {
@@ -411,7 +411,7 @@ it('finishes an in-flight repeatable read from the earlier view when the publica
     $writer = DB::connection('publication_writer');
     $writer->beginTransaction();
     try {
-        SuperAdminMutex::acquire($writer);
+        AccessAuthorityLockService::acquire($writer);
         $writer->table('organisations')->where('id', $source->organisation_id)->lockForUpdate()->first();
         $writer->table('vault_versions')->insert([
             'id' => Str::uuid7()->toString(),

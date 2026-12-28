@@ -9,7 +9,7 @@ use App\Traits\LogsApplicationActivityTrait;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 use Spatie\Permission\Models\Role as SpatieRole;
 
 /**
@@ -62,7 +62,7 @@ class Role extends SpatieRole
     {
         // The lock group and membership writers take first: a role is given to groups under it.
         if (DB::transactionLevel() > 0) {
-            SuperAdminMutex::acquire(DB::connection(), shouldAdvance: false);
+            AccessAuthorityLockService::acquire(DB::connection(), shouldAdvance: false);
         }
 
         self::query()->where('guard_name', $guard)
