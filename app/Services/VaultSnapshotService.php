@@ -151,14 +151,16 @@ final readonly class VaultSnapshotService
     /** Return the live item or project its stored metadata without parsing historical sections. */
     public function itemMetadata(Item|ItemRevision $record): Item
     {
-        if ($record instanceof Item) {
-            return $record;
-        }
+        return $record instanceof Item ? $record : $this->projectItemMetadata($record, $record->metadata['item']);
+    }
 
+    /** @param array<string, mixed> $itemAttributes */
+    private function projectItemMetadata(ItemRevision $record, array $itemAttributes): Item
+    {
         return (new Item)->newFromBuilder([
             // Native revisions cite their revision ID and never needed a Git commit in storage.
             'commit' => null,
-            ...$record->metadata['item'],
+            ...$itemAttributes,
             ...Arr::only($record->getAttributes(), ['organisation_id', 'company_id', 'product_id']),
             'visibility' => $record->getRawOriginal('visibility'),
             'revision_id' => $record->id,
@@ -171,7 +173,7 @@ final readonly class VaultSnapshotService
     {
         $metadata = $revision->metadata;
         $nativeMarkdown = $revision->getRawOriginal('native_markdown');
-        $item = $this->itemMetadata($revision);
+        $item = $this->projectItemMetadata($revision, $metadata['item']);
 
         $sections = is_string($nativeMarkdown)
             ? array_map(static function ($section): array {

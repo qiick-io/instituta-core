@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\VisibilityEnum;
 use App\Contracts\SearchIndexContract;
 use App\Data\ProductPolicyRankingData;
 use App\Models\Item;
@@ -20,6 +21,16 @@ use Illuminate\Support\Collection;
  * list. Shared by the keyword and semantic search implementations.
  *
  * @phpstan-import-type SearchHit from SearchIndexContract
+ *
+ * @phpstan-type RankedHit array{
+ *     id: string, overridden_for_product: bool, status: string, superseded_by: string|null, authority: 'governing'|'evidence',
+ *     anchor: string, heading: string, token_estimate: int, snippet: string, score: float,
+ *     _item: array{stable_key: string, title: string, summary: string, type: string, area: string,
+ *         product_id: string|null, policy_scope: string|null, resolution_conflict?: bool, trust: string, _visibility: VisibilityEnum,
+ *         citation: array{source: string, path: string, section: string|null, commit: string|null, uri: string, revision_id?: string}},
+ *     _mirror: array{mirror: string, canonical: string, is_generated: bool}, _navigation: bool,
+ *     _has_keyword_coverage?: bool
+ * }
  */
 final class SearchHitHydratorService
 {
@@ -115,13 +126,13 @@ final class SearchHitHydratorService
     /** @return SearchHit */
     public function hit(Item $item, ItemSection $section, string $trust, string $snippet, float $score, DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking = null): array
     {
-        return $this->projector($item, $trust, $effectiveAt, $policyRanking)($section, $snippet, $score);
+        return $this->expand($this->projector($item, $trust, $effectiveAt, $policyRanking)($section, $snippet, $score));
     }
 
     /**
-     * Prepare the item's shared policy, citation and mirror scope once for a scan of its sections.
+     * Share item fields and citation across matching sections until the ranking selects which hits to return.
      *
-     * @return Closure(ItemSection, string, float): SearchHit
+     * @return Closure(ItemSection, string, float): RankedHit
      */
     public function projector(Item $item, string $trust, DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking): Closure
     {
@@ -130,11 +141,9 @@ final class SearchHitHydratorService
         $isOverridden = isset($policyRanking?->overriddenItems[$item->id]);
         $hasConflict = $policyRanking?->hasConflict($item) ?? false;
         $isPolicyNote = $trust === 'authoritative' && in_array($item->type, ['rule', 'decision', 'convention'], true);
-        $citation = $item->citation();
-        $visibility = $item->visibility;
+        $itemId = $item->id;
 
         $itemFields = [
-            'id' => $item->id,
             'stable_key' => $item->stable_key,
             'title' => $item->title,
             'summary' => $item->summary ?? '',
@@ -142,11 +151,13 @@ final class SearchHitHydratorService
             'area' => $item->area,
             'product_id' => $item->product_id,
             'policy_scope' => SectionRetrievalService::policyScope($item),
-            'overridden_for_product' => $isOverridden,
             ...($hasConflict ? ['resolution_conflict' => true] : []),
+            'trust' => $trust,
+            'citation' => $item->citation(),
+            '_visibility' => $item->visibility,
         ];
 
-        return function (ItemSection $section, string $snippet, float $score) use ($sectionPolicy, $sectionMirror, $isOverridden, $hasConflict, $isPolicyNote, $citation, $visibility, $itemFields, $trust): array {
+        return function (ItemSection $section, string $snippet, float $score) use ($sectionPolicy, $sectionMirror, $isOverridden, $hasConflict, $isPolicyNote, $itemId, $itemFields): array {
             $anchor = $section->anchor;
             $heading = $section->heading;
             $tokens = $section->token_estimate;
@@ -169,20 +180,32 @@ final class SearchHitHydratorService
             }
 
             return [
-                ...$itemFields,
+                'id' => $itemId,
+                'overridden_for_product' => $isOverridden,
                 ...$metadata,
                 'anchor' => $anchor,
                 'heading' => $heading,
                 'token_estimate' => $tokens,
                 'snippet' => $snippet,
-                'trust' => $trust,
                 'score' => round($score, 6),
-                'citation' => [...$citation, 'section' => $anchor],
-                '_visibility' => $visibility,
+                '_item' => $itemFields,
                 '_navigation' => $this->isNavigation($heading, $text),
                 '_mirror' => $sectionMirror($section, $metadata),
             ];
         };
+    }
+
+    /**
+     * @param  RankedHit  $hit
+     * @return SearchHit
+     */
+    private function expand(array $hit): array
+    {
+        $item = $hit['_item'];
+        unset($hit['_item']);
+        $item['citation']['section'] = $hit['anchor'];
+
+        return [...$item, ...$hit];
     }
 
     /**
@@ -193,31 +216,72 @@ final class SearchHitHydratorService
      */
     public function bestHits(array $hits, int $limit): array
     {
-        usort($hits, static fn (array $left, array $right): int => (int) ($left['_navigation'] ?? false)
-            <=> (int) ($right['_navigation'] ?? false)
-            ?: (int) ($right['status'] === 'active')
-            <=> (int) ($left['status'] === 'active')
-            ?: (int) $left['overridden_for_product'] <=> (int) $right['overridden_for_product']
-            ?: $right['score'] <=> $left['score']);
+        $kept = [];
+        foreach ($this->bestPositions($hits, $limit, []) as $position => $chosen) {
+            $hit = $hits[$chosen];
+            $hit['score'] = $hits[$position]['score'];
+            if (isset($hits[$position]['_relevance'])) {
+                $hit['_relevance'] = $hits[$position]['_relevance'];
+            }
+            $kept[] = $hit;
+        }
+
+        return $kept;
+    }
+
+    /**
+     * @param  array<int, RankedHit>  $hits
+     * @param  array<int, float>  $scores  Optional scores from a second corpus keyed by hit position.
+     * @return list<SearchHit>
+     */
+    public function bestRankedHits(array $hits, int $limit, array $scores = []): array
+    {
+        $kept = [];
+        foreach ($this->bestPositions($hits, $limit, $scores) as $position => $chosen) {
+            $hit = $hits[$chosen];
+            $hit['score'] = $scores[$position] ?? $hits[$position]['score'];
+            $kept[] = $this->expand($hit);
+        }
+
+        return $kept;
+    }
+
+    /**
+     * A generated hit supplies its score and the canonical hit supplies its citation and text.
+     *
+     * @param  array<int, SearchHit|RankedHit>  $hits
+     * @param  array<int, float>  $scores
+     * @return array<int, int> Kept positions mapped to the hits they cite, in result order.
+     */
+    private function bestPositions(array $hits, int $limit, array $scores): array
+    {
+        $positions = array_keys($hits);
+        usort($positions, static function (int $leftPosition, int $rightPosition) use ($hits, $scores): int {
+            $left = $hits[$leftPosition];
+            $right = $hits[$rightPosition];
+
+            return (int) ($left['_navigation'] ?? false) <=> (int) ($right['_navigation'] ?? false)
+                ?: (int) ($right['status'] === 'active') <=> (int) ($left['status'] === 'active')
+                ?: (int) $left['overridden_for_product'] <=> (int) $right['overridden_for_product']
+                ?: ($scores[$rightPosition] ?? $right['score']) <=> ($scores[$leftPosition] ?? $left['score']);
+        });
 
         $canonical = [];
-        foreach ($hits as $index => $hit) {
-            $mirror = $hit['_mirror'];
+        foreach ($positions as $position) {
+            $mirror = $hits[$position]['_mirror'];
             if (! $mirror['is_generated']) {
-                $canonical[$mirror['canonical']] ??= $index;
-                $canonical[$mirror['mirror']] ??= $index;
+                $canonical[$mirror['canonical']] ??= $position;
+                $canonical[$mirror['mirror']] ??= $position;
             }
         }
 
         $kept = [];
         $seen = [];
         $sectionsPerItem = [];
-        foreach ($hits as $hit) {
-            $mirror = $hit['_mirror'];
-            $replacement = $canonical[$mirror['canonical']] ?? $canonical[$mirror['mirror']] ?? null;
-            if ($mirror['is_generated'] && $replacement !== null) {
-                $hit = [...$hits[$replacement], 'score' => $hit['score'], ...array_intersect_key($hit, ['_relevance' => true])];
-            }
+        foreach ($positions as $position) {
+            $mirror = $hits[$position]['_mirror'];
+            $chosen = $mirror['is_generated'] ? ($canonical[$mirror['canonical']] ?? $canonical[$mirror['mirror']] ?? $position) : $position;
+            $hit = $hits[$chosen];
 
             $key = $hit['_mirror']['mirror'];
             $count = $sectionsPerItem[$hit['id']] ?? 0;
@@ -227,7 +291,7 @@ final class SearchHitHydratorService
 
             $seen[$key] = true;
             $sectionsPerItem[$hit['id']] = $count + 1;
-            $kept[] = $hit;
+            $kept[$position] = $chosen;
             if (count($kept) >= $limit) {
                 break;
             }

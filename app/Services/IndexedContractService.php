@@ -907,7 +907,9 @@ final class IndexedContractService
         $claimedKeys = [];
         $snapshots = $this->snapshots();
 
-        foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $record) {
+        // The ranked hit lists already bound these IDs. One statement can authorize and load
+        // the candidates without walking the revision cursor and fetching its bodies separately.
+        foreach ($items->get() as $record) {
             $item = $snapshots->itemMetadata($record);
             $trust = $this->trust($item);
             $severity = $item->severity;
@@ -1360,7 +1362,8 @@ final class IndexedContractService
         $limit = max(1, min(50, $limit));
         $hydrator = app(SearchHitHydratorService::class);
         $snapshots = $this->snapshots();
-        $candidates = $ruleCandidates = [];
+        $hits = $matchesByHit = $ruleScores = [];
+        $matchSection = SearchQueryData::sectionMatcher($terms);
         $items = app(RevisionSearchIndexService::class)->narrow(clone $items, $terms);
 
         foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $revision) {
@@ -1371,12 +1374,14 @@ final class IndexedContractService
 
             foreach ($item->sections as $section) {
                 $body = $section->body;
-                $matches = SearchQueryData::matches($terms, $title, $section->heading, $body);
+                $matches = $matchSection($title, $section->heading, $body);
                 if ($matches === []) {
                     continue;
                 }
 
+                $matchedWords = 0;
                 foreach (array_keys($matches) as $position) {
+                    $matchedWords += (int) ($position < $wordCount);
                     $frequencies[$position]++;
                     if ($isRuleCandidate) {
                         $ruleFrequencies[$position]++;
@@ -1385,36 +1390,32 @@ final class IndexedContractService
 
                 $projectHit ??= $hydrator->projector($item, $this->trust($item), $effectiveAt, $policyRanking);
                 $hit = $projectHit($section, mb_substr(trim($body), 0, 160), 1.0);
-                $hit['_has_keyword_coverage'] = SearchQueryData::matchedWords($matches, $wordCount) >= min(2, $wordCount);
-                $candidate = [$matches, $hit];
-                $candidates[] = $candidate;
+                $hit['_has_keyword_coverage'] = $matchedWords >= min(2, $wordCount);
+                $position = count($hits);
+                $hits[] = $hit;
+                $matchesByHit[] = $matches;
                 if ($isRuleCandidate) {
-                    $ruleCandidates[] = $candidate;
+                    $ruleScores[$position] = 0.0;
                 }
             }
         }
 
-        return [
-            'results' => $this->rankRevisionHits($hydrator, $candidates, $frequencies, $limit),
-            'rules' => $this->rankRevisionHits($hydrator, $ruleCandidates, $ruleFrequencies, $limit),
-        ];
-    }
-
-    /**
-     * @param  list<array{array<int, bool>, SearchHit}>  $candidates
-     * @param  non-empty-array<int, int>  $frequencies
-     * @return list<SearchHit>
-     */
-    private function rankRevisionHits(SearchHitHydratorService $hydrator, array $candidates, array $frequencies, int $limit): array
-    {
-        $documents = count($candidates);
-        $results = [];
-        foreach ($candidates as [$matches, $hit]) {
-            $hit['score'] = round($hit['score'] * SearchQueryData::scopedScore($matches, $frequencies, $documents, $hit['token_estimate']), 6);
-            $results[] = $hit;
+        $scoreResult = SearchQueryData::scopedScorer($frequencies, count($hits));
+        $scoreRule = SearchQueryData::scopedScorer($ruleFrequencies, count($ruleScores));
+        // The two rankings share hit data and differ only in their corpus scores.
+        foreach ($hits as $position => &$hit) {
+            $matches = $matchesByHit[$position];
+            if (isset($ruleScores[$position])) {
+                $ruleScores[$position] = round($hit['score'] * $scoreRule($matches, $hit['token_estimate']), 6);
+            }
+            $hit['score'] = round($hit['score'] * $scoreResult($matches, $hit['token_estimate']), 6);
         }
+        unset($hit, $matchesByHit);
 
-        return $hydrator->bestHits($results, $limit);
+        return [
+            'results' => $hydrator->bestRankedHits($hits, $limit),
+            'rules' => $hydrator->bestRankedHits(array_intersect_key($hits, $ruleScores), $limit, $ruleScores),
+        ];
     }
 
     /**
