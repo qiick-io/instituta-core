@@ -352,8 +352,8 @@ it('lets an upgrade complete an activity log table that is not ready yet', funct
     expect(Audit::readiness()->isReady)->toBeTrue();
 });
 
-/** A sealed chain whose oldest entry a purge before audit rc.14 removed: no receipt, no evidence yet. */
-function chainPurgedByAnEarlierRelease(): void
+/** A chain sealed before audit rc.14, whose oldest entry that release's purge may have removed: no receipt, no evidence yet. */
+function chainSealedByAnEarlierRelease(bool $isOldestPurged = true): void
 {
     foreach (['purged', 'kept', 'newest'] as $description) {
         activity('default')->log($description);
@@ -361,21 +361,31 @@ function chainPurgedByAnEarlierRelease(): void
     test()->travel(10)->minutes();
     test()->artisan('audit:seal')->assertSuccessful();
 
-    DB::table('activity_log')->where('description', 'purged')->delete();
+    if ($isOldestPurged) {
+        DB::table('activity_log')->where('description', 'purged')->delete();
+    }
     DB::table('audit_chain_evidence')->delete();
     DB::table('activity_log')->update(['retention_digest' => null]);
+}
+
+function migrateAuditEvidence(): void
+{
     (require database_path('migrations/2026_12_27_220000_add_audit_chain_evidence.php'))->up();
 }
 
 it('finishes the upgrade with a review step for gaps of an earlier purge and verifies once they are reviewed', function (): void {
     useSharedLockStore();
     Process::fake();
-    chainPurgedByAnEarlierRelease();
+    chainSealedByAnEarlierRelease();
+    migrateAuditEvidence();
 
     $this->artisan('instituta:upgrade', ['--no-migrate' => true])
         ->expectsOutputToContain('historical gaps from purges of an earlier release')
-        ->expectsOutputToContain('Audit::acknowledgeHistoricalGaps(')
+        ->expectsOutputToContain("Audit::acknowledgeHistoricalGaps(null, [1], '', \$reviewer);")
         ->assertSuccessful();
+
+    // The printed call cannot be run as it stands: the reason has to be written first.
+    expect(fn () => Audit::acknowledgeHistoricalGaps(null, [1], '', User::factory()->create()))->toThrow(InvalidArgumentException::class);
 
     $this->artisan('audit:verify', ['--json' => true])->assertFailed();
     Artisan::call('audit:verify', ['--json' => true]);
@@ -386,6 +396,22 @@ it('finishes the upgrade with a review step for gaps of an earlier purge and ver
 
     Audit::acknowledgeHistoricalGaps(null, array_column($gaps, 'first_position'), 'Compared with the backup taken before the upgrade.', User::factory()->create());
 
+    $this->artisan('audit:verify')->assertSuccessful();
+});
+
+it('upgrades sealed entries from before the evidence table without losing or changing any', function (): void {
+    useSharedLockStore();
+    Process::fake();
+    chainSealedByAnEarlierRelease(isOldestPurged: false);
+    $before = DB::table('activity_log')->orderBy('id')->get(['public_id', 'description', 'chain_position', 'content_hash', 'previous_hash'])->all();
+    migrateAuditEvidence();
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+        ->doesntExpectOutputToContain('Upgrade complete, with one manual step')
+        ->assertSuccessful();
+
+    expect(DB::table('activity_log')->orderBy('id')->get(['public_id', 'description', 'chain_position', 'content_hash', 'previous_hash'])->all())->toEqual($before)
+        ->and(DB::table('activity_log')->whereNotNull('chain_position')->whereNull('retention_digest')->exists())->toBeFalse();
     $this->artisan('audit:verify')->assertSuccessful();
 });
 

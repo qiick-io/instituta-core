@@ -17,7 +17,6 @@ use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
 use Illuminate\Console\OutputStyle;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -261,9 +260,10 @@ class UpgradeCommand extends Command
      */
     private function verifyAuditChains(): int
     {
-        // An OutputStyle of its own, so the report is never written to (or swallowed by) this command's output.
+        // Run directly with an OutputStyle of its own: Artisan::call() would replace the output callers read with
+        // Artisan::output(), and a test's mocked console output would swallow the report.
         $buffer = new BufferedOutput;
-        if (Artisan::call('audit:verify', ['--json' => true], new OutputStyle(new ArrayInput([]), $buffer)) === self::SUCCESS) {
+        if ($this->resolveCommand('audit:verify')->run(new ArrayInput(['--json' => true]), new OutputStyle(new ArrayInput([]), $buffer)) === self::SUCCESS) {
             return self::SUCCESS;
         }
 
@@ -282,8 +282,11 @@ class UpgradeCommand extends Command
                 $this->line("  chain {$chain}: seal positions {$gap['first_position']}-{$gap['last_position']}");
             }
         }
-        $this->line('Compare each range with the backups, exports or purge records from before the upgrade. Then record the review once per chain from trusted maintenance code, with a non-blank reason and a stored reviewer user (null for the instance chain):');
-        $this->line('  Audit::acknowledgeHistoricalGaps($organisationId, $firstPositions, $reason, $reviewer);');
+        $this->line('Compare each range with the backups, exports or purge records from before the upgrade. Then record the review once per chain from trusted maintenance code. $reviewer is the stored user who did the review. Write the reason between the quotes: the package refuses an empty one.');
+        foreach ($report['reviews'] as $gaps) {
+            $organisationId = $gaps[0]['organisation_id'] === null ? 'null' : var_export($gaps[0]['organisation_id'], true);
+            $this->line("  Audit::acknowledgeHistoricalGaps({$organisationId}, [".implode(', ', array_column($gaps, 'first_position'))."], '', \$reviewer);");
+        }
         $this->line('Afterwards run php artisan audit:verify --json, which must pass. Until then the purge skips these chains. See docs/upgrade.md.');
 
         return self::SUCCESS;
