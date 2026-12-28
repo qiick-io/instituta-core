@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Testing\PendingCommand;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException as SymfonyProcessTimedOutException;
 use Symfony\Component\Process\Process as SymfonyProcess;
 
@@ -113,7 +114,56 @@ function timedOut(): ProcessTimedOutException
     return new ProcessTimedOutException(new SymfonyProcessTimedOutException(new SymfonyProcess(['php', 'artisan']), SymfonyProcessTimedOutException::TYPE_GENERAL), Process::result());
 }
 
+/** A real child that a signal ended, as an operator's SIGTERM would. */
+function signaled(): ProcessSignaledException
+{
+    try {
+        (new SymfonyProcess(['sh', '-c', 'kill -TERM $$']))->run();
+    } catch (ProcessSignaledException $exception) {
+        return $exception;
+    }
+
+    throw new LogicException('The child was not signaled.');
+}
+
 beforeEach(fn () => useSharedLockStore());
+
+it('boots the follow-up audit:verify from the files of the target environment, never from a configuration cache', function (): void {
+    $previous = withUpgradeEnvironment(['APP_ENV' => 'staging']);
+
+    try {
+        upgradeFromCachedConfiguration(fn () => Process::result(verifyReport()))->assertSuccessful();
+    } finally {
+        restoreUpgradeEnvironment($previous);
+    }
+
+    Process::assertRan(fn (PendingProcess $process): bool => ranAuditVerify()($process)
+        && ($process->environment['APP_ENV'] ?? null) === 'staging'
+        && in_array('--env=staging', (array) $process->command, true)
+        && is_string($process->environment['APP_CONFIG_CACHE'] ?? null)
+        && ! file_exists($process->environment['APP_CONFIG_CACHE']));
+});
+
+it('fails when audit:verify lists reviews but ends with an unexpected status', function (): void {
+    $reviews = ['instance' => [['organisation_id' => null, 'first_position' => 1, 'last_position' => 3, 'predates_retention_floors' => true]]];
+
+    upgradeFromCachedConfiguration(fn () => Process::result(verifyReport(reviews: $reviews), exitCode: 255))
+        ->expectsOutputToContain('Run php artisan audit:verify --json yourself')
+        ->doesntExpectOutputToContain('Upgrade complete, with one manual step')
+        ->assertFailed();
+});
+
+it('gives the recovery steps of the stage that a signal stopped', function (bool $isWorkerSignaled, string $message): void {
+    upgradeFromCachedConfiguration(
+        fn () => $isWorkerSignaled ? Process::result(verifyReport()) : throw signaled(),
+        $isWorkerSignaled ? fn () => throw signaled() : null,
+    )
+        ->expectsOutputToContain($message)
+        ->assertFailed();
+})->with([
+    'the fresh worker' => [true, 'The fresh upgrade process was stopped by a signal'],
+    'the follow-up audit:verify' => [false, 'audit:verify was stopped by a signal'],
+]);
 
 it('prints the review step of a fresh audit:verify after the fresh worker', function (): void {
     $reviews = ['instance' => [['organisation_id' => null, 'first_position' => 1, 'last_position' => 3, 'predates_retention_floors' => true]]];

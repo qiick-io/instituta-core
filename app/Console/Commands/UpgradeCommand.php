@@ -28,6 +28,7 @@ use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Throwable;
 
 /**
@@ -296,11 +297,21 @@ class UpgradeCommand extends Command
             $command[] = '--env='.$targetEnvironment;
         }
 
+        // The environment the worker used, and a configuration cache path that does not exist, so a cache rebuilt
+        // meanwhile (possibly for another database) is never read: the verifier boots from the files like the worker.
+        $environment = [
+            ...UpgradeCacheWorkflow::clearChildEnvironment($targetEnvironment),
+            'APP_CONFIG_CACHE' => sys_get_temp_dir().'/instituta-upgrade-verify-'.bin2hex(random_bytes(8)).'-uncached.php',
+        ];
+
         try {
-            $result = Process::path(base_path())->timeout(self::AUDIT_VERIFY_TIMEOUT_SECONDS)
-                ->env(UpgradeCacheWorkflow::clearChildEnvironment($targetEnvironment))->run($command);
+            $result = Process::path(base_path())->timeout(self::AUDIT_VERIFY_TIMEOUT_SECONDS)->env($environment)->run($command);
         } catch (ProcessTimedOutException) {
             $this->error('The upgrade finished, but audit:verify did not finish within '.intdiv(self::AUDIT_VERIFY_TIMEOUT_SECONDS, 60).' minutes. Run php artisan audit:verify --json yourself and complete any review step it lists.');
+
+            return self::FAILURE;
+        } catch (ProcessSignaledException) {
+            $this->error('The upgrade finished, but audit:verify was stopped by a signal. Run php artisan audit:verify --json yourself and complete any review step it lists.');
 
             return self::FAILURE;
         }
@@ -329,14 +340,15 @@ class UpgradeCommand extends Command
             return self::FAILURE;
         }
 
-        if ($report['reviews'] !== []) {
+        // audit:verify ends with 1 for findings; any other status after reviews means it did not finish normally.
+        if ($report['reviews'] !== [] && $exitCode === self::FAILURE) {
             $this->printAuditReviewStep($report['reviews']);
 
             return self::SUCCESS;
         }
 
-        if ($exitCode !== self::SUCCESS) {
-            $this->error('audit:verify failed without naming a finding. Run php artisan audit:verify --json yourself and fix the problem it shows.');
+        if ($exitCode !== self::SUCCESS || $report['reviews'] !== []) {
+            $this->error('audit:verify ended with status '.$exitCode.' and an incomplete result. Run php artisan audit:verify --json yourself and fix the problem it shows.');
 
             return self::FAILURE;
         }
@@ -360,6 +372,10 @@ class UpgradeCommand extends Command
         try {
             $result = Process::path(base_path())->timeout(self::UPGRADE_WORKER_TIMEOUT_SECONDS)
                 ->env(UpgradeCacheWorkflow::workerEnvironment($targetEnvironment))->run($command);
+        } catch (ProcessSignaledException) {
+            $this->error('The fresh upgrade process was stopped by a signal. Keep the application in maintenance mode, check php artisan migrate:status, then run '.$this->upgradeCommandName().' again.');
+
+            return self::FAILURE;
         } catch (ProcessTimedOutException) {
             $this->error('The fresh upgrade process did not finish in time ('.intdiv(self::UPGRADE_WORKER_TIMEOUT_SECONDS, 3600).' hours) and was stopped. Keep the application in maintenance mode, check php artisan migrate:status, then run '.$this->upgradeCommandName().' again.');
 
