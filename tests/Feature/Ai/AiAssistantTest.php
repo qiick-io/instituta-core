@@ -211,3 +211,41 @@ it('renders the assistant page with its status, also while the assistant is off'
     $reader = assignOrganisationRole(User::factory()->create(), AppRoleEnum::Reader->value);
     $this->actingAs($reader)->get(route('ai.index'))->assertForbidden();
 });
+
+it('records the usage of completed steps when a later step fails', function (): void {
+    config(['ai.providers.openai-compatible.url' => 'http://127.0.0.1:11434/v1']);
+    $toolCall = json_encode(['choices' => [['index' => 0, 'delta' => ['tool_calls' => [['index' => 0, 'id' => 'call-1', 'type' => 'function', 'function' => ['name' => 'SearchBrainTool', 'arguments' => '{"q":"colour"}']]]], 'finish_reason' => 'tool_calls']]]);
+    $usage = json_encode(['choices' => [], 'usage' => ['prompt_tokens' => 70, 'completion_tokens' => 30, 'total_tokens' => 100]]);
+    $calls = 0;
+    Http::fake(function () use (&$calls, $toolCall, $usage) {
+        $calls++;
+
+        return $calls === 1
+            ? Http::response("data: {$toolCall}\n\ndata: {$usage}\n\ndata: [DONE]\n\n")
+            : Http::response('Provider unavailable.', 500);
+    });
+
+    $content = $this->actingAs($this->user)->post(route('ai.chat'), ['message' => 'Which colour?'])->streamedContent();
+
+    $answer = Activity::query()->where('log_name', 'ai')->where('event', 'ai_response')->sole();
+    expect($content)->toContain('"type":"error"')
+        ->and($answer->properties['usage'])->toBe(['input' => 70, 'output' => 30]);
+});
+
+it('asks OpenAI not to store the response state', function (): void {
+    config(['ai.assistant.provider' => 'openai', 'ai.providers.openai.key' => 'test-key', 'ai.providers.openai.url' => 'https://api.openai.com/v1']);
+    app()->instance(HostResolverContract::class, new FakeHostResolver(['api.openai.com' => ['93.184.215.14']]));
+    app()->forgetInstance(RemoteUrlGuard::class);
+    Http::fake(['*' => Http::response('Unavailable.', 500)]);
+
+    $this->actingAs($this->user)->post(route('ai.chat'), ['message' => 'Hello?'])->streamedContent();
+
+    Http::assertSent(fn (OutboundRequest $request): bool => str_ends_with($request->url(), '/responses') && $request['store'] === false);
+});
+
+it('refuses any conversation_id, also an explicit null', function (mixed $conversationId): void {
+    AppAssistant::fake(['Never sent.']);
+
+    $this->actingAs($this->user)->postJson(route('ai.chat'), ['message' => 'Hi', 'conversation_id' => $conversationId])->assertUnprocessable();
+    AppAssistant::assertNeverPrompted();
+})->with(['null' => [null], 'empty' => [''], 'uuid' => ['01a2bdea-4341-7aa3-9370-01774acce813']]);

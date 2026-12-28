@@ -1,7 +1,7 @@
 ### Changed
 
 - **Assistant sources.** The sources under an assistant answer now come from the citations its brain tools returned, with path, section and revision, and link to the item in the brain. A path the model only writes in its text is not listed. A source shows only while the reader may read the cited revision at the cited path.
-- **Assistant without history.** Each question is answered on its own and nothing is stored or sent back as context. The page shows the questions and answers of the current page view only.
+- **Assistant without history.** Each question is answered on its own and nothing is stored or sent back as context. OpenAI and Azure OpenAI requests always use `store: false`, so `OPENAI_STORE` and `AZURE_OPENAI_STORE` are gone. The token budget also counts the steps of an answer that failed partway. The page shows the questions and answers of the current page view only.
 - **Assistant availability.** The assistant is available only when `AI_ASSISTANT_PROVIDER` names a provider with its URL or key and the switch in **Settings → AI → Models** is on. `AI_ASSISTANT_PROVIDER` no longer defaults to `openai-compatible`, and the local provider needs an explicit `OPENAI_COMPATIBLE_URL`.
 
 ### Removed

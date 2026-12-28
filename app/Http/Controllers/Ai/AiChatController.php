@@ -13,9 +13,11 @@ use App\Policies\InstitutaConversationPolicy;
 use App\Services\Ai\AiActivityLoggerService;
 use App\Services\Ai\AssistantSourceService;
 use App\Services\SessionPerimeterService;
+use Closure;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use Laravel\Ai\Events\StepCompleted;
 use Laravel\Ai\Responses\StreamableAgentResponse;
-use Laravel\Ai\Responses\StreamedAgentResponse;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -53,26 +55,46 @@ final class AiChatController extends Controller
         }
 
         $agentPerimeter = $perimeter->forAgent();
-        $stream = (new AppAssistant($agentPerimeter))->stream((string) $request->validated('message'))
-            ->then(function (StreamedAgentResponse $response) use ($user, $organisationId): void {
-                $this->activity->response(
-                    $user,
-                    $organisationId,
-                    $response->meta->provider ?? null,
-                    $response->meta->model ?? null,
-                    ['input' => $response->usage->inputTokens, 'output' => $response->usage->outputTokens],
-                );
-            });
+        $agent = new AppAssistant($agentPerimeter);
+        $usage = ['provider' => null, 'model' => null, 'input' => 0, 'output' => 0];
+        // Each completed model step counts, also when a later step fails: the budget sees what the provider billed.
+        // shortcut: the listener stays registered for the PHP process; fine for PHP-FPM, scope it if a long-lived worker serves requests.
+        Event::listen(StepCompleted::class, static function (StepCompleted $step) use ($agent, &$usage): void {
+            if ($step->agent !== $agent) {
+                return;
+            }
 
-        return $this->streamResponse($stream, $agentPerimeter, $user, $organisationId);
+            $usage = [
+                'provider' => $step->provider->name(),
+                'model' => $step->response->meta->model ?? $step->model,
+                'input' => $usage['input'] + $step->response->usage->inputTokens,
+                'output' => $usage['output'] + $step->response->usage->outputTokens,
+            ];
+        });
+
+        $stream = $agent->stream((string) $request->validated('message'));
+        $isRecorded = false;
+        $record = function () use ($user, $organisationId, &$usage, &$isRecorded): void {
+            if ($isRecorded) {
+                return;
+            }
+
+            $isRecorded = true;
+            $this->activity->response($user, $organisationId, $usage['provider'], $usage['model'], ['input' => $usage['input'], 'output' => $usage['output']]);
+        };
+
+        return $this->streamResponse($stream, $agentPerimeter, $user, $organisationId, $record);
     }
 
     /**
      * Emits the agent stream as SSE, then the sources the tools returned and `[DONE]`.
      */
-    private function streamResponse(StreamableAgentResponse $stream, PerimeterData $perimeter, User $user, string $organisationId): StreamedResponse
+    /**
+     * @param  Closure(): void  $recordResponse  Writes the one `ai_response` row of the question, on success and on failure.
+     */
+    private function streamResponse(StreamableAgentResponse $stream, PerimeterData $perimeter, User $user, string $organisationId, Closure $recordResponse): StreamedResponse
     {
-        return response()->stream(function () use ($stream, $perimeter, $user, $organisationId): void {
+        return response()->stream(function () use ($stream, $perimeter, $user, $organisationId, $recordResponse): void {
             if (! app()->runningUnitTests()) {
                 while (ob_get_level() > 0) {
                     ob_end_flush();
@@ -110,11 +132,13 @@ final class AiChatController extends Controller
                     $emit((string) $event);
                 }
 
+                $recordResponse();
                 $emit(['type' => 'sources', 'sources' => $this->sources->fromToolResults($perimeter, $toolResults)]);
                 $emit('[DONE]');
             } catch (Throwable $exception) {
                 Log::warning('Assistant stream stopped.', ['exception' => $exception::class]);
 
+                $recordResponse();
                 $emit(['type' => 'error', 'message' => __('The assistant stopped.')]);
                 $emit('[DONE]');
             }
