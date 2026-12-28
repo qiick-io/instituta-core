@@ -414,8 +414,14 @@ it('shows the audit reviews of the fresh worker when the upgrade started from a 
     putenv('APP_CONFIG_CACHE='.$cachedConfigurationPath);
     $_ENV['APP_CONFIG_CACHE'] = $_SERVER['APP_CONFIG_CACHE'] = $cachedConfigurationPath;
     $this->app->instance('config_loaded_from_cache', true);
-    // The fresh worker runs in this process against the same database; its own output is never relayed.
+    // The fresh worker and the parent's audit:verify run in this process against the same database; the worker's output is never relayed.
     Process::fake(function (PendingProcess $process): FakeProcessResult {
+        if (str_contains(implode(' ', (array) $process->command), 'audit:verify')) {
+            $report = new BufferedOutput;
+            $exitCode = Artisan::call('audit:verify', ['--json' => true], new OutputStyle(new ArrayInput([]), $report));
+
+            return Process::result($report->fetch(), exitCode: $exitCode);
+        }
         if (! str_contains(implode(' ', (array) $process->command), 'instituta:upgrade')) {
             return Process::result();
         }
@@ -449,7 +455,6 @@ it('shows the audit reviews of the fresh worker when the upgrade started from a 
         File::delete($cachedConfigurationPath);
     }
 
-    expect(File::exists(storage_path('framework/instituta-upgrade-audit-reviews.json')))->toBeFalse();
     $this->artisan('audit:verify', ['--json' => true])->assertFailed();
 });
 
@@ -478,7 +483,7 @@ it('aborts the upgrade when an audit chain is broken', function (): void {
     DB::table('activity_log')->where('description', 'sealed')->update(['description' => 'changed']);
 
     $this->artisan('instituta:upgrade', ['--no-migrate' => true])
-        ->expectsOutputToContain('Audit verification failed')
+        ->expectsOutputToContain('The audit log does not verify')
         ->doesntExpectOutputToContain('Upgrade complete, with one manual step')
         ->assertFailed();
 });
