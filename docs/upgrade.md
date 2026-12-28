@@ -14,6 +14,16 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## First-owner settings
+
+Take a pre-upgrade database snapshot and stop the previous build's web and queue workers before running the normal upgrade. The migration converts the old `setup.first_owner` closure marker and keeps pending setup links and setting history. Unexpected non-null scalar values other than `true` at the retired value version are preserved for inspection. `settings:verify` flags those rows. Check the original backup before correcting the setting.
+
+For an original version-2 settings export from before this upgrade, use `php artisan instituta:settings-import <file> --dry-run` to validate it. Run the same command without `--dry-run` to restore to an empty settings table. It converts the first-owner row in a private temporary copy and preserves the original export. For archives over 4 MiB, older archive formats, or edited exports that cannot be converted, restore with the exporting build on an isolated instance, run the upgrade there, then export again. Use `settings:import` for the newly exported archive.
+
+### Rolling back first-owner settings
+
+If the installation has no user rows, the previous build treats `{"is_closed":true}` as open setup. Keep traffic paused and restore the pre-upgrade snapshot before starting that build on such an installation. Follow the [rollback runbook](runbooks/deploy.md#rollback).
+
 ## Expired OAuth tokens
 
 A new daily task, `instituta:prune-oauth-tokens`, deletes the OAuth tokens and authorization codes of AI clients 30 days after they expire. Nothing deleted them before, so **the first run after the upgrade (00:00 UTC by default) deletes the whole backlog**. It deletes 500 rows at a time and commits each batch, and an interrupted run continues the next day. To see how many rows will go, run `php artisan instituta:prune-oauth-tokens --dry-run` first. Connected AI clients stay connected. Only a database backup brings the rows back.
