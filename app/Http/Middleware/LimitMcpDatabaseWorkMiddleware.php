@@ -17,6 +17,8 @@ use Throwable;
 /** Sets a short database budget before authentication, discovery and tool dispatch. */
 final class LimitMcpDatabaseWorkMiddleware
 {
+    private const string PROTOCOL_NAME_PATTERN = '/\A[A-Za-z0-9_\/.-]{1,64}\z/';
+
     /** @param Closure(Request): Response $next */
     public function handle(Request $request, Closure $next): Response
     {
@@ -53,7 +55,17 @@ final class LimitMcpDatabaseWorkMiddleware
             $request->attributes->remove(McpDatabaseBudgetService::REQUEST_ATTRIBUTE);
             $request->attributes->remove(DatabaseUnavailableResponse::MCP_ATTRIBUTE);
             $budget->restore();
+            $exhaustion = $budget->exhaustion(self::protocolName($request->input('method')), self::protocolName($request->input('params.name')));
+            if ($exhaustion !== null) {
+                report($exhaustion);
+            }
         }
+    }
+
+    /** Client input reaches the report only when it looks like a method or tool name. */
+    private static function protocolName(mixed $name): ?string
+    {
+        return is_string($name) && preg_match(self::PROTOCOL_NAME_PATTERN, $name) === 1 ? $name : null;
     }
 
     private function timeoutResponse(Request $request): Response

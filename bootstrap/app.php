@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Console\Commands\InstallCommand;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Http\Middleware\AddContractErrorCodeMiddleware;
 use App\Http\Middleware\AuthenticateApiKeyMiddleware;
 use App\Http\Middleware\AuthenticateMcpMiddleware;
@@ -107,6 +108,9 @@ $application = Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(fn (UniqueConstraintViolationException $exception, Request $request): ?Response => $isConcurrentPasswordReset($exception)
             ? app(SuccessfulPasswordResetLinkRequestResponse::class, ['status' => PasswordBroker::RESET_LINK_SENT])->toResponse($request)
             : null);
+
+        // LimitMcpDatabaseWorkMiddleware reports one summary per request instead of every refused statement.
+        $exceptions->dontReport(McpDatabaseTimeoutException::class);
 
         $exceptions->dontFlash(['setup_token', 'secret', 'auth_token', 'target', 'attempt', 'code', 'assertion', 'credential', 'recovery_code', 'typed_name']);
 

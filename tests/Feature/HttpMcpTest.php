@@ -16,6 +16,8 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\McpDatabaseBudgetExhaustedException;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Resources\InstitutaIdentityResource;
 use App\Mcp\Resources\InstitutaItemGraphResource;
 use App\Mcp\Resources\InstitutaItemOutlineResource;
@@ -986,11 +988,20 @@ it('stops starting database statements at the ten-second MCP window', function (
         'name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword'],
     ]);
 
+    Exceptions::fake();
     $call()->assertOk()->assertJsonPath('result.isError', true)
         ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
     expect($hasQueriedInWindow)->toBeTrue();
+    // Later statements of the request are refused too, but the monitor receives one summary from one place.
+    Exceptions::assertNotReported(McpDatabaseTimeoutException::class);
+    Exceptions::assertReportedCount(1);
+    Exceptions::assertReported(fn (McpDatabaseBudgetExhaustedException $exhaustion): bool => $exhaustion->context()['mcp_method'] === 'tools/call'
+        && $exhaustion->context()['mcp_tool'] === 'instituta_search'
+        && $exhaustion->context()['refused_statements'] >= 1
+        && str_starts_with((string) $exhaustion->context()['first_refused_at'], 'app/'));
 
     $call()->assertOk()->assertJsonPath('result.isError', false);
+    Exceptions::assertReportedCount(1);
 });
 
 it('limits native MCP statements and restores the session for later queries', function (): void {
