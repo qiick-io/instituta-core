@@ -6,6 +6,7 @@ namespace App\Http\Middleware;
 
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Http\Responses\DatabaseUnavailableResponse;
+use App\Mcp\Servers\HttpBrainServer;
 use App\Services\Mcp\McpDatabaseBudgetService;
 use Closure;
 use Illuminate\Http\Request;
@@ -17,8 +18,6 @@ use Throwable;
 /** Sets a short database budget before authentication, discovery and tool dispatch. */
 final class LimitMcpDatabaseWorkMiddleware
 {
-    private const string PROTOCOL_NAME_PATTERN = '/\A[A-Za-z0-9_\/.-]{1,64}\z/';
-
     /** @param Closure(Request): Response $next */
     public function handle(Request $request, Closure $next): Response
     {
@@ -55,17 +54,21 @@ final class LimitMcpDatabaseWorkMiddleware
             $request->attributes->remove(McpDatabaseBudgetService::REQUEST_ATTRIBUTE);
             $request->attributes->remove(DatabaseUnavailableResponse::MCP_ATTRIBUTE);
             $budget->restore();
-            $exhaustion = $budget->exhaustion(self::protocolName($request->input('method')), self::protocolName($request->input('params.name')));
-            if ($exhaustion !== null) {
-                report($exhaustion);
-            }
+            self::reportExhaustion($budget, $request);
         }
     }
 
-    /** Client input reaches the report only when it looks like a method or tool name. */
-    private static function protocolName(mixed $name): ?string
+    /** The summary is diagnostics: a failing reporter must not replace the response or an exception in flight. */
+    private static function reportExhaustion(McpDatabaseBudgetService $budget, Request $request): void
     {
-        return is_string($name) && preg_match(self::PROTOCOL_NAME_PATTERN, $name) === 1 ? $name : null;
+        try {
+            $exhaustion = $budget->exhaustion(...HttpBrainServer::reportLabels($request->input('method'), $request->input('params.name')));
+            if ($exhaustion !== null) {
+                report($exhaustion);
+            }
+        } catch (Throwable) {
+            // Nothing else can carry the report when the reporter itself fails.
+        }
     }
 
     private function timeoutResponse(Request $request): Response

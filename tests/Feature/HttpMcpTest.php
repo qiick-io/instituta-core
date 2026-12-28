@@ -48,6 +48,7 @@ use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainRequestScopeService;
 use App\Services\Mcp\McpDatabaseBudgetService;
 use App\Services\SourceSyncService;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
@@ -62,6 +63,7 @@ use Laravel\Mcp\Enums\ProtocolVersion;
 use Laravel\Mcp\Exceptions\JsonRpcException;
 use Laravel\Mcp\Facades\Mcp;
 use Qiick\Access\Resources\WriteResourceGrantAction;
+use RuntimeException;
 use Tests\Support\ExpectedFailureTestServer;
 use Tests\Support\McpOutputSchemaAssertions;
 
@@ -1002,6 +1004,76 @@ it('stops starting database statements at the ten-second MCP window', function (
 
     $call()->assertOk()->assertJsonPath('result.isError', false);
     Exceptions::assertReportedCount(1);
+});
+
+/** Moves the MCP budget clock past its window just before the first statement that starts with the prefix. */
+function exhaustMcpBudgetBefore(string $statementPrefix): void
+{
+    $connection = DB::connection();
+    if (! in_array($connection->getDriverName(), ['mysql', 'pgsql'], true)) {
+        test()->markTestSkipped('This regression needs an engine with the MCP database budget enabled.');
+    }
+
+    $elapsedNanoseconds = 0;
+    app()->bind(McpDatabaseBudgetService::class, static function () use (&$elapsedNanoseconds): McpDatabaseBudgetService {
+        return new McpDatabaseBudgetService(static function () use (&$elapsedNanoseconds): int {
+            return $elapsedNanoseconds;
+        });
+    });
+    // Registered before the budget's own listener, so the budget sees the moved clock for this statement.
+    $connection->beforeExecuting(static function (string $query) use ($statementPrefix, &$elapsedNanoseconds): void {
+        if (str_starts_with($query, $statementPrefix)) {
+            $elapsedNanoseconds = 10_000_000_000;
+        }
+    });
+}
+
+it('reports several refused statements of one request once, at the first refused call site', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $grammar = DB::connection()->getQueryGrammar();
+    // The key usage update swallows its refusal, so the request goes on and is refused again.
+    exhaustMcpBudgetBefore('update '.$grammar->wrapTable('api_keys').' set ');
+    Exceptions::fake();
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword']])
+        ->assertJsonPath('result.content.0.text', McpDatabaseTimeoutException::clientMessage());
+
+    Exceptions::assertNotReported(McpDatabaseTimeoutException::class);
+    Exceptions::assertReportedCount(1);
+    Exceptions::assertReported(fn (McpDatabaseBudgetExhaustedException $exhaustion): bool => $exhaustion->context()['refused_statements'] === 2
+        && str_starts_with((string) $exhaustion->context()['first_refused_at'], 'app/Actions/TouchApiKeyUsageAction.php:'));
+});
+
+it('reports only known MCP method and tool names when the budget runs out', function (string $method, string $tool, string $expectedMethod, ?string $expectedTool): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $grammar = DB::connection()->getQueryGrammar();
+    // Authentication updates the key before any method or tool runs.
+    exhaustMcpBudgetBefore('update '.$grammar->wrapTable('api_keys').' set ');
+    Exceptions::fake();
+
+    mcpHttpCall($seed['plain'], $method, ['name' => $tool, 'arguments' => ['q' => '...']]);
+
+    Exceptions::assertReported(fn (McpDatabaseBudgetExhaustedException $exhaustion): bool => $exhaustion->context()['mcp_method'] === $expectedMethod
+        && $exhaustion->context()['mcp_tool'] === $expectedTool);
+})->with([
+    'registered tool' => ['tools/call', 'instituta_context', 'tools/call', 'instituta_context'],
+    'token-shaped tool' => ['tools/call', 'sk_live_0123456789abcdef', 'tools/call', 'unknown'],
+    'unknown method' => ['secret/0123456789abcdef', 'instituta_context', 'unknown', null],
+]);
+
+it('keeps the MCP response when the budget summary cannot be reported', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $grammar = DB::connection()->getQueryGrammar();
+    exhaustMcpBudgetBefore('select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ');
+    app(ExceptionHandler::class)->reportable(static function (McpDatabaseBudgetExhaustedException $exhaustion): never {
+        throw new RuntimeException('The exception monitor is unavailable.');
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword']])
+        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
 });
 
 it('limits native MCP statements and restores the session for later queries', function (): void {

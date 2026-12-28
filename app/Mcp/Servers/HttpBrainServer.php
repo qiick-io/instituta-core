@@ -62,6 +62,7 @@ use Laravel\Mcp\Transport\JsonRpcRequest;
 use Laravel\Mcp\Transport\JsonRpcResponse;
 use LogicException;
 use PDOException;
+use ReflectionClass;
 use RuntimeException;
 use Throwable;
 
@@ -73,6 +74,8 @@ use Throwable;
  */
 class HttpBrainServer extends Server
 {
+    private const string UNKNOWN_REPORT_LABEL = 'unknown';
+
     /** Request attribute of a tool that answers with a question for the client instead of its result. */
     public const string INPUT_REQUIRED = 'instituta.mcp_input_required';
 
@@ -176,6 +179,32 @@ class HttpBrainServer extends Server
             new InstitutaAreaSkill('rules', $brain),
             new InstitutaAreaSkill('style', $brain),
         ];
+    }
+
+    /**
+     * The method and tool of a request as this server registers them, for reports that run before
+     * dispatch. Anything else is client input and becomes "unknown"; a tool needs tools/call.
+     *
+     * @return array{string|null, string|null}
+     */
+    public static function reportLabels(mixed $method, mixed $tool): array
+    {
+        $defaults = (new ReflectionClass(static::class))->getDefaultProperties();
+        $methods = is_array($defaults['methods'] ?? null) ? $defaults['methods'] : [];
+        $toolClasses = is_array($defaults['tools'] ?? null) ? $defaults['tools'] : [];
+        if ($method === null) {
+            return [null, null];
+        }
+        if (! is_string($method) || ! array_key_exists($method, $methods)) {
+            return [self::UNKNOWN_REPORT_LABEL, null];
+        }
+        if ($method !== 'tools/call') {
+            return [$method, null];
+        }
+
+        $toolNames = array_map(static fn (string $toolClass): string => app($toolClass)->name(), array_filter($toolClasses, is_string(...)));
+
+        return [$method, is_string($tool) && in_array($tool, $toolNames, true) ? $tool : self::UNKNOWN_REPORT_LABEL];
     }
 
     /**
