@@ -74,6 +74,8 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **The agent does not receive lessons.** Check that **Show approved lessons to agents** is not switched off for the product. With a key for the organisation or a client, name exactly one product in your request, or ask the agent to send its `product_id`. The key also has to be able to read the task record behind the lesson. When none arrive, `lessons_reason` in the answer of `instituta_context` says why. `none_published` tells a product connection with unrestricted read access that the product snapshot has no approved lessons. `none_matched` also covers lessons the connection cannot read, or that its session already received.
 
+For a specific step or error, the agent can send a short `lesson_focus` with the same task and session. The focus can match an approved lesson on its own, even when the broader task covers a different subject.
+
 **The agent does not know a field that the documentation describes.** Many apps read the list of tools once, when they connect or start a session. After an upgrade of Instituta, reconnect the app or start a new session. For example, an agent that started before the upgrade does not see `product_id` on `instituta_propose` and saves a task record for the whole organisation.
 
 **The agent cannot select a product.** An agent can select only products inside the scope of its key: all of them for the organisation, those of one client, or a single product. Sharing a source gives other clients its content, not access to the products of its client. Create a key, or connect the app again, with the organisation or the right client selected.

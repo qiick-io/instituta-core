@@ -162,9 +162,11 @@ final readonly class AgentLessonRecallService
 
             $trigger = array_slice(array_values(array_diff(self::subjectStems($lesson->situation), $ignored)), 0, self::MAX_TRIGGER_TERMS);
             $matches = count(array_intersect($trigger, $terms));
-            // A short task cannot repeat a third of a long situation, so the shorter text sets the share.
-            if ($matches >= self::MIN_MATCHED_TERMS && $matches >= min(count($trigger), count($terms)) * self::MIN_COVERAGE) {
-                $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => [count(array_intersect($trigger, $focusTerms)), $matches]];
+            $focusMatches = count(array_intersect($trigger, $focusTerms));
+            // A long task must not dilute a relevant short focus. The combined match still covers steps that rely on the task for their subject.
+            if (self::hasSufficientOverlap($focusMatches, count($trigger), count($focusTerms))
+                || self::hasSufficientOverlap($matches, count($trigger), count($terms))) {
+                $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => [$focusMatches, $matches]];
             }
         }
         usort($ranked, static fn (array $left, array $right): int => ($right['score'] <=> $left['score']) ?: strcmp($left['lesson']->id, $right['lesson']->id));
@@ -209,6 +211,12 @@ final readonly class AgentLessonRecallService
         }
 
         return $hasMatch ? AgentLessonRecallReasonEnum::BudgetUsed : AgentLessonRecallReasonEnum::NoneMatched;
+    }
+
+    /** A short input cannot repeat a third of a long situation, so the shorter text sets the share. */
+    private static function hasSufficientOverlap(int $matches, int $triggerTermCount, int $inputTermCount): bool
+    {
+        return $matches >= self::MIN_MATCHED_TERMS && $matches >= min($triggerTermCount, $inputTermCount) * self::MIN_COVERAGE;
     }
 
     /** A restricted view cannot use an empty match to infer that a hidden lesson exists. */

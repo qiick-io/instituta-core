@@ -311,6 +311,37 @@ it('withholds a lesson from a broader key that cannot read its task record', fun
         ->and(broadContext($allowed, ['product_id' => $this->alpha->id])['lessons'])->not->toBeEmpty();
 });
 
+it('recalls a matching short focus during a longer coding task within the lesson audience', function (): void {
+    $record = broadRecord($this->alpha);
+    $proposalId = broadTool($this->wide, 'instituta_propose', broadLesson($record, [
+        'product_id' => $this->alpha->id,
+        'situation' => 'A merge conflict arose in the generated permission catalogue after two branches changed overlapping policy entries during a shared dependency upgrade.',
+        'what_happened' => 'Resolving the generated file by hand dropped a permission from one branch.',
+        'takeaway' => 'Resolve the permission declarations first and regenerate the catalogue from both branches.',
+    ]))['structuredContent']['id'];
+    $lesson = AgentLesson::query()->where('proposal_id', $proposalId)->sole();
+    broadApprove($this->owner, $lesson);
+    expect(Proposal::query()->findOrFail($proposalId)->status->value)->toBe('accepted');
+
+    $task = [
+        'q' => 'Add keyboard navigation to dashboard widgets and verify focus order, responsive layouts, and screen reader announcements.',
+        'product_id' => $this->alpha->id,
+        'activity_type' => 'coding',
+        'budget' => 8000,
+    ];
+    $initial = broadContext($this->wide, [...$task, 'lesson_focus' => 'Catalogue export formatting']);
+    expect($initial)->toMatchArray(['lessons' => [], 'lessons_reason' => 'none_matched']);
+
+    $step = [...$task, 'lesson_focus' => 'Merge conflicts'];
+    $limited = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons']);
+    expect(broadContext($limited, $step))->toMatchArray(['lessons' => [], 'lessons_reason' => 'none_matched']);
+
+    $followUp = broadContext($this->wide, [...$step, 'session' => $initial['session']]);
+    expect($followUp['session'])->toBe($initial['session'])
+        ->and(array_column($followUp['lessons'], 'lesson_id'))->toBe([$lesson->id]);
+    $this->assertDatabaseCount('agent_lesson_deliveries', 1);
+});
+
 it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {
     $lesson = broadPublished($this->alpha);
     $client = broadKey(ScopeTypeEnum::Company, $this->client->id);
