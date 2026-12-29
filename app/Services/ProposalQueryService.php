@@ -9,6 +9,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Database\StablePaginationScope;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
@@ -129,7 +130,7 @@ final class ProposalQueryService
      * @param  list<string>|null  $entryIds  Only these entries, for a filter the database cannot apply.
      * @return CursorPaginator<int, array<string, mixed>>
      */
-    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = '', ?array $entryIds = null, ?bool $isLesson = null): CursorPaginator
+    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = '', ?array $entryIds = null, ?bool $isLesson = null, ?GapReportStatusEnum $gapStatus = null): CursorPaginator
     {
         $filter = static fn (Builder $entries): Builder => $entries
             ->when($isLesson !== null, static fn (Builder $entries) => $entries->whereLike('path', AgentLessonService::PATH_PREFIX.'%', not: $isLesson === false))
@@ -143,11 +144,11 @@ final class ProposalQueryService
         }
 
         $cursor = $this->usableCursor(CursorPaginator::resolveCurrentCursor());
-        $rows = $this->rowsBeside($perimeter, $queries, $cursor);
+        $rows = $this->rowsBeside($perimeter, $queries, $cursor, $gapStatus, $search);
         if ($cursor !== null && $rows === []) {
             // Everything on this page has been decided since. The newest entries are more use than an empty list.
             $cursor = null;
-            $rows = $this->rowsBeside($perimeter, $queries, null);
+            $rows = $this->rowsBeside($perimeter, $queries, null, $gapStatus, $search);
         }
 
         return (new CursorPaginator($rows, self::UI_PAGE_SIZE, $cursor, [
@@ -186,10 +187,13 @@ final class ProposalQueryService
      * @param  list<Builder<Proposal>>  $queries  Each gives its own page, and the page of the list is the first part of both.
      * @return list<array<string, mixed>>
      */
-    private function rowsBeside(PerimeterData $perimeter, array $queries, ?Cursor $cursor): array
+    private function rowsBeside(PerimeterData $perimeter, array $queries, ?Cursor $cursor, ?GapReportStatusEnum $gapStatus, string $search): array
     {
         $isForward = $cursor === null || $cursor->pointsToNextItems();
         $rows = array_merge(...array_map(fn (Builder $query): array => $this->rowsOf($perimeter, clone $query, $cursor, $isForward), $queries));
+        if ($gapStatus !== null) {
+            $rows = array_merge($rows, app(GapReportQueryService::class)->rowsBesideForUi($perimeter, $gapStatus, $search, $cursor, $isForward, self::UI_PAGE_SIZE + 1));
+        }
         usort($rows, static fn (array $first, array $second): int => ($isForward ? -1 : 1) * ([$first['created_at'], $first['id']] <=> [$second['created_at'], $second['id']]));
 
         return array_slice($rows, 0, self::UI_PAGE_SIZE + 1);

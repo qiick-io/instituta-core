@@ -7,12 +7,16 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Enums\GapReportKindEnum;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\AgentLesson;
 use App\Models\Company;
+use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\Organisation;
+use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
@@ -25,6 +29,28 @@ use Tests\Support\LessonEvidenceFixture;
 
 require_once __DIR__.'/BrowserIdentityConfirmation.php';
 require_once __DIR__.'/../Support/gap-review-helpers.php';
+
+it('keeps focus visible on the narrow review tab strip', function (): void {
+    $organisation = Organisation::factory()->create();
+    $owner = User::factory()->create(['locale' => 'en']);
+    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $this->actingAs($owner);
+
+    visit(route('review.proposals.index', absolute: false))->resize(320, 800)
+        ->keys('[role="tab"]:has-text("All")', 'End')
+        ->keys('[role="tab"]:has-text("Gaps")', 'Enter')
+        ->assertQueryStringHas('kind', 'gap')
+        ->waitForText('Gaps0')
+        ->assertScript(<<<'JS'
+            async function () {
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                const tab = document.activeElement;
+                const strip = tab.closest('[data-slot="tabs"]');
+                return tab.getAttribute('aria-selected') === 'true' && strip !== null
+                    && tab.getBoundingClientRect().right <= strip.getBoundingClientRect().right;
+            }
+            JS);
+});
 
 it('selects lessons and proposals and confirms them once, all selected at first', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);
@@ -45,15 +71,76 @@ it('selects lessons and proposals and confirms them once, all selected at first'
     ]), ['Include the eligibility condition.', 'Name the deadline.', 'Quote the order number.']);
     app('request')->attributes->remove('instituta.api_key');
 
+    $reporter = Principal::factory()->for($this->organisation)->create();
+    GapReport::query()->create([
+        'organisation_id' => $this->organisation->id,
+        'company_id' => $product->company_id,
+        'product_id' => $product->id,
+        'scope_type' => ScopeTypeEnum::Product,
+        'scope_id' => $product->id,
+        'kind' => GapReportKindEnum::Missing,
+        'status' => GapReportStatusEnum::Open,
+        'summary' => 'Holiday hours are missing',
+        'reported_by_principal_id' => $reporter->id,
+    ]);
+
     $code = browserAuthenticatorCode($this->owner);
     $this->actingAs($this->owner)->withSession([SessionPerimeterService::SESSION_SCOPE_TYPE => 'product', SessionPerimeterService::SESSION_SCOPE_ID => $product->id]);
 
     // The type filter shows lessons only.
-    visit(route('review.proposals.index', ['type' => 'lesson'], absolute: false))->waitForText('agent-lessons/')->assertDontSee('Opening hours')->assertCount('[data-slot="table-body"] > tr', 3);
+    visit(route('review.proposals.index', ['type' => 'lesson'], absolute: false))->waitForText('Include the eligibility condition.')->assertDontSee('Opening hours')->assertCount('[data-slot="table-body"] > tr', 3);
+    visit(route('review.proposals.index', ['risk' => 'high'], absolute: false))
+        ->assertSee('The risk filter hides gaps.')
+        ->assertDontSee('Holiday hours are missing');
 
     $pending = visit(route('review.proposals.index', absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
-    $page->waitForText('Opening hours')->assertCount('[data-slot="table-body"] > tr', 4)
+    $page->waitForText('Opening hours')->assertCount('[data-slot="table-body"] > tr', 5)
+        ->assertSee('Holiday hours are missing')
+        ->assertSeeIn('[role="tab"]:has-text("All")', '5')
+        ->assertSeeIn('[role="tab"]:has-text("Proposals")', '1')
+        ->assertSeeIn('[role="tab"]:has-text("Lessons")', '3')
+        ->assertSeeIn('[role="tab"]:has-text("Gaps")', '1')
+        ->click('[role="tab"]:has-text("Proposals")')
+        ->assertQueryStringHas('kind', 'proposal')
+        ->assertCount('[data-slot="table-body"] > tr', 1)
+        ->click('[role="tab"]:has-text("Gaps")')
+        ->assertQueryStringHas('kind', 'gap')
+        ->assertSee('Holiday hours are missing')
+        ->assertCount('[data-slot="table-body"] > tr', 1)
+        ->keys('[role="tab"]:has-text("Lessons")', 'Enter')
+        ->assertQueryStringHas('kind', 'lesson')
+        ->assertAttribute('[role="tab"]:has-text("Lessons")', 'aria-selected', 'true')
+        ->assertScript('document.activeElement?.matches(\'[role="tab"][aria-selected="true"]\') === true')
+        ->assertSee('Review lesson drafts before agents can recall them.')
+        ->assertPresent('input[placeholder="Search lessons…"]')
+        ->assertSeeIn('[data-slot="table-header"]', 'Product')
+        ->assertDontSeeIn('[data-slot="table-header"]', 'Path')
+        ->assertDontSeeIn('[data-slot="table-header"]', 'Action')
+        ->assertDontSeeIn('[data-slot="table-header"]', 'Risk')
+        ->assertDontSee('Native publishing')
+        ->assertCount('[data-slot="filter-bar"]', 1)
+        ->assertCount('[data-slot="table-body"] > tr', 3)
+        ->assertDontSee('Opening hours')
+        ->assertDontSee('Holiday hours are missing')
+        ->assertNoAccessibilityIssues()
+        ->screenshot(filename: 'review-lessons-'.$scheme)
+        ->back()
+        ->assertQueryStringHas('kind', 'gap')
+        ->assertAttribute('[role="tab"]:has-text("Gaps")', 'aria-selected', 'true')
+        ->click('[role="tab"]:has-text("All")')
+        ->assertQueryStringMissing('kind')
+        ->fill('input[placeholder="Search review items…"]', 'hours')
+        ->assertQueryStringHas('search', 'hours')
+        ->click('[role="tab"]:has-text("Proposals")')
+        ->assertQueryStringHas('kind', 'proposal')
+        ->assertQueryStringHas('search', 'hours')
+        ->back()
+        ->assertQueryStringMissing('kind')
+        ->assertQueryStringHas('search', 'hours')
+        ->fill('input[placeholder="Search review items…"]', '')
+        ->assertQueryStringMissing('search')
+        ->assertCount('[data-slot="table-body"] > tr', 5)
         ->click('thead button[role="checkbox"]')
         ->assertCount('[data-test^="bulk-"][data-slot="button"] > svg', 2)
         ->assertNoAccessibilityIssues()

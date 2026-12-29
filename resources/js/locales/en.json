@@ -2019,6 +2019,9 @@
             "newNoteDescription": "The note is saved in the native store of {{destination}}, through its publishing rule.",
             "evidenceOnly": "Markdown. Headings become sections agents can cite. Agents use the note as Evidence only until someone with trust permission changes it.",
             "save": "Save note"
+        },
+        "lessons": {
+            "searchPlaceholder": "Search lessons…"
         }
     },
     "activity": {
@@ -2394,8 +2397,8 @@
             "filteredDescription": "Try a different search or clear filters."
         },
         "gaps": {
-            "title": "No gaps reported",
-            "description": "Agents report here what is missing or contradictory in the brain."
+            "title": "No gaps to review",
+            "description": "Reported gaps in this scope will appear here."
         },
         "groups": {
             "title": "No groups yet",
@@ -2409,6 +2412,14 @@
             "title": "No users yet",
             "description": "Create a user to give them access to Instituta.",
             "cta": "Create user"
+        },
+        "review": {
+            "title": "No review items",
+            "description": "New items that need review will appear here."
+        },
+        "lessons": {
+            "title": "No lesson drafts",
+            "description": "Lesson drafts submitted for review will appear here."
         }
     },
     "errors": {
@@ -2779,11 +2790,17 @@
         "title": "Review",
         "tabs": {
             "label": "Review views",
+            "all": "All",
             "proposals": "Proposals",
+            "lessons": "Lessons",
             "gaps": "Gaps"
         },
+        "allDescription": "Review proposals, lesson drafts, and reported gaps in this scope.",
         "proposalsDescription": "Changes submitted by agents and people. Native changes follow the scope’s publishing rule. Repository proposals require web review before a commit or pull request is created.",
-        "gapsDescription": "What agents found missing, contradictory, unclear or outdated in the brain. Turn a gap into a proposal, or dismiss it.",
+        "lessonsDescription": "Review lesson drafts before agents can recall them.",
+        "gapsDescription": "Review reported gaps and decide whether to turn them into proposals or dismiss them.",
+        "searchPlaceholder": "Search review items…",
+        "riskHidesGaps": "The risk filter hides gaps.",
         "decisions": {
             "title": "Confirm decisions",
             "description": "Your agent prepared these decisions from what you chose. Check each change as Instituta describes it, untick what you do not want, then confirm once with your passkey, or your password and an authenticator code.",
