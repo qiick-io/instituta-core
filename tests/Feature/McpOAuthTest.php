@@ -24,6 +24,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Inertia\Testing\AssertableInertia;
 use Laravel\Mcp\Enums\ProtocolVersion;
@@ -446,6 +447,14 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         ->and($credential->credential_kind)->toBe(CredentialKindEnum::OauthGrant->value)
         ->and($credential->metadata['oauth_sensitive_scopes'])->toBe(['brain-delete:write']);
     expect(DB::table('oauth_access_tokens')->where('api_key_id', $credential->id)->value('audience'))->toBe($resource);
+
+    $feedbackBucket = 'instituta:mcp:feedback-principal:'.$principal->id;
+    RateLimiter::increment($feedbackBucket, 3600, 120);
+    $this->postJson('/mcp', mcpOAuthCall('tools/call', [
+        'name' => 'instituta_feedback', 'arguments' => ['kind' => 'missing', 'summary' => 'The return instructions are missing.'],
+    ]), $tokenHeaders)->assertTooManyRequests()->assertHeader('Retry-After')
+        ->assertSee('This principal has reached the hourly feedback limit across credentials.');
+    RateLimiter::clear($feedbackBucket);
 
     // An app connection learns its products and limits from the same identity as an API key.
     $product = Product::factory()->for(Company::factory()->for($organisation))->create();

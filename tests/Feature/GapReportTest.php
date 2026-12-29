@@ -36,6 +36,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -171,6 +172,17 @@ it('counts duplicate MCP feedback and limits each credential independently with 
     $this->travel($retryAfter)->seconds();
     $feedback($this->headers)->assertOk()->assertJsonPath('result.structuredContent.status', 'open');
     $this->assertDatabaseCount('gap_reports', 32);
+
+    // Simulate earlier activity in the same hour without another 87 notification-producing requests.
+    RateLimiter::increment('instituta:mcp:feedback-principal:'.$this->key->principal->id, 3600, 87);
+    $feedback($this->headers)->assertOk()->assertJsonPath('result.structuredContent.status', 'open');
+    $principalRetry = 3600 - $retryAfter;
+    $feedback(['Authorization' => 'Bearer '.$second])->assertTooManyRequests()->assertHeader('Retry-After', (string) $principalRetry)
+        ->assertSee("[rate_limited] This principal has reached the hourly feedback limit across credentials. Retry in {$principalRetry} seconds.", false);
+    $this->assertDatabaseCount('gap_reports', 33);
+    $this->travel($principalRetry)->seconds();
+    $feedback(['Authorization' => 'Bearer '.$second])->assertOk()->assertJsonPath('result.structuredContent.status', 'open');
+    $this->assertDatabaseCount('gap_reports', 34);
 });
 
 it('refuses gap reports whose overview could render differently from their stored text', function (array $fields): void {

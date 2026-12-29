@@ -47,6 +47,10 @@ class InstitutaFeedbackTool extends Tool
 
     private const int REPORT_WINDOW_SECONDS = 300;
 
+    private const int REPORTS_PER_PRINCIPAL_HOUR = 120;
+
+    private const int PRINCIPAL_WINDOW_SECONDS = 3600;
+
     public function __construct(
         private readonly HttpBrainContext $brain,
         private readonly ReportGapAction $report = new ReportGapAction,
@@ -85,11 +89,19 @@ class InstitutaFeedbackTool extends Tool
     public function handle(Request $request): Response|ResponseFactory
     {
         try {
-            app(McpActingCredentialService::class)->hitLimit(
+            $limiter = app(McpActingCredentialService::class);
+            $limiter->hitLimit(
                 'instituta:mcp:feedback:'.$this->brain->apiKey()->id,
                 self::REPORTS_PER_WINDOW,
                 'This credential has reached the feedback limit.',
                 self::REPORT_WINDOW_SECONDS,
+            );
+            // The same principal can connect through several API keys and OAuth grants.
+            $limiter->hitLimit(
+                'instituta:mcp:feedback-principal:'.$this->brain->perimeter()->principalId,
+                self::REPORTS_PER_PRINCIPAL_HOUR,
+                'This principal has reached the hourly feedback limit across credentials.',
+                self::PRINCIPAL_WINDOW_SECONDS,
             );
         } catch (ContractRateLimitedException $exception) {
             request()->attributes->set(ContractRateLimitedException::REQUEST_ATTRIBUTE, $exception->retryAfter);

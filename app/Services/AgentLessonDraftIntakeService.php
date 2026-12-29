@@ -35,6 +35,8 @@ final readonly class AgentLessonDraftIntakeService
 {
     public const int MAX_OCCURRENCES = 100;
 
+    public const int MAX_PUBLISHED_FOLLOW_UPS = 25;
+
     /** The case result of a submission counted as a repeat of an approved lesson. */
     public const string REPEAT_COUNTED = 'repeat_counted';
 
@@ -370,7 +372,8 @@ final readonly class AgentLessonDraftIntakeService
         if ((clone $occurrences)->where('task_item_id', $taskItemId)->exists()) {
             return 'already_recorded';
         }
-        if ($occurrences->count() >= self::MAX_OCCURRENCES) {
+        $limit = $isFollowUp ? self::MAX_PUBLISHED_FOLLOW_UPS : self::MAX_OCCURRENCES;
+        if ((clone $occurrences)->where('is_follow_up', $isFollowUp)->count() >= $limit) {
             return 'at_capacity';
         }
 

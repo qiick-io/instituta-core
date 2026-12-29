@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Data;
 
+use App\Brain\Scanners\SecretPiiScanner;
 use App\Brain\Support\TokenEstimator;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
@@ -165,10 +166,13 @@ final readonly class AgentLessonData
         $allowed = array_filter(array_keys($rules), static fn (string $field): bool => ! str_contains($field, '.'));
         $unexpected = array_diff(array_keys($input), $allowed);
         if ($unexpected !== []) {
-            $documentFields = array_intersect(['action', 'stable_key', 'path', 'type', 'trust', 'severity', 'summary', 'area', 'body', 'source_id', 'target', 'documents', 'base_revision_id', 'restore_revision_id', 'base_content_hash', 'section_anchor', 'frontmatter', 'base_section_hash'], $unexpected);
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, $documentFields === []
-                ? 'Remove unrecognised fields. A lesson accepts only these fields: '.implode(', ', [...$allowed, 'product_id', 'signal', 'occurrence_ref', 'session']).'.'
-                : 'Remove '.implode(', ', $documentFields).' from a lesson submission.');
+            $scanner = app(SecretPiiScanner::class);
+            // A malformed property name can itself contain pasted text or a credential.
+            $names = array_map(static fn (string $field, int $position): string => preg_match('/\A[A-Za-z_][A-Za-z0-9_.-]{0,63}\z/', $field) === 1 && $scanner->skipReasonForContent($field) === null
+                ? $field : 'field #'.($position + 1), $unexpected, array_keys($unexpected));
+
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Remove '.implode(', ', $names).' from a lesson submission. '
+                .'A lesson accepts only these fields: '.implode(', ', [...$allowed, 'product_id', 'signal', 'occurrence_ref', 'session']).'.');
         }
         if ($validator->fails()) {
             // Only rules and field names reach the message, never the submitted text.
