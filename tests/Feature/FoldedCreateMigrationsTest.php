@@ -47,6 +47,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_29_120000_add_confirmation_to_review_decision_sets.php',
         '2026_12_29_130000_add_processing_attempts_to_review_decision_entries.php',
         '2026_12_29_210000_add_bulk_gap_resolutions.php',
+        '2026_12_30_080000_add_context_defaults_to_agent_sessions.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -65,6 +66,7 @@ it('creates folded columns on a fresh migrate', function (): void {
 
     expect(Schema::hasColumn('agent_conversation_contexts', 'metadata'))->toBeTrue();
     expect(Schema::hasColumn('agent_lesson_occurrences', 'is_follow_up'))->toBeTrue();
+    expect(Schema::hasColumns('agent_sessions', ['context_product_id', 'context_activity_type']))->toBeTrue();
     foreach (['sources', 'items', 'item_revisions', 'item_changes', 'item_aliases'] as $table) {
         expect(Schema::hasColumn($table, 'personal_data_consent_id'))->toBeTrue();
     }

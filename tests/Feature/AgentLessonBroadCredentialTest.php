@@ -112,9 +112,11 @@ function broadApprove(User $user, AgentLesson $lesson): void
 }
 
 /** A lesson that the only owner approved. */
-function broadPublished(Product $product): AgentLesson
+/** @param array<string, mixed> $fields */
+function broadPublished(Product $product, array $fields = [], string $path = 'tasks/record.md'): AgentLesson
 {
-    $id = broadTool(test()->wide, 'instituta_propose', broadLesson(broadRecord($product), ['product_id' => $product->id]))['structuredContent']['id'];
+    $record = broadRecord($product, $path);
+    $id = broadTool(test()->wide, 'instituta_propose', broadLesson($record, ['product_id' => $product->id, ...$fields]))['structuredContent']['id'];
     $lesson = AgentLesson::query()->where('proposal_id', $id)->sole();
     broadApprove(test()->owner, $lesson);
     expect(Proposal::query()->findOrFail($id)->status->value)->toBe('accepted');
@@ -312,6 +314,33 @@ it('withholds a lesson from a broader key that cannot read its task record', fun
         ->and(broadContext($allowed, ['product_id' => $this->alpha->id])['lessons'])->not->toBeEmpty();
 });
 
+it('remembers the original product and activity for context follow-ups', function (bool $isLegacySession): void {
+    $coding = broadPublished($this->alpha);
+    $support = broadPublished($this->alpha, ['activity_type' => 'support'], 'tasks/support-record.md');
+    $other = broadPublished($this->beta);
+    $key = broadKey(ScopeTypeEnum::Company, $this->client->id);
+    $task = ['q' => 'Plan dashboard keyboard navigation', 'product_id' => $this->alpha->id, 'activity_type' => 'coding'];
+    $initial = broadContext($key, $task);
+    expect($initial['lessons'])->toBe([]);
+    $this->assertDatabaseHas('agent_sessions', [
+        'id' => $initial['session'], 'context_product_id' => $this->alpha->id, 'context_activity_type' => 'coding',
+    ]);
+    if ($isLegacySession) {
+        DB::table('agent_sessions')->where('id', $initial['session'])->update(['context_product_id' => null, 'context_activity_type' => null]);
+    }
+
+    $followUp = ['q' => $task['q'], 'session' => $initial['session'], 'lesson_focus' => 'Shared query', 'budget' => 8000];
+    expect(broadTool($key, 'instituta_context', [...$followUp, 'product_id' => $this->gamma->id])['content'][0]['text'])->toContain('[validation_failed]');
+    expect(array_column(broadContext($key, [...$followUp, 'product_id' => $this->beta->id])['lessons'], 'lesson_id'))->toBe([$other->id]);
+
+    $answer = broadContext($key, $followUp);
+    expect($answer['session'])->toBe($initial['session'])
+        ->and($answer['product_id'])->toBe($this->alpha->id)
+        ->and(array_column($answer['lessons'], 'lesson_id'))->toBe([$coding->id]);
+    expect(array_column(broadContext($key, [...$followUp, 'activity_type' => 'support'])['lessons'], 'lesson_id'))->toBe([$support->id]);
+    expect(broadContext($key, $followUp)['lessons'])->toBe([]);
+})->with(['stored defaults' => false, 'opening audit fallback' => true]);
+
 it('explains empty recall to broader credentials within their access', function (): void {
     $keys = [];
     foreach ([ScopeTypeEnum::Organisation, ScopeTypeEnum::Company] as $scopeType) {
@@ -407,10 +436,14 @@ it('evaluates coding recall across products and audiences', function (string $fi
             'organisation' => $this->wide,
             'limited' => $limited,
         };
-        $answer = broadContext($key, [
-            'q' => $call['task'], 'lesson_focus' => $call['focus'] ?? null, 'product_id' => $products[$call['product']]->id,
-            'activity_type' => $call['activity_type'] ?? 'coding', 'budget' => 8000,
-        ]);
+        $task = ['q' => $call['task'], 'product_id' => $products[$call['product']]->id, 'activity_type' => $call['activity_type'] ?? 'coding', 'budget' => 8000];
+        $request = [...$task, 'lesson_focus' => $call['focus'] ?? null];
+        if ($call['is_follow_up'] ?? false) {
+            $initial = broadContext($key, $task);
+            expect($initial['lessons'])->toBe([]);
+            $request = ['q' => $call['task'], 'session' => $initial['session'], 'lesson_focus' => $call['focus'], 'budget' => 8000];
+        }
+        $answer = broadContext($key, $request);
         $lesson = isset($call['expected']) ? $approved[$call['expected']] : null;
         $actual = array_column($answer['lessons'], 'lesson_id');
         if ($lesson !== null) {
@@ -439,7 +472,7 @@ it('evaluates coding recall across products and audiences', function (string $fi
     expect($recalled >= $minimumRecall)->toBeTrue($summary);
     expect($negativeFalsePositives)->toBe([], $summary);
 })->with([
-    'original' => ['lesson-recall-coding.yaml', 25, 18],
+    'original' => ['lesson-recall-coding.yaml', 26, 19],
     'independent review' => ['lesson-recall-review.yaml', 40, 28],
 ]);
 

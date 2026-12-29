@@ -16,6 +16,7 @@ use App\Mcp\Support\HttpBrainContext;
 use App\Services\BrainResolvedService;
 use App\Services\IndexedContractService;
 use App\Services\Mcp\McpAgentBriefingService;
+use App\Services\VaultSnapshotService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -50,10 +51,10 @@ class InstitutaContextTool extends Tool
             ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('The task or question, in words. Required if query is omitted.'),
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
-            'product_id' => $schema->string()->description('Product UUID from instituta://me. Send it when this connection covers more than one product: approved lessons and lesson duties belong to one product.')->nullable(),
+            'product_id' => $schema->string()->description('Product UUID from instituta://me. Send it when starting work with a connection that covers more than one product. A follow-up defaults to the product that opened its session.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'budget' => $schema->integer()->description('Token budget for the whole answer (default 4000, 500 to 16000)')->nullable(),
-            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity.')->nullable(),
+            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity. A follow-up defaults to the activity that opened its session.')->nullable(),
             'lesson_focus' => $schema->string()->description('Short description of a step or failure for lesson matching only. Omit secrets and personal details.')->nullable(),
         ];
     }
@@ -168,7 +169,8 @@ class InstitutaContextTool extends Tool
 
             return $this->brain->readSnapshot($request, function ($snapshot) use ($isTaskStart, $query, $productId, $area, $budget, $activity, $focus): array {
                 $perimeter = $this->brain->perimeter();
-                $selectedId = $this->brain->contract()->productIdForSelector($perimeter, $productId);
+                $defaults = VaultSnapshotService::contextDefaults();
+                $selectedId = $this->brain->contract()->productIdForSelector($perimeter, $productId ?? $defaults?->productId);
                 $lessonProductId = $selectedId ?? $this->namedProductId($perimeter, $query);
 
                 $briefing = $isTaskStart ? $this->briefing->forTask($perimeter, $this->brain->apiKey(), $lessonProductId) : [];
@@ -182,10 +184,10 @@ class InstitutaContextTool extends Tool
                     is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
                     $snapshot,
                     embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
-                    lessonRecall: new AgentLessonRecallData($activity, $focus, $lessonProductId),
+                    lessonRecall: new AgentLessonRecallData($activity ?? $defaults?->activity, $focus, $lessonProductId),
                     reservedTokens: $briefing === [] ? 0 : IndexedContractService::responseTokens($briefing),
                 ));
-            });
+            }, shouldLoadContextDefaults: true);
         } catch (McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {

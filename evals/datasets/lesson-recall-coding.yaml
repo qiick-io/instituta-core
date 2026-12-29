@@ -167,3 +167,9 @@ calls:
 
             Lessons in daily work (coding)
             Start with instituta_context. Before a consequential step such as running a database schema migration, resolving merge conflicts in controller actions, preparing a release, changing a security setting or investigating a failed CI check, send a short lesson_focus. Report useful recalls, how you applied the lesson and what happened. When a reviewer finds a problem or a failed check returns, propose one approved lesson with a suitable task record.
+    session-follow-up:
+        product: instituta
+        task: Document navigation shortcut labels for the admin panel.
+        focus: Migration
+        expected: migration
+        is_follow_up: true

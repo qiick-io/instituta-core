@@ -403,9 +403,15 @@ final class IndexedContractService
             $lessons = AgentLessonRecallReasonEnum::NoneMatched;
         }
         $remainingLessonTokens = $lessonRoom($payload);
+        $activity = $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity;
         if ($vault !== null) {
             $payload['snapshot'] = $vault->label;
-            $session = $apiKey === null ? null : ($session ?? $this->snapshots()->mint($perimeter, $apiKey, $vault));
+            $shouldRememberContext = $lessonRecall !== null && ! $isActionCheck;
+            $session = $apiKey === null ? null : ($session ?? $this->snapshots()->mint(
+                $perimeter, $apiKey, $vault,
+                contextProductId: $shouldRememberContext ? $usage->targetProductId : null,
+                contextActivity: $shouldRememberContext ? $activity : null,
+            ));
             $payload['session'] = $session;
         }
 
@@ -413,7 +419,7 @@ final class IndexedContractService
         $this->audit->recordRead(
             $isActionCheck ? 'instituta_check' : 'instituta_context', $perimeter, $apiKey, array_keys($usage->sections ?? []), $payload['token_estimate'],
             $usage->forTask(
-                $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity,
+                $activity,
                 $session,
                 // A freeze or a newer snapshot can replace the supplied session.
                 isTaskStart: $suppliedSession === null || $session !== $suppliedSession,
