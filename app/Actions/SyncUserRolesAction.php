@@ -47,6 +47,12 @@ class SyncUserRolesAction
             static fn (string $role): bool => $role !== RoleEnum::SuperAdmin->value,
         ));
 
+        if ($wantsSuperAdmin && $organisationRoles !== []) {
+            throw ValidationException::withMessages([
+                'roles' => __('Select super-admin on its own.'),
+            ]);
+        }
+
         if ($organisationRoles !== [] && ($organisationId === null || $organisationId === '')) {
             throw ValidationException::withMessages([
                 'roles' => __('Organisation-scoped roles require an organisation context when teams are enabled.'),

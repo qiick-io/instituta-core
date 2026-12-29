@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Actions\GrantOrganisationAccessAction;
+use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Enums\RoleEnum;
 use App\Models\Company;
 use App\Models\Organisation;
@@ -88,6 +90,67 @@ it('shows unavailable for unknown and already-used tokens alike', function (): v
     $used->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('auth/accept-invitation')
         ->where('invitation.state', 'unavailable'));
+});
+
+it('refuses to create an invitation that mixes super-admin with another role', function (): void {
+    Notification::fake();
+    $organisation = Organisation::factory()->create();
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+    app(GrantOrganisationAccessAction::class)->execute($admin, $organisation, BrainRoleEnum::Owner);
+
+    $this->actingAs($admin)->from(route('invitations.index'))
+        ->post(route('invitations.store'), [
+            'email' => 'mixed-invitation@example.test',
+            'roles' => [RoleEnum::SuperAdmin->value, RoleEnum::Reader->value],
+        ])
+        ->assertRedirect(route('invitations.index'))
+        ->assertSessionHasErrors(['roles' => 'Select super-admin on its own.']);
+
+    $this->assertDatabaseMissing('organisation_invitations', ['email' => 'mixed-invitation@example.test']);
+    Notification::assertNothingSent();
+});
+
+it('explains why a stored mixed-role invitation is unavailable', function (): void {
+    $organisation = Organisation::factory()->create();
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+    app(GrantOrganisationAccessAction::class)->execute($admin, $organisation, BrainRoleEnum::Owner);
+    $plainToken = 'legacy-mixed-invite-token';
+    $invitation = OrganisationInvitation::query()->create([
+        'organisation_id' => $organisation->id,
+        'email' => 'legacy-mixed@example.test',
+        'roles' => [RoleEnum::SuperAdmin->value, RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', $plainToken),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+    $acceptUrl = route('invitations.accept', ['token' => $plainToken]);
+    $message = 'This invitation combines super-admin with other roles. Ask the sender for a new invitation.';
+
+    $this->get($acceptUrl)
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('auth/accept-invitation')
+            ->where('invitation.state', 'unavailable')
+            ->where('invitation.message', $message));
+
+    $this->from($acceptUrl)->post(route('invitations.accept.store', ['token' => $plainToken]))
+        ->assertRedirect($acceptUrl)
+        ->assertSessionHasErrors(['invitation' => $message]);
+
+    expect($invitation->fresh()->accepted_at)->toBeNull();
+    $this->assertDatabaseMissing('users', ['email' => $invitation->email]);
+
+    $invitee = User::factory()->create(['email' => $invitation->email, 'password' => null]);
+    $this->actingAs($invitee)->get(route('invitations.passkey', ['token' => $plainToken]))
+        ->assertRedirect($acceptUrl);
+
+    $this->from($acceptUrl)->post(route('invitations.password', ['token' => $plainToken]), [
+        'password' => 'correct-horse-battery',
+        'password_confirmation' => 'correct-horse-battery',
+    ])->assertRedirect($acceptUrl)
+        ->assertSessionHasErrors(['invitation' => $message]);
+
+    expect($invitee->fresh()->password)->toBeNull()
+        ->and($invitation->fresh()->accepted_at)->toBeNull();
 });
 
 it('lets a new invitee accept, set a password, and land signed in', function (): void {

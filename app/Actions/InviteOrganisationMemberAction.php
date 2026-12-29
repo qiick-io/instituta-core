@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Qiick\Access\ExclusiveSuperAdmin;
 
 /**
  * Create (or replace) a pending invitation and email the single-use accept link.
@@ -29,6 +30,8 @@ use Illuminate\Validation\ValidationException;
  */
 final class InviteOrganisationMemberAction
 {
+    public function __construct(private readonly ExclusiveSuperAdmin $exclusiveSuperAdmin) {}
+
     /**
      * @param  list<string>  $roles
      */
@@ -41,6 +44,10 @@ final class InviteOrganisationMemberAction
         ?Product $product = null,
         bool $shouldSendAfterCommit = false,
     ): OrganisationInvitation {
+        if ($this->exclusiveSuperAdmin->breaks($roles)) {
+            throw ValidationException::withMessages(['roles' => __('Select super-admin on its own.')]);
+        }
+
         $normalizedEmail = Str::lower(trim($email));
 
         return DB::transaction(function () use ($organisation, $normalizedEmail, $roles, $invitedBy, $company, $product, $shouldSendAfterCommit): OrganisationInvitation {

@@ -42,6 +42,14 @@ final class AcceptInvitationController extends Controller
             ]);
         }
 
+        $roleConflict = $invitation->roleConflictMessage();
+
+        if ($roleConflict !== null) {
+            return Inertia::render('auth/accept-invitation', [
+                'invitation' => ['state' => 'unavailable', 'message' => $roleConflict],
+            ]);
+        }
+
         $invitation->loadMissing('organisation:id,name');
         $organisationName = $invitation->organisation->name ?? __('Organisation');
         $existingUser = User::query()->where('email', $invitation->email)->first();
@@ -100,6 +108,12 @@ final class AcceptInvitationController extends Controller
             throw ValidationException::withMessages([
                 'invitation' => __('This invitation is no longer available.'),
             ]);
+        }
+
+        $roleConflict = $invitation->roleConflictMessage();
+
+        if ($roleConflict !== null) {
+            throw ValidationException::withMessages(['invitation' => $roleConflict]);
         }
 
         $existingUser = User::query()->where('email', $invitation->email)->first();
@@ -169,6 +183,7 @@ final class AcceptInvitationController extends Controller
         if ($invitation === null
             || $invitation->accepted_at !== null
             || $invitation->isExpired()
+            || $invitation->roleConflictMessage() !== null
             || ! $user instanceof User
             || ! $this->isEnrollmentUser($user, $invitation)
         ) {

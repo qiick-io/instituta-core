@@ -420,6 +420,77 @@ it('protects the last super-admin', function (): void {
     $this->actingAs($second)->delete(route('users.destroy', $second))->assertForbidden();
 });
 
+it('shows a roles error until existing organisation roles are removed before promotion', function (): void {
+    $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
+    $user = managedUser();
+    $payload = userPayload(['email' => $user->email, 'password' => '']);
+
+    $this->actingAs($superAdmin)->from(route('users.index'))
+        ->put(route('users.update', $user), [...$payload, 'roles' => [RoleEnum::SuperAdmin->value]])
+        ->assertRedirect(route('users.index'))
+        ->assertSessionHasErrors(['roles' => 'Remove this user’s organisation roles and any group memberships that grant them before assigning super-admin.']);
+
+    $this->assertDatabaseHas('model_has_roles', [
+        'model_id' => $user->id,
+        'model_type' => $user->getMorphClass(),
+        'role_id' => Role::findByName(RoleEnum::Reader->value)->id,
+    ]);
+
+    expect($user->fresh()->first_name)->toBe($user->first_name)
+        ->and(app(EffectivePermissionResolverService::class)->isSuperAdmin($user->fresh()))->toBeFalse();
+
+    $this->put(route('users.update', $user), [...$payload, 'roles' => []])
+        ->assertRedirect(route('users.index'))
+        ->assertSessionHasNoErrors();
+
+    $this->put(route('users.update', $user), [...$payload, 'roles' => [RoleEnum::SuperAdmin->value]])
+        ->assertRedirect(route('users.index'))
+        ->assertSessionHasNoErrors();
+
+    expect(app(EffectivePermissionResolverService::class)->isSuperAdmin($user->fresh()))->toBeTrue();
+});
+
+it('refuses super-admin and an organisation role submitted together', function (): void {
+    $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
+    $user = User::factory()->create();
+
+    $this->actingAs($superAdmin)->from(route('users.index'))
+        ->put(route('users.update', $user), userPayload([
+            'email' => $user->email,
+            'password' => '',
+            'roles' => [RoleEnum::SuperAdmin->value, RoleEnum::Reader->value],
+        ]))
+        ->assertRedirect(route('users.index'))
+        ->assertSessionHasErrors(['roles' => 'Select super-admin on its own.']);
+
+    expect(app(EffectivePermissionResolverService::class)->isSuperAdmin($user->fresh()))->toBeFalse();
+});
+
+it('shows a groups error when promoting a user with a role-granting group selected', function (): void {
+    $organisation = Organisation::factory()->create();
+    $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
+    $user = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($superAdmin, $organisation, BrainRoleEnum::Owner);
+    app(GrantOrganisationAccessAction::class)->execute($user, $organisation, BrainRoleEnum::Member);
+    $group = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
+    $reader = Role::findByName(RoleEnum::Reader->value);
+    writeGroupFixture($group, fn ($write) => $write->syncRoles($group, [$reader->id], isProvisioning: true));
+
+    $this->actingAs($superAdmin)->from(route('users.index'))
+        ->put(route('users.update', $user), userPayload([
+            'email' => $user->email,
+            'password' => '',
+            'roles' => [RoleEnum::SuperAdmin->value],
+            'group_ids' => [$group->id],
+        ]))
+        ->assertRedirect(route('users.index'))
+        ->assertSessionHasErrors(['group_ids' => 'Deselect groups that grant organisation roles before assigning super-admin.']);
+
+    expect($user->fresh()->first_name)->toBe($user->first_name)
+        ->and($user->groups()->exists())->toBeFalse()
+        ->and(app(EffectivePermissionResolverService::class)->isSuperAdmin($user->fresh()))->toBeFalse();
+});
+
 it('lets only a super-admin manage super-admins', function (): void {
     $admin = managedUser(RoleEnum::Admin);
     $superAdmin = managedUser(RoleEnum::SuperAdmin);
