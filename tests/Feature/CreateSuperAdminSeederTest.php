@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Actions\BootstrapConsoleSuperAdminAction;
 use App\Enums\RoleEnum;
+use App\Exceptions\InstanceSuperAdminAlreadyBootstrappedException;
 use App\Models\User;
+use App\Models\UserGroup;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use Database\Seeders\CreateSuperAdminSeeder;
 use Database\Seeders\DatabaseSeeder;
@@ -11,6 +14,7 @@ use Database\Seeders\DemoAgencySeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Dotenv\Dotenv;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
@@ -75,6 +79,26 @@ it('warns and skips a different configured email after instance super-admin boot
 
     expect(User::query()->sole()->id)->toBe($existing->id)
         ->and(app(EffectivePermissionResolverService::class)->isSuperAdmin($existing))->toBeTrue();
+});
+
+it('translates the bootstrap refusal for a production instance with an existing holder and no marker', function (): void {
+    $this->seed(RoleSeeder::class);
+    $existing = grantInstanceSuperAdmin(User::factory()->create());
+    $candidate = User::factory()->create();
+
+    // Model an installation that granted its administrator access before bootstrap markers existed.
+    $marker = DB::table('access_locks')->where('name', 'instance_super_admin_bootstrapped');
+    expect($marker->delete())->toBe(1);
+    app()->detectEnvironment(fn (): string => 'production');
+
+    expect(fn () => app(BootstrapConsoleSuperAdminAction::class)->execute($candidate))
+        ->toThrow(function (InstanceSuperAdminAlreadyBootstrappedException $exception): void {
+            expect($exception->getPrevious())->toBeInstanceOf(LogicException::class)
+                ->and($exception->getPrevious()?->getMessage())->toBe('An instance super-admin assignment already exists.');
+        });
+
+    expect($marker->exists())->toBeFalse()
+        ->and(UserGroup::query()->where('is_instance', true)->sole()->members()->allRelatedIds()->all())->toBe([$existing->id]);
 });
 
 it('skips the known default password in local and testing too', function (string $environment): void {
