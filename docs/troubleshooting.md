@@ -11,3 +11,7 @@ On Laravel Cloud or a Cloudflare-fronted host, a non-browser client may receive 
 Turn off **Browser Integrity Check** for the Instituta environment. If you manage the Cloudflare zone, set Browser Integrity Check to **Off** for the Instituta hostname and exact path `/mcp`. If Laravel Cloud manages the setting, contact its support with the recorded ray ID and timestamp. [Deployment runbook](runbooks/deploy.md#known-issue-mcp-clients-can-receive-cloudflare-error-1010)
 
 Repeat the MCP request from a non-browser client. A successful authenticated request reaches the MCP server. An unauthenticated request returns 401 with `WWW-Authenticate` from Instituta.
+
+## MCP client rejects a review decision set state
+
+If the client reports an invalid `decision_set.state` for `instituta_reviews`, refresh its tool discovery or reconnect it. Compare the `decision_set.state` enum in the server's `tools/list` response with the [review contract](CONTRACTS.md#3135-instituta_reviews-and-instituta_review_prepare). A current schema includes `queued` and `processing` for sets the person has already confirmed.

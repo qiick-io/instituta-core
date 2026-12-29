@@ -247,16 +247,19 @@ class InstitutaReviewsTool extends Tool
             ])->description('Only with include_diff. A skipped line holds the number of unchanged lines left out.'),
             'decision_set' => $schema->object([
                 'decision_set_id' => $schema->string()->required(),
-                'state' => $schema->string()->enum(ReviewDecisionSetStateEnum::class)->required(),
+                'state' => $schema->string()->enum(ReviewDecisionSetStateEnum::class)
+                    ->description('Confirmation puts the set in queued. The worker moves it to processing after revalidation. A confirmed set has finished processing.')->required(),
                 'confirm_url' => $schema->string()->required(),
                 'expires_at' => $schema->string()->required(),
-                'confirmed_at' => $schema->string()->nullable()->required(),
+                'confirmed_at' => $schema->string()->nullable()->description('When the person confirmed the selection. Processing may still be pending.')->required(),
                 'entries' => $schema->array()->items($schema->object([
                     'proposal_id' => $schema->string()->nullable()->required(),
                     'gap_id' => $schema->string()->nullable()->required(),
                     'decision' => $schema->string()->enum(ReviewDecisionEnum::class)->required(),
-                    'result' => $schema->string()->enum([...array_column(ReviewEntryResultEnum::cases(), 'value'), null])->nullable()->required(),
-                    'reason' => $schema->string()->nullable()->description('A contract error code or a blocked reason.')->required(),
+                    'result' => $schema->string()->enum([...array_column(ReviewEntryResultEnum::cases(), 'value'), null])->nullable()
+                        ->description('The entry outcome is applied, failed, or unticked. Null when no outcome was recorded.')->required(),
+                    'reason' => $schema->string()->nullable()
+                        ->description('Worker failure codes are processing_attempts_exhausted, reviewer_unavailable, and processing_timed_out. Contract error codes and review blocks are also possible. Null when no reason was recorded.')->required(),
                 ]))->required(),
             ])->description('Only with decision_set_id.'),
         ];
