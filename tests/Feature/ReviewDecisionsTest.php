@@ -603,6 +603,7 @@ it('accepts only canonical HTTPS pull request URLs for the linked repository', f
     ['https://github.com/other/r/pull/1', 'https://github.com/o/r'],
     ['https://github.com/o/r/issues/1', 'https://github.com/o/r'],
     ['https://github.com/o/r/pull/0', 'https://github.com/o/r'],
+    ['https://github.com/o/../pull/1', 'https://github.com/o/..'],
     ['https://github.com/o/r/pull/1', 'git@github.com:o/r.git'],
 ]);
 

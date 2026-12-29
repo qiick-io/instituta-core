@@ -26,6 +26,7 @@ final readonly class GapPullRequestService
         if (! in_array($source->provider, [SourceProviderEnum::Github, SourceProviderEnum::Git], true)
             || preg_match('#\Ahttps://github\.com(?::443)?/([a-z0-9][a-z0-9-]*/[a-z0-9_.-]+?)(?:\.git)?/?\z#i', $source->remote_url ?? '', $remote) !== 1
             || preg_match('#\Ahttps://github\.com/([a-z0-9][a-z0-9-]*/[a-z0-9_.-]+)/pull/([1-9][0-9]{0,9})/?\z#i', $url, $pull) !== 1
+            || in_array(basename($remote[1]), ['.', '..'], true)
             || strcasecmp($remote[1], $pull[1]) !== 0) {
             return null;
         }
@@ -35,7 +36,7 @@ final readonly class GapPullRequestService
 
     /**
      * @param  array{repository: string, number: string}  $pull
-     * @return array{commit: string|null, was_closed_without_merge: bool}|null
+     * @return array{commit: string|null, is_closed_without_merge: bool}|null
      */
     public function outcome(Source $source, array $pull): ?array
     {
@@ -59,7 +60,7 @@ final readonly class GapPullRequestService
 
         return [
             'commit' => $response->json('merged') === true && is_string($commit) && preg_match('/\A[0-9a-f]{40}\z/', $commit) === 1 ? $commit : null,
-            'was_closed_without_merge' => $response->json('merged') === false && $response->json('state') === 'closed',
+            'is_closed_without_merge' => $response->json('merged') === false && $response->json('state') === 'closed',
         ];
     }
 }
