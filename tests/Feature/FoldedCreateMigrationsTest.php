@@ -44,6 +44,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_27_130000_add_upload_intake_columns.php',
         '2026_12_27_220000_add_audit_chain_evidence.php',
         '2026_12_29_120000_add_agent_lesson_follow_up_cases.php',
+        '2026_12_29_120000_add_confirmation_to_review_decision_sets.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -104,6 +105,8 @@ it('creates folded columns on a fresh migrate', function (): void {
     ]))->toBeTrue();
     expect(Schema::hasTable('grants'))->toBeFalse();
     expect(Schema::hasTable('user_group_brain_access'))->toBeFalse();
+    expect(Schema::hasColumn('review_decision_sets', 'confirmation'))->toBeTrue()
+        ->and(Schema::hasIndex('review_decision_sets', ['state', 'updated_at']))->toBeTrue();
 });
 
 it('keeps the move perimeter guard during migration rollback while a rewrite is pending', function (): void {
