@@ -67,6 +67,8 @@ cp .env.docker.example .env
 docker compose up --build -d
 ```
 
+The published port is bound to `127.0.0.1`, so the local quick start is at `http://localhost:8080` on this machine only.
+
 Multi-arch bake (no push): `docker buildx bake -f docker-bake.hcl production`. CI pulls Docker Hub base and service images through `mirror.gcr.io`. Publishing to GHCR is **maintainer-only** on a `v*` tag; agents never push images.
 
 ## Contract surfaces

@@ -103,7 +103,7 @@ final readonly class ErasureReport
 | `security_log`               | the `auth` log, 730 days                                        |
 | `consent_evidence`           | mcp-oauth consent records, until `retention_until`              |
 | `encrypted_until_expiry`     | encrypted data that cannot be searched, purged by its retention |
-| `cache_ttl`                  | a non-enumerable cache with a TTL of 24 hours at most           |
+| `cache_ttl`                  | a non-enumerable cache with a TTL of 7 days at most           |
 | `outside_organisation_scope` | a store out of scope for an organisation-scoped run             |
 
 - **No personal data.** The report holds no ids, identifiers, tombstones or row content.
@@ -126,7 +126,7 @@ Names and logs follow the [fleet conventions](conventions.md): the event ends wi
 3. **Dry run** writes nothing, forgets nothing, dispatches nothing, and returns the counts that a real run would return.
 4. **Events.** After commit, a real run dispatches `Qiick\<Package>\Events\SubjectErasedEvent(ErasureReport $report)` and no other package event that carries an identifier. Listeners never write the person's data anywhere, the audit log included.
 5. **Explicit, not cascade.** The eraser handles every personal column itself. Foreign-key cascades stay only as a safety net.
-6. **Caches.** The eraser forgets after commit every cache entry it can key from the person's data. A cache it cannot enumerate needs a TTL of 24 hours at most and is reported as `cache_ttl`.
+6. **Caches.** The eraser forgets after commit every cache entry it can key from the person's data. A cache it cannot enumerate needs a TTL of 7 days at most and is reported as `cache_ttl`.
 7. **No user row.** No eraser deletes the user row. Only the product's access step does.
 8. **Only this person's rows.** Rows that belong to no one, such as tokens whose client is gone, are left to the scheduled prune (F9). An eraser neither deletes nor counts them, so the zero counts of rule 1 stay true.
 
