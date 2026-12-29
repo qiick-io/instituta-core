@@ -62,15 +62,22 @@ final class RollUpBrainUsageAction
             return 0;
         }
 
-        // Lock by primary key, so new calls are not blocked. An overlapping run finds these already counted.
-        $calls = DB::table('contract_calls')->whereIn('id', $ids)->whereNull('rolled_up_at')->orderBy('id')->lockForUpdate()
+        $batch = DB::table('contract_calls')->whereIn('id', $ids);
+        if (in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
+            // Both statements need point lookups. A full InnoDB index scan locks gaps and blocks
+            // new audit inserts. Laravel's forceIndex() only emits the hint on SELECT.
+            $batch->fromRaw('`contract_calls` FORCE INDEX (PRIMARY)');
+        }
+
+        // An overlapping run finds these already counted.
+        $calls = (clone $batch)->whereNull('rolled_up_at')->orderBy('id')->lockForUpdate()
             ->get(['id', 'called_at', 'tool_or_endpoint', 'organisation_id', 'company_id', 'product_id', 'target_product_id',
                 'client_type', 'activity_type', 'result_kind', 'is_low_relevance', 'top_visibility', 'item_ids', 'sections', 'omitted_item_ids', 'is_task_start']);
 
         [$callRows, $itemHits] = $this->summarise($calls);
         $this->totals->addCalls($callRows);
         $this->totals->addItems($this->itemRows($itemHits));
-        DB::table('contract_calls')->whereIn('id', $ids)->update(['rolled_up_at' => now()]);
+        $batch->update(['rolled_up_at' => now()]);
 
         return count($ids);
     }
