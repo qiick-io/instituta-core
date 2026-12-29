@@ -1358,6 +1358,7 @@ final class IndexedContractService
 
         $wordCount = count($terms);
         $terms = [...$terms, ...SearchQueryData::phrases($query)];
+        assert(count($terms) <= SearchQueryData::MAX_FEATURES);
         $frequencies = $ruleFrequencies = array_fill(0, count($terms), 0);
         $limit = max(1, min(50, $limit));
         $hydrator = app(SearchHitHydratorService::class);
