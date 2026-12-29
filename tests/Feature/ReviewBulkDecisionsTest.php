@@ -33,6 +33,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
+use Tests\Support\McpOutputSchemaAssertions;
 
 require_once __DIR__.'/../Support/gap-review-helpers.php';
 
@@ -108,6 +109,49 @@ function confirmBulk(string $setId, array $answers = [], ?array $ticked = null, 
         ], array_keys($answers), array_values($answers)),
     ]);
 }
+
+it('matches the discovered MCP schema in every review decision set state', function (): void {
+    $outcomes = [
+        ['result' => 'applied', 'reason' => null],
+        ['result' => 'unticked', 'reason' => null],
+        ['result' => 'failed', 'reason' => 'processing_attempts_exhausted'],
+        ['result' => 'failed', 'reason' => 'reviewer_unavailable'],
+        ['result' => 'failed', 'reason' => 'processing_timed_out'],
+    ];
+    $decisions = array_map(static fn (int $position): array => [
+        'proposal_id' => bulkNote("review-{$position}.md")->id, 'decision' => 'approve',
+    ], array_keys($outcomes));
+    $prepared = gapTool('instituta_review_prepare', ['decisions' => $decisions]);
+    $set = ReviewDecisionSet::query()->findOrFail($prepared['decision_set_id']);
+    $schemas = McpOutputSchemaAssertions::fromDiscovery(gapMcp('tools/list'));
+
+    foreach (ReviewDecisionSetStateEnum::cases() as $state) {
+        // Expiry is derived from the deadline. The other states are read as stored.
+        $set->forceFill([
+            'state' => $state === ReviewDecisionSetStateEnum::Expired ? ReviewDecisionSetStateEnum::Waiting : $state,
+            'expires_at' => $state === ReviewDecisionSetStateEnum::Expired ? now()->subMinute() : now()->addMinute(),
+            'confirmed_at' => in_array($state, [ReviewDecisionSetStateEnum::Queued, ReviewDecisionSetStateEnum::Processing, ReviewDecisionSetStateEnum::Confirmed], true) ? now() : null,
+        ])->save();
+        $response = gapMcp('tools/call', ['name' => 'instituta_reviews', 'arguments' => ['decision_set_id' => $set->id]]);
+        $schemas->assertOutput('instituta_reviews', $response);
+        $response->assertJsonPath('result.structuredContent.decision_set.state', $state->value)
+            ->assertJsonCount(count($decisions), 'result.structuredContent.decision_set.entries')
+            ->assertJsonPath('result.structuredContent.decision_set.entries.0.result', null);
+    }
+
+    $set->forceFill(['state' => ReviewDecisionSetStateEnum::Confirmed, 'confirmed_at' => now()])->save();
+    foreach ($set->entries()->get() as $position => $entry) {
+        $entry->forceFill($outcomes[$position])->save();
+    }
+
+    $response = gapMcp('tools/call', ['name' => 'instituta_reviews', 'arguments' => ['decision_set_id' => $set->id]]);
+    $schemas->assertOutput('instituta_reviews', $response);
+    $response->assertJsonPath('result.structuredContent.decision_set.state', 'confirmed');
+    foreach ($outcomes as $position => $outcome) {
+        $response->assertJsonPath("result.structuredContent.decision_set.entries.{$position}.result", $outcome['result'])
+            ->assertJsonPath("result.structuredContent.decision_set.entries.{$position}.reason", $outcome['reason']);
+    }
+});
 
 it('confirms a set that mixes lessons and ordinary proposals prepared by an agent', function (): void {
     [$approved, $rejected] = [bulkLesson('Include the condition.'), bulkLesson('Skip the condition.')];
