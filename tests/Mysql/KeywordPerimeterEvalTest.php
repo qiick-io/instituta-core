@@ -215,6 +215,10 @@ it('finds the SSO step-up answer in live and pinned context with over 2048 candi
 
     $snapshotSearches = 0;
     $ruleReads = [];
+    $hydratedSections = 0;
+    ItemSection::retrieved(static function () use (&$hydratedSections): void {
+        $hydratedSections++;
+    });
     DB::listen(static function (QueryExecuted $query) use (&$snapshotSearches, &$ruleReads): void {
         if (! str_contains($query->sql, 'brain_scoped_item_revisions')) {
             return;
@@ -232,7 +236,9 @@ it('finds the SSO step-up answer in live and pinned context with over 2048 candi
         ->assertJsonPath('result.structuredContent.rules.0.item', $policy->id);
     expect($snapshotSearches)->toBe(1)
         ->and($ruleReads)->toHaveCount(1)
-        ->and($ruleReads[0])->toContain('current_source_trust_level');
+        ->and($ruleReads[0])->toContain('current_source_trust_level')
+        // Only the shortlisted items need their sections hydrated for the response.
+        ->and($hydratedSections)->toBeLessThanOrEqual(601);
 });
 
 it('keeps the same member results when restricted postings overflow the term limit', function (): void {

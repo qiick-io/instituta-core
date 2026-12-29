@@ -126,13 +126,13 @@ final class SearchHitHydratorService
     /** @return SearchHit */
     public function hit(Item $item, ItemSection $section, string $trust, string $snippet, float $score, DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking = null): array
     {
-        return $this->expand($this->projector($item, $trust, $effectiveAt, $policyRanking)($section, $snippet, $score));
+        return $this->expand($this->projector($item, $trust, $effectiveAt, $policyRanking)($section->getAttributes(), $snippet, $score));
     }
 
     /**
      * Share item fields and citation across matching sections until the ranking selects which hits to return.
      *
-     * @return Closure(ItemSection, string, float): RankedHit
+     * @return Closure(array<string, mixed>, string, float): RankedHit
      */
     public function projector(Item $item, string $trust, DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking): Closure
     {
@@ -157,10 +157,10 @@ final class SearchHitHydratorService
             '_visibility' => $item->visibility,
         ];
 
-        return function (ItemSection $section, string $snippet, float $score) use ($sectionPolicy, $sectionMirror, $isOverridden, $hasConflict, $isPolicyNote, $itemId, $itemFields): array {
-            $anchor = $section->anchor;
-            $heading = $section->heading;
-            $tokens = $section->token_estimate;
+        return function (array $section, string $snippet, float $score) use ($sectionPolicy, $sectionMirror, $isOverridden, $hasConflict, $isPolicyNote, $itemId, $itemFields): array {
+            $anchor = (string) $section['anchor'];
+            $heading = (string) $section['heading'];
+            $tokens = (int) $section['token_estimate'];
             $metadata = $sectionPolicy($anchor);
             if ($isOverridden || $hasConflict) {
                 $metadata['authority'] = 'evidence';
@@ -174,7 +174,7 @@ final class SearchHitHydratorService
                 }
             }
 
-            $text = $section->getAttributes()['mirror_text'] ?? $section->markdown ?? $section->body ?? '';
+            $text = $section['mirror_text'] ?? $section['markdown'] ?? $section['body'] ?? '';
             if (is_string($text) && preg_match('/\A#{1,6} [^\r\n]+\z/', trim($text)) === 1) {
                 $score *= self::HEADING_ONLY_WEIGHT;
             }

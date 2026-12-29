@@ -182,7 +182,7 @@ final class SectionRetrievalService
      * default equality only collapses within one source. A declared canonical key joins copies
      * across sources after both have been authorized and checked against their current trust.
      *
-     * @return Closure(ItemSection, SectionPolicy): SectionMirror
+     * @return Closure(array<string, mixed>, SectionPolicy): SectionMirror
      */
     public static function sectionMirror(Item $item, string $trust): Closure
     {
@@ -195,13 +195,12 @@ final class SectionRetrievalService
             ($item->severity ?? null)?->value,
         ];
 
-        return static function (ItemSection $section, array $metadata) use ($scope, $sourceId, $canonical, $isGenerated): array {
-            $attributes = $section->getAttributes();
-            $text = array_key_exists('mirror_text', $attributes) ? $attributes['mirror_text'] : ($section->markdown ?? $section->body);
+        return static function (array $section, array $metadata) use ($scope, $sourceId, $canonical, $isGenerated): array {
+            $text = array_key_exists('mirror_text', $section) ? $section['mirror_text'] : ($section['markdown'] ?? $section['body'] ?? null);
             $fingerprint = is_string($text)
                 ? hash('sha256', trim(preg_replace('/^[ \t]*<!--.*?-->[ \t]*(?:\R|$)/ms', '', $text) ?? $text))
-                : $section->embedding_input_hash;
-            $sectionScope = [...$scope, $metadata, $section->heading, $fingerprint];
+                : ($section['embedding_input_hash'] ?? null);
+            $sectionScope = [...$scope, $metadata, $section['heading'], $fingerprint];
 
             return [
                 'mirror' => hash('sha256', serialize([$sourceId, ...$sectionScope])),
