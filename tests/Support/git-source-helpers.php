@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Source;
+use App\Services\GitSourceSyncService;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -19,16 +20,19 @@ use Qiick\Outbound\Ssrf\RemoteUrlGuard;
  */
 function fakeIncrementalGitCheckout(Source $source, array $commits, array $parents, string &$head, array $unavailableTrees = []): string
 {
-    config(['instituta.ingest.git_allowed_hosts' => 'example.test:443']);
+    $host = strtolower((string) parse_url($source->remote_url ?? '', PHP_URL_HOST));
+    $port = parse_url($source->remote_url ?? '', PHP_URL_PORT) ?? 443;
+    config(['instituta.ingest.git_allowed_hosts' => $host.':'.$port]);
+    $remote = app(GitSourceSyncService::class)->validateRemote($source->remote_url)['url'];
     $resolver = Mockery::mock(HostResolverContract::class);
-    $resolver->shouldReceive('resolve')->with('example.test')->andReturn(['8.8.8.8']);
+    $resolver->shouldReceive('resolve')->with($host)->andReturn(['8.8.8.8']);
     app()->instance(HostResolverContract::class, $resolver);
     app()->forgetInstance(RemoteUrlGuard::class);
 
     $mirror = storage_path('app/instituta/sources/'.$source->id);
     File::ensureDirectoryExists($mirror.'/.git');
 
-    Process::fake(function (PendingProcess $process) use ($commits, $parents, &$head, $mirror, $unavailableTrees) {
+    Process::fake(function (PendingProcess $process) use ($commits, $parents, &$head, $mirror, $unavailableTrees, $remote) {
         $command = (array) $process->command;
         if (in_array('ls-tree', $command, true)) {
             if (! in_array('-l', $command, true) && in_array(last($command), $unavailableTrees, true)) {
@@ -72,7 +76,7 @@ function fakeIncrementalGitCheckout(Source $source, array $commits, array $paren
 
         return Process::result(output: match (true) {
             in_array('help', $command, true) => "http.curloptResolve\n",
-            in_array('remote.origin.url', $command, true) => "https://example.test:443/brain.git\n",
+            in_array('remote.origin.url', $command, true) => $remote."\n",
             in_array('ls-remote', $command, true) => $head."\tHEAD\n".$head."\trefs/heads/main\n",
             in_array('rev-parse', $command, true) => $head."\n",
             default => '',

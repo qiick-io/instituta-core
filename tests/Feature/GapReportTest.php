@@ -220,6 +220,15 @@ it('paginates visible gap reports and searches across pages', function (): void 
         ->assertInertia(fn (Assert $page) => $page->has('gaps', 1)->where('gaps.0.summary', 'Original gap'));
 });
 
+/** Recognises the page query with or without the linked-source existence projection. */
+function isGapListQuery(string $sql): bool
+{
+    return preg_match(
+        '~^select (?:/\*\+.*?\*/ )?(?:gap_reports\.)?\*(?:, exists\s*\(.*?\) as resolution_source_exists)? from gap_reports\b~is',
+        str_replace(['"', '`'], '', $sql),
+    ) === 1;
+}
+
 it('keeps the gap list query budget fixed as the page fills', function (): void {
     $gap = GapReport::query()->findOrFail(reportGap()->assertCreated()->json('id'));
     $this->actingAs($this->owner);
@@ -236,7 +245,7 @@ it('keeps the gap list query budget fixed as the page fills', function (): void 
                 static function (array $query): bool {
                     $sql = str_replace(['"', '`'], '', $query['query']);
 
-                    return preg_match('~^select (?:/\*\+.*?\*/ )?(?:gap_reports\.)?\* from gap_reports\b~', $sql) === 1
+                    return isGapListQuery($query['query'])
                         || str_contains($sql, 'from principals where principals.id in (')
                         || str_contains($sql, ') as items where items.id in (');
                 },
@@ -284,8 +293,7 @@ it('does not reload the gap list on a badge-only visit', function (): void {
     reportGap()->assertCreated();
     $connection = DB::connection();
     $connection->beforeExecuting(static function (string $query): void {
-        expect(str_replace(['"', '`'], '', $query))
-            ->not->toMatch('~^select (?:/\*\+.*?\*/ )?(?:gap_reports\.)?\* from gap_reports\b~');
+        expect(isGapListQuery($query))->toBeFalse();
     });
 
     $this->actingAs($this->owner)->get(route('review.gaps.index'), [

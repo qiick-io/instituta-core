@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\ApiKey;
+use App\Models\GapReport;
 use App\Models\Principal;
 use App\Models\ReviewDecisionSet;
 use App\Models\User;
@@ -235,16 +236,17 @@ final class PersonalDataExportService
                 ])->all()),
             'item_revisions' => $this->store(self::PROVIDED, $this->revisionContributions($principalIds)),
             'gap_reports' => $this->store(self::PROVIDED, [
-                ...DB::table('gap_reports')->whereIn('reported_by_principal_id', $principalIds)->orderBy('created_at')->orderBy('id')->get()
-                    ->map(fn (object $report): array => [
+                ...GapReport::query()->whereIn('reported_by_principal_id', $principalIds)->orderBy('created_at')->orderBy('id')->get()
+                    ->map(fn (GapReport $report): array => [
                         'id' => $report->id,
                         'organisation_id' => $report->organisation_id,
-                        'scope_type' => $report->scope_type,
+                        'scope_type' => $report->scope_type->value,
                         'scope_id' => $report->scope_id,
-                        'kind' => $report->kind,
-                        'status' => $report->status,
+                        'kind' => $report->kind->value,
+                        'status' => $report->status->value,
                         'summary' => $report->summary,
                         'question' => $report->question,
+                        'answer' => app(GapReplyAudienceService::class)->answerForReporter($report),
                         'decided_at' => $this->instant($report->decided_at),
                         'created_at' => $this->instant($report->created_at),
                     ])->all(),

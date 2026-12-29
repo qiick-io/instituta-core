@@ -20,7 +20,6 @@ use App\Exceptions\ContractException;
 use App\Exceptions\ProposerRefusedException;
 use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\ApiKey;
-use App\Models\GapReport;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
@@ -80,7 +79,7 @@ final readonly class ConfirmReviewDecisionsAction
         private CredentialLockService $locks,
         private InstitutaStepUpService $stepUp,
         private UpdateProposalStatusAction $decideProposal,
-        private DecideGapReportAction $decideGap,
+        private ApplyGapReviewDecisionAction $decideGap,
         private ActivityEventLoggerService $activity,
         private McpAdminAccessService $adminAccess,
         private AdminChangeService $changes,
@@ -168,7 +167,8 @@ final readonly class ConfirmReviewDecisionsAction
      */
     private function queue(ReviewDecisionSet $set, User $person, array $tickedEntryIds, #[\SensitiveParameter] array $lessonAnswers): ReviewDecisionSet
     {
-        $entries = $set->entries()->whereKey($tickedEntryIds)->get();
+        $selected = array_fill_keys($tickedEntryIds, true);
+        $entries = $set->entries()->get()->filter(static fn (ReviewDecisionEntry $entry): bool => isset($selected[$entry->id]));
         if ($entries->isEmpty() || $entries->count() !== count($tickedEntryIds)) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Select entries of this decision set.');
         }
@@ -454,6 +454,7 @@ final readonly class ConfirmReviewDecisionsAction
             $perimeter, $person, $entry, $set->api_key_id, $live[0]['lesson'] ?? null,
             $answer === null ? null : new LessonDecisionAnswerData($answer['is_removing_check'], $answer['note']),
             $set,
+            $actor,
         ));
         $entry->forceFill([...$result, 'processing_started_at' => null])->save();
     }
@@ -477,6 +478,7 @@ final readonly class ConfirmReviewDecisionsAction
     {
         $set->forceFill(['state' => $state, 'confirmation' => null])->save();
         $this->record($set, $person, array_values($set->entries()->where('result', ReviewEntryResultEnum::Applied)->get()->all()));
+        $this->forgetChanges($set);
     }
 
     /**
@@ -551,7 +553,7 @@ final readonly class ConfirmReviewDecisionsAction
         foreach ($live as ['entry' => $entry]) {
             $reason = $reasons[$entry->id];
             // Without its proposer's access an entry is refused on its own and the others go through.
-            if ($reason !== null && ! $reason->isProposerGone() && (isset($tickedIds[$entry->id]) || $reason === ReviewBlockEnum::Changed)) {
+            if ($entry->gap_report_id === null && $reason !== null && ! $reason->isProposerGone() && (isset($tickedIds[$entry->id]) || $reason === ReviewBlockEnum::Changed)) {
                 $entry->forceFill(['reason' => $reason->value])->save();
                 $isStale = true;
             }
@@ -602,13 +604,18 @@ final readonly class ConfirmReviewDecisionsAction
      * @param  LessonDraft|null  $lesson
      * @return array{result: ReviewEntryResultEnum, reason: string|null}
      */
-    private function apply(PerimeterData $perimeter, User $person, ReviewDecisionEntry $entry, ?string $preparedBy, ?array $lesson = null, ?LessonDecisionAnswerData $answer = null, ?ReviewDecisionSet $set = null): array
+    private function apply(PerimeterData $perimeter, User $person, ReviewDecisionEntry $entry, ?string $preparedBy, ?array $lesson = null, ?LessonDecisionAnswerData $answer = null, ?ReviewDecisionSet $set = null, ?McpReviewActorData $actor = null): array
     {
         try {
             DB::transaction(fn () => match (true) {
                 $entry->kind !== null => $this->applyChange->execute($entry, $person, $preparedBy),
                 $entry->gap_report_id === null && $set !== null => $this->decide($perimeter, $set, $entry, $person, $lesson, $answer),
-                default => $this->decideGap->execute(GapReport::query()->lockForUpdate()->findOrFail($entry->gap_report_id), $person),
+                $actor !== null => $this->actors->forConsoleCredential(
+                    $actor->key,
+                    fn () => $this->decideGap->execute($entry, $person, $actor),
+                    $this->publishing->binding($actor->key),
+                ),
+                default => $this->decideGap->execute($entry, $person, null),
             });
         } catch (ProposerRefusedException $exception) {
             return ['result' => ReviewEntryResultEnum::Failed, 'reason' => $exception->block->value];
@@ -634,7 +641,7 @@ final readonly class ConfirmReviewDecisionsAction
         ), $person);
     }
 
-    /** The address of an invitation is not needed once the set is decided. */
+    /** The confirmed action keeps what it needs. Discard its draft details from the set. */
     private function forgetChanges(ReviewDecisionSet $set): void
     {
         $set->entries()->whereNotNull('payload')->reorder()->update(['payload' => null]);

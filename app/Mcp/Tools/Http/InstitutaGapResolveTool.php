@@ -4,19 +4,24 @@ declare(strict_types=1);
 
 namespace App\Mcp\Tools\Http;
 
+use App\Actions\PrepareReviewDecisionsAction;
 use App\Actions\ProposeBrainChangeAction;
 use App\Actions\ResolveGapAction;
 use App\Data\McpReviewActorData;
 use App\Data\ProposeBrainChangeData;
 use App\Data\ResolveGapData;
+use App\Data\ReviewDecisionData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\GapTriageOutcomeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\ReviewDecisionEnum;
+use App\Enums\ReviewDecisionSetStateEnum;
 use App\Exceptions\ContractException;
 use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Concerns\RunsReviewToolTrait;
+use App\Mcp\Support\GapReviewArgumentsService;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\BrainWriteGateService;
 use App\Services\GapGroupingService;
@@ -38,7 +43,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Saves a cited draft for review, or what is missing, for gaps the agent worked on (#753). */
 #[Name('instituta_gap_resolve')]
-#[Description('Record what you found for up to 25 open gaps on one topic. outcome draft saves a change with 1 to 10 citations: every fact must come from a cited section, and each quote is checked word for word. Include at least one reference or authoritative item outside the target, task records and lessons. The draft always waits for a signed-in reviewer and is never published by this tool. It cannot change rules, decisions, trust or frontmatter. outcome unanswered saves one line on what is missing and who could answer. Use it when no source answers or sources disagree. The gaps stay open. Needs brain-review:write, plus brain:write for a draft, and the person who created the key must own the scope. Ask the person before calling it. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
+#[Description('Record findings or prepare resolutions for open gaps. outcome archive, answer_only or linked_pr prepares one decision set for all gap_ids. Supply gap_details and give the owner confirm_url. Only that person can confirm, once for the set. For different choices per gap, use instituta_review_prepare. outcome draft saves a change for review with 1 to 10 verbatim citations and independent evidence. It cannot change rules, decisions, trust or frontmatter. outcome unanswered records what is missing when sources do not answer or disagree. Draft and unanswered cover up to 25 gaps on one topic. Needs brain-review:write, plus brain:write for a draft, and the person who created the key must own the scope. Ask the person before calling it. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -57,6 +62,8 @@ class InstitutaGapResolveTool extends Tool
 
     private const int MAX_ROLE_CHARACTERS = 80;
 
+    private const array PREPARED_OUTCOMES = ['archive', 'answer_only', 'linked_pr'];
+
     /** One visible line: no line breaks, control or direction-changing characters. */
     private const string ONE_LINE = 'regex:/\A[^\p{C}\p{Zl}\p{Zp}]+\z/u';
 
@@ -65,6 +72,7 @@ class InstitutaGapResolveTool extends Tool
 
     public function __construct(
         private readonly ResolveGapAction $resolve,
+        private readonly PrepareReviewDecisionsAction $prepare,
         private readonly McpActingCredentialService $credentials,
         private readonly BrainWriteGateService $writeGate = new BrainWriteGateService,
     ) {}
@@ -72,9 +80,10 @@ class InstitutaGapResolveTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'gap_ids' => $schema->array()->items($schema->string()->format('uuid'))->min(1)->max(GapGroupingService::MAX_GROUP_SIZE)
-                ->description('Open gaps from instituta_gaps. You may combine groups about the same topic.')->required(),
-            'outcome' => $schema->string()->enum(GapTriageOutcomeEnum::class)->required(),
+            'gap_ids' => $schema->array()->items($schema->string()->format('uuid'))->min(1)->max(PrepareReviewDecisionsAction::MAX_GAP_ENTRIES)
+                ->description('Open gaps from instituta_gaps. For draft and unanswered, send up to 25 on one topic.')->required(),
+            'outcome' => $schema->string()->enum(self::outcomes())->required(),
+            'gap_details' => GapReviewArgumentsService::schema($schema)->description('Required for archive, answer_only and linked_pr.'),
             'change' => $schema->object([
                 'action' => $schema->string()->enum(['create', 'update'])->required(),
                 'source_id' => $schema->string()->format('uuid')->description('Required for an update. Omit it for a create, which goes to the native store.'),
@@ -101,20 +110,27 @@ class InstitutaGapResolveTool extends Tool
     public function outputSchema(JsonSchema $schema): array
     {
         return [
-            'outcome' => $schema->string()->enum(GapTriageOutcomeEnum::class)->required(),
+            'outcome' => $schema->string()->enum(self::outcomes())->required(),
             'gap_ids' => $schema->array()->items($schema->string())->required(),
             'proposal_id' => $schema->string()->description('Only for a draft.'),
             'status' => $schema->string()->enum(ProposalStatusEnum::class)->description('open for a new draft. A retry returns the current status.'),
             'review_url' => $schema->string()->description('Give this link to a reviewer.'),
             'routing_reason' => $schema->string()->enum([ProposeBrainChangeAction::GAP_DRAFT_REQUIRES_REVIEW]),
+            'decision_set_id' => $schema->string()->description('Decision set UUID, only for a prepared resolution.'),
+            'state' => $schema->string()->enum(ReviewDecisionSetStateEnum::class)->description('Only for a prepared resolution.'),
+            'confirm_url' => $schema->string()->description('Give this link to the owner to confirm all prepared resolutions once.'),
+            'expires_at' => $schema->string()->description('Only for a prepared resolution.'),
         ];
     }
 
     public function handle(Request $request, HttpBrainContext $brain): Response|ResponseFactory
     {
         return $this->runReviewTool($request, function (McpReviewActorData $actor, array $arguments) use ($brain): array {
-            /** @var array{gap_ids: non-empty-list<string>, outcome: string, change?: array<string, string|null>|null, citations?: list<array{item_id: string, anchor: string, section_hash: string, quote: string}>, missing?: string, could_answer_principal_id?: string|null, could_answer_role?: string|null} $arguments Validated by argumentRules(). */
-            $outcome = GapTriageOutcomeEnum::from($arguments['outcome']);
+            /** @var array{gap_ids: non-empty-list<string>, outcome: string, change?: array<string, string|null>|null, citations?: list<array{item_id: string, anchor: string, section_hash: string, quote: string}>, missing?: string, could_answer_principal_id?: string|null, could_answer_role?: string|null, gap_details?: array{reason?: string, duplicate_of?: string, answer?: string, source_id?: string, pr_url?: string}} $arguments Validated by argumentRules(). */
+            $outcome = GapTriageOutcomeEnum::tryFrom($arguments['outcome']);
+            if ($outcome !== null && (count($arguments['gap_ids']) > GapGroupingService::MAX_GROUP_SIZE || isset($arguments['gap_details']))) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Draft and unanswered take up to 25 gaps and do not accept gap_details.');
+            }
             $refusal = $outcome === GapTriageOutcomeEnum::Draft ? $this->writeGate->refusal($actor->key, $actor->keyPerimeter, 'mcp') : null;
             if ($refusal !== null) {
                 throw $refusal;
@@ -123,6 +139,18 @@ class InstitutaGapResolveTool extends Tool
             // Both limits, so neither another person's key nor a rotated one raises them.
             foreach (['key:'.$actor->key->id, 'creator:'.$actor->person->id] as $subject) {
                 $this->credentials->hitLimit('mcp-gap-resolve:'.$subject, self::CALLS_PER_MINUTE, 'Too many gap results.');
+            }
+
+            if ($outcome === null) {
+                $gapIds = array_map(strtolower(...), $arguments['gap_ids']);
+                $decision = ReviewDecisionEnum::from($arguments['outcome']);
+                $decisions = array_map(static fn (string $gapId): ReviewDecisionData => new ReviewDecisionData(
+                    null, $gapId, $decision, null, gapDetails: $arguments['gap_details'] ?? null,
+                ), $gapIds);
+                $prepared = $this->prepare->execute($actor, $decisions, $this->idempotency($arguments),
+                    fn (array $result) => $this->auditCall($brain, 'ok', $gapIds, reviewed: ['decision_set_id' => $result['decision_set_id']]));
+
+                return ['outcome' => $decision->value, 'gap_ids' => $gapIds, ...Arr::only($prepared, ['decision_set_id', 'state', 'confirm_url', 'expires_at'])];
             }
 
             $change = $arguments['change'] ?? null;
@@ -164,9 +192,10 @@ class InstitutaGapResolveTool extends Tool
         $change = Arr::only((new ProposeBrainChangeRequest)->rules(), self::CHANGE_FIELDS);
 
         return [
-            'gap_ids' => ['required', 'array', 'list', 'min:1', 'max:'.GapGroupingService::MAX_GROUP_SIZE],
+            'gap_ids' => ['required', 'array', 'list', 'min:1', 'max:'.PrepareReviewDecisionsAction::MAX_GAP_ENTRIES],
             'gap_ids.*' => ['required', 'string', 'uuid', 'distinct:ignore_case'],
-            'outcome' => ['required', 'string', Rule::enum(GapTriageOutcomeEnum::class)],
+            'outcome' => ['required', 'string', Rule::in(self::outcomes())],
+            ...GapReviewArgumentsService::rules(),
             'change' => ['required_if:'.$isDraft, 'prohibited_unless:'.$isDraft, 'array:'.implode(',', self::CHANGE_FIELDS)],
             ...Arr::prependKeysWith([
                 ...$change,
@@ -186,5 +215,11 @@ class InstitutaGapResolveTool extends Tool
             'could_answer_principal_id' => ['nullable', 'string', 'uuid'],
             'could_answer_role' => ['nullable', 'string', 'max:'.self::MAX_ROLE_CHARACTERS, self::ONE_LINE],
         ];
+    }
+
+    /** @return list<string> */
+    private static function outcomes(): array
+    {
+        return [...array_column(GapTriageOutcomeEnum::cases(), 'value'), ...self::PREPARED_OUTCOMES];
     }
 }

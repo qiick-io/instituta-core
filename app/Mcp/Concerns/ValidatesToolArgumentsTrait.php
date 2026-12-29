@@ -35,6 +35,21 @@ trait ValidatesToolArgumentsTrait
             throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.implode(', ', $empty).'.');
         }
 
+        // Check a list's outer limit before Laravel expands its wildcard rules.
+        foreach ($argumentNames as $name) {
+            $value = $arguments[$name] ?? null;
+            $fieldRules = $rules[$name];
+            if (! is_array($value) || ! is_array($fieldRules) || ! in_array('array', $fieldRules, true)) {
+                continue;
+            }
+
+            foreach ($fieldRules as $rule) {
+                if (is_string($rule) && str_starts_with($rule, 'max:') && count($value) > (int) substr($rule, 4)) {
+                    throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.$name.'.');
+                }
+            }
+        }
+
         $validator = Validator::make($arguments, $rules);
 
         if ($validator->fails()) {

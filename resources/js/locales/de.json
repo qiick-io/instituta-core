@@ -824,6 +824,9 @@
                 "title_one": "{{count}} Entscheidung wartet auf dich",
                 "title_other": "{{count}} Entscheidungen warten auf dich",
                 "body": "Dein Agent hat eine Liste vorbereitet. Referenz {{reference}}."
+            },
+            "gapAnswered": {
+                "title": "Antwort auf eine Wissenslücke"
             }
         },
         "emptyTitle": "Sie sind auf dem Laufenden",
@@ -1912,8 +1915,11 @@
             "status": {
                 "open": "Offen",
                 "converted": "Vorgeschlagen",
-                "dismissed": "Verworfen"
-            }
+                "dismissed": "Verworfen",
+                "answered": "Beantwortet",
+                "resolved": "Gelöst"
+            },
+            "waitingForMerge": "Wartet auf die Zusammenführung des Pull Requests"
         },
         "sourceItems": {
             "path": "Pfad",
@@ -2137,7 +2143,12 @@
                 "reported": "Lücke gemeldet",
                 "dismissed": "Lücke verworfen",
                 "converted": "Lücke vorgeschlagen",
-                "mcp_call": "Lückenwerkzeug über MCP aufgerufen"
+                "mcp_call": "Lückenwerkzeug über MCP aufgerufen",
+                "archive": "Wissenslücke archiviert",
+                "answer_only": "Wissenslücke beantwortet",
+                "linked_pr": "Pull Request mit Wissenslücke verknüpft",
+                "linked_pr_merged": "Wissenslücke durch Pull Request gelöst",
+                "linked_pr_closed": "Geschlossenen Pull Request getrennt"
             },
             "action_check": {
                 "mcp_call": "Werkzeug zur Prüfung einer Aktion über MCP aufgerufen"
@@ -2795,7 +2806,10 @@
             "decision": {
                 "approve": "Annehmen",
                 "reject": "Ablehnen",
-                "dismiss": "Verwerfen"
+                "dismiss": "Verwerfen",
+                "archive": "Archivieren",
+                "answer_only": "Nur antworten",
+                "linked_pr": "Pull Request verknüpfen"
             },
             "effect": {
                 "approve_one": "{{count}} annehmen",
@@ -2803,7 +2817,13 @@
                 "reject_one": "{{count}} ablehnen",
                 "reject_other": "{{count}} ablehnen",
                 "dismiss_one": "{{count}} verwerfen",
-                "dismiss_other": "{{count}} verwerfen"
+                "dismiss_other": "{{count}} verwerfen",
+                "archive_one": "{{count}} archivieren",
+                "archive_other": "{{count}} archivieren",
+                "answer_only_one": "Auf {{count}} antworten",
+                "answer_only_other": "Auf {{count}} antworten",
+                "linked_pr_one": "Pull Requests für {{count}} verknüpfen",
+                "linked_pr_other": "Pull Requests für {{count}} verknüpfen"
             },
             "result": {
                 "applied": "Erledigt",
@@ -2956,7 +2976,17 @@
                 "api_keysAction": "API-Schlüssel öffnen",
                 "connected_apps": "Wenn du nicht weißt, warum sie vorbereitet wurde, trenne die App, die sie vorbereitet hat.",
                 "connected_appsAction": "Verbundene Apps öffnen"
-            }
+            },
+            "gapReason": {
+                "obsolete": "Veraltet",
+                "duplicate": "Duplikat von {{id}}",
+                "noise": "Nicht relevant"
+            },
+            "reporterReply": "Antwort an die meldende Person",
+            "sourcePullRequest": "Pull Request in der Wissensquelle",
+            "reporterAudience": "Zugriff der meldenden Person: {{scope}} ({{visibility}})",
+            "reporterAudienceUnavailable": "Der aktuelle Zugriff der meldenden Person ist nicht verfügbar.",
+            "reporterAudienceHint": "Prüfen Sie, ob diese Person alle Informationen in der Antwort lesen darf."
         },
         "bulk": {
             "approve": "Annehmen",

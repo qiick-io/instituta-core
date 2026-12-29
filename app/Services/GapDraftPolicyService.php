@@ -15,6 +15,7 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\GapDraftAudienceException;
 use App\Exceptions\ProposalConflictException;
 use App\Models\EvidenceDependency;
 use App\Models\Item;
@@ -98,28 +99,16 @@ final readonly class GapDraftPolicyService
         $this->screening->assertSafe(array_column($citations, 'quote'));
         $isNativeOnly = self::isNativeOnly($source->organisation_id);
         $hasIndependentEvidence = false;
+        $hasAudienceMismatch = false;
         $checked = [];
 
         foreach ($citations as $citation) {
             /** @var Item $item */
             $item = $items->get($citation['item_id']);
-            $section = ItemSection::query()->useWritePdo()->where('item_id', $item->id)->where('anchor', $citation['anchor'])->first();
-            $sectionHash = ItemSection::hashOf($section?->markdown);
-
-            if ($section === null || $section->markdown === null || $sectionHash === null) {
-                throw new ContractException(ContractErrorCodeEnum::SectionMissing, 'A cited section is not available. Re-read the item.');
-            }
-
-            if (! hash_equals($sectionHash, $citation['section_hash'])) {
-                throw new ContractException(ContractErrorCodeEnum::StaleBase, 'A cited section changed since you read it. Re-read it and check that it still supports the draft.');
-            }
-
-            if (! str_contains($section->markdown, $citation['quote'])) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A quote does not appear word for word in its cited section.');
-            }
+            $section = $this->checkedSection($citation);
 
             if (! $this->isReadableByAudienceOf($item, $source, $target) || ! $this->isInsideReaderLimits($item, $proposal, $source, $target, $audience, $products)) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A cited item has a narrower audience than the draft. Choose another target or record the gap as unanswered.');
+                $hasAudienceMismatch = true;
             }
 
             $hasIndependentEvidence = $hasIndependentEvidence || $this->isIndependentEvidence($item, $proposal, $isNativeOnly);
@@ -131,9 +120,13 @@ final readonly class GapDraftPolicyService
                     ->where('source_id', $item->source_id)->where('item_id', $item->id)->whereNull('withdrawn_at')
                     ->orderByDesc('binding_generation')->orderByDesc('revision_generation')->orderByDesc('id')->value('id'),
                 'anchor' => $section->anchor,
-                'section_hash' => $sectionHash,
+                'section_hash' => $citation['section_hash'],
                 'quote' => $citation['quote'],
             ]);
+        }
+
+        if ($hasAudienceMismatch) {
+            throw new GapDraftAudienceException($this->suggestedAudience($actor, $proposal, $source, $items->values(), $audience, $products));
         }
 
         if (! $hasIndependentEvidence) {
@@ -141,6 +134,77 @@ final readonly class GapDraftPolicyService
         }
 
         return $checked;
+    }
+
+    /**
+     * Verify the original section and quote after the caller has checked its item visibility.
+     *
+     * @param  array{item_id: string, anchor: string, section_hash: string, quote: string}  $citation
+     */
+    public function checkedSection(array $citation): ItemSection
+    {
+        $section = ItemSection::query()->useWritePdo()->where('item_id', strtolower($citation['item_id']))->where('anchor', $citation['anchor'])->first();
+        $hash = ItemSection::hashOf($section?->markdown);
+        if ($section === null || $section->markdown === null || $hash === null) {
+            throw new ContractException(ContractErrorCodeEnum::SectionMissing, 'A cited section is not available. Re-read the item.');
+        }
+        if (! hash_equals($hash, $citation['section_hash'])) {
+            throw new ContractException(ContractErrorCodeEnum::StaleBase, 'A cited section changed since you read it. Re-read it and check that it still supports the answer.');
+        }
+        if (! str_contains($section->markdown, $citation['quote'])) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A quote does not appear word for word in its cited section.');
+        }
+
+        return $section;
+    }
+
+    /**
+     * Intersect the citation scopes and visibility ceilings. A sibling product or client cannot
+     * be suggested where reaching it would require widening or sharing a cited item.
+     *
+     * @param  Collection<int, Item>  $items
+     * @param  Collection<int, BrainGrantData>  $audience
+     * @param  Collection<string, Product>  $products
+     * @return array{scope_type: string, scope_id: string, visibility: string}|null
+     */
+    private function suggestedAudience(McpReviewActorData $actor, Proposal $proposal, Source $source, Collection $items, Collection $audience, Collection $products): ?array
+    {
+        $companyIds = $items->pluck('company_id')->push($source->company_id)->filter()->unique()->values();
+        $productIds = $items->pluck('product_id')->push($source->product_id)->filter()->unique()->values();
+        if ($companyIds->count() > 1 || $productIds->count() > 1) {
+            return null;
+        }
+
+        $productId = $productIds->first();
+        $companyId = $companyIds->first();
+        $visibility = $actor->keyPerimeter->maxVisibility;
+        if (in_array($actor->personPerimeter->maxVisibility, $visibility->widerLevels(), true)) {
+            $visibility = $actor->personPerimeter->maxVisibility;
+        }
+
+        $destination = clone $source;
+        $destination->forceFill([
+            'company_id' => $companyId,
+            'product_id' => $productId,
+            'default_visibility' => $visibility,
+            'is_shared' => false,
+        ]);
+        if (! $items->every(fn (Item $item): bool => $this->isReadableByAudienceOf($item, $destination, null)
+            && $this->isInsideReaderLimits($item, $proposal, $destination, null, $audience, $products))) {
+            return null;
+        }
+
+        $scopeId = $productId ?? $companyId ?? $source->organisation_id;
+
+        return [
+            'scope_type' => match (true) {
+                $productId !== null => ScopeTypeEnum::Product->value,
+                $companyId !== null => ScopeTypeEnum::Company->value,
+                default => ScopeTypeEnum::Organisation->value,
+            },
+            'scope_id' => $scopeId,
+            'visibility' => $visibility->value,
+        ];
     }
 
     /** A task record and the draft's target can provide context but cannot establish its answer. */

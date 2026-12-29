@@ -103,7 +103,7 @@ final class GitSourceSyncService
 
         $environment = $this->environment();
         $isAnonymousGithub = $auth === null && $remote['host'] === 'github.com';
-        $mirror = storage_path('app/instituta/sources/'.$source->id);
+        $mirror = self::mirrorPath($source->id);
         File::ensureDirectoryExists(dirname($mirror));
         $this->requireCurloptResolveSupport(dirname($mirror), $environment, $limit);
 
@@ -245,8 +245,14 @@ final class GitSourceSyncService
         }
     }
 
-    /** Trust approval follows verified history, including when the old tree cannot be enumerated. */
-    public function hasAncestor(string $mirror, string $previous, string $commit): bool
+    /** The worker and the source sync share the same local Git mirror. */
+    public static function mirrorPath(string $sourceId): string
+    {
+        return storage_path('app/instituta/sources/'.$sourceId);
+    }
+
+    /** Trust approval and gap resolutions follow verified history. */
+    public function hasAncestor(string $mirror, string $previous, string $commit, int $timeout = 30): bool
     {
         if (preg_match('/\A'.self::OBJECT_ID.'\z/', $previous) !== 1) {
             return false;
@@ -254,7 +260,7 @@ final class GitSourceSyncService
 
         $limit = Config::integer('instituta.ingest.git_max_mib') * 1024 * 1024;
 
-        return trim($this->git($mirror, ['merge-base', $previous, $commit], $this->environment(), 30, $limit, canFail: true)) === $previous;
+        return trim($this->git($mirror, ['merge-base', $previous, $commit], $this->environment(), $timeout, $limit, canFail: true)) === $previous;
     }
 
     /**

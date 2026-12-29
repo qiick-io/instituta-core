@@ -2,6 +2,12 @@
 
 See the [general upgrade guide](docs/upgrade.md) for all upgrade steps and other package changes.
 
+## Bulk gap triage
+
+The normal upgrade adds storage for confirmed resolutions and expands the review set counters. Restart the queue workers with the rest of the application. Existing sets and gaps require no backfill.
+
+MCP clients should follow `instituta_gaps.next_cursor` until null. Filter by kind or product when more than 5,000 gaps match. The legacy `has_older_reports` field is always false. Review sets can hold up to 2,000 entries. The [MCP contracts](docs/CONTRACTS.md#3132-instituta_gaps-and-instituta_gap_resolve) describe the new decisions, citations for narrower replies, and the reporter reply lookup.
+
 ## Qiick package updates
 
 Outbound rc.8, HTTP Basics rc.8, API Keys rc.11 and Settings rc.8 require no new migrations. Follow the normal Instituta upgrade procedure. Review the [HTTP Basics upgrade notes](https://github.com/qiick-io/laravel-http-basics/blob/v1.0.0-rc.8/UPGRADING.md#100-rc8) if you override its configuration. API Keys now rejects credentials marked exposed and applies a shared failed-attempt limit to requests whose client address cannot be determined. See the [API Keys upgrade notes](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.11/UPGRADING.md#100-rc11).

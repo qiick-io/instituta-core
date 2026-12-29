@@ -414,6 +414,7 @@ it('tells a decided gap from a fixed one', function (): void {
     $proposal = fn (array $attributes): string => Proposal::factory()->create(['organisation_id' => $this->organisation->id, 'scope_id' => $this->organisation->id, ...$attributes])->id;
     $gap(['created_at' => '2026-12-22 08:00:00']);
     $gap(['created_at' => '2026-12-20 08:00:00', 'status' => GapReportStatusEnum::Dismissed, 'decided_at' => '2026-12-20 10:00:00']);
+    $gap(['created_at' => '2026-12-20 08:00:00', 'status' => GapReportStatusEnum::Answered, 'decided_at' => '2026-12-20 11:00:00']);
     // Its proposal is still open: decided, not fixed.
     $gap(['created_at' => '2026-12-20 08:00:00', 'status' => GapReportStatusEnum::Converted, 'decided_at' => '2026-12-20 12:00:00', 'proposal_id' => $proposal([])]);
     // Found and decided before the period, live in it.
@@ -425,7 +426,7 @@ it('tells a decided gap from a fixed one', function (): void {
     $gaps = $service->gaps(valuePerimeter(), new StatsPeriodData(7), null);
     expect($gaps['open'])->toBe(1)
         ->and(array_column($gaps['kinds'], null, 'kind')['contradiction'])->toBe([
-            'kind' => 'contradiction', 'open' => 1, 'found' => 3, 'dismissed' => 1, 'fixed' => 1, 'decision_hours' => 3.0, 'fix_hours' => 480.0,
+            'kind' => 'contradiction', 'open' => 1, 'found' => 4, 'dismissed' => 1, 'answered' => 1, 'fixed' => 1, 'decision_hours' => 3.0, 'fix_hours' => 480.0,
         ])
         ->and(array_column($gaps['kinds'], null, 'kind')['missing']['decision_hours'])->toBeNull()
         ->and($service->gaps(valuePerimeter(RoleEnum::Member), new StatsPeriodData(7), null))->toBeNull();
