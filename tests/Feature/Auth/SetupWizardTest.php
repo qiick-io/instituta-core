@@ -11,6 +11,7 @@ use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Setting;
 use App\Models\User;
+use App\Models\UserGroup;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\SetupTokenService;
 use Illuminate\Support\Facades\Artisan;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Testing\AssertableInertia;
+use Spatie\Activitylog\Models\Activity;
 
 beforeEach(function (): void {
     Password::defaults(fn (): Password => Password::min(12)->mixedCase()->numbers());
@@ -172,6 +174,10 @@ it('creates and signs in the first owner, then permanently consumes the link', f
     $this->assertDatabaseHas('sources', ['organisation_id' => $organisation->id, 'scope_type' => 'organisation', 'provider' => 'native']);
     $this->assertDatabaseHas('sources', ['organisation_id' => $organisation->id, 'company_id' => Company::query()->sole()->id, 'scope_type' => 'company', 'provider' => 'native']);
     $this->assertDatabaseHas('activity_log', ['event' => 'source.added', 'causer_id' => (string) $owner->id]);
+    $bootstrap = Activity::query()->where('log_name', 'access')->where('event', 'group-membership')->sole();
+    expect($bootstrap->properties->get('public_id'))->toBe(UserGroup::query()->where('is_instance', true)->sole()->public_id)
+        ->and($bootstrap->properties->get('user_public_id'))->toBe($owner->public_id)
+        ->and($bootstrap->properties->get('actor_kind'))->toBe('unattended');
 })->with([
     'custom name' => [['organisation_name' => 'First Studio'], 'First Studio'],
     'blank name' => [['organisation_name' => ''], 'Instance Studio'],

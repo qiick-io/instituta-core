@@ -23,7 +23,7 @@
         "league/commonmark": "^2.11.1",
         "league/flysystem-aws-s3-v3": "^3.25",
         "minishlink/web-push": "^11.0",
-        "qiick/laravel-access": "^1.0.0-rc.11",
+        "qiick/laravel-access": "^1.0.0-rc.12",
         "qiick/laravel-ai-conversations": "dev-develop#769e3f97f4c5c13077f8bb43361b6a66c1301d25 as 0.1.0-beta",
         "qiick/laravel-api-keys": "^1.0.0-rc.11",
         "qiick/laravel-audit": "^1.0.0-rc.16",

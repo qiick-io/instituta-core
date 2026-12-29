@@ -4,7 +4,11 @@ See the [general upgrade guide](docs/upgrade.md) for all upgrade steps and other
 
 ## Qiick package updates
 
-Outbound rc.8, HTTP Basics rc.8, API Keys rc.11 and Settings rc.8 require no new migrations. Follow the normal Instituta upgrade procedure. Review the [HTTP Basics upgrade notes](https://github.com/qiick-io/laravel-http-basics/blob/v1.0.0-rc.8/UPGRADING.md#100-rc8) if you override its configuration. API Keys now rejects credentials marked exposed and applies a shared failed-attempt limit to requests whose client address cannot be determined. See the [API Keys upgrade notes](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.11/UPGRADING.md#100-rc11).
+Access rc.12, Outbound rc.8, HTTP Basics rc.8, API Keys rc.11 and Settings rc.8 require no new migrations. Follow the normal Instituta upgrade procedure. Access uses the package bootstrap action for first-owner setup and records its audit event after the setup transaction commits.
+
+When upgrading HTTP Basics from rc.5 to rc.8, remove whitespace-only entries from `api_routes` and trailing dots from `request_id.outbound.allowed_hosts` (`HTTP_BASICS_OUTBOUND_HOSTS`). Since rc.6, both settings cause the app to refuse to boot. Since rc.7, boot also requires `ip` in the components list when anonymous idempotency is enabled. Run `php artisan http-basics:check` before deploying. See the [HTTP Basics upgrade notes](https://github.com/qiick-io/laravel-http-basics/blob/v1.0.0-rc.8/UPGRADING.md#100-rc6).
+
+API Keys now rejects credentials marked exposed and applies a shared failed-attempt limit to requests whose client address cannot be determined. See the [API Keys upgrade notes](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.11/UPGRADING.md#100-rc11).
 
 ## AI draft and AI explanation removed
 

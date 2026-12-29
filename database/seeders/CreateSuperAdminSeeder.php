@@ -8,6 +8,8 @@ use App\Models\User;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\InitialSuperAdminPasswordService;
 use Illuminate\Database\Seeder;
+use Qiick\Access\AccessAuthorityLockService;
+use Qiick\Access\Groups\BootstrapInstanceSuperAdminAction;
 use Qiick\Access\Passwords\PasswordPolicyService;
 
 /**
@@ -30,9 +32,8 @@ class CreateSuperAdminSeeder extends Seeder
      */
     public function seedSuperAdmin(
         InitialSuperAdminPasswordService $passwordValidation,
-        ?InstanceSuperAdminGroupService $instanceSuperAdmins = null,
+        ?User $authorizingAdmin = null,
     ): ?User {
-        $instanceSuperAdmins ??= app(InstanceSuperAdminGroupService::class);
         $configuredPassword = config('super_admin.password');
         $password = is_string($configuredPassword) ? $configuredPassword : null;
         $owner = User::passwordOwner((string) config('super_admin.first_name'), (string) config('super_admin.last_name'), (string) config('super_admin.email'));
@@ -61,8 +62,18 @@ class CreateSuperAdminSeeder extends Seeder
             'email_verified_at' => now(),
             'is_active' => true,
         ]);
-        $user->save();
-        $instanceSuperAdmins->grant($user);
+        $connection = $user->getConnection();
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
+        $connection->transaction(function () use ($user, $authorizingAdmin, $connection): void {
+            AccessAuthorityLockService::acquire($connection, shouldAdvance: false);
+            $user->save();
+
+            if ($authorizingAdmin === null) {
+                app(BootstrapInstanceSuperAdminAction::class)->execute($user);
+            } else {
+                app(InstanceSuperAdminGroupService::class)->grant($user, $authorizingAdmin);
+            }
+        });
 
         return $user;
     }

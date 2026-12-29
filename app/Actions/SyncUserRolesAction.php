@@ -98,7 +98,7 @@ class SyncUserRolesAction
         }
 
         if ($wantsSuperAdmin) {
-            $this->instanceSuperAdmins->grant($user);
+            $this->instanceSuperAdmins->grant($user, $inviter);
         }
 
         $this->logRolesSynced($user, $organisationId, $wantsSuperAdmin);

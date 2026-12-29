@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Actions\AcceptOrganisationInvitationAction;
+use App\Actions\GrantOrganisationAccessAction;
+use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Enums\RoleEnum;
 use App\Models\Company;
 use App\Models\Organisation;
@@ -116,6 +118,22 @@ it('P4 refuses super-admin in an invitation from an organisation admin', functio
         ->assertSessionHasErrors('roles.0');
 
     expect(OrganisationInvitation::query()->count())->toBe(0);
+});
+
+it('uses the verified inviter for instance membership and restores the invitee for the acceptance audit', function (): void {
+    $organisation = Organisation::factory()->create();
+    $inviter = grantInstanceSuperAdmin(User::factory()->create());
+    app(GrantOrganisationAccessAction::class)->execute($inviter, $organisation, BrainRoleEnum::Owner);
+    $invitee = User::factory()->create();
+    $token = 'p4-authorized-instance-invitation';
+    rtInvite($organisation, $inviter, $invitee->email, $token, [RoleEnum::SuperAdmin->value]);
+
+    $this->actingAs($invitee);
+    app(AcceptOrganisationInvitationAction::class)->execute($token, $invitee);
+
+    $this->assertAuthenticatedAs($invitee);
+    expect(rtIsSuperAdmin($invitee))->toBeTrue();
+    $this->assertDatabaseHas('activity_log', ['event' => 'organisation_invitation_accepted', 'causer_id' => (string) $invitee->id]);
 });
 
 it('P5 provisionInvitee never hands back an existing account (TOCTOU login as existing user)', function (): void {
