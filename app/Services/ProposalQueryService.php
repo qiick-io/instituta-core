@@ -8,6 +8,7 @@ use App\Actions\PrepareReviewDecisionsAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Database\StablePaginationScope;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
@@ -63,6 +64,7 @@ final class ProposalQueryService
     {
         return $this->baseQuery($perimeter, $status)
             ->orderByDesc('created_at')
+            ->tap(new StablePaginationScope('desc'))
             ->lazy($limit + 1)
             ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
             ->take($limit)
