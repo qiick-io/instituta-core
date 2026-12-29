@@ -5,16 +5,30 @@ declare(strict_types=1);
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
+use App\Services\Authorization\SuperAdminGuardService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Str;
 use Qiick\Access\Data\ActorContextData;
 use Qiick\Access\Enums\ActorKindEnum;
+use Qiick\Access\ExclusiveSuperAdminException;
 use Qiick\Access\Laravel\AccessContext;
 
 beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
 });
+
+it('treats a package refusal for missing authority as an authorization error', function (string $refusal): void {
+    $user = User::factory()->create();
+    $exception = ExclusiveSuperAdminException::{$refusal}($user);
+
+    expect(fn () => app(SuperAdminGuardService::class)->validateRoleWrite(
+        $user,
+        static fn () => throw $exception,
+        'roles',
+        'Remove organisation roles.',
+    ))->toThrow(AuthorizationException::class);
+})->with(['promotionBy', 'scheduledChangeBy']);
 
 it('refuses an instance super-admin grant from an API actor even with an administrator as the owner', function (bool $hasExplicitAdmin): void {
     $admin = grantInstanceSuperAdmin(User::factory()->create());

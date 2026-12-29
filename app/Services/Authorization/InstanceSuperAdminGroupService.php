@@ -11,6 +11,7 @@ use App\Models\UserGroup;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Contracts\ActorResolverContract;
 use Qiick\Access\Contracts\TeamContextContract;
@@ -41,11 +42,14 @@ final class InstanceSuperAdminGroupService
         private readonly ActorResolverContract $actors,
         private readonly TeamContextContract $teams,
         private readonly SuperAdminGuard $superAdmins,
+        private readonly SuperAdminGuardService $roleGuard,
     ) {}
 
     /**
      * An already-authorized invitation may carry its inviter's authority. The
      * demo seeder also supplies the administrator it just bootstrapped.
+     *
+     * @throws ValidationException when existing role assignments block the grant
      */
     public function grant(User $user, ?User $authorizingAdmin = null): void
     {
@@ -75,9 +79,16 @@ final class InstanceSuperAdminGroupService
                 $this->groups->syncRoles($group, array_values($roleIds->push((int) $role->getKey())->all()));
             }
 
-            if (! $group->members()->whereKey($user->getKey())->exists()) {
-                $this->groups->addMember($group, $user);
+            if ($group->members()->whereKey($user->getKey())->exists()) {
+                return;
             }
+
+            $this->roleGuard->validateRoleWrite(
+                $user,
+                fn () => $this->groups->addMember($group, $user),
+                'roles',
+                __('Remove this user’s organisation roles and any group memberships that grant them before assigning super-admin.'),
+            );
         };
 
         if ($authorizingAdmin === null) {
