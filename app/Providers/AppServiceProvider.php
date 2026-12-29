@@ -94,6 +94,7 @@ use Qiick\Access\Contracts\RoleCatalogContract;
 use Qiick\Access\Contracts\TeamContextContract;
 use Qiick\Access\Contracts\TwoFactorPolicyContract;
 use Qiick\Access\Contracts\TwoFactorResponderContract;
+use Qiick\Access\Events\InstanceSuperAdminBootstrappedEvent;
 use Qiick\Access\Laravel\SpatieTeamContext;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
 use Qiick\Access\Resources\ResourceRegistryService;
@@ -193,6 +194,12 @@ class AppServiceProvider extends ServiceProvider
         $this->configureTransactionalEmailTemplates();
         $this->configureRateLimiting();
         $this->configureActivityLogging();
+        Event::listen(InstanceSuperAdminBootstrappedEvent::class, static function (InstanceSuperAdminBootstrappedEvent $event): void {
+            activity('access')
+                ->event('group-membership')
+                ->withProperties(['public_id' => $event->groupPublicId, 'user_public_id' => $event->userPublicId])
+                ->log('Instance super-admin bootstrapped');
+        });
         $this->registerAuthActivityListeners();
         $this->registerTwoFactorActivityListeners();
 

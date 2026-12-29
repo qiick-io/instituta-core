@@ -4,17 +4,20 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Actions\BootstrapConsoleSuperAdminAction;
+use App\Exceptions\InstanceSuperAdminAlreadyBootstrappedException;
 use App\Models\User;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\InitialSuperAdminPasswordService;
 use Illuminate\Database\Seeder;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Passwords\PasswordPolicyService;
 
 /**
  * Creates the initial super admin from `config/super_admin.php` under the shared fleet rule.
  *
- * A strong, explicitly configured password is required in every environment. When the configured email already exists the
- * seeder is a no-op in every environment: it never forceFills an existing user.
+ * A strong, explicitly configured password is required in every environment. Initial seeding
+ * skips an existing account or completed bootstrap.
  *
  * Super-admin membership is the instance group, not a Spatie team pivot row.
  */
@@ -26,13 +29,12 @@ class CreateSuperAdminSeeder extends Seeder
     }
 
     /**
-     * The seeded super admin, or null when the password or existing user forbids it.
+     * The seeded super admin, or null when the password, account, or bootstrap state forbids it.
      */
     public function seedSuperAdmin(
         InitialSuperAdminPasswordService $passwordValidation,
-        ?InstanceSuperAdminGroupService $instanceSuperAdmins = null,
+        ?User $authorizingAdmin = null,
     ): ?User {
-        $instanceSuperAdmins ??= app(InstanceSuperAdminGroupService::class);
         $configuredPassword = config('super_admin.password');
         $password = is_string($configuredPassword) ? $configuredPassword : null;
         $owner = User::passwordOwner((string) config('super_admin.first_name'), (string) config('super_admin.last_name'), (string) config('super_admin.email'));
@@ -61,8 +63,24 @@ class CreateSuperAdminSeeder extends Seeder
             'email_verified_at' => now(),
             'is_active' => true,
         ]);
-        $user->save();
-        $instanceSuperAdmins->grant($user);
+        $connection = $user->getConnection();
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
+        try {
+            $connection->transaction(function () use ($user, $authorizingAdmin, $connection): void {
+                AccessAuthorityLockService::acquire($connection, shouldAdvance: false);
+                $user->save();
+
+                if ($authorizingAdmin === null) {
+                    app(BootstrapConsoleSuperAdminAction::class)->execute($user);
+                } else {
+                    app(InstanceSuperAdminGroupService::class)->grant($user, $authorizingAdmin);
+                }
+            });
+        } catch (InstanceSuperAdminAlreadyBootstrappedException) {
+            $this->command?->warn('Skipped the initial super admin: instance super-admin setup is already complete.');
+
+            return null;
+        }
 
         return $user;
     }

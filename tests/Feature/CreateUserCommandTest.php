@@ -11,6 +11,7 @@ use App\Models\Principal;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\EffectivePermissionResolverService;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -39,6 +40,22 @@ it('creates the first CLI user as super-admin who can log in', function (): void
     ])->assertRedirect(route('dashboard', absolute: false));
 
     $this->assertAuthenticatedAs($user);
+});
+
+it('refuses another CLI super-admin with a recovery message and leaves the accounts untouched', function (): void {
+    $this->seed(RoleSeeder::class);
+    $firstAdmin = grantInstanceSuperAdmin(User::factory()->create());
+
+    $this->artisan('instituta:create-user', [
+        '--first-name' => 'Grace',
+        '--last-name' => 'Hopper',
+        '--email' => 'grace@example.com',
+        '--role' => 'super-admin',
+    ])->expectsQuestion('Password', 'correct-horse-battery')
+        ->expectsOutputToContain('Instance super-admin setup is already complete. Sign in as an existing administrator or use account recovery.')
+        ->assertExitCode(1);
+
+    expect(User::query()->sole()->id)->toBe($firstAdmin->id);
 });
 
 it('defaults later users to the reader role', function (): void {

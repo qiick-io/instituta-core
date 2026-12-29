@@ -6,6 +6,12 @@ See the [general upgrade guide](docs/upgrade.md) for all upgrade steps and other
 
 Outbound rc.8, HTTP Basics rc.8, API Keys rc.11 and Settings rc.8 require no new migrations. Follow the normal Instituta upgrade procedure. Review the [HTTP Basics upgrade notes](https://github.com/qiick-io/laravel-http-basics/blob/v1.0.0-rc.8/UPGRADING.md#100-rc8) if you override its configuration. API Keys now rejects credentials marked exposed and applies a shared failed-attempt limit to requests whose client address cannot be determined. See the [API Keys upgrade notes](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.11/UPGRADING.md#100-rc11).
 
+## Laravel Access rc.13
+
+Access rc.13 uses the existing schema. First-owner setup records the bootstrap audit entry after the setup transaction commits. The `instituta:create-user --role=super-admin` command is for the first instance administrator. After bootstrap, it reports how to recover access to an existing administrator, and `db:seed` warns and skips the optional initial account.
+
+Later instance group writes add `group-membership`, `group-member-removal` and, when repairing the group's role assignment, `group-role-sync` entries to the `access` activity log. Membership changes advance the affected user's instance-member authorization epoch so permission checks use the new membership.
+
 ## AI draft and AI explanation removed
 
 The **Draft with AI** and **Explain with AI** buttons are gone, with their endpoints and `AI_DRAFTS_MAX_TOKENS`. The in-app assistant only answers questions, with sources taken from its tool results. The assistant now also needs `AI_ASSISTANT_PROVIDER` set, which no longer defaults to `openai-compatible`, and the local provider needs an explicit `OPENAI_COMPATIBLE_URL`. The assistant keeps no history: each question is answered on its own, and chats can no longer be listed, reopened, continued or deleted in the app. No migration: chats stored by earlier releases stay exportable and erasable as before. See [the upgrade guide](docs/upgrade.md#assistant-ai-draft-and-ai-explanation-removed).

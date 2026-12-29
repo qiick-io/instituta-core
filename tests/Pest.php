@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Models\UserGroup;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
+use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -25,6 +26,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Contracts\TeamContextContract;
 use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Groups\BootstrapInstanceSuperAdminAction;
 use Qiick\Access\Groups\WriteResourceGroupAction;
 use Qiick\Access\Resources\SyncResourceRolesAction;
 use Spatie\Permission\Contracts\Role;
@@ -163,7 +165,18 @@ function setAiAssistantEnabled(bool $isEnabled): void
  */
 function grantInstanceSuperAdmin(User $user): User
 {
-    withoutRoleFixtureActor(fn () => app(InstanceSuperAdminGroupService::class)->grant($user));
+    withoutRoleFixtureActor(function () use ($user): void {
+        $resolver = app(EffectivePermissionResolverService::class);
+        $admin = User::query()->where('is_active', true)
+            ->whereHas('groups', fn ($groups) => $groups->where('is_instance', true))
+            ->get()->first(fn (User $candidate): bool => $resolver->isSuperAdmin($candidate));
+
+        if ($admin === null) {
+            app(BootstrapInstanceSuperAdminAction::class)->execute($user);
+        } else {
+            app(InstanceSuperAdminGroupService::class)->grant($user, $admin);
+        }
+    });
 
     return $user;
 }

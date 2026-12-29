@@ -3,13 +3,14 @@
 declare(strict_types=1);
 
 use App\Models\User;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
 use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
 use Laravel\Fortify\Fortify;
 use PragmaRX\Google2FA\Google2FA;
+use Qiick\Access\Enums\StepUpMethodEnum;
+use Qiick\Access\Testing\StepUpFixtureService;
 
 const LOCKED_AUTHENTICATOR_FAILURES = 100;
 
@@ -71,22 +72,17 @@ it('clears the TOTP lockout only after verified enrollment commits', function ()
         ->and($failures())->toBe([LOCKED_AUTHENTICATOR_FAILURES, null]);
 });
 
-/** @return Closure(): array{mixed, mixed} */
+/** @return Closure(): array{?int, ?int} */
 function seedLockedStepUpAuthenticators(User $user): Closure
 {
     // Load persisted lockouts without repeating the failed confirmations that produced them.
-    $state = DB::table('access_step_up_states');
-    $accountKey = hash_hmac('sha256', (string) $user->id, Crypt::getKey());
-    $failureCounter = ['expires' => null, 'value' => LOCKED_AUTHENTICATOR_FAILURES];
-    $state->insert([
-        'account_key' => $accountKey,
-        'payload' => Crypt::encrypt(['factor:password' => $failureCounter, 'factor:totp' => $failureCounter]),
-    ]);
+    $accountId = (string) $user->getAuthIdentifier();
+    $fixtures = app(StepUpFixtureService::class);
+    $fixtures->seedAuthenticatorFailures($accountId, StepUpMethodEnum::Password, LOCKED_AUTHENTICATOR_FAILURES);
+    $fixtures->seedAuthenticatorFailures($accountId, StepUpMethodEnum::Totp, LOCKED_AUTHENTICATOR_FAILURES);
 
-    return static function () use ($state, $accountKey): array {
-        $payload = $state->where('account_key', $accountKey)->value('payload');
-        $entries = is_string($payload) ? Crypt::decrypt($payload) : [];
-
-        return [$entries['factor:password']['value'] ?? null, $entries['factor:totp']['value'] ?? null];
-    };
+    return static fn (): array => [
+        $fixtures->authenticatorFailures($accountId, StepUpMethodEnum::Password),
+        $fixtures->authenticatorFailures($accountId, StepUpMethodEnum::Totp),
+    ];
 }

@@ -51,9 +51,11 @@ To add another dashboard user without the web UI (for example when mail is off):
 php artisan instituta:create-user
 ```
 
-The first user defaults to `super-admin`, later users to `reader`. The user also gets a brain perimeter in an organisation (picked automatically when there is only one): the organisation's first person becomes its brain `owner`, later ones `member`. Pass `--first-name`, `--last-name`, `--email`, `--role`, `--organisation` (UUID or slug) and `--brain-role` (`owner`, `member`, `guest`) for non-interactive use; the password is always prompted. Users created from the Users admin page join the creating admin's organisation as members.
+The first user defaults to `super-admin` and later users default to `reader`. Use `--role=super-admin` only to create the first instance administrator. Later grants require an existing instance super-admin in the Users admin page. To regain access to an existing administrator account, use **Forgot password?** on the sign-in page for a lost password or [Account recovery with a saved recovery code](docs/identity-confirmation.md#after-signing-in-with-a-recovery-code) for a lost confirmation method.
 
-When explicitly running `db:seed`, `INITIAL_SUPER_ADMIN_*` configures the optional seed account. In every environment the password must be explicitly set, must not be `password` and must pass the instance password policy (15 characters or more). The seeder skips the initial account if those checks fail and leaves existing accounts untouched.
+The user also gets a brain perimeter in an organisation, picked automatically when there is only one. The organisation's first person becomes its brain `owner` and later people become `member`. Pass `--first-name`, `--last-name`, `--email`, `--role`, `--organisation` (UUID or slug) and `--brain-role` (`owner`, `member`, `guest`) to supply those options. The command always prompts for the password. Users created from the Users admin page join the creating admin's organisation as members.
+
+When explicitly running `db:seed`, `INITIAL_SUPER_ADMIN_*` configures the optional first administrator. Set a password that meets the instance password policy (15 characters or more) and differs from the default `password`. The seeder warns and skips account creation if those checks fail, the configured account exists, or instance super-admin setup is already complete.
 
 Health probes (auth-free): `GET /health/live` (process up) and `GET /health/ready` (database, and redis when cache/queue/session/broadcasting use it; `503` when a check fails).
 

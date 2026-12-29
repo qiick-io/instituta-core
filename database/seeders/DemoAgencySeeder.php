@@ -35,7 +35,6 @@ use App\Models\Source;
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Services\Authorization\BrainGrantGovernanceService;
-use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\Authorization\PermissionsTeamContextService;
 use App\Services\InitialSuperAdminPasswordService;
 use App\Services\SourcePathService;
@@ -47,6 +46,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Groups\BootstrapInstanceSuperAdminAction;
 use Qiick\Access\Passwords\PasswordPolicyService;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
 
@@ -129,7 +129,7 @@ final class DemoAgencySeeder extends Seeder
             $superAdminSeeder->setCommand($this->command);
         }
 
-        $superAdmin = $superAdminSeeder->seedSuperAdmin(app(InitialSuperAdminPasswordService::class));
+        $superAdmin = $superAdminSeeder->seedSuperAdmin(app(InitialSuperAdminPasswordService::class), $owner);
 
         if ($superAdmin !== null) {
             $grantAccess->execute($superAdmin, $organisation, BrainRoleEnum::Owner);
@@ -217,7 +217,7 @@ final class DemoAgencySeeder extends Seeder
         $user->forceFill(['email_verified_at' => now()])->save();
 
         if ($role === RoleEnum::SuperAdmin) {
-            app(InstanceSuperAdminGroupService::class)->grant($user);
+            app(BootstrapInstanceSuperAdminAction::class)->execute($user);
         } else {
             // Demo people are always members of the Northwind organisation (created above).
             $organisationId = Organisation::query()->where('slug', 'northwind')->value('id');

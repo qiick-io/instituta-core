@@ -30,7 +30,6 @@ use App\Models\User;
 use App\Models\UserGroup;
 use App\Notifications\AccountConfirmationChangedNotification;
 use App\Services\Authorization\EffectivePermissionResolverService;
-use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\Authorization\PermissionsTeamContextService;
 use App\Services\Authorization\SuperAdminGuardService;
 use App\Services\InitialSuperAdminPasswordService;
@@ -51,6 +50,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Qiick\Access\Groups\BootstrapInstanceSuperAdminAction;
 use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -165,7 +165,7 @@ return [
 
         $resolver = app(EffectivePermissionResolverService::class);
         $user = User::factory()->create();
-        app(InstanceSuperAdminGroupService::class)->grant($user);
+        app(BootstrapInstanceSuperAdminAction::class)->execute($user);
         $group = UserGroup::query()->where('is_instance', true)->sole();
 
         $assert($resolver->isSuperAdmin($user), 'The instance super-admin group must grant super-admin.');
@@ -217,7 +217,7 @@ return [
         (new RoleSeeder)->run();
 
         $superAdmin = User::factory()->create();
-        app(InstanceSuperAdminGroupService::class)->grant($superAdmin);
+        app(BootstrapInstanceSuperAdminAction::class)->execute($superAdmin);
 
         $duplicateRequest = RoleRequest::create('/settings/roles', 'POST', [
             'name' => 'conformance-global-role',
@@ -571,7 +571,7 @@ return [
         $assert(Organisation::query()->count() === 0, 'The super-admin check requires an empty organisation table.');
 
         $user = User::factory()->create();
-        app(InstanceSuperAdminGroupService::class)->grant($user);
+        app(BootstrapInstanceSuperAdminAction::class)->execute($user);
         $resolver = app(EffectivePermissionResolverService::class);
 
         $assert(Gate::forUser($user)->allows('non-existent-ability'), 'A super-admin must pass every gate.');
