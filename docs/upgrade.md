@@ -123,7 +123,7 @@ Run the normal upgrade. It adds columns to `contract_calls` and creates the dail
 
 Run `php artisan migrate`. It adds `brain_areas`, which holds the display names of areas, and `mcp_admin_changes`, which holds retry records. No existing key or connected app receives `admin:write`. Create a new key, or connect the app again, and choose it there.
 
-The migration also extends the decision set tables for [changes that a person confirms](CONTRACTS.md#3137-instituta_admin_prepare). Keep the scheduler running: every minute it deletes the details of prepared changes that expired. A key with `admin:write` can prepare invitations, role changes and shorter retention, and only its creator can confirm them.
+The migration also extends the decision set tables for [changes that a person confirms](CONTRACTS.md#3137-instituta_admin_prepare). Keep the scheduler running so it can clear expired change details every minute. On MySQL and MariaDB, it retries locked entries on its next run. A key with `admin:write` can prepare invitations, role changes and shorter retention, and only its creator can confirm them.
 
 ## Brain value dashboard
 
