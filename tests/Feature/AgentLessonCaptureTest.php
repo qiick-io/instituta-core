@@ -947,7 +947,7 @@ it('requires approval and enforces the credential filters and live recall lifecy
     lessonContext($task + ['activity_type' => 'support'], lessonKey(activity: 'coding'))->assertJsonPath('result.structuredContent.lessons', [])
         ->assertJsonPath('result.structuredContent.lessons_reason', 'not_permitted');
     lessonContext($task + ['activity_type' => 'writing'])->assertJsonPath('result.structuredContent.lessons', [])
-        ->assertJsonPath('result.structuredContent.lessons_reason', 'none_matched');
+        ->assertJsonPath('result.structuredContent.lessons_reason', 'activity_filtered');
     lessonContext($task, lessonKey(paths: ['unrelated']))->assertJsonPath('result.structuredContent.lessons', [])
         ->assertJsonPath('result.structuredContent.lessons_reason', 'not_permitted');
     lessonContext($task + ['area' => 'legal'])->assertJsonPath('result.structuredContent.lessons', []);
