@@ -378,7 +378,7 @@ final class IndexedContractService
         $reservedTokens += self::CONTEXT_ENVELOPE_TOKENS;
         if ($lessonRecall !== null) {
             // An empty list and its longest reason join the pack after it is fitted too.
-            $reservedTokens += self::responseTokens(['lessons' => [], 'lessons_reason' => AgentLessonRecallReasonEnum::ProductRequired->value]);
+            $reservedTokens += self::responseTokens(['lessons' => [], 'lessons_reason' => AgentLessonRecallReasonEnum::ActivityFiltered->value]);
         }
         $lessonTokens = $lessonRecall !== null && $lessonPerimeter?->scopeType === ScopeTypeEnum::Product ? AgentLessonRecallService::maximumTokens($budget) : 0;
         $lessonRoom = static fn (array $pack): int => min($lessonTokens, $budget - $reservedTokens - self::responseTokens($pack));

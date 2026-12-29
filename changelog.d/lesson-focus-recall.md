@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Agent lessons.** A short lesson focus can recall relevant approved guidance even when the broader task has many unrelated words.
+- **Agent lessons.** Recall recognises CI and AI, matches distinctive one-word focuses, and finds approved guidance in long task descriptions. Empty results distinguish missing snapshots, unpublished lessons and activity filters where the connection has access.

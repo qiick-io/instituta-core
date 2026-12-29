@@ -1,0 +1,152 @@
+# Invented approved lesson prose and coding calls. Omit expected when the agent should receive nothing.
+lessons:
+    migration:
+        product: instituta
+        situation: Running a migration after reviewing the database schema for stored invitations and queued deliveries on a disposable worktree.
+        what_happened: The schema check used the wrong connection and gave a misleading result.
+        takeaway: Confirm the connection and worktree database before applying a migration.
+    internal-classes:
+        product: instituta
+        situation: Importing internal classes from a shared vendor package while implementing a public contract in the application.
+        what_happened: An import targeted a helper that the package could change without notice.
+        takeaway: Resolve the dependency through the public contract and check its declared API.
+    merge-conflicts:
+        product: instituta
+        situation: Resolving a merge conflict after parallel branches changed controller actions, route registration, and the same feature assertions.
+        what_happened: One resolution preserved the route and lost the assertion covering it.
+        takeaway: Check both branches for behaviour that the resolved test needs to preserve.
+    embeddings:
+        product: instituta
+        situation: An AI embedding job times out after switching the provider used to index imported documents.
+        what_happened: The request used the timeout from an unrelated background job.
+        takeaway: Verify the embedding request timeout separately from the worker timeout.
+    routine-ci:
+        product: app-ui
+        situation: Comparing browser snapshots in CI while refreshing screenshots for the documentation gallery.
+        what_happened: A screenshot captured the page before its fonts loaded.
+        takeaway: Wait for the fonts before capturing the documentation gallery.
+    registry-ci:
+        product: app-ui
+        situation: A CI failure appeared after a push changed the frontend registry and the workflow detected drift in generated component files.
+        what_happened: Source components were committed without refreshing their generated copies.
+        takeaway: Sync the component registry and compare the generated files before pushing.
+    theme-tokens:
+        product: app-ui
+        situation: Changing theme tokens for subdued text while updating the component registry, contrast checks, and icon colours.
+        what_happened: The new token passed on the settings page but failed in the menu.
+        takeaway: Check contrast wherever the theme token is used, including the menu.
+    phpstan-ci:
+        product: qiick-packages
+        situation: PHPStan failed in CI during compatibility checks after widening a collection return type in a public method.
+        what_happened: A caller still described the old item type in its annotations.
+        takeaway: Check the generic return type at the changed method and at its public callers.
+    static-cache:
+        product: qiick-packages
+        situation: An assertion changes a static cache while test workers share a process and later cases pass alone.
+        what_happened: The mutated value stayed in the same process for the next case.
+        takeaway: Reset the static cache after exercising the case that mutates it.
+calls:
+    failed-ci:
+        product: app-ui
+        task: Refresh the browser screenshots for the documentation gallery.
+        focus: failed CI
+        expected: registry-ci
+    ci-after-push:
+        product: app-ui
+        task: Check the remaining work before handing it back to the reviewer.
+        focus: CI failed after push
+        expected: registry-ci
+    phpstan-in-ci:
+        product: qiick-packages
+        task: Resolve the outstanding check on this branch.
+        focus: PHPStan failed in CI
+        expected: phpstan-ci
+    phpstan-only:
+        product: qiick-packages
+        task: Fix CI
+        focus: PHPStan
+        expected: phpstan-ci
+    migrations-only:
+        product: instituta
+        task: Continue the approved changes and send the results for review.
+        focus: Migrations
+        expected: migration
+    running-migration:
+        product: instituta
+        task: Verify the fix, then post the revision for review.
+        focus: Running a migration
+        expected: migration
+    internal-classes:
+        product: instituta
+        task: Address the reviewer feedback in the integration layer.
+        focus: D3 internal classes
+        expected: internal-classes
+    internal-classes-task:
+        product: instituta
+        task: Replace imports of internal vendor classes in the controller.
+        expected: internal-classes
+    merge-conflicts:
+        product: instituta
+        task: Update the dashboard queries and confirm permissions before pushing the branch.
+        focus: Merge conflicts
+        expected: merge-conflicts
+    merge-conflicts-task:
+        product: instituta
+        task: Resolve the merge conflict in controller actions and routes.
+        expected: merge-conflicts
+    ai-only:
+        product: instituta
+        task: Finish checking the new connector and hand off the results.
+        focus: AI
+        expected: embeddings
+    embeddings-and-provider:
+        product: instituta
+        task: Review the latest build before opening a pull request.
+        focus: Embedding provider timeout
+        expected: embeddings
+    long-instituta-start:
+        product: instituta
+        task: >-
+            Read the repository guidelines before you begin. Confirm the current branch and look for pending edits. Provide a focused summary of what you find and keep any release work outside this patch. Coordinate with the upstream maintainer if the requirements are ambiguous. Leave unrelated documentation alone. Make a note of anything that remains blocked or needs manual verification after the build completes. Open the comparison for review once automation has finished. The work is to adjust the database schema and run the migration on a local copy.
+        expected: migration
+    long-app-ui-start:
+        product: app-ui
+        task: >-
+            This follow-up belongs on the existing branch. Check the notes that accompany the ticket, reproduce the report in the browser, and explain the actual cause briefly. Keep the patch limited to the requested behaviour and mention any decision you had to make. Check the result using ordinary commands and let the automation finish before handing it back. Record the commit identifier so the reviewer can find the diff, and leave the branch available for feedback. The defect concerns contrast of muted text and theme tokens.
+        expected: theme-tokens
+    long-packages-start:
+        product: qiick-packages
+        task: >-
+            Work from the current integration branch and check whether anything has changed while the earlier investigation was running. Use the existing issue and keep the discussion on that thread. Read the guide before editing, compare the affected APIs with their callers, and preserve the current behaviour for anyone who was already using them. Hand back the head identifier when the checks finish and leave a brief explanation for the reviewer. Investigate PHPStan complaining about the return type of a collection method.
+        expected: phpstan-ci
+    registry-drift:
+        product: app-ui
+        task: Check whether the generated component files match the frontend registry after the change.
+        expected: registry-ci
+    cache-focus:
+        product: qiick-packages
+        task: Find out why a change to the factory causes an intermittent failure.
+        focus: Static cache
+        expected: static-cache
+    cache-only:
+        product: qiick-packages
+        task: Verify the fresh checkout before making any more edits.
+        focus: Cache
+        expected: static-cache
+    unrelated-focus:
+        product: instituta
+        task: Verify keyboard navigation and the empty dashboard widgets.
+        focus: Chart legend contrast
+    generic-focus:
+        product: app-ui
+        task: Document keyboard shortcuts for the settings menu.
+        focus: A check failed after push
+    other-product:
+        product: app-ui
+        task: Prepare the fixtures for a local run.
+        focus: Static cache
+    outside-audience:
+        product: instituta
+        task: Verify the current changes before opening the pull request.
+        focus: Merge conflicts
+        is_limited: true

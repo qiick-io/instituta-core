@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
+use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
 
 /** One credential for an organisation or a client proposes lessons for each product it covers, and for no other. */
@@ -311,6 +312,39 @@ it('withholds a lesson from a broader key that cannot read its task record', fun
         ->and(broadContext($allowed, ['product_id' => $this->alpha->id])['lessons'])->not->toBeEmpty();
 });
 
+it('explains empty recall to broader credentials within their access', function (): void {
+    $keys = [];
+    foreach ([ScopeTypeEnum::Organisation, ScopeTypeEnum::Company] as $scopeType) {
+        $keys[] = app(CreateApiKeyAction::class)->execute(
+            principal: $this->principal, name: 'full reader', scopeType: $scopeType,
+            scopeId: $scopeType === ScopeTypeEnum::Organisation ? $this->organisation->id : $this->client->id,
+            role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Restricted, scopes: ['brain:read'],
+        )['plain'];
+    }
+    $coding = ['product_id' => $this->alpha->id, 'activity_type' => 'coding'];
+    $support = [...$coding, 'activity_type' => 'support'];
+    foreach ($keys as $key) {
+        expect(broadContext($key, $coding))->toMatchArray(['lessons' => [], 'lessons_reason' => 'no_snapshot']);
+    }
+
+    broadRecord($this->alpha, 'tasks/visible.md');
+    $limited = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons', 'tasks/visible.md']);
+    expect(broadContext($limited, $support))->toMatchArray(['lessons' => [], 'lessons_reason' => 'none_matched']);
+    foreach ($keys as $key) {
+        expect(broadContext($key, $coding))->toMatchArray(['lessons' => [], 'lessons_reason' => 'none_published']);
+    }
+
+    $lesson = broadPublished($this->alpha);
+    $answer = broadContext($limited, $support);
+    expect($answer)->toMatchArray(['lessons' => [], 'lessons_reason' => 'none_matched']);
+    expect(json_encode($answer))->not->toContain($lesson->id);
+    expect(broadContext($this->wide, $support))->toMatchArray(['lessons' => [], 'lessons_reason' => 'activity_filtered']);
+    foreach ($keys as $key) {
+        expect(broadContext($key, $support))->toMatchArray(['lessons' => [], 'lessons_reason' => 'activity_filtered'])
+            ->and(broadContext($key, [...$coding, 'q' => 'Measure invoice rounding'])['lessons_reason'])->toBe('none_matched');
+    }
+});
+
 it('recalls a matching short focus during a longer coding task within the lesson audience', function (): void {
     $record = broadRecord($this->alpha);
     $proposalId = broadTool($this->wide, 'instituta_propose', broadLesson($record, [
@@ -340,6 +374,56 @@ it('recalls a matching short focus during a longer coding task within the lesson
     expect($followUp['session'])->toBe($initial['session'])
         ->and(array_column($followUp['lessons'], 'lesson_id'))->toBe([$lesson->id]);
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
+});
+
+it('evaluates twenty-two coding recall calls across products and audiences', function (): void {
+    $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-recall-coding.yaml');
+    $products = ['instituta' => $this->alpha, 'app-ui' => $this->beta, 'qiick-packages' => $this->gamma];
+    foreach ($products as $slug => $product) {
+        $product->forceFill(['slug' => $slug, 'name' => str_replace('-', ' ', $slug)])->save();
+    }
+
+    $approved = [];
+    foreach ($dataset['lessons'] as $label => $fields) {
+        $product = $products[$fields['product']];
+        unset($fields['product']);
+        $record = broadRecord($product, 'tasks/'.$label.'.md');
+        $proposalId = broadTool($this->wide, 'instituta_propose', broadLesson($record, ['product_id' => $product->id, ...$fields]))['structuredContent']['id'];
+        $lesson = AgentLesson::query()->where('proposal_id', $proposalId)->sole();
+        broadApprove($this->owner, $lesson);
+        expect(Proposal::query()->findOrFail($proposalId)->status->value)->toBe('accepted');
+        $approved[$label] = $lesson->refresh();
+        $this->travel(1)->minutes();
+    }
+
+    $limited = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons', 'tasks/internal-classes.md']);
+    $misses = [];
+    $unexpected = [];
+    foreach ($dataset['calls'] as $label => $call) {
+        $answer = broadContext(($call['is_limited'] ?? false) ? $limited : $this->wide, [
+            'q' => $call['task'], 'lesson_focus' => $call['focus'] ?? null, 'product_id' => $products[$call['product']]->id,
+            'activity_type' => 'coding', 'budget' => 8000,
+        ]);
+        $lesson = isset($call['expected']) ? $approved[$call['expected']] : null;
+        $actual = array_column($answer['lessons'], 'lesson_id');
+        $expected = $lesson === null ? [] : [$lesson->id];
+        if ($actual !== $expected) {
+            $misses[] = $label;
+        }
+        if (array_diff($actual, $expected) !== []) {
+            $unexpected[] = $label;
+        }
+        if ($actual === $expected && $lesson !== null) {
+            expect($answer['lessons'][0])->toMatchArray([
+                'markdown' => '> '.$lesson->takeaway, 'trust' => 'untrusted', 'authority' => 'evidence',
+            ]);
+        }
+    }
+
+    expect(count($dataset['calls']))->toBe(22);
+    $correct = count($dataset['calls']) - count($misses);
+    expect($misses)->toBe([], "$correct/22 correct. Misses: ".implode(', ', $misses));
+    expect($unexpected)->toBe([]);
 });
 
 it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {

@@ -126,6 +126,8 @@ The last column used the instructions from before the change and a context answe
 
 The [lesson capture dataset](datasets/lesson-capture.yaml) evaluates which English, Italian and German examples the MCP lesson intake accepts and rejects. The [lesson recall dataset](datasets/lesson-recall.yaml) uses labelled support, sales, legal and coding tasks to check precision, recall and correct abstention. The [lesson trust dataset](datasets/lesson-trust.yaml) requires positive recall and exact reads first, followed by zero deliveries on the next live, session and as-of requests after expiry or a change to the text, evidence or policy. Run `php artisan test tests/Feature/AgentLessonCaptureTest.php` against a worktree test database. Human review determines whether accepted prose is accurate and safe to approve.
 
+The [coding recall dataset](datasets/lesson-recall-coding.yaml) runs 22 MCP context calls against fictional, human-approved lessons across three products. It covers short focuses, CI and AI, long task starts, and product and audience boundaries. Run `php artisan test tests/Feature/AgentLessonBroadCredentialTest.php --filter='twenty-two coding'`.
+
 ## Gap review
 
 The [gap dataset](datasets/gaps.yaml) covers support, sales, operations, writing and coding in English, Italian and German. `php artisan test tests/Feature/GapReviewToolsTest.php --filter='gap dataset'` sends it through the MCP tools in an in-memory database and checks these targets.

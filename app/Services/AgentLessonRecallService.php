@@ -47,6 +47,8 @@ final readonly class AgentLessonRecallService
 
     private const int MIN_MATCHED_TERMS = 2;
 
+    private const int MAX_REQUIRED_TASK_MATCHES = 3;
+
     private const int MAX_TRIGGER_TERMS = 24;
 
     private const int MAX_TASK_TERMS = 200;
@@ -63,7 +65,7 @@ final readonly class AgentLessonRecallService
     // Apply the same function-word filter to the task and situation, even in a mixed-language pack.
     private const array ADDITIONAL_STOP_WORDS = [
         // Italian
-        'agli', 'ai', 'al', 'alla', 'alle', 'allo', 'anche', 'che', 'chi', 'ci', 'con', 'come', 'cui',
+        'agli', 'al', 'alla', 'alle', 'allo', 'anche', 'che', 'chi', 'con', 'come', 'cui',
         'da', 'dagli', 'dai', 'dal', 'dalla', 'dalle', 'dallo', 'degli', 'dei', 'del', 'della', 'delle',
         'dello', 'di', 'dove', 'fra', 'già', 'gli', 'ha', 'il', 'la', 'le', 'lo', 'nel', 'nella', 'nelle',
         'nello', 'non', 'per', 'più', 'quale', 'quando', 'quindi', 'se', 'senza', 'si', 'sono', 'stata', 'stato', 'su',
@@ -114,23 +116,35 @@ final readonly class AgentLessonRecallService
         if (! $this->lessons->isEnabled($organisationId, $productId, AgentLessonService::RECALL_ENABLED)) {
             return AgentLessonRecallReasonEnum::RecallOff;
         }
+        if ($vault === null) {
+            return AgentLessonRecallReasonEnum::NoSnapshot;
+        }
 
         /** @var string $task */
         $task = $pack['q'];
         $product = Product::query()->useWritePdo()->find($productId, ['name', 'slug']);
-        $ignored = $product === null ? [] : self::subjectStems($product->name.' '.$product->slug);
-        $focusTerms = array_values(array_diff(self::subjectStems($recall->focus ?? ''), $ignored));
+        $ignored = $product === null ? [] : self::stems($product->name.' '.$product->slug);
+        $generic = array_map(self::stem(...), self::GENERIC_STEMS);
+        $focusWords = array_diff(self::stems($recall->focus ?? ''), $ignored);
+        $focusTerms = array_diff($focusWords, $generic);
         // The focus names the step and the task names the subject, so a lesson may need words from both.
         // The product's own name and slug fit every task of that product, so they do not count as a match.
-        $taskTerms = array_diff(self::subjectStems($task), $ignored);
+        $taskTerms = array_diff(self::stems($task), $ignored, $generic);
         $terms = array_slice(array_values(array_unique([...$focusTerms, ...$taskTerms])), 0, self::MAX_TASK_TERMS);
-        if ($vault === null || count($terms) < self::MIN_MATCHED_TERMS) {
-            return $this->emptyReason($perimeter, $key, $organisationId, $productId, $vault);
+        if ($focusTerms === [] && count($terms) < self::MIN_MATCHED_TERMS) {
+            return $this->emptyReason($perimeter, $organisationId, $productId, $vault);
         }
 
         $candidates = $this->candidatesFor($perimeter, $organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session);
         if ($candidates->isEmpty()) {
-            return $this->emptyReason($perimeter, $key, $organisationId, $productId, $vault);
+            if ($boundActivity === null && $recall->activity !== null && $area === null
+                && $this->candidatesFor($perimeter, $organisationId, $productId, null, $vault, $session)->contains(
+                    fn (AgentLesson $lesson): bool => $lesson->activity_type !== $recall->activity && $this->status($lesson, $perimeter) === AgentLessonRecallStatusEnum::Available,
+                )) {
+                return AgentLessonRecallReasonEnum::ActivityFiltered;
+            }
+
+            return $this->emptyReason($perimeter, $organisationId, $productId, $vault);
         }
 
         $candidates = $this->lessons->readable($perimeter, $candidates);
@@ -160,13 +174,18 @@ final readonly class AgentLessonRecallService
                 continue;
             }
 
-            $trigger = array_slice(array_values(array_diff(self::subjectStems($lesson->situation), $ignored)), 0, self::MAX_TRIGGER_TERMS);
+            $triggerWords = array_diff(self::stems($lesson->situation), $ignored);
+            $trigger = array_slice(array_values(array_diff($triggerWords, $generic)), 0, self::MAX_TRIGGER_TERMS);
             $matches = count(array_intersect($trigger, $terms));
             $focusMatches = count(array_intersect($trigger, $focusTerms));
-            // A long task must not dilute a relevant short focus. The combined match still covers steps that rely on the task for their subject.
-            if (self::hasSufficientOverlap($focusMatches, count($trigger), count($focusTerms))
-                || self::hasSufficientOverlap($matches, count($trigger), count($terms))) {
-                $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => [$focusMatches, $matches]];
+            $focusOverlap = min(count($trigger), count($focusTerms)) * self::MIN_COVERAGE;
+            $taskOverlap = min(count($trigger), count($terms)) * self::MIN_COVERAGE;
+            if (($focusMatches === 1 && count($focusTerms) === 1)
+                || ($focusMatches >= self::MIN_MATCHED_TERMS && $focusMatches >= $focusOverlap)
+                || ($matches >= self::MIN_MATCHED_TERMS && $matches >= min(self::MAX_REQUIRED_TASK_MATCHES, $taskOverlap))) {
+                // Generic focus words can order already relevant lessons, such as a failure before a routine check.
+                $focusContext = $focusMatches === 0 ? 0 : count(array_intersect($triggerWords, $focusWords, $generic));
+                $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => [$focusMatches, $focusContext, $matches]];
             }
         }
         usort($ranked, static fn (array $left, array $right): int => ($right['score'] <=> $left['score']) ?: strcmp($left['lesson']->id, $right['lesson']->id));
@@ -213,21 +232,15 @@ final readonly class AgentLessonRecallService
         return $hasMatch ? AgentLessonRecallReasonEnum::BudgetUsed : AgentLessonRecallReasonEnum::NoneMatched;
     }
 
-    /** A short input cannot repeat a third of a long situation, so the shorter text sets the share. */
-    private static function hasSufficientOverlap(int $matches, int $triggerTermCount, int $inputTermCount): bool
-    {
-        return $matches >= self::MIN_MATCHED_TERMS && $matches >= min($triggerTermCount, $inputTermCount) * self::MIN_COVERAGE;
-    }
-
     /** A restricted view cannot use an empty match to infer that a hidden lesson exists. */
-    private function emptyReason(PerimeterData $perimeter, ApiKey $key, string $organisationId, string $productId, ?VaultVersion $vault): AgentLessonRecallReasonEnum
+    private function emptyReason(PerimeterData $perimeter, string $organisationId, string $productId, VaultVersion $vault): AgentLessonRecallReasonEnum
     {
-        if ($key->scope_type !== ScopeTypeEnum::Product || $perimeter->isLimited() || $perimeter->maxVisibility !== VisibilityEnum::Restricted
+        if ($perimeter->isLimited() || $perimeter->maxVisibility !== VisibilityEnum::Restricted
             || ! $this->perimeters->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ)) {
             return AgentLessonRecallReasonEnum::NoneMatched;
         }
 
-        $hasPublished = $vault !== null && AgentLesson::query()->useWritePdo()->where('organisation_id', $organisationId)->where('product_id', $productId)
+        $hasPublished = AgentLesson::query()->useWritePdo()->where('organisation_id', $organisationId)->where('product_id', $productId)
             ->whereNotNull('approval_fingerprint')
             ->whereIn('native_revision_id', DB::table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'))
             ->exists();
@@ -400,20 +413,24 @@ final readonly class AgentLessonRecallService
     }
 
     /**
-     * The subject words of a text, with English endings removed so that "migrations" meets "running a migration".
+     * Keep capitalised acronyms even when the lower-case spelling is a function word.
      *
      * @return list<string>
      */
-    private static function subjectStems(#[\SensitiveParameter] string $text): array
+    private static function stems(#[\SensitiveParameter] string $text): array
     {
-        $stems = array_map(self::stem(...), self::matchingTerms($text));
+        preg_match_all('/(?<![\p{L}\p{N}])\p{Lu}{2,}(?![\p{L}\p{N}])/u', $text, $acronyms);
+        $words = [...self::matchingTerms($text), ...array_map(mb_strtolower(...), $acronyms[0])];
 
-        return array_values(array_unique(array_diff($stems, array_map(self::stem(...), self::GENERIC_STEMS))));
+        return array_values(array_unique(array_map(self::stem(...), $words)));
     }
 
     private static function stem(string $word): string
     {
         $stem = SearchQueryData::wordPrefix($word);
+        if ($stem === 'failure') {
+            return 'fail';
+        }
         if (preg_match('/\A[a-z]{3,}ing\z/', $stem) === 1) {
             $stem = substr($stem, 0, -3);
         }
