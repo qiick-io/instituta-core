@@ -2322,13 +2322,6 @@
             "delete": "Löschen",
             "newRole": "Neue Rolle"
         },
-        "columns": {
-            "name": "Name",
-            "permissions": "Berechtigungen",
-            "actions": "Aktionen"
-        },
-        "empty": "Noch keine Rollen.",
-        "systemBadge": "System",
         "deleteTitle": "Rolle „{{name}}“ löschen?",
         "deleteDescription": "Das kann nicht rückgängig gemacht werden.",
         "deleteFallback": "Dies kann nicht rückgängig gemacht werden.",
@@ -2341,6 +2334,12 @@
             "save": "Rolle speichern",
             "create": "Rolle erstellen"
         }
+    },
+    "rolesPage": {
+        "name": "Name",
+        "permissions": "Berechtigungen",
+        "actions": "Aktionen",
+        "system": "System"
     },
     "permissions": {
         "description": "Berechtigungen sind in PermissionEnum definiert und werden mit der Datenbank synchronisiert. Weise sie auf der Bearbeitungsseite einer Rolle zu.",

@@ -588,7 +588,6 @@
         "hasUserIdentities": false
     },
     "divergences": {
-        "roles-page": "Instituta already ships Roles and Permissions as settings/roles.tsx and settings/permissions.tsx under the Access group; the shared @qiick/roles-page item is not adopted yet.",
         "C2": {
             "reason": "principals is the membership table (unique org+user); there is no separate membership table. Note: principals.organisation_id is NOT NULL while the decision says nullable (orchestrator is asking Luca).",
             "decision": "knowledge/decisions/2026-11-19-fleet-core-schema",

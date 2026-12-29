@@ -2372,13 +2372,6 @@
             "delete": "Elimina",
             "newRole": "Nuovo ruolo"
         },
-        "columns": {
-            "name": "Nome",
-            "permissions": "Permessi",
-            "actions": "Azioni"
-        },
-        "empty": "Nessun ruolo.",
-        "systemBadge": "Sistema",
         "deleteTitle": "Eliminare il ruolo “{{name}}”?",
         "deleteDescription": "L’operazione non può essere annullata.",
         "deleteFallback": "L'operazione non può essere annullata.",
@@ -2391,6 +2384,12 @@
             "save": "Salva ruolo",
             "create": "Crea ruolo"
         }
+    },
+    "rolesPage": {
+        "name": "Nome",
+        "permissions": "Permessi",
+        "actions": "Azioni",
+        "system": "Sistema"
     },
     "permissions": {
         "description": "I permessi sono definiti in PermissionEnum e sincronizzati nel database. Assegnali ai ruoli dalla pagina di modifica del ruolo.",

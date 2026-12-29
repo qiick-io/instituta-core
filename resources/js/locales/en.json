@@ -2322,13 +2322,6 @@
             "delete": "Delete",
             "newRole": "New role"
         },
-        "columns": {
-            "name": "Name",
-            "permissions": "Permissions",
-            "actions": "Actions"
-        },
-        "empty": "No roles yet.",
-        "systemBadge": "System",
         "deleteTitle": "Delete role “{{name}}”?",
         "deleteDescription": "This cannot be undone.",
         "deleteFallback": "This cannot be undone.",
@@ -2341,6 +2334,12 @@
             "save": "Save role",
             "create": "Create role"
         }
+    },
+    "rolesPage": {
+        "name": "Name",
+        "permissions": "Permissions",
+        "actions": "Actions",
+        "system": "System"
     },
     "permissions": {
         "description": "Permissions are defined in PermissionEnum and synced to the database. Assign them to roles on the role edit page.",
