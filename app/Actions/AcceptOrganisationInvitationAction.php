@@ -178,6 +178,12 @@ final class AcceptOrganisationInvitationAction
             ]);
         }
 
+        $roleConflict = $invitation->roleConflictMessage();
+
+        if ($roleConflict !== null) {
+            throw ValidationException::withMessages(['invitation' => $roleConflict]);
+        }
+
         return $invitation;
     }
 

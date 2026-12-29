@@ -34,6 +34,8 @@
     "Connected app revocation is incomplete. Try reactivating the account again.": "Der Widerruf verbundener Apps ist noch offen. Versuche erneut, das Konto zu reaktivieren.",
     "Remove this user’s organisation roles and any group memberships that grant them before assigning super-admin.": "Entferne die Organisationsrollen dieses Benutzers und alle Gruppenmitgliedschaften, über die er diese Rollen erhält, bevor du ihm die Rolle super-admin zuweist.",
     "Select super-admin on its own.": "Wähle die Rolle super-admin ohne weitere Rollen aus.",
+    "Deselect groups that grant organisation roles before assigning super-admin.": "Wähle Gruppen ab, die Organisationsrollen vergeben, bevor du die Rolle super-admin zuweist.",
+    "This invitation combines super-admin with other roles. Ask the sender for a new invitation.": "Diese Einladung kombiniert die Rolle super-admin mit anderen Rollen. Bitte die Person, die sie gesendet hat, um eine neue Einladung.",
     "Two-factor settings changed. Connected app revocation is incomplete.": "Die Zwei-Faktor-Einstellungen wurden geändert. Der Widerruf verbundener Apps ist noch offen.",
     "it changes a rule or decision that agents follow": "der Vorschlag eine Regel oder Entscheidung ändert, der Agenten folgen",
     "it changes authoritative content": "der Vorschlag maßgebliche Inhalte ändert",

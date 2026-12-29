@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 
-type InvitationFlowProps =
-    | { state: 'unavailable' }
+export type InvitationFlowProps =
+    | { state: 'unavailable'; message?: string }
     | { state: 'sign-in'; signInHref: string; email: string }
     | { state: 'accept'; acceptHref: string; organisationName: string }
     | {
@@ -32,7 +32,7 @@ export function InvitationFlow(invitation: InvitationFlowProps) {
             </h1>
             {invitation.state === 'unavailable' && (
                 <p className="text-center text-muted-foreground">
-                    {t('invitationFlow.unavailable')}
+                    {invitation.message ?? t('invitationFlow.unavailable')}
                 </p>
             )}
             {invitation.state === 'sign-in' && (

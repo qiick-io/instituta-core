@@ -17,7 +17,6 @@ use Qiick\Access\Contracts\ActorResolverContract;
 use Qiick\Access\Contracts\TeamContextContract;
 use Qiick\Access\Data\ActorContextData;
 use Qiick\Access\Enums\ActorKindEnum;
-use Qiick\Access\ExclusiveSuperAdminException;
 use Qiick\Access\Groups\WriteResourceGroupAction;
 use Qiick\Access\Laravel\AccessContext;
 use Qiick\Access\SuperAdminGuard;
@@ -43,6 +42,7 @@ final class InstanceSuperAdminGroupService
         private readonly ActorResolverContract $actors,
         private readonly TeamContextContract $teams,
         private readonly SuperAdminGuard $superAdmins,
+        private readonly SuperAdminGuardService $roleGuard,
     ) {}
 
     /**
@@ -83,13 +83,12 @@ final class InstanceSuperAdminGroupService
                 return;
             }
 
-            try {
-                $this->groups->addMember($group, $user);
-            } catch (ExclusiveSuperAdminException) {
-                throw ValidationException::withMessages([
-                    'roles' => __('Remove this user’s organisation roles and any group memberships that grant them before assigning super-admin.'),
-                ]);
-            }
+            $this->roleGuard->validateRoleWrite(
+                $user,
+                fn () => $this->groups->addMember($group, $user),
+                'roles',
+                __('Remove this user’s organisation roles and any group memberships that grant them before assigning super-admin.'),
+            );
         };
 
         if ($authorizingAdmin === null) {

@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Lang;
+use Qiick\Access\ExclusiveSuperAdmin;
 
 /**
  * Pending invitation to join an organisation (Spatie roles, optional company or product scope).
@@ -135,5 +137,13 @@ class OrganisationInvitation extends Model
     public function isExpired(): bool
     {
         return $this->accepted_at === null && $this->expires_at->lte(Date::now());
+    }
+
+    /** A stored invitation with conflicting roles must be replaced by its sender. */
+    public function roleConflictMessage(): ?string
+    {
+        return app(ExclusiveSuperAdmin::class)->breaks($this->roles)
+            ? Lang::string('This invitation combines super-admin with other roles. Ask the sender for a new invitation.')
+            : null;
     }
 }

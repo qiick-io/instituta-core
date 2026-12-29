@@ -6,11 +6,13 @@ namespace App\Services\Authorization;
 
 use App\Models\User;
 use Closure;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use Qiick\Access\AccessAuthorityLockService;
+use Qiick\Access\ExclusiveSuperAdminException;
 
 /**
  * Keeps at least one active super-admin, so the instance never locks itself out. A user counts
@@ -33,6 +35,36 @@ class SuperAdminGuardService
         }
 
         return $this->activeSuperAdmins()->whereKeyNot($user->getKey())->doesntExist();
+    }
+
+    /**
+     * Translate a rejected package write after its rollback. The package uses one
+     * exception type for conflicting assignments and missing authority.
+     *
+     * @param  Closure(): void  $change
+     *
+     * @throws ValidationException for incompatible assignments
+     * @throws AuthorizationException when the actor lacks authority
+     */
+    public function validateRoleWrite(User $user, Closure $change, string $errorKey, string $conflictMessage): void
+    {
+        try {
+            $change();
+        } catch (ExclusiveSuperAdminException $exception) {
+            // This package version distinguishes the reasons through its public factory messages.
+            $message = $exception->getMessage();
+
+            if ($message === ExclusiveSuperAdminException::forUser($user)->getMessage()) {
+                throw ValidationException::withMessages([$errorKey => $conflictMessage]);
+            }
+
+            if ($message === ExclusiveSuperAdminException::promotionBy($user)->getMessage()
+                || $message === ExclusiveSuperAdminException::scheduledChangeBy($user)->getMessage()) {
+                throw new AuthorizationException(previous: $exception);
+            }
+
+            throw $exception;
+        }
     }
 
     /**

@@ -21,7 +21,7 @@ Environment lives in `.env` (never commit secrets). Defaults favour SQLite + dat
 
 Web roles govern administration. Brain grants independently govern access to organisation, company and product content, including owner-only actions. The instance settings policy requires a super-admin web session for both pages and direct submissions. The public REST API exposes brain operations.
 
-To grant **super-admin** to an existing user, first remove and save their organisation roles and any group memberships that grant those roles. Then edit the user again and select **super-admin** alone. If a conflicting assignment is still in place, the form shows an error on the **Roles** field.
+To grant **super-admin** to an existing user, first remove and save their organisation roles across all organisations, including roles inherited from groups. Then edit the user again and select **super-admin** alone. The edit form flags existing role conflicts under **Roles** and new role-granting group selections under **Groups**. Invitations can include **super-admin** only on its own.
 
 ## Database and stack
 

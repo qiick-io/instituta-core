@@ -1,18 +1,10 @@
 import { Head } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
-import { InvitationFlow } from '@/components/auth/invitation-flow';
+import {
+    InvitationFlow,
+    type InvitationFlowProps,
+} from '@/components/auth/invitation-flow';
 import AuthLayout from '@/layouts/auth-layout';
-
-type InvitationProps =
-    | { state: 'unavailable' }
-    | { state: 'sign-in'; signInHref: string; email: string }
-    | { state: 'accept'; acceptHref: string; organisationName: string }
-    | {
-          state: 'credentials';
-          passwordHref: string;
-          passkeyHref: string;
-          email: string;
-      };
 
 /**
  * Auth layout page that renders the shared invitation acceptance flow.
@@ -20,7 +12,7 @@ type InvitationProps =
 export default function AcceptInvitation({
     invitation,
 }: {
-    invitation: InvitationProps;
+    invitation: InvitationFlowProps;
 }) {
     const { t } = useTranslation();
     const title = t('invitationFlow.title');

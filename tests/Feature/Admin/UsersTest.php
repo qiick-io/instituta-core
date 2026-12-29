@@ -466,6 +466,31 @@ it('refuses super-admin and an organisation role submitted together', function (
     expect(app(EffectivePermissionResolverService::class)->isSuperAdmin($user->fresh()))->toBeFalse();
 });
 
+it('shows a groups error when promoting a user with a role-granting group selected', function (): void {
+    $organisation = Organisation::factory()->create();
+    $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
+    $user = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($superAdmin, $organisation, BrainRoleEnum::Owner);
+    app(GrantOrganisationAccessAction::class)->execute($user, $organisation, BrainRoleEnum::Member);
+    $group = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
+    $reader = Role::findByName(RoleEnum::Reader->value);
+    writeGroupFixture($group, fn ($write) => $write->syncRoles($group, [$reader->id], isProvisioning: true));
+
+    $this->actingAs($superAdmin)->from(route('users.index'))
+        ->put(route('users.update', $user), userPayload([
+            'email' => $user->email,
+            'password' => '',
+            'roles' => [RoleEnum::SuperAdmin->value],
+            'group_ids' => [$group->id],
+        ]))
+        ->assertRedirect(route('users.index'))
+        ->assertSessionHasErrors(['group_ids' => 'Deselect groups that grant organisation roles before assigning super-admin.']);
+
+    expect($user->fresh()->first_name)->toBe($user->first_name)
+        ->and($user->groups()->exists())->toBeFalse()
+        ->and(app(EffectivePermissionResolverService::class)->isSuperAdmin($user->fresh()))->toBeFalse();
+});
+
 it('lets only a super-admin manage super-admins', function (): void {
     $admin = managedUser(RoleEnum::Admin);
     $superAdmin = managedUser(RoleEnum::SuperAdmin);
