@@ -30,6 +30,28 @@ use Tests\Support\LessonEvidenceFixture;
 require_once __DIR__.'/BrowserIdentityConfirmation.php';
 require_once __DIR__.'/../Support/gap-review-helpers.php';
 
+it('keeps focus visible on the narrow review tab strip', function (): void {
+    $organisation = Organisation::factory()->create();
+    $owner = User::factory()->create(['locale' => 'en']);
+    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $this->actingAs($owner);
+
+    visit(route('review.proposals.index', absolute: false))->resize(320, 800)
+        ->keys('[role="tab"]:has-text("All")', 'End')
+        ->keys('[role="tab"]:has-text("Gaps")', 'Enter')
+        ->assertQueryStringHas('kind', 'gap')
+        ->waitForText('Gaps0')
+        ->assertScript(<<<'JS'
+            async function () {
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                const tab = document.activeElement;
+                const strip = tab.closest('[data-slot="tabs"]');
+                return tab.getAttribute('aria-selected') === 'true' && strip !== null
+                    && tab.getBoundingClientRect().right <= strip.getBoundingClientRect().right;
+            }
+            JS);
+});
+
 it('selects lessons and proposals and confirms them once, all selected at first', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);
     $this->organisation = Organisation::factory()->create(['native_publish_mode' => 'always_review']);
