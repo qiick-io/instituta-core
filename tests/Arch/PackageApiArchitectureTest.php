@@ -138,18 +138,5 @@ arch('product code and tests use public Qiick package classes and methods', func
         expect($result->getErrors())->toBe([]);
     }
 
-    // Test-only until laravel-access rc.13 provides public Testing fixtures.
-    $allowedTestClasses = [
-        'Qiick\\Access\\StepUp\\StepUpSessionService' => true,
-        'Qiick\\Access\\StepUp\\StepUpStateService' => true,
-        'Qiick\\Access\\StepUp\\StepUpStoreService' => true,
-    ];
-
-    foreach ($violations as $path => $symbols) {
-        if (str_starts_with($path, 'tests/')) {
-            $violations[$path] = array_diff_key($symbols, $allowedTestClasses);
-        }
-    }
-
-    expect(array_filter($violations))->toBe([]);
+    expect($violations)->toBe([]);
 });

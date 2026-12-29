@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b00b1e98cfb1987a80f3ed882bb9f870",
+    "content-hash": "5562887aefeaba8820f6d31d0bc44b00",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -5877,16 +5877,16 @@
         },
         {
             "name": "qiick/laravel-access",
-            "version": "v1.0.0-rc.12",
+            "version": "v1.0.0-rc.13",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-access.git",
-                "reference": "e129c74eecd0f73854459ccf1d888cd2632b8e21"
+                "reference": "0b046d1466347330534e09715a84e48318f211f8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-access/zipball/e129c74eecd0f73854459ccf1d888cd2632b8e21",
-                "reference": "e129c74eecd0f73854459ccf1d888cd2632b8e21",
+                "url": "https://api.github.com/repos/qiick-io/laravel-access/zipball/0b046d1466347330534e09715a84e48318f211f8",
+                "reference": "0b046d1466347330534e09715a84e48318f211f8",
                 "shasum": ""
             },
             "require": {
@@ -5946,8 +5946,8 @@
                 "issues": "https://github.com/qiick-io/laravel-access/issues",
                 "source": "https://github.com/qiick-io/laravel-access"
             },
-            "time": "2026-12-29T07:30:49+00:00",
-            "published-time": "2026-12-29T07:30:58+00:00"
+            "time": "2026-12-29T09:06:41+00:00",
+            "published-time": "2026-12-29T09:06:50+00:00"
         },
         {
             "name": "qiick/laravel-ai-conversations",

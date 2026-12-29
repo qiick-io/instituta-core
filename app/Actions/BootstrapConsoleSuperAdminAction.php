@@ -19,7 +19,7 @@ final readonly class BootstrapConsoleSuperAdminAction
         try {
             $this->bootstrap->execute($user);
         } catch (LogicException $exception) {
-            // shortcut: Access rc.12 uses untyped messages for these two refusals. Use the package exception once it has one.
+            // shortcut: Access uses untyped messages for these two refusals. Use the package exception once it has one.
             if (! in_array($exception->getMessage(), [
                 'The first instance super-admin has already been bootstrapped.',
                 'An instance super-admin assignment already exists.',
