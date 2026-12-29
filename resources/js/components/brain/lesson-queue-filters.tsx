@@ -114,7 +114,8 @@ export function proposalFilterDefinitions(
             ],
         },
         ...lessonQueueDefinitions(lessonQueue, t),
-        ...(statusFilter === 'open' && reviewKind !== 'gap' && !lessonQueue
+        ...(statusFilter === 'open' &&
+        (reviewKind === 'all' || reviewKind === 'proposal')
             ? [
                   {
                       key: 'risk',

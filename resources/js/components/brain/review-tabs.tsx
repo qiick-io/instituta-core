@@ -22,7 +22,11 @@ export function ReviewTabs({ view }: { view: ReviewKind }) {
             activationMode="manual"
             className="overflow-x-auto border-b px-4"
         >
-            <TabsList variant="line" aria-label={t('review.tabs.label')}>
+            <TabsList
+                data-review-tabs
+                variant="line"
+                aria-label={t('review.tabs.label')}
+            >
                 {views.map((tab) => (
                     <TabsTrigger
                         key={tab.value}
@@ -30,7 +34,20 @@ export function ReviewTabs({ view }: { view: ReviewKind }) {
                         asChild
                         aria-controls={undefined}
                     >
-                        <Link href={tab.href} preserveScroll>
+                        <Link
+                            href={tab.href}
+                            preserveScroll
+                            onSuccess={() => {
+                                // The visit can remount the tab list. Focus the selected tab in the new page.
+                                window.requestAnimationFrame(() => {
+                                    document
+                                        .querySelector<HTMLElement>(
+                                            '[data-review-tabs] [aria-selected="true"]',
+                                        )
+                                        ?.focus({ preventScroll: true });
+                                });
+                            }}
+                        >
                             <tab.icon />
                             {tab.label}
                             {tab.count !== undefined ? (

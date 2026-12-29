@@ -66,7 +66,10 @@ it('selects lessons and proposals and confirms them once, all selected at first'
     $this->actingAs($this->owner)->withSession([SessionPerimeterService::SESSION_SCOPE_TYPE => 'product', SessionPerimeterService::SESSION_SCOPE_ID => $product->id]);
 
     // The type filter shows lessons only.
-    visit(route('review.proposals.index', ['type' => 'lesson'], absolute: false))->waitForText('agent-lessons/')->assertDontSee('Opening hours')->assertCount('[data-slot="table-body"] > tr', 3);
+    visit(route('review.proposals.index', ['type' => 'lesson'], absolute: false))->waitForText('Include the eligibility condition.')->assertDontSee('Opening hours')->assertCount('[data-slot="table-body"] > tr', 3);
+    visit(route('review.proposals.index', ['risk' => 'high'], absolute: false))
+        ->assertSee('The risk filter hides gaps.')
+        ->assertDontSee('Holiday hours are missing');
 
     $pending = visit(route('review.proposals.index', absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
@@ -83,9 +86,17 @@ it('selects lessons and proposals and confirms them once, all selected at first'
         ->assertQueryStringHas('kind', 'gap')
         ->assertSee('Holiday hours are missing')
         ->assertCount('[data-slot="table-body"] > tr', 1)
-        ->click('[role="tab"]:has-text("Lessons")')
+        ->keys('[role="tab"]:has-text("Lessons")', 'Enter')
         ->assertQueryStringHas('kind', 'lesson')
         ->assertAttribute('[role="tab"]:has-text("Lessons")', 'aria-selected', 'true')
+        ->assertScript('document.activeElement?.matches(\'[role="tab"][aria-selected="true"]\') === true')
+        ->assertSee('Review lesson drafts before agents can recall them.')
+        ->assertPresent('input[placeholder="Search lessons…"]')
+        ->assertSeeIn('[data-slot="table-header"]', 'Product')
+        ->assertDontSeeIn('[data-slot="table-header"]', 'Path')
+        ->assertDontSeeIn('[data-slot="table-header"]', 'Action')
+        ->assertDontSeeIn('[data-slot="table-header"]', 'Risk')
+        ->assertDontSee('Native publishing')
         ->assertCount('[data-slot="filter-bar"]', 1)
         ->assertCount('[data-slot="table-body"] > tr', 3)
         ->assertDontSee('Opening hours')
@@ -97,7 +108,7 @@ it('selects lessons and proposals and confirms them once, all selected at first'
         ->assertAttribute('[role="tab"]:has-text("Gaps")', 'aria-selected', 'true')
         ->click('[role="tab"]:has-text("All")')
         ->assertQueryStringMissing('kind')
-        ->fill('input[placeholder="Search proposals…"]', 'hours')
+        ->fill('input[placeholder="Search review items…"]', 'hours')
         ->assertQueryStringHas('search', 'hours')
         ->click('[role="tab"]:has-text("Proposals")')
         ->assertQueryStringHas('kind', 'proposal')
@@ -105,7 +116,7 @@ it('selects lessons and proposals and confirms them once, all selected at first'
         ->back()
         ->assertQueryStringMissing('kind')
         ->assertQueryStringHas('search', 'hours')
-        ->fill('input[placeholder="Search proposals…"]', '')
+        ->fill('input[placeholder="Search review items…"]', '')
         ->assertQueryStringMissing('search')
         ->assertCount('[data-slot="table-body"] > tr', 5)
         ->click('thead button[role="checkbox"]')

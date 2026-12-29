@@ -2019,6 +2019,9 @@
             "newNoteDescription": "Die Notiz wird im nativen Speicher von {{destination}} gespeichert, nach dessen Veröffentlichungsregel.",
             "evidenceOnly": "Markdown. Überschriften werden zu Abschnitten, die Agenten zitieren können. Agenten nutzen die Notiz nur als Beleg, bis jemand mit Vertrauensberechtigung das ändert.",
             "save": "Notiz speichern"
+        },
+        "lessons": {
+            "searchPlaceholder": "Lektionen suchen…"
         }
     },
     "activity": {
@@ -2394,8 +2397,8 @@
             "filteredDescription": "Andere Suche versuchen oder Filter zurücksetzen."
         },
         "gaps": {
-            "title": "Keine Lücken gemeldet",
-            "description": "Hier melden Agenten, was im Gehirn fehlt oder sich widerspricht."
+            "title": "Keine Lücken zur Prüfung",
+            "description": "Gemeldete Lücken in diesem Bereich erscheinen hier."
         },
         "groups": {
             "title": "Noch keine Gruppen",
@@ -2409,6 +2412,14 @@
             "title": "Noch keine Benutzer",
             "description": "Erstellen Sie einen Benutzer, um ihm Zugriff auf Instituta zu geben.",
             "cta": "Benutzer erstellen"
+        },
+        "review": {
+            "title": "Keine Einträge zur Prüfung",
+            "description": "Neue Einträge, die geprüft werden müssen, erscheinen hier."
+        },
+        "lessons": {
+            "title": "Keine Lektionsentwürfe",
+            "description": "Zur Prüfung eingereichte Lektionsentwürfe erscheinen hier."
         }
     },
     "errors": {
@@ -2784,8 +2795,12 @@
             "lessons": "Lektionen",
             "gaps": "Lücken"
         },
+        "allDescription": "Prüfe Vorschläge, Lektionsentwürfe und gemeldete Lücken in diesem Bereich.",
         "proposalsDescription": "Von Agenten und Personen eingereichte Änderungen. Für Änderungen im nativen Speicher gilt die Veröffentlichungsregel des Bereichs. Repository-Vorschläge werden im Web geprüft, bevor ein Commit oder Pull Request erstellt wird.",
-        "gapsDescription": "Was Agenten im Gehirn als fehlend, widersprüchlich, unklar oder veraltet gefunden haben. Mache aus einer Lücke einen Vorschlag oder verwirf sie.",
+        "lessonsDescription": "Prüfe Lektionsentwürfe, bevor Agenten sie abrufen können.",
+        "gapsDescription": "Prüfe gemeldete Lücken. Du kannst einen Vorschlag daraus machen oder sie verwerfen.",
+        "searchPlaceholder": "Einträge zur Prüfung suchen…",
+        "riskHidesGaps": "Der Risikofilter blendet Lücken aus.",
         "decisions": {
             "title": "Entscheidungen bestätigen",
             "description": "Dein Agent hat diese Entscheidungen nach deiner Auswahl vorbereitet. Prüfe jede Änderung so, wie Instituta sie beschreibt, entferne das Häkchen bei allem, was du nicht möchtest, und bestätige einmal mit deinem Passkey oder mit Passwort und Authenticator-Code.",

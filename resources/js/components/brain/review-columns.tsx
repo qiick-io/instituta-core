@@ -103,6 +103,8 @@ export function reviewColumns({
     similarLessonCounts: Record<string, number>;
     t: TFunction;
 }): ColumnDef<ReviewRow>[] {
+    const isLessons = reviewKind === 'lesson';
+
     return [
         ...(canSelect
             ? [
@@ -140,7 +142,7 @@ export function reviewColumns({
                             >
                                 <TruncatedText text={row.original.title} />
                             </Link>
-                            {row.original.product_name ? (
+                            {!isLessons && row.original.product_name ? (
                                 <p className="truncate text-xs font-normal text-muted-foreground">
                                     {row.original.product_name}
                                 </p>
@@ -166,23 +168,43 @@ export function reviewColumns({
                 );
             },
         },
-        {
-            id: 'action',
-            header: t(
-                reviewKind === 'gap'
-                    ? 'brain.gaps.colKind'
-                    : 'brain.proposals.colAction',
-            ),
-            cell: ({ row }) => (
-                <Badge variant="outline">
-                    {'summary' in row.original
-                        ? t(`brain.gaps.kind.${row.original.kind}`)
-                        : t(`brain.proposals.action.${row.original.action}`, {
-                              defaultValue: row.original.action,
-                          })}
-                </Badge>
-            ),
-        },
+        ...(isLessons
+            ? [
+                  {
+                      id: 'product',
+                      header: t('brain.proposals.lesson.product'),
+                      meta: { cellClassName: 'max-w-[14rem]' },
+                      cell: ({ row }) =>
+                          !('summary' in row.original) &&
+                          row.original.product_name ? (
+                              <TruncatedText text={row.original.product_name} />
+                          ) : (
+                              '—'
+                          ),
+                  } satisfies ColumnDef<ReviewRow>,
+              ]
+            : [
+                  {
+                      id: 'action',
+                      header: t(
+                          reviewKind === 'gap'
+                              ? 'brain.gaps.colKind'
+                              : 'brain.proposals.colAction',
+                      ),
+                      cell: ({ row }) => (
+                          <Badge variant="outline">
+                              {'summary' in row.original
+                                  ? t(`brain.gaps.kind.${row.original.kind}`)
+                                  : t(
+                                        `brain.proposals.action.${row.original.action}`,
+                                        {
+                                            defaultValue: row.original.action,
+                                        },
+                                    )}
+                          </Badge>
+                      ),
+                  } satisfies ColumnDef<ReviewRow>,
+              ]),
         {
             id: 'status',
             header: t('brain.proposals.colStatus'),
@@ -196,7 +218,7 @@ export function reviewColumns({
                 </Badge>
             ),
         },
-        ...(reviewKind === 'gap'
+        ...(reviewKind === 'gap' || isLessons
             ? []
             : [
                   {
@@ -212,21 +234,27 @@ export function reviewColumns({
                           ),
                   } satisfies ColumnDef<ReviewRow>,
               ]),
-        {
-            id: 'path',
-            header: t(
-                reviewKind === 'gap'
-                    ? 'brain.gaps.colRelated'
-                    : 'brain.proposals.colPath',
-            ),
-            meta: { cellClassName: 'max-w-[14rem] font-mono text-xs' },
-            cell: ({ row }) =>
-                'summary' in row.original ? (
-                    <GapReferences gap={row.original} />
-                ) : (
-                    <TruncatedText text={row.original.path} />
-                ),
-        },
+        ...(isLessons
+            ? []
+            : [
+                  {
+                      id: 'path',
+                      header: t(
+                          reviewKind === 'gap'
+                              ? 'brain.gaps.colRelated'
+                              : 'brain.proposals.colPath',
+                      ),
+                      meta: {
+                          cellClassName: 'max-w-[14rem] font-mono text-xs',
+                      },
+                      cell: ({ row }) =>
+                          'summary' in row.original ? (
+                              <GapReferences gap={row.original} />
+                          ) : (
+                              <TruncatedText text={row.original.path} />
+                          ),
+                  } satisfies ColumnDef<ReviewRow>,
+              ]),
         {
             id: 'created',
             header: t('brain.proposals.colCreated'),

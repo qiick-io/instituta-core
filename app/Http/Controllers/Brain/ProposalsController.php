@@ -104,11 +104,12 @@ final class ProposalsController extends Controller
         $gapStatus = $request->gapStatusFilter();
         $isOwner = $perimeter?->role === RoleEnum::Owner;
         $shouldShowProposals = $kind !== 'gap' && ($gapStatus === null || $gapStatus === GapReportStatusEnum::Open);
+        $hasProposalControls = $kind === 'all' || $kind === 'proposal';
         $person = $request->user();
         $policy = app(NativePublishingPolicyService::class);
         $canRankLessons = $perimeter !== null && $person instanceof User && $status === ProposalStatusEnum::Open
             && $kind === 'lesson' && app(InstitutaStepUpService::class)->allowsBrowserSession($request);
-        $risk = $shouldShowProposals && ! $canRankLessons ? $request->riskFilter() : null;
+        $risk = $shouldShowProposals && $hasProposalControls ? $request->riskFilter() : null;
         $loadRisk = fn (): array => once(fn (): array => $perimeter === null || $risk === null ? [null, false] : $this->entriesWithRisk($perimeter, $risk));
         $loadQueue = fn (): ?array => once(fn (): ?array => $canRankLessons ? $this->lessonQueue($request, $perimeter, $person) : null);
         $search = $request->string('search')->trim()->substr(0, 200)->toString();
@@ -124,7 +125,7 @@ final class ProposalsController extends Controller
             'hasGapLoadError' => fn (): bool => $gapStatus !== null && $loadPage()[1],
             'isOwner' => $isOwner,
             'lessonQueue' => fn (): ?array => ($queue = $loadQueue()) === null ? null : array_diff_key($queue, ['rows' => true, 'pagination' => true]),
-            'risks' => fn (): array => $perimeter === null || ! $shouldShowProposals || $status !== ProposalStatusEnum::Open ? [] : $this->summaries->risks($perimeter, array_values(array_filter(array_column($proposalRows(), 'id'), is_string(...)))),
+            'risks' => fn (): array => $perimeter === null || ! $shouldShowProposals || ! $hasProposalControls || $status !== ProposalStatusEnum::Open ? [] : $this->summaries->risks($perimeter, array_values(array_filter(array_column($proposalRows(), 'id'), is_string(...)))),
             'riskFilter' => $risk?->value,
             'reviewKind' => $kind,
             'isRiskPartial' => fn (): bool => $loadRisk()[1],
@@ -143,9 +144,9 @@ final class ProposalsController extends Controller
             'hasPerimeter' => $perimeter !== null,
             'statusFilter' => $gapStatus->value ?? $status->value,
             'canDecide' => $perimeter !== null && $perimeter->role !== RoleEnum::Guest,
-            'nativePublishing' => fn () => $perimeter === null || $kind === 'gap' ? null : $policy->settings($perimeter),
-            'nativePolicyRequests' => fn (): array => $perimeter === null || $kind === 'gap' || ! $person instanceof User ? [] : $policy->policyRequests($perimeter, $person),
-            'publishingScopeId' => $perimeter?->scopeId,
+            'nativePublishing' => fn () => $perimeter === null || ! $hasProposalControls ? null : $policy->settings($perimeter),
+            'nativePolicyRequests' => fn (): array => $perimeter === null || ! $hasProposalControls || ! $person instanceof User ? [] : $policy->policyRequests($perimeter, $person),
+            'publishingScopeId' => $hasProposalControls ? $perimeter?->scopeId : null,
         ]);
     }
 

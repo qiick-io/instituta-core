@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Models\Proposal;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -43,18 +44,26 @@ final class ReviewCountsService
     /** @return array{open_proposals: int, open_lessons: int, open_gaps: int} */
     private function aggregate(PerimeterData $perimeter): array
     {
-        $own = Proposal::query()->visibleIn($perimeter)->reviewEntries()->open()->toBase()
+        $visible = Proposal::query()->visibleIn($perimeter);
+        // Keep the authorization proof outside the nested aggregate for SQLite's parser stack.
+        $visibleBatchMembers = (clone $visible)->whereNotNull('proposals.batch_id')->select('proposals.id')->toBase();
+        $hiddenBatchMembers = $this->hiddenBatchMembers();
+        $own = $visible->reviewEntries()->open()->whereNotExists($hiddenBatchMembers)->toBase()
             ->selectRaw('count(*) as total, count(case when lower(path) like ? then 1 end) as lessons', [AgentLessonService::PATH_PREFIX.'%']);
-        $counts = DB::query()->useWritePdo()->fromSub($own, 'own')->select('own.*');
+        $counts = DB::query()->fromSub($own, 'own')->select('own.*');
 
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
-            $counts->selectSub(Proposal::query()->lessonsBelow($perimeter)->reviewEntries()->open()->toBase()->selectRaw('count(*)'), 'product_lessons');
+            $counts->selectSub(Proposal::query()->lessonsBelow($perimeter)->reviewEntries()->open()->whereNotExists($hiddenBatchMembers)->toBase()->selectRaw('count(*)'), 'product_lessons');
         }
         if ($perimeter->role === RoleEnum::Owner) {
             $counts->selectSub(app(GapReportQueryService::class)->openCountQuery($perimeter), 'gaps');
         }
 
-        $row = $counts->first();
+        $row = DB::selectOne(
+            "WITH visible_batch_members AS ({$visibleBatchMembers->toSql()}) {$counts->toSql()}",
+            [...$visibleBatchMembers->getBindings(), ...$counts->getBindings()],
+            useReadPdo: false,
+        );
         $productLessons = (int) ($row->product_lessons ?? 0);
 
         return [
@@ -62,5 +71,18 @@ final class ReviewCountsService
             'open_lessons' => (int) ($row->lessons ?? 0) + $productLessons,
             'open_gaps' => (int) ($row->gaps ?? 0),
         ];
+    }
+
+    /** A batch counts as one review entry only when every document can be read, just as on the list. */
+    private function hiddenBatchMembers(): QueryBuilder
+    {
+        return DB::table('proposals as batch_members')->selectRaw('1')
+            ->whereColumn('batch_members.batch_id', 'proposals.batch_id')
+            ->whereColumn('batch_members.organisation_id', 'proposals.organisation_id')
+            ->where(static fn (QueryBuilder $source): QueryBuilder => $source
+                ->whereColumn('batch_members.source_id', 'proposals.source_id')
+                ->orWhere(static fn (QueryBuilder $missingSource): QueryBuilder => $missingSource
+                    ->whereNull('batch_members.source_id')->whereNull('proposals.source_id')))
+            ->whereNotIn('batch_members.id', DB::table('visible_batch_members')->select('id'));
     }
 }

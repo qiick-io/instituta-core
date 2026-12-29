@@ -1,6 +1,13 @@
 import type { RowSelectionState } from '@tanstack/react-table';
 import { Head, router, usePage } from '@inertiajs/react';
-import { Check, CircleHelp, FilePenLine, X } from 'lucide-react';
+import {
+    BookOpen,
+    Check,
+    CircleHelp,
+    FilePenLine,
+    List,
+    X,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/admin/data-table';
@@ -45,6 +52,37 @@ const CLEAR_LESSON_FILTERS = {
     signal: null,
     max_age_days: null,
 };
+
+const REVIEW_COPY = {
+    all: {
+        description: 'review.allDescription',
+        search: 'review.searchPlaceholder',
+        emptyTitle: 'emptyState.review.title',
+        emptyDescription: 'emptyState.review.description',
+        icon: List,
+    },
+    proposal: {
+        description: 'review.proposalsDescription',
+        search: 'brain.proposals.searchPlaceholder',
+        emptyTitle: 'emptyState.proposals.title',
+        emptyDescription: 'emptyState.proposals.description',
+        icon: FilePenLine,
+    },
+    lesson: {
+        description: 'review.lessonsDescription',
+        search: 'brain.lessons.searchPlaceholder',
+        emptyTitle: 'emptyState.lessons.title',
+        emptyDescription: 'emptyState.lessons.description',
+        icon: BookOpen,
+    },
+    gap: {
+        description: 'review.gapsDescription',
+        search: 'brain.gaps.searchPlaceholder',
+        emptyTitle: 'emptyState.gaps.title',
+        emptyDescription: 'emptyState.gaps.description',
+        icon: CircleHelp,
+    },
+} as const;
 
 type Props = {
     pagination: AdjacentPages;
@@ -229,6 +267,7 @@ export default function BrainProposals({
         onResetSelection: () => setRowSelection({}),
     });
     const isGaps = reviewKind === 'gap';
+    const copy = REVIEW_COPY[reviewKind];
     const canSelect = canDecide && statusFilter === 'open' && !isGaps;
     const { actions: gapActions, dialogs: gapDialogs } = useGapReviewActions();
     const [isRetrying, setIsRetrying] = useState(false);
@@ -304,22 +343,14 @@ export default function BrainProposals({
             <Head title={t('review.title')} />
             <ReviewTabs view={reviewKind} />
             <PageLayout
-                description={t(
-                    isGaps
-                        ? 'review.gapsDescription'
-                        : 'review.proposalsDescription',
-                )}
+                description={t(copy.description)}
                 filters={
                     !hasPerimeter || (isGaps && !isOwner) ? undefined : (
                         <FilterBar
                             isDisabled={isFirstUse}
                             search={search}
                             onSearchChange={setSearch}
-                            searchPlaceholder={t(
-                                isGaps
-                                    ? 'brain.gaps.searchPlaceholder'
-                                    : 'brain.proposals.searchPlaceholder',
-                            )}
+                            searchPlaceholder={t(copy.search)}
                             filters={statusFilters}
                             values={{
                                 status: statusFilter,
@@ -371,6 +402,11 @@ export default function BrainProposals({
                         {t('brain.proposals.risk.partial')}
                     </p>
                 ) : null}
+                {reviewKind === 'all' && isOwner && riskFilter !== null && (
+                    <p className="mb-3 text-sm text-muted-foreground">
+                        {t('review.riskHidesGaps')}
+                    </p>
+                )}
                 {!hasPerimeter ? (
                     <p className="text-sm text-muted-foreground">
                         {t('brain.scope.none')}
@@ -381,23 +417,13 @@ export default function BrainProposals({
                     </p>
                 ) : isListEmpty && hasGapLoadError ? (
                     gapLoadState
-                ) : isListEmpty && !isFirstUse ? (
-                    <FilterBarNoResults
-                        onClearAll={hasActiveFilters ? clearFilters : undefined}
-                    />
+                ) : isListEmpty && hasActiveFilters ? (
+                    <FilterBarNoResults onClearAll={clearFilters} />
                 ) : isListEmpty ? (
                     <PageEmptyState
-                        icon={isGaps ? CircleHelp : FilePenLine}
-                        title={t(
-                            isGaps
-                                ? 'emptyState.gaps.title'
-                                : 'emptyState.proposals.title',
-                        )}
-                        description={t(
-                            isGaps
-                                ? 'emptyState.gaps.description'
-                                : 'emptyState.proposals.description',
-                        )}
+                        icon={copy.icon}
+                        title={t(copy.emptyTitle)}
+                        description={t(copy.emptyDescription)}
                     />
                 ) : (
                     <>

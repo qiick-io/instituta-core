@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
@@ -123,10 +124,48 @@ it('filters the shared list by kind and reads all open counts in one aggregate',
         ->assertInertia(fn (Assert $page) => $page->where('reviewKind', 'proposal')->has('proposals', 2)->has('gaps', 0));
     $this->get(route('review.proposals.index', ['kind' => 'gap', 'status' => 'dismissed']))
         ->assertInertia(fn (Assert $page) => $page->where('reviewKind', 'gap')->has('proposals', 0)->where('gaps.0.status', 'dismissed'));
+    $this->get(route('review.proposals.index', ['kind' => 'lesson', 'risk' => 'low']))
+        ->assertInertia(fn (Assert $page) => $page->where('reviewKind', 'lesson')
+            ->where('nativePublishing', null)->where('nativePolicyRequests', [])->where('riskFilter', null));
 
     $this->actingAs(reviewer($this->organisation, RoleEnum::Member));
     $this->get(route('review.proposals.index', ['kind' => 'gap']))
         ->assertInertia(fn (Assert $page) => $page->where('isOwner', false)->has('gaps', 0));
+});
+
+it('counts only batches whose documents are all visible to the reviewer', function (): void {
+    $owner = reviewer($this->organisation, RoleEnum::Owner);
+    $native = app(ProvisionNativeSourceAction::class)->execute($this->organisation, $owner);
+    $limitedReviewer = Principal::factory()->person()->for($this->organisation)->create();
+    createBrainGrant(['principal_id' => $limitedReviewer->id, 'areas' => ['rules']]);
+
+    foreach (['rules', 'private'] as $memberArea) {
+        $batchId = (string) Str::uuid();
+        DB::table('proposal_batches')->insert([
+            'id' => $batchId,
+            'organisation_id' => $this->organisation->id,
+            'source_id' => $native->id,
+            'request_id' => (string) Str::uuid(),
+            'status' => ProposalStatusEnum::Open->value,
+            'expires_at' => now()->addDay(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $batch = Proposal::factory()->state([
+            'organisation_id' => $this->organisation->id,
+            'scope_id' => $this->organisation->id,
+            'source_id' => $native->id,
+            'batch_id' => $batchId,
+        ]);
+        $batch->create(['id' => $batchId, 'path' => 'rules/'.$batchId.'.md']);
+        $batch->create(['area' => $memberArea, 'path' => $memberArea.'/child-'.$batchId.'.md']);
+    }
+
+    $url = route('review.proposals.index', ['kind' => 'proposal']);
+    $this->actingAs($limitedReviewer->user)->get($url)->assertInertia(fn (Assert $page) => $page
+        ->has('proposals', 3)->reloadOnly('review', fn (Assert $counts) => $counts->where('review.open_proposals', 3)));
+    $this->actingAs($owner)->get($url)->assertInertia(fn (Assert $page) => $page
+        ->has('proposals', 4)->reloadOnly('review', fn (Assert $counts) => $counts->where('review.open_proposals', 4)));
 });
 
 it('pages across proposals and gaps using one cursor in both directions', function (): void {
