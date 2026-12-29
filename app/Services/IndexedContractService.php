@@ -1358,6 +1358,7 @@ final class IndexedContractService
 
         $wordCount = count($terms);
         $terms = [...$terms, ...SearchQueryData::phrases($query)];
+        assert(count($terms) <= SearchQueryData::MAX_FEATURES);
         $frequencies = $ruleFrequencies = array_fill(0, count($terms), 0);
         $limit = max(1, min(50, $limit));
         $hydrator = app(SearchHitHydratorService::class);
@@ -1367,20 +1368,23 @@ final class IndexedContractService
         $items = app(RevisionSearchIndexService::class)->narrow(clone $items, $terms);
 
         foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $revision) {
-            $item = $snapshots->item($revision, shouldLoadDetails: false);
+            ['item' => $item, 'sections' => $sections] = $snapshots->searchItem($revision);
             $title = $item->title;
             $projectHit = null;
             $isRuleCandidate = $shouldRankRules && (bool) $revision->getAttribute('is_rule_candidate');
 
-            foreach ($item->sections as $section) {
-                $body = $section->body;
-                $matches = $matchSection($title, $section->heading, $body);
+            foreach ($sections as $section) {
+                $body = (string) $section['body'];
+                $matches = $matchSection($title, (string) $section['heading'], $body);
                 if ($matches === []) {
                     continue;
                 }
 
                 $matchedWords = 0;
-                foreach (array_keys($matches) as $position) {
+                $encodedMatches = '';
+                foreach ($matches as $position => $isTopical) {
+                    // One byte per feature retains its position and whether it matched the title or heading.
+                    $encodedMatches .= pack('C', ($position << 1) | (int) $isTopical);
                     $matchedWords += (int) ($position < $wordCount);
                     $frequencies[$position]++;
                     if ($isRuleCandidate) {
@@ -1393,7 +1397,7 @@ final class IndexedContractService
                 $hit['_has_keyword_coverage'] = $matchedWords >= min(2, $wordCount);
                 $position = count($hits);
                 $hits[] = $hit;
-                $matchesByHit[] = $matches;
+                $matchesByHit[] = $encodedMatches;
                 if ($isRuleCandidate) {
                     $ruleScores[$position] = 0.0;
                 }
@@ -1404,7 +1408,12 @@ final class IndexedContractService
         $scoreRule = SearchQueryData::scopedScorer($ruleFrequencies, count($ruleScores));
         // The two rankings share hit data and differ only in their corpus scores.
         foreach ($hits as $position => &$hit) {
-            $matches = $matchesByHit[$position];
+            $matches = [];
+            foreach (str_split($matchesByHit[$position]) as $encodedMatch) {
+                $feature = ord($encodedMatch);
+                $matches[$feature >> 1] = ($feature & 1) === 1;
+            }
+
             if (isset($ruleScores[$position])) {
                 $ruleScores[$position] = round($hit['score'] * $scoreRule($matches, $hit['token_estimate']), 6);
             }

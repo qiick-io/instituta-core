@@ -172,18 +172,8 @@ final readonly class VaultSnapshotService
     public function item(ItemRevision $revision, bool $shouldLoadDetails = true): Item
     {
         $metadata = $revision->metadata;
-        $nativeMarkdown = $revision->getRawOriginal('native_markdown');
         $item = $this->projectItemMetadata($revision, $metadata['item']);
-
-        $sections = is_string($nativeMarkdown)
-            ? array_map(static function ($section): array {
-                $fields = $section->toArray();
-                $fields['blocks'] = json_encode($fields['blocks'], JSON_THROW_ON_ERROR);
-
-                return $fields;
-            }, app(MarkdownStructureParser::class)->parse($nativeMarkdown, $item->path)['sections'])
-            : $metadata['sections'];
-        $item->setRelation('sections', ItemSection::hydrate($sections));
+        $item->setRelation('sections', ItemSection::hydrate($this->revisionSections($revision, $item, $metadata['sections'])));
         if (! $shouldLoadDetails) {
             return $item;
         }
@@ -199,6 +189,37 @@ final readonly class VaultSnapshotService
         }));
 
         return $item;
+    }
+
+    /**
+     * Ranking reads stored section fields directly and leaves model hydration to the response.
+     *
+     * @return array{item: Item, sections: list<array<string, mixed>>}
+     */
+    public function searchItem(ItemRevision $revision): array
+    {
+        $metadata = $revision->metadata;
+        $item = $this->projectItemMetadata($revision, $metadata['item']);
+
+        return ['item' => $item, 'sections' => $this->revisionSections($revision, $item, $metadata['sections'])];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $storedSections
+     * @return list<array<string, mixed>>
+     */
+    private function revisionSections(ItemRevision $revision, Item $item, array $storedSections): array
+    {
+        $nativeMarkdown = $revision->getRawOriginal('native_markdown');
+
+        return is_string($nativeMarkdown)
+            ? array_map(static function ($section): array {
+                $fields = $section->toArray();
+                $fields['blocks'] = json_encode($fields['blocks'], JSON_THROW_ON_ERROR);
+
+                return $fields;
+            }, app(MarkdownStructureParser::class)->parse($nativeMarkdown, $item->path)['sections'])
+            : $storedSections;
     }
 
     /** @return Builder<VaultVersion> */

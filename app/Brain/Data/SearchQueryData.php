@@ -19,6 +19,9 @@ final readonly class SearchQueryData
 
     private const int MAX_PHRASES = 16;
 
+    /** @var int<1, 127> The match byte reserves its low bit for the topical flag. */
+    public const int MAX_FEATURES = self::MAX_TERMS + self::MAX_PHRASES;
+
     private const array COMMON_WORDS = [
         'a', 'about', 'also', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'could', 'did', 'do', 'does',
         'each', 'else', 'enough', 'for', 'from', 'get', 'go', 'had', 'has', 'have', 'here', 'how', 'i', 'in',
