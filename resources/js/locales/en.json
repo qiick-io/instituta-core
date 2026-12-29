@@ -2147,7 +2147,8 @@
                 "archive": "Gap archived",
                 "answer_only": "Gap answered",
                 "linked_pr": "Pull request linked to gap",
-                "linked_pr_merged": "Gap resolved by a merged pull request"
+                "linked_pr_merged": "Gap resolved by a merged pull request",
+                "linked_pr_closed": "Closed pull request unlinked"
             },
             "action_check": {
                 "mcp_call": "Action check tool called via MCP"
@@ -2982,7 +2983,10 @@
                 "noise": "Noise"
             },
             "reporterReply": "Reply to the reporter",
-            "sourcePullRequest": "Pull request in the knowledge source"
+            "sourcePullRequest": "Pull request in the knowledge source",
+            "reporterAudience": "Reporter audience: {{scope}} ({{visibility}})",
+            "reporterAudienceUnavailable": "The reporter’s current access is unavailable.",
+            "reporterAudienceHint": "Check that the reply only includes information this reporter can read."
         },
         "bulk": {
             "approve": "Approve",

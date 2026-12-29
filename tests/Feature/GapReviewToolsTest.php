@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\PrepareReviewDecisionsAction;
 use App\Actions\ProposeBrainChangeAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\ResolveGapAction;
@@ -39,6 +40,7 @@ use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\DerivedContentPerimeterService;
 use App\Services\BrainRequestScopeService;
+use App\Services\Mcp\McpGapReviewService;
 use App\Services\Mcp\McpOAuthConsentService;
 use App\Services\PersonalDataExportService;
 use App\Services\ProposalQueryService;
@@ -150,6 +152,61 @@ it('pages unfiltered groups past the former 500-report window', function (): voi
     } while ($cursor !== null);
 
     expect($seen)->toEqualCanonicalizing($expectedIds);
+});
+
+/** @return list<string> */
+function insertOpenGapReports(int $count): array
+{
+    $ids = [];
+    foreach (array_chunk(range(1, $count), 100) as $numbers) {
+        $rows = [];
+        foreach ($numbers as $number) {
+            $ids[] = $id = (string) Str::uuid7();
+            $rows[] = [
+                'id' => $id,
+                'organisation_id' => test()->organisation->id,
+                'scope_type' => 'organisation',
+                'scope_id' => test()->organisation->id,
+                'reported_by_principal_id' => test()->principal->id,
+                'kind' => 'missing',
+                'summary' => 'Missing policy',
+                'created_at' => now(),
+            ];
+        }
+        DB::table('gap_reports')->insert($rows);
+    }
+
+    return $ids;
+}
+
+it('enforces the MCP triage payload cap before performing gap reads', function (): void {
+    $ids = insertOpenGapReports(PrepareReviewDecisionsAction::MAX_GAP_ENTRIES);
+    $tooMany = [...$ids, (string) Str::uuid7()];
+    $gapReads = 0;
+    DB::listen(static function (QueryExecuted $query) use (&$gapReads): void {
+        if (str_starts_with(strtolower(trim($query->sql)), 'select') && str_contains($query->sql, 'gap_reports')) {
+            $gapReads++;
+        }
+    });
+    expect(gapError('instituta_gap_resolve', [
+        'gap_ids' => $tooMany, 'outcome' => 'archive', 'gap_details' => ['reason' => 'obsolete'],
+    ]))->toStartWith('[validation_failed]');
+    expect(gapError('instituta_review_prepare', ['decisions' => array_map(
+        static fn (string $id): array => ['gap_id' => $id, 'decision' => 'dismiss'], $tooMany,
+    )]))->toStartWith('[validation_failed]')->and($gapReads)->toBe(0);
+
+    gapMcp('tools/call', ['name' => 'instituta_gap_resolve', 'arguments' => [
+        'gap_ids' => $ids, 'outcome' => 'archive', 'gap_details' => ['reason' => 'obsolete'],
+    ]])->assertJsonPath('result.structuredContent.state', 'waiting')
+        ->assertJsonCount(PrepareReviewDecisionsAction::MAX_GAP_ENTRIES, 'result.structuredContent.gap_ids');
+});
+
+it('asks for a filter before grouping a backlog over the ceiling', function (): void {
+    app()->when(McpGapReviewService::class)->needs('$maxGroupedReports')->give(3);
+    insertOpenGapReports(4);
+    $other = openGap('Another kind', ['kind' => GapReportKindEnum::Unclear]);
+    expect(gapError('instituta_gaps'))->toContain('Narrow the listing by kind or product_id')
+        ->and(gapTool('instituta_gaps', ['kind' => 'unclear'])['groups'][0]['gap_ids'])->toBe([$other->id]);
 });
 
 it('opens gaps with candidates an agent can read and cite', function (): void {
@@ -300,6 +357,41 @@ it('refuses evidence that a wider audience could not read', function (): void {
     $clientItem = Item::factory()->for($source)->create(['organisation_id' => $this->organisation->id, 'company_id' => $company->id]);
     ItemSection::factory()->for($clientItem)->create(['markdown' => 'The client pays within 60 days.']);
     expect(gapError('instituta_gap_resolve', gapDraft($gapReport, ['citations' => [gapCitation($clientItem, 'within 60 days')]])))->toContain('narrower audience');
+});
+
+it('offers no draft audience across sibling products or clients', function (bool $isProduct): void {
+    $citations = [];
+    foreach (range(1, 2) as $number) {
+        $company = Company::factory()->for($this->organisation)->create();
+        $product = $isProduct ? Product::factory()->for($company)->create() : null;
+        $source = Source::factory()->for($this->organisation)->create([
+            'company_id' => $company->id, 'product_id' => $product?->id,
+            'scope_type' => $isProduct ? ScopeTypeEnum::Product : ScopeTypeEnum::Company,
+        ]);
+        $item = Item::factory()->for($source)->create(['organisation_id' => $this->organisation->id, 'company_id' => $company->id, 'product_id' => $product?->id]);
+        ItemSection::factory()->for($item)->create(['markdown' => 'Evidence from scope '.$number]);
+        $citations[] = gapCitation($item, 'Evidence from scope');
+    }
+
+    gapMcp('tools/call', ['name' => 'instituta_gap_resolve', 'arguments' => gapDraft(openGap('Broader answer'), ['citations' => $citations])])
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.structuredContent.error', 'invalid_change')
+        ->assertJsonPath('result.structuredContent.suggested_audience', null);
+})->with([true, false]);
+
+it('keeps a suggested visibility within the owner’s live ceiling', function (): void {
+    $key = gapKey(overrides: ['maxVisibility' => VisibilityEnum::Restricted]);
+    DB::table('resource_grants')->where('principal_id', $this->principal->id)->update(['revoked_at' => now()]);
+    createBrainGrant([
+        'principal_id' => $this->principal->id, 'scope_id' => $this->organisation->id,
+        'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Internal,
+    ]);
+    $this->native->forceFill(['default_visibility' => VisibilityEnum::Public])->save();
+    $this->terms->forceFill(['visibility' => VisibilityEnum::Internal])->save();
+
+    gapMcp('tools/call', ['name' => 'instituta_gap_resolve', 'arguments' => gapDraft(openGap('A public draft has a wider audience'))], $key)
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.structuredContent.suggested_audience.visibility', 'internal');
 });
 
 it('lets an inheriting product draft from organisation content and stops an isolated one', function (bool $isInheriting): void {

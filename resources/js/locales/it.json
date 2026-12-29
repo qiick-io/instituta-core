@@ -2196,7 +2196,8 @@
                 "archive": "Lacuna archiviata",
                 "answer_only": "Risposta alla lacuna inviata",
                 "linked_pr": "Pull request collegata alla lacuna",
-                "linked_pr_merged": "Lacuna risolta da una pull request integrata"
+                "linked_pr_merged": "Lacuna risolta da una pull request integrata",
+                "linked_pr_closed": "Pull request chiusa scollegata"
             },
             "action_check": {
                 "mcp_call": "Strumento di verifica di un'azione chiamato tramite MCP"
@@ -3047,7 +3048,10 @@
                 "noise": "Non pertinente"
             },
             "reporterReply": "Risposta a chi ha segnalato la lacuna",
-            "sourcePullRequest": "Pull request nella fonte di conoscenza"
+            "sourcePullRequest": "Pull request nella fonte di conoscenza",
+            "reporterAudience": "Accesso di chi ha segnalato: {{scope}} ({{visibility}})",
+            "reporterAudienceUnavailable": "L’accesso attuale di chi ha segnalato non è disponibile.",
+            "reporterAudienceHint": "Verifica che la risposta contenga solo informazioni accessibili a questa persona."
         },
         "bulk": {
             "approve": "Approva",

@@ -41,6 +41,7 @@ export type GapMetrics = {
         open: number;
         found: number;
         dismissed: number;
+        answered: number;
         fixed: number;
         decision_hours: number | null;
         fix_hours: number | null;

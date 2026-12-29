@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Actions\EndCoveredLessonsAction;
 use App\Actions\PublishVaultSnapshotAction;
-use App\Actions\ReconcileGapPullRequestsAction;
 use App\Actions\WithdrawUnsupportedGapDraftsAction;
 use App\Brain\Data\BrainRepositoryData;
 use App\Brain\Data\ItemData;
@@ -23,6 +22,7 @@ use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Readers\BrainReader;
 use App\Brain\Support\IndexStringService;
 use App\Data\GitSourceSyncPlanData;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\QuotaMetricEnum;
 use App\Enums\SourceProviderEnum;
@@ -34,6 +34,8 @@ use App\Exceptions\SourceDatabaseBusyException;
 use App\Exceptions\SourceSyncChunkException;
 use App\Exceptions\SourceSyncSettingsChangedException;
 use App\Jobs\EmbedItemSectionJob;
+use App\Jobs\ReconcileGapPullRequestsJob;
+use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemAlias;
 use App\Models\ItemChange;
@@ -160,7 +162,6 @@ final class SourceSyncService
                     rescue(static fn () => app(EndCoveredLessonsAction::class)->execute($current->id));
                 }
 
-                return $report;
             } finally {
                 try {
                     $lock->release();
@@ -170,6 +171,16 @@ final class SourceSyncService
                     }
                 }
             }
+
+            if (! isset($report['reason']) && in_array($current->provider, [SourceProviderEnum::Github, SourceProviderEnum::Git], true)) {
+                rescue(static function () use ($current): void {
+                    if (GapReport::query()->useWritePdo()->where('resolution_source_id', $current->id)->where('status', GapReportStatusEnum::Open)->exists()) {
+                        ReconcileGapPullRequestsJob::dispatch($current->id)->afterCommit();
+                    }
+                });
+            }
+
+            return $report;
         } catch (Throwable $exception) {
             if (! $this->chunks->isConnectionLost($exception)) {
                 throw $exception;
@@ -265,12 +276,7 @@ final class SourceSyncService
                 && $this->hasReusableIndex($source, $statusBeforeSync);
 
             if ($canReuse && ! $isForced && $this->isSameCommit($source, $commit)) {
-                $report = $this->skipUnchanged($source, $commit);
-                if ($git !== null) {
-                    $this->reconcileGapPullRequests($source, $git['mirror'], $commit);
-                }
-
-                return $report;
+                return $this->skipUnchanged($source, $commit);
             }
 
             try {
@@ -459,10 +465,6 @@ final class SourceSyncService
             }
         }
 
-        if ($git !== null) {
-            $this->reconcileGapPullRequests($source, $git['mirror'], $commit);
-        }
-
         try {
             $this->mergedProposals->markMergedIn($source, $vault);
             activity('sync')
@@ -494,16 +496,6 @@ final class SourceSyncService
         }
 
         return $report;
-    }
-
-    /** A PR lookup failure leaves its gaps linked and must never fail a published sync. */
-    private function reconcileGapPullRequests(Source $source, string $mirror, string $commit): void
-    {
-        try {
-            app(ReconcileGapPullRequestsAction::class)->execute($source, $mirror, $commit);
-        } catch (Throwable $exception) {
-            Log::warning('A source sync could not check its linked gap pull requests.', ['source_id' => $source->id, 'exception_type' => $exception::class]);
-        }
     }
 
     /**

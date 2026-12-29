@@ -17,6 +17,7 @@ use App\Http\Requests\Api\ReportGapRequest;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\BrainWriteGateService;
 use App\Services\ContractAuditService;
+use App\Services\GapReplyAudienceService;
 use App\Services\GapReportQueryService;
 use App\Services\Mcp\McpActingCredentialService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -166,7 +167,7 @@ class InstitutaFeedbackTool extends Tool
         }
 
         app(ContractAuditService::class)->recordRead($this->name(), $perimeter, $this->brain->apiKey(), [$gap->id]);
-        $answer = $gap->resolution['answer'] ?? null;
+        $answer = app(GapReplyAudienceService::class)->answerFor($gap, $perimeter);
 
         return Response::structured([
             'id' => $gap->id,

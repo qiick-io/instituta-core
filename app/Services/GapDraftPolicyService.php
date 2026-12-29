@@ -105,20 +105,7 @@ final readonly class GapDraftPolicyService
         foreach ($citations as $citation) {
             /** @var Item $item */
             $item = $items->get($citation['item_id']);
-            $section = ItemSection::query()->useWritePdo()->where('item_id', $item->id)->where('anchor', $citation['anchor'])->first();
-            $sectionHash = ItemSection::hashOf($section?->markdown);
-
-            if ($section === null || $section->markdown === null || $sectionHash === null) {
-                throw new ContractException(ContractErrorCodeEnum::SectionMissing, 'A cited section is not available. Re-read the item.');
-            }
-
-            if (! hash_equals($sectionHash, $citation['section_hash'])) {
-                throw new ContractException(ContractErrorCodeEnum::StaleBase, 'A cited section changed since you read it. Re-read it and check that it still supports the draft.');
-            }
-
-            if (! str_contains($section->markdown, $citation['quote'])) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A quote does not appear word for word in its cited section.');
-            }
+            $section = $this->checkedSection($citation);
 
             if (! $this->isReadableByAudienceOf($item, $source, $target) || ! $this->isInsideReaderLimits($item, $proposal, $source, $target, $audience, $products)) {
                 $hasAudienceMismatch = true;
@@ -133,7 +120,7 @@ final readonly class GapDraftPolicyService
                     ->where('source_id', $item->source_id)->where('item_id', $item->id)->whereNull('withdrawn_at')
                     ->orderByDesc('binding_generation')->orderByDesc('revision_generation')->orderByDesc('id')->value('id'),
                 'anchor' => $section->anchor,
-                'section_hash' => $sectionHash,
+                'section_hash' => $citation['section_hash'],
                 'quote' => $citation['quote'],
             ]);
         }
@@ -147,6 +134,28 @@ final readonly class GapDraftPolicyService
         }
 
         return $checked;
+    }
+
+    /**
+     * Verify the original section and quote after the caller has checked its item visibility.
+     *
+     * @param  array{item_id: string, anchor: string, section_hash: string, quote: string}  $citation
+     */
+    public function checkedSection(array $citation): ItemSection
+    {
+        $section = ItemSection::query()->useWritePdo()->where('item_id', strtolower($citation['item_id']))->where('anchor', $citation['anchor'])->first();
+        $hash = ItemSection::hashOf($section?->markdown);
+        if ($section === null || $section->markdown === null || $hash === null) {
+            throw new ContractException(ContractErrorCodeEnum::SectionMissing, 'A cited section is not available. Re-read the item.');
+        }
+        if (! hash_equals($hash, $citation['section_hash'])) {
+            throw new ContractException(ContractErrorCodeEnum::StaleBase, 'A cited section changed since you read it. Re-read it and check that it still supports the answer.');
+        }
+        if (! str_contains($section->markdown, $citation['quote'])) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A quote does not appear word for word in its cited section.');
+        }
+
+        return $section;
     }
 
     /**

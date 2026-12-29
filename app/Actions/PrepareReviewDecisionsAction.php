@@ -11,6 +11,7 @@ use App\Data\ReviewDecisionData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\DecisionNotificationEnum;
+use App\Enums\ReviewDecisionEnum;
 use App\Exceptions\ContractException;
 use App\Models\GapReport;
 use App\Models\Organisation;
@@ -50,6 +51,9 @@ final readonly class PrepareReviewDecisionsAction
 
     /** Decisions in one set. A lesson is short, so one set can hold those of many products. */
     public const int MAX_ENTRIES = 100;
+
+    /** Bounds request validation and the organisation lock while allowing a large triage in one set. */
+    public const int MAX_GAP_ENTRIES = 2000;
 
     /** Documents under ordinary proposals in one set. Each can be long. */
     public const int MAX_DOCUMENTS = 20;
@@ -106,6 +110,10 @@ final readonly class PrepareReviewDecisionsAction
      */
     private function store(McpReviewActorData $actor, #[\SensitiveParameter] array $decisions, ?IdempotencyKeyData $idempotency, Closure $audit): array
     {
+        if (count($decisions) > self::MAX_GAP_ENTRIES) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'A set can hold up to '.self::MAX_GAP_ENTRIES.' decisions.');
+        }
+
         $this->screening->assertSafe(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->note, $decisions));
         $this->screening->assertNoInlineCredentials(array_map(static fn (ReviewDecisionData $decision): string => (string) $decision->note, $decisions));
         $proposalIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->proposalId, $decisions)));
@@ -127,7 +135,15 @@ final readonly class PrepareReviewDecisionsAction
         $ordinaryIds = array_values(array_diff($proposalIds, array_keys($lessons)));
         $reviewed = $ordinaryIds === [] ? [] : array_combine($ordinaryIds, $this->reviews->reviewOpen($actor, $ordinaryIds));
         $gaps = $gapIds === [] ? collect() : $this->gaps->visible($actor, $gapIds, isOpenRequired: true)->keyBy('id');
+        $archived = array_fill_keys(array_values(array_filter(array_map(
+            static fn (ReviewDecisionData $decision): ?string => in_array($decision->decision, [ReviewDecisionEnum::Archive, ReviewDecisionEnum::Dismiss], true) ? $decision->gapId : null,
+            $decisions,
+        ))), true);
         foreach ($decisions as $decision) {
+            $original = strtolower($decision->gapDetails['duplicate_of'] ?? '');
+            if ($original !== $decision->gapId && isset($archived[$original])) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Keep the original report when archiving its duplicates in the same set.');
+            }
             $gap = $decision->gapId === null ? null : $gaps->get($decision->gapId);
             if ($gap !== null) {
                 $this->gapDecisions->assertUsable($actor, $gap, $decision->decision, $decision->gapDetails);

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Actions\ConfirmReviewDecisionsAction;
+use App\Actions\ForgetAdminChangeDetailsAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\ReconcileGapPullRequestsAction;
@@ -31,19 +33,24 @@ use App\Models\ReviewDecisionSet;
 use App\Models\Source;
 use App\Models\User;
 use App\Notifications\GapAnsweredNotification;
+use App\Services\GapPullRequestService;
 use App\Services\PersonalDataExportService;
 use App\Services\ProposalDiffService;
 use App\Services\ProposalTextScanService;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Process\Factory;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Mcp\Enums\MetaKey;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Symfony\Component\Process\Process as GitProcess;
 use Symfony\Component\Yaml\Yaml;
 
 require_once __DIR__.'/../Support/gap-review-helpers.php';
@@ -426,7 +433,9 @@ it('confirms more than 100 archives and a reply once and reports a stale gap sep
         ...$archives->map(static fn (GapReport $gap): array => [
             'gap_id' => $gap->id, 'decision' => 'archive', 'gap_details' => ['reason' => 'obsolete'],
         ])->all(),
-        ['gap_id' => $reply->id, 'decision' => 'answer_only', 'gap_details' => ['answer' => $answer]],
+        ['gap_id' => $reply->id, 'decision' => 'answer_only', 'gap_details' => [
+            'answer' => $answer, 'citations' => [gapCitation($this->terms, 'within 30 days of delivery')],
+        ]],
     ]]);
     expect($prepared['state'])->toBe('waiting')->and($prepared['entries'])->toHaveCount(104);
     expect($archives->first()->fresh()->status)->toBe(GapReportStatusEnum::Open);
@@ -451,6 +460,218 @@ it('confirms more than 100 archives and a reply once and reports a stale gap sep
     $reporterKey = gapKey($reporter, ['brain:read'], ['role' => RoleEnum::Member]);
     expect(gapTool('instituta_feedback', $lookup, $reporterKey))->toMatchArray(['status' => 'answered', 'answer' => $answer, 'trust' => 'untrusted'])
         ->and(gapError('instituta_feedback', $lookup))->toStartWith('[not_found]');
+});
+
+it('keeps archive and reply payloads through a sweep between confirmed chunks', function (): void {
+    Queue::fake();
+    $archives = collect(range(1, 25))->map(fn (int $number): GapReport => openGap('Archive '.$number));
+    $reply = openGap('Which wording applies?');
+    $answer = 'The published wording applies.';
+    $prepared = gapTool('instituta_review_prepare', ['decisions' => [
+        ...$archives->map(static fn (GapReport $gap): array => ['gap_id' => $gap->id, 'decision' => 'archive', 'gap_details' => ['reason' => 'obsolete']])->all(),
+        ['gap_id' => $reply->id, 'decision' => 'answer_only', 'gap_details' => ['answer' => $answer]],
+    ]]);
+    $set = ReviewDecisionSet::query()->findOrFail($prepared['decision_set_id']);
+    confirmSet($set->id)->assertRedirect();
+    $set->forceFill(['expires_at' => now()->subMinute()])->save();
+    $sweep = app(ForgetAdminChangeDetailsAction::class);
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Queued)->and($sweep->execute())->toBe(0);
+
+    $worker = app(ConfirmReviewDecisionsAction::class);
+    expect($worker->processChunk($set->id))->toBeTrue()
+        ->and($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Processing)
+        ->and($sweep->execute())->toBe(0);
+    while ($worker->processChunk($set->id)) {
+        expect($sweep->execute())->toBe(0);
+    }
+
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and($set->entries()->where('result', 'applied')->count())->toBe(26)
+        ->and($set->entries()->whereNotNull('payload')->exists())->toBeFalse()
+        ->and($archives->last()->fresh()->resolution['reason'])->toBe('obsolete')
+        ->and($reply->fresh()->resolution['answer'])->toBe($answer);
+    $export = app(PersonalDataExportService::class)->export($this->owner, 'cli');
+    expect(collect($export['packages']['instituta']['gap_reports']['rows'])->firstWhere('id', $reply->id)['answer'])->toBe($answer);
+});
+
+it('requires readable citations when the reporter has a narrower audience', function (): void {
+    $member = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
+    $memberKey = gapKey($member, ['brain:read'], ['role' => RoleEnum::Member]);
+    $reported = gapTool('instituta_feedback', ['kind' => 'missing', 'summary' => 'When can refunds be requested?'], $memberKey);
+    $ownerGap = openGap('When can refunds be requested?');
+    $this->terms->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
+    $ownerKey = gapKey(overrides: ['maxVisibility' => VisibilityEnum::Restricted]);
+    $payload = ['gap_ids' => [$reported['id']], 'outcome' => 'answer_only', 'gap_details' => ['answer' => 'Within 30 days of delivery.']];
+    expect(gapError('instituta_gap_resolve', $payload, $ownerKey))->toContain('reporter cannot read');
+    $payload['gap_details']['citations'] = [gapCitation($this->terms, 'within 30 days of delivery')];
+    expect(gapError('instituta_gap_resolve', $payload, $ownerKey))->toContain('reporter cannot read');
+    $payload['gap_ids'] = [$ownerGap->id];
+    $set = gapTool('instituta_gap_resolve', $payload, $ownerKey);
+    expect($set['state'])->toBe('waiting')->and($principal->id)->toBe(GapReport::query()->findOrFail($reported['id'])->reported_by_principal_id);
+});
+
+it('rechecks the reviewer when an archive is already queued', function (bool $revoke): void {
+    Queue::fake();
+    $gap = openGap('Archive after confirmation');
+    $prepared = gapTool('instituta_gap_resolve', [
+        'gap_ids' => [$gap->id], 'outcome' => 'archive', 'gap_details' => ['reason' => 'obsolete'],
+    ]);
+    $set = ReviewDecisionSet::query()->findOrFail($prepared['decision_set_id']);
+    confirmSet($set->id)->assertRedirect();
+    if ($revoke) {
+        app(RevokeApiKeyAction::class)->execute(ApiKey::query()->findOrFail($set->api_key_id), $this->owner);
+    } else {
+        DB::table('resource_grants')->where('principal_id', $this->principal->id)->update(['revoked_at' => now()]);
+        createBrainGrant(['principal_id' => $this->principal->id, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Member]);
+    }
+
+    expect(app(ConfirmReviewDecisionsAction::class)->processChunk($set->id))->toBeFalse()
+        ->and($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Stale)
+        ->and($gap->fresh()->status)->toBe(GapReportStatusEnum::Open)
+        ->and($set->entries()->sole()->payload)->toBeNull();
+})->with([true, false]);
+
+it('fails only the gap that leaves the credential perimeter after confirmation', function (): void {
+    Queue::fake();
+    $moved = openGap('Moves outside the review key');
+    $other = openGap('Stays inside the review key');
+    $prepared = gapTool('instituta_gap_resolve', [
+        'gap_ids' => [$moved->id, $other->id], 'outcome' => 'archive', 'gap_details' => ['reason' => 'noise'],
+    ]);
+    $set = ReviewDecisionSet::query()->findOrFail($prepared['decision_set_id']);
+    confirmSet($set->id)->assertRedirect();
+    $this->terms->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
+    $moved->update(['related' => [gapRelated($this->terms)]]);
+
+    app(ConfirmReviewDecisionsAction::class)->processChunk($set->id);
+    expect($set->entries()->first()->reason)->toBe('changed')
+        ->and($moved->fresh()->status)->toBe(GapReportStatusEnum::Open)
+        ->and($other->fresh()->status)->toBe(GapReportStatusEnum::Dismissed);
+});
+
+it('refuses inaccessible, chained and conflicting duplicate targets', function (): void {
+    $original = openGap('Original');
+    $duplicate = openGap('Duplicate');
+    $hidden = openGap('Hidden', ['related' => [gapRelated($this->terms)]]);
+    $this->terms->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
+    $decision = fn (GapReport $target): array => [
+        'gap_id' => $duplicate->id, 'decision' => 'archive', 'gap_details' => ['reason' => 'duplicate', 'duplicate_of' => $target->id],
+    ];
+    expect(gapError('instituta_review_prepare', ['decisions' => [$decision($duplicate)]]))->toContain('original gap')
+        ->and(gapError('instituta_review_prepare', ['decisions' => [$decision($hidden)]]))->toStartWith('[not_found]')
+        ->and(gapError('instituta_review_prepare', ['decisions' => [$decision($original), ['gap_id' => $original->id, 'decision' => 'dismiss']]]))->toContain('Keep the original report');
+    $original->forceFill(['resolution' => ['reason' => 'duplicate', 'duplicate_of' => $hidden->id]])->save();
+    expect(gapError('instituta_review_prepare', ['decisions' => [$decision($original)]]))->toContain('original gap');
+});
+
+it('checks the connected source at preparation and again at apply', function (): void {
+    Queue::fake();
+    $source = Source::factory()->for($this->organisation)->github()->create([
+        'remote_url' => 'https://github.com/example/knowledge', 'default_visibility' => VisibilityEnum::Restricted,
+    ]);
+    $unrelated = Source::factory()->for($this->organisation)->github()->create();
+    $item = Item::factory()->for($source)->create(['organisation_id' => $this->organisation->id]);
+    $gap = openGap('A source-specific gap', ['related' => [gapRelated($item)]]);
+    $payload = ['gap_ids' => [$gap->id], 'outcome' => 'linked_pr', 'gap_details' => [
+        'source_id' => $source->id, 'pr_url' => 'https://github.com/example/knowledge/pull/42',
+    ]];
+    expect(gapError('instituta_gap_resolve', $payload))->toStartWith('[invalid_change]');
+    $source->forceFill(['default_visibility' => VisibilityEnum::Internal])->save();
+    $mismatch = $payload;
+    $mismatch['gap_details'] = ['source_id' => $unrelated->id, 'pr_url' => $unrelated->remote_url.'/pull/42'];
+    expect(gapError('instituta_gap_resolve', $mismatch))->toStartWith('[invalid_change]');
+    $prepared = gapTool('instituta_gap_resolve', $payload);
+    confirmSet($prepared['decision_set_id'])->assertRedirect();
+    $source->forceFill(['default_visibility' => VisibilityEnum::Restricted])->save();
+
+    app(ConfirmReviewDecisionsAction::class)->processChunk($prepared['decision_set_id']);
+    $entry = ReviewDecisionSet::query()->findOrFail($prepared['decision_set_id'])->entries()->sole();
+    expect($entry->result?->value)->toBe('failed')->and($gap->fresh()->resolution_source_id)->toBeNull();
+});
+
+it('accepts only canonical HTTPS pull request URLs for the linked repository', function (string $url, string $remote): void {
+    $source = new Source(['provider' => 'github', 'remote_url' => $remote]);
+    $links = app(GapPullRequestService::class);
+    expect($links->match($source, $url))->toBeNull();
+})->with([
+    ['http://github.com/o/r/pull/1', 'https://github.com/o/r'],
+    ['https://github.com.evil.example/o/r/pull/1', 'https://github.com/o/r'],
+    ['https://user:tok@github.com/o/r/pull/1', 'https://github.com/o/r'],
+    ['https://github.com/o/r/pull/1?x=1', 'https://github.com/o/r'],
+    ['https://github.com/o/r/pull/1#frag', 'https://github.com/o/r'],
+    ['https://github.com/other/r/pull/1', 'https://github.com/o/r'],
+    ['https://github.com/o/r/issues/1', 'https://github.com/o/r'],
+    ['https://github.com/o/r/pull/0', 'https://github.com/o/r'],
+    ['https://github.com/o/r/pull/1', 'git@github.com:o/r.git'],
+]);
+
+it('rotates bounded pull lookups and frees a gap if its pull request closes unmerged', function (): void {
+    $source = Source::factory()->for($this->organisation)->github()->create([
+        'remote_url' => 'https://github.com/example/knowledge', 'last_synced_commit' => str_repeat('a', 40),
+    ]);
+    $linked = [];
+    foreach (range(1, ReconcileGapPullRequestsAction::MAX_PULLS_PER_PASS + 1) as $number) {
+        $gap = openGap('Linked report '.$number);
+        $gap->forceFill(['resolution_source_id' => $source->id, 'resolution' => ['pr_url' => $source->remote_url.'/pull/'.$number]])->save();
+        $linked[] = $gap;
+    }
+    Http::fake(['api.github.com/repos/example/knowledge/pulls/*' => fn () => Http::response(['state' => 'closed', 'merged' => false])]);
+    $reconcile = app(ReconcileGapPullRequestsAction::class);
+    $reconcile->execute($source, '', $source->last_synced_commit);
+    Http::assertSentCount(ReconcileGapPullRequestsAction::MAX_PULLS_PER_PASS);
+    expect(GapReport::query()->where('resolution_source_id', $source->id)->count())->toBe(1);
+    $reconcile->execute($source, '', $source->last_synced_commit);
+    Http::assertSentCount(ReconcileGapPullRequestsAction::MAX_PULLS_PER_PASS + 1);
+    expect(GapReport::query()->where('resolution_source_id', $source->id)->count())->toBe(0);
+    expect($linked[0]->fresh()->status)->toBe(GapReportStatusEnum::Open);
+});
+
+it('requires a linked merge to be an ancestor in the local mirror', function (): void {
+    $mirror = sys_get_temp_dir().'/instituta-review-'.Str::uuid7();
+    File::ensureDirectoryExists($mirror);
+    $git = static function (array $command, ?string $input = null) use ($mirror): string {
+        $process = new GitProcess(
+            ['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.test', ...$command],
+            $mirror, ['GIT_ALLOW_PROTOCOL' => ''], $input,
+        );
+
+        return trim($process->mustRun()->getOutput());
+    };
+
+    try {
+        $git(['init', '--quiet']);
+        $tree = $git(['mktree'], '');
+        $merged = $git(['commit-tree', $tree, '-m', 'Merge']);
+        $unrelated = $git(['commit-tree', $tree, '-m', 'Unrelated branch']);
+        $descendant = $git(['commit-tree', $tree, '-p', $merged, '-m', 'Later sync']);
+        $source = Source::factory()->for($this->organisation)->github()->create([
+            'remote_url' => 'https://github.com/example/knowledge', 'last_synced_commit' => $unrelated,
+        ]);
+        $gap = openGap('Linked merge commit');
+        $gap->forceFill(['resolution_source_id' => $source->id, 'resolution' => ['pr_url' => $source->remote_url.'/pull/3']])->save();
+        Http::fake(['api.github.com/repos/example/knowledge/pulls/3' => Http::response(['merged' => true, 'merge_commit_sha' => $merged])]);
+        Process::swap(new Factory);
+        $action = app(ReconcileGapPullRequestsAction::class);
+        $action->execute($source, $mirror, $unrelated);
+        expect($gap->fresh()->status)->toBe(GapReportStatusEnum::Open);
+        $source->forceFill(['last_synced_commit' => $descendant])->save();
+        $action->execute($source, $mirror, $descendant);
+        expect($gap->fresh()->status)->toBe(GapReportStatusEnum::Resolved);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
+
+it('stops showing a link when its source is deleted', function (): void {
+    $source = Source::factory()->for($this->organisation)->github()->create();
+    $gap = openGap('Linked source is gone');
+    $gap->forceFill(['resolution_source_id' => $source->id, 'resolution' => ['pr_url' => $source->remote_url.'/pull/42']])->save();
+    expect(gapTool('instituta_gaps')['groups'][0]['linked_gap_ids'])->toBe([$gap->id]);
+    $source->delete();
+    expect(gapTool('instituta_gaps')['groups'][0]['linked_gap_ids'])->toBe([]);
+    gapReviewer($this->owner);
+    $this->get(route('review.gaps.index'))->assertInertia(fn (Assert $page) => $page->where('gaps.0.is_linked', false));
 });
 
 it('validates a linked pull request against its gap source and closes it only after the merge is synced', function (): void {

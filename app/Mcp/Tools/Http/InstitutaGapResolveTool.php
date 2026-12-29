@@ -80,7 +80,7 @@ class InstitutaGapResolveTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'gap_ids' => $schema->array()->items($schema->string()->format('uuid'))->min(1)
+            'gap_ids' => $schema->array()->items($schema->string()->format('uuid'))->min(1)->max(PrepareReviewDecisionsAction::MAX_GAP_ENTRIES)
                 ->description('Open gaps from instituta_gaps. For draft and unanswered, send up to 25 on one topic.')->required(),
             'outcome' => $schema->string()->enum(self::outcomes())->required(),
             'gap_details' => GapReviewArgumentsService::schema($schema)->description('Required for archive, answer_only and linked_pr.'),
@@ -192,7 +192,7 @@ class InstitutaGapResolveTool extends Tool
         $change = Arr::only((new ProposeBrainChangeRequest)->rules(), self::CHANGE_FIELDS);
 
         return [
-            'gap_ids' => ['required', 'array', 'list', 'min:1'],
+            'gap_ids' => ['required', 'array', 'list', 'min:1', 'max:'.PrepareReviewDecisionsAction::MAX_GAP_ENTRIES],
             'gap_ids.*' => ['required', 'string', 'uuid', 'distinct:ignore_case'],
             'outcome' => ['required', 'string', Rule::in(self::outcomes())],
             ...GapReviewArgumentsService::rules(),

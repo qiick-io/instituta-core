@@ -77,6 +77,10 @@ export type ReviewDecisionEntryData = {
         kind: string;
         summary: string;
         question: string | null;
+        recipient?: {
+            scope_label: string;
+            visibility: 'public' | 'internal' | 'restricted';
+        } | null;
         details?: {
             reason?: 'obsolete' | 'duplicate' | 'noise';
             duplicate_of?: string;
@@ -225,6 +229,9 @@ export function EntryDetails({ entry }: { entry: ReviewDecisionEntryData }) {
                     <p className="text-muted-foreground">
                         {t('review.decisions.reporterReply')}
                     </p>
+                    <p className="text-muted-foreground">
+                        {t('review.decisions.reporterAudienceHint')}
+                    </p>
                     <p className="wrap-anywhere">{gapDetails.answer}</p>
                 </div>
             ) : null}
@@ -350,6 +357,21 @@ export function reviewColumns(
                             </p>
                         ) : null}
                         <p className="wrap-anywhere">{entryTitle(entry, t)}</p>
+                        {entry.gap?.details?.answer ? (
+                            <p className="text-xs text-muted-foreground">
+                                {entry.gap.recipient
+                                    ? t('review.decisions.reporterAudience', {
+                                          scope: entry.gap.recipient
+                                              .scope_label,
+                                          visibility: t(
+                                              `brain.sources.visibilities.${entry.gap.recipient.visibility}`,
+                                          ),
+                                      })
+                                    : t(
+                                          'review.decisions.reporterAudienceUnavailable',
+                                      )}
+                            </p>
+                        ) : null}
                         {entry.is_marked_removing_check ? (
                             <Badge variant="destructive">
                                 {t('review.decisions.markedRemovingCheck')}

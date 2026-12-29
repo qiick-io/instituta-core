@@ -5,3 +5,4 @@
 ### Fixed
 
 - Page through every matching gap without a kind filter and suggest a narrower audience when citations cannot support a draft's destination.
+- Preserve confirmed gap details between queue chunks, verify reply audiences, and check linked pull requests outside the source sync lock.

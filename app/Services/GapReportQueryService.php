@@ -256,7 +256,8 @@ final class GapReportQueryService
      */
     public function listForUi(PerimeterData $perimeter, GapReportStatusEnum $status, string $search = ''): Paginator
     {
-        $query = $this->boundMysqlRead($this->visibilityQuery($perimeter, GapReport::query()->with('reporter')->where('status', $status)));
+        $query = $this->boundMysqlRead($this->visibilityQuery($perimeter, GapReport::query()->with('reporter')->where('status', $status)))
+            ->withExists('resolutionSource');
 
         if ($search !== '') {
             $pattern = '%'.$search.'%';
@@ -280,7 +281,7 @@ final class GapReportQueryService
             'related' => $gapReport->related ?? [],
             'reporter' => $gapReport->reporter?->name,
             'proposal_id' => $gapReport->proposal_id,
-            'is_linked' => $gapReport->status === GapReportStatusEnum::Open && $gapReport->resolution_source_id !== null,
+            'is_linked' => $gapReport->status === GapReportStatusEnum::Open && $gapReport->resolution_source_exists,
             'created_at' => $gapReport->created_at?->toDateTimeString(),
         ]);
     }

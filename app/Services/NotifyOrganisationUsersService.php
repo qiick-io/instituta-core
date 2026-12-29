@@ -257,13 +257,14 @@ final class NotifyOrganisationUsersService
 
         $perimeter = app(McpActingCredentialService::class)
             ->perimeterOf($user, $gap->organisation_id, $gap->scope_type, $gap->scope_id);
-        if ($perimeter === null || ! app(BrainPerimeterActorResolverService::class)->forRecipient(
-            $user, fn (): bool => app(GapReportQueryService::class)->findInPerimeter($perimeter, $gap->id) !== null,
-        )) {
+        if ($perimeter === null) {
             return [];
         }
 
-        return [...$data, 'title' => $gap->resolution['answer'] ?? ''];
+        $answer = app(BrainPerimeterActorResolverService::class)->forRecipient($user, fn (): ?string => app(GapReportQueryService::class)
+            ->findInPerimeter($perimeter, $gap->id) === null ? null : app(GapReplyAudienceService::class)->answerFor($gap, $perimeter));
+
+        return $answer === null ? [] : [...$data, 'title' => $answer];
     }
 
     /**

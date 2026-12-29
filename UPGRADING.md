@@ -6,7 +6,7 @@ See the [general upgrade guide](docs/upgrade.md) for all upgrade steps and other
 
 The normal upgrade adds storage for confirmed resolutions and expands the review set counters. Restart the queue workers with the rest of the application. Existing sets and gaps require no backfill.
 
-MCP clients should follow `instituta_gaps.next_cursor` until null. The legacy `has_older_reports` field is now always false. Review sets can include any number of gap decisions, and results can contain the new `archive`, `answer_only` and `linked_pr` decisions. The new options and the reporter reply lookup are described in the [MCP contracts](docs/CONTRACTS.md#3132-instituta_gaps-and-instituta_gap_resolve).
+MCP clients should follow `instituta_gaps.next_cursor` until null. Filter by kind or product when more than 5,000 gaps match. The legacy `has_older_reports` field is always false. Review sets can hold up to 2,000 entries. The [MCP contracts](docs/CONTRACTS.md#3132-instituta_gaps-and-instituta_gap_resolve) describe the new decisions, citations for narrower replies, and the reporter reply lookup.
 
 ## Qiick package updates
 

@@ -76,7 +76,7 @@ class InstitutaReviewPrepareTool extends Tool
                 'gap_details' => GapReviewArgumentsService::schema($schema)->description('Required for archive, answer_only and linked_pr.'),
                 'note' => $schema->string()->max(self::MAX_NOTE_CHARACTERS)->description('Optional reason. The person sees it as prepared by the agent, and it is stored with the decision. For an approved lesson it is not stored as the reason of the approval.'),
                 'removes_check' => $schema->boolean()->enum([true])->description('Only for a lesson to approve: true when it removes a check or step, or may do so. Omit it otherwise. The person must then answer for this lesson on its own.'),
-            ])->withoutAdditionalProperties())->min(1)
+            ])->withoutAdditionalProperties())->min(1)->max(PrepareReviewDecisionsAction::MAX_GAP_ENTRIES)
                 ->description('What the person chose, in the order to apply it. One confirmation can cover all gap decisions in the set. Proposal and lesson limits still apply.')->required(),
         ];
     }
@@ -212,7 +212,7 @@ class InstitutaReviewPrepareTool extends Tool
     protected function argumentRules(): array
     {
         return [
-            'decisions' => ['required', 'array', 'list', 'min:1'],
+            'decisions' => ['required', 'array', 'list', 'min:1', 'max:'.PrepareReviewDecisionsAction::MAX_GAP_ENTRIES],
             'decisions.*' => ['required', 'array:proposal_id,gap_id,decision,note,removes_check,review_version,gap_details'],
             ...GapReviewArgumentsService::rules('decisions.*.'),
             'decisions.*.proposal_id' => ['required_without:decisions.*.gap_id', 'prohibits:decisions.*.gap_id', 'nullable', 'string', 'uuid'],

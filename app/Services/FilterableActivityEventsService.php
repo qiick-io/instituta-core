@@ -82,6 +82,7 @@ final class FilterableActivityEventsService
             'gap.converted',
             'gap.dismissed',
             'gap.linked_pr',
+            'gap.linked_pr_closed',
             'gap.linked_pr_merged',
             'gap.mcp_call',
             'gap.reported',

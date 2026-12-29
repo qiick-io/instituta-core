@@ -36,11 +36,13 @@ use Illuminate\Support\Carbon;
  * @property int|null $decided_by_user_id
  * @property Carbon|null $decided_at
  * @property string|null $proposal_id
- * @property array{reason?: string, duplicate_of?: string, answer?: string, pr_url?: string}|null $resolution
+ * @property array{reason?: string, duplicate_of?: string, answer?: string, pr_url?: string, citation_item_ids?: list<string>, reply_audience?: array{scope_type: string, scope_id: string, visibility: string}}|null $resolution
  * @property string|null $resolution_source_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Principal|null $reporter
+ * @property-read Source|null $resolutionSource
+ * @property-read bool $resolution_source_exists
  */
 #[Hidden(['resolution', 'resolution_source_id'])]
 #[Fillable([
@@ -87,5 +89,11 @@ class GapReport extends Model
     public function reporter(): BelongsTo
     {
         return $this->belongsTo(Principal::class, 'reported_by_principal_id');
+    }
+
+    /** @return BelongsTo<Source, $this> */
+    public function resolutionSource(): BelongsTo
+    {
+        return $this->belongsTo(Source::class, 'resolution_source_id');
     }
 }

@@ -2147,7 +2147,8 @@
                 "archive": "Wissenslücke archiviert",
                 "answer_only": "Wissenslücke beantwortet",
                 "linked_pr": "Pull Request mit Wissenslücke verknüpft",
-                "linked_pr_merged": "Wissenslücke durch Pull Request gelöst"
+                "linked_pr_merged": "Wissenslücke durch Pull Request gelöst",
+                "linked_pr_closed": "Geschlossenen Pull Request getrennt"
             },
             "action_check": {
                 "mcp_call": "Werkzeug zur Prüfung einer Aktion über MCP aufgerufen"
@@ -2982,7 +2983,10 @@
                 "noise": "Nicht relevant"
             },
             "reporterReply": "Antwort an die meldende Person",
-            "sourcePullRequest": "Pull Request in der Wissensquelle"
+            "sourcePullRequest": "Pull Request in der Wissensquelle",
+            "reporterAudience": "Zugriff der meldenden Person: {{scope}} ({{visibility}})",
+            "reporterAudienceUnavailable": "Der aktuelle Zugriff der meldenden Person ist nicht verfügbar.",
+            "reporterAudienceHint": "Prüfen Sie, ob diese Person alle Informationen in der Antwort lesen darf."
         },
         "bulk": {
             "approve": "Annehmen",

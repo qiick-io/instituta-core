@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Actions\PrepareReviewDecisionsAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\McpReviewActorData;
 use App\Data\ReviewDecisionData;
 use App\Enums\AdminChangeKindEnum;
@@ -450,6 +451,8 @@ final readonly class ReviewDecisionSetService
     private function liveRow(array $live): array
     {
         ['entry' => $entry, 'summary' => $summary, 'gap' => $gap, 'lesson' => $lesson] = $live;
+        $recipient = $gap !== null && $entry->decision === ReviewDecisionEnum::AnswerOnly
+            ? app(GapReplyAudienceService::class)->recipient($gap) : null;
 
         return [
             ...$this->row($entry),
@@ -470,6 +473,10 @@ final readonly class ReviewDecisionSetService
                 'summary' => $this->scan->visible($gap->summary),
                 'question' => $gap->question === null ? null : $this->scan->visible($gap->question),
                 'details' => $entry->payload,
+                'recipient' => $recipient === null ? null : [
+                    ...$recipient,
+                    'scope_label' => $this->sessions->labelForScope(ScopeTypeEnum::from($recipient['scope_type']), $recipient['scope_id']) ?? $recipient['scope_type'],
+                ],
             ],
             'label' => $summary['path'] ?? null,
             'change' => $live['change'],

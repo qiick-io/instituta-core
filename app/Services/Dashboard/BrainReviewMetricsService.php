@@ -42,7 +42,7 @@ final readonly class BrainReviewMetricsService
      * Medians are null without a closed gap. A gap is fixed when its change is live, not when a
      * proposal is opened. Hours keep one decimal.
      *
-     * @return array{open: int, kinds: list<array{kind: string, open: int, found: int, dismissed: int, fixed: int, decision_hours: float|null, fix_hours: float|null}>}|null
+     * @return array{open: int, kinds: list<array{kind: string, open: int, found: int, dismissed: int, answered: int, fixed: int, decision_hours: float|null, fix_hours: float|null}>}|null
      */
     public function gaps(PerimeterData $perimeter, StatsPeriodData $period, ?string $productId): ?array
     {
@@ -67,6 +67,7 @@ final readonly class BrainReviewMetricsService
                 'open' => $ofKind->where('status', GapReportStatusEnum::Open->value)->count(),
                 'found' => $ofKind->filter(static fn (\stdClass $gap): bool => $since->lte($gap->created_at))->count(),
                 'dismissed' => $decided->where('status', GapReportStatusEnum::Dismissed->value)->count(),
+                'answered' => $decided->where('status', GapReportStatusEnum::Answered->value)->count(),
                 'fixed' => $fixSeconds->count(),
                 'decision_hours' => $this->medianHours($decided->map(static fn (\stdClass $gap): int => self::seconds($gap->created_at, $gap->decided_at))),
                 'fix_hours' => $this->medianHours($fixSeconds),

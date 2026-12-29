@@ -9,7 +9,8 @@ use App\Enums\ReviewDecisionEnum;
 /**
  * One validated choice for a decision set: exactly one of the IDs is set.
  *
- * @phpstan-type GapDetails array{reason?: string, duplicate_of?: string, answer?: string, source_id?: string, pr_url?: string}
+ * @phpstan-type GapCitation array{item_id: string, anchor: string, section_hash: string, quote: string}
+ * @phpstan-type GapDetails array{reason?: string, duplicate_of?: string, answer?: string, source_id?: string, pr_url?: string, citations?: list<GapCitation>}
  */
 final readonly class ReviewDecisionData
 {

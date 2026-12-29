@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Data\McpReviewActorData;
+use App\Data\ReviewDecisionData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ReviewDecisionEnum;
 use App\Exceptions\ContractException;
@@ -19,6 +20,8 @@ use App\Services\Mcp\McpReviewAccessService;
 /**
  * Validates gap decisions against the live key and its owner. The same check runs before storage
  * and again if the owner confirms the entry.
+ *
+ * @phpstan-import-type GapDetails from ReviewDecisionData
  */
 final readonly class GapReviewDecisionService
 {
@@ -32,6 +35,7 @@ final readonly class GapReviewDecisionService
         private McpReviewAccessService $access,
         private ProposalContentScreeningService $screening,
         private GapPullRequestService $pullRequests,
+        private GapReplyAudienceService $replies,
     ) {}
 
     /** @param array<string, mixed>|null $details */
@@ -39,7 +43,7 @@ final readonly class GapReviewDecisionService
     {
         $fields = match ($decision) {
             ReviewDecisionEnum::Archive => ($details['reason'] ?? null) === 'duplicate' ? ['reason', 'duplicate_of'] : ['reason'],
-            ReviewDecisionEnum::AnswerOnly => ['answer'],
+            ReviewDecisionEnum::AnswerOnly => isset($details['citations']) ? ['answer', 'citations'] : ['answer'],
             ReviewDecisionEnum::LinkedPr => ['source_id', 'pr_url'],
             default => [],
         };
@@ -65,6 +69,8 @@ final readonly class GapReviewDecisionService
             $answer = (string) $details['answer'];
             $this->screening->assertSafe([$answer]);
             $this->screening->assertNoInlineCredentials([$answer]);
+            /** @var GapDetails $details */
+            $this->replies->assertUsable($actor, $gap, $details['citations'] ?? []);
         }
 
         if ($decision === ReviewDecisionEnum::LinkedPr) {
