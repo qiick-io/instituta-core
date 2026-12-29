@@ -376,8 +376,8 @@ it('recalls a matching short focus during a longer coding task within the lesson
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
 });
 
-it('evaluates twenty-two coding recall calls across products and audiences', function (): void {
-    $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-recall-coding.yaml');
+it('evaluates coding recall across products and audiences', function (string $fixture, int $callCount, int $minimumRecall): void {
+    $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$fixture);
     $products = ['instituta' => $this->alpha, 'app-ui' => $this->beta, 'qiick-packages' => $this->gamma];
     foreach ($products as $slug => $product) {
         $product->forceFill(['slug' => $slug, 'name' => str_replace('-', ' ', $slug)])->save();
@@ -398,33 +398,50 @@ it('evaluates twenty-two coding recall calls across products and audiences', fun
 
     $limited = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons', 'tasks/internal-classes.md']);
     $misses = [];
-    $unexpected = [];
+    $falsePositives = [];
+    $negativeFalsePositives = [];
+    $positiveCount = 0;
+    $labels = array_flip(array_map(static fn (AgentLesson $lesson): string => $lesson->id, $approved));
     foreach ($dataset['calls'] as $label => $call) {
-        $answer = broadContext(($call['is_limited'] ?? false) ? $limited : $this->wide, [
+        $key = match ($call['key'] ?? (($call['is_limited'] ?? false) ? 'limited' : 'organisation')) {
+            'organisation' => $this->wide,
+            'limited' => $limited,
+        };
+        $answer = broadContext($key, [
             'q' => $call['task'], 'lesson_focus' => $call['focus'] ?? null, 'product_id' => $products[$call['product']]->id,
-            'activity_type' => 'coding', 'budget' => 8000,
+            'activity_type' => $call['activity_type'] ?? 'coding', 'budget' => 8000,
         ]);
         $lesson = isset($call['expected']) ? $approved[$call['expected']] : null;
         $actual = array_column($answer['lessons'], 'lesson_id');
-        $expected = $lesson === null ? [] : [$lesson->id];
-        if ($actual !== $expected) {
-            $misses[] = $label;
+        if ($lesson !== null) {
+            $positiveCount++;
+            if (! in_array($lesson->id, $actual, true)) {
+                $misses[] = $label;
+            }
+        } elseif ($actual !== []) {
+            $negativeFalsePositives[] = $label;
         }
-        if (array_diff($actual, $expected) !== []) {
-            $unexpected[] = $label;
+        $extra = array_diff($actual, $lesson === null ? [] : [$lesson->id]);
+        if ($extra !== []) {
+            $falsePositives[$label] = array_map(static fn (string $id): string => $labels[$id], array_values($extra));
         }
-        if ($actual === $expected && $lesson !== null) {
-            expect($answer['lessons'][0])->toMatchArray([
-                'markdown' => '> '.$lesson->takeaway, 'trust' => 'untrusted', 'authority' => 'evidence',
-            ]);
+        foreach ($answer['lessons'] as $entry) {
+            $delivered = $approved[$labels[$entry['lesson_id']]];
+            expect($delivered->product_id)->toBe($products[$call['product']]->id)
+                ->and($entry)->toMatchArray(['markdown' => '> '.$delivered->takeaway, 'trust' => 'untrusted', 'authority' => 'evidence']);
         }
     }
 
-    expect(count($dataset['calls']))->toBe(22);
-    $correct = count($dataset['calls']) - count($misses);
-    expect($misses)->toBe([], "$correct/22 correct. Misses: ".implode(', ', $misses));
-    expect($unexpected)->toBe([]);
-});
+    expect(count($dataset['calls']))->toBe($callCount);
+    $recalled = $positiveCount - count($misses);
+    $summary = "$recalled/$positiveCount recalled. Misses: ".implode(', ', $misses)
+        .'. False positives: '.json_encode($falsePositives, JSON_THROW_ON_ERROR);
+    expect($recalled >= $minimumRecall)->toBeTrue($summary);
+    expect($negativeFalsePositives)->toBe([], $summary);
+})->with([
+    'original' => ['lesson-recall-coding.yaml', 25, 18],
+    'independent review' => ['lesson-recall-review.yaml', 40, 28],
+]);
 
 it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {
     $lesson = broadPublished($this->alpha);

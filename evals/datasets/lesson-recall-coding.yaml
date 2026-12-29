@@ -150,3 +150,20 @@ calls:
         task: Verify the current changes before opening the pull request.
         focus: Merge conflicts
         is_limited: true
+    migration-task-unrelated-focus:
+        product: instituta
+        task: >-
+            Read the repository guidelines before you begin. Confirm the current branch and look for pending edits. Provide a focused summary of what you find and keep any release work outside this patch. Coordinate with the upstream maintainer if the requirements are ambiguous. Leave unrelated documentation alone. Make a note of anything that remains blocked or needs manual verification after the build completes. Open the comparison for review once automation has finished. The work is to adjust the database schema and run the migration on a local copy.
+        focus: Keyboard shortcut labels
+    ci-task-unrelated-focus:
+        product: qiick-packages
+        task: >-
+            Work from the current integration branch and check whether anything has changed while the earlier investigation was running. Use the existing issue and keep the discussion on that thread. Read the guide before editing, compare the affected APIs with their callers, and preserve the current behaviour for anyone who was already using them. Hand back the head identifier when the checks finish and leave a brief explanation for the reviewer. Investigate PHPStan complaining about the return type of a collection method.
+        focus: Packaging the documentation screenshots
+    dispatcher-lesson-footer:
+        product: instituta
+        task: |
+            Draft onboarding email subject lines for members who accept an invitation. Include a short example in English and Italian and send it for review.
+
+            Lessons in daily work (coding)
+            Start with instituta_context. Before a consequential step such as running a database schema migration, resolving merge conflicts in controller actions, preparing a release, changing a security setting or investigating a failed CI check, send a short lesson_focus. Report useful recalls, how you applied the lesson and what happened. When a reviewer finds a problem or a failed check returns, propose one approved lesson with a suitable task record.
