@@ -62,8 +62,7 @@ final readonly class McpGapReviewService
     public function list(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId, ?string $cursor, int $limit): array
     {
         $productId = $this->contract->productIdForSelector($actor->keyPerimeter, $productId);
-        $newest = $this->newestVisible($actor, $kind, $productId);
-        $groups = $this->grouping->group($newest->take(self::MAX_REPORTS));
+        $groups = $this->grouping->group($this->newestVisible($actor, $kind, $productId, isCountOnly: false));
 
         // Most reported first. The key of a group is stable while its reports are, so a cursor
         // can resume after the group it names even when others changed.
@@ -79,7 +78,7 @@ final readonly class McpGapReviewService
         return [
             'groups' => $this->describe($actor, $page),
             'next_cursor' => $last !== null && count($groups) > $limit ? count($last['reports']).'.'.$last['reports'][0]->id : null,
-            'has_older_reports' => $newest->count() > self::MAX_REPORTS,
+            'has_older_reports' => false,
         ];
     }
 
@@ -90,13 +89,12 @@ final readonly class McpGapReviewService
     }
 
     /**
-     * The newest reports both the key and its creator may see, and one more than the limit when
-     * older ones exist. The cap applies after both perimeters, so a report the creator cannot
-     * read neither takes a place nor shows in the overflow flag.
+     * Read bounded SQL pages under both perimeters. Listing groups all matches before ordering
+     * them. The review badge stops at one more than its count limit.
      *
      * @return Collection<int, GapReport>
      */
-    private function newestVisible(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId): Collection
+    private function newestVisible(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId, bool $isCountOnly = true): Collection
     {
         $visible = new Collection;
         $last = null;
@@ -104,10 +102,12 @@ final readonly class McpGapReviewService
         do {
             $page = $this->gapReports->newestOpen($actor->keyPerimeter, self::MAX_REPORTS + 1, $kind, $productId, $last);
             $last = $page->last();
-            $visible = $visible->concat($this->visibleToPerson($actor, $page));
-        } while ($page->count() > self::MAX_REPORTS && $visible->count() <= self::MAX_REPORTS);
+            foreach ($this->visibleToPerson($actor, $page) as $gap) {
+                $visible->push($gap);
+            }
+        } while ($page->count() > self::MAX_REPORTS && (! $isCountOnly || $visible->count() <= self::MAX_REPORTS));
 
-        return $visible;
+        return $isCountOnly ? $visible->take(self::MAX_REPORTS + 1) : $visible;
     }
 
     /**
@@ -249,6 +249,10 @@ final readonly class McpGapReviewService
                 'maybe_related_gap_ids' => [],
                 'triage' => $triage === null ? null : $this->triage($triage, $proposals->get($triage->proposal_id ?? '')),
                 'draft_proposal_id' => $draft?->proposal_id,
+                'linked_gap_ids' => array_values(array_map(
+                    static fn (GapReport $gap): string => $gap->id,
+                    array_filter($reports, static fn (GapReport $gap): bool => $gap->resolution_source_id !== null),
+                )),
             ];
         }, $groups);
     }

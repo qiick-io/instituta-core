@@ -57,15 +57,19 @@ final readonly class BrainReviewMetricsService
         foreach (GapReportKindEnum::cases() as $kind) {
             $ofKind = $gaps->where('kind', $kind->value);
             $decided = $ofKind->filter(static fn (\stdClass $gap): bool => $gap->decided_at !== null && $since->lte($gap->decided_at));
-            $fixed = $ofKind->filter(static fn (\stdClass $gap): bool => isset($fixedAt[$gap->proposal_id]) && $since->lte($fixedAt[$gap->proposal_id]));
+            $fixSeconds = $ofKind->map(static function (\stdClass $gap) use ($fixedAt, $since): ?int {
+                $fixed = $gap->status === GapReportStatusEnum::Resolved->value ? $gap->decided_at : ($fixedAt[$gap->proposal_id] ?? null);
+
+                return $fixed !== null && $since->lte($fixed) ? self::seconds($gap->created_at, $fixed) : null;
+            })->filter(static fn (?int $seconds): bool => $seconds !== null);
             $kinds[] = [
                 'kind' => $kind->value,
                 'open' => $ofKind->where('status', GapReportStatusEnum::Open->value)->count(),
                 'found' => $ofKind->filter(static fn (\stdClass $gap): bool => $since->lte($gap->created_at))->count(),
                 'dismissed' => $decided->where('status', GapReportStatusEnum::Dismissed->value)->count(),
-                'fixed' => $fixed->count(),
+                'fixed' => $fixSeconds->count(),
                 'decision_hours' => $this->medianHours($decided->map(static fn (\stdClass $gap): int => self::seconds($gap->created_at, $gap->decided_at))),
-                'fix_hours' => $this->medianHours($fixed->map(static fn (\stdClass $gap): int => self::seconds($gap->created_at, $fixedAt[$gap->proposal_id]))),
+                'fix_hours' => $this->medianHours($fixSeconds),
             ];
         }
 

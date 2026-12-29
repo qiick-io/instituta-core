@@ -22,7 +22,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $proposal_id
  * @property string|null $gap_report_id
  * @property AdminChangeKindEnum|null $kind Null for a proposal or a gap.
- * @property array<string, mixed>|null $payload The admin change by IDs. Null once the set no longer waits.
+ * @property array<string, mixed>|null $payload The proposed admin change or gap resolution. Cleared when the set settles.
  * @property ReviewDecisionEnum $decision
  * @property string|null $note Prepared by the agent and shown as such.
  * @property bool|null $is_marked_removing_check The agent says this lesson removes a check. Never set to false by one.

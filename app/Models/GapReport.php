@@ -8,6 +8,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -35,10 +36,13 @@ use Illuminate\Support\Carbon;
  * @property int|null $decided_by_user_id
  * @property Carbon|null $decided_at
  * @property string|null $proposal_id
+ * @property array{reason?: string, duplicate_of?: string, answer?: string, pr_url?: string}|null $resolution
+ * @property string|null $resolution_source_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Principal|null $reporter
  */
+#[Hidden(['resolution', 'resolution_source_id'])]
 #[Fillable([
     'organisation_id',
     'company_id',
@@ -73,6 +77,7 @@ class GapReport extends Model
             'status' => GapReportStatusEnum::class,
             'related' => 'array',
             'decided_at' => 'datetime',
+            'resolution' => 'encrypted:array',
         ];
     }
 

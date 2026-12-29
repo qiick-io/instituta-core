@@ -27,7 +27,7 @@ final readonly class CancelReviewDecisionsAction
             }
 
             $locked->forceFill(['state' => ReviewDecisionSetStateEnum::Cancelled])->save();
-            // The address of a prepared invitation is not needed any more.
+            // Discard the private details of cancelled invitations and gap resolutions.
             $locked->entries()->whereNotNull('payload')->reorder()->update(['payload' => null]);
             $this->audit->logDurably('brain', 'review.decisions_cancelled', 'review.decisions_cancelled', $person, [
                 'organisation_id' => $locked->organisation_id,

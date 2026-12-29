@@ -18,6 +18,7 @@ use App\Models\ReviewDecisionEntry;
 use App\Models\ReviewDecisionSet;
 use App\Services\AgentLessonDecisionService;
 use App\Services\ContractAuditService;
+use App\Services\GapReviewDecisionService;
 use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpActingCredentialService;
 use App\Services\Mcp\McpGapReviewService;
@@ -60,6 +61,7 @@ final readonly class PrepareReviewDecisionsAction
         private McpActingCredentialService $credentials,
         private McpProposalReviewService $reviews,
         private McpGapReviewService $gaps,
+        private GapReviewDecisionService $gapDecisions,
         private ProposalSummaryService $summaries,
         private ProposalContentScreeningService $screening,
         private ProposalTextScanService $scan,
@@ -108,6 +110,9 @@ final readonly class PrepareReviewDecisionsAction
         $this->screening->assertNoInlineCredentials(array_map(static fn (ReviewDecisionData $decision): string => (string) $decision->note, $decisions));
         $proposalIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->proposalId, $decisions)));
         $gapIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->gapId, $decisions)));
+        if (count($proposalIds) > self::MAX_ENTRIES) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'A set can hold up to '.self::MAX_ENTRIES.' proposals and lessons.');
+        }
         $lessons = $this->reviews->lessons($actor, $proposalIds);
         foreach ($decisions as $decision) {
             if ($decision->reviewVersion === null) {
@@ -122,6 +127,12 @@ final readonly class PrepareReviewDecisionsAction
         $ordinaryIds = array_values(array_diff($proposalIds, array_keys($lessons)));
         $reviewed = $ordinaryIds === [] ? [] : array_combine($ordinaryIds, $this->reviews->reviewOpen($actor, $ordinaryIds));
         $gaps = $gapIds === [] ? collect() : $this->gaps->visible($actor, $gapIds, isOpenRequired: true)->keyBy('id');
+        foreach ($decisions as $decision) {
+            $gap = $decision->gapId === null ? null : $gaps->get($decision->gapId);
+            if ($gap !== null) {
+                $this->gapDecisions->assertUsable($actor, $gap, $decision->decision, $decision->gapDetails);
+            }
+        }
 
         $personDrafts = $this->readForPerson($actor, $reviewed, $lessons);
         $candidates = [
@@ -210,6 +221,7 @@ final readonly class PrepareReviewDecisionsAction
             'gap_id' => $decision->gapId,
             'decision' => $decision->decision->value,
             'summary' => match (true) {
+                $gapReport !== null && $decision->gapDetails !== null => $this->scan->visible($gapReport->summary),
                 $gapReport !== null => (string) __('Dismisses the report “:summary”.', ['summary' => $this->scan->visible($gapReport->summary)]),
                 $lesson !== null => (string) __('Agent lesson: “:takeaway”', ['takeaway' => $lesson['draft']['text']['takeaway']]),
                 default => $review['summary']['sentence'] ?? null,

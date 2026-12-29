@@ -134,6 +134,24 @@ it('narrows an organisation list to one product', function (): void {
         ->and(gapError('instituta_gaps', ['product_id' => (string) Str::uuid7()]))->toStartWith('[validation_failed]');
 });
 
+it('pages unfiltered groups past the former 500-report window', function (): void {
+    $oldest = openGap('Which approvals apply?', ['kind' => GapReportKindEnum::Unclear]);
+    $expectedIds = [$oldest->id];
+    foreach (range(1, 501) as $number) {
+        $expectedIds[] = openGap('Refund policy is missing')->id;
+    }
+
+    $cursor = null;
+    $seen = [];
+    do {
+        $page = gapTool('instituta_gaps', ['limit' => 10, 'cursor' => $cursor]);
+        $seen = [...$seen, ...array_merge(...array_column($page['groups'], 'gap_ids'))];
+        $cursor = $page['next_cursor'];
+    } while ($cursor !== null);
+
+    expect($seen)->toEqualCanonicalizing($expectedIds);
+});
+
 it('opens gaps with candidates an agent can read and cite', function (): void {
     $gapReport = openGap('No answer about the refund period', ['question' => 'Can customers ask for a refund after delivery?', 'related' => [gapRelated($this->terms)]]);
 
@@ -268,6 +286,13 @@ it('refuses evidence that a wider audience could not read', function (): void {
     expect(gapError('instituta_gap_resolve', gapDraft($gapReport), $restricted))->toStartWith('[invalid_change]')->toContain('narrower audience')
         // A key that cannot read the item gets the same answer as for an unknown one.
         ->and(gapError('instituta_gap_resolve', gapDraft($gapReport)))->toStartWith('[not_found]');
+    gapMcp('tools/call', ['name' => 'instituta_gap_resolve', 'arguments' => gapDraft($gapReport)], $restricted)
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.structuredContent.suggested_audience', [
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'visibility' => 'restricted',
+        ]);
 
     // Client content must not move up to the organisation, where other clients inherit it.
     $company = Company::factory()->for($this->organisation)->create();

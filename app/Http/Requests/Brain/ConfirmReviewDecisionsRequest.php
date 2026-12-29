@@ -24,7 +24,7 @@ final class ConfirmReviewDecisionsRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'entry_ids' => ['required', 'array', 'list', 'min:1', 'max:'.PrepareReviewDecisionsAction::MAX_ENTRIES],
+            'entry_ids' => ['required', 'array', 'list', 'min:1'],
             'entry_ids.*' => ['required', 'string', 'uuid', 'distinct:strict'],
             'lesson_answers' => ['sometimes', 'array', 'list', 'max:'.PrepareReviewDecisionsAction::MAX_ENTRIES],
             'lesson_answers.*' => ['required', 'array:entry_id,is_removing_check,note'],

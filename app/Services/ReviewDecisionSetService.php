@@ -88,9 +88,15 @@ final readonly class ReviewDecisionSetService
     /** The stored report, not the part of it that one reader sees. */
     public static function gapDigest(GapReport $gapReport): string
     {
-        return hash('sha256', serialize([self::GAP_DIGEST_VERSION, ...array_map(
+        $parts = [self::GAP_DIGEST_VERSION, ...array_map(
             static fn (string $column): string => (string) $gapReport->getRawOriginal($column), ['id', 'kind', 'summary', 'question', 'related'],
-        )]));
+        )];
+        if ($gapReport->resolution_source_id !== null) {
+            $parts[] = $gapReport->resolution_source_id;
+            $parts[] = $gapReport->resolution['pr_url'] ?? null;
+        }
+
+        return hash('sha256', serialize($parts));
     }
 
     /**
@@ -374,13 +380,14 @@ final readonly class ReviewDecisionSetService
         $live = $isWaiting && $hasAccess ? $this->live($set, $perimeter, $person) : [];
         $key = $set->api_key_id === null ? null : $set->apiKey()->first();
         $isKeyActive = $this->isKeyActive($key);
+        $wholeSetChecks = array_filter($live, static fn (array $candidate): bool => $candidate['entry']->gap_report_id === null);
         $problem = match (true) {
             ! $isWaiting => null,
             ! $hasAccess => 'access_lost',
             ! $set->is_prepared_in_browser && ! $isKeyActive => 'key_inactive',
-            count($live) !== $set->entries_count || in_array(ReviewBlockEnum::Changed, array_column($live, 'block'), true) => 'changed',
+            count($live) !== $set->entries_count || in_array(ReviewBlockEnum::Changed, array_column($wholeSetChecks, 'block'), true) => 'changed',
             // An entry whose proposer lost access fails alone, so the others can still be confirmed.
-            array_any($live, static fn (array $entry): bool => $entry['block'] !== null && ! $entry['block']->isProposerGone()) => 'blocked',
+            array_any($wholeSetChecks, static fn (array $entry): bool => $entry['block'] !== null && ! $entry['block']->isProposerGone()) => 'blocked',
             default => null,
         };
 
@@ -417,8 +424,9 @@ final readonly class ReviewDecisionSetService
      */
     private function withProposerRefusals(ReviewDecisionSet $set, ?PerimeterData $perimeter, array $rows): array
     {
-        $blockedIds = array_column(array_filter($rows, static fn (array $row): bool => (ReviewBlockEnum::tryFrom((string) ($row['block'] ?? $row['reason']))?->isProposerGone() ?? false)
-            || $row['reason'] === ContractErrorCodeEnum::Forbidden->value), 'id');
+        $blockedIds = array_column(array_filter($rows, static fn (array $row): bool => in_array($row['kind'], ['proposal', 'lesson'], true)
+            && ((ReviewBlockEnum::tryFrom((string) ($row['block'] ?? $row['reason']))?->isProposerGone() ?? false)
+                || $row['reason'] === ContractErrorCodeEnum::Forbidden->value)), 'id');
         $proposalIds = $blockedIds === [] ? collect() : $set->entries()->whereKey($blockedIds)->whereNotNull('proposal_id')->pluck('proposal_id', 'id');
         $refusals = $perimeter === null || $proposalIds->isEmpty() ? []
             : $this->proposers->refusals(Proposal::query()->reviewableIn($perimeter, array_values($proposalIds->all()))->open()
@@ -461,6 +469,7 @@ final readonly class ReviewDecisionSetService
                 'kind' => $gap->kind->value,
                 'summary' => $this->scan->visible($gap->summary),
                 'question' => $gap->question === null ? null : $this->scan->visible($gap->question),
+                'details' => $entry->payload,
             ],
             'label' => $summary['path'] ?? null,
             'change' => $live['change'],
@@ -562,11 +571,11 @@ final readonly class ReviewDecisionSetService
     public function result(ReviewDecisionSet $set, McpReviewActorData $actor): ?array
     {
         $entries = $set->entries()->get();
-        $readable = [
+        $readable = array_fill_keys([
             ...$this->access->visibleEntryIds($actor, array_values($entries->pluck('proposal_id')->filter()->all())),
             ...$this->gaps->visibleIds($actor, array_values($entries->pluck('gap_report_id')->filter()->all()), isOpenOnly: false),
-        ];
-        $entries = $entries->filter(static fn (ReviewDecisionEntry $entry): bool => in_array($entry->proposal_id ?? $entry->gap_report_id, $readable, true));
+        ], true);
+        $entries = $entries->filter(static fn (ReviewDecisionEntry $entry): bool => isset($readable[$entry->proposal_id ?? $entry->gap_report_id]));
 
         return $entries->isEmpty() ? null : [
             ...$this->resultHead($set),

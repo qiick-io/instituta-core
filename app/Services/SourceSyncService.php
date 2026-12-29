@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Actions\EndCoveredLessonsAction;
 use App\Actions\PublishVaultSnapshotAction;
+use App\Actions\ReconcileGapPullRequestsAction;
 use App\Actions\WithdrawUnsupportedGapDraftsAction;
 use App\Brain\Data\BrainRepositoryData;
 use App\Brain\Data\ItemData;
@@ -264,7 +265,12 @@ final class SourceSyncService
                 && $this->hasReusableIndex($source, $statusBeforeSync);
 
             if ($canReuse && ! $isForced && $this->isSameCommit($source, $commit)) {
-                return $this->skipUnchanged($source, $commit);
+                $report = $this->skipUnchanged($source, $commit);
+                if ($git !== null) {
+                    $this->reconcileGapPullRequests($source, $git['mirror'], $commit);
+                }
+
+                return $report;
             }
 
             try {
@@ -453,6 +459,10 @@ final class SourceSyncService
             }
         }
 
+        if ($git !== null) {
+            $this->reconcileGapPullRequests($source, $git['mirror'], $commit);
+        }
+
         try {
             $this->mergedProposals->markMergedIn($source, $vault);
             activity('sync')
@@ -484,6 +494,16 @@ final class SourceSyncService
         }
 
         return $report;
+    }
+
+    /** A PR lookup failure leaves its gaps linked and must never fail a published sync. */
+    private function reconcileGapPullRequests(Source $source, string $mirror, string $commit): void
+    {
+        try {
+            app(ReconcileGapPullRequestsAction::class)->execute($source, $mirror, $commit);
+        } catch (Throwable $exception) {
+            Log::warning('A source sync could not check its linked gap pull requests.', ['source_id' => $source->id, 'exception_type' => $exception::class]);
+        }
     }
 
     /**

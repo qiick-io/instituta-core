@@ -10,4 +10,12 @@ enum ReviewDecisionEnum: string
     case Approve = 'approve';
     case Reject = 'reject';
     case Dismiss = 'dismiss';
+    case Archive = 'archive';
+    case AnswerOnly = 'answer_only';
+    case LinkedPr = 'linked_pr';
+
+    public function isForGap(): bool
+    {
+        return $this !== self::Approve && $this !== self::Reject;
+    }
 }

@@ -26,6 +26,8 @@ use Illuminate\Support\Collection as SupportCollection;
  */
 final class GapReportQueryService
 {
+    private const int ID_READ_CHUNK = 500;
+
     private const int MYSQL_READ_TIMEOUT_MILLISECONDS = 3000;
 
     public function findInPerimeter(PerimeterData $perimeter, string $gapReportId): ?GapReport
@@ -125,9 +127,16 @@ final class GapReportQueryService
      */
     public function findManyInPerimeter(PerimeterData $perimeter, array $gapReportIds): Collection
     {
-        return $this->filterVisibleRelated($perimeter, $this->boundMysqlRead(
-            $this->visibilityQuery($perimeter, GapReport::query()->whereKey($gapReportIds)),
-        )->get());
+        $reports = new Collection;
+        foreach (array_chunk($gapReportIds, self::ID_READ_CHUNK) as $ids) {
+            foreach ($this->filterVisibleRelated($perimeter, $this->boundMysqlRead(
+                $this->visibilityQuery($perimeter, GapReport::query()->whereKey($ids)),
+            )->get()) as $report) {
+                $reports->push($report);
+            }
+        }
+
+        return $reports;
     }
 
     /**
@@ -243,7 +252,7 @@ final class GapReportQueryService
     }
 
     /**
-     * @return Paginator<int, array{id: string, kind: string, status: string, summary: string, question: string|null, related: list<array{item: string, stable_key: string, path: string, title: string, anchor: string|null}>, reporter: string|null, proposal_id: string|null, created_at: string|null}>
+     * @return Paginator<int, array{id: string, kind: string, status: string, summary: string, question: string|null, related: list<array{item: string, stable_key: string, path: string, title: string, anchor: string|null}>, reporter: string|null, proposal_id: string|null, is_linked: bool, created_at: string|null}>
      */
     public function listForUi(PerimeterData $perimeter, GapReportStatusEnum $status, string $search = ''): Paginator
     {
@@ -271,6 +280,7 @@ final class GapReportQueryService
             'related' => $gapReport->related ?? [],
             'reporter' => $gapReport->reporter?->name,
             'proposal_id' => $gapReport->proposal_id,
+            'is_linked' => $gapReport->status === GapReportStatusEnum::Open && $gapReport->resolution_source_id !== null,
             'created_at' => $gapReport->created_at?->toDateTimeString(),
         ]);
     }
