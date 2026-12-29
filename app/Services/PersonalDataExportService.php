@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\ApiKey;
 use App\Models\Principal;
+use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
@@ -274,19 +275,20 @@ final class PersonalDataExportService
                     'proposal_citations.item_id', 'proposal_citations.anchor', 'proposal_citations.quote',
                 ])->map(fn (object $citation): array => (array) $citation)->all()),
             // The choices an agent prepared for the person or they selected themselves, with their notes and what became of them.
-            'review_decision_sets' => $this->store(self::PROVIDED, DB::table('review_decision_sets')->where('user_id', $user->id)
+            'review_decision_sets' => $this->store(self::PROVIDED, ReviewDecisionSet::query()->where('user_id', $user->id)
                 ->orderBy('created_at')->orderBy('id')->get()
-                ->map(fn (object $set): array => [
+                ->map(fn (ReviewDecisionSet $set): array => [
                     'id' => $set->id,
                     'organisation_id' => $set->organisation_id,
-                    'purpose' => $set->purpose,
-                    'state' => $set->state,
-                    'is_prepared_in_browser' => (bool) $set->is_prepared_in_browser,
+                    'purpose' => $set->purpose->value,
+                    'state' => $set->state->value,
+                    'is_prepared_in_browser' => $set->is_prepared_in_browser,
                     'expires_at' => $this->instant($set->expires_at),
                     'confirmed_at' => $this->instant($set->confirmed_at),
+                    'confirmation' => $set->confirmation,
                     // The kind of an admin change only: its details can name someone else and live for 30 minutes.
                     'entries' => DB::table('review_decision_entries')->where('review_decision_set_id', $set->id)->orderBy('position')
-                        ->get(['proposal_id', 'gap_report_id', 'kind', 'decision', 'note', 'result'])->map(fn (object $entry): array => (array) $entry)->all(),
+                        ->get(['id', 'proposal_id', 'gap_report_id', 'kind', 'decision', 'note', 'result'])->map(fn (object $entry): array => (array) $entry)->all(),
                 ])->all()),
             'context_freezes' => $this->store(self::PROVIDED, DB::table('context_freezes')->whereIn('frozen_by_principal_id', $principalIds)->orderBy('frozen_at')->orderBy('id')->get()
                 ->map(fn (object $freeze): array => [

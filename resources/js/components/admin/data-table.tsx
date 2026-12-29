@@ -2,6 +2,7 @@ import { getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import type {
     ColumnDef,
     ColumnPinningState,
+    ExpandedState,
     OnChangeFn,
     RowData,
     RowSelectionState,
@@ -65,6 +66,10 @@ export type DataTableProps<TData> = {
     };
     /** Details shown in a full-width row under an expanded row (see {@link dataTableExpandColumn}). */
     renderExpandedRow?: (row: TData) => ReactNode;
+    /** Use when a control outside the table needs to open a particular row. */
+    expanded?: ExpandedState;
+    onExpandedChange?: OnChangeFn<ExpandedState>;
+    canExpandRow?: (row: TData) => boolean;
     /** Shown in the table body when `data` is empty. */
     emptyState?: ReactNode;
     /** Show skeletons while rows are unavailable. Keep existing rows on a refresh. */
@@ -119,6 +124,9 @@ export function DataTable<TData>({
     onRowClick,
     getRowProps,
     renderExpandedRow,
+    expanded,
+    onExpandedChange,
+    canExpandRow,
     emptyState,
     isLoading = false,
     columnPinning,
@@ -162,16 +170,20 @@ export function DataTable<TData>({
             rowSelection === undefined
                 ? false
                 : (row) => canSelectRow?.(row.original) ?? true,
-        getRowCanExpand: () => renderExpandedRow !== undefined,
+        getRowCanExpand: (row) =>
+            renderExpandedRow !== undefined &&
+            (canExpandRow?.(row.original) ?? true),
         defaultColumn: { enableSorting: false },
         pageCount: pagination?.last_page ?? 1,
         state: {
             sorting,
             rowSelection: rowSelection ?? {},
             columnPinning: columnPinning ?? DEFAULT_COLUMN_PINNING,
+            ...(expanded === undefined ? {} : { expanded }),
         },
         onSortingChange: handleSortingChange,
         onRowSelectionChange,
+        ...(onExpandedChange ? { onExpandedChange } : {}),
     });
 
     const rightPinnedWidth = table
@@ -310,6 +322,10 @@ export function dataTableExpandColumn<TData>({
         meta: { headerClassName: 'w-8', isRowClickIgnored: true },
         header: () => null,
         cell: ({ row }) => {
+            if (!row.getCanExpand()) {
+                return null;
+            }
+
             const isExpanded = row.getIsExpanded();
 
             return (

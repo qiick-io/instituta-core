@@ -18,6 +18,7 @@ use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\ReviewEntryResultEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\ProposerRefusedException;
+use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\ApiKey;
 use App\Models\GapReport;
 use App\Models\Organisation;
@@ -29,6 +30,7 @@ use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AdminChangeService;
 use App\Services\AgentLessonDecisionService;
+use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainAuthorizationMemoService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
@@ -40,6 +42,7 @@ use App\Services\Mcp\McpGapReviewService;
 use App\Services\Mcp\McpProposalReviewService;
 use App\Services\Mcp\McpReviewAccessService;
 use App\Services\NativePublishingPolicyService;
+use App\Services\ProposalContentScreeningService;
 use App\Services\ReviewDecisionSetService;
 use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Database\Eloquent\Builder;
@@ -51,13 +54,15 @@ use Qiick\Access\AccessAuthorityLockService;
  * Applies a decision set after the person who created its key confirmed it (#784, #812). Every entry
  * goes through the same action as a decision, an invitation, a role or a setting on its own page.
  *
- * All of it is one transaction with the identity proof. A refused entry rolls back alone and stays
- * open. An interruption applies nothing, keeps the proof and leaves the set waiting.
+ * The identity proof and review selection commit together. The worker first checks the list,
+ * then commits each decision with its result. Administrative changes keep their snapshot transaction.
  *
  * @phpstan-import-type LessonDraft from AgentLessonDecisionService
  */
 final readonly class ConfirmReviewDecisionsAction
 {
+    public const int CHUNK_SIZE = 10;
+
     public function __construct(
         private ReviewDecisionSetService $sets,
         private McpReviewAccessService $access,
@@ -95,7 +100,7 @@ final readonly class ConfirmReviewDecisionsAction
 
         return $connection->transaction(function () use ($connection, $set, $person, $tickedEntryIds, $hasConfirmedIdentity, $lessonAnswers): ReviewDecisionSet {
             AccessAuthorityLockService::acquire($connection);
-            $keys = $this->lockCredentials($set, $person);
+            $keys = $this->lockCredentials($set, $person, []);
             Organisation::query()->lockForUpdate()->findOrFail($set->organisation_id);
             // Access read before the locks is not evidence any more.
             BrainAuthorizationMemoService::advance(request());
@@ -110,20 +115,15 @@ final readonly class ConfirmReviewDecisionsAction
             // Nobody but the person prepared a list in the browser, so there is no key to check.
             $actor = $locked->is_prepared_in_browser ? null : $this->actor($locked, $keys[$locked->api_key_id ?? ''] ?? throw $this->inactiveKey(), $person);
             $perimeter = $actor->personPerimeter ?? $this->browserPerimeter($locked, $person);
-            if ($locked->purpose === ReviewDecisionPurposeEnum::Admin) {
-                $this->changes->assertCurrentSnapshot($locked->organisation_id, $person, array_values($locked->entries()->get()->all()));
+            if ($locked->purpose === ReviewDecisionPurposeEnum::Review) {
+                return $this->queue($locked, $tickedEntryIds, $lessonAnswers);
             }
+
+            $this->changes->assertCurrentSnapshot($locked->organisation_id, $person, array_values($locked->entries()->get()->all()));
             $live = $this->sets->live($locked, $perimeter, $person);
             $ticked = array_values(array_filter($live, static fn (array $candidate): bool => in_array($candidate['entry']->id, $tickedEntryIds, true)));
             if ($ticked === [] || count($ticked) !== count($tickedEntryIds)) {
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Select entries of this decision set.');
-            }
-
-            foreach ($ticked as $candidate) {
-                if ($candidate['lesson'] !== null && $candidate['entry']->decision === ReviewDecisionEnum::Approve
-                    && ($lessonAnswers[$candidate['entry']->id] ?? null)?->isComplete() !== true) {
-                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Say for each lesson you approve whether it removes a check or step, and explain any removal.');
-                }
             }
 
             if ($this->isStale($locked, $actor, $live, $ticked)) {
@@ -135,9 +135,9 @@ final readonly class ConfirmReviewDecisionsAction
             }
 
             $applied = [];
-            foreach ($live as ['entry' => $entry, 'lesson' => $lesson]) {
+            foreach ($live as ['entry' => $entry]) {
                 $isTicked = in_array($entry->id, $tickedEntryIds, true);
-                $entry->forceFill($isTicked ? $this->apply($perimeter, $person, $entry, $locked->api_key_id, $lesson, $lessonAnswers[$entry->id] ?? null) : ['result' => ReviewEntryResultEnum::Unticked])->save();
+                $entry->forceFill($isTicked ? $this->apply($perimeter, $person, $entry, $locked->api_key_id) : ['result' => ReviewEntryResultEnum::Unticked])->save();
                 if ($entry->result === ReviewEntryResultEnum::Applied) {
                     $applied[] = $entry;
                 }
@@ -154,16 +154,221 @@ final readonly class ConfirmReviewDecisionsAction
     }
 
     /**
+     * Record only the proof-bound inputs. The job checks the live proposal and key before any write.
+     *
+     * @param  list<string>  $tickedEntryIds
+     * @param  array<string, LessonDecisionAnswerData>  $lessonAnswers
+     */
+    private function queue(ReviewDecisionSet $set, array $tickedEntryIds, #[\SensitiveParameter] array $lessonAnswers): ReviewDecisionSet
+    {
+        $entries = $set->entries()->whereKey($tickedEntryIds)->get();
+        if ($entries->isEmpty() || $entries->count() !== count($tickedEntryIds)) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Select entries of this decision set.');
+        }
+
+        $approvedLessonIds = Proposal::query()->useWritePdo()->whereKey($entries->where('decision', ReviewDecisionEnum::Approve)->pluck('proposal_id')->filter()->all())
+            ->where('path', 'like', AgentLessonService::PATH_PREFIX.'%')->pluck('id')->flip();
+        $confirmation = [];
+        foreach ($entries as $entry) {
+            $confirmation[$entry->id] = null;
+            if ($approvedLessonIds->has($entry->proposal_id ?? '')) {
+                $answer = $lessonAnswers[$entry->id] ?? null;
+                if ($answer?->isComplete() !== true) {
+                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Say for each lesson you approve whether it removes a check or step, and explain any removal.');
+                }
+
+                if ($answer->isRemovingCheck) {
+                    app(ProposalContentScreeningService::class)->assertNoInlineCredentials([(string) $answer->note]);
+                }
+
+                $confirmation[$entry->id] = ['is_removing_check' => $answer->isRemovingCheck, 'note' => $answer->isRemovingCheck ? $answer->note : null];
+            }
+        }
+
+        $set->forceFill(['state' => ReviewDecisionSetStateEnum::Queued, 'confirmed_at' => now(), 'confirmation' => $confirmation])->save();
+        DB::afterCommit(static function () use ($set): void {
+            rescue(static function () use ($set): void {
+                ProcessReviewDecisionsJob::dispatch($set->id);
+            });
+        });
+
+        return $set;
+    }
+
+    /**
+     * A job handles a bounded number of entries. Committed results are the checkpoint; a redelivery
+     * starts at the remaining entries, even if the previous worker died after committing a decision.
+     */
+    public function processChunk(string $setId): bool
+    {
+        $set = ReviewDecisionSet::query()->useWritePdo()->find($setId);
+        if ($set === null || ! $set->isApplying()) {
+            return false;
+        }
+
+        if ($set->state === ReviewDecisionSetStateEnum::Queued) {
+            $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person, array $keys): void {
+                if ($locked->state !== ReviewDecisionSetStateEnum::Queued) {
+                    return;
+                }
+
+                try {
+                    [$actor, $perimeter] = $this->reviewer($locked, $person, $keys);
+                } catch (ContractException $exception) {
+                    $locked->entries()->reorder()->update(['result' => ReviewEntryResultEnum::Failed, 'reason' => $exception->errorCode->value]);
+                    $this->finish($locked, $person, ReviewDecisionSetStateEnum::Stale);
+
+                    return;
+                }
+
+                $live = $this->actors->forRecipient($person, fn (): array => $this->sets->live($locked, $perimeter, $person));
+                $confirmation = $locked->confirmation ?? [];
+                $ticked = array_filter($live, static fn (array $candidate): bool => array_key_exists($candidate['entry']->id, $confirmation));
+                if ($this->isStale($locked, $actor, $live, array_values($ticked))) {
+                    $this->finish($locked, $person, ReviewDecisionSetStateEnum::Stale);
+
+                    return;
+                }
+
+                $locked->forceFill(['state' => ReviewDecisionSetStateEnum::Processing])->save();
+            });
+        }
+
+        $entries = $set->entries()->useWritePdo()->whereNull('result')->limit(self::CHUNK_SIZE)->get();
+        foreach ($entries as $entry) {
+            $this->withReviewLocks($set, $entry, $this->processEntry(...));
+        }
+
+        return $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person): bool {
+            if ($locked->state !== ReviewDecisionSetStateEnum::Processing) {
+                return false;
+            }
+            if ($locked->entries()->whereNull('result')->exists()) {
+                $locked->touch();
+
+                return true;
+            }
+
+            $this->finish($locked, $person, ReviewDecisionSetStateEnum::Confirmed);
+
+            return false;
+        }, shouldLockProposers: false) ?? false;
+    }
+
+    /**
+     * @template TResult
+     *
+     * @param  \Closure(ReviewDecisionSet, User, array<string, ApiKey>, ?ReviewDecisionEntry): TResult  $write
+     * @return TResult|null
+     */
+    private function withReviewLocks(ReviewDecisionSet $set, ?ReviewDecisionEntry $entry, \Closure $write, bool $shouldLockProposers = true): mixed
+    {
+        $connection = DB::connection();
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
+
+        return $connection->transaction(function () use ($set, $entry, $write, $shouldLockProposers, $connection): mixed {
+            AccessAuthorityLockService::acquire($connection);
+            $person = User::query()->useWritePdo()->find($set->user_id);
+            if ($person === null) {
+                return null;
+            }
+
+            $proposalIds = match (true) {
+                ! $shouldLockProposers => [],
+                $entry === null => null,
+                $entry->proposal_id === null => [],
+                default => [$entry->proposal_id],
+            };
+            $keys = $this->lockCredentials($set, $person, $proposalIds);
+            if (Organisation::query()->lockForUpdate()->find($set->organisation_id) === null) {
+                return null;
+            }
+
+            BrainAuthorizationMemoService::advance(request());
+            $locked = ReviewDecisionSet::query()->lockForUpdate()->find($set->id);
+            if ($locked === null || ! $locked->isApplying()) {
+                return null;
+            }
+
+            $currentEntry = $entry === null ? null : $locked->entries()->whereNull('result')->lockForUpdate()->find($entry->id);
+
+            return $write($locked, $person, $keys, $currentEntry);
+        });
+    }
+
+    /** @param array<string, ApiKey> $keys */
+    private function processEntry(ReviewDecisionSet $set, User $person, array $keys, ?ReviewDecisionEntry $entry): void
+    {
+        if ($entry === null || $set->state !== ReviewDecisionSetStateEnum::Processing) {
+            return;
+        }
+
+        $confirmation = $set->confirmation ?? [];
+        if (! array_key_exists($entry->id, $confirmation)) {
+            $entry->forceFill(['result' => ReviewEntryResultEnum::Unticked])->save();
+
+            return;
+        }
+
+        try {
+            [$actor, $perimeter] = $this->reviewer($set, $person, $keys);
+        } catch (ContractException $exception) {
+            $entry->forceFill(['result' => ReviewEntryResultEnum::Failed, 'reason' => $exception->errorCode->value])->save();
+
+            return;
+        }
+
+        $live = $this->actors->forRecipient($person, fn (): array => $this->sets->live($set, $perimeter, $person, [$entry->id]));
+        $reason = $this->blockedReasons($actor, $live)[$entry->id] ?? null;
+        if ($reason !== null && ! $reason->isProposerGone()) {
+            $entry->forceFill(['result' => ReviewEntryResultEnum::Failed, 'reason' => $reason->value])->save();
+
+            return;
+        }
+
+        $answer = $confirmation[$entry->id];
+        $result = $this->actors->forRecipient($person, fn (): array => $this->apply(
+            $perimeter, $person, $entry, $set->api_key_id, $live[0]['lesson'] ?? null,
+            $answer === null ? null : new LessonDecisionAnswerData($answer['is_removing_check'], $answer['note']),
+            $set,
+        ));
+        $entry->forceFill($result)->save();
+    }
+
+    /**
+     * @param  array<string, ApiKey>  $keys
+     * @return array{McpReviewActorData|null, PerimeterData}
+     */
+    private function reviewer(ReviewDecisionSet $set, User $person, array $keys): array
+    {
+        if (! $person->is_active) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'The reviewer is no longer active.');
+        }
+
+        $actor = $set->is_prepared_in_browser ? null : $this->actor($set, $keys[$set->api_key_id ?? ''] ?? throw $this->inactiveKey(), $person);
+
+        return [$actor, $actor->personPerimeter ?? $this->browserPerimeter($set, $person)];
+    }
+
+    private function finish(ReviewDecisionSet $set, User $person, ReviewDecisionSetStateEnum $state): void
+    {
+        $set->forceFill(['state' => $state, 'confirmation' => null])->save();
+        $this->record($set, $person, array_values($set->entries()->where('result', ReviewEntryResultEnum::Applied)->get()->all()));
+    }
+
+    /**
      * Every credential the entries need, before the organisation, in the global order (CredentialLockService).
      *
+     * @param  list<string>|null  $proposalIds  Null locks all proposers in the set.
      * @return array<string, ApiKey> The keys whose owners are all active.
      */
-    private function lockCredentials(ReviewDecisionSet $set, User $person): array
+    private function lockCredentials(ReviewDecisionSet $set, User $person, ?array $proposalIds): array
     {
-        $proposalIds = $set->entries()->whereNotNull('proposal_id')->pluck('proposal_id')->all();
-        $keyIds = Proposal::query()->useWritePdo()
+        $proposalIds ??= $set->entries()->whereNotNull('proposal_id')->pluck('proposal_id')->all();
+        $keyIds = $proposalIds === [] ? collect() : Proposal::query()->useWritePdo()
             ->where(static fn (Builder $documents) => $documents->whereKey($proposalIds)->orWhereIn('batch_id', $proposalIds))
-            ->whereNotNull('api_key_id')->distinct()->pluck('api_key_id')->push($set->api_key_id)->filter()->unique()->values()->all();
+            ->whereNotNull('api_key_id')->distinct()->pluck('api_key_id');
+        $keyIds = $keyIds->push($set->api_key_id)->filter()->unique()->values()->all();
         // Also the grants that took over from them, which vouch for their proposals now.
         $keyIds = array_values(array_unique([...$keyIds, ...ApiKey::query()->useWritePdo()->whereKey($keyIds)->whereNotNull('replaced_by_api_key_id')->pluck('replaced_by_api_key_id')->all()]));
         $owners = ApiKey::query()->useWritePdo()->whereKey($keyIds)->pluck('owner_principal_id')->unique()->all();
@@ -217,6 +422,27 @@ final readonly class ConfirmReviewDecisionsAction
      */
     private function isStale(ReviewDecisionSet $set, ?McpReviewActorData $actor, array $live, array $ticked): bool
     {
+        $isStale = count($live) !== $set->entries_count;
+        $tickedIds = array_fill_keys(array_map(static fn (array $candidate): string => $candidate['entry']->id, $ticked), true);
+        $reasons = $this->blockedReasons($actor, $live);
+        foreach ($live as ['entry' => $entry]) {
+            $reason = $reasons[$entry->id];
+            // Without its proposer's access an entry is refused on its own and the others go through.
+            if ($reason !== null && ! $reason->isProposerGone() && (isset($tickedIds[$entry->id]) || $reason === ReviewBlockEnum::Changed)) {
+                $entry->forceFill(['reason' => $reason->value])->save();
+                $isStale = true;
+            }
+        }
+
+        return $isStale;
+    }
+
+    /**
+     * @param  list<array{entry: ReviewDecisionEntry, block: ReviewBlockEnum|null}>  $live
+     * @return array<string, ReviewBlockEnum|null>
+     */
+    private function blockedReasons(?McpReviewActorData $actor, array $live): array
+    {
         $proposalIds = array_values(array_filter(array_map(static fn (array $candidate): ?string => $candidate['entry']->proposal_id, $live)));
         $gapIds = array_values(array_filter(array_map(static fn (array $candidate): ?string => $candidate['entry']->gap_report_id, $live)));
         $versioned = array_filter(array_column($live, 'entry'), static fn (ReviewDecisionEntry $entry): bool => $entry->lesson_review_version !== null);
@@ -235,36 +461,30 @@ final readonly class ConfirmReviewDecisionsAction
             $this->publishing->binding($actor->key),
         );
 
-        $isStale = count($live) !== $set->entries_count;
+        $reasons = [];
         foreach ($live as ['entry' => $entry, 'block' => $block]) {
             // Everything an admin change depends on is in its digest.
             $isReadable = $entry->kind !== null || in_array($entry->proposal_id ?? $entry->gap_report_id, $readable, true);
             $isCurrent = $entry->lesson_review_version === null || ($versions[$entry->proposal_id ?? ''] ?? null) === $entry->lesson_review_version;
-            $reason = $isReadable && $isCurrent ? $block : ReviewBlockEnum::Changed;
-            $isTicked = in_array($entry->id, array_map(static fn (array $candidate): string => $candidate['entry']->id, $ticked), true);
-            // Without its proposer's access an entry is refused on its own and the others go through.
-            if ($reason !== null && ! $reason->isProposerGone() && ($isTicked || $reason === ReviewBlockEnum::Changed)) {
-                $entry->forceFill(['reason' => $reason->value])->save();
-                $isStale = true;
-            }
+            $reasons[$entry->id] = $isReadable && $isCurrent ? $block : ReviewBlockEnum::Changed;
         }
 
-        return $isStale;
+        return $reasons;
     }
 
     /**
      * Applies one entry on its own savepoint. Only a refusal is a result: any other failure, such
-     * as a lost connection or a deadlock, ends the whole confirmation.
+     * as a lost connection or a deadlock, rolls back the current transaction for retry.
      *
      * @param  LessonDraft|null  $lesson
      * @return array{result: ReviewEntryResultEnum, reason: string|null}
      */
-    private function apply(PerimeterData $perimeter, User $person, ReviewDecisionEntry $entry, ?string $preparedBy, ?array $lesson, ?LessonDecisionAnswerData $answer): array
+    private function apply(PerimeterData $perimeter, User $person, ReviewDecisionEntry $entry, ?string $preparedBy, ?array $lesson = null, ?LessonDecisionAnswerData $answer = null, ?ReviewDecisionSet $set = null): array
     {
         try {
             DB::transaction(fn () => match (true) {
                 $entry->kind !== null => $this->applyChange->execute($entry, $person, $preparedBy),
-                $entry->gap_report_id === null => $this->decide($perimeter, $entry, $person, $lesson, $answer),
+                $entry->gap_report_id === null && $set !== null => $this->decide($perimeter, $set, $entry, $person, $lesson, $answer),
                 default => $this->decideGap->execute(GapReport::query()->lockForUpdate()->findOrFail($entry->gap_report_id), $person),
             });
         } catch (ProposerRefusedException $exception) {
@@ -277,12 +497,12 @@ final readonly class ConfirmReviewDecisionsAction
     }
 
     /** @param LessonDraft|null $lesson As the person saw it, so a lesson changed by an earlier entry is refused. */
-    private function decide(PerimeterData $perimeter, ReviewDecisionEntry $entry, User $person, ?array $lesson, ?LessonDecisionAnswerData $answer): void
+    private function decide(PerimeterData $perimeter, ReviewDecisionSet $set, ReviewDecisionEntry $entry, User $person, ?array $lesson, ?LessonDecisionAnswerData $answer): void
     {
         $isApproval = $entry->decision === ReviewDecisionEnum::Approve;
         $proposal = Proposal::query()->useWritePdo()->findOrFail($entry->proposal_id);
         // The decision itself refuses a proposal outside the perimeter it gets.
-        $this->decideProposal->execute($this->lessonScope->perimeterOf($perimeter, $proposal) ?? $perimeter, $proposal, new UpdateProposalStatusData(
+        $this->decideProposal->executeConfirmedReview($set, $entry, $this->lessonScope->perimeterOf($perimeter, $proposal) ?? $perimeter, $proposal, new UpdateProposalStatusData(
             status: $isApproval ? ProposalStatusEnum::Accepted : ProposalStatusEnum::Rejected,
             // The reason a lesson was approved is the person's own. An agent's note never stands for it.
             note: $isApproval && $lesson !== null ? $answer?->note : $entry->note,

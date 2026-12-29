@@ -15,6 +15,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\MaterialiseProposalJob;
+use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Company;
@@ -48,7 +49,7 @@ require_once __DIR__.'/../Support/gap-review-helpers.php';
 beforeEach(function (): void {
     skipUnlessKeywordSearchSupported();
     config(['instituta.mcp.enabled' => true]);
-    Queue::fake();
+    Queue::fake()->except(ProcessReviewDecisionsJob::class);
     Notification::fake();
     Http::preventStrayRequests();
     $this->withoutVite();

@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ReviewDecisionPurposeEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\MassPrunable;
@@ -34,8 +35,10 @@ use Illuminate\Support\Carbon;
  * @property string|null $idempotency_fingerprint
  * @property Carbon $expires_at
  * @property Carbon|null $confirmed_at
+ * @property array<string, array{is_removing_check: bool, note: string|null}|null>|null $confirmation Selected entry IDs and their optional lesson answers.
  * @property Carbon|null $created_at
  */
+#[Hidden(['confirmation'])]
 final class ReviewDecisionSet extends Model
 {
     use HasUuids, MassPrunable;
@@ -59,6 +62,7 @@ final class ReviewDecisionSet extends Model
             'is_prepared_in_browser' => 'boolean',
             'expires_at' => 'datetime',
             'confirmed_at' => 'datetime',
+            'confirmation' => 'encrypted:array',
         ];
     }
 
@@ -98,9 +102,15 @@ final class ReviewDecisionSet extends Model
         return $this->currentState() === ReviewDecisionSetStateEnum::Waiting;
     }
 
+    public function isApplying(): bool
+    {
+        return in_array($this->state, [ReviewDecisionSetStateEnum::Queued, ReviewDecisionSetStateEnum::Processing], true);
+    }
+
     /** @return Builder<static> */
     public function prunable(): Builder
     {
-        return self::query()->where('expires_at', '<', now()->subDays(self::RETENTION_DAYS));
+        return self::query()->whereNotIn('state', [ReviewDecisionSetStateEnum::Queued, ReviewDecisionSetStateEnum::Processing])
+            ->where('expires_at', '<', now()->subDays(self::RETENTION_DAYS));
     }
 }

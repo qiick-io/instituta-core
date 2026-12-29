@@ -1,5 +1,10 @@
-import { useId } from 'react';
+import type { ColumnDef } from '@tanstack/react-table';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import {
+    dataTableExpandColumn,
+    dataTableSelectColumn,
+} from '@/components/admin/data-table';
 import { AdminChangeDetails } from '@/components/brain/admin-change-details';
 import type {
     AdminChangeData,
@@ -8,7 +13,6 @@ import type {
 import { LessonCheckChoice } from '@/components/brain/lesson-check-choice';
 import {
     LessonDetails,
-    LessonTakeaway,
     type LessonReview,
 } from '@/components/brain/lesson-review-view';
 import { ProposalDiffView } from '@/components/brain/proposal-diff-view';
@@ -25,20 +29,24 @@ import {
     AccordionTrigger,
 } from '@/components/ui/accordion';
 import { Badge } from '@/components/ui/badge';
-import { Checkbox } from '@/components/ui/checkbox';
+import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
+import type { FilterDefinition } from '@/lib/filter-bar';
 import { formatDateTime } from '@/lib/format';
-import { cn } from '@/lib/utils';
 
 /** A short change is shown at once. A high-risk one always is. */
 const MAX_OPEN_DIFF_LINES = 40;
+export const REVIEW_DECISIONS = ['approve', 'reject', 'dismiss'] as const;
+const RISKS = ['low', 'medium', 'high'] as const;
 
 /** The name of a key and when it stopped working. */
 export type ProposerKeyData = { name: string; since: string | null };
 
 export type ReviewDecisionEntryData = {
     id: string;
+    position: number;
+    product_name: string | null;
     kind:
         | 'proposal'
         | 'lesson'
@@ -164,197 +172,8 @@ export function LessonAnswerFields({
     );
 }
 
-/**
- * One prepared decision as a card. Closed, it says what the decision does in the server's words,
- * and for a lesson quotes what agents would receive. The rest opens under it.
- */
-export function ReviewDecisionEntry({
-    entry,
-    isTicked,
-    onTickedChange,
-    answer,
-    onAnswerChange,
-}: {
-    entry: ReviewDecisionEntryData;
-    isTicked: boolean;
-    /** Absent when nothing can be confirmed. */
-    onTickedChange?: (isTicked: boolean) => void;
-    answer: LessonAnswer;
-    onAnswerChange: (answer: LessonAnswer) => void;
-}) {
-    const { t } = useTranslation();
-    const checkboxId = useId();
-    const title =
-        entry.summary?.sentence ??
-        entry.label ??
-        entry.gap?.summary ??
-        (entry.lesson?.product_name
-            ? t('review.decisions.lessonFor', {
-                  product: entry.lesson.product_name,
-              })
-            : null) ??
-        t(`review.decisions.kind.${entry.kind}`);
-    const isReview = ['proposal', 'lesson', 'gap'].includes(entry.kind);
-    const needsAnswer =
-        onTickedChange !== undefined && isTicked && isApprovedLesson(entry);
-    const reason = entry.block ?? entry.reason;
-    const hasDetails = Boolean(
-        entry.summary ||
-        entry.lesson ||
-        entry.gap?.question ||
-        entry.change ||
-        entry.note,
-    );
-
-    return (
-        <AccordionItem
-            value={entry.id}
-            className="rounded-xl border border-sidebar-border/70 px-4 last:border-b dark:border-sidebar-border"
-            asChild
-        >
-            <li>
-                <div
-                    className={cn(
-                        'flex items-start gap-3',
-                        entry.kind === 'gap' ? 'py-1.5' : 'py-3',
-                    )}
-                >
-                    {onTickedChange ? (
-                        <Checkbox
-                            id={checkboxId}
-                            className="mt-1"
-                            aria-labelledby={
-                                entry.lesson
-                                    ? `${checkboxId}-title ${checkboxId}-takeaway`
-                                    : undefined
-                            }
-                            checked={isTicked}
-                            onCheckedChange={(value) =>
-                                onTickedChange(value === true)
-                            }
-                        />
-                    ) : null}
-                    <div className="min-w-0 flex-1 space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <label
-                                id={`${checkboxId}-title`}
-                                htmlFor={
-                                    onTickedChange ? checkboxId : undefined
-                                }
-                                className="min-w-0 text-sm font-medium wrap-anywhere"
-                            >
-                                {isReview ? (
-                                    <span className="sr-only">
-                                        {t(
-                                            `review.decisions.decision.${entry.decision}`,
-                                        )}
-                                        :{' '}
-                                    </span>
-                                ) : null}
-                                {title}
-                            </label>
-                            {isReview ? (
-                                <Badge
-                                    aria-hidden="true"
-                                    variant={
-                                        entry.decision === 'approve'
-                                            ? 'default'
-                                            : 'secondary'
-                                    }
-                                >
-                                    {t(
-                                        `review.decisions.decision.${entry.decision}`,
-                                    )}
-                                </Badge>
-                            ) : null}
-                            {entry.summary ? (
-                                <ProposalRiskBadge risk={entry.summary.risk} />
-                            ) : null}
-                            {isApprovedLesson(entry) &&
-                            entry.is_marked_removing_check ? (
-                                <Badge variant="destructive">
-                                    {t('review.decisions.markedRemovingCheck')}
-                                </Badge>
-                            ) : null}
-                            {needsAnswer &&
-                            !entry.is_marked_removing_check &&
-                            answer.isRemovingCheck ? (
-                                <Badge variant="outline">
-                                    {t('brain.proposals.lesson.removesChecks')}
-                                </Badge>
-                            ) : null}
-                            {entry.result ? (
-                                <Badge
-                                    variant={
-                                        entry.result === 'failed'
-                                            ? 'destructive'
-                                            : 'outline'
-                                    }
-                                >
-                                    {t(
-                                        `review.decisions.result.${entry.result}`,
-                                    )}
-                                </Badge>
-                            ) : null}
-                        </div>
-                        {reason ? (
-                            <p className="text-sm text-destructive">
-                                {isReview ? (
-                                    <DecisionReason
-                                        reason={reason}
-                                        proposerKey={entry.proposer_key}
-                                    />
-                                ) : (
-                                    t(
-                                        `review.decisions.admin.reason.${reason}`,
-                                        t('review.decisions.reason.other'),
-                                    )
-                                )}
-                            </p>
-                        ) : null}
-                        {entry.lesson ? (
-                            <LessonTakeaway
-                                id={`${checkboxId}-takeaway`}
-                                takeaway={entry.lesson.takeaway}
-                            />
-                        ) : null}
-                    </div>
-                    {hasDetails ? (
-                        <AccordionTrigger className="flex-none py-0.5">
-                            <span>
-                                {t('review.decisions.details')}
-                                <span className="sr-only">
-                                    : {entry.lesson?.takeaway ?? title}
-                                </span>
-                            </span>
-                        </AccordionTrigger>
-                    ) : null}
-                </div>
-                {hasDetails ? (
-                    <AccordionContent
-                        className={cn(
-                            'space-y-3',
-                            // In line with the title, next to the checkbox.
-                            onTickedChange && 'ps-7',
-                        )}
-                    >
-                        <EntryDetails entry={entry} />
-                        {needsAnswer ? (
-                            <LessonAnswerFields
-                                id={entry.id}
-                                answer={answer}
-                                onChange={onAnswerChange}
-                            />
-                        ) : null}
-                    </AccordionContent>
-                ) : null}
-            </li>
-        </AccordionItem>
-    );
-}
-
 /** The full text of an entry, the agent's note and every changed line. */
-function EntryDetails({ entry }: { entry: ReviewDecisionEntryData }) {
+export function EntryDetails({ entry }: { entry: ReviewDecisionEntryData }) {
     const { t } = useTranslation();
 
     return (
@@ -417,4 +236,213 @@ function EntryDetails({ entry }: { entry: ReviewDecisionEntryData }) {
             ) : null}
         </>
     );
+}
+
+/** The takeaway is the headline on the lesson review page and identifies the same lesson in the table. */
+export function entryTitle(
+    entry: ReviewDecisionEntryData,
+    t: TFunction,
+): string {
+    return (
+        entry.lesson?.takeaway ??
+        entry.summary?.sentence ??
+        entry.label ??
+        entry.gap?.summary ??
+        entry.change?.email ??
+        entry.change?.name ??
+        entry.change?.role ??
+        t(`review.decisions.kind.${entry.kind}`)
+    );
+}
+
+export function hasEntryDetails(entry: ReviewDecisionEntryData): boolean {
+    return Boolean(
+        entry.summary ||
+        entry.lesson ||
+        entry.gap?.question ||
+        entry.change ||
+        entry.note,
+    );
+}
+
+/** Builds the fleet table columns for the authorized data returned with this set. */
+export function reviewColumns(
+    t: TFunction,
+    canConfirm: boolean,
+    isAdmin: boolean,
+    needsExplanation: (entry: ReviewDecisionEntryData) => boolean,
+    explain: (id: string) => void,
+): ColumnDef<ReviewDecisionEntryData, unknown>[] {
+    return [
+        ...(canConfirm
+            ? [
+                  dataTableSelectColumn<ReviewDecisionEntryData>({
+                      selectAllLabel: t('a11y.selectAll'),
+                      getRowLabel: (entry) => entryTitle(entry, t),
+                  }),
+              ]
+            : []),
+        dataTableExpandColumn({
+            expandLabel: t('review.decisions.details'),
+            collapseLabel: t('review.decisions.hideDetails'),
+        }),
+        {
+            id: 'name',
+            header: t('review.decisions.entry'),
+            meta: { cellClassName: 'min-w-60 whitespace-normal' },
+            cell: ({ row: { original: entry } }) => {
+                const reason = entry.block ?? entry.reason;
+                return (
+                    <div className="space-y-1 py-2">
+                        {entry.kind === 'lesson' ? (
+                            <p className="text-xs text-muted-foreground">
+                                {t('review.decisions.entryReference', {
+                                    number: entry.position,
+                                })}
+                            </p>
+                        ) : null}
+                        <p className="wrap-anywhere">{entryTitle(entry, t)}</p>
+                        {entry.is_marked_removing_check ? (
+                            <Badge variant="destructive">
+                                {t('review.decisions.markedRemovingCheck')}
+                            </Badge>
+                        ) : null}
+                        {needsExplanation(entry) ? (
+                            <div>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => explain(entry.id)}
+                                >
+                                    {t('review.decisions.explainCheck')}
+                                </Button>
+                                <p className="text-xs text-muted-foreground">
+                                    {t('review.decisions.explainCheckHint')}
+                                </p>
+                            </div>
+                        ) : null}
+                        {reason ? (
+                            <p className="text-sm text-destructive">
+                                {isAdmin ? (
+                                    t(
+                                        `review.decisions.admin.reason.${reason}`,
+                                        t('review.decisions.reason.other'),
+                                    )
+                                ) : (
+                                    <DecisionReason
+                                        reason={reason}
+                                        proposerKey={entry.proposer_key}
+                                    />
+                                )}
+                            </p>
+                        ) : null}
+                    </div>
+                );
+            },
+        },
+        ...(!isAdmin
+            ? ([
+                  {
+                      id: 'decision',
+                      header: t('review.decisions.decisionColumn'),
+                      cell: ({ row: { original: entry } }) => (
+                          <Badge
+                              variant={
+                                  entry.decision === 'approve'
+                                      ? 'default'
+                                      : 'secondary'
+                              }
+                          >
+                              {t(`review.decisions.decision.${entry.decision}`)}
+                          </Badge>
+                      ),
+                  },
+                  {
+                      id: 'product',
+                      header: t('review.decisions.productColumn'),
+                      cell: ({ row: { original: entry } }) =>
+                          entry.product_name,
+                  },
+                  {
+                      id: 'risk',
+                      header: t('review.decisions.riskColumn'),
+                      cell: ({ row: { original: entry } }) =>
+                          entry.summary ? (
+                              <ProposalRiskBadge risk={entry.summary.risk} />
+                          ) : null,
+                  },
+              ] satisfies ColumnDef<ReviewDecisionEntryData, unknown>[])
+            : []),
+        {
+            id: 'result',
+            header: t('review.decisions.resultColumn'),
+            cell: ({ row: { original: entry } }) =>
+                entry.result ? (
+                    <Badge
+                        variant={
+                            entry.result === 'failed'
+                                ? 'destructive'
+                                : 'outline'
+                        }
+                    >
+                        {t(`review.decisions.result.${entry.result}`)}
+                    </Badge>
+                ) : null,
+        },
+    ];
+}
+
+export function reviewFilters(
+    t: TFunction,
+    entries: ReviewDecisionEntryData[],
+    canConfirm: boolean,
+): FilterDefinition[] {
+    const products = [
+        ...new Set(
+            entries.flatMap(({ product_name }) =>
+                product_name ? [product_name] : [],
+            ),
+        ),
+    ].sort();
+    return [
+        {
+            key: 'decision',
+            type: 'select',
+            label: t('review.decisions.decisionColumn'),
+            options: REVIEW_DECISIONS.filter((decision) =>
+                entries.some((entry) => entry.decision === decision),
+            ).map((decision) => ({
+                value: decision,
+                label: t(`review.decisions.decision.${decision}`),
+            })),
+        },
+        {
+            key: 'product',
+            type: 'select',
+            label: t('review.decisions.productColumn'),
+            options: products.map((product) => ({
+                value: product,
+                label: product,
+            })),
+        },
+        {
+            key: 'risk',
+            type: 'select',
+            label: t('review.decisions.riskColumn'),
+            options: RISKS.map((risk) => ({
+                value: risk,
+                label: t(`brain.proposals.risk.${risk}`),
+            })),
+        },
+        ...(canConfirm
+            ? [
+                  {
+                      key: 'needsOwnAnswer',
+                      type: 'boolean' as const,
+                      label: t('review.decisions.needsOwnAnswer'),
+                  },
+              ]
+            : []),
+    ];
 }

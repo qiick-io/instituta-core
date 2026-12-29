@@ -187,6 +187,16 @@ final readonly class RevisionSearchIndexService
             return [];
         }
 
+        // All approved native lessons use the same citation shell. Its heading and title
+        // produce the same terms without hydrating and parsing the revision for each approval.
+        if ($revision->getRawOriginal('native_markdown') === AgentLessonService::SHELL
+            && ($revision->metadata['item']['title'] ?? null) === AgentLessonService::TITLE
+            && AgentLessonService::isReservedPath($revision->path)) {
+            $words = SearchQueryData::words(AgentLessonService::TITLE.' '.ltrim(AgentLessonService::SHELL, '# '));
+
+            return array_map(static fn (string $term): array => ['term' => $term, 'item_revision_id' => $revision->id], array_values(array_unique($words)));
+        }
+
         try {
             // Snapshot hydration reads stored values, which Eloquent syncs only after the created event.
             // The trust level does not affect the words, so the revision is read without the source.
