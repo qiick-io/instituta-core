@@ -43,12 +43,18 @@ final class GapReportQueryService
      * SQL COUNT of the same visibility predicate as {@see visibleIn()} (authorized empty-related
      * reports, or reports naming at least one perimeter item) — never loads every open gap into PHP.
      */
+    public function openCount(PerimeterData $perimeter): int
+    {
+        return (int) $this->openCountQuery($perimeter)->value('aggregate');
+    }
+
+    /** Exposes the same count for the review tabs' single aggregate statement. */
     public function openCountQuery(PerimeterData $perimeter): QueryBuilder
     {
         return $this->visibilityQuery(
             $perimeter,
             GapReport::query()->where('status', GapReportStatusEnum::Open),
-        )->toBase()->selectRaw('count(*)');
+        )->toBase()->selectRaw('count(*) as aggregate');
     }
 
     /**
