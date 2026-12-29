@@ -55,6 +55,8 @@ final readonly class ReconcileGapPullRequestsAction
 
                 $outcome = $this->pullRequests->outcome($source, $pull);
                 $merged = $outcome['commit'] ?? null;
+                // git merge-base only reads the local mirror, so it can run outside the sync lock.
+                // A missing object or failed check leaves the gap linked for the next pass.
                 $seen[$pull['number']] = match (true) {
                     ($outcome['is_closed_without_merge'] ?? false) => 'unlinked',
                     $merged !== null && ($merged === $commit || $this->git->hasAncestor($mirror, $merged, $commit, self::ANCESTRY_TIMEOUT_SECONDS)) => 'merged',
