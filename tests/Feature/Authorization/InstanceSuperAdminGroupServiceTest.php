@@ -53,6 +53,29 @@ it('refuses an instance super-admin grant from a regular web actor', function ()
         ->toBe([$admin->id]);
 });
 
+it('refuses an explicitly supplied authorizer who is not an instance super-admin', function (): void {
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+    $nonAdmin = User::factory()->create();
+    $candidate = User::factory()->create();
+    $this->actingAs($admin);
+    $context = app(AccessContext::class);
+    $currentActor = new ActorContextData(ActorKindEnum::WebSession, $admin);
+    $context->push($currentActor);
+
+    try {
+        expect(fn () => app(InstanceSuperAdminGroupService::class)->grant($candidate, $nonAdmin))
+            ->toThrow(AuthorizationException::class);
+
+        $this->assertAuthenticatedAs($admin);
+        expect(AccessContext::current())->toBe($currentActor);
+    } finally {
+        $context->pop();
+    }
+
+    expect(UserGroup::query()->where('is_instance', true)->sole()->members()->allRelatedIds()->all())
+        ->toBe([$admin->id]);
+});
+
 it('refuses to revoke the last active instance super-admin through the group service', function (): void {
     $admin = grantInstanceSuperAdmin(User::factory()->create());
     $this->actingAs($admin);
