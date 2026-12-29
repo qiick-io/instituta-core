@@ -11,11 +11,13 @@ use App\Models\UserGroup;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Contracts\ActorResolverContract;
 use Qiick\Access\Contracts\TeamContextContract;
 use Qiick\Access\Data\ActorContextData;
 use Qiick\Access\Enums\ActorKindEnum;
+use Qiick\Access\ExclusiveSuperAdminException;
 use Qiick\Access\Groups\WriteResourceGroupAction;
 use Qiick\Access\Laravel\AccessContext;
 use Qiick\Access\SuperAdminGuard;
@@ -46,6 +48,8 @@ final class InstanceSuperAdminGroupService
     /**
      * An already-authorized invitation may carry its inviter's authority. The
      * demo seeder also supplies the administrator it just bootstrapped.
+     *
+     * @throws ValidationException when existing role assignments block the grant
      */
     public function grant(User $user, ?User $authorizingAdmin = null): void
     {
@@ -75,8 +79,16 @@ final class InstanceSuperAdminGroupService
                 $this->groups->syncRoles($group, array_values($roleIds->push((int) $role->getKey())->all()));
             }
 
-            if (! $group->members()->whereKey($user->getKey())->exists()) {
+            if ($group->members()->whereKey($user->getKey())->exists()) {
+                return;
+            }
+
+            try {
                 $this->groups->addMember($group, $user);
+            } catch (ExclusiveSuperAdminException) {
+                throw ValidationException::withMessages([
+                    'roles' => __('Remove this user’s organisation roles and any group memberships that grant them before assigning super-admin.'),
+                ]);
             }
         };
 
