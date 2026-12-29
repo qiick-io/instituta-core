@@ -57,7 +57,7 @@ it('confirms what the agent prepared with one second factor', function (string $
         ->assertSee('4 of 4 selected')
         // The line says what happens. The text and the agent's note open under it.
         ->assertDontSee('Note prepared by the agent')
-        ->click('li:has-text("hours.md") button:has-text("Details")')
+        ->click('tr:has-text("hours.md") button[aria-label="Details"]')
         ->assertSee('Medium risk')
         ->assertSee('https://hours.example.test')
         ->assertSee('Note prepared by the agent')
@@ -70,7 +70,7 @@ it('confirms what the agent prepared with one second factor', function (string $
         ->click('button[aria-expanded="false"]:has-text("Changes in hours.md")')
         ->assertSee('Open until 18:00')
         ->assertMissing('a[href*="hours.example.test"]')
-        ->click('li:has-text("later.md") button[role="checkbox"]')
+        ->click('tr:has-text("later.md") button[role="checkbox"]')
         ->assertNoAccessibilityIssues()
         ->click('button:has-text("Approve 1, reject 1, and dismiss 1")');
     confirmBrowserIdentityStrongly($page, $code);
@@ -128,8 +128,8 @@ it('can select 94 gap dismissals and confirm them with one second factor', funct
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
 
     $page->assertSee('94 of 94 selected')
-        ->click('label:has-text("Select all")')->assertSee('0 of 94 selected')
-        ->click('label:has-text("Select all")')->assertSee('94 of 94 selected')
+        ->click('thead button[aria-label="Select all"]')->assertSee('0 of 94 selected')
+        ->click('thead button[aria-label="Select all"]')->assertSee('94 of 94 selected')
         ->assertSee('Gap sample 94')->click('button:has-text("Dismiss 94")');
     confirmBrowserIdentityStrongly($page, $code);
 

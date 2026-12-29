@@ -10,6 +10,7 @@ use App\Enums\ReviewEntryResultEnum;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
 /**
  * One chosen decision, or one admin change (#812), with the digest of what the server described (#784).
@@ -29,6 +30,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $lesson_review_version
  * @property ReviewEntryResultEnum|null $result
  * @property string|null $reason A fixed code, never text.
+ * @property int $processing_attempts
+ * @property Carbon|null $processing_started_at
  */
 #[Hidden(['note', 'payload'])]
 final class ReviewDecisionEntry extends Model
@@ -38,6 +41,14 @@ final class ReviewDecisionEntry extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['is_marked_removing_check' => 'boolean', 'kind' => AdminChangeKindEnum::class, 'payload' => 'encrypted:array', 'decision' => ReviewDecisionEnum::class, 'result' => ReviewEntryResultEnum::class];
+        return [
+            'is_marked_removing_check' => 'boolean',
+            'kind' => AdminChangeKindEnum::class,
+            'payload' => 'encrypted:array',
+            'decision' => ReviewDecisionEnum::class,
+            'result' => ReviewEntryResultEnum::class,
+            'processing_attempts' => 'integer',
+            'processing_started_at' => 'datetime',
+        ];
     }
 }

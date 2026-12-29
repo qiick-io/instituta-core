@@ -2257,6 +2257,7 @@
             "prune": "Accessi scaduti rimossi",
             "review": {
                 "decisions_cancelled": "Decisioni di revisione annullate",
+                "decisions_completed": "Elaborazione delle decisioni di revisione completata",
                 "decisions_confirmed": "Decisioni di revisione confermate",
                 "decisions_notified": "Notifica delle decisioni di revisione inviata",
                 "mcp_call": "Strumento di revisione chiamato tramite MCP"
@@ -2296,6 +2297,7 @@
             "identity_confirmation": "È stato registrato un evento di conferma dell’identità.",
             "review": {
                 "mcp_call": "Uno strumento di revisione è stato chiamato tramite MCP.",
+                "decisions_completed": "L’elaborazione delle decisioni di revisione confermate è terminata.",
                 "decisions_confirmed": "Le decisioni di revisione preparate sono state confermate.",
                 "decisions_notified": "È stata inviata una notifica per le decisioni di revisione preparate.",
                 "decisions_cancelled": "Le decisioni di revisione preparate sono state annullate."
@@ -2835,7 +2837,6 @@
             "closedDescription": "Decisioni preparate dal tuo agente.",
             "preparedWith": "Preparate con la chiave {{key}}",
             "expiresAt": "Conferma entro le {{time}}",
-            "nothingSelected": "Nessuna selezione",
             "proposerKey": "Chiave: {{key}}.",
             "proposerKeySince": "Chiave: {{key}}, {{time}}.",
             "agentNote": "Nota preparata dall’agente",
@@ -2872,6 +2873,8 @@
             },
             "state": {
                 "waiting": "In attesa di te",
+                "queued": "In coda",
+                "processing": "Decisioni in applicazione",
                 "confirmed": "Confermata",
                 "expired": "Scaduta",
                 "stale": "Superata",
@@ -2879,6 +2882,7 @@
             },
             "notice": {
                 "confirmed": "Le tue decisioni sono state applicate. Le voci non applicate o lasciate aperte attendono ancora la revisione.",
+                "completed_with_failures": "L’elaborazione è terminata con errori. Le voci interessate mostrano gli esiti e i motivi.",
                 "expired": "Questo link è scaduto e nulla è stato applicato. Chiedi al tuo agente di preparare di nuovo le decisioni.",
                 "stale": "Qualcosa è cambiato dopo la preparazione di queste decisioni, quindi nulla è stato applicato. Chiedi al tuo agente di prepararle di nuovo.",
                 "changed": "Una modifica qui sotto non è più quella che hai scelto. Controlla le voci segnalate e chiedi al tuo agente di preparare di nuovo le decisioni.",
@@ -2888,6 +2892,9 @@
                 "cancelled": "Hai fermato questo elenco e nulla è stato applicato."
             },
             "reason": {
+                "processing_attempts_exhausted": "Non è stato possibile applicare questa voce dopo tre tentativi.",
+                "processing_timed_out": "L’elaborazione è stata interrotta dopo un giorno senza avanzamenti.",
+                "reviewer_unavailable": "La persona incaricata della revisione non è più disponibile.",
                 "changed": "Modificata, decisa o rimossa dopo la tua scelta.",
                 "four_eyes": "È stata proposta con una tua chiave. Deve decidere un’altra persona.",
                 "permission": "Non puoi decidere questa proposta.",
@@ -2980,7 +2987,21 @@
                     "access_lost": "Non puoi più decidere sulle proposte in questo ambito."
                 }
             },
-            "answerLessons": "Rispondi per ogni lezione",
+            "progress": "{{processed}} di {{total}} voci elaborate. Puoi lasciare la pagina e tornare per vedere i risultati.",
+            "identityRequired": "Conferma la tua identità con una passkey oppure con password e codice di autenticazione per inviare queste decisioni.",
+            "confirmationFailed": "Impossibile confermare le decisioni. Ricarica la pagina per verificarne lo stato prima di riprovare.",
+            "explainCheckHint": "Spiega il controllo eliminato per approvare la lezione, oppure deselezionala per lasciarla aperta.",
+            "setSummary": "Elenco di decisioni",
+            "reviewer": "Revisione di {{name}}",
+            "hideDetails": "Nascondi dettagli",
+            "entry": "Voce",
+            "entryReference": "Voce {{number}}",
+            "decisionColumn": "Decisione",
+            "productColumn": "Prodotto",
+            "riskColumn": "Rischio",
+            "resultColumn": "Esito",
+            "needsOwnAnswer": "Richiede una risposta propria",
+            "search": "Cerca voci…",
             "lessonNote": "Quale controllo o passaggio elimina, e perché è giusto?",
             "details": "Dettagli",
             "selected": "{{selected}} di {{total}} selezionate",

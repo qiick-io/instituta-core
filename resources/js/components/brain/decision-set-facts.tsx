@@ -1,8 +1,16 @@
 import { Link, router } from '@inertiajs/react';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+    Card,
+    CardAction,
+    CardContent,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
 import { appLocale } from '@/lib/format';
 import { toast } from '@/lib/toast';
 import { index as apiKeys } from '@/routes/api-keys';
@@ -14,8 +22,16 @@ export type DecisionSetHead = {
     /** The four characters the notification also shows, so a person can tell two lists apart. */
     reference: string;
     is_prepared_in_browser: boolean;
-    state: 'waiting' | 'confirmed' | 'expired' | 'stale' | 'cancelled';
+    state:
+        | 'waiting'
+        | 'queued'
+        | 'processing'
+        | 'confirmed'
+        | 'expired'
+        | 'stale'
+        | 'cancelled';
     scope: string | null;
+    reviewer_name: string;
     key_name: string | null;
     /** Null when nothing active prepared the list. */
     revoke_in: 'api_keys' | 'connected_apps' | null;
@@ -26,9 +42,11 @@ export type DecisionSetHead = {
 export function DecisionSetFacts({
     decisionSet,
     isBusy,
+    children,
 }: {
     decisionSet: DecisionSetHead;
     isBusy: boolean;
+    children?: ReactNode;
 }) {
     const { t } = useTranslation();
     const [isCancelling, setIsCancelling] = useState(false);
@@ -39,52 +57,75 @@ export function DecisionSetFacts({
     }).format(new Date(decisionSet.expires_at));
 
     return (
-        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <Badge variant="secondary">
-                {t(`review.decisions.state.${decisionSet.state}`)}
-            </Badge>
-            <span className="text-foreground">
-                {t('review.decisions.reference', {
-                    reference: decisionSet.reference,
-                })}
-            </span>
-            {decisionSet.scope ? <span>{decisionSet.scope}</span> : null}
-            {decisionSet.key_name ? (
-                <span>
-                    {t('review.decisions.preparedWith', {
-                        key: decisionSet.key_name,
-                    })}
-                </span>
-            ) : null}
-            {isWaiting ? (
-                <span>
-                    {t('review.decisions.expiresAt', { time: expiryTime })}
-                </span>
-            ) : null}
-            {isWaiting && !decisionSet.is_prepared_in_browser ? (
-                <Button
-                    type="button"
-                    variant="destructive-outline"
-                    disabled={isBusy || isCancelling}
-                    onClick={() =>
-                        router.post(
-                            cancel.url(decisionSet.id),
-                            {},
-                            {
-                                onStart: () => setIsCancelling(true),
-                                onFinish: () => setIsCancelling(false),
-                                onError: () =>
-                                    toast.error(
-                                        t('review.decisions.cancel.failed'),
-                                    ),
-                            },
-                        )
-                    }
-                >
-                    {t('review.decisions.cancel.action')}
-                </Button>
-            ) : null}
-        </div>
+        <Card className="gap-4 py-4">
+            <CardHeader className="items-center px-4">
+                <CardTitle>
+                    <h2>{t('review.decisions.setSummary')}</h2>
+                </CardTitle>
+                {isWaiting && !decisionSet.is_prepared_in_browser ? (
+                    <CardAction>
+                        <Button
+                            type="button"
+                            variant="destructive-outline"
+                            disabled={isBusy || isCancelling}
+                            onClick={() =>
+                                router.post(
+                                    cancel.url(decisionSet.id),
+                                    {},
+                                    {
+                                        onStart: () => setIsCancelling(true),
+                                        onFinish: () => setIsCancelling(false),
+                                        onError: () =>
+                                            toast.error(
+                                                t(
+                                                    'review.decisions.cancel.failed',
+                                                ),
+                                            ),
+                                    },
+                                )
+                            }
+                        >
+                            {t('review.decisions.cancel.action')}
+                        </Button>
+                    </CardAction>
+                ) : null}
+            </CardHeader>
+            <CardContent className="grid gap-4 px-4">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+                    <Badge variant="secondary">
+                        {t(`review.decisions.state.${decisionSet.state}`)}
+                    </Badge>
+                    <span className="text-foreground">
+                        {t('review.decisions.reference', {
+                            reference: decisionSet.reference,
+                        })}
+                    </span>
+                    <span>
+                        {t('review.decisions.reviewer', {
+                            name: decisionSet.reviewer_name,
+                        })}
+                    </span>
+                    {decisionSet.scope ? (
+                        <span>{decisionSet.scope}</span>
+                    ) : null}
+                    {decisionSet.key_name ? (
+                        <span>
+                            {t('review.decisions.preparedWith', {
+                                key: decisionSet.key_name,
+                            })}
+                        </span>
+                    ) : null}
+                    {isWaiting ? (
+                        <span>
+                            {t('review.decisions.expiresAt', {
+                                time: expiryTime,
+                            })}
+                        </span>
+                    ) : null}
+                </div>
+                {children}
+            </CardContent>
+        </Card>
     );
 }
 

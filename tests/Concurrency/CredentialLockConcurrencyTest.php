@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CancelReviewDecisionsAction;
 use App\Actions\ClearAbandonedAuthenticatorEnrollmentAction;
+use App\Actions\ConfirmReviewDecisionsAction;
 use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
 use App\Actions\ForgetIdempotencyKeysAction;
@@ -32,6 +33,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Enums\SourceProviderEnum;
+use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContractCall;
@@ -61,6 +63,7 @@ use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\StepUpActionService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
@@ -908,6 +911,14 @@ function concurrencyConfirm(User $owner): string
     return (string) test()->actingAs($owner)->post(route('review.decisions.confirm', $set), ['entry_ids' => $set->entries()->pluck('id')->all()])->getStatusCode();
 }
 
+/** Run one worker delivery after both HTTP and database sessions have committed. */
+function runConcurrencyReviewWorker(ReviewDecisionSet $set): void
+{
+    app()->instance('request', Request::create('/'));
+    auth()->forgetGuards();
+    (new ProcessReviewDecisionsJob($set->id))->handle(app(ConfirmReviewDecisionsAction::class));
+}
+
 it('keeps the limit of waiting decision sets when two keys prepare at once', function (): void {
     [$organisation, , [$one, $two], $prepare] = concurrencyReview();
     $prepare(0, $one);
@@ -940,23 +951,35 @@ it('lets only one of a cancellation and a confirmation win', function (bool $isC
         ? raceSessions($cancel, fn (): string => concurrencyConfirm($owner))
         : raceSessions(fn () => concurrencyConfirm($owner), $cancel);
 
-    expect($result['outcome'])->toBe($isCancelledFirst ? 'ok:302' : 'ok:confirmed')
-        ->and($set->fresh()?->state)->toBe($isCancelledFirst ? ReviewDecisionSetStateEnum::Cancelled : ReviewDecisionSetStateEnum::Confirmed)
+    expect($result['outcome'])->toBe($isCancelledFirst ? 'ok:302' : 'ok:queued')
+        ->and($set->fresh()?->state)->toBe($isCancelledFirst ? ReviewDecisionSetStateEnum::Cancelled : ReviewDecisionSetStateEnum::Queued)
+        ->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Open);
+
+    runConcurrencyReviewWorker($set);
+
+    expect($set->fresh()?->state)->toBe($isCancelledFirst ? ReviewDecisionSetStateEnum::Cancelled : ReviewDecisionSetStateEnum::Confirmed)
         ->and($one->fresh()?->status)->toBe($isCancelledFirst ? ProposalStatusEnum::Open : ProposalStatusEnum::Accepted);
 })->with(['cancelled first' => true, 'confirmed first' => false]);
 
-it('confirms after another publication that commits while it waits', function (): void {
-    [, $owner, [$one], $prepare] = concurrencyReview();
+it('queues confirmation after the preceding authority transaction commits', function (): void {
+    [$organisation, $owner, [$one], $prepare] = concurrencyReview();
     $prepare(0, $one);
+    $set = ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole();
 
     $result = raceSessions(fn () => AccessAuthorityLockService::acquire(DB::connection()), fn (): string => concurrencyConfirm($owner));
 
-    expect($result['outcome'])->toBe('ok:302')->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Accepted);
+    expect($result['outcome'])->toBe('ok:302')->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and($set->fresh()?->state)->toBe(ReviewDecisionSetStateEnum::Queued)->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Open);
+
+    runConcurrencyReviewWorker($set);
+
+    expect($set->fresh()?->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Accepted);
 });
 
 it('applies a decision once when it is made on its own page while the set waits', function (): void {
     [$organisation, $owner, [$one], $prepare] = concurrencyReview();
     $prepare(0, $one);
+    $set = ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole();
 
     $result = raceSessions(function () use ($organisation, $one): void {
         AccessAuthorityLockService::acquire(DB::connection());
@@ -965,7 +988,11 @@ it('applies a decision once when it is made on its own page while the set waits'
     }, fn (): string => concurrencyConfirm($owner));
 
     expect($result['outcome'])->toBe('ok:302')->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Rejected)
-        ->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole()->state)->toBe(ReviewDecisionSetStateEnum::Stale);
+        ->and($set->fresh()?->state)->toBe(ReviewDecisionSetStateEnum::Queued);
+
+    runConcurrencyReviewWorker($set);
+
+    expect($set->fresh()?->state)->toBe(ReviewDecisionSetStateEnum::Stale)->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Rejected);
 });
 
 /**

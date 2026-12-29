@@ -262,15 +262,16 @@ final readonly class AgentLessonService
     }
 
     /** Recheck the approved bytes and their binding under the publication transaction's locks. */
-    public function forPublication(Proposal $proposal, Source $source, ?string $reviewerId, ?string $reviewHash, ?PerimeterData $perimeter): ?AgentLesson
+    public function forPublication(Proposal $proposal, Source $source, ?string $reviewerId, ?string $reviewHash, ?PerimeterData $perimeter, bool $isConfirmedReview = false): ?AgentLesson
     {
         if (! self::isReservedPath($proposal->path)) {
             return null;
         }
 
+        $hasHumanConfirmation = $isConfirmedReview || app(InstitutaStepUpService::class)->allowsBrowserSession(request());
         if ($proposal->action === ProposalActionEnum::Delete && $proposal->path === self::path($proposal->stable_key) && $proposal->batch_id === null
             && $proposal->status === ProposalStatusEnum::Open && $reviewerId !== null
-            && app(InstitutaStepUpService::class)->allowsBrowserSession(request())) {
+            && $hasHumanConfirmation) {
             $lesson = $this->forRevision($proposal->organisation_id, $source->id, $proposal->stable_key, $proposal->base_revision_id);
             if ($lesson !== null) {
                 return $lesson;
@@ -279,7 +280,7 @@ final readonly class AgentLessonService
 
         $lesson = $this->forProposal($proposal);
         if ($lesson === null || $reviewerId === null || $reviewHash === null || $perimeter === null
-            || ! app(InstitutaStepUpService::class)->allowsBrowserSession(request()) || $proposal->status !== ProposalStatusEnum::Open
+            || ! $hasHumanConfirmation || $proposal->status !== ProposalStatusEnum::Open
             || $proposal->canonical_proposal_id !== null
             || $proposal->action !== ProposalActionEnum::Create || $proposal->batch_id !== null
             || $proposal->scope_type !== ScopeTypeEnum::Product || $proposal->scope_id !== $lesson->product_id
@@ -456,10 +457,62 @@ final readonly class AgentLessonService
         $cited = Item::query()->useWritePdo()->where('organisation_id', $lesson->organisation_id)
             ->whereIn('id', array_column($lesson->evidence ?? [], 'item_id'))->toBase()->get(['id', 'area', 'resolution_key']);
 
+        return $this->signRelatedPolicies($lesson, $cited->pluck('id')->all(), $cited->pluck('area')->filter()->unique()->all(), $cited->pluck('resolution_key')->filter()->unique()->all(), $coveringRuleId);
+    }
+
+    /**
+     * Load evidence locations together and reuse the signed policy for drafts with the same
+     * dependencies in this read. Only policy items among the cited IDs affect the policy query.
+     *
+     * @param  Collection<int, AgentLesson>  $lessons
+     * @return array<string, string>
+     */
+    public function reviewPolicies(Collection $lessons): array
+    {
+        if ($lessons->count() <= 1) {
+            $lesson = $lessons->first();
+            $fingerprint = $lesson === null ? null : ($this->policyFingerprints($lesson)[0] ?? null);
+
+            return $lesson === null || $fingerprint === null ? [] : [$lesson->id => $fingerprint];
+        }
+
+        $fingerprints = [];
+        foreach ($lessons->groupBy('organisation_id') as $organisationId => $organisationLessons) {
+            $evidenceIds = $organisationLessons->flatMap(static fn (AgentLesson $lesson): array => array_column($lesson->evidence ?? [], 'item_id'))->unique()->all();
+            $items = Item::query()->useWritePdo()->where('organisation_id', $organisationId)->whereKey($evidenceIds);
+            $cited = (clone $items)->toBase()->get(['id', 'area', 'resolution_key'])->keyBy('id');
+            ProductPolicyScopeService::policies($items);
+            $policyIds = $items->where('trust_level', TrustLevelEnum::Authoritative)->where('status', ItemStatusEnum::Active)->pluck('id')->flip();
+            $signed = [];
+
+            foreach ($organisationLessons as $lesson) {
+                $evidence = $cited->only(array_column($lesson->evidence ?? [], 'item_id'));
+                $ids = $evidence->intersectByKeys($policyIds)->keys()->sort()->values()->all();
+                $areas = $evidence->pluck('area')->filter()->unique()->sort()->values()->all();
+                $keys = $evidence->pluck('resolution_key')->filter()->unique()->sort()->values()->all();
+                $selector = serialize([$lesson->product_id, $ids, $areas, $keys]);
+                $signed[$selector] ??= $this->signRelatedPolicies($lesson, $ids, $areas, $keys)[0] ?? null;
+                if ($signed[$selector] !== null) {
+                    $fingerprints[$lesson->id] = $signed[$selector];
+                }
+            }
+        }
+
+        return $fingerprints;
+    }
+
+    /**
+     * @param  array<array-key, string>  $ids
+     * @param  array<array-key, string>  $areas
+     * @param  array<array-key, string>  $keys
+     * @return list<string>
+     */
+    private function signRelatedPolicies(AgentLesson $lesson, array $ids, array $areas, array $keys, ?string $coveringRuleId = null): array
+    {
         return $this->signPolicies($lesson, static fn (Builder $policies): Builder => $policies->when($coveringRuleId !== null, static fn (Builder $others) => $others->where('items.id', '<>', $coveringRuleId))->where(fn (Builder $related) => $related
-            ->whereIn('items.id', $cited->pluck('id'))
-            ->orWhereIn('items.area', $cited->pluck('area')->filter()->unique())
-            ->orWhereIn('items.resolution_key', $cited->pluck('resolution_key')->filter()->unique())));
+            ->whereIn('items.id', $ids)
+            ->orWhereIn('items.area', $areas)
+            ->orWhereIn('items.resolution_key', $keys)));
     }
 
     /**

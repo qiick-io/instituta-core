@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Actions\ConfirmReviewDecisionsAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\AgentLesson;
 use App\Models\Company;
 use App\Models\Item;
@@ -16,6 +18,7 @@ use App\Models\Proposal;
 use App\Models\User;
 use App\Services\AgentLessonService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Support\Facades\Queue;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
@@ -59,33 +62,40 @@ it('selects lessons and proposals and confirms them once, all selected at first'
         ->waitForText('Include the eligibility condition.')
         ->assertSee('Confirm decisions')
         ->assertDontSee('Your agent prepared')
+        ->assertVisible('[data-slot="card"]:has-text("Decision set"):has-text("Do the lessons you approve remove a check or step?")')
+        ->fill('input[placeholder="Search entries…"]', 'eligibility')
+        ->assertSee('Include the eligibility condition.')
+        ->assertDontSee('Quote the order number.')
+        ->assertSee('4 of 4 selected')
+        ->fill('input[placeholder="Search entries…"]', '')
         // Closed, a lesson shows its takeaway only.
         ->assertDontSee('A return reply was drafted.')
-        ->click('li:has-text("Include the eligibility condition.") button:has-text("Details")')
+        ->click('tr:has-text("Include the eligibility condition.") button[aria-label="Details"]')
         ->assertSee('A return reply was drafted.')
         ->assertSee('Untrusted evidence.')
         ->assertVisible('a[href="'.route('explorer.show', ['item' => $evidence['item_id']], absolute: false).'"]')
         // Everything starts selected, but nobody has answered for the lessons yet.
         ->assertSee('4 of 4 selected')
-        ->assertDisabled('button:has-text("Answer for each lesson")')
-        ->click('label:has-text("Select all")')
-        ->assertDisabled('button:has-text("Nothing selected")')
-        ->click('label:has-text("Select all")')
-        ->click('li:has-text("Quote the order number.") button[role="checkbox"]')
-        ->assertDisabled('button:has-text("Answer for each lesson")')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->click('thead button[aria-label="Select all"]')
+        ->assertSee('0 of 4 selected')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->click('thead button[aria-label="Select all"]')
+        ->click('tr:has-text("Quote the order number.") button[role="checkbox"]')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
         // One answer for all lessons, and one lesson that keeps an answer of its own.
-        ->click('li:has-text("Name the deadline.") button:has-text("Details")')
-        ->click('li:has-text("Name the deadline.") button[role="combobox"]')
+        ->click('tr:has-text("Name the deadline.") button[aria-label="Details"]')
+        ->click('tr:has-text("Name the deadline.") + tr button[role="combobox"]')
         ->click('[role="option"]:has-text("Removes a check or step")')
         ->wait(0.5)
-        ->click('li:has-text("Name the deadline.") button[role="combobox"]')
+        ->click('tr:has-text("Name the deadline.") + tr button[role="combobox"]')
         ->click('[role="option"]:has-text("Keeps existing checks")')
         ->wait(0.5)
         ->click('button[role="combobox"][id$="-lessons-check"]')
         ->click('[role="option"]:has-text("Removes a check or step")')
-        // The button leads to the missing explanation.
-        ->click('button:has-text("Explain the removed check")')
-        ->assertVisible('textarea[id$="-lessons-note"]:focus')
+        // The shared field stays in the summary, with confirmation disabled until it is complete.
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->assertVisible('textarea[id$="-lessons-note"]')
         ->fill('textarea[id$="-lessons-note"]', 'The form checks it now.')
         // The list of the select closes with an animation.
         ->wait(0.5)
@@ -125,27 +135,43 @@ it('opens a lesson the agent marked and leaves it out of the shared answer', fun
     $this->actingAs($this->owner);
     $pending = visit(parse_url($prepared['confirm_url'], PHP_URL_PATH));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
-    $noteField = 'li:has-text("Skip the second check.") textarea';
+    $noteField = 'tr:has-text("Skip the second check.") + tr textarea';
+    Queue::fake([ProcessReviewDecisionsJob::class]);
 
     $page->assertSee('Your agent says it removes a check')
+        ->assertVisible('[data-slot="card"]:has-text("Prepared with the key"):has-text("I did not ask for this")')
+        ->assertVisible('tr:has-text("Skip the second check."):has-text("untick it to leave it open") button:has-text("Explain the removed check")')
         ->assertSee('Untrusted evidence.')
         ->assertVisible($noteField)
-        ->assertMissing('li:has-text("Name the deadline.") button[role="combobox"]')
-        ->assertDisabled('button:has-text("Answer for each lesson")')
+        ->assertMissing('tr:has-text("Name the deadline.") + tr button[role="combobox"]')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->click('[data-slot="filter-bar"] button:has-text("Filters")')
+        ->click('[role="option"]:has-text("Needs its own answer")')
+        ->assertDontSee('Name the deadline.')
+        ->assertSee('2 of 2 selected')
+        ->click('button:text-is("Clear all")')
+        ->assertSee('Name the deadline.')
         ->click('button[role="combobox"][id$="-lessons-check"]')
         ->click('[role="option"]:has-text("Keeps existing checks")')
         ->wait(0.5)
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->assertMissing('header:has-text("Skip the second check.")')
+        ->assertMissing('header [title="Skip the second check."]')
+        ->assertMissing('header button:has-text("Explain the removed check")')
         ->assertNoAccessibilityIssues()
         ->screenshot(filename: 'review-marked-lesson-'.$scheme)
-        // The shared answer does not cover the marked lesson, also when its card is closed.
-        ->click('li:has-text("Skip the second check.") button:has-text("Details")')
+        // The shared answer does not cover the marked lesson, also when its details are closed.
+        ->click('tr:has-text("Skip the second check.") button[aria-label="Hide details"]')
         ->assertMissing($noteField)
-        ->click('button:has-text("Explain the removed check")')
+        ->click('tr:has-text("Skip the second check.") button:has-text("Explain the removed check")')
         ->assertVisible($noteField.':focus')
         ->fill($noteField, 'The form checks it now.')
         ->click('button:has-text("Approve 2")');
     confirmBrowserIdentityStrongly($page, $code);
 
+    $page->waitForText('0 of 2 entries processed');
+    Queue::assertPushed(ProcessReviewDecisionsJob::class);
+    (new ProcessReviewDecisionsJob($prepared['decision_set_id']))->handle(app(ConfirmReviewDecisionsAction::class));
     $page->waitForText('Your decisions were applied')->assertNoJavaScriptErrors();
     expect(AgentLesson::query()->where('proposal_id', $marked)->value('approval_reason'))->toBe('The form checks it now.')
         ->and(AgentLesson::query()->where('proposal_id', $plain)->value('approval_reason'))->toBeNull();

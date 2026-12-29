@@ -48,7 +48,7 @@ final readonly class PublishNativeProposalAction
         private ActivityEventLoggerService $activity,
     ) {}
 
-    public function execute(Proposal $proposal, Source $source, ?Item $current, ?string $reviewerId = null, ?string $note = null, ApiKey|User|null $directActor = null, ?string $lessonReviewHash = null, ?PerimeterData $reviewerPerimeter = null, ?bool $isLessonRemovingCheck = null): Proposal
+    public function execute(Proposal $proposal, Source $source, ?Item $current, ?string $reviewerId = null, ?string $note = null, ApiKey|User|null $directActor = null, ?string $lessonReviewHash = null, ?PerimeterData $reviewerPerimeter = null, ?bool $isLessonRemovingCheck = null, bool $isConfirmedReview = false): Proposal
     {
         // Callers hold the organisation and source locks shared with move acceptance and cutover.
         if ($source->scope_rewrite_id !== null) {
@@ -57,7 +57,7 @@ final readonly class PublishNativeProposalAction
 
         $this->screening->assertNoInlineCredentials([(string) $note]);
         $lessons = app(AgentLessonService::class);
-        $lesson = $lessons->forPublication($proposal, $source, $directActor === null ? $reviewerId : null, $lessonReviewHash, $reviewerPerimeter);
+        $lesson = $lessons->forPublication($proposal, $source, $directActor === null ? $reviewerId : null, $lessonReviewHash, $reviewerPerimeter, $isConfirmedReview);
         $isCreate = $proposal->action === ProposalActionEnum::Create;
         $isDelete = $proposal->action === ProposalActionEnum::Delete;
         // Checked again here because a person may raise the document's trust while the upload waits for review.
@@ -121,7 +121,10 @@ final readonly class PublishNativeProposalAction
             ])->save();
         }
 
-        $this->index->execute($item, $structure);
+        // A newly published lesson is a citation shell, with no existing sections to remove.
+        if ($lesson === null || ! $isCreate) {
+            $this->index->execute($item, $structure);
+        }
 
         $revision = $this->recordRevision($proposal, $item, $body, $generation, $target);
         if ($isDelete) {

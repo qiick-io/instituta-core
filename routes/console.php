@@ -8,6 +8,7 @@ use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\PurgeActivityAction;
 use App\Actions\UploadNativeDocumentAction;
 use App\Actions\WithdrawUnsupportedGapDraftsAction;
+use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\ReviewDecisionSet;
 use App\Services\InstanceHealthService;
 use Illuminate\Foundation\Inspiring;
@@ -26,6 +27,7 @@ Schedule::command('instituta:prune-client-exports')->daily()->onOneServer()->wit
 Schedule::command('instituta:prune-notifications')->daily();
 Schedule::call(fn () => app(UploadNativeDocumentAction::class)->pruneDeliveries())->daily()->name('uploads:prune-deliveries')->onOneServer();
 Schedule::command('model:prune', ['--model' => [ReviewDecisionSet::class]])->daily()->onOneServer()->withoutOverlapping();
+Schedule::call(ProcessReviewDecisionsJob::resumeInterrupted(...))->everyMinute()->name('review:resume-decisions')->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:roll-up-brain-stats')->hourly()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-brain-stats')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-oauth-tokens')->daily()->onOneServer()->withoutOverlapping();

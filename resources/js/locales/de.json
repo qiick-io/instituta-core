@@ -2208,6 +2208,7 @@
             "prune": "Abgelaufene Zugriffsrechte entfernt",
             "review": {
                 "decisions_cancelled": "Prüfentscheidungen abgebrochen",
+                "decisions_completed": "Verarbeitung der Prüfentscheidungen abgeschlossen",
                 "decisions_confirmed": "Prüfentscheidungen bestätigt",
                 "decisions_notified": "Benachrichtigung zu Prüfentscheidungen gesendet",
                 "mcp_call": "Prüfwerkzeug über MCP aufgerufen"
@@ -2246,6 +2247,7 @@
             "identity_confirmation": "Ein Ereignis zur Identitätsbestätigung wurde protokolliert.",
             "review": {
                 "mcp_call": "Ein Prüfwerkzeug wurde über MCP aufgerufen.",
+                "decisions_completed": "Die bestätigten Prüfentscheidungen wurden verarbeitet.",
                 "decisions_confirmed": "Die vorbereiteten Prüfentscheidungen wurden bestätigt.",
                 "decisions_notified": "Eine Benachrichtigung zu den vorbereiteten Prüfentscheidungen wurde gesendet.",
                 "decisions_cancelled": "Die vorbereiteten Prüfentscheidungen wurden abgebrochen."
@@ -2777,7 +2779,6 @@
             "closedDescription": "Von deinem Agenten vorbereitete Entscheidungen.",
             "preparedWith": "Vorbereitet mit dem Schlüssel {{key}}",
             "expiresAt": "Bis {{time}} bestätigen",
-            "nothingSelected": "Nichts ausgewählt",
             "proposerKey": "Schlüssel: {{key}}.",
             "proposerKeySince": "Schlüssel: {{key}}, {{time}}.",
             "agentNote": "Vom Agenten vorbereitete Notiz",
@@ -2811,6 +2812,8 @@
             },
             "state": {
                 "waiting": "Wartet auf dich",
+                "queued": "In Warteschlange",
+                "processing": "Entscheidungen werden angewendet",
                 "confirmed": "Bestätigt",
                 "expired": "Abgelaufen",
                 "stale": "Überholt",
@@ -2818,6 +2821,7 @@
             },
             "notice": {
                 "confirmed": "Deine Entscheidungen wurden angewendet. Nicht angewendete oder offen gelassene Einträge warten weiter auf die Prüfung.",
+                "completed_with_failures": "Die Verarbeitung wurde mit Fehlern abgeschlossen. Die betroffenen Einträge zeigen ihre Ergebnisse und Gründe.",
                 "expired": "Dieser Link ist abgelaufen und nichts wurde angewendet. Bitte deinen Agenten, die Entscheidungen erneut vorzubereiten.",
                 "stale": "Nach der Vorbereitung hat sich etwas geändert, daher wurde nichts angewendet. Bitte deinen Agenten, sie erneut vorzubereiten.",
                 "changed": "Eine Änderung unten ist nicht mehr die, die du gewählt hast. Prüfe die markierten Einträge und bitte deinen Agenten, die Entscheidungen erneut vorzubereiten.",
@@ -2827,6 +2831,9 @@
                 "cancelled": "Du hast diese Liste gestoppt und nichts wurde angewendet."
             },
             "reason": {
+                "processing_attempts_exhausted": "Dieser Eintrag konnte nach drei Versuchen nicht angewendet werden.",
+                "processing_timed_out": "Die Verarbeitung wurde nach einem Tag ohne Fortschritt beendet.",
+                "reviewer_unavailable": "Die prüfende Person ist nicht mehr verfügbar.",
                 "changed": "Seit deiner Auswahl geändert, entschieden oder entfernt.",
                 "four_eyes": "Das wurde mit deinem eigenen Schlüssel vorgeschlagen. Eine andere Person muss entscheiden.",
                 "permission": "Du darfst diesen Vorschlag nicht entscheiden.",
@@ -2918,7 +2925,21 @@
                     "access_lost": "Sie können in diesem Bereich keine Vorschläge mehr entscheiden."
                 }
             },
-            "answerLessons": "Für jeden Lernhinweis antworten",
+            "progress": "{{processed}} von {{total}} Einträgen verarbeitet. Du kannst diese Seite verlassen und später die Ergebnisse ansehen.",
+            "identityRequired": "Bestätige deine Identität mit einem Passkey oder mit Passwort und Authenticator-Code, um diese Entscheidungen zu senden.",
+            "confirmationFailed": "Die Entscheidungen konnten nicht bestätigt werden. Lade die Seite neu und prüfe den Status vor einem erneuten Versuch.",
+            "explainCheckHint": "Begründe die entfernte Prüfung, um den Lernhinweis zu genehmigen, oder wähle ihn ab, damit er offen bleibt.",
+            "setSummary": "Entscheidungsliste",
+            "reviewer": "Prüfung durch {{name}}",
+            "hideDetails": "Details ausblenden",
+            "entry": "Eintrag",
+            "entryReference": "Eintrag {{number}}",
+            "decisionColumn": "Entscheidung",
+            "productColumn": "Produkt",
+            "riskColumn": "Risiko",
+            "resultColumn": "Ergebnis",
+            "needsOwnAnswer": "Eigene Antwort erforderlich",
+            "search": "Einträge suchen …",
             "lessonNote": "Welche Prüfung oder welchen Schritt entfernt er, und warum ist das richtig?",
             "details": "Details",
             "selected": "{{selected}} von {{total}} ausgewählt",

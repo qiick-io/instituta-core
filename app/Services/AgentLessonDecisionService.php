@@ -44,17 +44,18 @@ final readonly class AgentLessonDecisionService
     {
         $lessons = $this->visibleLessons($perimeter, $entries->where('action', ProposalActionEnum::Create));
         $evidence = $this->lessons->readableEvidence($perimeter, $lessons->values());
+        $policies = $this->lessons->reviewPolicies($lessons->filter(static fn (AgentLesson $lesson): bool => isset($evidence[$lesson->id]))->values());
         $products = $this->productNames($entries);
         $cases = $this->cases->visible($perimeter, $lessons);
 
         $drafts = [];
         foreach ($entries as $entry) {
             $lesson = $lessons->get($entry->id);
-            if ($lesson === null || ! isset($evidence[$lesson->id])) {
+            if ($lesson === null || ! isset($evidence[$lesson->id], $policies[$lesson->id])) {
                 continue;
             }
 
-            $text = $this->lessons->review($lesson, $perimeter, evidence: $evidence[$lesson->id], cases: $cases[$lesson->id] ?? []);
+            $text = $this->lessons->review($lesson, $perimeter, policy: $policies[$lesson->id], evidence: $evidence[$lesson->id], cases: $cases[$lesson->id] ?? []);
             if ($text['evidence'] === null || ! isset($text['review_hash'])) {
                 continue;
             }
