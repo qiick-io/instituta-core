@@ -12,9 +12,11 @@ use App\Enums\AgentLessonOutcomeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\GapReportKindEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\ContractRateLimitedException;
 use App\Http\Requests\Api\ReportGapRequest;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\BrainWriteGateService;
+use App\Services\Mcp\McpActingCredentialService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Mcp\Request;
@@ -40,6 +42,14 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 class InstitutaFeedbackTool extends Tool
 {
     private const string LESSON_OUTCOME = 'lesson_outcome';
+
+    private const int REPORTS_PER_WINDOW = 30;
+
+    private const int REPORT_WINDOW_SECONDS = 300;
+
+    private const int REPORTS_PER_PRINCIPAL_HOUR = 120;
+
+    private const int PRINCIPAL_WINDOW_SECONDS = 3600;
 
     public function __construct(
         private readonly HttpBrainContext $brain,
@@ -78,6 +88,27 @@ class InstitutaFeedbackTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
+        try {
+            $limiter = app(McpActingCredentialService::class);
+            $limiter->hitLimit(
+                'instituta:mcp:feedback:'.$this->brain->apiKey()->id,
+                self::REPORTS_PER_WINDOW,
+                'This credential has reached the feedback limit.',
+                self::REPORT_WINDOW_SECONDS,
+            );
+            // The same principal can connect through several API keys and OAuth grants.
+            $limiter->hitLimit(
+                'instituta:mcp:feedback-principal:'.$this->brain->perimeter()->principalId,
+                self::REPORTS_PER_PRINCIPAL_HOUR,
+                'This principal has reached the hourly feedback limit across credentials.',
+                self::PRINCIPAL_WINDOW_SECONDS,
+            );
+        } catch (ContractRateLimitedException $exception) {
+            request()->attributes->set(ContractRateLimitedException::REQUEST_ATTRIBUTE, $exception->retryAfter);
+
+            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+        }
+
         if ($request->get('kind') === self::LESSON_OUTCOME) {
             return $this->lessonOutcome($request);
         }

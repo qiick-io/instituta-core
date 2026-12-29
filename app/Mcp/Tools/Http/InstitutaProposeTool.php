@@ -14,6 +14,7 @@ use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\ContractRateLimitedException;
 use App\Exceptions\LessonDraftRateLimitedException;
 use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
@@ -79,7 +80,7 @@ class InstitutaProposeTool extends Tool
         ];
 
         return [
-            'kind' => $schema->string()->enum(['lesson'])->description('lesson submits a lesson. Send it with the fields marked Lesson only and product_id, and leave out every other field: a lesson with action, title, path or body is refused. Omit kind for ordinary proposals.'),
+            'kind' => $schema->string()->enum(['lesson'])->description('lesson submits a lesson. Send the lesson fields and product_id as described below. An optional title is accepted. Omit document fields such as action, path and body. Omit kind for ordinary proposals.'),
             'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Lesson only. The activity in which the outcome occurred.'),
             'outcome_kind' => $schema->string()->enum(AgentLessonData::OUTCOMES)->description('Lesson only. Whether the submission records a mistake or a success.'),
             'situation' => $schema->string()->description('Lesson only. Task and relevant conditions in up to 280 plain-text characters. Describe the process and omit names.'),
@@ -100,7 +101,7 @@ class InstitutaProposeTool extends Tool
                 ->items($schema->object($document))->description('Batch of native creates. Omit other arguments. An optional HTTP Idempotency-Key UUID makes the batch retryable.'),
             'action' => $schema->string()->description('create|update|delete|restore. Required for a single proposal. Not for a lesson.'),
             'stable_key' => $schema->string()->description('Stable item key. Native creates generate a key.'),
-            'title' => $schema->string()->description('Title. Required for a single proposal. Not for a lesson.'),
+            'title' => $schema->string()->description('Required for a single document proposal. Optional for a lesson, which uses a server-generated display title.'),
             'path' => $schema->string()->description('Relative path. Required for a single proposal. Not for a lesson. Native creates normalize it to lowercase.'),
             ...Arr::only($document, ['type', 'trust', 'severity', 'summary']),
             'area' => $schema->string()->description('Optional area')->nullable(),
@@ -121,7 +122,10 @@ class InstitutaProposeTool extends Tool
         return [
             'id' => $schema->string()->required(),
             'status' => $schema->string()->enum(['open', 'applied', 'rejected'])->required(),
-            'case_result' => $schema->string()->enum(['added', 'already_recorded', 'at_capacity', 'unattributed', AgentLessonDraftIntakeService::REPEAT_COUNTED])->description('Lesson only. The result of the original submission on the canonical proposal. repeat_counted: the text matches an approved lesson, and this task counts as a repeat of it.'),
+            'case_result' => $schema->string()->enum([
+                'added', 'already_recorded', 'at_capacity', 'unattributed', AgentLessonDraftIntakeService::REPEAT_COUNTED,
+                AgentLessonDraftIntakeService::JOINED_DRAFT, AgentLessonDraftIntakeService::JOINED_PUBLISHED,
+            ])->description('Lesson only. joined_draft or joined_published means the case was attached to the existing lesson in stable_key, with the canonical proposal in id. repeat_counted means the text exactly matches an approved lesson and this task counts as a repeat.'),
             'action' => $schema->string()->enum(['create', 'update', 'delete', 'restore'])->required(),
             'stable_key' => $schema->string()->required(),
             'title' => $schema->string()->required(),
@@ -248,7 +252,7 @@ class InstitutaProposeTool extends Tool
                 signal: $signal,
             );
         } catch (LessonDraftRateLimitedException $exception) {
-            request()->attributes->set(LessonDraftRateLimitedException::REQUEST_ATTRIBUTE, $exception->retryAfter);
+            request()->attributes->set(ContractRateLimitedException::REQUEST_ATTRIBUTE, $exception->retryAfter);
 
             return Response::error($exception->errorCode->mcpText($exception->getMessage()));
         } catch (ContractException $exception) {

@@ -76,8 +76,10 @@ final readonly class ReportGapAction
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Provide a one-line summary and remove hidden characters from the report.');
         }
 
-        app(McpActingCredentialService::class)->hitLimit('instituta:gap-report:'.$perimeter->principalId, self::REPORTS_PER_HOUR,
-            'This reporter has reached the gap report limit.', self::REPORT_WINDOW_SECONDS);
+        if ($surface !== 'mcp') {
+            app(McpActingCredentialService::class)->hitLimit('instituta:gap-report:'.$perimeter->principalId, self::REPORTS_PER_HOUR,
+                'This reporter has reached the gap report limit.', self::REPORT_WINDOW_SECONDS);
+        }
 
         $related = array_map(fn (array $entry, int $index): array => $this->relatedEntry($perimeter, $entry['item'], $entry['anchor'], $index), $payload->related, array_keys($payload->related));
         $apiKey?->loadMissing('principal.user');
