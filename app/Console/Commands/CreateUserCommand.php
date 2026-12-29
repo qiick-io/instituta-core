@@ -123,6 +123,7 @@ class CreateUserCommand extends Command
             [$validated['role']],
             organisation: $organisation,
             brainRole: $brainRole,
+            shouldBootstrapSuperAdmin: $validated['role'] === RoleEnum::SuperAdmin->value,
         );
 
         $this->info("Created user {$user->email} with role {$validated['role']}.");
