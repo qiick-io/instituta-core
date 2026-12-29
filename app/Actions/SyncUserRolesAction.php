@@ -14,7 +14,6 @@ use App\Services\Authorization\SuperAdminGuardService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Qiick\Access\Contracts\ActorResolverContract;
-use Qiick\Access\Groups\BootstrapInstanceSuperAdminAction;
 use Qiick\Access\Resources\SyncResourceRolesAction;
 
 /**
@@ -32,7 +31,7 @@ class SyncUserRolesAction
         private BrainGrantGovernanceService $governance,
         private ActorResolverContract $actors,
         private SuperAdminGuardService $superAdminGuard,
-        private BootstrapInstanceSuperAdminAction $bootstrapSuperAdmin,
+        private BootstrapConsoleSuperAdminAction $bootstrapSuperAdmin,
     ) {}
 
     /**

@@ -64,6 +64,19 @@ it('is a no-op when the email already exists in every environment', function ():
         ->and(Hash::check('changed-locally', $existing->password))->toBeTrue();
 });
 
+it('warns and skips a different configured email after instance super-admin bootstrap', function (): void {
+    $this->seed(DatabaseSeeder::class);
+    $existing = User::query()->sole();
+    config(['super_admin.email' => 'another-admin@example.test']);
+
+    $this->artisan('db:seed', ['--class' => CreateSuperAdminSeeder::class])
+        ->expectsOutputToContain('Skipped the initial super admin: instance super-admin setup is already complete.')
+        ->assertSuccessful();
+
+    expect(User::query()->sole()->id)->toBe($existing->id)
+        ->and(app(EffectivePermissionResolverService::class)->isSuperAdmin($existing))->toBeTrue();
+});
+
 it('skips the known default password in local and testing too', function (string $environment): void {
     app()->detectEnvironment(fn (): string => $environment);
     config(['super_admin.password' => 'password']);

@@ -42,17 +42,18 @@ it('creates the first CLI user as super-admin who can log in', function (): void
     $this->assertAuthenticatedAs($user);
 });
 
-it('rolls back CLI account creation when instance super-admin bootstrap is already complete', function (): void {
+it('refuses another CLI super-admin with a recovery message and leaves the accounts untouched', function (): void {
     $this->seed(RoleSeeder::class);
     $firstAdmin = grantInstanceSuperAdmin(User::factory()->create());
 
-    expect(fn () => $this->artisan('instituta:create-user', [
+    $this->artisan('instituta:create-user', [
         '--first-name' => 'Grace',
         '--last-name' => 'Hopper',
         '--email' => 'grace@example.com',
         '--role' => 'super-admin',
-    ])->expectsQuestion('Password', 'correct-horse-battery')->run())
-        ->toThrow(LogicException::class, 'The first instance super-admin has already been bootstrapped.');
+    ])->expectsQuestion('Password', 'correct-horse-battery')
+        ->expectsOutputToContain('Instance super-admin setup is already complete. Sign in as an existing administrator or use account recovery.')
+        ->assertExitCode(1);
 
     expect(User::query()->sole()->id)->toBe($firstAdmin->id);
 });
