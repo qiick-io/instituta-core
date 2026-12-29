@@ -34,6 +34,7 @@ use App\Notifications\GapAnsweredNotification;
 use App\Services\PersonalDataExportService;
 use App\Services\ProposalDiffService;
 use App\Services\ProposalTextScanService;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
@@ -455,6 +456,7 @@ it('confirms more than 100 archives and a reply once and reports a stale gap sep
 it('validates a linked pull request against its gap source and closes it only after the merge is synced', function (): void {
     $source = Source::factory()->for($this->organisation)->create([
         'provider' => 'github', 'remote_url' => 'https://github.com/example/knowledge.git', 'default_visibility' => 'internal',
+        'access_mode' => 'anonymous', 'local_path' => null,
     ]);
     $gap = openGap('Update the handbook');
     $payload = ['gap_ids' => [$gap->id], 'outcome' => 'linked_pr', 'gap_details' => [
@@ -470,12 +472,19 @@ it('validates a linked pull request against its gap source and closes it only af
 
     $commit = str_repeat('a', 40);
     $url = 'https://api.github.com/repos/example/knowledge/pulls/42';
-    Http::fake([$url => Http::sequence()->push(['merged' => false])->push(['merged' => true, 'merge_commit_sha' => $commit])]);
+    $hasMerged = false;
+    Http::swap(new HttpFactory);
+    Http::preventStrayRequests()->fake([$url => static function () use (&$hasMerged, $commit) {
+        return Http::response(['merged' => $hasMerged, 'merge_commit_sha' => $hasMerged ? $commit : null]);
+    }]);
     $source->forceFill(['last_synced_commit' => $commit])->save();
     $sync = app(ReconcileGapPullRequestsAction::class);
     $sync->execute($source, '', $commit);
     expect($gap->fresh()->status)->toBe(GapReportStatusEnum::Open);
+    Http::assertSentCount(1);
+    $hasMerged = true;
     $sync->execute($source, '', $commit);
+    Http::assertSentCount(2);
     expect($gap->fresh()->status)->toBe(GapReportStatusEnum::Resolved)
         ->and(Activity::query()->where('event', 'gap.linked_pr_merged')->count())->toBe(1);
 });
