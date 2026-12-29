@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\SyncPermissionsAction;
+use App\Database\StablePaginationScope;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ListQueryRequest;
 use App\Http\Resources\Admin\PermissionResource;
@@ -39,6 +40,7 @@ class PermissionController extends Controller
                     ->whereIn('roles.id', Role::query()->visibleTo($actor)->select('roles.id'))
                     ->select(['roles.id', 'roles.name'])])
                 ->orderBy('name')
+                ->tap(new StablePaginationScope)
                 ->paginate($request->perPage())
                 ->withQueryString()),
         ]);
