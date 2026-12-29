@@ -290,7 +290,11 @@ it('keeps distinct pins on cases attached to the same draft', function (): void 
 
 it('attaches a paraphrased case to an open draft and keeps distinct advice and activities separate', function (): void {
     $original = submittedDraft();
-    $near = ['occurrence_ref' => 'TICKET-2', 'what_happened' => 'The first draft omitted the eligibility condition.'];
+    $near = [
+        'occurrence_ref' => 'TICKET-2',
+        'what_happened' => 'The first draft omitted the eligibility condition.',
+        'expires_at' => now('UTC')->addDay()->format('Y-m-d\TH:i:s\Z'),
+    ];
     $headers = ['Idempotency-Key' => (string) Str::uuid7()];
     foreach (range(1, 2) as $attempt) {
         submitDraft($near, headers: $headers)
