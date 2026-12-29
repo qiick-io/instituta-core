@@ -22,6 +22,7 @@ use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Readers\BrainReader;
 use App\Brain\Support\IndexStringService;
 use App\Data\GitSourceSyncPlanData;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\QuotaMetricEnum;
 use App\Enums\SourceProviderEnum;
@@ -33,6 +34,8 @@ use App\Exceptions\SourceDatabaseBusyException;
 use App\Exceptions\SourceSyncChunkException;
 use App\Exceptions\SourceSyncSettingsChangedException;
 use App\Jobs\EmbedItemSectionJob;
+use App\Jobs\ReconcileGapPullRequestsJob;
+use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemAlias;
 use App\Models\ItemChange;
@@ -159,7 +162,6 @@ final class SourceSyncService
                     rescue(static fn () => app(EndCoveredLessonsAction::class)->execute($current->id));
                 }
 
-                return $report;
             } finally {
                 try {
                     $lock->release();
@@ -169,6 +171,16 @@ final class SourceSyncService
                     }
                 }
             }
+
+            if (! isset($report['reason']) && in_array($current->provider, [SourceProviderEnum::Github, SourceProviderEnum::Git], true)) {
+                rescue(static function () use ($current): void {
+                    if (GapReport::query()->useWritePdo()->where('resolution_source_id', $current->id)->where('status', GapReportStatusEnum::Open)->exists()) {
+                        ReconcileGapPullRequestsJob::dispatch($current->id)->afterCommit();
+                    }
+                });
+            }
+
+            return $report;
         } catch (Throwable $exception) {
             if (! $this->chunks->isConnectionLost($exception)) {
                 throw $exception;

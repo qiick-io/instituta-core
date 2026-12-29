@@ -12,8 +12,10 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\EmbedItemSectionJob;
+use App\Jobs\ReconcileGapPullRequestsJob;
 use App\Jobs\SyncSourceJob;
 use App\Models\Activity;
+use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemRevision;
@@ -26,9 +28,11 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionCommitted;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -38,6 +42,45 @@ use Symfony\Component\Finder\SplFileInfo;
 use Symfony\Component\Yaml\Yaml;
 
 require_once __DIR__.'/../Support/git-source-helpers.php';
+
+it('publishes and releases the source lock before checking linked pull requests', function (): void {
+    Queue::fake();
+    $source = Source::factory()->github()->create([
+        'remote_url' => 'https://github.com/example/knowledge.git', 'path' => null, 'access_mode' => 'anonymous',
+    ]);
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $source->organisation, RoleEnum::Owner);
+    $gap = GapReport::query()->forceCreate([
+        'organisation_id' => $source->organisation_id, 'scope_type' => 'organisation', 'scope_id' => $source->organisation_id,
+        'kind' => 'missing', 'status' => 'open', 'summary' => 'Check a linked change', 'reported_by_principal_id' => $principal->id,
+        'resolution_source_id' => $source->id, 'resolution' => ['pr_url' => 'https://github.com/example/knowledge/pull/42'],
+    ]);
+    $head = str_repeat('a', 40);
+    $mirror = fakeIncrementalGitCheckout($source, [$head => ['handbook.md' => '# The handbook']], [], $head);
+    $sync = app(SourceSyncService::class);
+    Http::swap(new HttpFactory);
+    Http::preventStrayRequests()->fake(['https://api.github.com/repos/example/knowledge/pulls/42' => function () use ($sync, $source, $head) {
+        $lock = $sync->lockFor($source->id);
+        expect($lock->get())->toBeTrue();
+        $lock->release();
+
+        return Http::response(['state' => 'closed', 'merged' => true, 'merge_commit_sha' => $head]);
+    }]);
+
+    try {
+        expect($sync->sync($source))->not->toHaveKey('reason')
+            ->and($source->fresh()->last_synced_commit)->toBe($head);
+        Http::assertNothingSent();
+        Queue::assertPushed(ReconcileGapPullRequestsJob::class);
+        $job = new ReconcileGapPullRequestsJob($source->id);
+        app()->call($job->handle(...));
+        Http::assertSentCount(1);
+        expect($gap->fresh()->status->value)->toBe('resolved');
+        app()->call($job->handle(...));
+        Http::assertSentCount(1);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
 
 it('keeps hidden Markdown out of governing context and screens individual Git paths', function (): void {
     config(['instituta.mcp.enabled' => true]);

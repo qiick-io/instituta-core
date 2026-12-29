@@ -404,9 +404,9 @@ final class ActivityEventLoggerService
     }
 
     /**
-     * A gap report was filed, dismissed or turned into a proposal (#229).
+     * A gap report was filed or a reviewer or a source sync moved it towards resolution.
      *
-     * @param  'reported'|'dismissed'|'converted'  $event
+     * @param  'reported'|'dismissed'|'converted'|'archive'|'answer_only'|'linked_pr'|'linked_pr_merged'|'linked_pr_closed'  $event
      * @param  array<string, mixed>  $properties
      */
     public function gapReport(string $event, Model $subject, ?User $causer, array $properties): void

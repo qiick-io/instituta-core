@@ -824,6 +824,9 @@
                 "title_one": "{{count}} decision waits for you",
                 "title_other": "{{count}} decisions wait for you",
                 "body": "Your agent prepared a list. Reference {{reference}}."
+            },
+            "gapAnswered": {
+                "title": "Gap reply"
             }
         },
         "emptyTitle": "You’re all caught up",
@@ -1912,8 +1915,11 @@
             "status": {
                 "open": "Open",
                 "converted": "Proposed",
-                "dismissed": "Dismissed"
-            }
+                "dismissed": "Dismissed",
+                "answered": "Answered",
+                "resolved": "Resolved"
+            },
+            "waitingForMerge": "Waiting for the pull request to merge"
         },
         "sourceItems": {
             "path": "Path",
@@ -2137,7 +2143,12 @@
                 "reported": "Gap reported",
                 "dismissed": "Gap dismissed",
                 "converted": "Gap proposed",
-                "mcp_call": "Gap tool called via MCP"
+                "mcp_call": "Gap tool called via MCP",
+                "archive": "Gap archived",
+                "answer_only": "Gap answered",
+                "linked_pr": "Pull request linked to gap",
+                "linked_pr_merged": "Gap resolved by a merged pull request",
+                "linked_pr_closed": "Closed pull request unlinked"
             },
             "action_check": {
                 "mcp_call": "Action check tool called via MCP"
@@ -2795,7 +2806,10 @@
             "decision": {
                 "approve": "Approve",
                 "reject": "Reject",
-                "dismiss": "Dismiss"
+                "dismiss": "Dismiss",
+                "archive": "Archive",
+                "answer_only": "Reply only",
+                "linked_pr": "Link pull request"
             },
             "effect": {
                 "approve_one": "Approve {{count}}",
@@ -2803,7 +2817,13 @@
                 "reject_one": "Reject {{count}}",
                 "reject_other": "Reject {{count}}",
                 "dismiss_one": "Dismiss {{count}}",
-                "dismiss_other": "Dismiss {{count}}"
+                "dismiss_other": "Dismiss {{count}}",
+                "archive_one": "Archive {{count}}",
+                "archive_other": "Archive {{count}}",
+                "answer_only_one": "Reply to {{count}}",
+                "answer_only_other": "Reply to {{count}}",
+                "linked_pr_one": "Link PRs for {{count}}",
+                "linked_pr_other": "Link PRs for {{count}}"
             },
             "result": {
                 "applied": "Done",
@@ -2956,7 +2976,17 @@
                 "api_keysAction": "Open API keys",
                 "connected_apps": "If you do not know why it was prepared, disconnect the app that prepared it.",
                 "connected_appsAction": "Open connected apps"
-            }
+            },
+            "gapReason": {
+                "obsolete": "Obsolete",
+                "duplicate": "Duplicate of {{id}}",
+                "noise": "Noise"
+            },
+            "reporterReply": "Reply to the reporter",
+            "sourcePullRequest": "Pull request in the knowledge source",
+            "reporterAudience": "Reporter audience: {{scope}} ({{visibility}})",
+            "reporterAudienceUnavailable": "The reporter’s current access is unavailable.",
+            "reporterAudienceHint": "Check that the reply only includes information this reporter can read."
         },
         "bulk": {
             "approve": "Approve",

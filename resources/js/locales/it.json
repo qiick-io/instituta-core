@@ -844,6 +844,9 @@
                 "title_other": "{{count}} decisioni ti aspettano",
                 "title_many": "{{count}} decisioni ti aspettano",
                 "body": "Il tuo agente ha preparato un elenco. Riferimento {{reference}}."
+            },
+            "gapAnswered": {
+                "title": "Risposta alla segnalazione"
             }
         },
         "emptyTitle": "Sei in pari",
@@ -1959,8 +1962,11 @@
             "status": {
                 "open": "Aperte",
                 "converted": "Proposte",
-                "dismissed": "Archiviate"
-            }
+                "dismissed": "Archiviate",
+                "answered": "Con risposta",
+                "resolved": "Risolte"
+            },
+            "waitingForMerge": "In attesa dell’integrazione della pull request"
         },
         "sourceItems": {
             "path": "Percorso",
@@ -2186,7 +2192,12 @@
                 "reported": "Lacuna segnalata",
                 "dismissed": "Lacuna archiviata",
                 "converted": "Lacuna proposta",
-                "mcp_call": "Strumento per le lacune chiamato tramite MCP"
+                "mcp_call": "Strumento per le lacune chiamato tramite MCP",
+                "archive": "Lacuna archiviata",
+                "answer_only": "Risposta alla lacuna inviata",
+                "linked_pr": "Pull request collegata alla lacuna",
+                "linked_pr_merged": "Lacuna risolta da una pull request integrata",
+                "linked_pr_closed": "Pull request chiusa scollegata"
             },
             "action_check": {
                 "mcp_call": "Strumento di verifica di un'azione chiamato tramite MCP"
@@ -2853,7 +2864,10 @@
             "decision": {
                 "approve": "Approva",
                 "reject": "Rifiuta",
-                "dismiss": "Archivia"
+                "dismiss": "Archivia",
+                "archive": "Archivia",
+                "answer_only": "Invia solo una risposta",
+                "linked_pr": "Collega pull request"
             },
             "effect": {
                 "approve_one": "Approva {{count}}",
@@ -2864,7 +2878,16 @@
                 "reject_many": "Rifiuta {{count}}",
                 "dismiss_one": "Archivia {{count}}",
                 "dismiss_other": "Archivia {{count}}",
-                "dismiss_many": "Archivia {{count}}"
+                "dismiss_many": "Archivia {{count}}",
+                "archive_one": "Archivia {{count}}",
+                "archive_many": "Archivia {{count}}",
+                "archive_other": "Archivia {{count}}",
+                "answer_only_one": "Rispondi a {{count}}",
+                "answer_only_many": "Rispondi a {{count}}",
+                "answer_only_other": "Rispondi a {{count}}",
+                "linked_pr_one": "Collega pull request per {{count}}",
+                "linked_pr_many": "Collega pull request per {{count}}",
+                "linked_pr_other": "Collega pull request per {{count}}"
             },
             "result": {
                 "applied": "Eseguita",
@@ -3018,7 +3041,17 @@
                 "api_keysAction": "Apri le chiavi API",
                 "connected_apps": "Se non sai perché è stato preparato, scollega l’app che l’ha preparato.",
                 "connected_appsAction": "Apri le app collegate"
-            }
+            },
+            "gapReason": {
+                "obsolete": "Obsoleta",
+                "duplicate": "Duplicato di {{id}}",
+                "noise": "Non pertinente"
+            },
+            "reporterReply": "Risposta a chi ha segnalato la lacuna",
+            "sourcePullRequest": "Pull request nella fonte di conoscenza",
+            "reporterAudience": "Accesso di chi ha segnalato: {{scope}} ({{visibility}})",
+            "reporterAudienceUnavailable": "L’accesso attuale di chi ha segnalato non è disponibile.",
+            "reporterAudienceHint": "Verifica che la risposta contenga solo informazioni accessibili a questa persona."
         },
         "bulk": {
             "approve": "Approva",

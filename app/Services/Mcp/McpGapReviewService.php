@@ -18,6 +18,7 @@ use App\Models\GapTriage;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Services\AgentLessonService;
 use App\Services\GapDraftPolicyService;
 use App\Services\GapGroupingService;
@@ -35,6 +36,8 @@ final readonly class McpGapReviewService
 
     private const int MAX_REPORTS = 500;
 
+    public const int MAX_GROUPED_REPORTS = 5000;
+
     private const int MAX_CANDIDATES = 5;
 
     /** Hits the creator cannot read or an agent cannot cite are dropped after the search. */
@@ -47,6 +50,7 @@ final readonly class McpGapReviewService
         private GapReportQueryService $gapReports,
         private GapGroupingService $grouping,
         private IndexedContractService $contract,
+        private int $maxGroupedReports = self::MAX_GROUPED_REPORTS,
     ) {}
 
     /**
@@ -62,8 +66,12 @@ final readonly class McpGapReviewService
     public function list(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId, ?string $cursor, int $limit): array
     {
         $productId = $this->contract->productIdForSelector($actor->keyPerimeter, $productId);
-        $newest = $this->newestVisible($actor, $kind, $productId);
-        $groups = $this->grouping->group($newest->take(self::MAX_REPORTS));
+        // shortcut: regroups visible gaps per page, persist group keys when queues routinely exceed a few thousand reports.
+        $reports = $this->newestVisible($actor, $kind, $productId, $this->maxGroupedReports);
+        if ($reports->count() > $this->maxGroupedReports) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Too many open gaps to group. Narrow the listing by kind or product_id.');
+        }
+        $groups = $this->grouping->group($reports);
 
         // Most reported first. The key of a group is stable while its reports are, so a cursor
         // can resume after the group it names even when others changed.
@@ -79,7 +87,7 @@ final readonly class McpGapReviewService
         return [
             'groups' => $this->describe($actor, $page),
             'next_cursor' => $last !== null && count($groups) > $limit ? count($last['reports']).'.'.$last['reports'][0]->id : null,
-            'has_older_reports' => $newest->count() > self::MAX_REPORTS,
+            'has_older_reports' => false,
         ];
     }
 
@@ -90,13 +98,12 @@ final readonly class McpGapReviewService
     }
 
     /**
-     * The newest reports both the key and its creator may see, and one more than the limit when
-     * older ones exist. The cap applies after both perimeters, so a report the creator cannot
-     * read neither takes a place nor shows in the overflow flag.
+     * Read bounded SQL pages under both perimeters. Listing groups all matches before ordering
+     * them. The review badge stops at one more than its count limit.
      *
      * @return Collection<int, GapReport>
      */
-    private function newestVisible(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId): Collection
+    private function newestVisible(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId, int $maximum = self::MAX_REPORTS): Collection
     {
         $visible = new Collection;
         $last = null;
@@ -104,10 +111,12 @@ final readonly class McpGapReviewService
         do {
             $page = $this->gapReports->newestOpen($actor->keyPerimeter, self::MAX_REPORTS + 1, $kind, $productId, $last);
             $last = $page->last();
-            $visible = $visible->concat($this->visibleToPerson($actor, $page));
-        } while ($page->count() > self::MAX_REPORTS && $visible->count() <= self::MAX_REPORTS);
+            foreach ($this->visibleToPerson($actor, $page) as $gap) {
+                $visible->push($gap);
+            }
+        } while ($page->count() > self::MAX_REPORTS && $visible->count() <= $maximum);
 
-        return $visible;
+        return $visible->take($maximum + 1);
     }
 
     /**
@@ -220,12 +229,15 @@ final readonly class McpGapReviewService
     private function describe(McpReviewActorData $actor, array $groups): array
     {
         $gapIds = array_merge(...array_map(static fn (array $group): array => array_column($group['reports'], 'id'), $groups));
+        $sources = array_filter(array_merge(...array_map(static fn (array $group): array => array_column($group['reports'], 'resolution_source_id'), $groups)));
+        $liveSources = $sources === [] ? [] : array_fill_keys(Source::query()->useWritePdo()->where('organisation_id', $actor->key->organisation_id)
+            ->whereKey(array_values(array_unique($sources)))->pluck('id')->all(), true);
         $triages = GapTriage::query()->useWritePdo()->whereIn('gap_report_id', $gapIds)->orderByDesc('id')->get()->toBase();
         $proposals = Proposal::query()->useWritePdo()
             ->whereKey($this->access->visibleProposalIds($actor, array_values(array_unique(array_filter($triages->map(static fn (GapTriage $triage): ?string => $triage->proposal_id)->all())))))
             ->get(['id', 'status'])->keyBy('id');
 
-        return array_map(function (array $group) use ($triages, $proposals): array {
+        return array_map(function (array $group) use ($triages, $proposals, $liveSources): array {
             $reports = $group['reports'];
             $ids = array_map(static fn (GapReport $gapReport): string => $gapReport->id, $reports);
             // A draft the caller cannot read, or that no longer exists, leaves no trace in the listing.
@@ -249,6 +261,10 @@ final readonly class McpGapReviewService
                 'maybe_related_gap_ids' => [],
                 'triage' => $triage === null ? null : $this->triage($triage, $proposals->get($triage->proposal_id ?? '')),
                 'draft_proposal_id' => $draft?->proposal_id,
+                'linked_gap_ids' => array_values(array_map(
+                    static fn (GapReport $gap): string => $gap->id,
+                    array_filter($reports, static fn (GapReport $gap): bool => isset($liveSources[$gap->resolution_source_id])),
+                )),
             ];
         }, $groups);
     }

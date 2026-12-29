@@ -42,6 +42,7 @@ type GapRow = {
     id: string;
     kind: string;
     status: string;
+    is_linked: boolean;
     summary: string;
     question: string | null;
     related: RelatedItem[];
@@ -99,7 +100,13 @@ export default function BrainGaps({
             label: t('brain.gaps.colStatus'),
             type: 'select',
             defaultValue: 'open',
-            options: ['open', 'converted', 'dismissed'].map((status) => ({
+            options: [
+                'open',
+                'converted',
+                'dismissed',
+                'answered',
+                'resolved',
+            ].map((status) => ({
                 value: status,
                 label: t(`brain.gaps.status.${status}`),
             })),
@@ -167,6 +174,11 @@ export default function BrainGaps({
                             className="text-xs text-muted-foreground"
                             text={row.original.question}
                         />
+                    ) : null}
+                    {row.original.is_linked ? (
+                        <span className="text-xs text-muted-foreground">
+                            {t('brain.gaps.waitingForMerge')}
+                        </span>
                     ) : null}
                 </div>
             ),

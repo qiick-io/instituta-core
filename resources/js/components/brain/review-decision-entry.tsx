@@ -22,6 +22,7 @@ import {
     ProposalSummary,
 } from '@/components/brain/proposal-summary';
 import type { ProposalSummaryData } from '@/components/brain/proposal-summary';
+import { ExternalLink } from '@/components/external-link';
 import {
     Accordion,
     AccordionContent,
@@ -37,7 +38,14 @@ import { formatDateTime } from '@/lib/format';
 
 /** A short change is shown at once. A high-risk one always is. */
 const MAX_OPEN_DIFF_LINES = 40;
-export const REVIEW_DECISIONS = ['approve', 'reject', 'dismiss'] as const;
+export const REVIEW_DECISIONS = [
+    'approve',
+    'reject',
+    'dismiss',
+    'archive',
+    'answer_only',
+    'linked_pr',
+] as const;
 const RISKS = ['low', 'medium', 'high'] as const;
 
 /** The name of a key and when it stopped working. */
@@ -55,7 +63,7 @@ export type ReviewDecisionEntryData = {
         | 'change_user_roles'
         | 'change_role_permissions'
         | 'shorten_retention';
-    decision: 'approve' | 'reject' | 'dismiss';
+    decision: (typeof REVIEW_DECISIONS)[number];
     note: string | null;
     is_marked_removing_check: boolean;
     result: 'applied' | 'failed' | 'unticked' | null;
@@ -65,7 +73,21 @@ export type ReviewDecisionEntryData = {
     proposer_key: ProposerKeyData | null;
     summary: ProposalSummaryData | null;
     files: { path: string; is_comparable: boolean; lines: DiffLine[] }[];
-    gap: { kind: string; summary: string; question: string | null } | null;
+    gap: {
+        kind: string;
+        summary: string;
+        question: string | null;
+        recipient?: {
+            scope_label: string;
+            visibility: 'public' | 'internal' | 'restricted';
+        } | null;
+        details?: {
+            reason?: 'obsolete' | 'duplicate' | 'noise';
+            duplicate_of?: string;
+            answer?: string;
+            pr_url?: string;
+        } | null;
+    } | null;
     lesson: LessonReview | null;
     label: string | null;
     change: AdminChangeData | null;
@@ -175,6 +197,7 @@ export function LessonAnswerFields({
 /** The full text of an entry, the agent's note and every changed line. */
 export function EntryDetails({ entry }: { entry: ReviewDecisionEntryData }) {
     const { t } = useTranslation();
+    const gapDetails = entry.gap?.details;
 
     return (
         <>
@@ -193,6 +216,37 @@ export function EntryDetails({ entry }: { entry: ReviewDecisionEntryData }) {
                 <p className="text-sm whitespace-pre-wrap text-muted-foreground">
                     {entry.gap.question}
                 </p>
+            ) : null}
+            {gapDetails?.reason ? (
+                <p className="text-sm">
+                    {t(`review.decisions.gapReason.${gapDetails.reason}`, {
+                        id: gapDetails.duplicate_of,
+                    })}
+                </p>
+            ) : null}
+            {gapDetails?.answer ? (
+                <div className="space-y-1 text-sm">
+                    <p className="text-muted-foreground">
+                        {t('review.decisions.reporterReply')}
+                    </p>
+                    <p className="text-muted-foreground">
+                        {t('review.decisions.reporterAudienceHint')}
+                    </p>
+                    <p className="wrap-anywhere">{gapDetails.answer}</p>
+                </div>
+            ) : null}
+            {gapDetails?.pr_url ? (
+                <div className="space-y-1 text-sm">
+                    <p className="text-muted-foreground">
+                        {t('review.decisions.sourcePullRequest')}
+                    </p>
+                    <ExternalLink
+                        href={gapDetails.pr_url}
+                        className="wrap-anywhere"
+                    >
+                        {gapDetails.pr_url}
+                    </ExternalLink>
+                </div>
             ) : null}
             {entry.note ? (
                 <div className="text-sm">
@@ -260,6 +314,7 @@ export function hasEntryDetails(entry: ReviewDecisionEntryData): boolean {
         entry.summary ||
         entry.lesson ||
         entry.gap?.question ||
+        entry.gap?.details ||
         entry.change ||
         entry.note,
     );
@@ -302,6 +357,21 @@ export function reviewColumns(
                             </p>
                         ) : null}
                         <p className="wrap-anywhere">{entryTitle(entry, t)}</p>
+                        {entry.gap?.details?.answer ? (
+                            <p className="text-xs text-muted-foreground">
+                                {entry.gap.recipient
+                                    ? t('review.decisions.reporterAudience', {
+                                          scope: entry.gap.recipient
+                                              .scope_label,
+                                          visibility: t(
+                                              `brain.sources.visibilities.${entry.gap.recipient.visibility}`,
+                                          ),
+                                      })
+                                    : t(
+                                          'review.decisions.reporterAudienceUnavailable',
+                                      )}
+                            </p>
+                        ) : null}
                         {entry.is_marked_removing_check ? (
                             <Badge variant="destructive">
                                 {t('review.decisions.markedRemovingCheck')}
