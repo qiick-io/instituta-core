@@ -68,7 +68,7 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **The agent never offers a review.** Its key needs **Review with your agent (MCP tools)**, and the creator of the key must still own the scope.
 
-**How many more drafts can the connection submit?** The first context answer shows the remaining drafts for the connection and its issuer in the rolling 7-day window, and how many more the issuer can keep open in the product.
+**How many more drafts can the connection submit?** The first context answer shows the remaining drafts for the connection and its issuer in the rolling 24-hour window, and how many more the issuer can keep open in the product.
 
 **The agent does not propose lessons.** Check that the key covers the product, has Brain Write, and may use the `agent-lessons` folder, and that neither lesson proposals nor the event is switched off for the product. A key for the organisation or a client also has to send the `product_id` of the product. The agent finds it in `instituta://me`, but it helps to name the product in your request. An app you connected follows the scope that was selected in the header when you approved it. You can also ask the agent to read `instituta://me`. Its `limits` say what is missing: the product, the switch or a limit that is reached.
 
