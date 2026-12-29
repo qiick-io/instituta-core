@@ -10,15 +10,20 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\ContractCall;
+use App\Models\Item;
 use App\Models\Organisation;
+use App\Models\Source;
 use App\Models\User;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 
-it('audits concurrent reads while the InnoDB usage rollup locks and updates existing calls', function (): void {
+it('audits concurrent reads while the InnoDB usage rollup locks and updates existing calls', function (bool $shouldReadExactItem): void {
     $driver = DB::getDriverName();
     if (! in_array($driver, ['mysql', 'mariadb'], true)) {
         $this->markTestSkipped('Exercises concurrent InnoDB sessions.');
+    }
+    if ($driver === 'mariadb' && ! $shouldReadExactItem) {
+        $this->markTestSkipped('MariaDB supports exact item reads and has no context search driver.');
     }
 
     useSharedLockStore();
@@ -36,6 +41,12 @@ it('audits concurrent reads while the InnoDB usage rollup locks and updates exis
         'tool_or_endpoint' => 'instituta_context',
     ]);
 
+    // MariaDB supports exact item reads. The MySQL case continues to exercise context.
+    $item = $shouldReadExactItem ? Item::factory()->for(Source::factory()->create(['organisation_id' => $organisation->id]))
+        ->create(['organisation_id' => $organisation->id]) : null;
+    $tool = $item === null ? ['name' => 'instituta_context', 'arguments' => ['q' => 'audit rollup']]
+        : ['name' => 'instituta_read', 'arguments' => ['id' => $item->id]];
+
     $rollupConnection = DB::connection();
     $isolationVariable = $driver === 'mariadb' ? 'tx_isolation' : 'transaction_isolation';
     $sessionIsolation = $rollupConnection->scalar('select @@session.'.$isolationVariable);
@@ -43,7 +54,7 @@ it('audits concurrent reads while the InnoDB usage rollup locks and updates exis
     DB::connection('concurrent_audit_read')->statement('SET SESSION innodb_lock_wait_timeout = 1');
     $concurrentCalls = 0;
     $auditTable = $rollupConnection->getQueryGrammar()->wrapTable('contract_calls');
-    DB::listen(function (QueryExecuted $query) use ($rollupConnection, $key, $driver, $auditTable, &$concurrentCalls): void {
+    DB::listen(function (QueryExecuted $query) use ($rollupConnection, $key, $tool, $item, $auditTable, &$concurrentCalls): void {
         if ($query->connection !== $rollupConnection || $rollupConnection->transactionLevel() === 0 || ! str_contains($query->sql, $auditTable)
             || ! str_contains($query->sql, ' in (')
             || (! str_ends_with($query->sql, 'for update') && ! str_starts_with($query->sql, 'update '))) {
@@ -54,15 +65,15 @@ it('audits concurrent reads while the InnoDB usage rollup locks and updates exis
         // even with a primary-key lookup. Emulate a candidate disappearing before it is locked.
         $rollupConnection->table('contract_calls')->where('id', 'ffffffff-ffff-4fff-8fff-ffffffffffff')->lockForUpdate()->first(['id']);
 
-        // MariaDB serves exact reads and scopes. Context search is supported on MySQL.
-        $tool = $driver === 'mariadb' ? 'instituta_scopes' : 'instituta_context';
         DB::setDefaultConnection('concurrent_audit_read');
 
         try {
-            $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => ++$concurrentCalls, 'method' => 'tools/call', 'params' => [
-                'name' => $tool, 'arguments' => $tool === 'instituta_context' ? ['q' => 'audit rollup'] : new stdClass,
-            ]], ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.$key])
+            $response = $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => ++$concurrentCalls, 'method' => 'tools/call', 'params' => $tool],
+                ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.$key])
                 ->assertOk()->assertJsonPath('result.isError', false);
+            if ($item !== null) {
+                $response->assertJsonPath('result.structuredContent.item.id', $item->id);
+            }
         } finally {
             DB::setDefaultConnection($rollupConnection->getName());
         }
@@ -79,4 +90,7 @@ it('audits concurrent reads while the InnoDB usage rollup locks and updates exis
     }
 
     $this->artisan('audit:verify')->assertSuccessful();
-});
+})->with([
+    'context search' => [false],
+    'exact item read' => [true],
+]);

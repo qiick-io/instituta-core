@@ -867,7 +867,6 @@ it('returns a context when a bookkeeping write fails', function (string $stateme
     $seed = seedOwnerKey();
     $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
     Exceptions::fake();
-    Log::spy();
     $connection = DB::connection();
     $prefix = $statement.' '.$connection->getQueryGrammar()->wrapTable($table).' ';
     $connection->beforeExecuting(static function (string $query, array $bindings) use ($prefix): void {
