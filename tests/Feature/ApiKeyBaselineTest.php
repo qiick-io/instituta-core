@@ -18,7 +18,6 @@ use App\Services\Authorization\BrainGrantService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
-use Qiick\ApiKeys\FailedAttemptLimiterService;
 use Spatie\Activitylog\Models\Activity;
 
 /**
@@ -299,7 +298,7 @@ it('refuses an address outside the IP allowlist', function (): void {
 });
 
 it('refuses every secret of a key from outside its IP allowlist the same way, whatever became of it', function (): void {
-    config(['api-keys.failed_attempts_per_minute' => 100]);
+    config(['api-keys.failed_attempts_per_minute' => 6]);
     $issued = baselineIssueKey();
     $firstPlain = $issued['plain'];
     $headers = static fn (string $plain): array => ['Authorization' => 'Bearer '.$plain];
@@ -325,9 +324,10 @@ it('refuses every secret of a key from outside its IP allowlist the same way, wh
     $refuseOutside($firstPlain);
     $refuseOutside($secondPlain);
 
-    expect(array_unique(array_map('json_encode', $outsideAnswers)))->toHaveCount(1)
-        // Every refusal counts as a failed attempt.
-        ->and(RateLimiter::attempts((string) app(FailedAttemptLimiterService::class)->bucketKey('127.0.0.1')))->toBe(6);
+    expect(array_unique(array_map('json_encode', $outsideAnswers)))->toHaveCount(1);
+
+    // Every refusal counts towards the limit for this address.
+    $this->getJson('/api/v1/scopes', $headers($firstPlain))->assertTooManyRequests();
 
     $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
         ->getJson('/api/v1/scopes', $headers($firstPlain))
