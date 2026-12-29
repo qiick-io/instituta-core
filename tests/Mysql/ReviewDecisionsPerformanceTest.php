@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\ConfirmReviewDecisionsAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
@@ -9,14 +10,18 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\GapReportKindEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\ReviewDecisionSetStateEnum;
+use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Proposal;
 use App\Models\ReviewDecisionEntry;
+use App\Models\ReviewDecisionSet;
 use App\Models\Source;
 use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +38,9 @@ const REVIEW_OPEN_PROPOSALS = 50_000;
 const REVIEW_READ_BUDGET_SECONDS = 4.0;
 
 const REVIEW_CONFIRM_BUDGET_SECONDS = 15.0;
+
+/** A worker job applies at most one chunk, independently of the HTTP request. */
+const REVIEW_WORKER_BUDGET_SECONDS = 15.0;
 
 /** Proving access to every open proposal of the scope read sixteen rows for each. Counting lessons passes over each once. */
 const REVIEW_CALL_BUDGET_ROWS = 2 * REVIEW_OPEN_PROPOSALS;
@@ -112,9 +120,23 @@ it('reads and confirms reviews within budget beside fifty thousand open proposal
     $costs['web risk page'] = reviewCost(fn (): TestResponse => $this->get(route('review.proposals.index', ['risk' => 'low']))->assertOk());
     $costs['confirmation page'] = reviewCost(fn (): TestResponse => $this->get($prepared['confirm_url'])->assertOk());
     $entryIds = ReviewDecisionEntry::query()->orderBy('position')->pluck('id')->all();
-    $confirm = reviewCost(fn (): TestResponse => $this->post(route('review.decisions.confirm', $prepared['decision_set_id']), ['entry_ids' => $entryIds])->assertRedirect(), 1);
+    $setId = $prepared['decision_set_id'];
+    $confirm = reviewCost(fn (): TestResponse => $this->post(route('review.decisions.confirm', $setId), ['entry_ids' => $entryIds])->assertRedirect()->assertSessionHasNoErrors(), 1);
+    Queue::assertPushed(ProcessReviewDecisionsJob::class, fn (ProcessReviewDecisionsJob $job): bool => $job->setId === $setId);
+    expect(ReviewDecisionSet::query()->findOrFail($setId)->state)->toBe(ReviewDecisionSetStateEnum::Queued)
+        ->and(ReviewDecisionEntry::query()->whereNotNull('result')->count())->toBe(0);
+
+    app()->instance('request', Request::create('/'));
+    auth()->forgetGuards();
+    $action = app(ConfirmReviewDecisionsAction::class);
+    foreach (array_chunk($entryIds, ConfirmReviewDecisionsAction::CHUNK_SIZE) as $entries) {
+        $worker = reviewCost(fn () => (new ProcessReviewDecisionsJob($setId))->handle($action), 1);
+        expect($worker['seconds'])->toBeLessThan(REVIEW_WORKER_BUDGET_SECONDS)
+            ->and(ReviewDecisionEntry::query()->whereIn('id', $entries)->where('result', 'applied')->count())->toBe(count($entries));
+    }
 
     expect(ReviewDecisionEntry::query()->where('result', 'applied')->count())->toBe(20)
+        ->and(ReviewDecisionSet::query()->findOrFail($setId)->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
         ->and($confirm['seconds'])->toBeLessThan(REVIEW_CONFIRM_BUDGET_SECONDS)
         ->and($peak)->toBeLessThan(REVIEW_MEMORY_BUDGET_BYTES);
     foreach ($costs as $name => $cost) {

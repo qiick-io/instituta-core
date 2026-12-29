@@ -45,10 +45,12 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalContentScreeningService;
 use App\Services\ReviewDecisionSetService;
 use App\Services\StepUp\InstitutaStepUpService;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Qiick\Access\AccessAuthorityLockService;
+use Throwable;
 
 /**
  * Applies a decision set after the person who created its key confirmed it (#784, #812). Every entry
@@ -62,6 +64,11 @@ use Qiick\Access\AccessAuthorityLockService;
 final readonly class ConfirmReviewDecisionsAction
 {
     public const int CHUNK_SIZE = 10;
+
+    private const int MAX_ENTRY_ATTEMPTS = 3;
+
+    /** A redelivery can reclaim the entry after the longest possible worker attempt. */
+    private const int ENTRY_LEASE_SECONDS = 180;
 
     public function __construct(
         private ReviewDecisionSetService $sets,
@@ -116,7 +123,7 @@ final readonly class ConfirmReviewDecisionsAction
             $actor = $locked->is_prepared_in_browser ? null : $this->actor($locked, $keys[$locked->api_key_id ?? ''] ?? throw $this->inactiveKey(), $person);
             $perimeter = $actor->personPerimeter ?? $this->browserPerimeter($locked, $person);
             if ($locked->purpose === ReviewDecisionPurposeEnum::Review) {
-                return $this->queue($locked, $tickedEntryIds, $lessonAnswers);
+                return $this->queue($locked, $person, $tickedEntryIds, $lessonAnswers);
             }
 
             $this->changes->assertCurrentSnapshot($locked->organisation_id, $person, array_values($locked->entries()->get()->all()));
@@ -159,7 +166,7 @@ final readonly class ConfirmReviewDecisionsAction
      * @param  list<string>  $tickedEntryIds
      * @param  array<string, LessonDecisionAnswerData>  $lessonAnswers
      */
-    private function queue(ReviewDecisionSet $set, array $tickedEntryIds, #[\SensitiveParameter] array $lessonAnswers): ReviewDecisionSet
+    private function queue(ReviewDecisionSet $set, User $person, array $tickedEntryIds, #[\SensitiveParameter] array $lessonAnswers): ReviewDecisionSet
     {
         $entries = $set->entries()->whereKey($tickedEntryIds)->get();
         if ($entries->isEmpty() || $entries->count() !== count($tickedEntryIds)) {
@@ -186,6 +193,13 @@ final readonly class ConfirmReviewDecisionsAction
         }
 
         $set->forceFill(['state' => ReviewDecisionSetStateEnum::Queued, 'confirmed_at' => now(), 'confirmation' => $confirmation])->save();
+        $event = 'review.decisions_confirmed';
+        $this->activity->logDurably('brain', $event, $event, $person, [
+            ...$this->auditContext($set),
+            'confirmed_at' => $set->confirmed_at?->toIso8601String(),
+            'selected_count' => count($confirmation),
+            'entries_count' => $set->entries_count,
+        ]);
         DB::afterCommit(static function () use ($set): void {
             rescue(static function () use ($set): void {
                 ProcessReviewDecisionsJob::dispatch($set->id);
@@ -215,7 +229,7 @@ final readonly class ConfirmReviewDecisionsAction
                 try {
                     [$actor, $perimeter] = $this->reviewer($locked, $person, $keys);
                 } catch (ContractException $exception) {
-                    $locked->entries()->reorder()->update(['result' => ReviewEntryResultEnum::Failed, 'reason' => $exception->errorCode->value]);
+                    $this->failPending($locked, $exception->errorCode->value);
                     $this->finish($locked, $person, ReviewDecisionSetStateEnum::Stale);
 
                     return;
@@ -236,7 +250,25 @@ final readonly class ConfirmReviewDecisionsAction
 
         $entries = $set->entries()->useWritePdo()->whereNull('result')->limit(self::CHUNK_SIZE)->get();
         foreach ($entries as $entry) {
-            $this->withReviewLocks($set, $entry, $this->processEntry(...));
+            $attempt = $this->reserveEntryAttempt($set, $entry);
+            if ($attempt === null) {
+                // A different delivery owns the next entry and will continue the list.
+                return false;
+            }
+            if ($attempt === false) {
+                continue;
+            }
+
+            try {
+                $this->withReviewLocks($set, $entry, function (ReviewDecisionSet $locked, User $person, array $keys, ?ReviewDecisionEntry $currentEntry) use ($attempt): void {
+                    if ($currentEntry?->processing_attempts === $attempt) {
+                        $this->processEntry($locked, $person, $keys, $currentEntry);
+                        $locked->touch();
+                    }
+                });
+            } catch (Throwable $exception) {
+                $this->releaseEntryAttempt($entry, $attempt, $exception);
+            }
         }
 
         return $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person): bool {
@@ -244,8 +276,6 @@ final readonly class ConfirmReviewDecisionsAction
                 return false;
             }
             if ($locked->entries()->whereNull('result')->exists()) {
-                $locked->touch();
-
                 return true;
             }
 
@@ -253,6 +283,96 @@ final readonly class ConfirmReviewDecisionsAction
 
             return false;
         }, shouldLockProposers: false) ?? false;
+    }
+
+    /** A non-moving set gets a final result even when the queue cannot run it. */
+    public function finishStalled(string $setId): void
+    {
+        $set = ReviewDecisionSet::query()->useWritePdo()->find($setId);
+        if ($set !== null && $set->hasStalled()) {
+            $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person): void {
+                if ($locked->hasStalled()) {
+                    $this->failPending($locked, 'processing_timed_out');
+                    $this->finish($locked, $person, ReviewDecisionSetStateEnum::Confirmed);
+                }
+            }, shouldLockProposers: false);
+        }
+    }
+
+    /**
+     * The claim commits before applying. A worker killed during publication still used one
+     * attempt. The result and publication commit together in the subsequent transaction.
+     *
+     * @return int|false|null The attempt number, false if settled, or null while another worker holds its lease.
+     */
+    private function reserveEntryAttempt(ReviewDecisionSet $set, ReviewDecisionEntry $entry): int|false|null
+    {
+        return DB::transaction(function () use ($set, $entry): int|false|null {
+            $locked = ReviewDecisionSet::query()->lockForUpdate()->find($set->id);
+            if ($locked?->state !== ReviewDecisionSetStateEnum::Processing) {
+                return false;
+            }
+
+            $current = $locked->entries()->whereNull('result')->lockForUpdate()->find($entry->id);
+            if ($current === null) {
+                return false;
+            }
+            if ($current->processing_started_at?->gt(now()->subSeconds(self::ENTRY_LEASE_SECONDS))) {
+                return null;
+            }
+            if ($current->processing_attempts >= self::MAX_ENTRY_ATTEMPTS) {
+                $locked->entries()->whereKey($current->id)->reorder()->update($this->exhaustedEntry());
+                $locked->touch();
+
+                return false;
+            }
+
+            $attempt = $current->processing_attempts + 1;
+            $locked->entries()->whereKey($current->id)->reorder()->update([
+                'processing_attempts' => $attempt,
+                'processing_started_at' => now(),
+            ]);
+
+            return $attempt;
+        });
+    }
+
+    private function releaseEntryAttempt(ReviewDecisionEntry $entry, int $attempt, Throwable $exception): void
+    {
+        $isExhausted = $attempt >= self::MAX_ENTRY_ATTEMPTS;
+        $remaining = ReviewDecisionEntry::query()->whereKey($entry->id)->whereNull('result')->where('processing_attempts', $attempt);
+        $released = $remaining->update($isExhausted ? $this->exhaustedEntry() : ['processing_started_at' => null]);
+        if ($released !== 0 && ! $isExhausted) {
+            throw $exception;
+        }
+        if ($released !== 0) {
+            ReviewDecisionSet::query()->whereKey($entry->review_decision_set_id)->where('state', ReviewDecisionSetStateEnum::Processing)->touch();
+        }
+
+        report($exception);
+    }
+
+    /** @return array{result: ReviewEntryResultEnum, reason: string, processing_started_at: null} */
+    private function exhaustedEntry(): array
+    {
+        return ['result' => ReviewEntryResultEnum::Failed, 'reason' => 'processing_attempts_exhausted', 'processing_started_at' => null];
+    }
+
+    /** A worker-only failure must leave every entry the person unticked open. */
+    private function failPending(ReviewDecisionSet $set, string $reason): void
+    {
+        $pending = $set->entries()->whereNull('result')->reorder();
+        try {
+            $selectedIds = array_keys($set->confirmation ?? []);
+            (clone $pending)->whereNotIn('id', $selectedIds)->update([
+                'result' => ReviewEntryResultEnum::Unticked,
+                'processing_started_at' => null,
+            ]);
+        } catch (DecryptException $exception) {
+            report($exception);
+        }
+
+        $pending->update(['result' => ReviewEntryResultEnum::Failed, 'reason' => $reason, 'processing_started_at' => null]);
     }
 
     /**
@@ -269,9 +389,6 @@ final readonly class ConfirmReviewDecisionsAction
         return $connection->transaction(function () use ($set, $entry, $write, $shouldLockProposers, $connection): mixed {
             AccessAuthorityLockService::acquire($connection);
             $person = User::query()->useWritePdo()->find($set->user_id);
-            if ($person === null) {
-                return null;
-            }
 
             $proposalIds = match (true) {
                 ! $shouldLockProposers => [],
@@ -279,7 +396,7 @@ final readonly class ConfirmReviewDecisionsAction
                 $entry->proposal_id === null => [],
                 default => [$entry->proposal_id],
             };
-            $keys = $this->lockCredentials($set, $person, $proposalIds);
+            $keys = $person === null ? [] : $this->lockCredentials($set, $person, $proposalIds);
             if (Organisation::query()->lockForUpdate()->find($set->organisation_id) === null) {
                 return null;
             }
@@ -287,6 +404,12 @@ final readonly class ConfirmReviewDecisionsAction
             BrainAuthorizationMemoService::advance(request());
             $locked = ReviewDecisionSet::query()->lockForUpdate()->find($set->id);
             if ($locked === null || ! $locked->isApplying()) {
+                return null;
+            }
+            if ($person === null) {
+                $this->failPending($locked, 'reviewer_unavailable');
+                $this->finish($locked, null, ReviewDecisionSetStateEnum::Confirmed);
+
                 return null;
             }
 
@@ -305,7 +428,7 @@ final readonly class ConfirmReviewDecisionsAction
 
         $confirmation = $set->confirmation ?? [];
         if (! array_key_exists($entry->id, $confirmation)) {
-            $entry->forceFill(['result' => ReviewEntryResultEnum::Unticked])->save();
+            $entry->forceFill(['result' => ReviewEntryResultEnum::Unticked, 'processing_started_at' => null])->save();
 
             return;
         }
@@ -313,7 +436,7 @@ final readonly class ConfirmReviewDecisionsAction
         try {
             [$actor, $perimeter] = $this->reviewer($set, $person, $keys);
         } catch (ContractException $exception) {
-            $entry->forceFill(['result' => ReviewEntryResultEnum::Failed, 'reason' => $exception->errorCode->value])->save();
+            $entry->forceFill(['result' => ReviewEntryResultEnum::Failed, 'reason' => $exception->errorCode->value, 'processing_started_at' => null])->save();
 
             return;
         }
@@ -321,7 +444,7 @@ final readonly class ConfirmReviewDecisionsAction
         $live = $this->actors->forRecipient($person, fn (): array => $this->sets->live($set, $perimeter, $person, [$entry->id]));
         $reason = $this->blockedReasons($actor, $live)[$entry->id] ?? null;
         if ($reason !== null && ! $reason->isProposerGone()) {
-            $entry->forceFill(['result' => ReviewEntryResultEnum::Failed, 'reason' => $reason->value])->save();
+            $entry->forceFill(['result' => ReviewEntryResultEnum::Failed, 'reason' => $reason->value, 'processing_started_at' => null])->save();
 
             return;
         }
@@ -332,7 +455,7 @@ final readonly class ConfirmReviewDecisionsAction
             $answer === null ? null : new LessonDecisionAnswerData($answer['is_removing_check'], $answer['note']),
             $set,
         ));
-        $entry->forceFill($result)->save();
+        $entry->forceFill([...$result, 'processing_started_at' => null])->save();
     }
 
     /**
@@ -350,7 +473,7 @@ final readonly class ConfirmReviewDecisionsAction
         return [$actor, $actor->personPerimeter ?? $this->browserPerimeter($set, $person)];
     }
 
-    private function finish(ReviewDecisionSet $set, User $person, ReviewDecisionSetStateEnum $state): void
+    private function finish(ReviewDecisionSet $set, ?User $person, ReviewDecisionSetStateEnum $state): void
     {
         $set->forceFill(['state' => $state, 'confirmation' => null])->save();
         $this->record($set, $person, array_values($set->entries()->where('result', ReviewEntryResultEnum::Applied)->get()->all()));
@@ -522,27 +645,38 @@ final readonly class ConfirmReviewDecisionsAction
      *
      * @param  list<ReviewDecisionEntry>  $applied
      */
-    private function record(ReviewDecisionSet $set, User $person, array $applied): void
+    private function record(ReviewDecisionSet $set, ?User $person, array $applied): void
     {
         $isAdmin = $set->purpose === ReviewDecisionPurposeEnum::Admin;
-        $event = $isAdmin ? 'admin.changes_confirmed' : 'review.decisions_confirmed';
+        $event = $isAdmin ? 'admin.changes_confirmed' : 'review.decisions_completed';
         $this->activity->logDurably('brain', $event, $event, $person, [
+            ...$this->auditContext($set),
+            'applied_count' => count($applied),
+            ...($isAdmin ? [
+                'kind' => $set->entries()->value('kind'),
+                'user_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->payload['user_id'] ?? null, $applied))),
+                'role_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?int => $entry->payload['role_id'] ?? null, $applied))),
+            ] : [
+                'failed_count' => $set->entries()->where('result', ReviewEntryResultEnum::Failed)->count(),
+                'unticked_count' => $set->entries()->where('result', ReviewEntryResultEnum::Unticked)->count(),
+            ]),
+            'proposal_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->proposal_id, $applied))),
+            'gap_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->gap_report_id, $applied))),
+        ]);
+    }
+
+    /** @return array<string, bool|string|null> */
+    private function auditContext(ReviewDecisionSet $set): array
+    {
+        return [
             'organisation_id' => $set->organisation_id,
             'scope_type' => $set->scope_type->value,
             'scope_id' => $set->scope_id,
             'decision_set_id' => $set->id,
-            // The credential of this request is the browser session. This key only prepared the list.
+            // This key prepared the list. Only the authenticated person can confirm it.
             'prepared_by' => $set->api_key_id,
             ...($set->is_prepared_in_browser ? ['is_prepared_in_browser' => true] : []),
             'outcome' => $set->state->value,
-            ...($isAdmin ? [
-                'kind' => $set->entries()->value('kind'),
-                'applied_count' => count($applied),
-                'user_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->payload['user_id'] ?? null, $applied))),
-                'role_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?int => $entry->payload['role_id'] ?? null, $applied))),
-            ] : []),
-            'proposal_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->proposal_id, $applied))),
-            'gap_ids' => array_values(array_filter(array_map(static fn (ReviewDecisionEntry $entry): ?string => $entry->gap_report_id, $applied))),
-        ]);
+        ];
     }
 }

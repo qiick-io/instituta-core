@@ -76,12 +76,13 @@ it('selects lessons and proposals and confirms them once, all selected at first'
         ->assertVisible('a[href="'.route('explorer.show', ['item' => $evidence['item_id']], absolute: false).'"]')
         // Everything starts selected, but nobody has answered for the lessons yet.
         ->assertSee('4 of 4 selected')
-        ->assertDisabled('button:has-text("Answer for each lesson")')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
         ->click('thead button[aria-label="Select all"]')
-        ->assertDisabled('button:has-text("Nothing selected")')
+        ->assertSee('0 of 4 selected')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
         ->click('thead button[aria-label="Select all"]')
         ->click('tr:has-text("Quote the order number.") button[role="checkbox"]')
-        ->assertDisabled('button:has-text("Answer for each lesson")')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
         // One answer for all lessons, and one lesson that keeps an answer of its own.
         ->click('tr:has-text("Name the deadline.") button[aria-label="Details"]')
         ->click('tr:has-text("Name the deadline.") + tr button[role="combobox"]')
@@ -92,9 +93,9 @@ it('selects lessons and proposals and confirms them once, all selected at first'
         ->wait(0.5)
         ->click('button[role="combobox"][id$="-lessons-check"]')
         ->click('[role="option"]:has-text("Removes a check or step")')
-        // The button leads to the missing explanation.
-        ->click('button:has-text("Explain the removed check")')
-        ->assertVisible('textarea[id$="-lessons-note"]:focus')
+        // The shared field stays in the summary, with confirmation disabled until it is complete.
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->assertVisible('textarea[id$="-lessons-note"]')
         ->fill('textarea[id$="-lessons-note"]', 'The form checks it now.')
         // The list of the select closes with an animation.
         ->wait(0.5)
@@ -143,7 +144,7 @@ it('opens a lesson the agent marked and leaves it out of the shared answer', fun
         ->assertSee('Untrusted evidence.')
         ->assertVisible($noteField)
         ->assertMissing('tr:has-text("Name the deadline.") + tr button[role="combobox"]')
-        ->assertDisabled('button:has-text("Answer for each lesson")')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
         ->click('[data-slot="filter-bar"] button:has-text("Filters")')
         ->click('[role="option"]:has-text("Needs its own answer")')
         ->assertDontSee('Name the deadline.')
@@ -153,7 +154,10 @@ it('opens a lesson the agent marked and leaves it out of the shared answer', fun
         ->click('button[role="combobox"][id$="-lessons-check"]')
         ->click('[role="option"]:has-text("Keeps existing checks")')
         ->wait(0.5)
-        ->assertVisible('span[title="Skip the second check."] + button:has-text("Explain the removed check")')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->assertMissing('header:has-text("Skip the second check.")')
+        ->assertMissing('header [title="Skip the second check."]')
+        ->assertMissing('header button:has-text("Explain the removed check")')
         ->assertNoAccessibilityIssues()
         ->screenshot(filename: 'review-marked-lesson-'.$scheme)
         // The shared answer does not cover the marked lesson, also when its details are closed.

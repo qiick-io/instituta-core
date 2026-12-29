@@ -51,11 +51,21 @@ final class ProcessReviewDecisionsJob implements ShouldBeUniqueUntilProcessing, 
         }
     }
 
-    /** A committed confirmation survives a lost dispatch, exhausted retry or interrupted worker. */
+    /** Recover missing dispatches and finish abandoned sets even if the queue is unavailable. */
     public static function resumeInterrupted(): void
     {
         ReviewDecisionSet::query()->useWritePdo()->whereIn('state', [ReviewDecisionSetStateEnum::Queued, ReviewDecisionSetStateEnum::Processing])
             ->where('updated_at', '<=', now()->subSeconds(self::RECOVERY_AFTER_SECONDS))
-            ->select('id')->eachById(static fn (ReviewDecisionSet $set) => self::dispatch($set->id));
+            ->select(['id', 'state', 'updated_at', 'confirmed_at'])->eachById(static function (ReviewDecisionSet $set): void {
+                rescue(static function () use ($set): void {
+                    if ($set->hasStalled()) {
+                        app(ConfirmReviewDecisionsAction::class)->finishStalled($set->id);
+
+                        return;
+                    }
+
+                    self::dispatch($set->id);
+                });
+            });
     }
 }

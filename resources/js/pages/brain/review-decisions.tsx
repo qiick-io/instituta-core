@@ -103,11 +103,10 @@ function useReviewSelection(decisionSet: Props['decisionSet']) {
     const unanswered = approvedLessons.filter(
         ({ id }) => !isLessonAnswered(answerFor(id)),
     );
-    const missingNote = unanswered.every(
-        ({ id }) => answerFor(id).isRemovingCheck,
-    )
-        ? unanswered[0]
-        : undefined;
+    const hasMissingSharedNote =
+        sharedAnswer.isRemovingCheck === true &&
+        !isLessonAnswered(sharedAnswer) &&
+        approvedLessons.some(({ id }) => !(id in ownAnswers));
     const clearFilters = (): void => {
         setSearch('');
         setFilters({});
@@ -132,22 +131,13 @@ function useReviewSelection(decisionSet: Props['decisionSet']) {
                 )),
     );
 
-    const showMissingNote = (id: string): void => {
-        const isOwn = id in ownAnswers;
-        if (isOwn) {
-            flushSync(() => {
-                if (!shown.some((entry) => entry.id === id)) {
-                    clearFilters();
-                }
-
-                setExpanded((current) =>
-                    current === true ? current : { ...current, [id]: true },
-                );
-            });
-        }
-        document
-            .getElementById(lessonNoteId(isOwn ? id : sharedAnswerId))
-            ?.focus();
+    const explainEntry = (id: string): void => {
+        flushSync(() => {
+            setExpanded((current) =>
+                current === true ? current : { ...current, [id]: true },
+            );
+        });
+        document.getElementById(lessonNoteId(id))?.focus();
     };
 
     return {
@@ -168,11 +158,11 @@ function useReviewSelection(decisionSet: Props['decisionSet']) {
         ticked,
         approvedLessons,
         unanswered,
-        missingNote,
+        hasMissingSharedNote,
         clearFilters,
         needsOwnAnswer,
         shown,
-        showMissingNote,
+        explainEntry,
     };
 }
 
@@ -267,11 +257,11 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
         ticked,
         approvedLessons,
         unanswered,
-        missingNote,
+        hasMissingSharedNote,
         clearFilters,
         needsOwnAnswer,
         shown,
-        showMissingNote,
+        explainEntry,
     } = useReviewSelection(decisionSet);
     const { error, isSubmitting, submit } = useReviewConfirmation(
         decisionSet.id,
@@ -279,18 +269,22 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
         approvedLessons,
         answerFor,
     );
-    const explanationTitleId = useId();
-    const explanationTitle =
-        missingNote && missingNote.id in ownAnswers
-            ? entryTitle(missingNote, t)
-            : null;
     const words = isAdmin
         ? 'review.decisions.admin'
         : decisionSet.is_prepared_in_browser
           ? 'review.decisions.own'
           : 'review.decisions';
+    const hasFailures =
+        !isAdmin &&
+        state === 'confirmed' &&
+        entries.some(({ result }) => result === 'failed');
     const notice =
-        problem ?? (state === 'waiting' || isApplying ? null : state);
+        problem ??
+        (state === 'waiting' || isApplying
+            ? null
+            : hasFailures
+              ? 'completed_with_failures'
+              : state);
     const effect = isAdmin
         ? t('review.decisions.admin.effect', { count: ticked.length })
         : new Intl.ListFormat(i18n.language).format(
@@ -312,45 +306,19 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
             ]}
             headerActions={
                 canConfirm ? (
-                    <div className="flex items-center gap-2">
-                        {explanationTitle ? (
-                            <span
-                                id={explanationTitleId}
-                                title={explanationTitle}
-                                className="max-w-40 truncate text-sm max-md:sr-only"
-                            >
-                                {explanationTitle}
-                            </span>
-                        ) : null}
-                        <Button
-                            type="button"
-                            aria-describedby={
-                                explanationTitle
-                                    ? explanationTitleId
-                                    : undefined
-                            }
-                            disabled={
-                                isSubmitting ||
-                                ticked.length === 0 ||
-                                (unanswered.length > 0 && !missingNote)
-                            }
-                            onClick={() =>
-                                missingNote
-                                    ? showMissingNote(missingNote.id)
-                                    : submit()
-                            }
-                        >
-                            {ticked.length === 0
-                                ? t('review.decisions.nothingSelected')
-                                : unanswered.length === 0
-                                  ? effect
-                                  : t(
-                                        missingNote
-                                            ? 'review.decisions.explainCheck'
-                                            : 'review.decisions.answerLessons',
-                                    )}
-                        </Button>
-                    </div>
+                    <Button
+                        type="button"
+                        disabled={
+                            isSubmitting ||
+                            ticked.length === 0 ||
+                            unanswered.length > 0
+                        }
+                        onClick={submit}
+                    >
+                        {ticked.length === 0 || unanswered.length > 0
+                            ? t(`${words}.title`)
+                            : effect}
+                    </Button>
                 ) : undefined
             }
         >
@@ -394,12 +362,10 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
                                 </p>
                             </div>
                         ) : null}
-                        {canConfirm &&
-                        missingNote &&
-                        !(missingNote.id in ownAnswers) ? (
-                            <p className="text-sm text-muted-foreground">
+                        {canConfirm && hasMissingSharedNote ? (
+                            <FieldError>
                                 {t('review.decisions.explainCheckHint')}
-                            </p>
+                            </FieldError>
                         ) : null}
                         {isApplying ? (
                             <p role="status" className="text-sm">
@@ -462,7 +428,7 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
                                 Boolean(selection[entry.id]) &&
                                 needsOwnAnswer(entry) &&
                                 ownAnswers[entry.id].isRemovingCheck === true,
-                            showMissingNote,
+                            explainEntry,
                         )}
                         data={shown}
                         getRowId={({ id }) => id}

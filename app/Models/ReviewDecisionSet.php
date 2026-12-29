@@ -37,6 +37,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $confirmed_at
  * @property array<string, array{is_removing_check: bool, note: string|null}|null>|null $confirmation Selected entry IDs and their optional lesson answers.
  * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  */
 #[Hidden(['confirmation'])]
 final class ReviewDecisionSet extends Model
@@ -48,6 +49,8 @@ final class ReviewDecisionSet extends Model
     private const int REFERENCE_LENGTH = 4;
 
     private const int RETENTION_DAYS = 30;
+
+    private const int PROCESSING_INACTIVITY_HOURS = 24;
 
     /** @var array<string, mixed> */
     protected $attributes = ['purpose' => ReviewDecisionPurposeEnum::Review->value, 'is_prepared_in_browser' => false];
@@ -105,6 +108,13 @@ final class ReviewDecisionSet extends Model
     public function isApplying(): bool
     {
         return in_array($this->state, [ReviewDecisionSetStateEnum::Queued, ReviewDecisionSetStateEnum::Processing], true);
+    }
+
+    /** A link can expire while its confirmed work is still progressing. */
+    public function hasStalled(): bool
+    {
+        return $this->isApplying()
+            && ($this->updated_at ?? $this->confirmed_at)?->lte(now()->subHours(self::PROCESSING_INACTIVITY_HOURS)) === true;
     }
 
     /** @return Builder<static> */

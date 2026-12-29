@@ -378,13 +378,14 @@ it('confirms a mixed set once and leaves unticked entries open', function (): vo
     $result = gapTool('instituta_reviews', ['decision_set_id' => $set->id])['decision_set'];
     expect($result['state'])->toBe('confirmed')->and(array_column($result['entries'], 'result'))->toBe(['applied', 'applied', 'applied', 'unticked']);
 
-    $entry = Activity::query()->where('event', 'review.decisions_confirmed')->sole();
+    $entry = Activity::query()->where('event', 'review.decisions_completed')->sole();
     expect($entry->causer_id)->toEqual($this->owner->id)
         ->and($entry->properties)->toMatchArray(['prepared_by' => $set->api_key_id, 'decision_set_id' => $set->id, 'outcome' => 'confirmed', 'proposal_ids' => [$approved->id, $rejected->id], 'gap_ids' => [$gap->id]]);
 
     // Confirming again applies nothing more.
     confirmSet($set->id, $entryIds)->assertRedirect(route('review.decisions.show', $set));
     expect($kept->fresh()->status)->toBe(ProposalStatusEnum::Open)
+        ->and(Activity::query()->where('event', 'review.decisions_completed')->count())->toBe(1)
         ->and(Activity::query()->where('event', 'review.decisions_confirmed')->count())->toBe(1);
     $this->get(route('review.decisions.show', $set))->assertInertia(fn (Assert $page) => $page
         ->where('decisionSet.state', 'confirmed')->where('decisionSet.entries.0.result', 'applied')->where('decisionSet.entries.0.label', 'faq/refunds.md')

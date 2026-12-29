@@ -119,6 +119,7 @@ final class FilterableActivityEventsService
             'prune',
             'restored',
             'review.decisions_cancelled',
+            'review.decisions_completed',
             'review.decisions_confirmed',
             'review.decisions_notified',
             'review.mcp_call',

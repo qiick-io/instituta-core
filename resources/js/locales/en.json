@@ -2208,6 +2208,7 @@
             "prune": "Expired access removed",
             "review": {
                 "decisions_cancelled": "Review decisions cancelled",
+                "decisions_completed": "Review decision processing completed",
                 "decisions_confirmed": "Review decisions confirmed",
                 "decisions_notified": "Review decision notification sent",
                 "mcp_call": "Review tool called via MCP"
@@ -2246,6 +2247,7 @@
             "identity_confirmation": "An identity confirmation event was recorded.",
             "review": {
                 "mcp_call": "A review tool was called through MCP.",
+                "decisions_completed": "The worker finished applying the confirmed review decisions.",
                 "decisions_confirmed": "The prepared review decisions were confirmed.",
                 "decisions_notified": "A notification was sent for the prepared review decisions.",
                 "decisions_cancelled": "The prepared review decisions were cancelled."
@@ -2777,7 +2779,6 @@
             "closedDescription": "Decisions prepared by your agent.",
             "preparedWith": "Prepared with the key {{key}}",
             "expiresAt": "Confirm before {{time}}",
-            "nothingSelected": "Nothing selected",
             "proposerKey": "Key: {{key}}.",
             "proposerKeySince": "Key: {{key}}, {{time}}.",
             "agentNote": "Note prepared by the agent",
@@ -2820,6 +2821,7 @@
             },
             "notice": {
                 "confirmed": "Your decisions were applied. Entries marked as not applied or left open still wait for review.",
+                "completed_with_failures": "Review processing finished with failures. See the affected entries for their results and reasons.",
                 "expired": "This link expired and nothing was applied. Ask your agent to prepare the decisions again.",
                 "stale": "Something changed after these decisions were prepared, so nothing was applied. Ask your agent to prepare them again.",
                 "changed": "A change below is no longer the one you chose. Check the marked entries, then ask your agent to prepare the decisions again.",
@@ -2829,6 +2831,9 @@
                 "cancelled": "You stopped this list and nothing was applied."
             },
             "reason": {
+                "processing_attempts_exhausted": "This entry could not be applied after three attempts.",
+                "processing_timed_out": "Processing stopped after a full day without progress.",
+                "reviewer_unavailable": "The reviewer is no longer available.",
                 "changed": "Changed, decided or removed since you chose it.",
                 "four_eyes": "Your own key proposed this. Another person must decide it.",
                 "permission": "You may not decide this proposal.",
@@ -2935,7 +2940,6 @@
             "resultColumn": "Result",
             "needsOwnAnswer": "Needs its own answer",
             "search": "Search entries…",
-            "answerLessons": "Answer for each lesson",
             "lessonNote": "Which check or step does it remove, and why is that right?",
             "details": "Details",
             "selected": "{{selected}} of {{total}} selected",
