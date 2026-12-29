@@ -140,7 +140,7 @@ Route::middleware(['auth', 'verified'])->whereUuid([
     Route::get('tables/{item}/{table}', [TablesController::class, 'show'])->name('tables.show');
 
     // What waits for a person: proposed changes and reported gaps.
-    Route::redirect('review', 'review/proposals')->name('review.index');
+    Route::get('review', fn (Request $request) => to_route('review.proposals.index', $request->query()))->name('review.index');
     Route::get('review/proposals', [ProposalsController::class, 'index'])->name('review.proposals.index');
     Route::post('review/proposals', [ProposalsController::class, 'store'])->name('review.proposals.store');
     Route::post('review/proposals/documents', DocumentUploadController::class)
@@ -164,7 +164,7 @@ Route::middleware(['auth', 'verified'])->whereUuid([
     Route::post('review/decisions/{decisionSet}/cancel', [ReviewDecisionsController::class, 'cancel'])->name('review.decisions.cancel');
     Route::post('review/proposals/{proposal}/lesson-ending', EndAgentLessonController::class)
         ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.end');
-    Route::get('review/gaps', [GapsController::class, 'index'])->name('review.gaps.index');
+    Route::get('review/gaps', [ProposalsController::class, 'index'])->name('review.gaps.index');
     Route::delete('review/gaps/{gap}', [GapsController::class, 'destroy'])->name('review.gaps.destroy');
 
     // Brain settings: the repositories the brain reads and the API keys agents use.

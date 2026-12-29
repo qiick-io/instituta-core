@@ -34,6 +34,7 @@ declare module '@inertiajs/core' {
             /** What waits for review in the session scope (#255); deferred until the client asks. */
             review?: {
                 open_proposals: number;
+                open_lessons: number;
                 open_gaps: number;
             };
             projectAppearance: ProjectAppearance;

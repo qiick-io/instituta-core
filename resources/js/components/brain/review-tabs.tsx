@@ -1,17 +1,32 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useReviewViews } from '@/hooks/use-review-views';
+import type { ReviewKind } from '@/hooks/use-review-views';
+import { formatNumber } from '@/lib/format';
 
-/**
- * The views of Review (#255) as line tabs under the header (app-ui `docs/page.md`, "Views: tabs
- * under the header"): proposed changes and reported gaps, each with its own URL and its open
- * count. The page has no TabsContent, so each trigger drops Radix's `aria-controls`.
- */
-export function ReviewTabs({ view }: { view: 'proposals' | 'gaps' }) {
+/** URL-backed line tabs under the page header (app-ui's page pattern). */
+export function ReviewTabs({ view }: { view: ReviewKind }) {
     const { t } = useTranslation();
-    const views = useReviewViews();
+    const {
+        url,
+        props: { review },
+    } = usePage();
+    const query = new URLSearchParams(url.split('?')[1]);
+    // Each view starts at its first row. Other filters follow the user between views.
+    for (const key of ['kind', 'type', 'page', 'cursor', 'lesson_cursor']) {
+        query.delete(key);
+    }
+    const views = useReviewViews(Object.fromEntries(query));
+
+    useEffect(() => {
+        // Deferred counts can widen the tabs after the visit has restored focus.
+        document
+            .querySelector('[data-review-tabs] [aria-selected="true"]:focus')
+            ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }, [review]);
 
     return (
         <Tabs
@@ -19,23 +34,45 @@ export function ReviewTabs({ view }: { view: 'proposals' | 'gaps' }) {
             activationMode="manual"
             className="overflow-x-auto border-b px-4"
         >
-            <TabsList variant="line" aria-label={t('review.tabs.label')}>
+            <TabsList
+                data-review-tabs
+                variant="line"
+                aria-label={t('review.tabs.label')}
+            >
                 {views.map((tab) => (
                     <TabsTrigger
                         key={tab.value}
                         value={tab.value}
                         asChild
                         aria-controls={undefined}
+                        className="scroll-mx-1"
                     >
-                        <Link href={tab.href}>
+                        <Link
+                            href={tab.href}
+                            preserveScroll
+                            onSuccess={() => {
+                                // The visit can remount the tab list. Focus the selected tab in the new page.
+                                window.requestAnimationFrame(() => {
+                                    const activeTab =
+                                        document.querySelector<HTMLElement>(
+                                            '[data-review-tabs] [aria-selected="true"]',
+                                        );
+                                    activeTab?.scrollIntoView({
+                                        block: 'nearest',
+                                        inline: 'nearest',
+                                    });
+                                    activeTab?.focus({ preventScroll: true });
+                                });
+                            }}
+                        >
                             <tab.icon />
                             {tab.label}
-                            {tab.count > 0 ? (
+                            {tab.count !== undefined ? (
                                 <Badge
                                     variant="secondary"
                                     className="min-w-5 rounded-full px-1.5 tabular-nums"
                                 >
-                                    {tab.count}
+                                    {formatNumber(tab.count)}
                                 </Badge>
                             ) : null}
                         </Link>

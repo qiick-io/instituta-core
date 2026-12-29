@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Brain;
 
 use App\Data\AgentLessonQueueFiltersData;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalRiskEnum;
 use App\Enums\ProposalStatusEnum;
 use Illuminate\Foundation\Http\FormRequest;
@@ -34,7 +35,28 @@ final class IndexBrainProposalsRequest extends FormRequest
             ...AgentLessonQueueFiltersData::rules(),
             'lesson_cursor' => ['nullable', 'string', 'max:2048'],
             'type' => ['nullable', 'string', 'max:32'],
+            'kind' => ['nullable', 'string', 'max:32'],
         ];
+    }
+
+    /** @return 'all'|'proposal'|'lesson'|'gap' */
+    public function reviewKind(): string
+    {
+        if ($this->routeIs('review.gaps.index')) {
+            return 'gap';
+        }
+
+        return match ($this->string('kind')->toString()) {
+            'all' => 'all',
+            'proposal' => 'proposal',
+            'lesson' => 'lesson',
+            'gap' => 'gap',
+            default => match ($this->string('type')->toString()) {
+                'lesson' => 'lesson',
+                'change' => 'proposal',
+                default => 'all',
+            },
+        };
     }
 
     /**
@@ -54,9 +76,23 @@ final class IndexBrainProposalsRequest extends FormRequest
     /** True for lessons only, false for everything else, null for both. */
     public function lessonFilter(): ?bool
     {
-        return match ($this->string('type')->toString()) {
+        return match ($this->reviewKind()) {
             'lesson' => true,
-            'change' => false,
+            'proposal' => false,
+            default => null,
+        };
+    }
+
+    public function gapStatusFilter(): ?GapReportStatusEnum
+    {
+        $status = $this->string('status')->toString();
+
+        return match ($this->reviewKind()) {
+            'gap' => GapReportStatusEnum::tryFrom($status) ?? GapReportStatusEnum::Open,
+            'all' => match ($status) {
+                'accepted', 'rejected' => null,
+                default => GapReportStatusEnum::tryFrom($status) ?? GapReportStatusEnum::Open,
+            },
             default => null,
         };
     }

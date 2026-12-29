@@ -22,15 +22,18 @@ it('keeps the status chip on an empty status and goes back to open', function ()
         // No results: the bar stays enabled (app-ui docs/list-page.md, "Empty list").
         ->assertSee('No results for these filters')
         ->assertPresent('[data-slot="filter-bar"]')
-        ->assertAttributeMissing('input[aria-label="Search proposals…"]', 'aria-disabled')
+        ->assertAttributeMissing('input[aria-label="Search review items…"]', 'aria-disabled')
         ->assertPresent('[role="group"][aria-label="Active filters"]')
         ->assertSee('Accepted')
         ->assertNotPresent('[aria-label="Accepted"][data-state="on"]')
         ->press('Clear all filters')
         // No proposal at all (first use): the same bar stays in place, disabled.
-        ->assertSee('No proposals in this filter')
+        ->assertSee('No review items')
         ->assertPresent('[data-slot="filter-bar"]')
-        ->assertAttribute('input[aria-label="Search proposals…"]', 'aria-disabled', 'true')
+        ->assertAttribute('input[aria-label="Search review items…"]', 'aria-disabled', 'true')
         ->assertQueryStringMissing('status')
+        ->click('[role="tab"]:has-text("Lessons")')
+        ->assertSee('No lesson drafts')
+        ->assertPresent('input[placeholder="Search lessons…"]')
         ->assertNoJavaScriptErrors();
 });

@@ -2068,6 +2068,9 @@
             "newNoteDescription": "La nota viene salvata nell’archivio nativo di {{destination}}, secondo la sua regola di pubblicazione.",
             "evidenceOnly": "Markdown. I titoli diventano sezioni che gli agenti possono citare. Gli agenti usano la nota solo come evidenza finché chi ha il permesso sulla fiducia non la cambia.",
             "save": "Salva nota"
+        },
+        "lessons": {
+            "searchPlaceholder": "Cerca lezioni…"
         }
     },
     "activity": {
@@ -2444,8 +2447,8 @@
             "filteredDescription": "Prova un’altra ricerca o cancella i filtri."
         },
         "gaps": {
-            "title": "Nessuna lacuna segnalata",
-            "description": "Qui gli agenti segnalano cosa manca o si contraddice nel cervello."
+            "title": "Nessuna lacuna da esaminare",
+            "description": "Qui compariranno le lacune segnalate in questo ambito."
         },
         "groups": {
             "title": "Nessun gruppo ancora",
@@ -2459,6 +2462,14 @@
             "title": "Nessun utente",
             "description": "Crea un utente per concedergli accesso a Instituta.",
             "cta": "Crea utente"
+        },
+        "review": {
+            "title": "Nessun elemento da esaminare",
+            "description": "Qui compariranno i nuovi elementi da esaminare."
+        },
+        "lessons": {
+            "title": "Nessuna bozza di lezione",
+            "description": "Qui compariranno le bozze di lezione inviate per la revisione."
         }
     },
     "errors": {
@@ -2837,11 +2848,17 @@
         "title": "Revisione",
         "tabs": {
             "label": "Viste della revisione",
+            "all": "Tutte",
             "proposals": "Proposte",
+            "lessons": "Lezioni",
             "gaps": "Lacune"
         },
+        "allDescription": "Esamina le proposte, le bozze di lezione e le lacune segnalate in questo ambito.",
         "proposalsDescription": "Modifiche inviate da agenti e persone. Le modifiche all’archivio nativo seguono la regola di pubblicazione dell’ambito. Le proposte per il repository richiedono una revisione sul web prima della creazione di un commit o di una pull request.",
-        "gapsDescription": "Ciò che gli agenti hanno trovato mancante, contraddittorio, poco chiaro o superato nel cervello. Trasforma una lacuna in proposta, oppure archiviala.",
+        "lessonsDescription": "Esamina le bozze di lezione prima che gli agenti possano richiamarle.",
+        "gapsDescription": "Esamina le lacune segnalate e decidi se trasformarle in proposte o archiviarle.",
+        "searchPlaceholder": "Cerca elementi da esaminare…",
+        "riskHidesGaps": "Il filtro per rischio nasconde le lacune.",
         "decisions": {
             "title": "Conferma le decisioni",
             "description": "Il tuo agente ha preparato queste decisioni in base alle tue scelte. Controlla ogni modifica come la descrive Instituta, togli la spunta a ciò che non vuoi e conferma una sola volta con la passkey, oppure con password e codice di autenticazione.",
