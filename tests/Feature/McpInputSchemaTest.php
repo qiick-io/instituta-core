@@ -65,7 +65,8 @@ it('checks every field that a lesson accepts', function (): void {
     expect(array_diff($lessonFields, array_keys($properties)))->toBe([]);
 
     // A lesson refuses the fields that every other single proposal requires, so their descriptions say so.
-    foreach (['action', 'title', 'path'] as $field) {
+    foreach (['action', 'path'] as $field) {
         expect($lessonFields)->not->toContain($field)->and($properties[$field]['description'])->toContain('Not for a lesson');
     }
+    expect($lessonFields)->toContain('title')->and($properties['title']['description'])->toContain('Optional for a lesson');
 });

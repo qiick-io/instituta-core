@@ -145,6 +145,8 @@ final readonly class AgentLessonData
     {
         $rules = [
             'kind' => ['required', Rule::in(['lesson'])],
+            // The shared MCP input accepts a title. Lesson receipts use the server-generated title.
+            'title' => ['sometimes', 'string'],
             'activity_type' => ['required', Rule::in(self::ACTIVITIES)],
             'outcome_kind' => ['required', Rule::in(self::OUTCOMES)],
             'situation' => ['required', 'string', 'max:'.self::MAX_CHARACTERS],
@@ -161,8 +163,12 @@ final readonly class AgentLessonData
         ];
         $validator = Validator::make($input, $rules);
         $allowed = array_filter(array_keys($rules), static fn (string $field): bool => ! str_contains($field, '.'));
-        if (array_diff(array_keys($input), $allowed) !== []) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'A lesson accepts only these fields: '.implode(', ', [...$allowed, 'product_id', 'signal', 'occurrence_ref', 'session']).'.');
+        $unexpected = array_diff(array_keys($input), $allowed);
+        if ($unexpected !== []) {
+            $documentFields = array_intersect(['action', 'stable_key', 'path', 'type', 'trust', 'severity', 'summary', 'area', 'body', 'source_id', 'target', 'documents', 'base_revision_id', 'restore_revision_id', 'base_content_hash', 'section_anchor', 'frontmatter', 'base_section_hash'], $unexpected);
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, $documentFields === []
+                ? 'Remove unrecognised fields. A lesson accepts only these fields: '.implode(', ', [...$allowed, 'product_id', 'signal', 'occurrence_ref', 'session']).'.'
+                : 'Remove '.implode(', ', $documentFields).' from a lesson submission.');
         }
         if ($validator->fails()) {
             // Only rules and field names reach the message, never the submitted text.
@@ -171,6 +177,7 @@ final readonly class AgentLessonData
                 'activity_type' => ' Use one of: '.implode(', ', self::ACTIVITIES).'.',
                 'outcome_kind' => ' Use one of: '.implode(', ', self::OUTCOMES).'.',
                 'expires_at' => ' Use UTC with whole seconds and a trailing Z, at most '.self::MAX_DAYS.' days ahead.',
+                'title' => ' Send a string or omit title for a lesson.',
                 default => '',
             });
         }

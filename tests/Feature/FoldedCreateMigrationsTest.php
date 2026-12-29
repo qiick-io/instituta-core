@@ -43,6 +43,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_27_120000_add_materialised_content_hash_to_proposals.php',
         '2026_12_27_130000_add_upload_intake_columns.php',
         '2026_12_27_220000_add_audit_chain_evidence.php',
+        '2026_12_29_120000_add_agent_lesson_follow_up_cases.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -60,6 +61,7 @@ it('creates folded columns on a fresh migrate', function (): void {
     ]))->toBeTrue();
 
     expect(Schema::hasColumn('agent_conversation_contexts', 'metadata'))->toBeTrue();
+    expect(Schema::hasColumn('agent_lesson_occurrences', 'is_follow_up'))->toBeTrue();
     foreach (['sources', 'items', 'item_revisions', 'item_changes', 'item_aliases'] as $table) {
         expect(Schema::hasColumn($table, 'personal_data_consent_id'))->toBeTrue();
     }

@@ -116,7 +116,8 @@ final readonly class AgentLessonCaseService
             $this->bindSession($lessonId, $session, $taskItemId);
         }
         if ($outcome !== AgentLessonOutcomeEnum::NewMistake
-            && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId)->sharedLock()->exists()) {
+            && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId)
+                ->where('is_follow_up', false)->sharedLock()->exists()) {
             return false;
         }
         // One task cannot both repeat the mistake and avoid it. The mistake wins, whichever report comes first.
@@ -152,7 +153,8 @@ final readonly class AgentLessonCaseService
         $isCounted = DB::table('agent_lesson_session_records')->where('lesson_id', $lessonId)->whereIn('session_key', $keys)->sharedLock()->exists()
             || DB::table('agent_lesson_outcomes')->where('lesson_id', $lessonId)->where('agent_session_id', $session)->sharedLock()->exists()
             || ($outcome !== AgentLessonOutcomeEnum::NewMistake
-                && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('agent_session_id', $session)->sharedLock()->exists());
+                && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('agent_session_id', $session)
+                    ->where('is_follow_up', false)->sharedLock()->exists());
         if ($isCounted) {
             return false;
         }

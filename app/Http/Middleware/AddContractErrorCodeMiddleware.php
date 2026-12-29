@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Enums\ContractErrorCodeEnum;
-use App\Exceptions\LessonDraftRateLimitedException;
+use App\Exceptions\ContractRateLimitedException;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +26,7 @@ final class AddContractErrorCodeMiddleware
     {
         $response = $next($request);
 
-        $retryAfter = $request->attributes->get(LessonDraftRateLimitedException::REQUEST_ATTRIBUTE);
+        $retryAfter = $request->attributes->get(ContractRateLimitedException::REQUEST_ATTRIBUTE);
         if ($request->is('mcp') && is_int($retryAfter)) {
             $response->setStatusCode(429);
             $response->headers->set('Retry-After', (string) $retryAfter);

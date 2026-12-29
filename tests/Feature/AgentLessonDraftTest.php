@@ -241,6 +241,14 @@ it('screens signal drafts and never publishes them, even with a publishing key i
     expect(Item::query()->where('path', 'like', 'agent-lessons/%')->count())->toBe(0);
 });
 
+it('accepts a lesson title on the first call and identifies fields to fix', function (): void {
+    submitDraft(['title' => ['Return reply']])->assertSee('Send a string or omit title for a lesson.', false);
+    submitDraft(['title' => 'Return reply', 'path' => 'reply.md'])->assertSee('Remove path from a lesson submission.', false);
+    submitDraft(['title' => 'Return reply'])->assertJsonPath('result.structuredContent.status', 'open')
+        ->assertJsonPath('result.structuredContent.title', AgentLessonService::TITLE);
+    $this->assertDatabaseCount('proposals', 1);
+});
+
 it('counts one task once and one more task as a second occurrence of the same draft', function (): void {
     $first = submittedDraft();
     // Another worker on the same task with its own key and a different reference.
@@ -263,7 +271,7 @@ it('counts one task once and one more task as a second occurrence of the same dr
     $this->assertDatabaseEmpty('agent_lesson_outcomes');
 });
 
-it('keeps distinct pins on their cases and leaves near matches separate', function (): void {
+it('keeps distinct pins on cases attached to the same draft', function (): void {
     submitDraft(['evidence' => []])->assertJsonPath('result.isError', true)->assertSee('[validation_failed]', false);
     $original = submittedDraft();
     $source = Source::query()->where('product_id', $this->product->id)->sole();
@@ -278,9 +286,50 @@ it('keeps distinct pins on their cases and leaves near matches separate', functi
     $case = DB::table('agent_lesson_occurrences')->where('lesson_id', $original->id)->where('is_origin', false)->sole();
     expect(json_decode($case->evidence, true))->toBe([$secondPin, $thirdPin])->and($case->signal)->toBe('failed_test');
     expect($original->refresh()->evidence)->not->toBe([$secondPin, $thirdPin]);
+});
 
-    $nearMatch = submittedDraft(['what_happened' => 'The draft omitted the eligibility condition!']);
-    expect($nearMatch->id)->not->toBe($original->id)->and($nearMatch->content_signature)->toBe($original->content_signature);
+it('attaches a paraphrased case to an open draft and keeps distinct advice and activities separate', function (): void {
+    $original = submittedDraft();
+    $near = ['occurrence_ref' => 'TICKET-2', 'what_happened' => 'The first draft omitted the eligibility condition.'];
+    $headers = ['Idempotency-Key' => (string) Str::uuid7()];
+    foreach (range(1, 2) as $attempt) {
+        submitDraft($near, headers: $headers)
+            ->assertJsonPath('result.structuredContent.id', $original->proposal_id)
+            ->assertJsonPath('result.structuredContent.stable_key', $original->id)
+            ->assertJsonPath('result.structuredContent.case_result', 'joined_draft')
+            ->assertJsonPath('result.structuredContent.status', 'open');
+    }
+    $this->assertDatabaseCount('agent_lesson_occurrences', 2);
+    $this->assertDatabaseCount('proposals', 1);
+
+    foreach ([
+        ['what_happened' => 'The first draft did not omit the eligibility condition.'],
+        ['takeaway' => 'Leave out the eligibility condition from the current article.'],
+        ['activity_type' => 'writing'],
+    ] as $difference) {
+        expect(submittedDraft([...$near, ...$difference])->id)->not->toBe($original->id);
+    }
+    expect($original->refresh()->what_happened)->toBe('The draft omitted the eligibility condition.');
+});
+
+it('attaches a near match to a published lesson without recording a repeat or changing the approval', function (): void {
+    $original = submittedDraft();
+    draftReviewSession();
+    decideDraft($original);
+    $approval = $original->refresh()->approval_fingerprint;
+    $near = ['occurrence_ref' => 'TICKET-2', 'what_happened' => 'The first draft omitted the eligibility condition.'];
+
+    submitDraft($near)
+        ->assertJsonPath('result.structuredContent.id', $original->proposal_id)
+        ->assertJsonPath('result.structuredContent.stable_key', $original->id)
+        ->assertJsonPath('result.structuredContent.case_result', 'joined_published')
+        ->assertJsonPath('result.structuredContent.status', 'applied');
+    submitDraft($near)->assertJsonPath('result.structuredContent.case_result', 'already_recorded');
+    $this->assertDatabaseHas('agent_lesson_occurrences', ['lesson_id' => $original->id, 'is_follow_up' => true, 'counted_on' => null]);
+    $this->assertDatabaseCount('agent_lesson_occurrences', 2);
+    $this->assertDatabaseCount('proposals', 1);
+    $this->assertDatabaseEmpty('agent_lesson_outcomes');
+    expect($original->refresh()->approval_fingerprint)->toBe($approval);
 });
 
 it('resumes the legacy draft backfill and preserves both the old proposal ID and the original case pins', function (): void {
