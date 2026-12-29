@@ -17,7 +17,9 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Pagination\Cursor;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection as SupportCollection;
 
 /**
@@ -41,14 +43,12 @@ final class GapReportQueryService
      * SQL COUNT of the same visibility predicate as {@see visibleIn()} (authorized empty-related
      * reports, or reports naming at least one perimeter item) — never loads every open gap into PHP.
      */
-    public function openCount(PerimeterData $perimeter): int
+    public function openCountQuery(PerimeterData $perimeter): QueryBuilder
     {
-        $reports = $this->visibilityQuery(
+        return $this->visibilityQuery(
             $perimeter,
             GapReport::query()->where('status', GapReportStatusEnum::Open),
-        );
-
-        return $reports->count();
+        )->toBase()->selectRaw('count(*)');
     }
 
     /**
@@ -256,6 +256,32 @@ final class GapReportQueryService
      */
     public function listForUi(PerimeterData $perimeter, GapReportStatusEnum $status, string $search = ''): Paginator
     {
+        $page = $this->uiQuery($perimeter, $status, $search)->latest()->orderByDesc('id')->simplePaginate(25)->withQueryString();
+        $this->filterVisibleRelated($perimeter, new Collection($page->items()));
+
+        return $page->through($this->uiRow(...));
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function rowsBesideForUi(PerimeterData $perimeter, GapReportStatusEnum $status, string $search, ?Cursor $cursor, bool $isForward, int $limit): array
+    {
+        $query = $this->uiQuery($perimeter, $status, $search);
+        if ($cursor !== null) {
+            $createdAt = Carbon::parse((string) $cursor->parameter('created_at'))->setTimezone(config()->string('app.timezone'));
+            $beyond = $isForward ? '<' : '>';
+            $query->where('created_at', $beyond.'=', $createdAt)->where(static fn (Builder $position): Builder => $position
+                ->where('created_at', $beyond, $createdAt)->orWhere('id', $beyond, $cursor->parameter('id')));
+        }
+
+        $direction = $isForward ? 'desc' : 'asc';
+        $reports = $query->orderBy('created_at', $direction)->orderBy('id', $direction)->limit($limit)->get();
+
+        return array_values($this->filterVisibleRelated($perimeter, $reports)->map($this->uiRow(...))->all());
+    }
+
+    /** @return Builder<GapReport> */
+    private function uiQuery(PerimeterData $perimeter, GapReportStatusEnum $status, string $search): Builder
+    {
         $query = $this->boundMysqlRead($this->visibilityQuery($perimeter, GapReport::query()->with('reporter')->where('status', $status)))
             ->withExists('resolutionSource');
 
@@ -269,10 +295,13 @@ final class GapReportQueryService
                 ->orWhereLike('question', $pattern)->orWhereExists($related));
         }
 
-        $page = $query->latest()->orderByDesc('id')->simplePaginate(25)->withQueryString();
-        $this->filterVisibleRelated($perimeter, new Collection($page->items()));
+        return $query;
+    }
 
-        return $page->through(static fn (GapReport $gapReport): array => [
+    /** @return array{id: string, kind: string, status: string, summary: string, question: string|null, related: list<array{item: string, stable_key: string, path: string, title: string, anchor: string|null}>, reporter: string|null, proposal_id: string|null, is_linked: bool, created_at: string|null} */
+    private function uiRow(GapReport $gapReport): array
+    {
+        return [
             'id' => $gapReport->id,
             'kind' => $gapReport->kind->value,
             'status' => $gapReport->status->value,
@@ -282,7 +311,7 @@ final class GapReportQueryService
             'reporter' => $gapReport->reporter?->name,
             'proposal_id' => $gapReport->proposal_id,
             'is_linked' => $gapReport->status === GapReportStatusEnum::Open && $gapReport->resolution_source_exists,
-            'created_at' => $gapReport->created_at?->toDateTimeString(),
-        ]);
+            'created_at' => $gapReport->created_at?->toIso8601String(),
+        ];
     }
 }

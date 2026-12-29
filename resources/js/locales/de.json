@@ -2779,7 +2779,9 @@
         "title": "Prüfung",
         "tabs": {
             "label": "Prüfansichten",
+            "all": "Alle",
             "proposals": "Vorschläge",
+            "lessons": "Lektionen",
             "gaps": "Lücken"
         },
         "proposalsDescription": "Von Agenten und Personen eingereichte Änderungen. Für Änderungen im nativen Speicher gilt die Veröffentlichungsregel des Bereichs. Repository-Vorschläge werden im Web geprüft, bevor ein Commit oder Pull Request erstellt wird.",

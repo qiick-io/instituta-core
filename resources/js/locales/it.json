@@ -2837,7 +2837,9 @@
         "title": "Revisione",
         "tabs": {
             "label": "Viste della revisione",
+            "all": "Tutte",
             "proposals": "Proposte",
+            "lessons": "Lezioni",
             "gaps": "Lacune"
         },
         "proposalsDescription": "Modifiche inviate da agenti e persone. Le modifiche all’archivio nativo seguono la regola di pubblicazione dell’ambito. Le proposte per il repository richiedono una revisione sul web prima della creazione di un commit o di una pull request.",

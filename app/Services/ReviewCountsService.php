@@ -8,27 +8,26 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Models\Proposal;
+use Illuminate\Support\Facades\DB;
 
 /**
  * What waits for a person in the session scope (#255): open proposals with the lessons of its products, and for owners open gap
  * reports. Drives the Review tabs and the sidebar badge.
  *
- * Counts are always fresh so a revoked seat or grant takes effect on the next request; the
- * deferred Inertia share keeps them off the first paint. Bound scoped with a per-request memo
- * so share and page controllers that ask twice in one request do not re-run the COUNTs.
+ * The deferred Inertia share reads the counts together, with the current perimeter on every visit.
  */
 final class ReviewCountsService
 {
-    /** @var array<string, array{open_proposals: int, open_gaps: int}> */
+    /** @var array<string, array{open_proposals: int, open_lessons: int, open_gaps: int}> */
     private array $memo = [];
 
     /**
-     * @return array{open_proposals: int, open_gaps: int}
+     * @return array{open_proposals: int, open_lessons: int, open_gaps: int}
      */
     public function counts(?PerimeterData $perimeter): array
     {
         if ($perimeter === null) {
-            return ['open_proposals' => 0, 'open_gaps' => 0];
+            return ['open_proposals' => 0, 'open_lessons' => 0, 'open_gaps' => 0];
         }
 
         $key = implode(':', [
@@ -38,12 +37,30 @@ final class ReviewCountsService
             $perimeter->role->value,
         ]);
 
-        return $this->memo[$key] ??= [
-            'open_proposals' => Proposal::query()->visibleIn($perimeter)->open()->count()
-                + ($perimeter->scopeType === ScopeTypeEnum::Product ? 0 : Proposal::query()->lessonsBelow($perimeter)->open()->count()),
-            'open_gaps' => $perimeter->role === RoleEnum::Owner
-                ? app(GapReportQueryService::class)->openCount($perimeter)
-                : 0,
+        return $this->memo[$key] ??= $this->aggregate($perimeter);
+    }
+
+    /** @return array{open_proposals: int, open_lessons: int, open_gaps: int} */
+    private function aggregate(PerimeterData $perimeter): array
+    {
+        $own = Proposal::query()->visibleIn($perimeter)->reviewEntries()->open()->toBase()
+            ->selectRaw('count(*) as total, count(case when lower(path) like ? then 1 end) as lessons', [AgentLessonService::PATH_PREFIX.'%']);
+        $counts = DB::query()->useWritePdo()->fromSub($own, 'own')->select('own.*');
+
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
+            $counts->selectSub(Proposal::query()->lessonsBelow($perimeter)->reviewEntries()->open()->toBase()->selectRaw('count(*)'), 'product_lessons');
+        }
+        if ($perimeter->role === RoleEnum::Owner) {
+            $counts->selectSub(app(GapReportQueryService::class)->openCountQuery($perimeter), 'gaps');
+        }
+
+        $row = $counts->first();
+        $productLessons = (int) ($row->product_lessons ?? 0);
+
+        return [
+            'open_proposals' => (int) ($row->total ?? 0) + $productLessons,
+            'open_lessons' => (int) ($row->lessons ?? 0) + $productLessons,
+            'open_gaps' => (int) ($row->gaps ?? 0),
         ];
     }
 }

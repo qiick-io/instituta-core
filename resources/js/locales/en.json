@@ -2779,7 +2779,9 @@
         "title": "Review",
         "tabs": {
             "label": "Review views",
+            "all": "All",
             "proposals": "Proposals",
+            "lessons": "Lessons",
             "gaps": "Gaps"
         },
         "proposalsDescription": "Changes submitted by agents and people. Native changes follow the scope’s publishing rule. Repository proposals require web review before a commit or pull request is created.",

@@ -135,7 +135,7 @@ Take a database snapshot before running the normal upgrade. The migration create
 
 ## Agent lesson recall
 
-Run the normal upgrade, then run `php artisan instituta:backfill-account-erasure` to remove lesson records linked to accounts already erased. Reviewers can read retained older lessons in **Review → Proposals**. An approval from before pinned evidence was required is ineligible for recall. Submit a fresh draft with current task records to replace it. Recall is [on by default](#agent-lessons-on-by-default). Use `php artisan instituta:lesson-recall <product-uuid> off` to stop it for a product. For an activity-scoped pilot key, set `--lesson-activity` when issuing a product credential through `instituta:key:create`.
+Run the normal upgrade, then run `php artisan instituta:backfill-account-erasure` to remove lesson records linked to accounts already erased. Reviewers can read retained older lessons in **Review → Lessons**. An approval from before pinned evidence was required is ineligible for recall. Submit a fresh draft with current task records to replace it. Recall is [on by default](#agent-lessons-on-by-default). Use `php artisan instituta:lesson-recall <product-uuid> off` to stop it for a product. For an activity-scoped pilot key, set `--lesson-activity` when issuing a product credential through `instituta:key:create`.
 
 The proposal review page shows the current recall status. If a rule the lesson depends on changed, suspend the lesson and then approve and resume after checking the current evidence and policy. Expired lessons or lessons with changed evidence need a fresh draft. Existing signed approvals remain valid through application key rotation while their signing key is listed in `APP_PREVIOUS_KEYS`.
 

@@ -7,12 +7,16 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Enums\GapReportKindEnum;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\AgentLesson;
 use App\Models\Company;
+use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\Organisation;
+use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
@@ -45,6 +49,19 @@ it('selects lessons and proposals and confirms them once, all selected at first'
     ]), ['Include the eligibility condition.', 'Name the deadline.', 'Quote the order number.']);
     app('request')->attributes->remove('instituta.api_key');
 
+    $reporter = Principal::factory()->for($this->organisation)->create();
+    GapReport::query()->create([
+        'organisation_id' => $this->organisation->id,
+        'company_id' => $product->company_id,
+        'product_id' => $product->id,
+        'scope_type' => ScopeTypeEnum::Product,
+        'scope_id' => $product->id,
+        'kind' => GapReportKindEnum::Missing,
+        'status' => GapReportStatusEnum::Open,
+        'summary' => 'Holiday hours are missing',
+        'reported_by_principal_id' => $reporter->id,
+    ]);
+
     $code = browserAuthenticatorCode($this->owner);
     $this->actingAs($this->owner)->withSession([SessionPerimeterService::SESSION_SCOPE_TYPE => 'product', SessionPerimeterService::SESSION_SCOPE_ID => $product->id]);
 
@@ -53,7 +70,44 @@ it('selects lessons and proposals and confirms them once, all selected at first'
 
     $pending = visit(route('review.proposals.index', absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
-    $page->waitForText('Opening hours')->assertCount('[data-slot="table-body"] > tr', 4)
+    $page->waitForText('Opening hours')->assertCount('[data-slot="table-body"] > tr', 5)
+        ->assertSee('Holiday hours are missing')
+        ->assertSeeIn('[role="tab"]:has-text("All")', '5')
+        ->assertSeeIn('[role="tab"]:has-text("Proposals")', '1')
+        ->assertSeeIn('[role="tab"]:has-text("Lessons")', '3')
+        ->assertSeeIn('[role="tab"]:has-text("Gaps")', '1')
+        ->click('[role="tab"]:has-text("Proposals")')
+        ->assertQueryStringHas('kind', 'proposal')
+        ->assertCount('[data-slot="table-body"] > tr', 1)
+        ->click('[role="tab"]:has-text("Gaps")')
+        ->assertQueryStringHas('kind', 'gap')
+        ->assertSee('Holiday hours are missing')
+        ->assertCount('[data-slot="table-body"] > tr', 1)
+        ->click('[role="tab"]:has-text("Lessons")')
+        ->assertQueryStringHas('kind', 'lesson')
+        ->assertAttribute('[role="tab"]:has-text("Lessons")', 'aria-selected', 'true')
+        ->assertCount('[data-slot="filter-bar"]', 1)
+        ->assertCount('[data-slot="table-body"] > tr', 3)
+        ->assertDontSee('Opening hours')
+        ->assertDontSee('Holiday hours are missing')
+        ->assertNoAccessibilityIssues()
+        ->screenshot(filename: 'review-lessons-'.$scheme)
+        ->back()
+        ->assertQueryStringHas('kind', 'gap')
+        ->assertAttribute('[role="tab"]:has-text("Gaps")', 'aria-selected', 'true')
+        ->click('[role="tab"]:has-text("All")')
+        ->assertQueryStringMissing('kind')
+        ->fill('input[placeholder="Search proposals…"]', 'hours')
+        ->assertQueryStringHas('search', 'hours')
+        ->click('[role="tab"]:has-text("Proposals")')
+        ->assertQueryStringHas('kind', 'proposal')
+        ->assertQueryStringHas('search', 'hours')
+        ->back()
+        ->assertQueryStringMissing('kind')
+        ->assertQueryStringHas('search', 'hours')
+        ->fill('input[placeholder="Search proposals…"]', '')
+        ->assertQueryStringMissing('search')
+        ->assertCount('[data-slot="table-body"] > tr', 5)
         ->click('thead button[role="checkbox"]')
         ->assertCount('[data-test^="bulk-"][data-slot="button"] > svg', 2)
         ->assertNoAccessibilityIssues()

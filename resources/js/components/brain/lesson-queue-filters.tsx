@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import type { ReviewKind } from '@/hooks/use-review-views';
 import type { FilterDefinition } from '@/lib/filter-bar';
 
 export type LessonQueue = {
@@ -79,35 +80,41 @@ function lessonQueueDefinitions(
     ];
 }
 
-/** Status and type are always available. Lesson and change filters only apply to their own lists. */
+/** Review kind is set by the tabs. Each kind exposes the statuses and filters it supports. */
 export function proposalFilterDefinitions(
     lessonQueue: LessonQueue | null | undefined,
     statusFilter: string,
+    reviewKind: ReviewKind,
+    isOwner: boolean,
     t: TFunction,
 ): FilterDefinition[] {
+    const proposalStatuses = ['accepted', 'rejected'].map((status) => ({
+        value: status,
+        label: t(`brain.proposals.status.${status}`),
+    }));
+    const gapStatuses = ['converted', 'dismissed', 'answered', 'resolved'].map(
+        (status) => ({
+            value: status,
+            label: t(`brain.gaps.status.${status}`),
+        }),
+    );
+
     return [
         {
             key: 'status',
             label: t('brain.proposals.colStatus'),
             type: 'select',
             defaultValue: 'open',
-            options: ['open', 'accepted', 'rejected'].map((status) => ({
-                value: status,
-                label: t(`brain.proposals.status.${status}`),
-            })),
-        },
-        {
-            key: 'type',
-            label: t('brain.proposals.type.label'),
-            type: 'select',
-            defaultValue: 'all',
-            options: ['all', 'lesson', 'change'].map((type) => ({
-                value: type,
-                label: t(`brain.proposals.type.${type}`),
-            })),
+            options: [
+                { value: 'open', label: t('brain.proposals.status.open') },
+                ...(reviewKind === 'gap' ? [] : proposalStatuses),
+                ...(reviewKind === 'gap' || (reviewKind === 'all' && isOwner)
+                    ? gapStatuses
+                    : []),
+            ],
         },
         ...lessonQueueDefinitions(lessonQueue, t),
-        ...(statusFilter === 'open' && !lessonQueue
+        ...(statusFilter === 'open' && reviewKind !== 'gap' && !lessonQueue
             ? [
                   {
                       key: 'risk',
@@ -129,7 +136,7 @@ export function LessonQueueRank({ rank }: { rank: QueueRank }) {
     const { t } = useTranslation();
 
     return (
-        <p className="w-full text-xs font-normal text-muted-foreground">
+        <p className="w-full text-xs font-normal whitespace-normal text-muted-foreground">
             {[
                 t('brain.proposals.lesson.occurrences', {
                     count: rank.case_count,
