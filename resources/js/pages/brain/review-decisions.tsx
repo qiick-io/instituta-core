@@ -221,6 +221,11 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
     } = useReviewSelection(decisionSet);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState<string>();
+    const explanationTitleId = useId();
+    const explanationTitle =
+        missingNote && missingNote.id in ownAnswers
+            ? entryTitle(missingNote, t)
+            : null;
     const words = isAdmin
         ? 'review.decisions.admin'
         : decisionSet.is_prepared_in_browser
@@ -261,6 +266,10 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
                 onFinish: () => setIsSubmitting(false),
                 onError: (errors) => setError(Object.values(errors)[0]),
                 onHttpException: (response) => {
+                    if (response.status !== 423 && response.status !== 504) {
+                        return;
+                    }
+
                     setError(
                         t(
                             response.status === 423
@@ -286,29 +295,45 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
             ]}
             headerActions={
                 canConfirm ? (
-                    <Button
-                        type="button"
-                        disabled={
-                            isSubmitting ||
-                            ticked.length === 0 ||
-                            (unanswered.length > 0 && !missingNote)
-                        }
-                        onClick={() =>
-                            missingNote
-                                ? showMissingNote(missingNote.id)
-                                : submit()
-                        }
-                    >
-                        {ticked.length === 0
-                            ? t('review.decisions.nothingSelected')
-                            : unanswered.length === 0
-                              ? effect
-                              : t(
-                                    missingNote
-                                        ? 'review.decisions.explainCheck'
-                                        : 'review.decisions.answerLessons',
-                                )}
-                    </Button>
+                    <div className="flex items-center gap-2">
+                        {explanationTitle ? (
+                            <span
+                                id={explanationTitleId}
+                                title={explanationTitle}
+                                className="max-w-40 truncate text-sm max-md:sr-only"
+                            >
+                                {explanationTitle}
+                            </span>
+                        ) : null}
+                        <Button
+                            type="button"
+                            aria-describedby={
+                                explanationTitle
+                                    ? explanationTitleId
+                                    : undefined
+                            }
+                            disabled={
+                                isSubmitting ||
+                                ticked.length === 0 ||
+                                (unanswered.length > 0 && !missingNote)
+                            }
+                            onClick={() =>
+                                missingNote
+                                    ? showMissingNote(missingNote.id)
+                                    : submit()
+                            }
+                        >
+                            {ticked.length === 0
+                                ? t('review.decisions.nothingSelected')
+                                : unanswered.length === 0
+                                  ? effect
+                                  : t(
+                                        missingNote
+                                            ? 'review.decisions.explainCheck'
+                                            : 'review.decisions.answerLessons',
+                                    )}
+                        </Button>
+                    </div>
                 ) : undefined
             }
         >

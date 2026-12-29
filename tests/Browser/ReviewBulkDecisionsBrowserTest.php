@@ -153,6 +153,7 @@ it('opens a lesson the agent marked and leaves it out of the shared answer', fun
         ->click('button[role="combobox"][id$="-lessons-check"]')
         ->click('[role="option"]:has-text("Keeps existing checks")')
         ->wait(0.5)
+        ->assertVisible('span[title="Skip the second check."] + button:has-text("Explain the removed check")')
         ->assertNoAccessibilityIssues()
         ->screenshot(filename: 'review-marked-lesson-'.$scheme)
         // The shared answer does not cover the marked lesson, also when its details are closed.
