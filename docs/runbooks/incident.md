@@ -23,8 +23,8 @@ The scheduler runs `php artisan queue:prune-failed --hours=168` daily (`queue:pr
 
 To recover:
 
-1. If the previous key still exists, put it in `APP_PREVIOUS_KEYS`, restart the queue workers and the scheduler, then `php artisan queue:retry <failed-job-id>` (or `php artisan queue:retry all` for those jobs). Confirm the audit UUID is in `contract_calls`.
-2. If the previous key is gone, the encrypted payloads cannot be replayed. Restore `APP_KEY` from the backup that matches those jobs (`backup.md`), or accept the lost audits and remove the undecryptable rows with `php artisan queue:forget <failed-job-id>` so the health count can fall. The daily prune also deletes them after 7 days.
+1. If the previous key still exists, put it in `APP_PREVIOUS_KEYS` and leave the active `APP_KEY` unchanged. Reload the deployed configuration before restarting workers: run `php artisan config:clear` (or rebuild the configuration cache in the deploy pipeline), or redeploy. With Docker Compose, update `.env` and run `docker compose up -d` so the `env_file` is read again; a plain `restart` does not. Then restart the queue workers and the scheduler, and retry only the identified replay job IDs with `php artisan queue:retry <failed-job-id>`. Confirm the audit UUID is in `contract_calls`.
+2. If the previous key is missing from the running environment, recover the backed-up old key into `APP_PREVIOUS_KEYS` and keep the active `APP_KEY` (`backup.md`, `secrets.md`). Never replace the active key with the old one. Reload configuration and restart workers as in step 1, then retry only the identified replay job IDs. If that old key is gone, the encrypted payloads cannot be replayed: accept the lost audits and remove the undecryptable rows with `php artisan queue:forget <failed-job-id>` so the health count can fall. The daily prune also deletes them after 7 days.
 
 ## Agent lesson incident
 

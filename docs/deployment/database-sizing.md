@@ -45,7 +45,7 @@ binlog_format           = ROW
 | `table_open_cache` | Authorization queries open many tables. At the default of 4,000 the cache grew to about 125 MB and stayed there. At 400, throughput was about the same. |
 | `innodb_log_buffer_size` | The 8.4 default is 64 MB. Instituta writes in small transactions. |
 | `max_connections` | A limit, not a reservation. Set it to the PHP workers plus the queue workers, the scheduler and a margin for administration. |
-| `binlog_format` | Usage rollups run under `READ COMMITTED`. `ROW` or `MIXED` is required. `STATEMENT` makes the rollup `UPDATE` fail. |
+| `binlog_format` | Usage rollups run under `READ COMMITTED`. When binary logging is enabled, `ROW` or `MIXED` is required. With binary logging on, `STATEMENT` makes the rollup `UPDATE` fail. |
 
 Leave `sort_buffer_size`, `join_buffer_size` and `tmp_table_size` at their defaults. Every connection can use them at the same time.
 

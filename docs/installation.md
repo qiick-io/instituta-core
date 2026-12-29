@@ -9,7 +9,7 @@ Instituta is a single self-hosted Laravel app (`qiick/instituta-core`): MCP, RES
 - PHP 8.4+ with SQLite (default), or MySQL 8 / PostgreSQL 17
 - MariaDB is not supported for search and context until after 1.0. The migrations run on MariaDB 11.4, but it has no keyword search driver: search and `instituta_context` answer `search_unsupported`, and approved lessons do not arrive with the context. `php artisan instituta:check` warns about it.
 - For MySQL, at least 1 GB of database memory with the documented settings. 2 GB is recommended. [Database sizing](deployment/database-sizing.md)
-- On MySQL, usage rollups run under `READ COMMITTED`. Set `binlog_format` to `ROW` or `MIXED`. `STATEMENT` makes the rollup `UPDATE` fail.
+- On MySQL, usage rollups run under `READ COMMITTED`. When binary logging is enabled, set `binlog_format` to `ROW` or `MIXED`. With binary logging on, `STATEMENT` makes the rollup `UPDATE` fail.
 - Composer 2, Node.js 24, npm
 - Optional: Redis when using the `redis` install stack (queue/cache/broadcast)
 
@@ -56,7 +56,7 @@ docker compose up --build -d
 docker compose exec app php artisan instituta:setup-link
 ```
 
-The Compose file publishes the app on `127.0.0.1:${APP_PORT:-8080}` only, so the plain-HTTP quick start is reachable from this machine at `http://localhost:8080` and not from the rest of the network.
+The Compose file publishes the app on `127.0.0.1:${APP_PORT:-8080}` only, so the plain-HTTP quick start is meant to be reachable from this machine at `http://localhost:8080`. Docker Engine 28.0.0 or newer is required for that loopback bind to stay unreachable from other hosts on the same L2 segment. On older Engine releases, hosts on the same network switch can still reach a port published to localhost.
 
 The Dockerfile supplies a patched PHP 8.4 runtime. If you override the `PHP_VERSION` build argument, use a supported PHP release at or above 8.4.
 

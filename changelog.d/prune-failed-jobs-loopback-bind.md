@@ -5,5 +5,5 @@
 
 ### Changed
 
-- **Incident runbook.** After an `APP_KEY` rotation without `APP_PREVIOUS_KEYS`, encrypted replay jobs cannot be decrypted, `failed()` does not run, and the health failed-jobs count still shows them. Recovery is to restore the previous key or forget the undecryptable rows.
-- **MySQL.** Usage rollups need `binlog_format` `ROW` or `MIXED`. `STATEMENT` makes the rollup `UPDATE` fail under `READ COMMITTED`.
+- **Incident runbook.** After an `APP_KEY` rotation without `APP_PREVIOUS_KEYS`, encrypted replay jobs cannot be decrypted, `failed()` does not run, and the health failed-jobs count still shows them. Recovery puts the old key in `APP_PREVIOUS_KEYS` without replacing the active `APP_KEY`, reloads configuration, and retries only the identified job IDs.
+- **MySQL.** When binary logging is enabled, usage rollups need `binlog_format` `ROW` or `MIXED`. With binary logging on, `STATEMENT` makes the rollup `UPDATE` fail under `READ COMMITTED`.
