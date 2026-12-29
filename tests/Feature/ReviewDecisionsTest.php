@@ -511,6 +511,41 @@ it('requires readable citations when the reporter has a narrower audience', func
     expect($set['state'])->toBe('waiting')->and($principal->id)->toBe(GapReport::query()->findOrFail($reported['id'])->reported_by_principal_id);
 });
 
+it('rechecks the reporter key against live limits in reply preparation and export', function (array $liveLimits, array $allowedLocation): void {
+    $reporter = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($reporter, $this->organisation, RoleEnum::Owner);
+    $reporterKey = gapKey($reporter, ['brain:read'], ['areas' => ['support', 'sales'], 'pathPrefixes' => ['terms.md', 'handbook']]);
+    $this->terms->update(['area' => 'sales']);
+    $report = ['kind' => 'missing', 'summary' => 'When can refunds be requested?'];
+    $answered = gapTool('instituta_feedback', $report, $reporterKey)['id'];
+    $open = gapTool('instituta_feedback', [...$report, 'summary' => 'How long is the refund window?'], $reporterKey)['id'];
+    $answer = 'Within 30 days of delivery.';
+    $payload = ['gap_ids' => [$answered], 'outcome' => 'answer_only', 'gap_details' => [
+        'answer' => $answer, 'citations' => [gapCitation($this->terms, 'within 30 days of delivery')],
+    ]];
+    $prepared = gapTool('instituta_gap_resolve', $payload);
+    confirmSet($prepared['decision_set_id'])->assertRedirect();
+    $exportedReply = static function () use ($reporter, $answered): ?string {
+        $export = app(PersonalDataExportService::class)->export($reporter, 'cli');
+
+        return collect($export['packages']['instituta']['gap_reports']['rows'])->sole('id', $answered)['answer'];
+    };
+    expect($exportedReply())->toBe($answer);
+
+    DB::table('resource_grants')->where('principal_id', $principal->id)->update(['revoked_at' => now()]);
+    createBrainGrant(['principal_id' => $principal->id, 'role' => RoleEnum::Owner, ...$liveLimits]);
+
+    expect($exportedReply())->toBeNull()
+        ->and(gapError('instituta_gap_resolve', [...$payload, 'gap_ids' => [$open]]))->toContain('reporter cannot read');
+
+    $this->terms->update($allowedLocation);
+    expect($exportedReply())->toBe($answer)
+        ->and(gapTool('instituta_gap_resolve', [...$payload, 'gap_ids' => [$open]])['state'])->toBe('waiting');
+})->with([
+    'area' => [['areas' => ['support']], ['area' => 'support']],
+    'path' => [['path_prefixes' => ['handbook']], ['path' => 'handbook/terms.md']],
+]);
+
 it('rechecks the reviewer when an archive is already queued', function (bool $revoke): void {
     Queue::fake();
     $gap = openGap('Archive after confirmation');

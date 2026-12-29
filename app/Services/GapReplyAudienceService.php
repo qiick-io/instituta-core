@@ -17,13 +17,14 @@ use App\Models\GapReport;
 use App\Models\Item;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Mcp\McpReviewAccessService;
-use Closure;
 use InvalidArgumentException;
 
 /**
  * Keeps replies within the reporter's live grants, including the credential that filed the report.
  *
  * @phpstan-import-type GapCitation from ReviewDecisionData
+ *
+ * @phpstan-type ReplyAudience array{scope_type?: string, scope_id?: string, visibility?: string}
  */
 final readonly class GapReplyAudienceService
 {
@@ -43,24 +44,14 @@ final readonly class GapReplyAudienceService
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'A cited item is not in your perimeter.');
         }
 
-        $canReceive = $this->asReporter($gap, fn (PerimeterData $reporter): bool => $ids === []
-            ? $this->covers($reporter, $this->minimumAudience($sender->keyPerimeter))
-            : $this->canReadItems($reporter, $ids));
-        if ($canReceive !== true) {
+        $minimum = $ids === [] ? $this->minimumAudience($sender->keyPerimeter) : null;
+        if ($this->recipient($gap, $ids, $minimum) === null) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The reporter cannot read this reply. Cite sections the reporter can read when their audience is narrower.');
         }
 
         foreach ($citations as $citation) {
             $this->drafts->checkedSection($citation);
         }
-    }
-
-    /** @return array{scope_type: string, scope_id: string, visibility: string, role: string}|null */
-    public function recipient(GapReport $gap): ?array
-    {
-        return $this->asReporter($gap, fn (PerimeterData $perimeter): array => [
-            ...$this->minimumAudience($perimeter), 'role' => $perimeter->role->value,
-        ]);
     }
 
     /** @return array{scope_type: string, scope_id: string, visibility: string} */
@@ -72,30 +63,35 @@ final readonly class GapReplyAudienceService
     /** Recheck citations and the disclosure ceiling before returning a stored reply. */
     public function answerFor(GapReport $gap, PerimeterData $reader): ?string
     {
-        if ($reader->principalId !== $gap->reported_by_principal_id || $gap->status !== GapReportStatusEnum::Answered || ! isset($gap->resolution['answer'])) {
-            return null;
-        }
-
-        $canRead = fn (PerimeterData $perimeter): bool => $this->canReadReply($gap, $perimeter);
-
-        return $canRead($reader) && $this->asReporter($gap, $canRead) === true ? $gap->resolution['answer'] : null;
+        return $reader->principalId === $gap->reported_by_principal_id ? $this->readAnswer($gap, $reader) : null;
     }
 
     /** The export has already restricted its rows to the reporter's principals. */
     public function answerForReporter(GapReport $gap): ?string
     {
+        return $this->readAnswer($gap);
+    }
+
+    private function readAnswer(GapReport $gap, ?PerimeterData $reader = null): ?string
+    {
         if ($gap->status !== GapReportStatusEnum::Answered || ! isset($gap->resolution['answer'])) {
             return null;
         }
 
-        return $this->asReporter($gap, fn (PerimeterData $perimeter): ?string => $this->canReadReply($gap, $perimeter) ? $gap->resolution['answer'] ?? null : null);
+        $ids = $gap->resolution['citation_item_ids'] ?? [];
+        $minimum = $ids === [] ? ($gap->resolution['reply_audience'] ?? []) : null;
+
+        return ($reader === null || $this->canReceive($reader, $ids, $minimum)) && $this->recipient($gap, $ids, $minimum) !== null
+            ? $gap->resolution['answer'] : null;
     }
 
-    private function canReadReply(GapReport $gap, PerimeterData $perimeter): bool
+    /**
+     * @param  list<string>  $ids
+     * @param  ReplyAudience|null  $minimum  Required audience for an uncited reply.
+     */
+    private function canReceive(PerimeterData $perimeter, array $ids, ?array $minimum): bool
     {
-        $ids = $gap->resolution['citation_item_ids'] ?? [];
-
-        return $ids === [] ? $this->covers($perimeter, $gap->resolution['reply_audience'] ?? []) : $this->canReadItems($perimeter, $ids);
+        return $minimum !== null ? $this->covers($perimeter, $minimum) : ($ids === [] || $this->canReadItems($perimeter, $ids));
     }
 
     /** @param list<string> $ids */
@@ -107,7 +103,7 @@ final readonly class GapReplyAudienceService
             && app(AgentLessonCaseService::class)->hiddenItemIds($perimeter, $ids) === [];
     }
 
-    /** @param array{scope_type?: string, scope_id?: string, visibility?: string} $minimum */
+    /** @param ReplyAudience $minimum */
     private function covers(PerimeterData $reader, array $minimum): bool
     {
         return $reader->role === RoleEnum::Owner && ! $reader->isLimited()
@@ -116,13 +112,13 @@ final readonly class GapReplyAudienceService
     }
 
     /**
-     * @template TResult
-     *
-     * @param  Closure(PerimeterData): TResult  $read
-     * @return TResult|null
+     * @param  list<string>  $ids  Cited items, if checking a reply.
+     * @param  ReplyAudience|null  $minimum  Required audience for an uncited reply.
+     * @return array{scope_type: string, scope_id: string, visibility: string, role: string}|null
      */
-    private function asReporter(GapReport $gap, Closure $read): mixed
+    public function recipient(GapReport $gap, array $ids = [], ?array $minimum = null): ?array
     {
+        $canReceive = fn (PerimeterData $perimeter): bool => $this->canReceive($perimeter, $ids, $minimum);
         if ($gap->api_key_id !== null) {
             $key = ApiKey::query()->useWritePdo()->where('organisation_id', $gap->organisation_id)
                 ->where('owner_principal_id', $gap->reported_by_principal_id)->find($gap->api_key_id);
@@ -139,25 +135,30 @@ final readonly class GapReplyAudienceService
 
             $principal = $key->principal;
             $live = $principal === null ? null : $this->scopes->forScope($principal, $perimeter->scopeType, $perimeter->scopeId);
-            if ($live === null) {
+            if ($live === null || ($minimum !== null && ! $this->covers($live, $minimum))
+                || ! $this->actors->forConsoleCredential($key, static fn (): bool => $canReceive($perimeter), $binding)) {
                 return null;
             }
-            $perimeter = new PerimeterData(
-                $perimeter->principalId, $perimeter->principalType, $perimeter->scopeType, $perimeter->scopeId,
-                $live->role === RoleEnum::Owner ? $perimeter->role : $live->role,
-                in_array($live->maxVisibility, $perimeter->maxVisibility->widerLevels(), true) ? $live->maxVisibility : $perimeter->maxVisibility,
-                $perimeter->pathPrefixes ?: $live->pathPrefixes, $perimeter->areas ?: $live->areas, $perimeter->credentialId,
-            );
 
-            return $this->actors->forConsoleCredential($key, static fn () => $read($perimeter), $binding);
+            $person = $principal->user;
+            // The credential's SQL read already requires live grants for principals without a person.
+            if ($person !== null && $ids !== [] && ! $this->actors->forRecipient($person, static fn (): bool => $canReceive($live))) {
+                return null;
+            }
+
+            return [
+                ...$this->minimumAudience($perimeter),
+                'visibility' => (in_array($live->maxVisibility, $perimeter->maxVisibility->widerLevels(), true) ? $live->maxVisibility : $perimeter->maxVisibility)->value,
+                'role' => ($live->role === RoleEnum::Owner ? $perimeter->role : $live->role)->value,
+            ];
         }
 
         $principal = $gap->reporter()->active()->first();
         $person = $principal?->user;
         $perimeter = $principal === null ? null : $this->scopes->forScope($principal, $gap->scope_type, $gap->scope_id);
 
-        return $person?->is_active === true && $perimeter !== null
-            ? $this->actors->forRecipient($person, static fn () => $read($perimeter))
+        return $person?->is_active === true && $perimeter !== null && $this->actors->forRecipient($person, static fn (): bool => $canReceive($perimeter))
+            ? [...$this->minimumAudience($perimeter), 'role' => $perimeter->role->value]
             : null;
     }
 }
