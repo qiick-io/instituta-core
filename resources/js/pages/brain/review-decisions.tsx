@@ -176,6 +176,60 @@ function useReviewSelection(decisionSet: Props['decisionSet']) {
     };
 }
 
+/** Submits the verified selection through Inertia's shared identity-confirmation client. */
+function useReviewConfirmation(
+    setId: string,
+    ticked: ReviewDecisionEntryData[],
+    approvedLessons: ReviewDecisionEntryData[],
+    answerFor: (id: string) => LessonAnswer,
+) {
+    const { t } = useTranslation();
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [error, setError] = useState<string>();
+    const submit = (): void => {
+        setError(undefined);
+        router.post(
+            confirm.url(setId),
+            {
+                entry_ids: ticked.map(({ id }) => id),
+                lesson_answers: approvedLessons.map(({ id }) => {
+                    const { isRemovingCheck, note } = answerFor(id);
+                    return {
+                        entry_id: id,
+                        is_removing_check: isRemovingCheck,
+                        note: isRemovingCheck ? note : null,
+                    };
+                }),
+            },
+            {
+                onStart: () => setIsSubmitting(true),
+                onFinish: () => setIsSubmitting(false),
+                onError: (errors) => setError(Object.values(errors)[0]),
+                onHttpException: (response) => {
+                    if (response.status !== 423 && response.status !== 504) {
+                        return;
+                    }
+
+                    setError(
+                        t(
+                            response.status === 423
+                                ? 'review.decisions.identityRequired'
+                                : 'review.decisions.confirmationFailed',
+                        ),
+                    );
+                    return false;
+                },
+                onNetworkError: () => {
+                    setError(t('review.decisions.confirmationFailed'));
+                    return false;
+                },
+            },
+        );
+    };
+
+    return { error, isSubmitting, submit };
+}
+
 /** The saved selection survives filters and can be confirmed once, including entries outside the current view. */
 export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
     const { t, i18n } = useTranslation();
@@ -219,8 +273,12 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
         shown,
         showMissingNote,
     } = useReviewSelection(decisionSet);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [error, setError] = useState<string>();
+    const { error, isSubmitting, submit } = useReviewConfirmation(
+        decisionSet.id,
+        ticked,
+        approvedLessons,
+        answerFor,
+    );
     const explanationTitleId = useId();
     const explanationTitle =
         missingNote && missingNote.id in ownAnswers
@@ -246,47 +304,6 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
                       t(`review.decisions.effect.${decision}`, { count }),
                   ),
           );
-    const submit = (): void => {
-        setError(undefined);
-        router.post(
-            confirm.url(decisionSet.id),
-            {
-                entry_ids: ticked.map(({ id }) => id),
-                lesson_answers: approvedLessons.map(({ id }) => {
-                    const { isRemovingCheck, note } = answerFor(id);
-                    return {
-                        entry_id: id,
-                        is_removing_check: isRemovingCheck,
-                        note: isRemovingCheck ? note : null,
-                    };
-                }),
-            },
-            {
-                onStart: () => setIsSubmitting(true),
-                onFinish: () => setIsSubmitting(false),
-                onError: (errors) => setError(Object.values(errors)[0]),
-                onHttpException: (response) => {
-                    if (response.status !== 423 && response.status !== 504) {
-                        return;
-                    }
-
-                    setError(
-                        t(
-                            response.status === 423
-                                ? 'review.decisions.identityRequired'
-                                : 'review.decisions.confirmationFailed',
-                        ),
-                    );
-                    return false;
-                },
-                onNetworkError: () => {
-                    setError(t('review.decisions.confirmationFailed'));
-                    return false;
-                },
-            },
-        );
-    };
-
     return (
         <AppLayout
             breadcrumbs={[
