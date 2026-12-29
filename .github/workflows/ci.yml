@@ -446,6 +446,9 @@ jobs:
       - name: Product policies and exact lesson reads on MariaDB
         run: php artisan test --compact tests/Feature/AgentLessonCaptureTest.php --filter='by exact read'
 
+      - name: Contract audit and rollup contention on MariaDB
+        run: php artisan test --compact tests/Concurrency/ContractAuditRollupTest.php
+
   mysql-search:
     name: MySQL 8.4 search
     runs-on: ubuntu-latest

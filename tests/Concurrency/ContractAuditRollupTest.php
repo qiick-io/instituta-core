@@ -15,8 +15,9 @@ use App\Models\User;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 
-it('audits context while the MySQL usage rollup locks and updates existing calls', function (): void {
-    if (DB::getDriverName() !== 'mysql') {
+it('audits concurrent reads while the InnoDB usage rollup locks and updates existing calls', function (): void {
+    $driver = DB::getDriverName();
+    if (! in_array($driver, ['mysql', 'mariadb'], true)) {
         $this->markTestSkipped('Exercises concurrent InnoDB sessions.');
     }
 
@@ -36,21 +37,30 @@ it('audits context while the MySQL usage rollup locks and updates existing calls
     ]);
 
     $rollupConnection = DB::connection();
-    config(['database.connections.concurrent_context' => [...$rollupConnection->getConfig(), 'name' => 'concurrent_context']]);
-    DB::connection('concurrent_context')->statement('SET SESSION innodb_lock_wait_timeout = 1');
+    $isolationVariable = $driver === 'mariadb' ? 'tx_isolation' : 'transaction_isolation';
+    $sessionIsolation = $rollupConnection->scalar('select @@session.'.$isolationVariable);
+    config(['database.connections.concurrent_audit_read' => [...$rollupConnection->getConfig(), 'name' => 'concurrent_audit_read']]);
+    DB::connection('concurrent_audit_read')->statement('SET SESSION innodb_lock_wait_timeout = 1');
     $concurrentCalls = 0;
-    DB::listen(function (QueryExecuted $query) use ($rollupConnection, $key, &$concurrentCalls): void {
-        if ($query->connection !== $rollupConnection || $rollupConnection->transactionLevel() === 0 || ! str_contains($query->sql, '`contract_calls`')
+    $auditTable = $rollupConnection->getQueryGrammar()->wrapTable('contract_calls');
+    DB::listen(function (QueryExecuted $query) use ($rollupConnection, $key, $driver, $auditTable, &$concurrentCalls): void {
+        if ($query->connection !== $rollupConnection || $rollupConnection->transactionLevel() === 0 || ! str_contains($query->sql, $auditTable)
+            || ! str_contains($query->sql, ' in (')
             || (! str_ends_with($query->sql, 'for update') && ! str_starts_with($query->sql, 'update '))) {
             return;
         }
 
-        // While maintenance still holds its locks, the real MCP route uses a second MySQL session.
-        DB::setDefaultConnection('concurrent_context');
+        // A missing UUID beyond the batch locks the end gap under REPEATABLE READ,
+        // even with a primary-key lookup. Emulate a candidate disappearing before it is locked.
+        $rollupConnection->table('contract_calls')->where('id', 'ffffffff-ffff-4fff-8fff-ffffffffffff')->lockForUpdate()->first(['id']);
+
+        // MariaDB serves exact reads and scopes. Context search is supported on MySQL.
+        $tool = $driver === 'mariadb' ? 'instituta_scopes' : 'instituta_context';
+        DB::setDefaultConnection('concurrent_audit_read');
 
         try {
             $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => ++$concurrentCalls, 'method' => 'tools/call', 'params' => [
-                'name' => 'instituta_context', 'arguments' => ['q' => 'audit rollup'],
+                'name' => $tool, 'arguments' => $tool === 'instituta_context' ? ['q' => 'audit rollup'] : new stdClass,
             ]], ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.$key])
                 ->assertOk()->assertJsonPath('result.isError', false);
         } finally {
@@ -62,9 +72,10 @@ it('audits context while the MySQL usage rollup locks and updates existing calls
         $rollup = app(RollUpBrainUsageAction::class);
         expect($rollup->execute())->toBe($batchSize)
             ->and($concurrentCalls)->toBe(2)
-            ->and(ContractCall::query()->whereNull('rolled_up_at')->count())->toBe(2);
+            ->and(ContractCall::query()->whereNull('rolled_up_at')->count())->toBe(2)
+            ->and($rollupConnection->scalar('select @@session.'.$isolationVariable))->toBe($sessionIsolation);
     } finally {
-        DB::purge('concurrent_context');
+        DB::purge('concurrent_audit_read');
     }
 
     $this->artisan('audit:verify')->assertSuccessful();

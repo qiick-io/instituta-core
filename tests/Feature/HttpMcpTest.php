@@ -14,6 +14,7 @@ use App\Data\RuleExportRequestData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ItemChangeKindEnum;
+use App\Enums\QuotaMetricEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseBudgetExhaustedException;
@@ -39,6 +40,7 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
+use App\Models\QuotaUsage;
 use App\Models\Source;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
@@ -47,6 +49,7 @@ use App\Services\ApiKeyEffectiveAccessService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainRequestScopeService;
 use App\Services\Mcp\McpDatabaseBudgetService;
+use App\Services\QuotaEnforcementService;
 use App\Services\SourceSyncService;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\QueryException;
@@ -55,6 +58,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponse;
@@ -885,14 +889,101 @@ it('returns a context when a bookkeeping write fails', function (string $stateme
 
     expect($response->json('result.structuredContent.session') === null)->toBe($table === 'agent_sessions');
     Exceptions::assertReported(fn (QueryException $exception): bool => str_starts_with($exception->getSql(), $prefix));
-    if ($table === 'contract_calls') {
-        Log::shouldHaveReceived('error')->with('brain.contract_read_served_without_audit', ['tool_or_endpoint' => 'instituta_context'])->once();
-    }
 })->with([
     'key usage' => ['update', 'api_keys'],
-    'audit row' => ['insert into', 'contract_calls'],
     'session' => ['insert into', 'agent_sessions'],
 ]);
+
+/** Injects an InnoDB lock timeout before the write, without depending on the test database engine. */
+function failMcpAuditInsert(string $table, Closure $shouldFail): void
+{
+    $connection = DB::connection();
+    $prefix = 'insert into '.$connection->getQueryGrammar()->wrapTable($table).' ';
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($prefix, $shouldFail): void {
+        if (str_starts_with($query, $prefix) && $shouldFail()) {
+            $failure = new PDOException('Private audit failure details.');
+            $failure->errorInfo = ['HY000', 1205, 'Private audit failure details.'];
+
+            throw new QueryException('mysql', $query, $bindings, $failure);
+        }
+    });
+}
+
+it('retries a transient contract audit lock before returning context', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $attempts = 0;
+    failMcpAuditInsert('contract_calls', function () use (&$attempts): bool {
+        return ++$attempts === 1;
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'return policy']])
+        ->assertOk()->assertJsonPath('result.isError', false);
+
+    expect($attempts)->toBe(2)
+        ->and(ContractCall::query()->where('organisation_id', $seed['org']->id)->where('tool_or_endpoint', 'instituta_context')->count())->toBe(1)
+        ->and(DB::table('jobs')->count())->toBe(0);
+});
+
+it('durably queues a contended contract audit and replays it once with the original metadata', function (): void {
+    config(['instituta.mcp.enabled' => true, 'queue.default' => 'database']);
+    $seed = seedOwnerKey();
+    $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
+    $quota = app(QuotaEnforcementService::class)->setLimit(ScopeTypeEnum::Organisation, $seed['org']->id, QuotaMetricEnum::ContractCalls, 1);
+    $isContended = true;
+    $attempts = 0;
+    failMcpAuditInsert('contract_calls', function () use (&$isContended, &$attempts): bool {
+        $attempts++;
+
+        return $isContended;
+    });
+    $this->freezeSecond();
+    $calledAt = now()->toDateTimeString();
+    $request = ['name' => 'instituta_context', 'arguments' => ['q' => 'return policy']];
+    $response = mcpHttpCall($seed['plain'], 'tools/call', $request)->assertOk()
+        ->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.snapshot', $vault->label);
+    expect($attempts)->toBe(2)
+        ->and(ContractCall::query()->where('organisation_id', $seed['org']->id)->exists())->toBeFalse()
+        ->and(QuotaUsage::query()->where('quota_id', $quota->id)->sole()->used)->toBe(1);
+
+    // A second refused call cannot bypass quota admission by reaching the fallback.
+    mcpHttpCall($seed['plain'], 'tools/call', $request)->assertOk()->assertJsonPath('result.isError', true);
+    $payload = DB::table('jobs')->sole()->payload;
+    expect($payload)->not->toContain($seed['org']->id, 'return policy');
+
+    $isContended = false;
+    $this->travel(1)->minute();
+    $queue = Queue::connection('database');
+    $queue->pop()?->fire();
+    $queue->pushRaw($payload);
+    $queue->pop()?->fire();
+    $audit = ContractCall::query()->where('organisation_id', $seed['org']->id)->sole();
+
+    expect($audit->tool_or_endpoint)->toBe('instituta_context')
+        ->and($audit->agent_session_id)->toBe($response->json('result.structuredContent.session'))
+        ->and($audit->called_at->toDateTimeString())->toBe($calledAt)
+        ->and($audit->is_task_start)->toBeTrue()
+        ->and(QuotaUsage::query()->where('quota_id', $quota->id)->sole()->used)->toBe(1)
+        ->and(DB::table('jobs')->count())->toBe(0);
+});
+
+it('returns an MCP error when a contract audit cannot be saved or queued durably', function (string $queue): void {
+    config(['instituta.mcp.enabled' => true, 'queue.default' => $queue]);
+    $seed = seedOwnerKey();
+    $quota = app(QuotaEnforcementService::class)->setLimit(ScopeTypeEnum::Organisation, $seed['org']->id, QuotaMetricEnum::ContractCalls, 1);
+    failMcpAuditInsert('contract_calls', static fn (): bool => true);
+    failMcpAuditInsert('jobs', static fn (): bool => true);
+    Log::spy();
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'return policy']])
+        ->assertOk()->assertJsonPath('result.isError', true)->assertDontSee('Private audit failure details.');
+
+    expect(ContractCall::query()->where('organisation_id', $seed['org']->id)->exists())->toBeFalse()
+        ->and(DB::table('jobs')->count())->toBe(0)
+        ->and(QuotaUsage::query()->where('quota_id', $quota->id)->exists())->toBeFalse();
+    Log::shouldHaveReceived('error')->with('brain.contract_read_audit_unavailable', ['tool_or_endpoint' => 'instituta_context'])->once();
+})->with(['database', 'sync']);
 
 it('returns a retryable transport response for a tool database disconnect', function (): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => true]);
