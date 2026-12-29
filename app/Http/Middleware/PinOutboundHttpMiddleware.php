@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Config;
 use Psr\Http\Message\RequestInterface;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Contracts\MetadataPolicyContract;
+use Qiick\Outbound\Http\OutboundHttpStackData;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Qiick\Outbound\Ssrf\UrlGuardOptions;
 use RuntimeException;
@@ -42,8 +43,12 @@ final class PinOutboundHttpMiddleware
             // other clients continue to use their public-only destination policies.
             $canUsePrivateHosts = $isAllowedPrivateOrigin || $isSsrRequest;
             $guard = $canUsePrivateHosts
-                ? new RemoteUrlGuard(app(HostResolverContract::class), allowPrivateHosts: true,
-                    metadataPolicy: app()->bound(MetadataPolicyContract::class) ? app(MetadataPolicyContract::class) : null)
+                ? OutboundHttpStackData::make(
+                    app(HostResolverContract::class),
+                    allowPrivateHosts: true,
+                    httpsOnly: false,
+                    metadataPolicy: app()->bound(MetadataPolicyContract::class) ? app(MetadataPolicyContract::class) : null,
+                )->guard
                 : app(RemoteUrlGuard::class);
             $destination = $guard->authorize((string) $uri, new UrlGuardOptions(allowPrivateHosts: $canUsePrivateHosts));
             $request = $request->withUri(new Uri($destination->normalizedUrl));

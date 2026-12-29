@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Http;
 use Laravel\Ai\AnonymousAgent;
 use Laravel\Ai\Embeddings;
 use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Contracts\MetadataPolicyContract;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Qiick\Outbound\Ssrf\UnsafeUrlException;
 use Qiick\Outbound\Testing\FakeHostResolver;
@@ -38,7 +39,14 @@ it('rejects unsafe destinations before Laravel dispatches a request', function (
 ]);
 
 it('limits the local allowance to the listed origin and still rejects metadata', function (): void {
-    config(['ai.private_origins' => 'http://127.0.0.1:11434,http://169.254.169.254,https://[fd00:ec2::254],https://[::ffff:169.254.169.254]']);
+    config(['ai.private_origins' => 'http://127.0.0.1:11434,http://127.0.0.2:11434,http://169.254.169.254,https://[fd00:ec2::254],https://[::ffff:169.254.169.254]']);
+    app()->instance(MetadataPolicyContract::class, new class implements MetadataPolicyContract
+    {
+        public function additionalMetadataHosts(): array
+        {
+            return ['127.0.0.2'];
+        }
+    });
     Http::fake(function (Request $request, array $options) {
         expect($request->url())->toBe('http://127.0.0.1:11434/v1/models')
             ->and($options['curl'][CURLOPT_CONNECT_TO])->toBe(['::127.0.0.1:11434']);
@@ -48,6 +56,7 @@ it('limits the local allowance to the listed origin and still rejects metadata',
 
     expect(Http::get('http://127.0.0.1:11434/v1/models')->ok())->toBeTrue();
     expect(fn () => Http::get('http://127.0.0.1:11435/v1/models'))->toThrow(UnsafeUrlException::class);
+    expect(fn () => Http::get('http://127.0.0.2:11434/v1/models'))->toThrow(UnsafeUrlException::class);
     expect(fn () => Http::get('http://169.254.169.254/latest'))->toThrow(UnsafeUrlException::class);
     expect(fn () => Http::get('https://[fd00:ec2::254]/latest'))->toThrow(UnsafeUrlException::class);
     expect(fn () => Http::get('https://[::ffff:169.254.169.254]/latest'))->toThrow(UnsafeUrlException::class);

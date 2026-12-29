@@ -36,6 +36,7 @@ use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Access\StepUp\StepUpService;
 use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Http\OutboundHttpStackData;
 use Qiick\Outbound\Http\PinnedHttpClient;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Qiick\Outbound\Testing\FakeOutboundHttpFactory;
@@ -284,7 +285,10 @@ it('keeps pasted credentials permission gated, write only and encrypted after a 
             'github-authentication-token-expiration' => now()->addDays(12)->toIso8601String(),
         ]),
     ]);
-    app()->instance(PinnedHttpClient::class, new PinnedHttpClient($http, app(RemoteUrlGuard::class)));
+    app()->instance(PinnedHttpClient::class, OutboundHttpStackData::make(
+        app(HostResolverContract::class),
+        httpFactory: $http,
+    )->client);
 
     $this->postJson(route('sources.check-access'), [...$remote, 'secret' => $secret])->assertJsonPath('status', 'ok')
         ->assertJsonPath('connection.name', 'github.com · example')->assertDontSee($secret);
