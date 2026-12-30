@@ -22,7 +22,7 @@ These checks live in the owning repo. Agents should read this section before add
 
 ### Browser write routes
 
-`tests/Feature/Auth/IdentityConfirmationTest.php` runs two CI checks. The classification test collects every named, authenticated `POST`, `PUT`, `PATCH` or `DELETE` on the `web` stack except redirect handlers. Each name must appear in `StepUpActionService::PROTECTED` or in the `UNCONFIRMED_BROWSER_WRITES` constant for deliberate exceptions. A second test asserts middleware separately: routes in `PROTECTED` carry identity confirmation; routes in `StepUpActionService::RECENT` carry recent proof. Add new write routes to `PROTECTED`, `RECENT`, or `UNCONFIRMED_BROWSER_WRITES` in the same pull request that registers the route.
+`tests/Feature/Auth/IdentityConfirmationTest.php` runs two CI checks. The classification test collects every named, authenticated `POST`, `PUT`, `PATCH` or `DELETE` on the `web` stack except redirect handlers. Each name must appear in `StepUpActionService::PROTECTED` or in the `UNCONFIRMED_BROWSER_WRITES` constant for deliberate exceptions; there is no third bucket. A later assertion in the same test requires routes listed in `StepUpActionService::PROTECTED` to carry identity-confirmation middleware and routes listed in `RECENT` to carry recent-proof middleware (mostly reads such as `clients.export.download`). Add new write routes to `PROTECTED` or `UNCONFIRMED_BROWSER_WRITES` in the same pull request that registers the route. Update `RECENT` only when a route that already classifies correctly needs the recent-proof middleware instead of the default on its protected name.
 
 ### Additive migration timestamps
 
