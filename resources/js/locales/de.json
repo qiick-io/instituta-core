@@ -2848,6 +2848,7 @@
                 "unticked": "Offen gelassen"
             },
             "state": {
+                "preparing": "Entscheidungen werden geprüft",
                 "waiting": "Wartet auf dich",
                 "queued": "In Warteschlange",
                 "processing": "Entscheidungen werden angewendet",

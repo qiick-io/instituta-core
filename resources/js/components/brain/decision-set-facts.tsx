@@ -23,6 +23,7 @@ export type DecisionSetHead = {
     reference: string;
     is_prepared_in_browser: boolean;
     state:
+        | 'preparing'
         | 'waiting'
         | 'queued'
         | 'processing'
@@ -51,6 +52,9 @@ export function DecisionSetFacts({
     const { t } = useTranslation();
     const [isCancelling, setIsCancelling] = useState(false);
     const isWaiting = decisionSet.state === 'waiting';
+    const canCancel =
+        !decisionSet.is_prepared_in_browser &&
+        (isWaiting || decisionSet.state === 'preparing');
     const expiryTime = new Intl.DateTimeFormat(appLocale(), {
         hour: '2-digit',
         minute: '2-digit',
@@ -62,7 +66,7 @@ export function DecisionSetFacts({
                 <CardTitle>
                     <h2>{t('review.decisions.setSummary')}</h2>
                 </CardTitle>
-                {isWaiting && !decisionSet.is_prepared_in_browser ? (
+                {canCancel ? (
                     <CardAction>
                         <Button
                             type="button"

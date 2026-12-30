@@ -11,7 +11,7 @@ use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use Illuminate\Support\Facades\DB;
 
-/** Stops a waiting set its person did not ask for. It needs no identity confirmation, because it only stops something. */
+/** Stops an unconfirmed set its person did not ask for. It needs no identity confirmation, because it only stops something. */
 final readonly class CancelReviewDecisionsAction
 {
     public function __construct(private ActivityEventLoggerService $audit) {}
@@ -19,14 +19,14 @@ final readonly class CancelReviewDecisionsAction
     public function execute(ReviewDecisionSet $set, User $person): ReviewDecisionSet
     {
         return DB::transaction(function () use ($set, $person): ReviewDecisionSet {
-            // The order of ConfirmReviewDecisionsAction, so only one of the two finds the set waiting.
+            // Use the same lock order as confirmation and preparation so cancellation cannot be overwritten.
             Organisation::query()->lockForUpdate()->findOrFail($set->organisation_id);
             $locked = ReviewDecisionSet::query()->where('user_id', $person->id)->lockForUpdate()->findOrFail($set->id);
-            if (! $locked->isWaiting()) {
+            if (! in_array($locked->currentState(), [ReviewDecisionSetStateEnum::Preparing, ReviewDecisionSetStateEnum::Waiting], true)) {
                 return $locked;
             }
 
-            $locked->forceFill(['state' => ReviewDecisionSetStateEnum::Cancelled])->save();
+            $locked->forceFill(['state' => ReviewDecisionSetStateEnum::Cancelled, 'preparation_position' => null])->save();
             // Discard the private details of cancelled invitations and gap resolutions.
             $locked->entries()->whereNotNull('payload')->reorder()->update(['payload' => null]);
             $this->audit->logDurably('brain', 'review.decisions_cancelled', 'review.decisions_cancelled', $person, [

@@ -10,6 +10,7 @@ use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Jobs\PrepareGapReviewDecisionsJob;
 use App\Models\AgentLesson;
 use App\Models\Company;
 use App\Models\GapReport;
@@ -19,6 +20,7 @@ use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\AgentLessonService;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\Support\LessonEvidenceFixture;
 
@@ -47,6 +49,31 @@ it('guides a password-only owner to Security when a decision requires a second f
     confirmBrowserIdentity($page, isDialog: false)->assertPathIs('/settings/security');
 
     expect($gap->fresh()->status)->toBe(GapReportStatusEnum::Open);
+})->with(['light', 'dark']);
+
+it('lets the owner stop a list while gap decisions are being checked', function (string $scheme): void {
+    config(['instituta.mcp.enabled' => true]);
+    Queue::fake([PrepareGapReviewDecisionsJob::class]);
+    $this->organisation = Organisation::factory()->create();
+    $this->owner = User::factory()->create(['locale' => 'en']);
+    $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $this->plain = gapKey();
+    $decisions = collect(range(1, 21))->map(fn (int $number): array => [
+        'gap_id' => openGap('Reply '.$number)->id,
+        'decision' => 'answer_only',
+        'gap_details' => ['answer' => 'A reply.'],
+    ])->all();
+    $prepared = gapTool('instituta_review_prepare', ['decisions' => $decisions]);
+    app('request')->attributes->remove('instituta.api_key');
+    $this->actingAs($this->owner);
+
+    $pending = visit(parse_url($prepared['review_url'], PHP_URL_PATH));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $page->assertSee('Checking decisions')
+        ->assertMissing('table')
+        ->click('I did not ask for this')
+        ->waitForText('You stopped this list and nothing was applied.')
+        ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);
 
 /** The full path of #784: the agent prepares over MCP, the person confirms once in the browser. */

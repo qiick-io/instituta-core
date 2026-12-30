@@ -11,7 +11,7 @@ use App\Models\ReviewDecisionSet;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
-/** Removes what a prepared admin change says about people as soon as nobody can confirm it any more (#812). */
+/** Clears private details as soon as a prepared change can no longer be confirmed (#812). */
 final readonly class ForgetAdminChangeDetailsAction
 {
     private const int BATCH_SIZE = 100;
@@ -21,6 +21,7 @@ final readonly class ForgetAdminChangeDetailsAction
     {
         $forgotten = 0;
         $cutoff = now();
+        $this->expirePreparations($cutoff);
 
         // Discover candidates without locking review sets or entries. A set cannot reopen or extend its deadline.
         ReviewDecisionEntry::query()->useWritePdo()->select('id')->whereNotNull('payload')
@@ -31,6 +32,24 @@ final readonly class ForgetAdminChangeDetailsAction
             });
 
         return $forgotten;
+    }
+
+    /** Close expired preparations while holding the same set lock as the validation worker. */
+    private function expirePreparations(\DateTimeInterface $cutoff): void
+    {
+        $expired = ReviewDecisionSet::query()->useWritePdo()->where('state', ReviewDecisionSetStateEnum::Preparing)
+            ->where('expires_at', '<=', $cutoff)->select('id');
+        $connection = $expired->getModel()->getConnection();
+        $expired->chunkById(self::BATCH_SIZE, static function (Collection $sets) use ($expired, $connection): void {
+            $connection->transaction(static function () use ($expired, $sets, $connection): void {
+                $candidates = (clone $expired)->whereKey($sets->modelKeys());
+                $lock = in_array($connection->getDriverName(), ['mysql', 'mariadb', 'pgsql'], true) ? 'for update skip locked' : true;
+                $ids = (clone $candidates)->reorder('id')->lock($lock)->pluck('id')->all();
+                if ($ids !== []) {
+                    $candidates->whereKey($ids)->update(['state' => ReviewDecisionSetStateEnum::Stale, 'preparation_position' => null]);
+                }
+            });
+        });
     }
 
     /** @param list<string> $entryIds */

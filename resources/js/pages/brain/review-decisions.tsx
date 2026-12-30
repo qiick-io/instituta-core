@@ -221,11 +221,25 @@ function useReviewConfirmation(
 }
 
 /** The saved selection survives filters and can be confirmed once, including entries outside the current view. */
-export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
+export default function ReviewDecisions(props: Props) {
+    const { id, state } = props.decisionSet;
+
+    return (
+        <ReviewDecisionSetView
+            key={id + (state === 'preparing' ? ':preparing' : '')}
+            {...props}
+        />
+    );
+}
+
+/** Initializes the selection when a preparing set first becomes reviewable. */
+function ReviewDecisionSetView({ decisionSet, leftOut }: Props) {
     const { t, i18n } = useTranslation();
     const { entries, state, problem } = decisionSet;
+    const isPreparing = state === 'preparing';
     const canConfirm = state === 'waiting' && problem === null;
     const isApplying = state === 'queued' || state === 'processing';
+    const shouldPoll = isPreparing || isApplying;
     const isAdmin = decisionSet.purpose === 'admin';
     const { start, stop } = usePoll(
         REVIEW_POLL_INTERVAL_MS,
@@ -233,11 +247,11 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
         { autoStart: false },
     );
     useEffect(() => {
-        if (isApplying) {
+        if (shouldPoll) {
             start();
             return stop;
         }
-    }, [isApplying, start, stop]);
+    }, [shouldPoll, start, stop]);
 
     const {
         sharedAnswerId,
@@ -280,7 +294,7 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
         entries.some(({ result }) => result === 'failed');
     const notice =
         problem ??
-        (state === 'waiting' || isApplying
+        (state === 'waiting' || shouldPoll
             ? null
             : hasFailures
               ? 'completed_with_failures'
@@ -396,71 +410,84 @@ export default function ReviewDecisions({ decisionSet, leftOut }: Props) {
                         </Alert>
                     ) : null}
                     {error ? <FieldError>{error}</FieldError> : null}
-                    <FilterBar
-                        search={search}
-                        onSearchChange={setSearch}
-                        searchPlaceholder={t('review.decisions.search')}
-                        filters={
-                            isAdmin ? [] : reviewFilters(t, entries, canConfirm)
-                        }
-                        values={filters}
-                        onValuesChange={setFilters}
-                        onClearAll={clearFilters}
-                    />
-                    {canConfirm ? (
-                        <p
-                            role="status"
-                            className="text-sm text-muted-foreground"
-                        >
-                            {t('review.decisions.selected', {
-                                selected: ticked.length,
-                                total: entries.length,
-                            })}
-                        </p>
-                    ) : null}
-                    <DataTable
-                        columns={reviewColumns(
-                            t,
-                            canConfirm,
-                            isAdmin,
-                            (entry) =>
-                                canConfirm &&
-                                Boolean(selection[entry.id]) &&
-                                needsOwnAnswer(entry) &&
-                                ownAnswers[entry.id].isRemovingCheck === true,
-                            explainEntry,
-                        )}
-                        data={shown}
-                        getRowId={({ id }) => id}
-                        rowSelection={canConfirm ? selection : undefined}
-                        onRowSelectionChange={setSelection}
-                        expanded={expanded}
-                        onExpandedChange={setExpanded}
-                        canExpandRow={hasEntryDetails}
-                        emptyState={
-                            <FilterBarNoResults onClearAll={clearFilters} />
-                        }
-                        columnPinning={{ left: [], right: [] }}
-                        renderExpandedRow={(entry) => (
-                            <div className="space-y-3 py-3 whitespace-normal">
-                                <EntryDetails entry={entry} />
-                                {canConfirm &&
-                                selection[entry.id] &&
-                                isApprovedLesson(entry) ? (
-                                    <LessonAnswerFields
-                                        id={entry.id}
-                                        answer={answerFor(entry.id)}
-                                        onChange={(answer) =>
-                                            setOwnAnswers((current) => ({
-                                                ...current,
-                                                [entry.id]: answer,
-                                            }))
-                                        }
+                    {!isPreparing ? (
+                        <div className="space-y-4">
+                            <FilterBar
+                                search={search}
+                                onSearchChange={setSearch}
+                                searchPlaceholder={t('review.decisions.search')}
+                                filters={
+                                    isAdmin
+                                        ? []
+                                        : reviewFilters(t, entries, canConfirm)
+                                }
+                                values={filters}
+                                onValuesChange={setFilters}
+                                onClearAll={clearFilters}
+                            />
+                            {canConfirm ? (
+                                <p
+                                    role="status"
+                                    className="text-sm text-muted-foreground"
+                                >
+                                    {t('review.decisions.selected', {
+                                        selected: ticked.length,
+                                        total: entries.length,
+                                    })}
+                                </p>
+                            ) : null}
+                            <DataTable
+                                columns={reviewColumns(
+                                    t,
+                                    canConfirm,
+                                    isAdmin,
+                                    (entry) =>
+                                        canConfirm &&
+                                        Boolean(selection[entry.id]) &&
+                                        needsOwnAnswer(entry) &&
+                                        ownAnswers[entry.id].isRemovingCheck ===
+                                            true,
+                                    explainEntry,
+                                )}
+                                data={shown}
+                                getRowId={({ id }) => id}
+                                rowSelection={
+                                    canConfirm ? selection : undefined
+                                }
+                                onRowSelectionChange={setSelection}
+                                expanded={expanded}
+                                onExpandedChange={setExpanded}
+                                canExpandRow={hasEntryDetails}
+                                emptyState={
+                                    <FilterBarNoResults
+                                        onClearAll={clearFilters}
                                     />
-                                ) : null}
-                            </div>
-                        )}
-                    />
+                                }
+                                columnPinning={{ left: [], right: [] }}
+                                renderExpandedRow={(entry) => (
+                                    <div className="space-y-3 py-3 whitespace-normal">
+                                        <EntryDetails entry={entry} />
+                                        {canConfirm &&
+                                        selection[entry.id] &&
+                                        isApprovedLesson(entry) ? (
+                                            <LessonAnswerFields
+                                                id={entry.id}
+                                                answer={answerFor(entry.id)}
+                                                onChange={(answer) =>
+                                                    setOwnAnswers(
+                                                        (current) => ({
+                                                            ...current,
+                                                            [entry.id]: answer,
+                                                        }),
+                                                    )
+                                                }
+                                            />
+                                        ) : null}
+                                    </div>
+                                )}
+                            />
+                        </div>
+                    ) : null}
                 </div>
             </PageLayout>
         </AppLayout>
