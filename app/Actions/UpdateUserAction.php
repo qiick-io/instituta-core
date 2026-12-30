@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Authorization\SuperAdminGuardService;
 use App\Services\Mcp\McpOAuthGrantService;
 use App\Services\PrincipalLifecycleService;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Qiick\Access\Passwords\PasswordPolicyService;
 use Qiick\McpOAuth\Enums\RevocationReasonEnum;
@@ -84,6 +85,9 @@ class UpdateUserAction
 
                 // Reactivation also catches keys left by accounts deactivated before revocation was added.
                 $this->principals->revokeApiKeysForUser($user);
+            } elseif ($password !== null) {
+                $actor = Auth::user();
+                app(ForgetIdempotencyKeysAction::class)->forAccountRecovery($user, $actor instanceof User ? $actor : $user);
             }
 
             if ($password !== null || (! $isActive && $isActivationChanged)) {

@@ -74,11 +74,16 @@ final class SessionConfirmationRevocationService
      * @template TResult
      *
      * @param  Closure(): TResult  $consumeProof
+     * @param  list<string>  $accountIds  Accounts to lock before any credential or role write.
      * @return TResult
      */
-    public function afterProof(Closure $consumeProof): mixed
+    public function afterProof(Closure $consumeProof, array $accountIds = []): mixed
     {
-        $outcome = DB::transaction(function () use ($consumeProof): array {
+        sort($accountIds, SORT_STRING);
+        $outcome = DB::transaction(function () use ($consumeProof, $accountIds): array {
+            foreach (array_unique($accountIds) as $accountId) {
+                $this->lockAccount($accountId);
+            }
             $this->deferred = [];
 
             try {

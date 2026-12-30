@@ -11,6 +11,7 @@ use App\Jobs\RetryAccountMcpOAuthRevocationJob;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Organisation;
+use App\Models\Principal;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
@@ -95,9 +96,11 @@ it('keeps existing grants when the user enrolls their first authenticator', func
     expect($grant->fresh()->revoked_at)->toBeNull();
 });
 
-it('ends connected-app access when a password is reset', function (): void {
+it('ends personal key and connected-app access when a password is reset', function (): void {
     $user = User::factory()->create();
     $grant = lifecycleGrant($user, Organisation::factory()->create());
+    $person = Principal::factory()->for($user)->create();
+    $key = ApiKey::factory()->create(['owner_principal_id' => $person->id]);
 
     $this->post(route('password.update'), [
         'token' => Password::createToken($user),
@@ -107,8 +110,12 @@ it('ends connected-app access when a password is reset', function (): void {
     ])->assertRedirect(route('login'));
 
     expect($grant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
+        ->and($key->fresh()->revocation_reason)->toBe('security')
+        ->and($key->fresh()->revoked_at)->not->toBeNull()
         ->and((bool) DB::table('oauth_access_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue()
         ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue();
+    $entry = Activity::query()->where('log_name', 'api-keys')->where('event', 'revoked')->where('subject_id', $key->id)->sole();
+    expect($entry->properties->get('reason'))->toBe('account_recovered');
 });
 
 it('revokes credentials left on inactive accounts during an upgrade', function (): void {

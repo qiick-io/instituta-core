@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Actions\ForgetIdempotencyKeysAction;
+use App\Actions\RevokeBrowserSessionsAction;
+use App\Actions\RevokeMcpOAuthAfterAccountChangeAction;
 use App\Models\User;
 use App\Services\StepUp\SessionConfirmationRevocationService;
 use App\Services\StepUp\SourceOnboardingConfirmationService;
@@ -18,6 +21,7 @@ use Laravel\Fortify\Fortify;
 use Qiick\Access\Contracts\StepUpProductContract;
 use Qiick\Access\Data\StepUpConfirmationData;
 use Qiick\Access\StepUp\StepUpProtectionService;
+use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Throwable;
@@ -119,11 +123,15 @@ final readonly class RequireIdentityConfirmationMiddleware
             try {
                 $confirmed = null;
                 $enrollmentVersion = null;
-                $apply = function (StepUpConfirmationData $confirmation) use ($request, $next, $user, $proof, &$confirmed, &$enrollmentVersion): Response {
+                $isPasskeyRecovery = $request->routeIs('passkey.store') && $request->boolean('replace_lost_passkey');
+                $apply = function (StepUpConfirmationData $confirmation) use ($request, $next, $user, $proof, $isPasskeyRecovery, &$confirmed, &$enrollmentVersion): Response {
                     $request->attributes->set(self::CONFIRMED_METHOD, $confirmation->method);
                     $request->attributes->set(self::APPROVED_ACTION, $request->route()?->getName());
 
                     $confirmed = $confirmation;
+                    if ($isPasskeyRecovery) {
+                        app(ForgetIdempotencyKeysAction::class)->forAccountRecovery($user, $user);
+                    }
                     $response = $next($request);
                     // Sessions and grants are already revoked when only the follow-up revocation is still pending.
                     $isPendingRevocation = $response->getStatusCode() === 409
@@ -132,6 +140,15 @@ final readonly class RequireIdentityConfirmationMiddleware
                     $isExternalRedirect = $response->getStatusCode() === 409 && $response->headers->has('X-Inertia-Location');
                     if (! $isPendingRevocation && ! $isExternalRedirect && ($response->isClientError() || $response->isServerError() || ($response->exception ?? null) !== null)) {
                         throw new HttpResponseException($response);
+                    }
+
+                    if ($isPasskeyRecovery) {
+                        app(RevokeBrowserSessionsAction::class)->afterCredentialsChange($user, $request->session()->getId());
+                        $version = $user->browser_session_version;
+                        $user->getConnection()->afterCommit(static function () use ($request, $user, $version): void {
+                            $request->session()->put(EnsureActiveBrowserSessionMiddleware::VERSION, $version);
+                            app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::TwoFactorReset);
+                        });
                     }
 
                     if ($request->routeIs('two-factor.enable') && ($response->isSuccessful() || $response->isRedirection())) {
@@ -149,8 +166,12 @@ final readonly class RequireIdentityConfirmationMiddleware
                 };
 
                 // Revoking a browser also ends its confirmations, which has to follow the proof in one transaction.
-                $response = $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy', 'users.update', 'user-password.update')
-                    ? $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply))
+                // Take both account locks before the access mutex, as recovery also takes the account lock first.
+                $target = $request->routeIs('users.update') ? $request->route('user') : null;
+                $accountIds = $target instanceof User && ($request->filled('password') || ($request->has('is_active') && ! $request->boolean('is_active')))
+                    ? [(string) $user->id, (string) $target->id] : [];
+                $response = $isPasskeyRecovery || $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy', 'users.update', 'user-password.update')
+                    ? $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply), $accountIds)
                     : $this->consume($request, $proof, $apply);
                 // The proof is consumed and committed: only now may it cover the next step of its flow.
                 $this->onboarding->publish($request, $user, $response, $confirmed);

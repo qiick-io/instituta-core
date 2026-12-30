@@ -400,8 +400,9 @@ it('revokes browser sessions when an administrator changes account credentials',
     expect($user->refresh()->remember_token)->not->toBe('old-remember-token');
 })->with(['deactivation' => [false, ''], 'password replacement' => [true, 'correct-horse-battery']]);
 
-it('ends connected-app access when an administrator sets a password', function (): void {
+it('ends personal key and connected-app access when an administrator sets a password', function (): void {
     $user = managedUser();
+    $administrator = managedUser(RoleEnum::Admin);
     $person = $user->principals()->sole();
     $key = ApiKey::factory()->create(['owner_principal_id' => $person->id]);
     $grant = ApiKey::factory()->create([
@@ -418,13 +419,17 @@ it('ends connected-app access when an administrator sets a password', function (
         'id' => $grant->id, 'access_token_id' => $grant->id, 'revoked' => false,
     ]);
 
-    $this->actingAs(managedUser(RoleEnum::Admin))
+    $this->actingAs($administrator)
         ->put(route('users.update', $user), userPayload(['email' => $user->email]))
         ->assertRedirect(route('users.index'))
         ->assertSessionHasNoErrors();
 
     expect($grant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
-        ->and($key->fresh()->revoked_at)->toBeNull();
+        ->and($key->fresh()->revocation_reason)->toBe('security')
+        ->and($key->fresh()->revoked_at)->not->toBeNull();
+    $entry = Activity::query()->where('log_name', 'api-keys')->where('event', 'revoked')->where('subject_id', $key->id)->sole();
+    expect($entry->properties->get('reason'))->toBe('account_recovered')
+        ->and((string) $entry->causer_id)->toBe((string) $administrator->id);
     $this->assertDatabaseHas('oauth_access_tokens', ['id' => $grant->id, 'revoked' => true]);
     $this->assertDatabaseHas('oauth_refresh_tokens', ['id' => $grant->id, 'revoked' => true]);
 });

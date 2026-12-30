@@ -6,6 +6,7 @@ namespace App\Services\StepUp;
 
 use App\Actions\ConsumeSavedRecoveryCodeAction;
 use App\Actions\EndWebPushSubscriptionsAction;
+use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\RevokeBrowserSessionsAction;
 use App\Actions\RevokeMcpOAuthAfterAccountChangeAction;
 use App\Enums\WebPushEndReasonEnum;
@@ -70,6 +71,7 @@ final readonly class RecoveredFactorService
         $restoration = $user->getConnection()->transaction(function () use ($request, $user, $method, $enroll): array {
             // Keep the lock order used by confirmation and session revocation.
             app(SessionConfirmationRevocationService::class)->lockAccount((string) $user->id);
+            app(ForgetIdempotencyKeysAction::class)->forAccountRecovery($user, $user);
             if ($method === StepUpMethodEnum::Totp) {
                 app(StepUpService::class)->resetAuthenticator((string) $user->id, $method);
             }

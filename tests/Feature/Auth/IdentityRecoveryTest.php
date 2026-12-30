@@ -4,14 +4,24 @@ declare(strict_types=1);
 
 use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
+use App\Models\Activity;
+use App\Models\ApiKey;
+use App\Models\Principal;
 use App\Models\User;
 use App\Notifications\AccountConfirmationChangedNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Fortify;
+use Laravel\Passkeys\Actions\StorePasskey;
+use Laravel\Passkeys\Events\PasskeyRegistered;
+use Laravel\Passkeys\Http\Requests\PasskeyRegistrationRequest;
+use Laravel\Passkeys\Passkey;
 use PragmaRX\Google2FA\Google2FA;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 use Tests\TestCase;
+use Webauthn\PublicKeyCredential;
 
 beforeEach(function (): void {
     $this->withoutAutomaticIdentityConfirmation();
@@ -41,6 +51,19 @@ it('restores an authenticator app after a recovery-code sign-in and keeps sensit
     config(['session.driver' => 'database']);
     $user = User::factory()->create(['remember_token' => 'old-remember-token']);
     $oldCodes = signInWithSavedRecoveryCode($this, $user);
+    $person = Principal::factory()->for($user)->create();
+    $agent = Principal::factory()->agent()->create(['organisation_id' => $person->organisation_id, 'owner_principal_id' => $person->id]);
+    $organisationOwner = Principal::factory()->create(['organisation_id' => $person->organisation_id]);
+    $organisationService = Principal::factory()->service()->create(['organisation_id' => $person->organisation_id, 'owner_principal_id' => $organisationOwner->id]);
+    $personalKey = ApiKey::factory()->create(['owner_principal_id' => $person->id]);
+    $agentKey = ApiKey::factory()->create(['owner_principal_id' => $agent->id, 'created_by' => $user->id]);
+    $organisationKey = ApiKey::factory()->create(['owner_principal_id' => $organisationService->id, 'created_by' => $user->id]);
+    $grant = ApiKey::factory()->create([
+        'owner_principal_id' => $person->id,
+        'created_by' => $user->id,
+        'credential_kind' => CredentialKindEnum::OauthGrant->value,
+        'oauth_client_id' => (string) Str::uuid(),
+    ]);
     $oldSessionVersion = $user->browser_session_version;
     DB::table('sessions')->insert([
         'id' => 'other-recovery-browser', 'user_id' => $user->id, 'payload' => '', 'last_activity' => time(),
@@ -58,6 +81,9 @@ it('restores an authenticator app after a recovery-code sign-in and keeps sensit
     $secret = $this->postJson(route('identity-confirmation.begin-recovered-totp'))->assertOk()->json('secret_key');
     $this->postJson($complete, ['code' => '000000'])->assertUnprocessable();
     expect(Fortify::currentEncrypter()->decrypt($user->fresh()->two_factor_secret))->toBe('JBSWY3DPEHPK3PXP');
+    expect($personalKey->fresh()->revoked_at)->toBeNull();
+    $this->assertDatabaseMissing(Activity::class, ['event' => 'revoked', 'subject_id' => $personalKey->id]);
+    Notification::assertNothingSent();
     $this->assertDatabaseHas('sessions', ['id' => 'other-recovery-browser']);
 
     $code = (new Google2FA)->oathTotp($secret, intdiv(now()->getTimestamp(), 30));
@@ -68,6 +94,13 @@ it('restores an authenticator app after a recovery-code sign-in and keeps sensit
         ->and(Fortify::currentEncrypter()->decrypt($user->fresh()->two_factor_secret))->toBe($secret);
     Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
         static fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $user->email);
+    expect($personalKey->fresh()->revocation_reason)->toBe('security')
+        ->and($personalKey->fresh()->revoked_at)->not->toBeNull()
+        ->and($grant->fresh()->oauth_revocation_reason)->toBe('two_factor_reset')
+        ->and($agentKey->fresh()->revoked_at)->toBeNull()
+        ->and($organisationKey->fresh()->revoked_at)->toBeNull();
+    $entry = Activity::query()->where('log_name', 'api-keys')->where('event', 'revoked')->where('subject_id', $personalKey->id)->sole();
+    expect($entry->properties->get('reason'))->toBe('account_recovered');
     $this->assertDatabaseMissing('sessions', ['id' => 'other-recovery-browser']);
     $user->refresh();
     expect($user->browser_session_version)->not->toBe($oldSessionVersion)
@@ -110,6 +143,45 @@ it('requires a verified email on the passkey recovery page and endpoints', funct
     }
     $this->postJson(route('identity-confirmation.complete-recovered-passkey'))->assertForbidden()
         ->assertJsonPath('message', 'Your email address is not verified.');
+});
+
+it('revokes personal keys when a saved recovery code authorizes a replacement passkey', function (): void {
+    $user = User::factory()->create();
+    $user->passkeys()->create(['name' => 'Lost passkey', 'credential_id' => 'lost-passkey', 'credential' => []]);
+    app(GenerateNewRecoveryCodes::class)($user);
+    $person = Principal::factory()->for($user)->create();
+    $key = ApiKey::factory()->create(['owner_principal_id' => $person->id]);
+    $this->signInForConfirmation($user);
+
+    // The test supplies a successful WebAuthn registration without requiring a physical authenticator.
+    $this->app->bind(PasskeyRegistrationRequest::class, fn () => new class extends PasskeyRegistrationRequest
+    {
+        protected function passedValidation(): void
+        {
+            $this->publicKeyCredential = Mockery::mock(PublicKeyCredential::class);
+        }
+    });
+    $this->mock(StorePasskey::class)->shouldReceive('__invoke')->once()->andReturnUsing(function (User $account): Passkey {
+        $passkey = $account->passkeys()->create(['name' => 'Replacement', 'credential_id' => 'replacement-passkey', 'credential' => []]);
+        PasskeyRegistered::dispatch($account, $passkey);
+
+        return $passkey;
+    });
+
+    $this->getJson(route('identity-confirmation.recovery-options'))->assertOk();
+    $url = route('passkey.store');
+    $payload = [
+        'name' => 'Replacement',
+        'replace_lost_passkey' => true,
+        'credential' => ['id' => 'replacement', 'rawId' => 'replacement', 'type' => 'public-key', 'response' => ['test' => true]],
+    ];
+    $context = $this->postJson($url, $payload)->assertStatus(423)->json('context');
+    $proof = $this->identityProof($context, 'recovery_code', ['code' => $user->refresh()->recoveryCodes()[0]])['proof'];
+    $this->postJson($url, $payload, [RequireIdentityConfirmationMiddleware::PROOF => $proof])->assertOk();
+
+    expect($key->fresh()->revocation_reason)->toBe('security')
+        ->and($key->fresh()->revoked_at)->not->toBeNull();
+    $this->get(route('profile.edit'))->assertOk();
 });
 
 it('notifies the verified address when Fortify replaces a confirmed authenticator in place', function (): void {
