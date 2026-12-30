@@ -126,6 +126,30 @@ it('requires a method-bearing confirmation for security, sessions and the export
     $this->getJson(route('sessions.index'))->assertStatus(423);
 });
 
+it('clears private history when the verifier ends the browser session', function (bool $isInertia): void {
+    $this->signInForConfirmation(User::factory()->create());
+
+    for ($failure = 1; $failure <= 5; $failure++) {
+        $attempt = $this->postJson(route('access.step-up.begin'), ['context' => 'recent', 'method' => 'password'])
+            ->assertOk()->json('attempt');
+        $response = $this->postJson(route('access.step-up.verify'), ['attempt' => $attempt, 'password' => 'incorrect'],
+            $isInertia ? ['X-Inertia' => 'true'] : []);
+
+        if ($failure < 5) {
+            $response->assertUnprocessable();
+        } elseif ($isInertia) {
+            $response->assertRedirect(route('login'))->assertStatus(303);
+        } else {
+            $response->assertUnauthorized()->assertJsonPath('code', 'step_up_session_terminated');
+        }
+    }
+
+    $this->assertGuest();
+    $this->get(route('login'), [
+        'X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+    ])->assertOk()->assertJsonPath('clearHistory', true);
+})->with(['JSON' => false, 'Inertia' => true]);
+
 it('binds a password-only proof to one email change and leaves other profile edits unprompted', function (): void {
     $user = User::factory()->create();
     $this->signInForConfirmation($user);
@@ -156,20 +180,25 @@ it('confirms although a request that started earlier writes its old session back
     expect($this->identityProof($context))->toHaveKey('proof');
 });
 
-it('gives a pending confirmation to no other account or browser', function (bool $isSameAccount): void {
+it('lets only the same account confirm a pending action in another browser', function (): void {
     $user = User::factory()->create();
     $this->signInForConfirmation($user);
-    $context = $this->patchJson(route('profile.update'), profileDraft('new@example.test'))->assertStatus(423)->json('context');
+    $url = route('profile.update');
+    $draft = profileDraft('new@example.test');
+    $context = $this->patchJson($url, $draft)->assertStatus(423)->json('context');
 
-    if ($isSameAccount) {
-        session()->migrate();
-        $this->withCookie(config('session.cookie'), session()->getId());
-    } else {
-        $this->signInForConfirmation(User::factory()->create());
-    }
-
+    session()->migrate();
+    $this->withCookie(config('session.cookie'), session()->getId());
+    $this->signInForConfirmation(User::factory()->create());
     $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password'])->assertForbidden();
-})->with(['another account' => false, 'another browser of the account' => true]);
+
+    $this->signInForConfirmation($user);
+    // A different serving process does not share the default in-memory cache.
+    Cache::forgetDriver('array');
+    $proof = $this->identityProof($context)['proof'];
+    $this->patch($url, $draft, [IDENTITY_PROOF => $proof])->assertRedirect(route('profile.edit'));
+    expect($user->fresh()->email)->toBe($draft['email']);
+});
 
 it('requires the typed account name and a matching proof to delete a password-only account', function (): void {
     $user = User::factory()->create();

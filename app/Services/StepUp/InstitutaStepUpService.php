@@ -12,6 +12,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Inertia\Inertia;
 use Qiick\Access\Contracts\StepUpProductContract;
 use Qiick\Access\Data\StepUpActionData;
 use Qiick\Access\Data\StepUpFactorsData;
@@ -123,6 +124,9 @@ final readonly class InstitutaStepUpService implements StepUpProductContract
 
     public function notifySessionTerminated(Authenticatable $user): void
     {
+        // The verifier invalidated the session before invoking this hook.
+        Inertia::clearHistory();
+
         if ($user instanceof User) {
             try {
                 $user->notify(new IdentityConfirmationEndedNotification);

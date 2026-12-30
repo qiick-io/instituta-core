@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Vite;
+use Inertia\Support\Header;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -30,7 +31,8 @@ final class SetSecurityHeadersMiddleware
         $nonce = Vite::useCspNonce();
         $response = $next($request);
 
-        if (str_starts_with((string) $response->headers->get('Content-Type'), 'text/html')
+        if ($response->headers->has(Header::INERTIA)
+            || str_starts_with((string) $response->headers->get('Content-Type'), 'text/html')
             || $request->routeIs('two-factor.qr-code', 'two-factor.secret-key')) {
             $response->headers->set('Cache-Control', 'private, no-store');
         }
