@@ -1,5 +1,5 @@
 import groups from '@/routes/groups';
-import type { AdminRoleRef } from '@/types/admin';
+import type { AdminGroupRef } from '@/types/admin';
 import { PaginatedMultiSelect } from './paginated-multi-select';
 import type {
     PaginatedMultiSelectProps,
@@ -12,7 +12,7 @@ export type UserGroupMultiSelectProps = Omit<
 > & {
     placeholder?: string;
     /** Selected groups, so the trigger can label them before the first search. */
-    initialGroups?: AdminRoleRef[] | null;
+    initialGroups?: AdminGroupRef[] | null;
 };
 
 /**

@@ -114,25 +114,30 @@ it('sorts groups by name and update time', function (): void {
 
     $this->actingAs($manager)->get(route('groups.index', ['sort' => 'name', 'direction' => 'asc']))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('groups.data.0.id', $alpha->id)
-            ->where('groups.data.1.id', $zebra->id)
+            ->where('groups.data.0.id', $alpha->public_id)
+            ->where('groups.data.1.id', $zebra->public_id)
             ->where('filters.sort', 'name')
             ->where('filters.direction', 'asc'));
 
     $this->actingAs($manager)->get(route('groups.index', ['sort' => 'updated_at', 'direction' => 'desc']))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('groups.data.0.id', $alpha->id)
+            ->where('groups.data.0.id', $alpha->public_id)
             ->where('filters.sort', 'updated_at'));
 });
 
-it('returns json for the group pickers', function (): void {
+it('returns public group IDs and Spatie role keys in the group picker JSON', function (): void {
     [$manager, $organisationId] = groupManager([PermissionEnum::CanShowGroups]);
     $group = UserGroup::factory()->create(['name' => 'Picker Group', 'organisation_id' => $organisationId]);
+    $role = Role::findByName(RoleEnum::Reader->value);
+    writeGroupFixture($group, fn ($write) => $write->syncRoles($group, [$role->id], isProvisioning: true));
 
     $this->actingAs($manager)
         ->getJson(route('groups.index', ['search' => 'Picker Group']))
         ->assertOk()
-        ->assertJsonPath('data.0.id', $group->id)
+        ->assertJsonPath('data.0.id', $group->public_id)
+        ->assertJsonPath('data.0.public_id', $group->public_id)
+        ->assertJsonPath('data.0.role_ids', [$role->id])
+        ->assertJsonPath('data.0.roles.0.id', $role->id)
         ->assertJsonPath('data.0.name', 'Picker Group')
         ->assertJsonStructure(['data', 'links', 'meta']);
 });
@@ -369,23 +374,30 @@ it('refuses a bulk proof once a named group grants other roles', function (): vo
     expect($group->fresh()?->trashed())->toBeFalse();
 });
 
-it('assigns user groups from the user form', function (): void {
+it('assigns user groups by public ID from the user form', function (): void {
     $organisation = Organisation::factory()->create();
     $group = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
     writeGroupFixture($group, fn ($write) => $write->syncRoles($group, [Role::findByName(RoleEnum::Reader->value)->id], isProvisioning: true));
     $user = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value, $organisation->id);
 
-    $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value, $organisation->id))
-        ->put(route('users.update', $user), [
-            'first_name' => 'Grace',
-            'email' => 'grace@example.com',
-            'roles' => [RoleEnum::Reader->value],
-            'is_active' => true,
-            'group_ids' => [$group->id],
-        ])
+    $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value, $organisation->id));
+    $payload = [
+        'first_name' => 'Grace',
+        'email' => 'grace@example.com',
+        'roles' => [RoleEnum::Reader->value],
+        'is_active' => true,
+    ];
+
+    $this->putJson(route('users.update', $user), [...$payload, 'group_ids' => [$group->id]])
+        ->assertJsonValidationErrors('group_ids.0');
+
+    $this->put(route('users.update', $user), [...$payload, 'group_ids' => [$group->public_id]])
         ->assertRedirect(route('users.index'));
 
     expect($user->groups()->pluck('user_groups.id')->all())->toBe([$group->id]);
+
+    $this->get(route('users.index', ['search' => 'grace@example.com']))
+        ->assertInertia(fn (Assert $page) => $page->where('users.data.0.groups.0.id', $group->public_id));
 });
 
 it('keeps the user form from joining groups with roles the actor cannot grant', function (): void {
@@ -400,7 +412,7 @@ it('keeps the user form from joining groups with roles the actor cannot grant', 
             'email' => 'grace@example.com',
             'roles' => [RoleEnum::Reader->value],
             'is_active' => true,
-            'group_ids' => [$superAdminGroup->id],
+            'group_ids' => [$superAdminGroup->public_id],
         ])
         ->assertSessionHasErrors('group_ids');
 
@@ -440,7 +452,7 @@ it('refuses a proof for a group once the group grants something else', function 
     $this->withoutAutomaticIdentityConfirmation();
     $request = fn (array $headers = []) => $action === 'restore'
         ? $this->postJson(route('groups.restore', $group), [], $headers)
-        : $this->putJson(route('users.update', $target), ['group_ids' => [$group->id]], $headers);
+        : $this->putJson(route('users.update', $target), ['group_ids' => [$group->public_id]], $headers);
 
     $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($request()->assertStatus(423)->json('context'))['proof']];
 

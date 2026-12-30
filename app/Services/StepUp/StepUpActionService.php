@@ -341,17 +341,22 @@ final class StepUpActionService
         $bound = collect($request->route()?->parameters() ?? []);
         $organisationId = getPermissionsTeamId();
         $target = $request->route('user');
-        $submittedIds = static fn (string $field): array => array_values(array_filter(array_map(RecordIdRule::parse(...), (array) $request->input($field, []))));
+        $groupPublicIds = array_values(array_filter(
+            $request->array($request->routeIs('groups.bulk-actions') ? 'ids' : 'group_ids'),
+            Str::isUuid(...),
+        ));
+        $groupIds = $groupPublicIds === []
+            ? []
+            : UserGroup::withTrashed()->whereIn('public_id', $groupPublicIds)->pluck('id')->all();
 
         return $this->accessBinding(
             groupIds: [
                 ...$bound->whereInstanceOf(UserGroup::class)->map->getKey()->all(),
-                ...$submittedIds('group_ids'),
-                ...($request->routeIs('groups.bulk-actions') ? UserGroup::withTrashed()->whereIn('public_id', array_values(array_filter((array) $request->input('ids', []), is_string(...))))->pluck('id')->all() : []),
+                ...$groupIds,
             ],
             roleIds: [
                 ...$bound->whereInstanceOf(Role::class)->map->getKey()->all(),
-                ...$submittedIds('role_ids'),
+                ...array_values(array_filter(array_map(RecordIdRule::parse(...), $request->array('role_ids')))),
             ],
             roleNames: array_values(array_filter((array) $request->input('roles', []), is_string(...))),
             organisationId: is_string($organisationId) ? $organisationId : null,

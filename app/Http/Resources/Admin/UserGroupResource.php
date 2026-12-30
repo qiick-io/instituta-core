@@ -33,7 +33,7 @@ class UserGroupResource extends JsonResource
         $group = $this->resource;
 
         return [
-            'id' => $group->id,
+            'id' => $group->public_id,
             'public_id' => $group->public_id,
             'name' => $group->name,
             'slug' => Str::slug($group->name),

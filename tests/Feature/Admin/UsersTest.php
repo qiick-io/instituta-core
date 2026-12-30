@@ -481,7 +481,7 @@ it('shows a groups error when promoting a user with a role-granting group select
             'email' => $user->email,
             'password' => '',
             'roles' => [RoleEnum::SuperAdmin->value],
-            'group_ids' => [$group->id],
+            'group_ids' => [$group->public_id],
         ]))
         ->assertRedirect(route('users.index'))
         ->assertSessionHasErrors(['group_ids' => 'Deselect groups that grant organisation roles before assigning super-admin.']);
@@ -620,7 +620,7 @@ it('includes groups on the users index payload and keeps username on save', func
             'email' => 'member.one@example.com',
             'roles' => [RoleEnum::Reader->value],
             'is_active' => true,
-            'group_ids' => [$group->id],
+            'group_ids' => [$group->public_id],
         ])
         ->assertRedirect(route('users.index'));
 
@@ -645,7 +645,7 @@ it('includes groups on the users index payload and keeps username on save', func
             'email' => 'member.one@example.com',
             'roles' => [RoleEnum::Reader->value],
             'is_active' => true,
-            'group_ids' => [$group->id],
+            'group_ids' => [$group->public_id],
         ])
         ->assertRedirect(route('users.index'));
 
