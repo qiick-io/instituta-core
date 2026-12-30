@@ -128,9 +128,15 @@ it('discovers and validates product selectors without disclosing inaccessible pr
     ]);
 
     foreach (['instituta_search', 'instituta_context'] as $tool) {
+        DB::connection()->enableQueryLog();
+        DB::connection()->flushQueryLog();
         mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $seed['product']->id]])
             ->assertOk()->assertJsonPath('result.isError', false)
             ->assertJsonPath('result.structuredContent.product_id', $seed['product']->id);
+        $inheritedProductQueries = collect(DB::connection()->getQueryLog())->pluck('query')
+            ->filter(fn (string $query): bool => str_contains($query, 'item_products'));
+        DB::connection()->disableQueryLog();
+        expect($inheritedProductQueries)->toBeEmpty();
 
         foreach ([$other->id, (string) Str::uuid(), $seed['product']->slug] as $selector) {
             mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $selector]])
