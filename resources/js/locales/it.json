@@ -290,6 +290,8 @@
             "verifyCode": "Verifica il codice di autenticazione",
             "verifyCodeDescription": "Inserisci il codice a 6 cifre dell’app di autenticazione.",
             "setupTitle": "Attiva l’autenticazione a due fattori",
+            "replaceAuthenticator": "Sostituisci l’app di autenticazione",
+            "replaceAuthenticatorDescription": "Scansiona il codice QR o inserisci la chiave nella nuova app. L’app attuale continua a funzionare finché non verifichi quella nuova.",
             "setupDescription": "Per completare la configurazione, scansiona il codice QR o inserisci la chiave nell’app di autenticazione.",
             "setupLoadFailed": "Impossibile caricare la configurazione a due fattori",
             "setupQrFetchFailed": "Impossibile caricare il codice QR.",

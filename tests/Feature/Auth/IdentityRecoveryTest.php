@@ -184,7 +184,44 @@ it('revokes personal keys when a saved recovery code authorizes a replacement pa
     $this->get(route('profile.edit'))->assertOk();
 });
 
-it('notifies the verified address when Fortify replaces a confirmed authenticator in place', function (): void {
+it('keeps the active authenticator until the replacement proves its code', function (): void {
+    Notification::fake();
+    $this->freezeSecond();
+    $user = User::factory()->withTwoFactor()->create();
+    $this->signInForConfirmation($user);
+
+    $url = route('two-factor.enable');
+    $payload = ['force' => true];
+    $context = $this->postJson($url, $payload)->assertStatus(423)->json('context');
+    $proof = $this->identityProofWithAuthenticator($context, $user)['proof'];
+    $user->refresh();
+    $previousSecret = $user->two_factor_secret;
+    $previousCodes = $user->recoveryCodes();
+    $previousCode = (new Google2FA)->getCurrentOtp(Fortify::currentEncrypter()->decrypt($previousSecret));
+
+    $this->post($url, $payload, [RequireIdentityConfirmationMiddleware::PROOF => $proof])->assertRedirect();
+
+    $replacement = $this->getJson(route('two-factor.secret-key'))->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json('secretKey');
+    $this->getJson(route('two-factor.qr-code'))->assertOk()->assertJsonStructure(['svg', 'url']);
+    $confirm = route('two-factor.confirm');
+    $replacementCode = (new Google2FA)->getCurrentOtp($replacement);
+    $this->postJson($confirm, ['code' => $previousCode === $replacementCode ? 'invalid' : $previousCode])->assertUnprocessable();
+
+    expect($user->refresh()->two_factor_secret)->toBe($previousSecret)
+        ->and($user->recoveryCodes())->toBe($previousCodes);
+    Notification::assertNothingSent();
+
+    $this->postJson($confirm, ['code' => $replacementCode])->assertOk();
+
+    expect(Fortify::currentEncrypter()->decrypt($user->refresh()->two_factor_secret))->toBe($replacement)
+        ->and($user->recoveryCodes())->not->toBe($previousCodes);
+    $this->getJson(route('two-factor.secret-key'))->assertStatus(423);
+    Notification::assertSentOnDemandOnce(AccountConfirmationChangedNotification::class);
+    Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
+        static fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $user->email);
+});
+
+it('keeps the replacement bound to its starting browser and confirmation expiry', function (): void {
     Notification::fake();
     $user = User::factory()->withTwoFactor()->create();
     $this->signInForConfirmation($user);
@@ -196,11 +233,20 @@ it('notifies the verified address when Fortify replaces a confirmed authenticato
     $previousSecret = $user->fresh()->two_factor_secret;
 
     $this->post($url, $payload, [RequireIdentityConfirmationMiddleware::PROOF => $proof])->assertRedirect();
+    $keyUrl = route('two-factor.secret-key');
+    $replacement = $this->getJson($keyUrl)->assertOk()->json('secretKey');
+    $originalBrowser = session()->getId();
+    session()->migrate();
+    $this->withCookie(config()->string('session.cookie'), session()->getId());
+    $this->getJson($keyUrl)->assertStatus(423);
+    $this->postJson(route('two-factor.confirm'), ['code' => (new Google2FA)->getCurrentOtp($replacement)])->assertStatus(423);
 
-    expect($user->refresh()->two_factor_secret)->not->toBe($previousSecret);
-    Notification::assertSentOnDemandOnce(AccountConfirmationChangedNotification::class);
-    Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
-        static fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $user->email);
+    $this->withCookie(config()->string('session.cookie'), $originalBrowser);
+    $this->travel(5)->minutes();
+    $this->getJson($keyUrl)->assertStatus(423);
+    $this->postJson(route('two-factor.confirm'), ['code' => (new Google2FA)->getCurrentOtp($replacement)])->assertStatus(423);
+    expect($user->refresh()->two_factor_secret)->toBe($previousSecret);
+    Notification::assertNothingSent();
 });
 
 it('refuses factor restoration from an ordinary sign-in and after the account factors changed', function (): void {
