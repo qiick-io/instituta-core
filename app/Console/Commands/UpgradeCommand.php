@@ -15,6 +15,7 @@ use App\Services\PrincipalLifecycleService;
 use App\Services\SettingsRepositoryService;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Services\Upgrade\UpgradeCacheWorkflow;
+use App\Services\Upgrade\UpgradeInstallationLockService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
 use Illuminate\Console\OutputStyle;
@@ -55,13 +56,18 @@ class UpgradeCommand extends Command
 
     private const int INCOMPLETE_APP_REVOCATION_EXIT_CODE = 4;
 
-    /** The fresh worker runs every upgrade step, including migrations that backfill large tables. */
+    /** Added to {@see UPGRADE_WORKER_TIMEOUT_SECONDS} for `set_time_limit` and lock-file metadata only. */
+    private const int UPGRADE_INSTALLATION_LOCK_SECONDS_BUFFER = 300;
+
+    /** Fresh-worker subprocess wall-clock cap; also the base of the PHP process time budget. */
     private const int UPGRADE_WORKER_TIMEOUT_SECONDS = 4 * 60 * 60;
 
     /** The follow-up `audit:verify` reads the whole activity log. */
     private const int AUDIT_VERIFY_TIMEOUT_SECONDS = 30 * 60;
 
     private bool $hasRunFreshWorker = false;
+
+    private ?UpgradeInstallationLockService $heldInstallationLock = null;
 
     private const string OUTBOUND_LEGACY_ENCRYPTION = 'outbound.encryption.should_accept_legacy';
 
@@ -94,6 +100,8 @@ class UpgradeCommand extends Command
 
     public function handle(): int
     {
+        set_time_limit(self::upgradeInstallationLockMaximumSeconds());
+
         if (($exitCode = $this->beginUpgradeWithFreshConfiguration()) !== null) {
             $this->reportUpgradeFailure($exitCode);
             $exitCode = $this->verifyAuditChainsAfterFreshWorker($exitCode);
@@ -101,122 +109,150 @@ class UpgradeCommand extends Command
             return $exitCode;
         }
 
-        $force = (bool) $this->option('force');
-
-        if (app()->environment('production') && ! $force) {
-            $this->error('Refusing to run in production without --force.');
-
+        if (! $this->acquireUpgradeInstallationLock()) {
             return self::FAILURE;
         }
 
-        if (config(self::OUTBOUND_LEGACY_ENCRYPTION) === true) {
-            $this->error('Remove OUTBOUND_ACCEPT_LEGACY_ENCRYPTION before running this upgrade. See UPGRADING.md.');
-
-            return self::FAILURE;
-        }
-
-        $this->warn('instituta:upgrade does not run composer or npm. Pull/fetch code first, then upgrade.');
-
-        // Before the first migration, so that a failure here leaves the database as it was.
-        // The boot has already refused an unusable AUDIT_CHAIN_KEY and, in production, ACTIVITYLOG_*.
         try {
-            $this->assertAuditEnvironment();
-        } catch (Throwable $exception) {
-            $this->error('No migration was applied. '.$exception->getMessage());
+            $force = (bool) $this->option('force');
 
-            return self::FAILURE;
-        }
-
-        if (! $this->option('no-migrate')) {
-            $this->info('Running migrate --force…');
-            $code = $this->call('migrate', ['--force' => true]);
-
-            if ($code !== self::SUCCESS) {
-                return $code;
-            }
-        }
-
-        if ($this->callSilently('instituta:check') !== self::SUCCESS) {
-            $this->reportUpgradeFailure(self::SCHEMA_DRIFT_EXIT_CODE);
-
-            return self::SCHEMA_DRIFT_EXIT_CODE;
-        }
-
-        $legacyVariables = LegacyMcpOAuthEnvironmentService::presentVariables();
-
-        if ($legacyVariables !== []) {
-            app(PreserveLegacyMcpOAuthOptOutsAction::class)->execute(LegacyMcpOAuthEnvironmentService::optOuts());
-            $this->info('Legacy MCP OAuth opt-outs are preserved in Settings. Remove '.implode(', ', $legacyVariables).' before booting the application.');
-        }
-
-        app(ResetLegacySourceSharingAction::class)->execute();
-        app(ReconcileNativeSourcesAction::class)->execute();
-        app(ReindexNativeSectionAnchorsAction::class)->execute();
-
-        $isInactiveAccountCleanupComplete = app(PrincipalLifecycleService::class)->revokeCredentialsForInactiveUsers();
-
-        $linkedGrants = app(LinkReplacedOAuthGrantsAction::class)->execute();
-        if ($linkedGrants > 0) {
-            $this->info("Linked {$linkedGrants} replaced app connections to the ones that took over. Their open proposals can be approved again.");
-        }
-
-        if (! $this->option('no-permissions')) {
-            $this->info('Running instituta:sync-permissions…');
-            $args = [];
-
-            if ($this->option('prune-permissions')) {
-                $args['--prune'] = true;
-            }
-
-            $code = $this->call('instituta:sync-permissions', $args);
-
-            if ($code !== self::SUCCESS) {
-                return $code;
-            }
-        }
-
-        $this->info('Clearing caches…');
-        // The default cache can share storage with the maintenance driver even under a different store name.
-        $clearOptions = config('app.maintenance.driver') === 'cache' && app()->isDownForMaintenance()
-            ? ['--except' => 'cache:clear']
-            : [];
-        $this->call('optimize:clear', $clearOptions);
-
-        foreach (self::PACKAGE_CHECKS as $command => $package) {
-            if ($this->callSilently($command) !== self::SUCCESS) {
-                $this->error("{$package} validation failed. Run php artisan {$command} for details.");
+            if (app()->environment('production') && ! $force) {
+                $this->error('Refusing to run in production without --force.');
 
                 return self::FAILURE;
             }
-        }
 
-        if ($this->verifyAuditChains() !== self::SUCCESS) {
-            return self::FAILURE;
-        }
+            if (config(self::OUTBOUND_LEGACY_ENCRYPTION) === true) {
+                $this->error('Remove OUTBOUND_ACCEPT_LEGACY_ENCRYPTION before running this upgrade. See UPGRADING.md.');
 
-        if (DB::getDriverName() === 'mysql' && $this->call('instituta:index-mysql-keywords') !== self::SUCCESS) {
-            return self::FAILURE;
-        }
-
-        // Let operators retry an incomplete cleanup before committing the one-way Outbound cutover.
-        if ($isInactiveAccountCleanupComplete) {
-            $code = $this->upgradeOutboundEncryption();
-            if ($code !== self::SUCCESS) {
-                return $code;
+                return self::FAILURE;
             }
+
+            $this->warn('instituta:upgrade does not run composer or npm. Pull/fetch code first, then upgrade.');
+
+            // Before the first migration, so that a failure here leaves the database as it was.
+            // The boot has already refused an unusable AUDIT_CHAIN_KEY and, in production, ACTIVITYLOG_*.
+            try {
+                $this->assertAuditEnvironment();
+            } catch (Throwable $exception) {
+                $this->error('No migration was applied. '.$exception->getMessage());
+
+                return self::FAILURE;
+            }
+
+            if (! $this->option('no-migrate')) {
+                $this->info('Running migrate --force…');
+                $code = $this->call('migrate', ['--force' => true]);
+
+                if ($code !== self::SUCCESS) {
+                    return $code;
+                }
+            }
+
+            if ($this->callSilently('instituta:check') !== self::SUCCESS) {
+                $this->reportUpgradeFailure(self::SCHEMA_DRIFT_EXIT_CODE);
+
+                return self::SCHEMA_DRIFT_EXIT_CODE;
+            }
+
+            $legacyVariables = LegacyMcpOAuthEnvironmentService::presentVariables();
+
+            if ($legacyVariables !== []) {
+                app(PreserveLegacyMcpOAuthOptOutsAction::class)->execute(LegacyMcpOAuthEnvironmentService::optOuts());
+                $this->info('Legacy MCP OAuth opt-outs are preserved in Settings. Remove '.implode(', ', $legacyVariables).' before booting the application.');
+            }
+
+            app(ResetLegacySourceSharingAction::class)->execute();
+            app(ReconcileNativeSourcesAction::class)->execute();
+            app(ReindexNativeSectionAnchorsAction::class)->execute();
+
+            $isInactiveAccountCleanupComplete = app(PrincipalLifecycleService::class)->revokeCredentialsForInactiveUsers();
+
+            $linkedGrants = app(LinkReplacedOAuthGrantsAction::class)->execute();
+            if ($linkedGrants > 0) {
+                $this->info("Linked {$linkedGrants} replaced app connections to the ones that took over. Their open proposals can be approved again.");
+            }
+
+            if (! $this->option('no-permissions')) {
+                $this->info('Running instituta:sync-permissions…');
+                $args = [];
+
+                if ($this->option('prune-permissions')) {
+                    $args['--prune'] = true;
+                }
+
+                $code = $this->call('instituta:sync-permissions', $args);
+
+                if ($code !== self::SUCCESS) {
+                    return $code;
+                }
+            }
+
+            $this->info('Clearing caches…');
+            // The default cache can share storage with the maintenance driver even under a different store name.
+            $clearOptions = config('app.maintenance.driver') === 'cache' && app()->isDownForMaintenance()
+                ? ['--except' => 'cache:clear']
+                : [];
+            $this->call('optimize:clear', $clearOptions);
+
+            foreach (self::PACKAGE_CHECKS as $command => $package) {
+                if ($this->callSilently($command) !== self::SUCCESS) {
+                    $this->error("{$package} validation failed. Run php artisan {$command} for details.");
+
+                    return self::FAILURE;
+                }
+            }
+
+            if ($this->verifyAuditChains() !== self::SUCCESS) {
+                return self::FAILURE;
+            }
+
+            if (DB::getDriverName() === 'mysql' && $this->call('instituta:index-mysql-keywords') !== self::SUCCESS) {
+                return self::FAILURE;
+            }
+
+            // Let operators retry an incomplete cleanup before committing the one-way Outbound cutover.
+            if ($isInactiveAccountCleanupComplete) {
+                $code = $this->upgradeOutboundEncryption();
+                if ($code !== self::SUCCESS) {
+                    return $code;
+                }
+            }
+
+            $this->call('queue:restart');
+
+            if (! $isInactiveAccountCleanupComplete) {
+                $this->reportUpgradeFailure(self::INCOMPLETE_APP_REVOCATION_EXIT_CODE);
+
+                return self::INCOMPLETE_APP_REVOCATION_EXIT_CODE;
+            }
+
+            $this->info('Automated subset done. The deploy pipeline rebuilds the configuration cache.');
+
+            return self::SUCCESS;
+        } finally {
+            $this->heldInstallationLock?->release();
+        }
+    }
+
+    public static function upgradeInstallationLockMaximumSeconds(): int
+    {
+        return self::UPGRADE_WORKER_TIMEOUT_SECONDS + self::UPGRADE_INSTALLATION_LOCK_SECONDS_BUFFER;
+    }
+
+    private function acquireUpgradeInstallationLock(): bool
+    {
+        $lock = new UpgradeInstallationLockService;
+
+        if (! $lock->acquire(self::upgradeInstallationLockMaximumSeconds())) {
+            $this->error('Another upgrade is already running on this installation. Wait for it to finish, then run instituta:upgrade again.');
+
+            return false;
         }
 
-        $this->call('queue:restart');
+        $this->heldInstallationLock = $lock;
 
-        if (! $isInactiveAccountCleanupComplete) {
-            $this->reportUpgradeFailure(self::INCOMPLETE_APP_REVOCATION_EXIT_CODE);
-
-            return self::INCOMPLETE_APP_REVOCATION_EXIT_CODE;
-        }
-
-        $this->info('Automated subset done. The deploy pipeline rebuilds the configuration cache.');
-
-        return self::SUCCESS;
+        return true;
     }
 
     /** Writes the one-time marker and converted rows together, only after strict Outbound validation passes. */

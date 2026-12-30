@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\InitialSuperAdminPasswordService;
 use App\Services\SettingsRepositoryService;
 use App\Services\Upgrade\UpgradeCacheWorkflow;
+use App\Services\Upgrade\UpgradeInstallationLockService;
 use Illuminate\Console\OutputStyle;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Events\MigrationsStarted;
@@ -156,6 +157,52 @@ it('uses the shared fleet password check for the owner', function (): void {
             File::put(base_path('.env'), $envBackup);
         }
     }
+});
+
+it('refuses a second concurrent upgrade on the same installation', function (): void {
+    useSharedUpgradeInstallationStorage();
+    Process::fake();
+
+    $lock = new UpgradeInstallationLockService;
+    expect($lock->acquire(UpgradeCommand::upgradeInstallationLockMaximumSeconds()))->toBeTrue();
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('Another upgrade is already running')
+            ->assertFailed();
+    } finally {
+        $lock->release();
+    }
+});
+
+it('refuses a second upgrade when the cache prefix differs from an in-flight run', function (): void {
+    useSharedUpgradeInstallationStorage();
+    Process::fake();
+
+    config(['cache.prefix' => 'stale-config-prefix-']);
+    $inFlight = new UpgradeInstallationLockService;
+    expect($inFlight->acquire(UpgradeCommand::upgradeInstallationLockMaximumSeconds()))->toBeTrue();
+
+    try {
+        config(['cache.prefix' => 'fresh-files-prefix-']);
+
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('Another upgrade is already running')
+            ->assertFailed();
+    } finally {
+        $inFlight->release();
+    }
+});
+
+it('acquires the installation flock before database cache tables exist', function (): void {
+    config(['cache.default' => 'database']);
+
+    Schema::dropIfExists('cache_locks');
+    Schema::dropIfExists('cache');
+
+    $lock = new UpgradeInstallationLockService;
+    expect($lock->acquire(UpgradeCommand::upgradeInstallationLockMaximumSeconds()))->toBeTrue();
+    $lock->release();
 });
 
 it('runs instituta:upgrade migrate permissions sync and cache clear without create-project', function (): void {
