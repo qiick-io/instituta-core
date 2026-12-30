@@ -1376,6 +1376,10 @@ components:
                     type: ['string', 'null']
                     format: uuid
                     description: The revision produced by a native publication.
+                item_id:
+                    type: string
+                    format: uuid
+                    description: The item UUID returned with an applied native publication.
                 review_url:
                     type: string
                     description: Web link for a native draft.

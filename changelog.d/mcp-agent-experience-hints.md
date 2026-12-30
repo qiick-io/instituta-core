@@ -1,6 +1,6 @@
 ### Changed
 
-- **Check before acting.** `instituta_check` drops a retrieved rule or decision that shares only incidental git and review words. An exact action phrase still qualifies.
+- **Check before acting.** `instituta_check` drops a retrieved rule or decision that shares only incidental git and review words. A full action phrase or a rule title within a longer action still qualifies.
 - **Lesson expiry.** A lesson accepts a `YYYY-MM-DD` date or a relative span such as `30d` as well as the existing UTC timestamp.
 - **Lesson recall.** A short focus such as `PHPStan error` can match on its single subject word. Multi-subject focuses still require stronger overlap.
 - **Proposal and feedback hints.** Tool descriptions name the fields of each operation, and validation errors name the field.

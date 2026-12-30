@@ -119,6 +119,26 @@ it('lists the items created, updated and removed since the previous sync', funct
     expect(ItemChange::query()->whereNot('organisation_id', $this->organisation->id)->where('changed_at', '>', '2026-11-16 10:30:00')->count())->toBe(0);
 });
 
+it('includes legacy changes without a vault version on a date-based page', function (): void {
+    $snapshot = VaultVersion::query()->where('organisation_id', $this->organisation->id)->sole();
+    $change = ItemChange::query()->where('source_id', $this->source->id)->where('path', 'rules/brand.md')->sole();
+    ItemChange::query()->insert([
+        ...$change->getRawOriginal(),
+        'id' => Str::uuid7()->toString(),
+        'vault_version_id' => null,
+        'changed_at' => '2026-11-16 11:00:00',
+    ]);
+
+    $arguments = ['scope' => $this->organisation->id, 'since' => '2026-11-16T10:30:00Z'];
+    $this->getJson('/api/v1/changes?'.http_build_query($arguments), $this->headers)
+        ->assertOk()->assertJsonPath('snapshot', $snapshot->label)
+        ->assertJsonCount(1, 'changes')->assertJsonPath('changes.0.item', $change->item_id);
+
+    $arguments['since'] = $snapshot->label;
+    $this->getJson('/api/v1/changes?'.http_build_query($arguments), $this->headers)
+        ->assertOk()->assertJsonCount(0, 'changes');
+});
+
 it('serves the last published brain in flight and after a disconnect, then publishes on the queued retry', function (): void {
     config(['queue.default' => 'database']);
     Notification::fake();

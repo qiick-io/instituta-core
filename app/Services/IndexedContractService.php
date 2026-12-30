@@ -122,6 +122,8 @@ final class IndexedContractService
     /** Internal pack key with the governing items that matched the task strictly. Removed before it leaves the server. */
     public const string ACTION_CHECK_MATCHES = '_strict_matches';
 
+    public const string ACTION_CHECK_RULE_TITLES = '_action_rule_titles';
+
     private const string RULE_CANDIDATE_SQL = 'trust_level = ? and severity is not null and (area = ? or type = ?)';
 
     private const array RULE_CANDIDATE_BINDINGS = [TrustLevelEnum::Authoritative->value, 'rules', 'rule'];
@@ -821,11 +823,15 @@ final class IndexedContractService
             }
         }
         $rules = [];
+        $actionRuleTitles = [];
         $candidateScores = $isStepContext ? $ruleScores : $ruleScores + array_fill_keys(array_column($governingRuleHits, 'id'), 0.0);
         foreach ($this->contextRules(clone $items, $policyRanking, $preferredProductItems, $candidateScores, $read) as $rule) {
             if (isset($previousGuidance[$rule['item']][BrainCallUsageData::WHOLE_ITEM])) {
                 continue;
             }
+
+            $title = $rule['title'];
+            unset($rule['title']);
 
             if (! isset($ruleScores[$rule['item']])) {
                 $deferRule($rule, 'relevance');
@@ -842,6 +848,9 @@ final class IndexedContractService
             }
 
             $rules[] = $rule;
+            if ($isActionCheck) {
+                $actionRuleTitles[$rule['item']] = $title;
+            }
             $tokensUsed += $cost;
         }
 
@@ -1060,7 +1069,11 @@ final class IndexedContractService
         $remainingOmissions = array_diff_key($allOmitted, $omitted);
         uasort($remainingOmissions, $orderOmissions);
 
-        return [$isActionCheck ? [...$response(), self::ACTION_CHECK_MATCHES => array_keys($ruleScores)] : $response(), $usage, array_values($remainingOmissions)];
+        return [$isActionCheck ? [
+            ...$response(),
+            self::ACTION_CHECK_MATCHES => array_keys($ruleScores),
+            self::ACTION_CHECK_RULE_TITLES => $actionRuleTitles,
+        ] : $response(), $usage, array_values($remainingOmissions)];
     }
 
     /**
@@ -1206,6 +1219,7 @@ final class IndexedContractService
 
             $rules[$position] = [
                 'item' => $item->id,
+                'title' => $item->title,
                 'severity' => $severity->value,
                 ...SectionRetrievalService::ruleStatement($item),
                 'trust' => $trust,
@@ -1386,8 +1400,11 @@ final class IndexedContractService
                 : ($freeze->vaultVersion ?? $read->snapshot ?? $this->snapshots()->latest($perimeter));
 
             if ($upper?->sequence !== null) {
-                $query->whereIn('vault_version_id', VaultVersion::query()->where('organisation_id', $upper->organisation_id)
-                    ->where('sequence', '<=', $upper->sequence)->select('id'));
+                $includedVersions = VaultVersion::query()->where('organisation_id', $upper->organisation_id)
+                    ->where('sequence', '<=', $upper->sequence)->select('id');
+                // Legacy changes had no vault version. Live date-based reads used to include them.
+                $query->where(fn (Builder $bounded) => $bounded->whereIn('vault_version_id', $includedVersions)
+                    ->when($freeze === null && $sinceVersion?->sequence === null, fn (Builder $live) => $live->orWhereNull('vault_version_id')));
             } elseif ($freeze !== null) {
                 $query->where('changed_at', '<=', $freeze->vaultVersion->created_at ?? CarbonImmutable::createFromTimestamp(0));
             }

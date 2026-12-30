@@ -47,7 +47,7 @@ final readonly class ActionCheckService
 
     /**
      * Words that appear in many git and review actions. Overlap on these words alone requires
-     * the action phrase verbatim.
+     * a phrase match.
      *
      * @var list<string>
      */
@@ -90,11 +90,12 @@ final readonly class ActionCheckService
         );
 
         $strictMatches = array_fill_keys($pack[IndexedContractService::ACTION_CHECK_MATCHES] ?? [], true);
+        $ruleTitles = $pack[IndexedContractService::ACTION_CHECK_RULE_TITLES] ?? [];
         $distinctiveTerms = SearchQueryData::terms($actionText, additionalStopWords: self::GENERIC_ACTION_WORDS);
         $actionPhrase = self::normalisePhrase($actionText);
         $rules = array_values(array_filter(
             $pack['rules'],
-            fn (array $rule): bool => $this->coversAction($actionPhrase, $distinctiveTerms, (string) $rule['statement']),
+            fn (array $rule): bool => $this->coversAction($actionPhrase, $distinctiveTerms, (string) $rule['statement'], $ruleTitles[$rule['item']] ?? ''),
         ));
         $decisions = [];
         foreach ($pack['sections'] as $section) {
@@ -127,21 +128,26 @@ final readonly class ActionCheckService
     }
 
     /**
-     * Retrieval applies the two-word coverage floor. Require stronger evidence for generic words:
-     * the rule must contain the entire action phrase in order, rather than scattered matches.
+     * Generic words need an entire action phrase in the statement or a multi-word rule
+     * title in the action. The latter covers a named action within a longer description.
      *
      * @param  list<string>  $distinctiveTerms
      */
-    private function coversAction(string $actionPhrase, array $distinctiveTerms, string $text): bool
+    private function coversAction(string $actionPhrase, array $distinctiveTerms, string $text, string $title = ''): bool
     {
+        $titlePhrase = self::normalisePhrase($title);
+
         return SearchQueryData::matches($distinctiveTerms, $text, '', '') !== []
-            || ($actionPhrase !== '' && str_contains(' '.self::normalisePhrase($text).' ', ' '.$actionPhrase.' '));
+            || ($actionPhrase !== '' && str_contains(' '.self::normalisePhrase($text).' ', ' '.$actionPhrase.' '))
+            || (str_contains($titlePhrase, ' ') && str_contains(' '.$actionPhrase.' ', ' '.$titlePhrase.' '));
     }
 
-    /** Compare whole words and ignore punctuation and case when checking a verbatim phrase. */
+    /** Compare whole phrases across punctuation, case and optional English articles. */
     private static function normalisePhrase(string $text): string
     {
-        return trim((string) preg_replace('/[^\p{L}\p{M}\p{N}]+/u', ' ', mb_strtolower($text)));
+        $words = preg_split('/[^\p{L}\p{M}\p{N}]+/u', mb_strtolower($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return implode(' ', array_diff($words, ['a', 'an', 'the']));
     }
 
     /** The description without Italian and German function words, or unchanged when nothing else is left. */
