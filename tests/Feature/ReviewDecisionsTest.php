@@ -8,6 +8,7 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\ReconcileGapPullRequestsAction;
 use App\Actions\RevokeApiKeyAction;
+use App\Actions\ValidatePreparedGapDecisionsAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -18,6 +19,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\MaterialiseProposalJob;
+use App\Jobs\PrepareGapReviewDecisionsJob;
 use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\Activity;
 use App\Models\ApiKey;
@@ -467,6 +469,42 @@ it('confirms more than 100 archives and a reply once and reports a stale gap sep
         ->and(gapError('instituta_feedback', $lookup))->toStartWith('[not_found]');
 });
 
+it('leaves invalid gap choices out and replays the same set with its refusals', function (): void {
+    $gap = openGap('A confirmed choice');
+    $invalid = openGap('Invalid fields for this choice');
+    $headers = ['Idempotency-Key' => (string) Str::uuid7()];
+    $arguments = ['decisions' => [
+        ['gap_id' => $gap->id, 'decision' => 'dismiss'],
+        ['gap_id' => $invalid->id, 'decision' => 'archive', 'gap_details' => ['reason' => 'invalid']],
+    ]];
+
+    $prepared = gapTool('instituta_review_prepare', $arguments, headers: $headers);
+    $replayed = gapTool('instituta_review_prepare', $arguments, headers: $headers);
+    expect($prepared['state'])->toBe('waiting')->and(array_column($prepared['entries'], 'gap_id'))->toBe([$gap->id])
+        ->and($prepared['refused'][0])->toMatchArray(['gap_id' => $invalid->id, 'reason' => 'validation_failed'])
+        ->and($replayed['refused'])->toBe($prepared['refused'])
+        ->and($replayed['decision_set_id'])->toBe($prepared['decision_set_id']);
+});
+
+it('keeps a preparing set unavailable for confirmation and stops it when the key is revoked', function (): void {
+    $gaps = collect(range(1, 21))->map(fn (int $number): GapReport => openGap('Reply '.$number));
+    $payload = ['gap_ids' => $gaps->pluck('id')->all(), 'outcome' => 'answer_only', 'gap_details' => ['answer' => 'A reply.']];
+    $prepared = gapTool('instituta_gap_resolve', $payload);
+    $set = ReviewDecisionSet::query()->findOrFail($prepared['decision_set_id']);
+    Queue::assertPushed(PrepareGapReviewDecisionsJob::class, fn (PrepareGapReviewDecisionsJob $job): bool => $job->setId === $set->id);
+    expect($prepared['state'])->toBe('preparing')->and($prepared['confirm_url'])->toBeNull();
+
+    confirmSet($set->id)->assertRedirect();
+    expect($set->fresh()->confirmed_at)->toBeNull()->and($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Preparing);
+    Queue::assertNotPushed(ProcessReviewDecisionsJob::class);
+
+    app(RevokeApiKeyAction::class)->execute(ApiKey::query()->findOrFail($set->api_key_id), $this->owner);
+    (new PrepareGapReviewDecisionsJob($set->id))->handle(app(ValidatePreparedGapDecisionsAction::class));
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Stale)
+        ->and($set->entries()->whereNotNull('payload')->count())->toBe(0)
+        ->and(GapReport::query()->whereKey($gaps->pluck('id')->all())->where('status', GapReportStatusEnum::Open)->count())->toBe(21);
+});
+
 it('keeps archive and reply payloads through a sweep between confirmed chunks', function (): void {
     Queue::fake();
     $archives = collect(range(1, 25))->map(fn (int $number): GapReport => openGap('Archive '.$number));
@@ -598,11 +636,14 @@ it('refuses inaccessible, chained and conflicting duplicate targets', function (
     $decision = fn (GapReport $target): array => [
         'gap_id' => $duplicate->id, 'decision' => 'archive', 'gap_details' => ['reason' => 'duplicate', 'duplicate_of' => $target->id],
     ];
-    expect(gapError('instituta_review_prepare', ['decisions' => [$decision($duplicate)]]))->toContain('original gap')
-        ->and(gapError('instituta_review_prepare', ['decisions' => [$decision($hidden)]]))->toStartWith('[not_found]')
-        ->and(gapError('instituta_review_prepare', ['decisions' => [$decision($original), ['gap_id' => $original->id, 'decision' => 'dismiss']]]))->toContain('Keep the original report');
+    $prepare = fn (array $decisions): array => gapTool('instituta_review_prepare', ['decisions' => $decisions]);
+    expect($prepare([$decision($duplicate)])['refused'][0])->toMatchArray(['gap_id' => $duplicate->id, 'reason' => 'invalid_change'])
+        ->and($prepare([$decision($hidden)])['refused'][0])->toMatchArray(['gap_id' => $duplicate->id, 'reason' => 'not_found']);
+    $conflict = $prepare([$decision($original), ['gap_id' => $original->id, 'decision' => 'dismiss']]);
+    expect($conflict['refused'][0]['message'])->toContain('Keep the original report')
+        ->and(array_column($conflict['entries'], 'gap_id'))->toBe([$original->id]);
     $original->forceFill(['resolution' => ['reason' => 'duplicate', 'duplicate_of' => $hidden->id]])->save();
-    expect(gapError('instituta_review_prepare', ['decisions' => [$decision($original)]]))->toContain('original gap');
+    expect($prepare([$decision($original)])['refused'][0]['message'])->toContain('original gap');
 });
 
 it('checks the connected source at preparation and again at apply', function (): void {
@@ -850,7 +891,7 @@ it('refuses a set the person did not choose as it stands', function (): void {
         ->and(array_column(prepareSet([$first->id => 'approve', $second->id => 'approve'])['refused'], 'reason'))->toBe(['high_risk_alone', 'high_risk_alone']);
 
     foreach ([
-        [], [['decision' => 'approve']], [['proposal_id' => $plain->id, 'decision' => 'dismiss']], [['gap_id' => $plain->id, 'decision' => 'approve']],
+        [], [['decision' => 'approve']], [['proposal_id' => $plain->id, 'decision' => 'dismiss']],
         [['proposal_id' => $plain->id, 'gap_id' => $plain->id, 'decision' => 'approve']], [['proposal_id' => $plain->id, 'decision' => 'approve', 'trust' => 'authoritative']],
         [['proposal_id' => $plain->id, 'decision' => 'approve'], ['proposal_id' => strtoupper($plain->id), 'decision' => 'reject']],
         [['proposal_id' => $plain->id, 'decision' => 'approve', 'note' => "Fine\u{202E}"]],
@@ -859,6 +900,10 @@ it('refuses a set the person did not choose as it stands', function (): void {
         $this->travel(1)->minutes();
         expect(gapError('instituta_review_prepare', ['decisions' => $invalid]))->toStartWith('[validation_failed]');
     }
+
+    $this->travel(1)->minutes();
+    expect(gapTool('instituta_review_prepare', ['decisions' => [['gap_id' => $plain->id, 'decision' => 'approve']]])['refused'][0])
+        ->toMatchArray(['gap_id' => $plain->id, 'reason' => 'validation_failed']);
 
     $this->travel(1)->minutes();
     expect(gapError('instituta_review_prepare', ['decisions' => [['proposal_id' => $plain->id, 'decision' => 'approve'], ['proposal_id' => (string) Str::uuid7(), 'decision' => 'approve']]]))->toStartWith('[not_found]')

@@ -165,6 +165,10 @@ final class GapReportQueryService
     private function filterVisibleRelated(PerimeterData $perimeter, Collection $gapReports): Collection
     {
         $relatedItemIds = $gapReports->flatMap(static fn (GapReport $gapReport): array => array_column($gapReport->related ?? [], 'item'))->unique()->values()->all();
+        if ($relatedItemIds === []) {
+            return $gapReports;
+        }
+
         $visibleItemIds = array_flip(Item::query()->withinPerimeter($perimeter)->whereKey($relatedItemIds)->pluck('id')->all());
 
         $visibleItemIds = array_diff_key($visibleItemIds, array_flip(app(AgentLessonCaseService::class)->hiddenItemIds($perimeter, array_keys($visibleItemIds))));

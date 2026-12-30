@@ -20,11 +20,11 @@ final readonly class StoreReviewDecisionSetAction
      * @param  array<string, string>  $digests  By proposal or gap ID.
      * @param  array<string, string>  $versions  Agent-visible lesson preview versions, by proposal ID.
      */
-    public function execute(array $attributes, #[\SensitiveParameter] array $decisions, array $digests, array $versions = []): ReviewDecisionSet
+    public function execute(array $attributes, #[\SensitiveParameter] array $decisions, array $digests, array $versions = [], ReviewDecisionSetStateEnum $state = ReviewDecisionSetStateEnum::Waiting): ReviewDecisionSet
     {
         $set = (new ReviewDecisionSet)->forceFill([
             ...$attributes,
-            'state' => ReviewDecisionSetStateEnum::Waiting,
+            'state' => $state,
             'entries_count' => count($decisions),
             'expires_at' => now()->addMinutes(ReviewDecisionSet::LIFETIME_MINUTES),
         ]);

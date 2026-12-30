@@ -201,11 +201,19 @@ it('enforces the MCP triage payload cap before performing gap reads', function (
         ->assertJsonCount(PrepareReviewDecisionsAction::MAX_GAP_ENTRIES, 'result.structuredContent.gap_ids');
 });
 
-it('asks for a filter before grouping a backlog over the ceiling', function (): void {
+it('lists every gap in bounded windows when the unfiltered backlog exceeds the grouping ceiling', function (): void {
     app()->when(McpGapReviewService::class)->needs('$maxGroupedReports')->give(3);
-    insertOpenGapReports(4);
+    $ids = insertOpenGapReports(6);
     $other = openGap('Another kind', ['kind' => GapReportKindEnum::Unclear]);
-    expect(gapError('instituta_gaps'))->toContain('Narrow the listing by kind or product_id')
+    $seen = [];
+    $cursor = null;
+    do {
+        $page = gapTool('instituta_gaps', ['limit' => 2, 'cursor' => $cursor]);
+        $seen = [...$seen, ...array_merge(...array_column($page['groups'], 'gap_ids'))];
+        $cursor = $page['next_cursor'];
+    } while ($cursor !== null);
+
+    expect($seen)->toEqualCanonicalizing([...$ids, $other->id])
         ->and(gapTool('instituta_gaps', ['kind' => 'unclear'])['groups'][0]['gap_ids'])->toBe([$other->id]);
 });
 
@@ -229,12 +237,15 @@ it('opens gaps with candidates an agent can read and cite', function (): void {
         ->and($closedError)->toStartWith('[not_found]')->toContain($closed->id)
         ->and(str_replace($unknownId, $closed->id, $unknown))->toBe($closedError);
 
-    // A mixed batch names the visible closed gap next to the unknown one in every tool.
+    // Reading still refuses the batch. Preparation keeps the open and readable gap.
     $mixed = [$gapReport->id, $closed->id, $unknownId];
     $expected = '[not_found] Gaps '.$closed->id.', '.$unknownId.' are not open in your perimeter. List them with instituta_gaps.';
+    $prepared = gapTool('instituta_review_prepare', ['decisions' => array_map(static fn (string $id): array => ['gap_id' => $id, 'decision' => 'dismiss'], $mixed)]);
     expect(gapError('instituta_gaps', ['gap_ids' => $mixed]))->toBe($expected)
         ->and(gapError('instituta_gap_resolve', ['gap_ids' => $mixed, 'outcome' => 'unanswered', 'missing' => 'Nothing.']))->toBe($expected)
-        ->and(gapError('instituta_review_prepare', ['decisions' => array_map(static fn (string $id): array => ['gap_id' => $id, 'decision' => 'dismiss'], $mixed)]))->toBe($expected);
+        ->and(array_column($prepared['entries'], 'gap_id'))->toBe([$gapReport->id])
+        ->and(array_column($prepared['refused'], 'gap_id'))->toBe([$closed->id, $unknownId])
+        ->and(array_column($prepared['refused'], 'reason'))->toBe(['not_found', 'not_found']);
 });
 
 it('keeps a gap draft in review in every publishing mode and converts the gap on acceptance', function (string $mode): void {

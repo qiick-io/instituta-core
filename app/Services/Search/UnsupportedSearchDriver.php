@@ -7,8 +7,8 @@ namespace App\Services\Search;
 use App\Brain\Data\PerimeterData;
 use App\Contracts\SearchIndexContract;
 use App\Data\ProductPolicyRankingData;
+use App\Exceptions\KeywordSearchUnsupportedException;
 use Illuminate\Database\Query\Builder;
-use RuntimeException;
 
 /**
  * Gives callers a clear error on database connections without a keyword driver.
@@ -27,7 +27,7 @@ final class UnsupportedSearchDriver implements SearchIndexContract
     ): array {
         unset($perimeter, $query, $allowedItems, $area, $limit);
 
-        throw new RuntimeException('search driver not supported');
+        throw new KeywordSearchUnsupportedException('search driver not supported');
     }
 
     public function searchWithRules(

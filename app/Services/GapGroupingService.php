@@ -32,13 +32,26 @@ final class GapGroupingService
         $duplicateIds = [];
         $leadWords = [];
         $leadItems = [];
+        $leadsByKindAndWord = [];
 
         foreach ($this->duplicateSets($gapReports) as $reports) {
             $words = $this->words($reports[0]);
             $items = $this->relatedItems($reports[0]);
-            $position = array_find_key($members, fn (array $group, int $candidate): bool => $group[0]->kind === $reports[0]->kind
-                && count($group) + count($reports) <= self::MAX_GROUP_SIZE
-                && $this->isSimilar($leadWords[$candidate], $words, array_intersect_key($leadItems[$candidate], $items) !== [])) ?? count($members);
+            $kind = $reports[0]->kind->value;
+            // A match must share at least one word with the lead. Keep the oldest possible match first.
+            $positions = [];
+            foreach (array_keys($words) as $word) {
+                $positions += $leadsByKindAndWord[$kind][$word] ?? [];
+            }
+            ksort($positions);
+            $position = array_find_key($positions, fn (true $present, int $candidate): bool => count($members[$candidate]) + count($reports) <= self::MAX_GROUP_SIZE
+                && $this->isSimilar($leadWords[$candidate], $words, array_intersect_key($leadItems[$candidate], $items) !== []));
+            if ($position === null) {
+                $position = count($members);
+                foreach (array_keys($words) as $word) {
+                    $leadsByKindAndWord[$kind][$word][$position] = true;
+                }
+            }
 
             $members[$position] = [...($members[$position] ?? []), ...$reports];
             $duplicateIds[$position] = [...($duplicateIds[$position] ?? []), ...array_map(static fn (GapReport $duplicate): string => $duplicate->id, array_slice($reports, 1))];
