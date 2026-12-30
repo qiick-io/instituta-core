@@ -20,6 +20,8 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class AgentLessonReviewCaseService
 {
+    private const int APPROVAL_PIN_BATCH_SIZE = 150;
+
     public function __construct(private AgentLessonEvidenceService $evidence, private ProposalTextScanService $scan) {}
 
     /**
@@ -94,17 +96,28 @@ final readonly class AgentLessonReviewCaseService
     /**
      * Check the pins sealed at approval without applying the recipient's perimeter or returning their contents.
      *
-     * @return list<array{task_item_id: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string}>}>
+     * @param  Collection<int, AgentLesson>  $lessons  Lessons of one organisation.
+     * @return array<string, list<array{task_item_id: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string}>}>>
      */
-    public function validApprovalCases(AgentLesson $lesson): array
+    public function validApprovalCases(Collection $lessons): array
     {
-        $pins = DB::table('agent_lesson_occurrences')->useWritePdo()->where('lesson_id', $lesson->id)
-            ->where('is_approval_evidence', true)->whereNotNull('evidence')->pluck('evidence', 'task_item_id')
-            ->map(fn (string $stored): array => $this->pins($stored))->all();
+        if ($lessons->isEmpty()) {
+            return [];
+        }
 
-        return array_map(static fn (string $taskId): array => [
-            'task_item_id' => $taskId, 'evidence' => $pins[$taskId],
-        ], $this->evidence->validSetKeys($pins, $lesson->organisation_id));
+        $rows = DB::table('agent_lesson_occurrences')->useWritePdo()->whereIn('lesson_id', $lessons->pluck('id'))
+            ->where('is_approval_evidence', true)->whereNotNull('evidence')->get(['lesson_id', 'task_item_id', 'evidence']);
+        $organisationId = $lessons->firstOrFail()->organisation_id;
+        $valid = [];
+        foreach (array_chunk($rows->all(), self::APPROVAL_PIN_BATCH_SIZE) as $batch) {
+            $pins = array_map(fn (\stdClass $row): array => $this->pins($row->evidence), $batch);
+            $validKeys = array_flip($this->evidence->validSetKeys($pins, $organisationId));
+            foreach (array_intersect_key($batch, $validKeys) as $position => $row) {
+                $valid[$row->lesson_id][] = ['task_item_id' => $row->task_item_id, 'evidence' => $pins[$position]];
+            }
+        }
+
+        return $valid;
     }
 
     /** @param list<string> $taskIds The pins included in the review that just passed step-up. */

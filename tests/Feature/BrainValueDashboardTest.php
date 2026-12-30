@@ -17,6 +17,7 @@ use App\Enums\GapReportStatusEnum;
 use App\Enums\OffboardingStatusEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Models\AgentLesson;
 use App\Models\Company;
 use App\Models\ContractCall;
@@ -40,6 +41,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
+use Tests\Support\LessonEvidenceFixture;
 
 beforeEach(function (): void {
     $this->travelTo('2026-12-22 10:00:00');
@@ -475,6 +477,70 @@ it('gives each lesson one state and counts deliveries from the daily totals', fu
     expect(app(BrainReviewMetricsService::class)->lessons(valuePerimeter(RoleEnum::Member), new StatsPeriodData(7), null))->toBe([
         ['activity' => 'support', 'active' => 2, 'expired' => 1, 'suspended' => 1, 'mistake_deliveries' => 3, 'success_deliveries' => 2],
     ]);
+});
+
+it('bounds each deferred lesson read while checking live origins and approval cases', function (): void {
+    valuePerimeter();
+    $source = Source::factory()->create([
+        'organisation_id' => $this->organisation->id, 'company_id' => $this->company->id, 'product_id' => $this->product->id,
+        'provider' => SourceProviderEnum::Native,
+    ]);
+    $evidence = LessonEvidenceFixture::create($source, 'tasks/evidence.md');
+    $caseEvidence = LessonEvidenceFixture::create($source, 'tasks/case-evidence.md');
+    $origin = LessonEvidenceFixture::create($source, 'tasks/origin.md');
+    $callScope = ['company_id' => $this->company->id, 'product_id' => $this->product->id, 'activity_type' => 'coding'];
+    valueCalls([...$callScope, 'calls' => 33, 'tasks' => 33]);
+    valueCalls([...$callScope, 'day' => '2026-12-15', 'calls' => 24, 'tasks' => 24]);
+    foreach (range(1, 18) as $position) {
+        $isSealed = $position <= 6;
+        $hasOrigin = $position > 6 && $position <= 12;
+        $item = valueItem([
+            'source_id' => $source->id, 'company_id' => $this->company->id, 'product_id' => $this->product->id,
+            'path' => "agent-lessons/lesson-{$position}.md",
+        ]);
+        $lesson = (new AgentLesson)->forceFill([
+            'id' => (string) Str::uuid(), 'organisation_id' => $this->organisation->id, 'product_id' => $this->product->id, 'source_id' => $source->id,
+            'proposal_id' => Proposal::factory()->create(['organisation_id' => $this->organisation->id])->id, 'item_id' => $item->id,
+            'activity_type' => 'coding', 'outcome_kind' => 'mistake', 'situation' => 'Situation', 'what_happened' => 'Outcome', 'takeaway' => 'Takeaway',
+            'scope' => ['product_id' => $this->product->id], 'expires_at' => now()->addMonth(), 'approved_at' => now()->subDay(),
+            'draft_signal' => $hasOrigin ? 'failed_test' : null, 'evidence' => [$evidence],
+            'approval_case_digest' => $isSealed ? hash('sha256', json_encode([$origin['item_id'] => [$caseEvidence]], JSON_THROW_ON_ERROR)) : null,
+        ]);
+        $lesson->save();
+
+        if ($isSealed || $hasOrigin) {
+            DB::table('agent_lesson_occurrences')->insert([
+                'lesson_id' => $lesson->id, 'task_item_id' => $origin['item_id'], 'is_origin' => $hasOrigin, 'is_approval_evidence' => $isSealed,
+                'evidence' => $isSealed ? json_encode([$caseEvidence], JSON_THROW_ON_ERROR) : null,
+            ]);
+        }
+    }
+
+    $page = Assert::fromTestResponse($this->get(route('dashboard.value', ['period' => 7]))->assertOk());
+    $lessonQueries = 0;
+    DB::listen(static function (QueryExecuted $query) use (&$lessonQueries): void {
+        if (preg_match('/\b(?:agent_lessons|agent_lesson_occurrences|item_revisions|vault_versions|vault_version_items)\b/', $query->sql) === 1) {
+            $lessonQueries++;
+        }
+    });
+
+    $assertLessonReads = static function (int $count) use ($page, &$lessonQueries): void {
+        $lessonQueries = 0;
+        $page->reloadOnly('lessons', fn (Assert $partial) => $partial->where('lessons.0.active', $count));
+        expect($lessonQueries)->toBeLessThanOrEqual(30);
+
+        $lessonQueries = 0;
+        $page->reloadOnly('lessonImpact', fn (Assert $partial) => $partial->has('lessonImpact.lessons', $count)
+            ->where('lessonImpact.current.repeat_errors.tasks', 33)
+            ->where('lessonImpact.previous.repeat_errors.tasks', 24));
+        expect($lessonQueries)->toBeLessThanOrEqual(30);
+    };
+
+    $assertLessonReads(18);
+
+    DB::table('item_revisions')->where('id', $caseEvidence['revision_id'])->update(['withdrawn_at' => now()]);
+    DB::table('agent_lesson_occurrences')->where('task_item_id', $origin['item_id'])->where('is_origin', true)->delete();
+    $assertLessonReads(6);
 });
 
 it('serves both tabs from the daily totals without reading a call or naming a person', function (string $route, array $props): void {
