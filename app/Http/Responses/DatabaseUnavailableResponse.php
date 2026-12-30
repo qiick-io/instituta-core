@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Responses;
 
 use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\VaultReadRetryException;
 use Illuminate\Http\Request;
 use Laravel\Mcp\Transport\JsonRpcResponse;
 use PDOException;
@@ -27,6 +28,10 @@ final class DatabaseUnavailableResponse
     public static function isDisconnect(Throwable $exception): bool
     {
         do {
+            if ($exception instanceof VaultReadRetryException) {
+                $exception = $exception->retryFailure;
+            }
+
             if ($exception instanceof PDOException) {
                 $state = $exception->errorInfo[0] ?? $exception->getCode();
                 $driverCode = $exception->errorInfo[1] ?? $exception->getCode();
