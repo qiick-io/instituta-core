@@ -59,18 +59,17 @@ const sampleIssue: DashboardHealthIssue = {
 };
 
 describe('BrainHealthIssuesTable', () => {
-    it('renders stacked issues for phones and a wrapping table for md and up', () => {
+    it('keeps one scrollable table with wrapping columns at all widths', () => {
         const html = renderToStaticMarkup(
             createElement(BrainHealthIssuesTable, { issues: [sampleIssue] }),
         );
 
-        expect(html).toContain('data-testid="brain-health-issues-list"');
         expect(html).toContain('data-testid="brain-health-issues-table"');
-        expect(html).toContain('data-testid="brain-health-issue-row"');
+        expect(html).not.toContain('brain-health-issues-list');
         expect(html).toContain('min-w-[40rem]');
+        expect(html).toContain('min-w-[14rem]');
         expect(html).toContain('wrap-anywhere');
         expect(html).toContain(longMessage);
         expect(html).toContain(longFix);
-        expect(html).not.toContain('table-fixed');
     });
 });

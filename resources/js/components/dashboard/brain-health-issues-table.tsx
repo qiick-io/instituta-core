@@ -16,9 +16,8 @@ import explorerRoutes from '@/routes/explorer';
 
 /**
  * Dashboard brain health (#231): issues from the last syncs with suggested fixes.
- * Below `md`, each issue is a stacked block (list-page narrow pattern). From `md` up,
- * a table with a fixed badge column and wrapping Where / Suggested fix cells inside
- * `CardTableScroll` horizontal scroll when needed.
+ * One table at every width inside `CardTableScroll`; the shared `Table` scroll
+ * region scrolls horizontally on phones (app-ui list-page / dashboard standards).
  */
 export function BrainHealthIssuesTable({
     issues,
@@ -40,86 +39,42 @@ export function BrainHealthIssuesTable({
     }
 
     return (
-        <>
-            <div
-                className="md:hidden"
-                data-testid="brain-health-issues-list"
-                role="list"
-            >
-                {issues.map((issue, index) => (
-                    <BrainHealthIssueStack
-                        key={`${issue.code}-${issue.path}-${index}`}
-                        issue={issue}
-                    />
-                ))}
-            </div>
-            <Table
-                className="hidden w-full min-w-[40rem] md:table"
-                data-testid="brain-health-issues-table"
-            >
-                <TableHeader>
-                    <TableRow>
-                        <TableHead className="w-[8.5rem]">
-                            {t('dashboard.colSeverity')}
-                        </TableHead>
-                        <TableHead className="min-w-[14rem]">
-                            {t('dashboard.colIssue')}
-                        </TableHead>
-                        <TableHead className="min-w-[14rem]">
-                            {t('dashboard.colFix')}
-                        </TableHead>
-                    </TableRow>
-                </TableHeader>
-                <TableBody className="[&_td]:align-top [&_td]:whitespace-normal">
-                    {issues.map((issue, index) => (
-                        <TableRow
-                            key={`${issue.code}-${issue.path}-desktop-${index}`}
-                        >
-                            <TableCell>
-                                <IssueBadge issue={issue} />
-                            </TableCell>
-                            <TableCell className="min-w-0">
-                                <IssuePath issue={issue} />
-                                <p className="text-sm wrap-anywhere">
-                                    {issue.message}
-                                </p>
-                            </TableCell>
-                            <TableCell className="text-sm wrap-anywhere text-muted-foreground">
-                                {issue.suggested_fix}
-                            </TableCell>
-                        </TableRow>
-                    ))}
-                </TableBody>
-            </Table>
-        </>
-    );
-}
-
-function BrainHealthIssueStack({ issue }: { issue: DashboardHealthIssue }) {
-    const { t } = useTranslation();
-
-    return (
-        <div
-            className="space-y-2 border-b border-border py-3 last:border-0"
-            data-testid="brain-health-issue-row"
-            role="listitem"
+        <Table
+            className="w-full min-w-[40rem]"
+            data-testid="brain-health-issues-table"
         >
-            <div>
-                <span className="sr-only">{t('dashboard.colSeverity')}: </span>
-                <IssueBadge issue={issue} />
-            </div>
-            <div>
-                <span className="sr-only">{t('dashboard.colIssue')}: </span>
-                <IssuePath issue={issue} />
-                <p className="text-sm wrap-anywhere">{issue.message}</p>
-            </div>
-            <div>
-                <span className="sr-only">{t('dashboard.colFix')}: </span>
-                <p className="text-sm wrap-anywhere text-muted-foreground">
-                    {issue.suggested_fix}
-                </p>
-            </div>
-        </div>
+            <TableHeader>
+                <TableRow>
+                    <TableHead className="w-[8.5rem]">
+                        {t('dashboard.colSeverity')}
+                    </TableHead>
+                    <TableHead className="min-w-[14rem]">
+                        {t('dashboard.colIssue')}
+                    </TableHead>
+                    <TableHead className="min-w-[14rem]">
+                        {t('dashboard.colFix')}
+                    </TableHead>
+                </TableRow>
+            </TableHeader>
+            <TableBody className="[&_td]:align-top [&_td]:whitespace-normal">
+                {issues.map((issue, index) => (
+                    <TableRow key={`${issue.code}-${issue.path}-${index}`}>
+                        <TableCell className="align-top">
+                            <IssueBadge issue={issue} />
+                        </TableCell>
+                        <TableCell className="min-w-[14rem]">
+                            <IssuePath issue={issue} />
+                            <p className="text-sm wrap-anywhere">
+                                {issue.message}
+                            </p>
+                        </TableCell>
+                        <TableCell className="min-w-[14rem] text-sm wrap-anywhere text-muted-foreground">
+                            {issue.suggested_fix}
+                        </TableCell>
+                    </TableRow>
+                ))}
+            </TableBody>
+        </Table>
     );
 }
 

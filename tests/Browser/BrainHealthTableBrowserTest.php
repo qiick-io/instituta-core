@@ -14,9 +14,10 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\File;
 
 const BRAIN_HEALTH_FIX_SNIPPET = 'An entry outside your access counts as missing.';
+const BRAIN_HEALTH_LONG_LINK_PATH = 'rules/app-ui-remove-comments-or-characters-hidden-in-rendered-markdown-to-restore-trust.md';
 
 /**
- * Brain health on the dashboard: stacked rows on phones, wrapping table on desktop.
+ * Brain health on the dashboard: one table with horizontal scroll on phones.
  */
 beforeEach(function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
@@ -31,6 +32,11 @@ beforeEach(function (): void {
     File::copyDirectory(base_path('tests/Unit/Brain/Fixtures/native'), $this->brainPath);
     File::put($this->brainPath.'/rules/linked.md', "---\ntitle: Linked\narea: rules\n---\n\n# Linked\n\nSee [the missing rule](missing-rule.md).\n");
     File::put($this->brainPath.'/rules/old-voice.md', "---\ntitle: Old voice\narea: rules\nstatus: superseded\nsuperseded_by: rules/no-such-voice\n---\n\n# Old voice\n\nFormal.\n");
+    File::put(
+        $this->brainPath.'/'.BRAIN_HEALTH_LONG_LINK_PATH,
+        "---\ntitle: Hidden markdown trust\narea: rules\n---\n\n# Hidden markdown trust\n\nSee [missing](missing-long-target.md).\n",
+    );
+
     $organisation = Organisation::factory()->create();
     $source = app(SourceRegistryService::class)->add(
         $organisation,
@@ -67,15 +73,14 @@ function visitBrainHealthDashboard(int $width, int $height, string $screenshotNa
               return card !== undefined;
           }
           JS)
-        ->waitForText('rules/old-voice.md')
+        ->waitForText(BRAIN_HEALTH_LONG_LINK_PATH)
         ->waitForText(BRAIN_HEALTH_FIX_SNIPPET)
-        ->resize($width, $height)
-        ->waitForText('Bad superseded_by');
+        ->resize($width, $height);
 
     return ['page' => $page, 'screenshotName' => $screenshotName];
 }
 
-it('stacks brain health issues without overlap at phone width', function (): void {
+it('scrolls the brain health table horizontally at phone width without column overlap', function (): void {
     $this->actingAs($this->owner);
 
     $visit = visitBrainHealthDashboard(320, 900, 'brain-health-full-320');
@@ -84,47 +89,59 @@ it('stacks brain health issues without overlap at phone width', function (): voi
         ->screenshot(true, $visit['screenshotName'])
         ->assertScript(<<<'JS'
             () => {
-                const list = document.querySelector(
-                    '[data-testid="brain-health-issues-list"]',
-                );
-                if (!list || getComputedStyle(list).display === 'none') {
-                    return false;
-                }
-
                 const table = document.querySelector(
                     '[data-testid="brain-health-issues-table"]',
                 );
-                if (table && getComputedStyle(table).display !== 'none') {
+                if (!table) {
                     return false;
                 }
 
-                const row = list.querySelector(
-                    '[data-testid="brain-health-issue-row"]',
+                const container = table.closest('[data-slot="table-container"]');
+                if (!container) {
+                    return false;
+                }
+
+                if (container.scrollWidth <= container.clientWidth + 1) {
+                    return false;
+                }
+
+                if (document.documentElement.scrollWidth > window.innerWidth + 1) {
+                    return false;
+                }
+
+                const longPath = [...table.querySelectorAll(
+                    '[data-testid="brain-health-issue-path"]',
+                )].find((element) =>
+                    element.textContent?.includes('app-ui-remove-comments'),
                 );
+                if (!longPath) {
+                    return false;
+                }
+
+                const row = longPath.closest('tr');
                 if (!row) {
                     return false;
                 }
 
-                const badge = row.querySelector('[data-slot="badge"]');
-                const path = row.querySelector(
-                    '[data-testid="brain-health-issue-path"]',
-                );
-                if (!badge || !path) {
+                const cells = row.querySelectorAll('td');
+                if (cells.length < 3) {
+                    return false;
+                }
+
+                const badge = cells[0].querySelector('[data-slot="badge"]');
+                if (!badge) {
                     return false;
                 }
 
                 const badgeBox = badge.getBoundingClientRect();
-                const pathBox = path.getBoundingClientRect();
-                if (badgeBox.bottom > pathBox.top + 2) {
+                const whereBox = cells[1].getBoundingClientRect();
+                const fixBox = cells[2].getBoundingClientRect();
+                if (badgeBox.right > whereBox.left + 1) {
                     return false;
                 }
-
-                const paragraphs = row.querySelectorAll('p');
-                if (paragraphs.length < 2) {
+                if (whereBox.right > fixBox.left + 1) {
                     return false;
                 }
-
-                const fixBox = paragraphs[paragraphs.length - 1].getBoundingClientRect();
 
                 return fixBox.width > 100;
             }
@@ -144,18 +161,18 @@ it('wraps brain health columns in the desktop table', function (): void {
                 const table = document.querySelector(
                     '[data-testid="brain-health-issues-table"]',
                 );
-                if (!table || getComputedStyle(table).display === 'none') {
+                if (!table) {
                     return false;
                 }
 
-                const list = document.querySelector(
-                    '[data-testid="brain-health-issues-list"]',
+                const longPath = [...table.querySelectorAll('[data-testid="brain-health-issue-path"]')].find(
+                    (element) => element.textContent?.includes('app-ui-remove-comments'),
                 );
-                if (list && getComputedStyle(list).display !== 'none') {
+                if (!longPath) {
                     return false;
                 }
 
-                const row = table.querySelector('tbody tr');
+                const row = longPath.closest('tr');
                 if (!row) {
                     return false;
                 }
@@ -166,10 +183,7 @@ it('wraps brain health columns in the desktop table', function (): void {
                 }
 
                 const badge = cells[0].querySelector('[data-slot="badge"]');
-                const path = cells[1].querySelector(
-                    '[data-testid="brain-health-issue-path"]',
-                );
-                if (!badge || !path) {
+                if (!badge) {
                     return false;
                 }
 
