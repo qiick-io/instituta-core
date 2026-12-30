@@ -200,8 +200,8 @@ class Proposal extends Model
     }
 
     /**
-     * Known proposals that a reviewer of this scope works through: its own, and the lessons of the
-     * products it covers, because lessons exist only in products.
+     * Known proposals that a reviewer of this scope works through: its own, and those of the
+     * products it covers.
      *
      * @param  Builder<static>  $query
      * @param  list<string>  $proposalIds
@@ -220,6 +220,19 @@ class Proposal extends Model
      */
     public function scopeLessonsBelow(Builder $query, PerimeterData $perimeter): Builder
     {
-        return app(LessonReviewScopeService::class)->restrictToLessons(app(BrainPerimeterQueryService::class)->restrict($query, $perimeter), $perimeter);
+        return $this->scopeBelowForReview($query, $perimeter, isLesson: true);
+    }
+
+    /**
+     * Review changes, native lesson drafts, or both for products of this parent scope.
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeBelowForReview(Builder $query, PerimeterData $perimeter, ?bool $isLesson = null): Builder
+    {
+        return app(LessonReviewScopeService::class)->restrictProductReview(
+            app(BrainPerimeterQueryService::class)->restrict($query, $perimeter), $perimeter, $isLesson,
+        );
     }
 }

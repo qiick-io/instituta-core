@@ -12,8 +12,8 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * What waits for a person in the session scope (#255): open proposals with the lessons of its products, and for owners open gap
- * reports. Drives the Review tabs and the sidebar badge.
+ * What waits for a person in the session scope (#255): open proposals of the scope and its
+ * products, and open gap reports for owners. Drives the Review tabs and the sidebar badge.
  *
  * The deferred Inertia share reads the counts together, with the current perimeter on every visit.
  */
@@ -47,28 +47,36 @@ final class ReviewCountsService
         $visible = Proposal::query()->visibleIn($perimeter);
         // Keep the authorization proof outside the nested aggregate for SQLite's parser stack.
         $visibleBatchMembers = (clone $visible)->whereNotNull('proposals.batch_id')->select('proposals.id')->toBase();
+        $batchSql = $visibleBatchMembers->toSql();
+        $batchBindings = $visibleBatchMembers->getBindings();
         $hiddenBatchMembers = $this->hiddenBatchMembers();
         $own = $visible->reviewEntries()->open()->whereNotExists($hiddenBatchMembers)->toBase()
             ->selectRaw('count(*) as total, count(case when lower(path) like ? then 1 end) as lessons', [AgentLessonService::PATH_PREFIX.'%']);
         $counts = DB::query()->fromSub($own, 'own')->select('own.*');
 
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
-            $counts->selectSub(Proposal::query()->lessonsBelow($perimeter)->reviewEntries()->open()->whereNotExists($hiddenBatchMembers)->toBase()->selectRaw('count(*)'), 'product_lessons');
+            $products = Proposal::query()->belowForReview($perimeter);
+            // The query builder wraps each side of a union in an extra SELECT on SQLite.
+            $productBatchMembers = (clone $products)->whereNotNull('proposals.batch_id')->select('proposals.id')->toBase();
+            $batchSql .= ' UNION ALL '.$productBatchMembers->toSql();
+            $batchBindings = [...$batchBindings, ...$productBatchMembers->getBindings()];
+            $productCounts = $products->reviewEntries()->open()->whereNotExists($hiddenBatchMembers)->toBase()
+                ->selectRaw('count(*) as total, count(case when lower(path) like ? then 1 end) as lessons', [AgentLessonService::PATH_PREFIX.'%']);
+            $counts->crossJoinSub($productCounts, 'products')->addSelect('products.total as product_total', 'products.lessons as product_lessons');
         }
         if ($perimeter->role === RoleEnum::Owner) {
             $counts->selectSub(app(GapReportQueryService::class)->openCountQuery($perimeter), 'gaps');
         }
 
         $row = DB::selectOne(
-            "WITH visible_batch_members AS ({$visibleBatchMembers->toSql()}) {$counts->toSql()}",
-            [...$visibleBatchMembers->getBindings(), ...$counts->getBindings()],
+            "WITH visible_batch_members AS ({$batchSql}) {$counts->toSql()}",
+            [...$batchBindings, ...$counts->getBindings()],
             useReadPdo: false,
         );
-        $productLessons = (int) ($row->product_lessons ?? 0);
 
         return [
-            'open_proposals' => (int) ($row->total ?? 0) + $productLessons,
-            'open_lessons' => (int) ($row->lessons ?? 0) + $productLessons,
+            'open_proposals' => (int) ($row->total ?? 0) + (int) ($row->product_total ?? 0),
+            'open_lessons' => (int) ($row->lessons ?? 0) + (int) ($row->product_lessons ?? 0),
             'open_gaps' => (int) ($row->gaps ?? 0),
         ];
     }

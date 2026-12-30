@@ -6,12 +6,16 @@ use App\Actions\MaterialiseProposalAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
+use App\Enums\ProposalRiskEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Jobs\MaterialiseProposalJob;
 use App\Models\Activity;
+use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
@@ -284,6 +288,43 @@ it('does not expose retry for a proposal outside the reviewer perimeter', functi
         ->assertNotFound();
 
     Queue::assertNotPushed(MaterialiseProposalJob::class);
+});
+
+it('retries a failed product proposal from All companies', function (): void {
+    Queue::fake([MaterialiseProposalJob::class]);
+    $seed = proposalsUiSeed();
+    $product = Product::factory()->for(Company::factory()->for($seed['org']))->create();
+    $source = Source::factory()->github()->for($seed['org'])->for($product->company)->for($product)->create();
+    $proposal = Proposal::factory()->accepted()->create([
+        'organisation_id' => $seed['org']->id, 'company_id' => $product->company_id, 'product_id' => $product->id,
+        'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $product->id, 'source_id' => $source->id,
+        'proposed_by_principal_id' => $seed['principal']->id, 'materialisation_status' => ProposalMaterialisationStatusEnum::Failed,
+    ]);
+
+    $this->actingAs($seed['user'])->get(route('review.proposals.show', $proposal))
+        ->assertInertia(fn (Assert $page) => $page->where('retryAttempt', 0));
+    $this->post(route('review.proposals.retry', $proposal), ['attempt' => 0])
+        ->assertRedirect(route('review.proposals.show', $proposal));
+
+    expect($proposal->fresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Pending)
+        ->and($proposal->fresh()->materialisation_attempt)->toBe(1);
+    Queue::assertPushedTimes(MaterialiseProposalJob::class, 1);
+});
+
+it('finds product proposals when applying a risk filter in All companies', function (): void {
+    $seed = proposalsUiSeed();
+    $product = Product::factory()->for(Company::factory()->for($seed['org']))->create();
+    $source = Source::factory()->github()->for($seed['org'])->for($product->company)->for($product)->create();
+    $proposal = Proposal::factory()->create([
+        'organisation_id' => $seed['org']->id, 'company_id' => $product->company_id, 'product_id' => $product->id,
+        'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $product->id, 'source_id' => $source->id,
+        'proposed_by_principal_id' => $seed['principal']->id, 'action' => ProposalActionEnum::Delete,
+    ]);
+
+    $this->actingAs($seed['user'])->get(route('review.proposals.index', ['risk' => ProposalRiskEnum::High->value]))
+        ->assertInertia(fn (Assert $page) => $page->has('proposals', 1)->where('proposals.0.id', $proposal->id));
+    $this->get(route('review.proposals.index', ['risk' => ProposalRiskEnum::Low->value]))
+        ->assertInertia(fn (Assert $page) => $page->has('proposals', 0));
 });
 
 it('refuses guests from accepting proposals', function (): void {

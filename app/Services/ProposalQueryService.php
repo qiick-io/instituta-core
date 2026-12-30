@@ -63,8 +63,34 @@ final class ProposalQueryService
      */
     public function modelsInPerimeter(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, int $limit = 100): Collection
     {
-        return $this->baseQuery($perimeter, $status)
-            ->orderByDesc('created_at')
+        return $this->newestVisibleModels($this->baseQuery($perimeter, $status), $perimeter, $limit);
+    }
+
+    /**
+     * The newest candidates across the scopes in the browser's change list, before risk is computed.
+     *
+     * @return Collection<int, Proposal>
+     */
+    public function modelsForRiskFilter(PerimeterData $perimeter, int $limit): Collection
+    {
+        $own = $this->modelsInPerimeter($perimeter, ProposalStatusEnum::Open, $limit);
+        if ($perimeter->scopeType === ScopeTypeEnum::Product) {
+            return $own;
+        }
+
+        $products = $this->listed(Proposal::query()->belowForReview($perimeter, isLesson: false), ProposalStatusEnum::Open);
+
+        return $own->concat($this->newestVisibleModels($products, $perimeter, $limit))
+            ->sortBy([['created_at', 'desc'], ['id', 'desc']])->take($limit)->values();
+    }
+
+    /**
+     * @param  Builder<Proposal>  $entries
+     * @return Collection<int, Proposal>
+     */
+    private function newestVisibleModels(Builder $entries, PerimeterData $perimeter, int $limit): Collection
+    {
+        return $entries->orderByDesc('created_at')
             ->tap(new StablePaginationScope('desc'))
             ->lazy($limit + 1)
             ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
@@ -138,9 +164,9 @@ final class ProposalQueryService
             ->when($search !== '', static fn (Builder $entries) => $entries->where(static fn (Builder $matches) => $matches->whereLike('title', '%'.$search.'%')
                 ->orWhereLike('path', '%'.$search.'%')->orWhereLike('stable_key', '%'.$search.'%')));
         $queries = [$filter($this->baseQuery($perimeter, $status))];
-        if ($perimeter->scopeType !== ScopeTypeEnum::Product && $isLesson !== false) {
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
             // A query of its own, because one with an OR over both scopes reads every open proposal on MySQL.
-            $queries[] = $filter($this->listed(Proposal::query()->lessonsBelow($perimeter), $status));
+            $queries[] = $filter($this->listed(Proposal::query()->belowForReview($perimeter, $isLesson), $status));
         }
 
         $cursor = $this->usableCursor(CursorPaginator::resolveCurrentCursor());
@@ -271,7 +297,7 @@ final class ProposalQueryService
     }
 
     /**
-     * @param  list<string>|null  $proposalIds  Known proposals, checked exactly. Only these include lessons of the products below.
+     * @param  list<string>|null  $proposalIds  Known proposals, checked exactly. Only these include proposals of the products below.
      * @return Builder<Proposal> Proposals reviewers can write within the active scope.
      */
     public function forDecision(PerimeterData $perimeter, ?array $proposalIds = null): Builder
@@ -336,16 +362,29 @@ final class ProposalQueryService
 
         $batch = $this->batchRows($proposal);
 
-        return (clone $batch)->visibleIn($perimeter)->count() === $batch->count();
+        return $this->readableBatchRows($perimeter, $proposal, clone $batch)->count() === $batch->count();
     }
 
     /** @return Collection<int, Proposal>|null Complete batch, or null if any document is outside the perimeter. */
     public function batchDocuments(PerimeterData $perimeter, Proposal $head): ?Collection
     {
         $batch = $this->batchRows($head);
-        $documents = (clone $batch)->visibleIn($perimeter, array_values((clone $batch)->get(['id'])->map(static fn (Proposal $document): string => $document->id)->all()))->orderBy('operation_id')->get();
+        $documents = $this->readableBatchRows($perimeter, $head, clone $batch)->orderBy('operation_id')->get();
 
         return $documents->isNotEmpty() && $documents->count() === $batch->count() ? $documents : null;
+    }
+
+    /**
+     * @param  Builder<Proposal>  $batch
+     * @return Builder<Proposal>
+     */
+    private function readableBatchRows(PerimeterData $perimeter, Proposal $head, Builder $batch): Builder
+    {
+        $ids = array_values((clone $batch)->pluck('id')->all());
+
+        return $head->scope_type === $perimeter->scopeType && $head->scope_id === $perimeter->scopeId
+            ? $batch->visibleIn($perimeter, $ids)
+            : $batch->reviewableIn($perimeter, $ids);
     }
 
     /** @return Builder<Proposal> */

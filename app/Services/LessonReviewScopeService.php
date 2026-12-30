@@ -18,8 +18,9 @@ use App\Services\Authorization\BrainGrantService;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * Lessons exist only in products. This lets the reviewer of an organisation or client work through the
- * lessons of the products below it. Each one is still read and decided with the access to its product.
+ * Product proposals, including lessons, exist in products. This lets the reviewer of an organisation
+ * or client work through the proposals of the products below it. Each one is still read and decided
+ * with the access to its product.
  */
 final readonly class LessonReviewScopeService
 {
@@ -30,7 +31,7 @@ final readonly class LessonReviewScopeService
     ) {}
 
     /**
-     * Known proposals of the scope itself, and known lessons of the products it covers. Call it on a query
+     * Known proposals of the scope itself, and known proposals of the products it covers. Call it on a query
      * that is already restricted to the perimeter and to their IDs: over a whole scope the OR costs MySQL its index.
      *
      * @template TProposal of Proposal
@@ -42,31 +43,52 @@ final readonly class LessonReviewScopeService
     {
         return $entries->where(fn (Builder $rows): Builder => $rows
             ->where(static fn (Builder $own): Builder => $own->where('proposals.scope_type', $perimeter->scopeType)->where('proposals.scope_id', $perimeter->scopeId))
-            ->when($perimeter->scopeType !== ScopeTypeEnum::Product, fn (Builder $either): Builder => $either->orWhere(fn (Builder $lessons): Builder => $this->restrictToLessons($lessons, $perimeter))));
+            ->when($perimeter->scopeType !== ScopeTypeEnum::Product, fn (Builder $either): Builder => $either->orWhere(fn (Builder $below): Builder => $this->restrictToProducts($below, $perimeter))));
     }
 
     /**
-     * The lessons of the products below an organisation or client.
+     * The proposals of the products below an organisation or client.
      *
      * @template TProposal of Proposal
      *
      * @param  Builder<TProposal>  $entries
      * @return Builder<TProposal>
      */
-    public function restrictToLessons(Builder $entries, PerimeterData $perimeter): Builder
+    private function restrictToProducts(Builder $entries, PerimeterData $perimeter): Builder
     {
-        return $entries->where('proposals.scope_type', ScopeTypeEnum::Product)->whereLike('proposals.path', AgentLessonService::PATH_PREFIX.'%')
-            ->whereIn('proposals.scope_id', $this->products($perimeter))
-            ->whereIn('proposals.source_id', Source::query()->select('id')->where('provider', SourceProviderEnum::Native));
+        return $entries->where('proposals.scope_type', ScopeTypeEnum::Product)
+            ->whereIn('proposals.scope_id', $this->products($perimeter));
     }
 
-    /** The access to this entry, narrowed to its product for a lesson. Null when the perimeter does not reach it. */
+    /**
+     * Apply the review kind within the product scope so the ordered list needs only one product query.
+     *
+     * @template TProposal of Proposal
+     *
+     * @param  Builder<TProposal>  $entries
+     * @return Builder<TProposal>
+     */
+    public function restrictProductReview(Builder $entries, PerimeterData $perimeter, ?bool $isLesson): Builder
+    {
+        $products = $this->restrictToProducts($entries, $perimeter);
+        $lessonPath = AgentLessonService::PATH_PREFIX.'%';
+        $nativeSources = Source::query()->select('id')->where('provider', SourceProviderEnum::Native);
+
+        return match ($isLesson) {
+            true => $products->whereLike('proposals.path', $lessonPath)->whereIn('proposals.source_id', $nativeSources),
+            false => $products->whereLike('proposals.path', $lessonPath, not: true),
+            null => $products->where(static fn (Builder $reviewable): Builder => $reviewable
+                ->whereLike('proposals.path', $lessonPath, not: true)->orWhereIn('proposals.source_id', $nativeSources)),
+        };
+    }
+
+    /** The access to this entry, narrowed to its product. Null when the perimeter does not reach it. */
     public function perimeterOf(PerimeterData $perimeter, Proposal $entry): ?PerimeterData
     {
         if ($entry->scope_type === $perimeter->scopeType && $entry->scope_id === $perimeter->scopeId) {
             return $perimeter;
         }
-        if ($entry->scope_type !== ScopeTypeEnum::Product || ! AgentLessonService::isReservedPath($entry->path)) {
+        if ($entry->scope_type !== ScopeTypeEnum::Product) {
             return null;
         }
         if ($perimeter->credentialId !== null) {
@@ -79,18 +101,24 @@ final readonly class LessonReviewScopeService
         return $principal === null ? null : $this->scopes->forScope($principal, ScopeTypeEnum::Product, $entry->scope_id);
     }
 
-    /** The access that opens the page of a proposal. A lesson opens in its product, whatever the header selects. */
+    /** Opens a product proposal with its product access when a covering parent is selected. */
     public function forPage(PerimeterData $session, string $proposalId): PerimeterData
     {
         $entry = Proposal::query()->useWritePdo()->find($proposalId);
-        $isLesson = $entry !== null && AgentLessonService::isReservedPath($entry->path)
-            && $entry->source()->useWritePdo()->where('provider', SourceProviderEnum::Native)->exists();
+        if ($entry === null || $entry->scope_type !== ScopeTypeEnum::Product
+            || ($session->scopeType === ScopeTypeEnum::Product && $session->scopeId === $entry->scope_id)) {
+            return $session;
+        }
 
-        return $isLesson ? $this->perimeterOf($session, $entry) ?? $session : $session;
+        // A lesson review link has always been independent of the selected scope.
+        $opensInProduct = $this->columns->coversProduct($session->scopeType, $session->scopeId, $entry->scope_id)
+            || (AgentLessonService::isReservedPath($entry->path) && $entry->source()->useWritePdo()->where('provider', SourceProviderEnum::Native)->exists());
+
+        return $opensInProduct ? $this->perimeterOf($session, $entry) ?? $session : $session;
     }
 
     /**
-     * The products of the scope whose lessons this perimeter may review. Read first and bound as a list, so
+     * The products of the scope whose proposals this perimeter may review. Read first and bound as a list, so
      * MySQL finds their proposals by index instead of reading every proposal of the organisation.
      *
      * @return list<string>

@@ -5,12 +5,15 @@ declare(strict_types=1);
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Models\Company;
 use App\Models\GapReport;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\AgentLessonService;
@@ -133,11 +136,21 @@ it('filters the shared list by kind and reads all open counts in one aggregate',
         ->assertInertia(fn (Assert $page) => $page->where('isOwner', false)->has('gaps', 0));
 });
 
-it('counts only batches whose documents are all visible to the reviewer', function (): void {
+it('counts only batches whose documents are all visible to the reviewer', function (bool $isProductBatch): void {
     $owner = reviewer($this->organisation, RoleEnum::Owner);
-    $native = app(ProvisionNativeSourceAction::class)->execute($this->organisation, $owner);
+    $company = $isProductBatch ? Company::factory()->for($this->organisation)->create() : null;
+    $product = $company === null ? null : Product::factory()->for($company)->create();
+    $native = app(ProvisionNativeSourceAction::class)->execute($product ?? $this->organisation, $owner);
     $limitedReviewer = Principal::factory()->person()->for($this->organisation)->create();
     createBrainGrant(['principal_id' => $limitedReviewer->id, 'areas' => ['rules']]);
+    if ($product !== null) {
+        createBrainGrant([
+            'principal_id' => $limitedReviewer->id,
+            'scope_type' => ScopeTypeEnum::Product,
+            'scope_id' => $product->id,
+            'areas' => ['rules'],
+        ]);
+    }
 
     foreach (['rules', 'private'] as $memberArea) {
         $batchId = (string) Str::uuid();
@@ -153,7 +166,10 @@ it('counts only batches whose documents are all visible to the reviewer', functi
         ]);
         $batch = Proposal::factory()->state([
             'organisation_id' => $this->organisation->id,
-            'scope_id' => $this->organisation->id,
+            'company_id' => $company?->id,
+            'product_id' => $product?->id,
+            'scope_type' => $native->scope_type,
+            'scope_id' => $product?->id ?? $this->organisation->id,
             'source_id' => $native->id,
             'batch_id' => $batchId,
         ]);
@@ -166,7 +182,7 @@ it('counts only batches whose documents are all visible to the reviewer', functi
         ->has('proposals', 3)->reloadOnly('review', fn (Assert $counts) => $counts->where('review.open_proposals', 3)));
     $this->actingAs($owner)->get($url)->assertInertia(fn (Assert $page) => $page
         ->has('proposals', 4)->reloadOnly('review', fn (Assert $counts) => $counts->where('review.open_proposals', 4)));
-});
+})->with(['organisation batch' => false, 'product batch' => true]);
 
 it('pages across proposals and gaps using one cursor in both directions', function (): void {
     $openGap = GapReport::query()->where('status', GapReportStatusEnum::Open)->sole();
