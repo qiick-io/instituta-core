@@ -388,6 +388,9 @@ it('uses the credential product for exact reads without a session', function ():
             ->assertJsonPath('result.structuredContent.section.authority', 'governing');
     }
 
+    $missing = $call(['id' => (string) Str::uuid7()])->json('result.structuredContent');
+    expect($missing)->toBe(['item' => null]);
+
     foreach ([
         'instituta_read' => ['id' => $rule->id],
         'instituta_search' => ['q' => 'shipment approval'],

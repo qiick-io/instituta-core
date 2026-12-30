@@ -176,7 +176,12 @@ class InstitutaReadTool extends Tool
             $selectedProduct = $contract->productForSelector($perimeter, $productId);
             $payload = $read($snapshot, $selectedProduct);
 
-            return $selectedProduct === null ? $payload : [...$payload, 'product_id' => $selectedProduct->id];
+            // A missing item or section keeps the ordinary refusal shape.
+            if ($selectedProduct !== null && (isset($payload['item']) || isset($payload['section']) || isset($payload['sections']))) {
+                $payload['product_id'] = $selectedProduct->id;
+            }
+
+            return $payload;
         }, shouldLoadContextDefaults: true);
     }
 
