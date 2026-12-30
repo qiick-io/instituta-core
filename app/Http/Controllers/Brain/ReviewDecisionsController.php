@@ -32,15 +32,16 @@ final class ReviewDecisionsController extends Controller
         $person = $request->user('web');
         abort_unless($person instanceof User, 401);
 
+        $isArchiving = $request->isArchiving();
         try {
             ['set' => $set, 'left_out' => $leftOut] = $prepare->execute($sessions->requirePerimeter($request), $person, $request->decisions());
         } catch (ContractException $exception) {
-            return back()->withErrors(['proposal_ids' => __($exception->getMessage())]);
+            return back()->withErrors([($isArchiving ? 'gap_ids' : 'proposal_ids') => __($exception->getMessage())]);
         }
 
         $response = $set === null ? back()->withErrors(Arr::prependKeysWith($leftOut, 'refused.')) : to_route('review.decisions.show', $set);
 
-        return $response->with(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, $leftOut);
+        return $response->with($isArchiving ? ReviewDecisionSetService::GAP_LEFT_OUT_SESSION_KEY : ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, $leftOut);
     }
 
     public function show(Request $request, ReviewDecisionSet $decisionSet, ReviewDecisionSetService $sets, InstitutaStepUpService $stepUp, SessionPerimeterService $sessions): Response
@@ -54,9 +55,10 @@ final class ReviewDecisionsController extends Controller
             'decisionSet' => fn (): array => $sets->page($decisionSet, $person),
             'leftOut' => function () use ($request, $sessions, $sets): array {
                 $reasons = $request->session()->get(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, []);
-                $perimeter = $reasons === [] ? null : $sessions->optionalPerimeter($request);
+                $gapReasons = $request->session()->get(ReviewDecisionSetService::GAP_LEFT_OUT_SESSION_KEY, []);
+                $perimeter = $reasons === [] && $gapReasons === [] ? null : $sessions->optionalPerimeter($request);
 
-                return $perimeter === null ? [] : $sets->leftOut($perimeter, $reasons);
+                return $perimeter === null ? [] : [...$sets->leftOut($perimeter, $reasons), ...$sets->leftOut($perimeter, $gapReasons, isGap: true)];
             },
         ]);
     }

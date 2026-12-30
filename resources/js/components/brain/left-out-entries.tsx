@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { formatDateTime } from '@/lib/format';
+import { index as gaps } from '@/routes/review/gaps';
 import { show } from '@/routes/review/proposals';
 
 export type LeftOutEntry = {
@@ -12,6 +13,7 @@ export type LeftOutEntry = {
     product_name: string | null;
     created_at: string | null;
     is_visible: boolean;
+    is_gap?: true;
     reason: string;
 };
 
@@ -54,7 +56,9 @@ export function LeftOutEntries({
                     hasList
                         ? 'review.leftOut.title'
                         : 'review.leftOut.noListTitle',
-                    { count: entries.length },
+                    {
+                        count: entries.length,
+                    },
                 )}
             </AlertTitle>
             <AlertDescription>
@@ -66,13 +70,26 @@ export function LeftOutEntries({
                             {t(`review.decisions.reason.${entry.reason}`)}{' '}
                             {entry.is_visible ? (
                                 <Link
-                                    href={show.url(entry.id)}
+                                    href={
+                                        entry.is_gap
+                                            ? gaps.url()
+                                            : show.url(entry.id)
+                                    }
                                     className="font-medium underline underline-offset-4"
-                                    aria-label={t('review.leftOut.openLabel', {
-                                        name: nameOf(entry),
-                                    })}
+                                    aria-label={t(
+                                        entry.is_gap
+                                            ? 'review.leftOut.openGaps'
+                                            : 'review.leftOut.openLabel',
+                                        {
+                                            name: nameOf(entry),
+                                        },
+                                    )}
                                 >
-                                    {t('review.leftOut.open')}
+                                    {t(
+                                        entry.is_gap
+                                            ? 'review.leftOut.openGaps'
+                                            : 'review.leftOut.open',
+                                    )}
                                 </Link>
                             ) : null}
                         </li>
