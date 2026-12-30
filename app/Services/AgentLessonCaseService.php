@@ -32,6 +32,8 @@ final readonly class AgentLessonCaseService
     // Bounds what reports can add to one lesson. A busier lesson has long proved its point.
     public const int MAX_OUTCOMES = 1000;
 
+    private const int EVIDENCE_BATCH_SIZE = 150;
+
     public function __construct(private AgentLessonService $lessons, private BrainPerimeterQueryService $perimeters) {}
 
     /** The published, open lesson a caller may name. Anything else is one and the same null. */
@@ -49,6 +51,23 @@ final readonly class AgentLessonCaseService
     }
 
     /**
+     * Prove the metrics' candidate items by key. Lesson shells also require live origin and evidence checks.
+     *
+     * @param  list<string>  $itemIds
+     * @return list<string>
+     */
+    public function visibleItemIds(PerimeterData $perimeter, array $itemIds): array
+    {
+        $visible = [];
+        foreach (array_chunk($itemIds, self::EVIDENCE_BATCH_SIZE) as $batch) {
+            $items = $this->perimeters->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true, recordIds: $batch);
+            array_push($visible, ...$items->whereKey($batch)->pluck('items.id')->all());
+        }
+
+        return array_values(array_diff($visible, $this->hiddenItemIds($perimeter, $visible)));
+    }
+
+    /**
      * Lesson shells whose text or evidence the reader may not see now. The shell itself is an
      * ordinary item, so a citation of it needs this extra check.
      *
@@ -57,12 +76,24 @@ final readonly class AgentLessonCaseService
      */
     public function hiddenItemIds(PerimeterData $perimeter, array $itemIds): array
     {
+        if ($itemIds === []) {
+            return [];
+        }
+
         // Start from the shells: a withdrawn or quarantined lesson has no row left to check.
         $shells = Item::query()->useWritePdo()->whereIn('id', $itemIds)->where('path', 'like', AgentLessonService::PATH_PREFIX.'%')
             ->whereIn('source_id', Source::query()->where('provider', SourceProviderEnum::Native->value)->select('id'))->pluck('id');
-        $visible = $shells->isEmpty() ? collect() : AgentLesson::query()->useWritePdo()->whereIn('item_id', $shells)->get()
-            ->filter(fn (AgentLesson $lesson): bool => $this->lessons->isReadable($perimeter, $lesson) && $this->lessons->hasReadableEvidence($lesson, $perimeter))
-            ->pluck('item_id');
+        if ($shells->isEmpty()) {
+            return [];
+        }
+
+        $visible = [];
+        foreach (AgentLesson::query()->useWritePdo()->whereIn('item_id', $shells)->get()->groupBy('organisation_id') as $organisationLessons) {
+            foreach ($organisationLessons->chunk(self::EVIDENCE_BATCH_SIZE) as $batch) {
+                $readable = $this->lessons->readable($perimeter, $batch->values());
+                array_push($visible, ...$this->lessons->withReadableEvidence($perimeter, $readable)->pluck('item_id')->all());
+            }
+        }
 
         return array_values($shells->diff($visible)->all());
     }

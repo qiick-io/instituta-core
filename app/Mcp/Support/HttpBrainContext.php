@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Mcp\Support;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\McpErrorData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\VaultVersion;
 use App\Services\IndexedContractService;
+use App\Services\Mcp\McpCredentialGuidanceService;
 use App\Services\VaultSnapshotService;
 use Closure;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -28,6 +30,8 @@ use RuntimeException;
 final class HttpBrainContext
 {
     public const int EMBEDDING_TIMEOUT_SECONDS = 5;
+
+    public const string ALL_PRODUCTS_DESCRIPTION = 'Use the organisation or client perimeter at the same snapshot without inheriting the session product. Exclusive with product_id.';
 
     public function __construct(
         private readonly IndexedContractService $contract = new IndexedContractService,
@@ -56,6 +60,18 @@ final class HttpBrainContext
         }
 
         return $key;
+    }
+
+    /** @return array<string, mixed> */
+    public function identity(string $operation = 'instituta_scopes'): array
+    {
+        $perimeter = $this->perimeter();
+        $key = $this->apiKey();
+
+        return [
+            ...$this->contract->scopes($perimeter, $key, $operation),
+            'limits' => app(McpCredentialGuidanceService::class)->limits($perimeter, $key),
+        ];
     }
 
     /** @param array<string, mixed> $content */
@@ -111,9 +127,33 @@ final class HttpBrainContext
     public function snapshotSchema(JsonSchema $schema): array
     {
         return [
-            'session' => $schema->string()->description('Session handle returned by instituta_context')->nullable(),
+            'session' => $schema->string()->description('Session handle returned by instituta_context or instituta_check')->nullable(),
             'as_of' => $schema->string()->description('Vault label or ISO 8601 timestamp. Exclusive with session.')->nullable(),
         ];
+    }
+
+    /** Resolve the product after selecting the snapshot so the opt-out only affects product selection. */
+    public function sessionProductSelector(Request $request): ?string
+    {
+        $productId = $request->get('product_id');
+        $allProducts = $request->get('all_products', false);
+        if ($productId !== null && ! is_string($productId)) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'product_id must be a string.');
+        }
+        if (! is_bool($allProducts)) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'all_products must be a boolean.');
+        }
+        if (! $allProducts) {
+            return $productId ?? VaultSnapshotService::contextDefaults()?->productId;
+        }
+        if ($productId !== null) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Use all_products without product_id.');
+        }
+        if ($this->perimeter()->scopeType === ScopeTypeEnum::Product) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'all_products requires an organisation or client credential.');
+        }
+
+        return null;
     }
 
     /** @param Closure(?VaultVersion): array<string, mixed> $read */

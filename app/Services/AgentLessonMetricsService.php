@@ -13,7 +13,6 @@ use App\Enums\AgentLessonOutcomeEnum;
 use App\Enums\BrainResultKindEnum;
 use App\Models\AgentLesson;
 use App\Models\AgentSession;
-use App\Models\Item;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -87,19 +86,22 @@ final readonly class AgentLessonMetricsService
             ->groupBy('lesson_id');
         $deliveries = DB::table('brain_item_days')->whereIn('item_id', $lessons->pluck('item_id')->all())->whereBetween('day', [$period->previousFrom, $period->to])
             ->groupBy('item_id', 'day')->selectRaw('item_id, day, sum(lesson_deliveries) as total')->get()->groupBy('item_id');
-        // The task totals the usage view would show this reader, or null when its limits hide them there.
+        // Lessons of the same product and activity share a task denominator for each window.
         $tasks = $this->usage->visibleCalls($perimeter, $productId)?->whereIn('product_id', $lessons->pluck('product_id')->unique()->values()->all())
             ->whereIn('activity_type', $lessons->pluck('activity_type')->unique()->values()->all())->whereBetween('day', $range)
-            ->groupBy('product_id', 'activity_type', 'day')->selectRaw('product_id, activity_type, day, sum(tasks) as total')->get();
+            ->groupBy('product_id', 'activity_type')->selectRaw(
+                'product_id, activity_type, sum(case when day >= ? then tasks else 0 end) as current_tasks, sum(case when day < ? then tasks else 0 end) as previous_tasks',
+                [$period->from, $period->from],
+            )->get()->keyBy(static fn (\stdClass $row): string => $row->product_id.'|'.$row->activity_type);
         $endings = DB::table('agent_lesson_endings')->whereIn('lesson_id', $ids)->get(['lesson_id', 'ending', 'ended_at'])->keyBy('lesson_id');
         $readyOn = $this->readyDates($perimeter, $reviewer, $lessons, $endings);
 
         $data = [
-            'outcomes' => $outcomes, 'deliveries' => $deliveries, 'tasks' => $tasks, 'endings' => $endings, 'ready_on' => $readyOn,
+            'outcomes' => $outcomes, 'deliveries' => $deliveries, 'endings' => $endings, 'ready_on' => $readyOn,
             'countable' => $this->countableSessions($perimeter, $outcomes->flatten(1), $lessons),
         ];
-        [$current, $rows] = $this->window($lessons, $data, $period->from, $period->to);
-        [$previous] = $this->window($lessons, $data, $period->previousFrom, $period->previousTo);
+        [$current, $rows] = $this->window($lessons, $data, $tasks?->map(static fn (\stdClass $row): int => (int) $row->current_tasks)->all(), $period->from, $period->to);
+        [$previous] = $this->window($lessons, $data, $tasks?->map(static fn (\stdClass $row): int => (int) $row->previous_tasks)->all(), $period->previousFrom, $period->previousTo);
         usort($rows, static fn (array $first, array $second): int => [$second['repeat_errors']['count'], $first['lesson_id']] <=> [$first['repeat_errors']['count'], $second['lesson_id']]);
 
         return [
@@ -115,10 +117,11 @@ final readonly class AgentLessonMetricsService
 
     /**
      * @param  Collection<int, AgentLesson>  $lessons
-     * @param  array{outcomes: Collection<array-key, Collection<int, \stdClass>>, deliveries: Collection<array-key, Collection<int, \stdClass>>, tasks: Collection<int, \stdClass>|null, endings: Collection<array-key, \stdClass>, ready_on: array<string, string>, countable: \Closure(\stdClass): bool}  $data
+     * @param  array{outcomes: Collection<array-key, Collection<int, \stdClass>>, deliveries: Collection<array-key, Collection<int, \stdClass>>, endings: Collection<array-key, \stdClass>, ready_on: array<string, string>, countable: \Closure(\stdClass): bool}  $data
+     * @param  array<string, int>|null  $tasksByActivity  Null when the usage view cannot show task totals for this perimeter.
      * @return array{0: Window, 1: list<LessonRow>}
      */
-    private function window(Collection $lessons, array $data, string $from, string $to): array
+    private function window(Collection $lessons, array $data, ?array $tasksByActivity, string $from, string $to): array
     {
         $isInside = static fn (mixed $day): bool => (string) $day >= $from && (string) $day <= $to;
         $rows = [];
@@ -126,14 +129,18 @@ final readonly class AgentLessonMetricsService
         $counted = 0;
         $deliveries = 0;
         $reports = new Collection;
+        $countedTasks = [];
         foreach ($lessons as $lesson) {
             $outcomes = $data['outcomes']->get($lesson->id) ?? new Collection;
             [$lessonRepeats, $lessonCounted] = $this->repeats($lesson, $outcomes, $isInside, $data['countable']);
             $lessonReports = $outcomes->filter(static fn (\stdClass $row): bool => $isInside($row->recorded_on) && in_array($row->delivery, self::DELIVERED, true))->values();
             $lessonDeliveries = (int) ($data['deliveries']->get($lesson->item_id) ?? new Collection)->filter(static fn (\stdClass $row): bool => $isInside($row->day))->sum('total');
+            $activityKey = $lesson->product_id.'|'.$lesson->activity_type;
+            $taskCount = $tasksByActivity === null ? null : ($tasksByActivity[$activityKey] ?? 0);
+            $countedTasks[$activityKey] = $taskCount ?? 0;
             $rows[] = [
                 'lesson_id' => $lesson->id, 'activity_type' => $lesson->activity_type, 'outcome_kind' => $lesson->outcome_kind,
-                'repeat_errors' => self::repeatErrors($lessonRepeats, $lessonCounted, $this->taskCount($data['tasks'], $lesson->product_id, $lesson->activity_type, $isInside)),
+                'repeat_errors' => self::repeatErrors($lessonRepeats, $lessonCounted, $taskCount),
                 'recalls' => self::recalls($lessonDeliveries, $lessonReports),
             ];
             $repeats += $lessonRepeats;
@@ -142,10 +149,7 @@ final readonly class AgentLessonMetricsService
             $reports = $reports->concat($lessonReports);
         }
         // Summed counts over the summed tasks of each product and activity once, never an average of rates.
-        $tasks = $data['tasks'] === null ? null : 0;
-        foreach ($lessons->unique(static fn (AgentLesson $lesson): string => $lesson->product_id.'|'.$lesson->activity_type) as $lesson) {
-            $tasks = $tasks === null ? null : $tasks + (int) $this->taskCount($data['tasks'], $lesson->product_id, $lesson->activity_type, $isInside);
-        }
+        $tasks = $tasksByActivity === null ? null : array_sum($countedTasks);
 
         return [[
             'repeat_errors' => self::repeatErrors($repeats, $counted, $tasks),
@@ -166,10 +170,9 @@ final readonly class AgentLessonMetricsService
             ->when($productId ?? $scopeProductId, static fn ($query, string $id) => $query->where('product_id', $id))
             ->orderBy('id')->get(['id', 'item_id', 'product_id', 'activity_type', 'outcome_kind', 'approved_at']);
         $itemIds = array_values($lessons->pluck('item_id')->map(static fn (mixed $id): string => (string) $id)->all());
-        $visible = $itemIds === [] ? collect() : Item::query()->withinPerimeter($perimeter)->whereIn('items.id', $itemIds)->pluck('items.id')->flip();
-        $hidden = array_flip($this->cases->hiddenItemIds($perimeter, $itemIds));
+        $visible = array_flip($this->cases->visibleItemIds($perimeter, $itemIds));
 
-        return $lessons->filter(static fn (AgentLesson $lesson): bool => $visible->has((string) $lesson->item_id) && ! isset($hidden[(string) $lesson->item_id]))->values();
+        return $lessons->filter(static fn (AgentLesson $lesson): bool => isset($visible[$lesson->item_id]))->values();
     }
 
     /**
@@ -231,12 +234,6 @@ final readonly class AgentLessonMetricsService
         return static fn (\stdClass $row): bool => $row->agent_session_id === null
             ? $isUnfiltered && (string) $row->counted_on < $retainedFrom && ! isset($pendingDays[($products[$row->lesson_id] ?? '').'|'.$row->counted_on])
             : isset($countable[$row->agent_session_id]);
-    }
-
-    /** @param Collection<int, \stdClass>|null $tasks */
-    private function taskCount(?Collection $tasks, string $productId, string $activity, \Closure $isInside): ?int
-    {
-        return $tasks === null ? null : (int) $tasks->filter(static fn (\stdClass $row): bool => $row->product_id === $productId && $row->activity_type === $activity && $isInside($row->day))->sum('total');
     }
 
     /**

@@ -130,16 +130,13 @@ final readonly class BrainReviewMetricsService
             ->when($productId ?? $scopeProductId, static fn ($query, string $id) => $query->where('product_id', $id))
             ->leftJoin('agent_lesson_endings', 'agent_lesson_endings.lesson_id', '=', 'agent_lessons.id')
             ->get(['item_id', 'activity_type', 'outcome_kind', 'expires_at', 'suspended_at', 'ended_at']);
-        $visible = $lessons->isEmpty() ? [] : $this->activity->visibleItems($perimeter);
+        $visible = array_flip($this->lessonCases->visibleItemIds($perimeter, array_values($lessons->pluck('item_id')->all())));
         $lessons = $lessons->filter(static fn (\stdClass $lesson): bool => isset($visible[$lesson->item_id]));
-        // shortcut: the evidence is checked lesson by lesson, batch it when a scope holds hundreds of lessons.
-        $hidden = array_flip($this->lessonCases->hiddenItemIds($perimeter, array_values($lessons->pluck('item_id')->all())));
         $deliveries = $this->activity->deliveries($perimeter, $period, array_values($lessons->pluck('item_id')->all()));
         $now = CarbonImmutable::now('UTC');
         $since = CarbonImmutable::parse($period->from, 'UTC');
 
-        return array_values($lessons->reject(static fn (\stdClass $lesson): bool => isset($hidden[$lesson->item_id]))
-            ->groupBy('activity_type')->sortKeys()
+        return array_values($lessons->groupBy('activity_type')->sortKeys()
             ->map(static function (Collection $ofActivity, string $activity) use ($deliveries, $now, $since): array {
                 $delivered = static fn (string $outcome): int => (int) $ofActivity->where('outcome_kind', $outcome)
                     ->sum(static fn (\stdClass $lesson): int => $deliveries[$lesson->item_id] ?? 0);

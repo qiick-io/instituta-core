@@ -45,8 +45,9 @@ class InstitutaCheckTool extends Tool
         return [
             'action_description' => $schema->string()->max(ActionCheckService::MAX_DESCRIPTION_LENGTH)
                 ->description('What will be done, to what, and who is affected. Leave out names, secrets and copied text.')->required(),
-            'product_id' => $schema->string()->format('uuid')->description('Product UUID from instituta://me. Send it when this connection covers more than one product.'),
-            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity.'),
+            'product_id' => $schema->string()->format('uuid')->description('Product UUID from instituta_identity or instituta://me. Defaults to the product that opened the session.'),
+            'all_products' => $schema->boolean()->description(HttpBrainContext::ALL_PRODUCTS_DESCRIPTION),
+            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity. Defaults to the session’s opening activity.'),
             'session' => $schema->string()->description('Session handle returned by instituta_context or instituta_check'),
             'as_of' => $schema->string()->description('Vault label or ISO 8601 timestamp. Exclusive with session.'),
         ];
@@ -85,6 +86,7 @@ class InstitutaCheckTool extends Tool
             'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class),
             'next_step' => $schema->string()->required(),
             'omitted_count' => $schema->integer()->required(),
+            'product_id' => $schema->string(),
             'snapshot' => $schema->string(),
             'session' => $schema->string(),
         ];
@@ -108,18 +110,19 @@ class InstitutaCheckTool extends Tool
         $outcome = 'failed';
 
         try {
-            /** @var array{action_description: string, product_id?: string, activity_type?: string} $arguments */
+            /** @var array{action_description: string, activity_type?: string} $arguments */
             $arguments = $this->validatedArguments($request->all());
 
-            $snapshot = $snapshots->select($perimeter, $key, $request->get('session'), $request->get('as_of'));
-            $productId = $brain->contract()->productIdForSelector($perimeter, $arguments['product_id'] ?? null);
+            $snapshot = $snapshots->select($perimeter, $key, $request->get('session'), $request->get('as_of'), shouldLoadContextDefaults: true);
+            $defaults = VaultSnapshotService::contextDefaults();
+            $productId = $brain->contract()->productIdForSelector($perimeter, $brain->sessionProductSelector($request));
             $result = $checks->check(
                 $perimeter,
                 $key,
                 $arguments['action_description'],
                 $productId,
                 $snapshot,
-                $arguments['activity_type'] ?? null,
+                $arguments['activity_type'] ?? $defaults?->activity,
                 HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
             );
             $properties['product_id'] = $productId;
@@ -155,6 +158,7 @@ class InstitutaCheckTool extends Tool
         return [
             'action_description' => ['required', 'string', 'max:'.ActionCheckService::MAX_DESCRIPTION_LENGTH],
             'product_id' => ['sometimes', 'required', 'string', 'uuid'],
+            'all_products' => ['sometimes', 'required', 'boolean:strict'],
             'activity_type' => ['sometimes', 'required', 'string', Rule::in(AgentLessonData::ACTIVITIES)],
             'session' => ['sometimes', 'nullable', 'string'],
             'as_of' => ['sometimes', 'nullable', 'string'],
