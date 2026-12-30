@@ -11,6 +11,7 @@ use App\Services\Mcp\McpOAuthGrantService;
 use App\Services\PrincipalLifecycleService;
 use Illuminate\Validation\ValidationException;
 use Qiick\Access\Passwords\PasswordPolicyService;
+use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 
 /**
  * Updates a dashboard user. A null password keeps the current one.
@@ -56,11 +57,6 @@ class UpdateUserAction
             || $this->revokeOAuth->executeForInactiveAccount($user);
 
         return $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user, $firstName, $lastName, $username, $email, $password, $roles, $isActive, $groupIds, $organisationId, $managedGroupIds, $isOAuthCleanupComplete): User {
-            if ($password !== null) {
-                // An administrator may change the email in the same update. Notify the previously verified address.
-                app(NotifyAccountConfirmationChangedAction::class)->execute($user);
-            }
-
             $user->forceFill([
                 'first_name' => $firstName,
                 'last_name' => $lastName,
@@ -68,6 +64,11 @@ class UpdateUserAction
                 'email' => $email,
                 'is_active' => $isActive,
             ]);
+
+            $isEmailChanged = $user->isDirty('email');
+            if ($isEmailChanged || $password !== null) {
+                app(NotifyAccountConfirmationChangedAction::class)->execute($user, $isEmailChanged);
+            }
 
             if ($password !== null) {
                 $user->password = $this->passwords->validatedHash($password, User::passwordOwner($firstName, $lastName, $email, $username));
@@ -107,6 +108,8 @@ class UpdateUserAction
 
             if ($isActivationTransition && ! $isActive) {
                 $user->getConnection()->afterCommit(fn () => $this->revokeOAuth->executeForInactiveAccount($user));
+            } elseif ($password !== null) {
+                $user->getConnection()->afterCommit(fn () => $this->revokeOAuth->execute($user, RevocationReasonEnum::SessionsRevoked));
             }
 
             return $user;

@@ -205,12 +205,14 @@ it('updates a user and keeps the password when empty', function (): void {
 it('asks the user to verify an email an admin changed', function (): void {
     Notification::fake();
     $user = managedUser();
+    $previousEmail = $user->email;
+    $previousPassword = $user->password;
     $this->actingAs(managedUser(RoleEnum::Admin));
     $update = fn (string $email) => $this
         ->put(route('users.update', $user), userPayload(['email' => $email, 'password' => '']))
         ->assertRedirect(route('users.index'));
 
-    $update($user->email);
+    $update($previousEmail);
 
     expect($user->refresh()->hasVerifiedEmail())->toBeTrue();
     Notification::assertNothingSent();
@@ -218,8 +220,13 @@ it('asks the user to verify an email an admin changed', function (): void {
     $update('grace@example.com');
 
     expect($user->refresh()->email)->toBe('grace@example.com')
-        ->and($user->hasVerifiedEmail())->toBeFalse();
+        ->and($user->hasVerifiedEmail())->toBeFalse()
+        ->and($user->password)->toBe($previousPassword);
     Notification::assertSentToTimes($user, VerifyEmail::class, 1);
+    Notification::assertSentOnDemandOnce(AccountConfirmationChangedNotification::class);
+    Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
+        static fn (AccountConfirmationChangedNotification $notification, array $channels, $notifiable): bool => $notifiable->routes['mail'] === $previousEmail
+            && in_array(__('The email address on your Instituta account changed.'), $notification->toMail($notifiable)->introLines, true));
 });
 
 it('notifies the prior verified address when an administrator changes both email and password', function (): void {
@@ -392,6 +399,35 @@ it('revokes browser sessions when an administrator changes account credentials',
     $this->assertDatabaseMissing('sessions', ['id' => 'target-browser']);
     expect($user->refresh()->remember_token)->not->toBe('old-remember-token');
 })->with(['deactivation' => [false, ''], 'password replacement' => [true, 'correct-horse-battery']]);
+
+it('ends connected-app access when an administrator sets a password', function (): void {
+    $user = managedUser();
+    $person = $user->principals()->sole();
+    $key = ApiKey::factory()->create(['owner_principal_id' => $person->id]);
+    $grant = ApiKey::factory()->create([
+        'owner_principal_id' => $person->id,
+        'created_by' => $user->id,
+        'credential_kind' => CredentialKindEnum::OauthGrant->value,
+        'oauth_client_id' => Str::uuid()->toString(),
+    ]);
+    DB::table('oauth_access_tokens')->insert([
+        'id' => $grant->id, 'client_id' => $grant->oauth_client_id,
+        'user_id' => $user->id, 'api_key_id' => $grant->id, 'revoked' => false,
+    ]);
+    DB::table('oauth_refresh_tokens')->insert([
+        'id' => $grant->id, 'access_token_id' => $grant->id, 'revoked' => false,
+    ]);
+
+    $this->actingAs(managedUser(RoleEnum::Admin))
+        ->put(route('users.update', $user), userPayload(['email' => $user->email]))
+        ->assertRedirect(route('users.index'))
+        ->assertSessionHasNoErrors();
+
+    expect($grant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
+        ->and($key->fresh()->revoked_at)->toBeNull();
+    $this->assertDatabaseHas('oauth_access_tokens', ['id' => $grant->id, 'revoked' => true]);
+    $this->assertDatabaseHas('oauth_refresh_tokens', ['id' => $grant->id, 'revoked' => true]);
+});
 
 it('deletes a user', function (): void {
     $user = managedUser();

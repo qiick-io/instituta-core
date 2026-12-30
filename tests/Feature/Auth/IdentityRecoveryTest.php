@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\User;
 use App\Notifications\AccountConfirmationChangedNotification;
 use Illuminate\Support\Facades\DB;
@@ -96,6 +97,38 @@ it('requires a verified email before enrolling or restoring a factor', function 
     foreach (['two-factor.enable', 'two-factor.confirm', 'passkey.store', 'identity-confirmation.begin-recovered-totp'] as $route) {
         $this->postJson(route($route))->assertForbidden();
     }
+});
+
+it('requires a verified email on the passkey recovery page and endpoints', function (): void {
+    $user = User::factory()->unverified()->create();
+    $user->passkeys()->create(['name' => 'Enrolled passkey', 'credential_id' => 'enrolled-passkey', 'credential' => []]);
+    signInWithSavedRecoveryCode($this, $user);
+
+    foreach (['recover-passkey', 'recovery-options', 'begin-recovered-passkey'] as $name) {
+        $this->getJson(route("identity-confirmation.{$name}"))->assertForbidden()
+            ->assertJsonPath('message', 'Your email address is not verified.');
+    }
+    $this->postJson(route('identity-confirmation.complete-recovered-passkey'))->assertForbidden()
+        ->assertJsonPath('message', 'Your email address is not verified.');
+});
+
+it('notifies the verified address when Fortify replaces a confirmed authenticator in place', function (): void {
+    Notification::fake();
+    $user = User::factory()->withTwoFactor()->create();
+    $this->signInForConfirmation($user);
+
+    $url = route('two-factor.enable');
+    $payload = ['force' => true];
+    $context = $this->postJson($url, $payload)->assertStatus(423)->json('context');
+    $proof = $this->identityProofWithAuthenticator($context, $user)['proof'];
+    $previousSecret = $user->fresh()->two_factor_secret;
+
+    $this->post($url, $payload, [RequireIdentityConfirmationMiddleware::PROOF => $proof])->assertRedirect();
+
+    expect($user->refresh()->two_factor_secret)->not->toBe($previousSecret);
+    Notification::assertSentOnDemandOnce(AccountConfirmationChangedNotification::class);
+    Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
+        static fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $user->email);
 });
 
 it('refuses factor restoration from an ordinary sign-in and after the account factors changed', function (): void {

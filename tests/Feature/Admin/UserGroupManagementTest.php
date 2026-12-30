@@ -108,6 +108,18 @@ it('lists groups with search, members and the trash filter', function (): void {
             ->where('filters.trashed', false));
 });
 
+it('lists each grantable role ID when two group role definitions share a name', function (): void {
+    [$manager, $organisationId] = groupManager([PermissionEnum::CanShowGroups]);
+    $globalRole = Role::query()->create(['name' => 'group-viewer', 'guard_name' => 'web', 'organisation_id' => null]);
+    $organisationRole = Role::query()->create(['name' => 'group-viewer', 'guard_name' => 'web', 'organisation_id' => $organisationId]);
+    $globalRole->givePermissionTo(PermissionEnum::CanShowGroups->value);
+    $organisationRole->givePermissionTo(PermissionEnum::CanShowGroups->value);
+
+    $this->actingAs($manager)->get(route('groups.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('roles', fn ($roles): bool => $roles
+            ->where('name', 'group-viewer')->pluck('id')->sort()->values()->all() === [$globalRole->id, $organisationRole->id]));
+});
+
 it('sorts groups by name and update time', function (): void {
     [$manager, $organisationId] = groupManager([PermissionEnum::CanShowGroups]);
     $zebra = UserGroup::factory()->create(['name' => 'Zebra', 'organisation_id' => $organisationId, 'updated_at' => now()->subDay()]);
