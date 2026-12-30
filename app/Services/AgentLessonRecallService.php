@@ -96,7 +96,7 @@ final readonly class AgentLessonRecallService
     ) {}
 
     /**
-     * The caller has validated any existing session and opened a consistent read.
+     * The caller has validated any existing session and opens a consistent read when a vault is available.
      * Confirm a snapshot's empty publication reason against live access before returning it.
      *
      * @param  array<string, mixed>  $pack
