@@ -31,6 +31,7 @@ use App\Exceptions\VaultReadRetryException;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContextFreeze;
+use App\Models\ContractCall;
 use App\Models\Item;
 use App\Models\ItemAlias;
 use App\Models\ItemChange;
@@ -397,11 +398,22 @@ final class IndexedContractService
         }
         $lessonTokens = $lessonRecall !== null && $lessonPerimeter?->scopeType === ScopeTypeEnum::Product ? AgentLessonRecallService::maximumTokens($budget) : 0;
         $isLessonFollowUp = $snapshot !== null && is_string($suppliedSession) && $lessonRecall?->focus !== null && ! $isActionCheck;
-        $buildPack = function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $q, $productId, $area, $budget, $snapshot, $reservedTokens, $lessonTokens, $isActionCheck, $productInferenceText, $isLessonFollowUp): array {
+        $buildPack = function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $snapshot, $suppliedSession, $reservedTokens, $lessonTokens, $isActionCheck, $productInferenceText, $isLessonFollowUp): array {
             $vault = $read->usesLiveIndex() && $read->freeze === null ? $this->snapshots()->latest($perimeter) : $read->snapshot;
             if ($isLessonFollowUp) {
                 if ($vault?->id !== $snapshot->id) {
                     throw new ContractException(ContractErrorCodeEnum::SessionUnavailable, 'The governing snapshot changed. Open context again without session.');
+                }
+
+                if ($q !== '' && $apiKey !== null) {
+                    $previousGuidance = $this->deliveredContextGuidance($apiKey, $suppliedSession);
+
+                    [$payload, $usage, $omissions] = $this->contextPack(
+                        $perimeter, $q, $productId, $area, $budget, $read, null, $reservedTokens + $lessonTokens,
+                        previousGuidance: $previousGuidance,
+                    );
+
+                    return [$payload, $vault, $usage, $omissions];
                 }
 
                 return [
@@ -483,6 +495,30 @@ final class IndexedContractService
         $payload['response_token_estimate'] = self::responseTokens($payload);
 
         return $payload;
+    }
+
+    /**
+     * The context audit already follows the session across requests and workers. Only content
+     * delivered in a context response counts. A listed omission or a retrieved passage does not.
+     *
+     * @return array<string, array<string, true>>
+     */
+    private function deliveredContextGuidance(ApiKey $key, string $session): array
+    {
+        $delivered = [];
+        $calls = ContractCall::query()->useWritePdo()->where('agent_session_id', $session)
+            ->where('api_key_id', $key->id)->where('tool_or_endpoint', 'instituta_context')
+            ->whereNotNull('sections')->select('sections')->cursor();
+
+        foreach ($calls as $call) {
+            foreach ($call->sections ?? [] as $itemId => $sectionKeys) {
+                foreach (array_intersect($sectionKeys, [BrainCallUsageData::WHOLE_ITEM, BrainCallUsageData::RESOLVED_SUMMARY]) as $sectionKey) {
+                    $delivered[$itemId][$sectionKey] = true;
+                }
+            }
+        }
+
+        return $delivered;
     }
 
     /** @return array<string, mixed> */
@@ -601,7 +637,10 @@ final class IndexedContractService
         return TokenEstimator::forText((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
-    /** @return array{array<string, mixed>, BrainCallUsageData, list<array<string, mixed>>} */
+    /**
+     * @param  array<string, array<string, true>>|null  $previousGuidance  Sent guidance for a step follow-up. Null requests a full context pack.
+     * @return array{array<string, mixed>, BrainCallUsageData, list<array<string, mixed>>}
+     */
     private function contextPack(
         PerimeterData $perimeter,
         string $q,
@@ -613,7 +652,9 @@ final class IndexedContractService
         int $reservedTokens,
         bool $isActionCheck = false,
         ?string $productInferenceText = null,
+        ?array $previousGuidance = null,
     ): array {
+        $isStepContext = $previousGuidance !== null;
         $tokensUsed = 0;
         $resolvedVisibilities = [];
         $resolvedItemIds = [];
@@ -759,7 +800,7 @@ final class IndexedContractService
         // Only the text of the best match has to fit. Its citation may exceed a small budget, because a weaker match helps less.
         $largestSection = min(self::CONTEXT_RETRIEVAL_MAX_TOKENS, max(self::CONTEXT_MIN_SECTION_TOKENS, $budget - $reservedTokens));
         $summaryBudget = $retrievalBudget;
-        foreach ($hits as $hit) {
+        foreach ($isStepContext ? [] : $hits as $hit) {
             if ($hit['token_estimate'] <= $largestSection) {
                 $summaryBudget -= $hit['token_estimate'];
 
@@ -774,8 +815,12 @@ final class IndexedContractService
             }
         }
         $rules = [];
-        $candidateScores = $ruleScores + array_fill_keys(array_column($governingRuleHits, 'id'), 0.0);
+        $candidateScores = $isStepContext ? $ruleScores : $ruleScores + array_fill_keys(array_column($governingRuleHits, 'id'), 0.0);
         foreach ($this->contextRules(clone $items, $policyRanking, $preferredProductItems, $candidateScores, $read) as $rule) {
+            if (isset($previousGuidance[$rule['item']][BrainCallUsageData::WHOLE_ITEM])) {
+                continue;
+            }
+
             if (! isset($ruleScores[$rule['item']])) {
                 $deferRule($rule, 'relevance');
 
@@ -794,8 +839,13 @@ final class IndexedContractService
             $tokensUsed += $cost;
         }
 
+        $stepMatches = $isStepContext
+            ? $ruleScores + array_fill_keys(array_column(array_filter($governing, fn (array $hit): bool => $hasRuleCoverage($hit) && $isStrong($hit)), 'id'), true)
+            : [];
         foreach ($productEntries as $productEntry) {
-            if ($productEntry['overridden_for_product']) {
+            if ($productEntry['overridden_for_product'] || ($isStepContext
+                && ($productEntry['authority'] !== 'governing' || ! isset($stepMatches[$productEntry['id']])
+                    || isset($previousGuidance[$productEntry['id']][BrainCallUsageData::RESOLVED_SUMMARY])))) {
                 continue;
             }
 
@@ -829,7 +879,7 @@ final class IndexedContractService
         $estimatedTokens = $tokensUsed;
         $firstIncludedScore = null;
         $firstIncludedTokens = null;
-        foreach ($hits as $index => $hit) {
+        foreach ($isStepContext ? [] : $hits as $index => $hit) {
             $anchor = $hit['anchor'];
             if (! $hitItems->has($hit['id']) || ! is_string($anchor)) {
                 continue;
@@ -918,7 +968,7 @@ final class IndexedContractService
         }
 
         $freeze = $this->freezeMeta($read->freeze);
-        $response = static function () use ($q, $area, $productId, $modeUsed, $budget, &$rules, &$resolvedEntries, &$sections, &$omitted, &$allOmitted, &$omittedRuleCounts, $searchMessage, $freeze): array {
+        $response = static function () use ($q, $area, $productId, $modeUsed, $budget, $isStepContext, &$rules, &$resolvedEntries, &$sections, &$omitted, &$allOmitted, &$omittedRuleCounts, $searchMessage, $freeze): array {
             $entryTokens = static fn (array $entry): int => TokenEstimator::forText((string) json_encode($entry));
 
             return [
@@ -933,6 +983,7 @@ final class IndexedContractService
                 'sections' => $sections,
                 'omitted' => array_values($omitted),
                 'omitted_count' => count($allOmitted),
+                ...($isStepContext ? ['context_delta' => 'step'] : []),
                 ...($omittedRuleCounts === [] ? [] : ['omitted_rule_counts' => $omittedRuleCounts]),
                 ...$searchMessage,
                 ...$freeze,
@@ -966,8 +1017,14 @@ final class IndexedContractService
         foreach (array_keys($usedSections) as $itemId) {
             $visibilities[] = $hitItems->get($itemId)?->visibility;
         }
+        if (! $isActionCheck) {
+            foreach ($resolvedItemIds as $itemId) {
+                $usedSections[$itemId][] = BrainCallUsageData::RESOLVED_SUMMARY;
+            }
+        }
         $resultKind = match (true) {
-            $rules !== [] || in_array('governing', array_column($sections, 'authority'), true) => BrainResultKindEnum::Governing,
+            $rules !== [] || in_array('governing', array_column($sections, 'authority'), true)
+                || ($isStepContext && $resolvedEntries !== []) => BrainResultKindEnum::Governing,
             $sections !== [] => BrainResultKindEnum::Evidence,
             default => BrainResultKindEnum::Empty,
         };

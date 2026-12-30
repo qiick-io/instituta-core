@@ -226,7 +226,7 @@ it('summarises a day by operation, product, client and item', function (): void 
     $item = usageItem();
     $deleted = (string) Str::uuid();
     $shared = ['target_product_id' => $this->product->id, 'activity_type' => 'support', 'top_visibility' => 'internal'];
-    usageCall([...$shared, 'result_kind' => 'governing', 'is_low_relevance' => false, 'is_task_start' => true, 'sections' => [$item->id => ['a', 'b'], $deleted => ['x']]]);
+    usageCall([...$shared, 'result_kind' => 'governing', 'is_low_relevance' => false, 'is_task_start' => true, 'sections' => [$item->id => ['a', 'b', BrainCallUsageData::RESOLVED_SUMMARY], $deleted => ['x']]]);
     usageCall([...$shared, 'result_kind' => 'evidence', 'is_low_relevance' => true, 'sections' => [$item->id => ['a']]]);
     usageCall([...$shared, 'result_kind' => 'empty']);
     usageCall(['tool_or_endpoint' => 'instituta_search', 'client_type' => 'codex', 'sections' => [$item->id => ['a']]]);

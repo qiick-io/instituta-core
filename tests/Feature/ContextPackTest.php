@@ -82,6 +82,15 @@ function contextPack(array $query): array
         ->json();
 }
 
+/** @param array<string, mixed> $arguments */
+function mcpContextPack(array $arguments): TestResponse
+{
+    return test()->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+        'params' => ['name' => 'instituta_context', 'arguments' => $arguments],
+    ], [...test()->headers, 'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => '2025-11-25'])->assertOk();
+}
+
 it('returns the relevant sections already read, active entries first, within the budget', function (): void {
     skipUnlessKeywordSearchSupported();
     $connection = DB::connection();
@@ -401,6 +410,59 @@ it('returns a rule that a long document on the same topic outscores, and lists r
         ->and($omitted->where('reason', 'relevance'))->toHaveCount(4);
 });
 
+it('returns only new governing guidance for a focused step query in a session', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    File::put($this->brainPath.'/rules/spindle-guard.md', <<<'MARKDOWN'
+        ---
+        title: Calibrate the spindle guard
+        type: rule
+        severity: must
+        ---
+
+        # Calibrate the spindle guard
+
+        Calibrate the spindle guard before starting the lathe.
+        MARKDOWN);
+    $product = $this->product->slug;
+    File::put($this->brainPath.'/rules/postgres-lock-deadline.md', <<<MARKDOWN
+        ---
+        title: PostgreSQL lock deadline
+        type: rule
+        severity: must
+        product: {$product}
+        resolution_key: data.postgres-lock-deadline
+        ---
+
+        # PostgreSQL lock deadline
+
+        Set a PostgreSQL lock deadline before tightening migration constraints.
+        MARKDOWN);
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $opening = mcpContextPack(['q' => 'Calibrate the spindle guard'])->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.rules.0.citation.path', 'rules/spindle-guard.md')
+        ->assertJsonCount(1, 'result.structuredContent.rules')
+        ->json('result.structuredContent');
+    $focus = ['session' => $opening['session'], 'lesson_focus' => 'Prepare the migration constraints'];
+    mcpContextPack($focus + ['q' => 'Calibrate the spindle guard'])
+        ->assertJsonPath('result.structuredContent.rules', []);
+
+    $step = $focus + ['q' => 'Set a PostgreSQL lock deadline', 'product_id' => $this->product->id];
+    mcpContextPack($step)->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.context_delta', 'step')
+        ->assertJsonPath('result.structuredContent.session', $opening['session'])
+        ->assertJsonPath('result.structuredContent.rules.0.severity', 'must')
+        ->assertJsonPath('result.structuredContent.rules.0.citation.path', 'rules/postgres-lock-deadline.md')
+        ->assertJsonPath('result.structuredContent.resolved.0.resolution_key', 'data.postgres-lock-deadline')
+        ->assertJsonPath('result.structuredContent.sections', []);
+    mcpContextPack($step)->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.rules', [])
+        ->assertJsonPath('result.structuredContent.resolved', []);
+});
+
 it('continues past the preview with governing omissions first and checks them against live access', function (): void {
     skipUnlessKeywordSearchSupported();
 
@@ -412,17 +474,12 @@ it('continues past the preview with governing omissions first and checks them ag
     }
     app(SourceSyncService::class)->sync($source->fresh());
 
-    $call = fn (array $arguments): TestResponse => $this->postJson('/mcp', [
-        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
-        'params' => ['name' => 'instituta_context', 'arguments' => $arguments],
-    ], [...$this->headers, 'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => '2025-11-25'])->assertOk();
-
-    $opening = $call(['q' => 'Check the cylinder valve', 'area' => 'fixtures'])->assertJsonPath('result.isError', false)
+    $opening = mcpContextPack(['q' => 'Check the cylinder valve', 'area' => 'fixtures'])->assertJsonPath('result.isError', false)
         ->assertJsonPath('result.structuredContent.omitted.0.kind', 'rule')
         ->assertJsonPath('result.structuredContent.omitted_rule_counts.by_severity.must', 8)
         ->json('result.structuredContent');
     $continuation = ['session' => $opening['session'], 'omitted_cursor' => $opening['omitted_next_cursor']];
-    $page = $call($continuation)->assertJsonPath('result.isError', false)
+    $page = mcpContextPack($continuation)->assertJsonPath('result.isError', false)
         ->assertJsonPath('result.structuredContent.context_delta', 'omissions')
         ->assertJsonPath('result.structuredContent.omitted.0.kind', 'rule')
         ->assertJsonPath('result.structuredContent.rules', [])
@@ -440,7 +497,7 @@ it('continues past the preview with governing omissions first and checks them ag
         $omissions = [...$omissions, ...$next['omitted']];
         $cursor = $next['omitted_next_cursor'] ?? null;
         if ($cursor !== null) {
-            $next = $call([...$continuation, 'omitted_cursor' => $cursor])->assertJsonPath('result.isError', false)
+            $next = mcpContextPack([...$continuation, 'omitted_cursor' => $cursor])->assertJsonPath('result.isError', false)
                 ->json('result.structuredContent');
         }
     } while ($cursor !== null);
@@ -448,12 +505,12 @@ it('continues past the preview with governing omissions first and checks them ag
         ->and(array_unique($seen($omissions), SORT_REGULAR))->toHaveCount(count($omissions));
     $withdrawn = $page['omitted'][0]['item'];
     Item::query()->findOrFail($withdrawn)->delete();
-    $call($continuation)->assertJsonPath('result.isError', false)->assertDontSee($withdrawn);
+    mcpContextPack($continuation)->assertJsonPath('result.isError', false)->assertDontSee($withdrawn);
 
-    $other = $call(['q' => 'Check the cylinder valve'])->json('result.structuredContent.session');
-    $call(['session' => $other, 'lesson_focus' => str_repeat('a', 1001)])->assertJsonPath('result.isError', true)
+    $other = mcpContextPack(['q' => 'Check the cylinder valve'])->json('result.structuredContent.session');
+    mcpContextPack(['session' => $other, 'lesson_focus' => str_repeat('a', 1001)])->assertJsonPath('result.isError', true)
         ->assertJsonPath('result._meta.instituta/error.errors.lesson_focus.0', 'lesson_focus must be non-empty text of at most 1000 characters.');
-    $call([...$continuation, 'session' => $other])->assertJsonPath('result.isError', true)
+    mcpContextPack([...$continuation, 'session' => $other])->assertJsonPath('result.isError', true)
         ->assertJsonPath('result._meta.instituta/error.code', 'session_unavailable');
 });
 

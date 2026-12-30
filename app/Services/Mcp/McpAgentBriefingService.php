@@ -38,7 +38,7 @@ final readonly class McpAgentBriefingService
 
     private const string LESSON_PRODUCT = 'Send product_id %s with the lesson, with its task record and when you report a lesson outcome.';
 
-    private const string REVIEW_HINT = 'Ask whether the person wants to review proposals, gaps and lesson drafts. After a yes, use instituta_reviews and instituta_review_prepare if listed, or share review_url. The person confirms each item.';
+    private const string REVIEW_HINT = 'Ask whether to review proposals, gaps and lesson drafts. After a yes, use instituta_reviews and instituta_review_prepare if listed, or share review_url. The person confirms each item.';
 
     public function __construct(
         private McpReviewAccessService $access,
@@ -61,11 +61,11 @@ final readonly class McpAgentBriefingService
      * @param  string|null  $productId  The product the call selected, or the only one its task names.
      * @return array{agent_duties?: array<string, mixed>, pending_review?: array<string, mixed>}
      */
-    public function forTask(PerimeterData $perimeter, ApiKey $key, ?string $productId, bool $shouldShowDuties, bool $shouldIncludeGuide, bool $shouldOfferReview): array
+    public function forTask(PerimeterData $perimeter, ApiKey $key, ?string $productId, bool $shouldIncludeGuide, bool $isTaskStart): array
     {
         return array_filter([
-            'agent_duties' => $shouldShowDuties ? rescue(fn (): ?array => $this->duties($perimeter, $key, $productId, $shouldIncludeGuide)) : null,
-            'pending_review' => $shouldOfferReview ? rescue(fn (): ?array => $this->pendingReview($perimeter, $key)) : null,
+            'agent_duties' => rescue(fn (): ?array => $this->duties($perimeter, $key, $productId, $shouldIncludeGuide)),
+            'pending_review' => $isTaskStart ? rescue(fn (): ?array => $this->pendingReview($perimeter, $key)) : null,
         ]);
     }
 
@@ -122,7 +122,7 @@ final readonly class McpAgentBriefingService
         $productHelp = $isBroad ? ' '.sprintf(self::LESSON_PRODUCT, $perimeter->scopeId) : '';
         $duties['how'] = $instructions.$productHelp.($shouldIncludeGuide
             ? ' '.self::LESSON_OUTCOME.' '.$this->records->saveHelp($perimeter)
-            : ' Report outcomes with instituta_feedback. For submission and task-record steps, call instituta_context with session and include_agent_guide true.');
+            : ' Report outcomes with instituta_feedback. A task record in a Direct scope is published without review. Get the guide with session and include_agent_guide before saving one.');
 
         return $duties;
     }

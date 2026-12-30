@@ -37,7 +37,7 @@ use RuntimeException;
  * section reads.
  */
 #[Name('instituta_context')]
-#[Description('Start a task with q and its product_id. Context returns cited rules, sections and quoted lessons. Before a consequential step or after an error, send session and lesson_focus for new lessons. To page through omitted entries, send session and omitted_cursor. Request the lesson guide with include_agent_guide, or a review offer with review_requested. The first pack can include agent_duties and, for review requests, pending_review.')]
+#[Description('Start a task with q and its product_id. Context returns cited rules, sections and quoted lessons. Reuse session and lesson_focus for new lessons. Add q for new governing guidance about a step. To page through omitted entries, send session and omitted_cursor. Request the detailed lesson guide with include_agent_guide. The first pack can include agent_duties and pending_review.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -58,7 +58,6 @@ class InstitutaContextTool extends Tool
             'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity. A follow-up defaults to the activity that opened its session.')->nullable(),
             'omitted_cursor' => $schema->string()->description('An omitted_next_cursor from this session. Returns only the next page of omitted references.'),
             'include_agent_guide' => $schema->boolean()->description('Include detailed lesson submission and task-record guidance. With session and no q, return only the guide.'),
-            'review_requested' => $schema->boolean()->description('Set true when the person asks about proposals, gaps or lesson drafts.'),
             'lesson_focus' => $schema->string()->description('Short description of a step or failure for lesson matching only. Omit secrets and personal details.')->nullable(),
         ];
     }
@@ -73,7 +72,7 @@ class InstitutaContextTool extends Tool
             'budget' => $schema->integer()->required(),
             'token_estimate' => $schema->integer()->required(),
             'response_token_estimate' => $schema->integer(),
-            'context_delta' => $schema->string()->enum(['lessons', 'omissions', 'guide']),
+            'context_delta' => $schema->string()->enum(['lessons', 'step', 'omissions', 'guide']),
             'omitted_next_cursor' => $schema->string()->description('Pass with session as omitted_cursor to see the next page.'),
             'omitted_count' => $schema->integer(),
             'omitted_rule_counts' => $schema->object([
@@ -147,7 +146,7 @@ class InstitutaContextTool extends Tool
             'pending_review' => $schema->object([
                 'hint' => $schema->string()->required(),
                 'review_url' => $schema->string()->required(),
-            ])->description('When review_requested is true and this key can review. It does not say whether anything is open.'),
+            ])->description('On the first task call when this key can review. It does not say whether anything is open.'),
         ];
     }
 
@@ -162,8 +161,7 @@ class InstitutaContextTool extends Tool
         $focus = $request->get('lesson_focus');
         $cursor = $request->get('omitted_cursor');
         $shouldIncludeGuide = $request->get('include_agent_guide') === true;
-        $shouldOfferReview = $request->get('review_requested') === true;
-        $isGuideOnly = $session !== null && $query === null && $focus === null && ($shouldIncludeGuide || $shouldOfferReview);
+        $isGuideOnly = $session !== null && $query === null && $focus === null && $shouldIncludeGuide;
 
         if (($query !== null && (! is_string($query) || trim($query) === ''))
             || ($query === null && ($session === null || ($focus === null && $cursor === null && ! $isGuideOnly)))) {
@@ -189,7 +187,7 @@ class InstitutaContextTool extends Tool
             // A follow-up call reuses the session, so the agent reads its duties once per task.
             $isTaskStart = $request->get('session') === null && $request->get('as_of') === null;
 
-            return $this->brain->readSnapshot($request, function ($snapshot) use ($isTaskStart, $query, $productId, $area, $budget, $activity, $focus, $cursor, $session, $shouldIncludeGuide, $shouldOfferReview, $isGuideOnly): array {
+            return $this->brain->readSnapshot($request, function ($snapshot) use ($isTaskStart, $query, $productId, $area, $budget, $activity, $focus, $cursor, $session, $shouldIncludeGuide, $isGuideOnly): array {
                 $perimeter = $this->brain->perimeter();
                 $key = $this->brain->apiKey();
                 if ($cursor !== null && $snapshot !== null) {
@@ -200,8 +198,8 @@ class InstitutaContextTool extends Tool
                 $selectedId = $this->brain->contract()->productIdForSelector($perimeter, $productId ?? $defaults?->productId);
                 $lessonProductId = $selectedId ?? ($query === null ? null : $this->namedProductId($perimeter, $query));
 
-                $briefing = $isTaskStart || $shouldIncludeGuide || $shouldOfferReview
-                    ? $this->briefing->forTask($perimeter, $key, $lessonProductId, $isTaskStart || $shouldIncludeGuide, $shouldIncludeGuide, $shouldOfferReview)
+                $briefing = $isTaskStart || $shouldIncludeGuide
+                    ? $this->briefing->forTask($perimeter, $key, $lessonProductId, $shouldIncludeGuide, $isTaskStart)
                     : [];
                 if ($isGuideOnly && $snapshot !== null && is_string($session)) {
                     return $this->withBriefing($briefing, $this->brain->contract()->contextGuide($perimeter, $key, $snapshot, $session, $selectedId));

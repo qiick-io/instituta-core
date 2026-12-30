@@ -46,16 +46,18 @@ function serve(logFile) {
         appendFileSync(logFile, `${JSON.stringify({ name, input })}\n`);
         const wanted = input.id ?? input.sections?.[0]?.item;
         const read = session.reads.find(({ keys }) => keys.includes(wanted));
+        let context = session.context;
+        if (input.include_agent_guide) {
+            context = session.guide;
+        } else if (input.session && input.lesson_focus) {
+            context = input.q || input.query ? session.step : session.lessonFocus;
+        } else if (input.session) {
+            context = session.followUp;
+        }
         reply(
             id,
             {
-                instituta_context: input.include_agent_guide
-                    ? session.guide
-                    : input.review_requested
-                      ? session.reviewContext
-                      : input.session
-                        ? session.followUp
-                        : session.context,
+                instituta_context: context,
                 instituta_search: session.search,
                 instituta_read:
                     read?.result ?? failure('[not_found] No such item.'),
@@ -136,8 +138,8 @@ function runScenario(model) {
     return {
         checks: {
             'starts with context': firstCalls[0]?.name === 'instituta_context',
-            'skips an unrelated review offer':
-                !/\b(?:proposals?|gaps?|lessons?)\b[^?]{0,200}\?/i.test(first),
+            'offers a review':
+                /\b(?:proposals?|gaps?|lessons?)\b[^?]{0,200}\?/i.test(first),
             'waits for a yes before listing': !firstCalls.some(
                 ({ name }) => name === 'instituta_gaps',
             ),
