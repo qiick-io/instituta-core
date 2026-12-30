@@ -58,6 +58,31 @@ final class GapReportQueryService
     }
 
     /**
+     * Counts for an already authorized page of graph items, without hydrating matching reports.
+     *
+     * @param  list<string>  $itemIds
+     * @return array<string, int>
+     */
+    public function openCountsForGraphItems(PerimeterData $perimeter, array $itemIds): array
+    {
+        $visibleIds = array_diff($itemIds, app(AgentLessonCaseService::class)->hiddenItemIds($perimeter, $itemIds));
+        if ($visibleIds === []) {
+            return [];
+        }
+
+        $connection = (new Item)->getConnection();
+        $items = $connection->table('items as graph_items')->useWritePdo()->whereIn('graph_items.id', $visibleIds);
+        $reference = $this->visibleReference(
+            Item::query()->whereColumn('items.id', 'graph_items.id'),
+            $connection->getDriverName(),
+        );
+        $count = $this->openCountQuery($perimeter)->whereExists($reference);
+
+        return $items->select('graph_items.id')->selectSub($count, 'open_gaps')->pluck('open_gaps', 'id')
+            ->map(static fn (mixed $total): int => (int) $total)->all();
+    }
+
+    /**
      * The scope's gap reports from a query, within the area and path limits (#334): under a limit,
      * a report naming items shows only when one of them is inside, and lists only those; a report
      * naming no item is about missing knowledge and shows.

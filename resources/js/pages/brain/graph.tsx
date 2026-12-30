@@ -19,12 +19,21 @@ import {
     type FirstSourceSync,
 } from '@/components/brain/first-source-sync-status';
 import { GraphItemCard } from '@/components/brain/graph-item-card';
+import { GraphLegend } from '@/components/brain/graph-legend';
 import { GraphPathCard } from '@/components/brain/graph-path-card';
 import { GraphViewMenu } from '@/components/brain/graph-view-menu';
 import type { SourceCreationOptions } from '@/components/brain/source-form-drawer';
+import {
+    AdjacentPageLinks,
+    type AdjacentPages,
+} from '@/components/layout/adjacent-page-links';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Spinner } from '@/components/ui/spinner';
 import { useBrainLayout } from '@/hooks/use-brain-layout';
+import {
+    GRAPH_CONTENT_PROPS,
+    useGraphCollectionQuery,
+} from '@/hooks/use-graph-collection-query';
 import { useAreaLabel } from '@/hooks/use-area-label';
 import AppLayout from '@/layouts/app-layout';
 import {
@@ -43,8 +52,6 @@ import { cn } from '@/lib/utils';
 import { graph } from '@/routes';
 import { show as explorerShow } from '@/routes/explorer';
 
-const GRAPH_CONTENT_PROPS = ['nodes', 'edges'];
-
 type Props = {
     hasPerimeter: boolean;
     hasSources: boolean;
@@ -52,6 +59,11 @@ type Props = {
     firstSync: FirstSourceSync | null;
     nodes: BrainGraphNodeInput[];
     edges: BrainGraphEdgeInput[];
+    pagination: AdjacentPages;
+    hasTruncatedNodes: boolean;
+    hasTruncatedEdges: boolean;
+    availableAreas: string[];
+    collectionQuery: { search: string; areas: string[]; focus: string };
     /** Stable key of the item to select first (`?focus=`). */
     focus: string | null;
     /** The rest of the view from the query string (#279). */
@@ -69,7 +81,7 @@ type Props = {
 type ReviewSignal = 'proposals' | 'gaps';
 
 /**
- * The brain as a graph (#254, #270, #273, #275): every item in the perimeter and the links between
+ * The brain as a graph (#254, #270, #273, #275): a page of visible items and the links between
  * them. Clicking a node selects it and the side card previews its content, lists its linked items
  * and opens it; double click opens it straight away; Shift-click a second node traces how the two
  * connect. The legend switches areas on and off, Constellations groups the nodes by area; search
@@ -82,37 +94,20 @@ export default function BrainGraph({
     firstSync,
     nodes,
     edges,
+    pagination,
+    hasTruncatedNodes,
+    hasTruncatedEdges,
+    availableAreas,
+    collectionQuery,
     focus,
     view,
 }: Props) {
     const { t } = useTranslation();
     const areaLabel = useAreaLabel();
     const addSource = useAddSource(sourceCreation, 'graph');
-    const searchFromUrl =
-        typeof window === 'undefined'
-            ? ''
-            : (new URLSearchParams(window.location.search).get('search') ?? '');
-    const initialAreas = [...new Set(nodes.map((node) => node.area))];
-    const initialHiddenAreas =
-        view.areas.length === 0
-            ? []
-            : initialAreas.filter((area) => !view.areas.includes(area));
-    const [search, setSearch] = useState(searchFromUrl);
-    const [urlSearch, setUrlSearch] = useState(searchFromUrl);
-    const [matchIds, setMatchIds] = useState<string[] | null>(() =>
-        searchFromUrl.trim() === ''
-            ? null
-            : matchingNodeIds(nodes, initialHiddenAreas, searchFromUrl),
-    );
-    useEffect(() => {
-        const timer = window.setTimeout(() => setUrlSearch(search), 350);
-
-        return () => window.clearTimeout(timer);
-    }, [search]);
+    const [search, setSearch] = useState(collectionQuery.search);
     /** Areas picked in the Area filter; none picked shows every area. */
-    const [shownAreas, setShownAreas] = useState<string[]>(() =>
-        view.areas.filter((area) => nodes.some((node) => node.area === area)),
-    );
+    const [shownAreas, setShownAreas] = useState(view.areas);
     const [fitRequest, setFitRequest] = useState(0);
     const [selectedId, setSelectedId] = useState<string | null>(
         () => nodes.find((node) => node.stable_key === focus)?.id ?? null,
@@ -137,8 +132,14 @@ export default function BrainGraph({
         [placedNodes],
     );
     const areas = useMemo(
-        () => [...new Set(nodes.map((node) => node.area))].sort(),
-        [nodes],
+        () =>
+            [
+                ...new Set([
+                    ...availableAreas,
+                    ...nodes.map((node) => node.area),
+                ]),
+            ].sort(),
+        [availableAreas, nodes],
     );
     const hiddenAreas = useMemo(
         () =>
@@ -157,6 +158,10 @@ export default function BrainGraph({
         return counts;
     }, [nodes]);
     const selected = placedNodes.find((node) => node.id === selectedId) ?? null;
+    const matchIds =
+        search.trim() === ''
+            ? null
+            : matchingNodeIds(nodes, hiddenAreas, search);
 
     const neighbours = useMemo(() => {
         if (selectedId === null) {
@@ -229,8 +234,6 @@ export default function BrainGraph({
     const findMatches = (value: string, hidden: string[]): void => {
         const matches = matchingNodeIds(nodes, hidden, value);
 
-        setMatchIds(value.trim() === '' ? null : matches);
-
         if (matches.length === 1) {
             selectAndCentre(matches[0]);
         } else if (matches.length > 1) {
@@ -293,7 +296,9 @@ export default function BrainGraph({
             }),
         [areas, areaLabel],
     );
-    const visibleAreas = areas.filter((area) => !hiddenAreas.includes(area));
+    const visibleAreas = areas.filter(
+        (area) => countsByArea.has(area) && !hiddenAreas.includes(area),
+    );
     const hasGaps = nodes.some((node) => node.open_gaps > 0);
     const reviewOptions = useMemo<FilterOption[]>(
         () => [
@@ -365,11 +370,25 @@ export default function BrainGraph({
     const selectedKey = selected?.stable_key ?? null;
     const traceToKey =
         trace === null ? null : (nodesById.get(trace.toId)?.stable_key ?? null);
+    const { hasCollectionChanged, urlSearch } = useGraphCollectionQuery(
+        search,
+        shownAreas,
+        collectionQuery,
+    );
 
-    // The view lives in the query string (#279): a client-side replace keeps the URL (and the
-    // history entry Back returns to) in step without asking the server again.
+    // View-only changes update the URL without fetching the same graph page again.
     useEffect(() => {
+        if (hasCollectionChanged) {
+            return;
+        }
+
+        const currentQuery = new URLSearchParams(window.location.search);
         const query: Record<string, string> = {};
+
+        const page = currentQuery.get('page');
+        if (page !== null) {
+            query.page = page;
+        }
 
         if (selectedKey !== null) {
             query.focus = selectedKey;
@@ -399,9 +418,7 @@ export default function BrainGraph({
             query.search = urlSearch;
         }
 
-        const newSource = new URLSearchParams(window.location.search).get(
-            'new',
-        );
+        const newSource = currentQuery.get('new');
         if (newSource !== null) {
             query.new = newSource;
         }
@@ -436,6 +453,7 @@ export default function BrainGraph({
         reviewSignals,
         colourBy,
         urlSearch,
+        hasCollectionChanged,
     ]);
 
     const hiddenNodeIds = new Set(hiddenIds);
@@ -486,13 +504,26 @@ export default function BrainGraph({
                     ) : undefined
                 }
             >
+                {hasTruncatedNodes || hasTruncatedEdges ? (
+                    <div className="flex items-center justify-between gap-2">
+                        <p
+                            role="status"
+                            className="text-sm text-muted-foreground"
+                        >
+                            {t('brain.graph.partialGraph')}
+                        </p>
+                        <AdjacentPageLinks pagination={pagination} />
+                    </div>
+                ) : null}
                 {!hasPerimeter ? (
                     <p className="text-sm text-muted-foreground">
                         {t('brain.scope.none')}
                     </p>
                 ) : !hasSources ? (
                     <FirstSourceEmptyState action={addSource.action} />
-                ) : nodes.length === 0 ? (
+                ) : nodes.length === 0 &&
+                  search.trim() === '' &&
+                  shownAreas.length === 0 ? (
                     <PageEmptyState
                         icon={Network}
                         title={t('brain.graph.empty')}
@@ -532,66 +563,17 @@ export default function BrainGraph({
                             centreRequest={centreRequest}
                             fitRequest={fitRequest}
                         />
-                        <ul
-                            className="pointer-events-none absolute top-3 right-3 hidden flex-col gap-1 rounded-lg border bg-card/80 px-3 py-2 text-xs text-muted-foreground shadow-sm backdrop-blur sm:flex"
-                            aria-label={t('brain.graph.legendLabel')}
-                        >
-                            {colourBy === 'freshness' ? (
-                                <li className="flex flex-col gap-1">
-                                    <span
-                                        aria-hidden="true"
-                                        className="h-1.5 w-32 rounded-full"
-                                        style={{
-                                            backgroundImage:
-                                                'linear-gradient(to right, var(--muted-foreground), var(--primary))',
-                                        }}
-                                    />
-                                    <span className="flex justify-between gap-4">
-                                        <span>{t('brain.graph.freshOld')}</span>
-                                        <span>{t('brain.graph.freshNew')}</span>
-                                    </span>
-                                </li>
-                            ) : null}
-                            {(colourBy === 'area' ? visibleAreas : []).map(
-                                (area) => (
-                                    <li
-                                        key={area}
-                                        className="flex items-center gap-2"
-                                    >
-                                        <span
-                                            aria-hidden="true"
-                                            className="size-2 rounded-full"
-                                            style={{
-                                                backgroundColor: legendColour(
-                                                    area,
-                                                    areas,
-                                                ),
-                                            }}
-                                        />
-                                        <span className="flex-1">
-                                            {areaLabel(area)}
-                                        </span>
-                                        <span className="tabular-nums">
-                                            {countsByArea.get(area) ?? 0}
-                                        </span>
-                                    </li>
-                                ),
-                            )}
-                            {nodes.some(
+                        <GraphLegend
+                            colourBy={colourBy}
+                            visibleAreas={visibleAreas}
+                            areas={areas}
+                            countsByArea={countsByArea}
+                            areaLabel={areaLabel}
+                            hasReviewItems={nodes.some(
                                 (node) =>
                                     node.open_proposals + node.open_gaps > 0,
-                            ) ? (
-                                <li className="flex items-center gap-2 border-t pt-1">
-                                    <span
-                                        aria-hidden="true"
-                                        className="size-2 rounded-full bg-warning"
-                                    />
-                                    <span className="flex-1">
-                                        {t('brain.graph.reviewLegend')}
-                                    </span>
-                                </li>
-                            ) : null}
-                        </ul>
+                            )}
+                        />
                         {matchIds !== null &&
                         selected === null &&
                         trace === null ? (
@@ -618,6 +600,12 @@ export default function BrainGraph({
                                           })
                                 }
                                 areaColour={(area) => legendColour(area, areas)}
+                                isPartial={
+                                    hasTruncatedNodes ||
+                                    hasTruncatedEdges ||
+                                    collectionQuery.search !== '' ||
+                                    collectionQuery.areas.length > 0
+                                }
                                 onFocus={(id) =>
                                     setCentreRequest({ id, nonce: Date.now() })
                                 }
@@ -627,6 +615,17 @@ export default function BrainGraph({
                             <GraphItemCard
                                 item={selected}
                                 neighbours={neighbours}
+                                focusGraphHref={
+                                    (hasTruncatedNodes || hasTruncatedEdges) &&
+                                    collectionQuery.focus !==
+                                        selected.stable_key
+                                        ? graph.url({
+                                              query: {
+                                                  focus: selected.stable_key,
+                                              },
+                                          })
+                                        : undefined
+                                }
                                 areaLabel={areaLabel}
                                 areaColour={(area) => legendColour(area, areas)}
                                 onSelectNeighbour={selectAndCentre}

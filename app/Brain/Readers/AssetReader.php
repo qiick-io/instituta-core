@@ -112,6 +112,12 @@ final class AssetReader
         return isset(self::MIME_TYPES[PathHelper::extension($relativePath)]);
     }
 
+    /** @return list<string> File extensions recognised as assets. */
+    public static function extensions(): array
+    {
+        return array_keys(self::MIME_TYPES);
+    }
+
     /**
      * Whether the path is an asset's sidecar, read with its asset rather than as an item of its own.
      */

@@ -11,6 +11,8 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\BrainGraphService;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 use Inertia\Testing\AssertableInertia as Assert;
 
 it('bounds the Explorer tree and searches the whole perimeter', function (): void {
@@ -180,4 +182,34 @@ it('passes null neighbourhood on the explorer index', function (): void {
         ->assertInertia(fn (Assert $page) => $page
             ->component('brain/explorer')
             ->where('neighbourhood', null));
+});
+
+it('caps the explorer neighbourhood and only flags additional visible neighbours', function (): void {
+    $seed = explorerNeighbourhoodSeed();
+    $limit = BrainGraphService::NEIGHBOUR_LIMIT;
+    $neighbours = Item::factory()->count($limit)
+        ->sequence(fn (Sequence $sequence): array => [
+            'path' => "notes/filler-{$sequence->index}.md",
+            'title' => 'Earlier linked note',
+        ])->create(['organisation_id' => $seed['org']->id, 'source_id' => $seed['item']->source_id]);
+    $this->actingAs($seed['user']);
+    $url = route('explorer.show', ['item' => $seed['item']->id]);
+
+    foreach ($neighbours as $neighbour) {
+        ItemLink::factory()->create([
+            'from_item_id' => $seed['item']->id,
+            'to_item_id' => $neighbour->id,
+            'organisation_id' => $seed['org']->id,
+            'target' => $neighbour->stable_key,
+            'relation' => 'related',
+        ]);
+    }
+
+    $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('neighbourhood.hasMore', true)->has('neighbourhood.neighbours', $limit)
+        ->where('neighbourhood.neighbours', fn ($rows): bool => $rows->pluck('id')->all() === $neighbours->modelKeys()));
+
+    ItemLink::query()->where('to_item_id', $neighbours[$limit - 1]->id)->delete();
+    $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('neighbourhood.hasMore', false)->has('neighbourhood.neighbours', $limit));
 });

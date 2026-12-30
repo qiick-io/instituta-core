@@ -14,7 +14,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The whole brain as a graph (#254): nodes and links of the perimeter, laid out in the browser.
+ * The brain as a paged graph (#254): visible nodes and links, laid out in the browser.
  * The view lives in the query string (#279), so a link reopens it as it was: `?focus=` (an item's
  * stable key) selects one node, `?to=` traces the path from it to another, `?area=` (comma list)
  * shows only those areas, `?layout=constellations` groups the nodes by area, `?review=` (proposals,
@@ -31,19 +31,29 @@ final class GraphController extends Controller
 
     public function __invoke(Request $request): Response
     {
-        $request->validate(array_fill_keys(['focus', 'to', 'area', 'layout', 'review', 'colour'], ['nullable', 'string']));
+        $request->validate([
+            ...array_fill_keys(['focus', 'to', 'layout', 'review', 'colour'], ['nullable', 'string']),
+            'area' => ['nullable', 'string', 'max:4000'],
+            'search' => ['nullable', 'string', 'max:200'],
+        ]);
         $perimeter = $this->sessions->optionalPerimeter($request);
         $focus = $request->string('focus')->toString();
         $to = $request->string('to')->toString();
-        $areas = $request->string('area')->explode(',')
+        $search = $request->string('search')->trim()->toString();
+        $areas = array_values($request->string('area')->explode(',')
             ->map(static fn (string $area): string => trim($area))
             ->filter(static fn (string $area): bool => $area !== '')
             ->unique()
-            ->values()
-            ->all();
+            ->all());
         $graphData = null;
-        $readGraph = function () use ($perimeter, &$graphData): array {
-            return $graphData ??= $perimeter === null ? ['nodes' => [], 'edges' => []] : $this->graph->whole($perimeter);
+        $readGraph = function () use ($perimeter, $focus, $to, $areas, $search, &$graphData): array {
+            return $graphData ??= $perimeter === null
+                ? ['nodes' => [], 'edges' => [], 'pagination' => ['previous' => null, 'next' => null], 'hasTruncatedNodes' => false, 'hasTruncatedEdges' => false]
+                : $this->graph->page($perimeter, $focus, $to, $areas, $search);
+        };
+        $availableAreas = null;
+        $readAreas = function () use ($perimeter, &$availableAreas): array {
+            return $availableAreas ??= $perimeter === null ? [] : $this->graph->areas($perimeter);
         };
 
         return Inertia::render('brain/graph', [
@@ -53,8 +63,13 @@ final class GraphController extends Controller
             ),
             'nodes' => fn (): array => $readGraph()['nodes'],
             'edges' => fn (): array => $readGraph()['edges'],
+            'pagination' => fn (): array => $readGraph()['pagination'],
+            'hasTruncatedNodes' => fn (): bool => $readGraph()['hasTruncatedNodes'],
+            'hasTruncatedEdges' => fn (): bool => $readGraph()['hasTruncatedEdges'],
+            'availableAreas' => $readAreas,
             'areaNames' => fn (): object => (object) ($perimeter === null ? []
-                : $this->areaNames->names($perimeter, array_values(array_unique(array_column($readGraph()['nodes'], 'area'))))),
+                : $this->areaNames->names($perimeter, array_values(array_unique([...$readAreas(), ...array_column($readGraph()['nodes'], 'area')])))),
+            'collectionQuery' => ['search' => $search, 'areas' => $areas, 'focus' => $focus],
             'hasPerimeter' => $perimeter !== null,
             'hasSources' => $this->sources->hasSources($perimeter),
             'sourceCreation' => fn (): ?array => $this->sources->creationOptions($perimeter),

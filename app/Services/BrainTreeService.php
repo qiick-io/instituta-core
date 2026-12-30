@@ -14,14 +14,14 @@ use App\Models\Item;
  */
 final class BrainTreeService
 {
+    public const int PAGE_SIZE = 100;
+
     /**
      * @return array{nodes: list<array<string, mixed>>, total: int, areas: list<string>, pagination: array{previous: ?string, next: ?string}}
      */
     public function tree(PerimeterData $perimeter, string $search = ''): array
     {
         $visibleItems = Item::query()->withinPerimeter($perimeter);
-        $areas = (clone $visibleItems)->distinct()->orderBy('area')->pluck('area')->filter(static fn (mixed $area): bool => is_string($area))->values()->all();
-
         if ($search !== '') {
             $pattern = '%'.$search.'%';
             $visibleItems->where(fn ($query) => $query->whereLike('items.title', $pattern)->orWhereLike('items.path', $pattern));
@@ -31,7 +31,7 @@ final class BrainTreeService
             ->leftJoin('sources', 'sources.id', '=', 'items.source_id')
             ->orderBy('items.path')
             ->orderBy('items.id')
-            ->paginate(100, ['items.id', 'items.source_id', 'items.title', 'items.path', 'items.stable_key', 'items.status', 'items.type', 'sources.name as source_name'])
+            ->paginate(self::PAGE_SIZE, ['items.id', 'items.source_id', 'items.title', 'items.path', 'items.stable_key', 'items.status', 'items.type', 'items.area', 'sources.name as source_name'])
             ->withQueryString();
 
         /** @var array<string, array<string, mixed>> $roots */
@@ -67,7 +67,7 @@ final class BrainTreeService
             'nodes' => array_map($this->sorted(...), array_values($roots)),
             'total' => $files->total(),
             'pagination' => ['previous' => $files->previousPageUrl(), 'next' => $files->nextPageUrl()],
-            'areas' => array_values($areas),
+            'areas' => array_values($files->getCollection()->map(static fn (Item $item): string => $item->area)->unique()->sort()->all()),
         ];
     }
 
