@@ -84,7 +84,7 @@ it('forbids users without group permissions', function (): void {
     $this->actingAs($user)->post(route('groups.store'), ['name' => 'Nope'])->assertForbidden();
     $this->actingAs($user)->put(route('groups.update', $group), ['name' => 'Nope'])->assertForbidden();
     $this->actingAs($user)->delete(route('groups.destroy', $group))->assertForbidden();
-    $this->actingAs($user)->post(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$group->id]])->assertForbidden();
+    $this->actingAs($user)->post(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$group->public_id]])->assertForbidden();
 });
 
 it('lists groups with search, members and the trash filter', function (): void {
@@ -201,7 +201,7 @@ it('soft deletes, restores, force deletes and bulk manages groups', function ():
     $this->actingAs($manager);
     $victim = UserGroup::factory()->create(['name' => 'Victim', 'organisation_id' => $organisationId]);
     $bulkGroups = UserGroup::factory()->count(2)->create(['organisation_id' => $organisationId]);
-    $bulkIds = $bulkGroups->pluck('id')->all();
+    $bulkIds = $bulkGroups->pluck('public_id')->all();
 
     $this->delete(route('groups.destroy', $victim))->assertRedirect(route('groups.index'));
     expect($victim->fresh()?->trashed())->toBeTrue();
@@ -220,20 +220,20 @@ it('soft deletes, restores, force deletes and bulk manages groups', function ():
     expect(UserGroup::withTrashed()->find($victim->id))->toBeNull();
 
     $this->post(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => $bulkIds])->assertRedirect();
-    expect(UserGroup::query()->whereIn('id', $bulkIds)->count())->toBe(0);
+    expect(UserGroup::query()->whereIn('public_id', $bulkIds)->count())->toBe(0);
 
     $this->post(route('groups.bulk-actions'), ['action' => 'restore', 'ids' => $bulkIds])->assertRedirect();
-    expect(UserGroup::query()->whereIn('id', $bulkIds)->count())->toBe(2);
+    expect(UserGroup::query()->whereIn('public_id', $bulkIds)->count())->toBe(2);
 
     // force_delete only applies to trashed groups.
     $this->post(route('groups.bulk-actions'), ['action' => 'force_delete', 'ids' => $bulkIds])->assertRedirect();
-    expect(UserGroup::query()->whereIn('id', $bulkIds)->count())->toBe(2);
+    expect(UserGroup::query()->whereIn('public_id', $bulkIds)->count())->toBe(2);
 
-    foreach (UserGroup::query()->whereIn('id', $bulkIds)->get() as $group) {
+    foreach (UserGroup::query()->whereIn('public_id', $bulkIds)->get() as $group) {
         writeGroupFixture($group, fn ($write) => $write->delete($group, isProvisioning: true));
     }
     $this->post(route('groups.bulk-actions'), ['action' => 'force_delete', 'ids' => $bulkIds])->assertRedirect();
-    expect(UserGroup::withTrashed()->whereIn('id', $bulkIds)->count())->toBe(0);
+    expect(UserGroup::withTrashed()->whereIn('public_id', $bulkIds)->count())->toBe(0);
 });
 
 it('rejects roles the group manager could not grant', function (): void {
@@ -257,13 +257,13 @@ it('rejects roles the group manager could not grant', function (): void {
         ->assertForbidden();
 
     $this->actingAs($manager)
-        ->post(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$superAdminGroup->id]])
-        ->assertSessionHasErrors('ids');
+        ->post(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$superAdminGroup->public_id]])
+        ->assertSessionHasErrors(['ids' => 'You cannot change groups that carry roles you cannot grant.']);
 
     expect($superAdminGroup->fresh()?->trashed())->toBeFalse();
 });
 
-it('accepts only integer IDs in bulk group actions, and checks and changes the same groups', function (string $action, mixed $id, string $errorField): void {
+it('accepts only public UUIDs in bulk group actions, and checks and changes the same groups', function (string $action, mixed $id, string $errorField): void {
     [$manager, $organisationId] = groupManager(allGroupPermissions());
     // ID 1 is what a lenient cast makes of true or a nested array.
     $group = UserGroup::factory()->create(['id' => 1, 'organisation_id' => $organisationId]);
@@ -278,10 +278,10 @@ it('accepts only integer IDs in bulk group actions, and checks and changes the s
         ->assertUnprocessable()
         ->assertJsonValidationErrors($errorField);
 
-    expect(UserGroup::withTrashed()->find(1)?->trashed())->toBe($action !== 'delete');
+    expect($group->fresh()?->trashed())->toBe($action !== 'delete');
 })->with(['delete', 'restore', 'force_delete'])->with([
-    'integer' => [1, 'ids'],
-    'digits' => ['1', 'ids'],
+    'integer' => [1, 'ids.0'],
+    'digits' => ['1', 'ids.0'],
     'true' => [true, 'ids.0'],
     'false' => [false, 'ids.0'],
     'float' => [1.5, 'ids.0'],
@@ -291,17 +291,28 @@ it('accepts only integer IDs in bulk group actions, and checks and changes the s
     'empty string' => ['', 'ids.0'],
 ]);
 
-it('refuses a whole bulk group action when one ID is not an integer', function (): void {
+it('refuses a whole bulk group action when one ID is not a public UUID', function (): void {
     [$manager, $organisationId] = groupManager(allGroupPermissions());
     $group = UserGroup::factory()->create(['organisation_id' => $organisationId]);
 
     $this->actingAs($manager)
-        ->postJson(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$group->id, true]])
+        ->postJson(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$group->public_id, true]])
         ->assertJsonValidationErrors('ids.1');
     expect($group->fresh()?->trashed())->toBeFalse();
 
-    $this->postJson(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [(string) $group->id]])->assertRedirect();
+    $this->postJson(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$group->public_id]])->assertRedirect();
     expect($group->fresh()?->trashed())->toBeTrue();
+});
+
+it('validates a malformed bulk group action before asking for identity confirmation', function (): void {
+    [$manager, $organisationId] = groupManager(allGroupPermissions());
+    $group = UserGroup::factory()->create(['organisation_id' => $organisationId]);
+    $this->actingAs($manager)->withoutAutomaticIdentityConfirmation();
+
+    $this->postJson(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$group->id, '3abc', true]])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('ids.0');
+    expect($group->fresh()?->trashed())->toBeFalse();
 });
 
 it('refuses a whole bulk group action that names a group of another organisation', function (string $action, bool $isSuperAdmin): void {
@@ -323,14 +334,14 @@ it('refuses a whole bulk group action that names a group of another organisation
     $this->actingAs($manager);
     $bulk = fn (array $ids) => $this->postJson(route('groups.bulk-actions'), ['action' => $action, 'ids' => $ids]);
 
-    $bulk([$foreign->id])->assertUnprocessable()->assertJsonValidationErrors('ids.0');
-    $bulk([$local->id, $foreign->id])->assertUnprocessable()->assertJsonValidationErrors('ids.1')->assertJsonMissingValidationErrors('ids.0');
+    $bulk([$foreign->public_id])->assertUnprocessable()->assertJsonValidationErrors('ids.0');
+    $bulk([$local->public_id, $foreign->public_id])->assertUnprocessable()->assertJsonValidationErrors('ids.1')->assertJsonMissingValidationErrors('ids.0');
 
     foreach ([$local, $foreign] as $group) {
         expect(UserGroup::withTrashed()->find($group->id)?->trashed())->toBe($action !== 'delete');
     }
 
-    $bulk([$local->id])->assertRedirect();
+    $bulk([$local->public_id])->assertRedirect();
     expect(UserGroup::withTrashed()->find($local->id)?->trashed())->toBe(['delete' => true, 'restore' => false, 'force_delete' => null][$action]);
 })->with(['delete', 'restore', 'force_delete'])->with(['group manager' => [false], 'instance super-admin' => [true]]);
 
@@ -349,7 +360,7 @@ it('refuses a bulk proof once a named group grants other roles', function (): vo
     $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin, $organisation->id));
     $group = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
     $this->withoutAutomaticIdentityConfirmation();
-    $request = fn (array $headers = []) => $this->postJson(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$group->id]], $headers);
+    $request = fn (array $headers = []) => $this->postJson(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$group->public_id]], $headers);
     $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($request()->assertStatus(423)->json('context'))['proof']];
 
     DB::table('user_group_role')->insert(['user_group_id' => $group->id, 'role_id' => Role::findByName(RoleEnum::Reader->value)->id, 'created_at' => now(), 'updated_at' => now()]);
@@ -407,6 +418,10 @@ it('protects the last super-admin when it holds the role through a group', funct
     $this->actingAs($owner)
         ->delete(route('groups.destroy', $owners))
         ->assertSessionHasErrors('ids');
+
+    $this->actingAs($owner)
+        ->post(route('groups.bulk-actions'), ['action' => 'delete', 'ids' => [$owners->public_id]])
+        ->assertSessionHasErrors(['ids' => 'The instance super-admin group cannot be deleted or restored.']);
 
     expect($owners->users()->pluck('users.id')->all())->toBe([$owner->id])
         ->and($owners->fresh()?->trashed())->toBeFalse();

@@ -347,7 +347,7 @@ final class StepUpActionService
             groupIds: [
                 ...$bound->whereInstanceOf(UserGroup::class)->map->getKey()->all(),
                 ...$submittedIds('group_ids'),
-                ...($request->routeIs('groups.bulk-actions') ? $submittedIds('ids') : []),
+                ...($request->routeIs('groups.bulk-actions') ? UserGroup::withTrashed()->whereIn('public_id', array_values(array_filter((array) $request->input('ids', []), is_string(...))))->pluck('id')->all() : []),
             ],
             roleIds: [
                 ...$bound->whereInstanceOf(Role::class)->map->getKey()->all(),

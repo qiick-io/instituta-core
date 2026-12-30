@@ -75,6 +75,26 @@ it('searches company scopes and saves the selected Brain grant', function (): vo
         ->and($grant->role)->toBe(BrainRoleEnum::Member);
 });
 
+it('selects all ordinary groups while leaving the instance group unchecked', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $organisation = Organisation::factory()->create();
+    UserGroup::factory()->create(['name' => 'Support team', 'organisation_id' => $organisation->id]);
+    $admin = grantInstanceSuperAdmin(User::factory()->create(['locale' => 'en']));
+    app(GrantOrganisationAccessAction::class)->execute($admin, $organisation, BrainRoleEnum::Owner);
+    $instanceGroup = UserGroup::query()->where('is_instance', true)->sole();
+    $this->actingAs($admin);
+
+    $page = visit(route('groups.index', absolute: false));
+    $all = $page->page()->getByRole('checkbox', ['name' => 'Select all', 'exact' => true]);
+    $instance = $page->page()->getByRole('checkbox', ['name' => 'Select '.$instanceGroup->name, 'exact' => true]);
+    $all->click();
+
+    $page->assertVisible('thead button[role="checkbox"][aria-checked="true"]');
+    expect($all->getAttribute('aria-checked'))->toBe('true')
+        ->and($instance->getAttribute('aria-checked'))->toBe('false')
+        ->and($instance->isDisabled())->toBeTrue();
+});
+
 /**
  * Permanent bulk delete requires the exact phrase, blocks dismiss while pending, and keeps a
  * recoverable server rejection inside the open confirmation (app-ui destructive actions / #700).

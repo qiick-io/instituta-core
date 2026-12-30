@@ -118,10 +118,7 @@ export default function AdminGroupsIndex({
     );
     const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
     const selectedIds = useMemo(
-        () =>
-            Object.keys(rowSelection)
-                .filter((id) => rowSelection[id])
-                .map(Number),
+        () => Object.keys(rowSelection).filter((id) => rowSelection[id]),
         [rowSelection],
     );
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -581,7 +578,8 @@ export default function AdminGroupsIndex({
                         <DataTable
                             columns={columns}
                             data={groups.data}
-                            getRowId={(group) => String(group.id)}
+                            getRowId={(group) => group.public_id}
+                            canSelectRow={(group) => !group.is_instance}
                             sort={{ id: sort, direction }}
                             onSortChange={changeSort}
                             rowSelection={rowSelection}
