@@ -377,6 +377,16 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/Settings/FirstOwnerSettingMigrationTest.php
 
+      - name: Interrupted migrations on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/ReviewDecisionMigrationsTest.php
+
       - name: OAuth token pruning on PostgreSQL
         env:
           DB_CONNECTION: pgsql
@@ -445,6 +455,9 @@ jobs:
 
       - name: Product policies and exact lesson reads on MariaDB
         run: php artisan test --compact tests/Feature/AgentLessonCaptureTest.php --filter='by exact read'
+
+      - name: Interrupted migrations on MariaDB
+        run: php artisan test --compact tests/Feature/ReviewDecisionMigrationsTest.php
 
       - name: Contract audit and rollup contention on MariaDB
         run: php artisan test --compact tests/Concurrency/ContractAuditRollupTest.php --filter='exact item read'
