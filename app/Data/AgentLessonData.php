@@ -189,11 +189,11 @@ final readonly class AgentLessonData
 
         /** @var array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string}>} $fields */
         $fields = $validator->validated();
-        $situation = self::plainText($fields['situation']);
-        $whatHappened = self::plainText($fields['what_happened']);
-        $takeaway = self::plainText($fields['takeaway']);
+        $situation = self::plainText($fields['situation'], 'situation');
+        $whatHappened = self::plainText($fields['what_happened'], 'what_happened');
+        $takeaway = self::plainText($fields['takeaway'], 'takeaway');
         if (TokenEstimator::forText($takeaway) > self::MAX_TOKENS) {
-            throw self::invalidText();
+            throw self::invalidText('takeaway');
         }
         [$expiry, $relativeExpiryDays] = self::parseExpiry($fields['expires_at']);
 
@@ -293,11 +293,12 @@ final readonly class AgentLessonData
         return $fields;
     }
 
-    public static function plainText(#[SensitiveParameter] string $text): string
+    /** Name only the schema field when refusing submitted text. Recall can screen without a field name. */
+    public static function plainText(#[SensitiveParameter] string $text, ?string $field = null): string
     {
         $normalised = Normalizer::normalize($text, Normalizer::FORM_KC);
         if ($normalised === false || trim($normalised) === '' || mb_strlen($normalised) > self::MAX_CHARACTERS) {
-            throw self::invalidText();
+            throw self::invalidText($field);
         }
 
         $spellings = array_unique([$text, $normalised, rawurldecode($normalised), html_entity_decode($normalised, ENT_QUOTES | ENT_HTML5, 'UTF-8')]);
@@ -305,7 +306,7 @@ final readonly class AgentLessonData
             $comparison = Normalizer::normalize($spelling, Normalizer::FORM_KC);
             if ($comparison === false || preg_match(self::MIXED_SCRIPT_WORD, $comparison) !== 0 || preg_match(self::UNSAFE_PROSE, $spelling) !== 0
                 || preg_match(self::UNSAFE_PROSE, self::foldScreenedWords($comparison)) !== 0) {
-                throw self::invalidText();
+                throw self::invalidText($field);
             }
         }
 
@@ -348,8 +349,9 @@ final readonly class AgentLessonData
         return $folded ?? throw self::invalidText();
     }
 
-    private static function invalidText(): ContractException
+    private static function invalidText(?string $field = null): ContractException
     {
-        return new ContractException(ContractErrorCodeEnum::InvalidChange, 'Use short, plain lesson prose without links, role markers, operational payloads, authority claims or policy overrides.');
+        return new ContractException(ContractErrorCodeEnum::InvalidChange, ($field === null ? '' : $field.': ')
+            .'Use short, plain lesson prose without links, role markers, operational payloads, authority claims or policy overrides.');
     }
 }

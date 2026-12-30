@@ -1025,7 +1025,12 @@ it('returns an OAuth challenge for a non-browser client without a bearer key', f
 it('returns a retryable MCP tool error without database details when a select times out', function (): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => false]);
     $seed = seedOwnerKey();
-    Exceptions::fake();
+    $reported = [];
+    app(ExceptionHandler::class)->reportable(static function (Throwable $exception) use (&$reported): bool {
+        $reported[] = $exception;
+
+        return false;
+    });
     $connection = DB::connection();
     $grammar = $connection->getQueryGrammar();
     $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
@@ -1053,8 +1058,17 @@ it('returns a retryable MCP tool error without database details when a select ti
         ->assertJsonPath('result._meta.instituta/error.hint', 'Narrow the request, or retry a read later.')
         ->assertDontSee('Private database details.');
 
-    Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === 3024);
     $call()->assertOk()->assertJsonPath('result.isError', false);
+
+    expect($reported)->toHaveCount(1);
+    expect($reported[0])->toBeInstanceOf(McpDatabaseBudgetExhaustedException::class);
+    expect($reported[0]->getPrevious())->toBeNull();
+    expect($reported[0]->context())->toMatchArray([
+        'mcp_method' => 'tools/call',
+        'mcp_tool' => 'instituta_search',
+        'refused_statements' => 0,
+        'statement_driver_code' => 3024,
+    ]);
 });
 
 it('returns a JSON-RPC 503 when the key lookup times out before tool dispatch', function (): void {

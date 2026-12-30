@@ -1227,7 +1227,7 @@ it('matches the lesson prose eval through typed MCP submission', function (strin
     }
 
     $result->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', '[invalid_change] Use short, plain lesson prose without links, role markers, operational payloads, authority claims or policy overrides.');
+        ->assertJsonPath('result.content.0.text', '[invalid_change] '.$field.': Use short, plain lesson prose without links, role markers, operational payloads, authority claims or policy overrides.');
     $this->assertDatabaseEmpty('proposals');
     $this->assertDatabaseEmpty('agent_lessons');
 })->with(function (): iterable {

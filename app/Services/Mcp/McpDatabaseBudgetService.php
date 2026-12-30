@@ -40,6 +40,8 @@ final class McpDatabaseBudgetService
 
     private ?McpDatabaseTimeoutException $firstRefusal = null;
 
+    private ?PDOException $firstStatementTimeout = null;
+
     /** @param (Closure(): (int|float))|null $monotonicNanoseconds */
     public function __construct(?Closure $monotonicNanoseconds = null)
     {
@@ -95,14 +97,17 @@ final class McpDatabaseBudgetService
         }
     }
 
-    /**
-     * Each refused statement has its own stack, and callers that swallow a refusal report it again.
-     * One summary per request keeps the exception monitor at one issue instead of one per caller.
-     */
+    /** Keep the first engine timeout for the request summary, without reporting the raw PDO exception. */
+    public function recordStatementTimeout(#[\SensitiveParameter] PDOException $timeout): void
+    {
+        $this->firstStatementTimeout ??= $timeout;
+    }
+
+    /** One summary per request keeps repeated refusals or timeouts together in the exception monitor. */
     public function exhaustion(?string $method, ?string $tool): ?McpDatabaseBudgetExhaustedException
     {
-        return $this->firstRefusal === null ? null
-            : new McpDatabaseBudgetExhaustedException($method, $tool, $this->refusedStatements, $this->firstRefusal);
+        return $this->firstRefusal === null && $this->firstStatementTimeout === null ? null
+            : new McpDatabaseBudgetExhaustedException($method, $tool, $this->refusedStatements, $this->firstRefusal, $this->firstStatementTimeout);
     }
 
     private function watch(Connection $connection): void
