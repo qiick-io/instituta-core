@@ -57,23 +57,23 @@ final readonly class ProposalContentScreeningService
     }
 
     /**
-     * Screen each gap payload with one read of the denylist.
+     * Screen a batch of short text with one read of the denylist.
      *
-     * @param  array<string, list<string>>  $textByGapId
+     * @param  array<string, list<string>>  $textById
      * @return array<string, ContractException>
      */
-    public function gapTextRefusals(#[SensitiveParameter] array $textByGapId): array
+    public function shortTextRefusals(#[SensitiveParameter] array $textById): array
     {
-        $tokens = $textByGapId === [] ? [] : $this->denylistTokens();
+        $tokens = $textById === [] ? [] : $this->denylistTokens();
         $refused = [];
-        foreach ($textByGapId as $gapId => $fields) {
+        foreach ($textById as $recordId => $fields) {
             try {
                 foreach ($fields as $text) {
                     $this->assertAllowedText($text, $tokens);
                 }
                 $this->assertNoInlineCredentials($fields);
             } catch (ContractException $exception) {
-                $refused[$gapId] = $exception;
+                $refused[$recordId] = $exception;
             }
         }
 

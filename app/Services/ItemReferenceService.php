@@ -44,7 +44,7 @@ final readonly class ItemReferenceService
     public function candidates(PerimeterData $perimeter, string $reference): array
     {
         $organisationId = $this->scopeColumns->columnsFor($perimeter)[0];
-        $sources = Source::query()->select('id')->where('organisation_id', $organisationId);
+        $sources = Source::query()->useWritePdo()->where('organisation_id', $organisationId);
         $keys = [$reference, IndexStringService::fit($reference)];
         $paths = [$reference, IndexStringService::fitPath($reference)];
         if (preg_match('~^instituta://items/([^/]+)/([^/]+)$~D', $reference, $parts) === 1 && Str::isUuid($parts[1])) {
@@ -53,13 +53,18 @@ final readonly class ItemReferenceService
             $paths = [];
         }
 
-        // One indexed lookup per column: an OR across both would scan the organisation.
-        $ids = Str::isUuid($reference) ? [strtolower($reference)] : [];
-        foreach ([[Item::class, 'id'], [ItemRevision::class, 'item_id']] as [$model, $identity]) {
-            $ids = [...$ids, ...$model::query()->useWritePdo()->whereIn('source_id', $sources)->whereIn('stable_key', $keys)->distinct()->pluck($identity)->all()];
-        }
+        // Literal source IDs let MySQL bound both parts of the source and stable-key index.
+        $sourceIds = $sources->pluck('id');
+        // Keep the indexed predicates in separate UNION branches. An OR between them scans the organisation.
+        $matches = Item::query()->useWritePdo()->whereIn('source_id', $sourceIds)->whereIn('stable_key', $keys)->select('id as item_id')->toBase()
+            ->unionAll(ItemRevision::query()->whereIn('source_id', $sourceIds)->whereIn('stable_key', $keys)->select('item_id')->distinct()->toBase());
         foreach ($paths === [] ? [] : [[Item::class, 'id'], [ItemRevision::class, 'item_id'], [ItemAlias::class, 'item_id']] as [$model, $identity]) {
-            $ids = [...$ids, ...$model::query()->useWritePdo()->where('organisation_id', $organisationId)->whereIn('path', $paths)->distinct()->pluck($identity)->all()];
+            $matches->unionAll($model::query()->where('organisation_id', $organisationId)->whereIn('path', $paths)->select($identity.' as item_id')->distinct()->toBase());
+        }
+
+        $ids = $matches->pluck('item_id')->all();
+        if (Str::isUuid($reference)) {
+            $ids[] = strtolower($reference);
         }
 
         return array_values(array_unique(array_filter($ids, is_string(...)))) ?: [Uuid::NIL];
@@ -68,11 +73,11 @@ final readonly class ItemReferenceService
     /**
      * The former paths the reference matches, readable or not.
      *
-     * @return non-empty-list<string>
+     * @return list<string>
      */
     public function aliasIds(PerimeterData $perimeter, string $reference): array
     {
         return array_values(ItemAlias::query()->useWritePdo()->where('organisation_id', $this->scopeColumns->columnsFor($perimeter)[0])
-            ->whereIn('path', [$reference, IndexStringService::fitPath($reference)])->get(['id'])->map(static fn (ItemAlias $alias): string => $alias->id)->all()) ?: [Uuid::NIL];
+            ->whereIn('path', [$reference, IndexStringService::fitPath($reference)])->get(['id'])->map(static fn (ItemAlias $alias): string => $alias->id)->all());
     }
 }

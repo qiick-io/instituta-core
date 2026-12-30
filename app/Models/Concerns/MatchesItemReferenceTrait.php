@@ -42,10 +42,10 @@ trait MatchesItemReferenceTrait
         // reference is a UUID, otherwise match stable_key / path alone.
         $isUuid = Str::isUuid($reference);
         $qualifiedIdentity = $query->qualifyColumn($identityColumn);
-        // Alias paths are not UUIDs. Skipping them on id lookups avoids nesting a second and third
-        // full perimeter evaluation inside the item query (SQLite parser stack overflow with the
-        // credential-aware grant SQL from laravel-access #141).
-        $aliases = ($perimeter === null || $isUuid) ? null : app(BrainPerimeterQueryService::class)->restrict(ItemAlias::query(), $perimeter, recordIds: app(ItemReferenceService::class)->aliasIds($perimeter, $reference))
+        // Only build the alias proof when the indexed lookup found candidates. The repeated proof
+        // also adds parser depth to SQLite's exact item query.
+        $aliasIds = ($perimeter === null || $isUuid) ? [] : app(ItemReferenceService::class)->aliasIds($perimeter, $reference);
+        $aliases = ($perimeter === null || $aliasIds === []) ? null : app(BrainPerimeterQueryService::class)->restrict(ItemAlias::query(), $perimeter, recordIds: $aliasIds)
             ->join('vault_versions as alias_vault', 'alias_vault.id', '=', 'item_aliases.vault_version_id')
             ->whereColumn('item_aliases.item_id', $qualifiedIdentity)->whereIn('path', [$reference, $storedPath])
             ->when($maximumSequence !== null, fn (Builder $historical) => $historical->where('alias_vault.sequence', '<=', $maximumSequence));
