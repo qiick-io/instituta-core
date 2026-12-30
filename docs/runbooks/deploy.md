@@ -38,7 +38,7 @@ For the package RC upgrade, save existing OAuth and CIMD opt-outs, then [remove 
 
 For an existing instance, use `php artisan instituta:upgrade --force --no-interaction` as the deploy command in step 3. It includes the MySQL keyword backfill.
 
-The upgrade command takes an exclusive flock on `storage/framework/upgrade/installation.lock` under **that release's** storage root. It does not stop a second upgrade from another host, Cloud Command, or environment that uses a different `storage/` tree against the same database. On Laravel Cloud, run the deploy command once per environment while the previous scheduler and workers are stopped (steps 1–2 above). Do not run `instituta:upgrade` manually against a live database while a deploy upgrade is already in progress.
+The upgrade command takes an exclusive flock on `storage/framework/upgrade/installation.lock` under **that release's** storage root. It does not stop a second upgrade from another host, Cloud Command, or environment that uses a different `storage/` tree against the same database. On Laravel Cloud, run the deploy command at most once per database at a time, serialized across every execution context (all environments, replicas, and manual commands that use that database), while the scheduler and workers for the release being upgraded are stopped (steps 1–2 above). Do not run `instituta:upgrade` manually against a live database while a deploy upgrade is already in progress.
 
 The four-hours-and-five-minutes value written to the lock file and passed to `set_time_limit` is the PHP process time budget and lock-file metadata. It is not a wall-clock flock expiry; the lock is held until the upgrade process releases it or exits.
 
