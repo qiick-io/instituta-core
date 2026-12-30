@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\ChangeUserGroupsStateAction;
 use App\Actions\SaveUserGroupAction;
+use App\Database\StablePaginationScope;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ListQueryRequest;
 use App\Http\Requests\Admin\StoreUserGroupRequest;
@@ -68,7 +69,7 @@ class UserGroupController extends Controller
 
         $groups = $query
             ->orderBy($sort, $direction)
-            ->orderBy('id')
+            ->tap(new StablePaginationScope($direction))
             ->paginate($request->perPage())
             ->withQueryString();
 

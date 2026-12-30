@@ -97,7 +97,11 @@ final readonly class EvalRunnerService
                     'id' => $case['id'],
                     'category' => $case['category'],
                     'tool' => $case['tool'],
-                    'metrics' => $case['category'] === 'retrieval' ? $this->assessment->ranking([], $case['gold'] ?? []) : [],
+                    'metrics' => match ($case['category']) {
+                        'retrieval' => $this->assessment->ranking([], $case['gold'] ?? []),
+                        'check' => $this->assessment->checkMetrics($case, []),
+                        default => [],
+                    },
                     'failures' => ['mcp_contract_failure'],
                 ];
             }

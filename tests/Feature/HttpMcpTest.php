@@ -14,8 +14,11 @@ use App\Data\RuleExportRequestData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ItemChangeKindEnum;
+use App\Enums\QuotaMetricEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\McpDatabaseBudgetExhaustedException;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Resources\InstitutaIdentityResource;
 use App\Mcp\Resources\InstitutaItemGraphResource;
 use App\Mcp\Resources\InstitutaItemOutlineResource;
@@ -37,6 +40,7 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
+use App\Models\QuotaUsage;
 use App\Models\Source;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
@@ -45,13 +49,16 @@ use App\Services\ApiKeyEffectiveAccessService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainRequestScopeService;
 use App\Services\Mcp\McpDatabaseBudgetService;
+use App\Services\QuotaEnforcementService;
 use App\Services\SourceSyncService;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponse;
@@ -79,6 +86,37 @@ function mcpHttpCall(string $plainKey, string $method, array $parameters): TestR
         'jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters], [...mcpHeaders(), 'Authorization' => 'Bearer '.$plainKey]);
 }
 
+it('links to authorised resources without putting indexed text in prompt messages', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $product = $seed['product'];
+    $item = Item::factory()->for($product)->create([
+        'organisation_id' => $seed['org']->id,
+        'company_id' => $product->company_id,
+        'source_id' => $seed['source']->id,
+        'resolution_key' => 'workshop.reference',
+        'summary' => 'Workshop reference marker',
+    ]);
+    ItemSection::factory()->for($item)->create(['heading' => 'Workshop reference marker', 'markdown' => 'Workshop reference marker']);
+
+    foreach ([
+        'instituta_product_context' => [['product_id' => $product->id, 'area' => 'support'], 'instituta://products/'.$product->id.'/resolved'],
+        'instituta_propose_change' => [['item' => $item->id], 'instituta://items/'.$item->id.'/outline'],
+    ] as $name => [$arguments, $uri]) {
+        $messages = mcpHttpCall($seed['plain'], 'prompts/get', ['name' => $name, 'arguments' => $arguments])
+            ->assertOk()->assertJsonCount(2, 'result.messages')->assertJsonPath('result.messages.0.role', 'user')
+            ->assertJsonPath('result.messages.1.content.type', 'resource_link')->assertJsonPath('result.messages.1.content.uri', $uri)
+            ->json('result.messages');
+        expect(json_encode($messages, JSON_THROW_ON_ERROR))->not->toContain('Workshop reference marker');
+        $resource = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => $uri])->assertOk()->json('result.contents.0.text');
+        expect($resource)->toContain('Workshop reference marker', '"trust":"untrusted"');
+        if ($name === 'instituta_product_context') {
+            expect(json_decode($resource, true, flags: JSON_THROW_ON_ERROR)['entries'][0]['authority'])
+                ->toBe('evidence');
+        }
+    }
+});
+
 it('discovers and validates product selectors without disclosing inaccessible products', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
@@ -90,9 +128,15 @@ it('discovers and validates product selectors without disclosing inaccessible pr
     ]);
 
     foreach (['instituta_search', 'instituta_context'] as $tool) {
+        DB::connection()->enableQueryLog();
+        DB::connection()->flushQueryLog();
         mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $seed['product']->id]])
             ->assertOk()->assertJsonPath('result.isError', false)
             ->assertJsonPath('result.structuredContent.product_id', $seed['product']->id);
+        $inheritedProductQueries = collect(DB::connection()->getQueryLog())->pluck('query')
+            ->filter(fn (string $query): bool => str_contains($query, 'item_products'));
+        DB::connection()->disableQueryLog();
+        expect($inheritedProductQueries)->toBeEmpty();
 
         foreach ([$other->id, (string) Str::uuid(), $seed['product']->slug] as $selector) {
             mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $selector]])
@@ -343,6 +387,7 @@ it('exports whole governing rules after resolving product exceptions', function 
     $export = $response->json('result.structuredContent');
     $content = $export['content'];
     expect($export['rule_count'])->toBe(5)
+        ->and($export['excluded']['blocked_winner'])->toBe(0)
         ->and($export['excluded']['conditional'])->toBe(1)
         ->and($export['excluded']['overridden'])->toBe(1)
         ->and($content)->toContain('product-exception statement.', 'fleet-control statement.', 'must-alpha statement.', 'should-alpha statement.', 'may-alpha statement.')
@@ -369,6 +414,47 @@ it('exports whole governing rules after resolving product exceptions', function 
     exportRulesOverMcp($seed['plain'])
         ->assertJsonPath('result.structuredContent.rule_count', 4)
         ->assertJsonPath('result.structuredContent.content', fn (string $text): bool => ! str_contains($text, 'fleet-default'));
+});
+
+it('counts resolution keys blocked by a decision or mirror without exporting a fallback rule', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $seed['source']->update(['trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public]);
+    $fleet = Source::factory()->create([
+        'organisation_id' => $seed['org']->id, 'trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public,
+    ]);
+
+    createExportRule($fleet, 'old-refund-rule', ['resolution_key' => 'refunds']);
+    createExportRule($fleet, 'another-refund-rule', ['resolution_key' => 'refunds']);
+    createExportRule($fleet, 'old-returns-rule', ['resolution_key' => 'returns']);
+    createExportRule($fleet, 'plain-control', ['resolution_key' => 'control']);
+    createExportRule($seed['source'], 'refund-decision', ['type' => 'decision', 'resolution_key' => 'refunds', 'area' => 'sales']);
+    createExportRule($seed['source'], 'returns-mirror', ['resolution_key' => 'returns', 'frontmatter' => ['canonical_key' => 'canonical-returns']]);
+    createExportRule($seed['source'], 'draft-decision', ['type' => 'decision', 'resolution_key' => 'control', 'status' => ItemStatusEnum::Draft]);
+    createExportRule($seed['source'], 'marketing-decision', ['type' => 'decision', 'resolution_key' => 'marketing', 'area' => 'marketing']);
+    createExportRule($fleet, 'internal-rule', ['resolution_key' => 'internal-topic', 'visibility' => VisibilityEnum::Internal]);
+    createExportRule($seed['source'], 'internal-topic-decision', ['type' => 'decision', 'resolution_key' => 'internal-topic']);
+
+    $response = exportRulesOverMcp($seed['plain'])
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 2)
+        ->assertJsonPath('result.structuredContent.excluded.overridden', 4)
+        ->assertJsonPath('result.structuredContent.rule_count', 1);
+    $export = $response->json('result.structuredContent');
+    expect($export['content'])->toContain('plain-control statement.')
+        ->not->toContain('old-refund-rule', 'another-refund-rule', 'old-returns-rule', 'refund-decision', 'returns-mirror', 'marketing-decision')
+        ->and($export['instructions'])->toContain('a decision or mirror wins');
+
+    exportRulesOverMcp($seed['plain'], ['areas' => ['support'], 'target' => 'plain'])
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 2)
+        ->assertJsonPath('result.structuredContent.rule_count', 1);
+    exportRulesOverMcp($seed['plain'], ['areas' => ['marketing']])
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 0);
+    exportRulesOverMcp($seed['plain'], ['destination' => 'private', 'destination_checked' => true])
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 3)
+        ->assertJsonPath('result.structuredContent.rule_count', 1);
+    exportRulesOverMcp($seed['plain'], ['areas' => ['legal']])
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 0)
+        ->assertJsonPath('result.structuredContent.instructions', fn (string $instructions): bool => ! str_contains($instructions, 'a decision or mirror wins'));
 });
 
 it('exports the client rule over the organisation rule with the same resolution key', function (): void {
@@ -416,6 +502,59 @@ it('exports one winner for tied product rules with the same resolution key', fun
         ->assertJsonPath('result.structuredContent.rule_count', 1)
         ->assertJsonPath('result.structuredContent.excluded.overridden', 1)
         ->assertJsonPath('result.structuredContent.excluded.visibility', 0);
+});
+
+it('collapses identical same-layer policies and detects different bodies', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $productId = $seed['product']->id;
+    $seed['source']->update(['trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public]);
+    $source = Source::factory()->for($seed['org'])->for($seed['company'])->for($seed['product'])->create([
+        'scope_type' => ScopeTypeEnum::Product, 'trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public,
+    ]);
+    $first = createExportRule($seed['source'], 'watch-inspection-a', ['resolution_key' => 'inspection', 'summary' => 'Inspect the workshop clock in the morning.']);
+    exportRulesOverMcp($seed['plain'], ['product_id' => $productId])->assertJsonPath('result.structuredContent.rule_count', 1);
+    $second = createExportRule($source, 'watch-inspection-b', ['resolution_key' => 'inspection', 'summary' => $first->summary]);
+    $sections = [];
+    foreach ([$first, $second] as $item) {
+        $sections[] = ItemSection::factory()->for($item)->create([
+            'organisation_id' => $seed['org']->id, 'company_id' => $seed['company']->id, 'product_id' => $productId,
+            'heading' => 'Workshop clock', 'body' => $item->summary, 'markdown' => $item->summary,
+        ]);
+    }
+
+    $uri = 'instituta://products/'.$productId.'/resolved';
+    $reply = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => $uri])->assertOk()->json('result.contents.0.text');
+    $resolved = json_decode($reply, true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($resolved['entries'], 'id'))->toBe([$second->id]);
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'workshop clock', 'product_id' => $productId]])
+        ->assertJsonPath('result.isError', false)->assertJsonCount(1, 'result.structuredContent.rules');
+    exportRulesOverMcp($seed['plain'], ['product_id' => $productId])->assertJsonPath('result.structuredContent.rule_count', 1);
+
+    $second->update(['frontmatter' => ['canonical_key' => $first->stable_key]]);
+    $sections[1]->update(['markdown' => "<!-- Generated from the canonical rule. -->\n\n".$first->summary]);
+    $reply = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => $uri])->assertOk()->json('result.contents.0.text');
+    expect(array_column(json_decode($reply, true, flags: JSON_THROW_ON_ERROR)['entries'], 'id'))->toBe([$first->id]);
+    exportRulesOverMcp($seed['plain'], ['product_id' => $productId])->assertJsonPath('result.structuredContent.rule_count', 1);
+
+    $sections[1]->update(['body' => 'Inspect the workshop clock in the afternoon.', 'markdown' => 'Inspect the workshop clock in the afternoon.']);
+    $reply = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://products/'.$productId.'/resolved'])->assertOk()
+        ->json('result.contents.0.text');
+    $resolved = json_decode($reply, true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($resolved['entries'], 'id'))->toEqualCanonicalizing([$first->id, $second->id]);
+    foreach ($resolved['entries'] as $entry) {
+        expect($entry)->toMatchArray(['resolution_key' => 'inspection', 'resolution_conflict' => true, 'trust' => 'untrusted', 'authority' => 'evidence']);
+    }
+
+    $hits = mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_search', 'arguments' => ['q' => 'workshop clock', 'product_id' => $productId]])
+        ->assertJsonPath('result.isError', false)->assertJsonCount(2, 'result.structuredContent.results')->json('result.structuredContent.results');
+    foreach ($hits as $hit) {
+        expect($hit)->toMatchArray(['resolution_conflict' => true, 'authority' => 'evidence']);
+    }
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'workshop clock', 'product_id' => $productId]])
+        ->assertJsonPath('result.isError', false)->assertJsonCount(0, 'result.structuredContent.rules');
+    exportRulesOverMcp($seed['plain'], ['product_id' => $productId])->assertJsonPath('result.structuredContent.rule_count', 0);
 });
 
 it('escapes unclosed export comments and counts statements emptied by sanitization', function (): void {
@@ -567,12 +706,14 @@ it('keeps export selection within a fixed query ceiling as the fleet grows', fun
     $seed = seedOwnerKey();
     $seed['source']->update(['trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Public]);
     $connection = DB::connection();
-    $measure = function (int $ruleCount) use ($connection, $seed): int {
+    $measure = function (int $ruleCount, int $blockedWinnerCount = 0) use ($connection, $seed): int {
         $connection->flushQueryLog();
         $connection->enableQueryLog();
         try {
             exportRulesOverMcp($seed['plain'], ['product_id' => $seed['product']->id, 'target' => 'plain'])
-                ->assertOk()->assertJsonPath('result.structuredContent.rule_count', $ruleCount);
+                ->assertOk()
+                ->assertJsonPath('result.structuredContent.rule_count', $ruleCount)
+                ->assertJsonPath('result.structuredContent.excluded.blocked_winner', $blockedWinnerCount);
 
             return count($connection->getQueryLog());
         } finally {
@@ -591,6 +732,11 @@ it('keeps export selection within a fixed query ceiling as the fleet grows', fun
 
     $snapshot = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
     app(PublishVaultSnapshotAction::class)->writeRevisions($snapshot, Item::query()->where('source_id', $seed['source']->id)->pluck('id')->all());
+
+    createExportRule($seed['source'], 'replacement-decision', ['type' => 'decision', 'resolution_key' => 'first']);
+    createExportRule($seed['source'], 'replacement-mirror', ['resolution_key' => 'fleet-rule-2', 'frontmatter' => ['canonical_key' => 'canonical-fleet-rule']]);
+    expect($measure(138, 2))->toBeLessThanOrEqual($firstQueryCount);
+
     ContextFreeze::factory()->create([
         'organisation_id' => $seed['org']->id,
         'vault_version_id' => $snapshot->id,
@@ -600,7 +746,8 @@ it('keeps export selection within a fixed query ceiling as the fleet grows', fun
     exportRulesOverMcp($seed['plain'], ['product_id' => $seed['product']->id, 'target' => 'plain'])
         ->assertOk()
         ->assertJsonPath('result.structuredContent.snapshot', $snapshot->label)
-        ->assertJsonPath('result.structuredContent.rule_count', 140);
+        ->assertJsonPath('result.structuredContent.rule_count', 140)
+        ->assertJsonPath('result.structuredContent.excluded.blocked_winner', 0);
 });
 
 it('returns 404 when MCP is disabled', function (): void {
@@ -726,7 +873,6 @@ it('returns a context when a bookkeeping write fails', function (string $stateme
     $seed = seedOwnerKey();
     $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
     Exceptions::fake();
-    Log::spy();
     $connection = DB::connection();
     $prefix = $statement.' '.$connection->getQueryGrammar()->wrapTable($table).' ';
     $connection->beforeExecuting(static function (string $query, array $bindings) use ($prefix): void {
@@ -748,14 +894,101 @@ it('returns a context when a bookkeeping write fails', function (string $stateme
 
     expect($response->json('result.structuredContent.session') === null)->toBe($table === 'agent_sessions');
     Exceptions::assertReported(fn (QueryException $exception): bool => str_starts_with($exception->getSql(), $prefix));
-    if ($table === 'contract_calls') {
-        Log::shouldHaveReceived('error')->with('brain.contract_read_served_without_audit', ['tool_or_endpoint' => 'instituta_context'])->once();
-    }
 })->with([
     'key usage' => ['update', 'api_keys'],
-    'audit row' => ['insert into', 'contract_calls'],
     'session' => ['insert into', 'agent_sessions'],
 ]);
+
+/** Injects an InnoDB lock timeout before the write, without depending on the test database engine. */
+function failMcpAuditInsert(string $table, Closure $shouldFail): void
+{
+    $connection = DB::connection();
+    $prefix = 'insert into '.$connection->getQueryGrammar()->wrapTable($table).' ';
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($prefix, $shouldFail): void {
+        if (str_starts_with($query, $prefix) && $shouldFail()) {
+            $failure = new PDOException('Private audit failure details.');
+            $failure->errorInfo = ['HY000', 1205, 'Private audit failure details.'];
+
+            throw new QueryException('mysql', $query, $bindings, $failure);
+        }
+    });
+}
+
+it('retries a transient contract audit lock before returning context', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $attempts = 0;
+    failMcpAuditInsert('contract_calls', function () use (&$attempts): bool {
+        return ++$attempts === 1;
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'return policy']])
+        ->assertOk()->assertJsonPath('result.isError', false);
+
+    expect($attempts)->toBe(2)
+        ->and(ContractCall::query()->where('organisation_id', $seed['org']->id)->where('tool_or_endpoint', 'instituta_context')->count())->toBe(1)
+        ->and(DB::table('jobs')->count())->toBe(0);
+});
+
+it('durably queues a contended contract audit and replays it once with the original metadata', function (): void {
+    config(['instituta.mcp.enabled' => true, 'queue.default' => 'database']);
+    $seed = seedOwnerKey();
+    $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
+    $quota = app(QuotaEnforcementService::class)->setLimit(ScopeTypeEnum::Organisation, $seed['org']->id, QuotaMetricEnum::ContractCalls, 1);
+    $isContended = true;
+    $attempts = 0;
+    failMcpAuditInsert('contract_calls', function () use (&$isContended, &$attempts): bool {
+        $attempts++;
+
+        return $isContended;
+    });
+    $this->freezeSecond();
+    $calledAt = now()->toDateTimeString();
+    $request = ['name' => 'instituta_context', 'arguments' => ['q' => 'return policy']];
+    $response = mcpHttpCall($seed['plain'], 'tools/call', $request)->assertOk()
+        ->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.snapshot', $vault->label);
+    expect($attempts)->toBe(2)
+        ->and(ContractCall::query()->where('organisation_id', $seed['org']->id)->exists())->toBeFalse()
+        ->and(QuotaUsage::query()->where('quota_id', $quota->id)->sole()->used)->toBe(1);
+
+    // A second refused call cannot bypass quota admission by reaching the fallback.
+    mcpHttpCall($seed['plain'], 'tools/call', $request)->assertOk()->assertJsonPath('result.isError', true);
+    $payload = DB::table('jobs')->sole()->payload;
+    expect($payload)->not->toContain($seed['org']->id, 'return policy');
+
+    $isContended = false;
+    $this->travel(1)->minute();
+    $queue = Queue::connection('database');
+    $queue->pop()?->fire();
+    $queue->pushRaw($payload);
+    $queue->pop()?->fire();
+    $audit = ContractCall::query()->where('organisation_id', $seed['org']->id)->sole();
+
+    expect($audit->tool_or_endpoint)->toBe('instituta_context')
+        ->and($audit->agent_session_id)->toBe($response->json('result.structuredContent.session'))
+        ->and($audit->called_at->toDateTimeString())->toBe($calledAt)
+        ->and($audit->is_task_start)->toBeTrue()
+        ->and(QuotaUsage::query()->where('quota_id', $quota->id)->sole()->used)->toBe(1)
+        ->and(DB::table('jobs')->count())->toBe(0);
+});
+
+it('returns an MCP error when a contract audit cannot be saved or queued durably', function (string $queue): void {
+    config(['instituta.mcp.enabled' => true, 'queue.default' => $queue]);
+    $seed = seedOwnerKey();
+    $quota = app(QuotaEnforcementService::class)->setLimit(ScopeTypeEnum::Organisation, $seed['org']->id, QuotaMetricEnum::ContractCalls, 1);
+    failMcpAuditInsert('contract_calls', static fn (): bool => true);
+    failMcpAuditInsert('jobs', static fn (): bool => true);
+    Log::spy();
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'return policy']])
+        ->assertOk()->assertJsonPath('result.isError', true)->assertDontSee('Private audit failure details.');
+
+    expect(ContractCall::query()->where('organisation_id', $seed['org']->id)->exists())->toBeFalse()
+        ->and(DB::table('jobs')->count())->toBe(0)
+        ->and(QuotaUsage::query()->where('quota_id', $quota->id)->exists())->toBeFalse();
+    Log::shouldHaveReceived('error')->with('brain.contract_read_audit_unavailable', ['tool_or_endpoint' => 'instituta_context'])->once();
+})->with(['database', 'sync']);
 
 it('returns a retryable transport response for a tool database disconnect', function (): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => true]);
@@ -852,11 +1085,90 @@ it('stops starting database statements at the ten-second MCP window', function (
         'name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword'],
     ]);
 
+    Exceptions::fake();
     $call()->assertOk()->assertJsonPath('result.isError', true)
         ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
     expect($hasQueriedInWindow)->toBeTrue();
+    // Later statements of the request are refused too, but the monitor receives one summary from one place.
+    Exceptions::assertNotReported(McpDatabaseTimeoutException::class);
+    Exceptions::assertReportedCount(1);
+    Exceptions::assertReported(fn (McpDatabaseBudgetExhaustedException $exhaustion): bool => $exhaustion->context()['mcp_method'] === 'tools/call'
+        && $exhaustion->context()['mcp_tool'] === 'instituta_search'
+        && $exhaustion->context()['refused_statements'] >= 1
+        && str_starts_with((string) $exhaustion->context()['first_refused_at'], 'app/'));
 
     $call()->assertOk()->assertJsonPath('result.isError', false);
+    Exceptions::assertReportedCount(1);
+});
+
+/** Moves the MCP budget clock past its window just before the first statement that starts with the prefix. */
+function exhaustMcpBudgetBefore(string $statementPrefix): void
+{
+    $connection = DB::connection();
+    if (! in_array($connection->getDriverName(), ['mysql', 'pgsql'], true)) {
+        test()->markTestSkipped('This regression needs an engine with the MCP database budget enabled.');
+    }
+
+    $elapsedNanoseconds = 0;
+    app()->bind(McpDatabaseBudgetService::class, static function () use (&$elapsedNanoseconds): McpDatabaseBudgetService {
+        return new McpDatabaseBudgetService(static function () use (&$elapsedNanoseconds): int {
+            return $elapsedNanoseconds;
+        });
+    });
+    // Registered before the budget's own listener, so the budget sees the moved clock for this statement.
+    $connection->beforeExecuting(static function (string $query) use ($statementPrefix, &$elapsedNanoseconds): void {
+        if (str_starts_with($query, $statementPrefix)) {
+            $elapsedNanoseconds = 10_000_000_000;
+        }
+    });
+}
+
+it('reports several refused statements of one request once, at the first refused call site', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $grammar = DB::connection()->getQueryGrammar();
+    // The key usage update swallows its refusal, so the request goes on and is refused again.
+    exhaustMcpBudgetBefore('update '.$grammar->wrapTable('api_keys').' set ');
+    Exceptions::fake();
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword']])
+        ->assertJsonPath('result.content.0.text', McpDatabaseTimeoutException::clientMessage());
+
+    Exceptions::assertNotReported(McpDatabaseTimeoutException::class);
+    Exceptions::assertReportedCount(1);
+    Exceptions::assertReported(fn (McpDatabaseBudgetExhaustedException $exhaustion): bool => $exhaustion->context()['refused_statements'] === 2
+        && str_starts_with((string) $exhaustion->context()['first_refused_at'], 'app/Actions/TouchApiKeyUsageAction.php:'));
+});
+
+it('reports only known MCP method and tool names when the budget runs out', function (string $method, string $tool, string $expectedMethod, ?string $expectedTool): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $grammar = DB::connection()->getQueryGrammar();
+    // Authentication updates the key before any method or tool runs.
+    exhaustMcpBudgetBefore('update '.$grammar->wrapTable('api_keys').' set ');
+    Exceptions::fake();
+
+    mcpHttpCall($seed['plain'], $method, ['name' => $tool, 'arguments' => ['q' => '...']]);
+
+    Exceptions::assertReported(fn (McpDatabaseBudgetExhaustedException $exhaustion): bool => $exhaustion->context()['mcp_method'] === $expectedMethod
+        && $exhaustion->context()['mcp_tool'] === $expectedTool);
+})->with([
+    'registered tool' => ['tools/call', 'instituta_context', 'tools/call', 'instituta_context'],
+    'token-shaped tool' => ['tools/call', 'sk_live_0123456789abcdef', 'tools/call', 'unknown'],
+    'unknown method' => ['secret/0123456789abcdef', 'instituta_context', 'unknown', null],
+]);
+
+it('keeps the MCP response when the budget summary cannot be reported', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $grammar = DB::connection()->getQueryGrammar();
+    exhaustMcpBudgetBefore('select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ');
+    app(ExceptionHandler::class)->reportable(static function (McpDatabaseBudgetExhaustedException $exhaustion): never {
+        throw new RuntimeException('The exception monitor is unavailable.');
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword']])
+        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
 });
 
 it('limits native MCP statements and restores the session for later queries', function (): void {
@@ -1272,11 +1584,11 @@ it('advertises the brain tools with structured output and operation hints', func
             ...mcpHeaders(), 'Authorization' => 'Bearer '.$seed['plain']])->assertOk()->json('result.tools');
 
     expect(array_column($tools, 'name'))->toBe([
-        'instituta_context', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_changes',
+        'instituta_context', 'instituta_check', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_changes',
         'instituta_propose', 'instituta_feedback', 'instituta_stats']);
 
     foreach ($tools as $tool) {
-        $isReadOnly = in_array($tool['name'], ['instituta_context', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_changes', 'instituta_stats'], true);
+        $isReadOnly = in_array($tool['name'], ['instituta_context', 'instituta_check', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_changes', 'instituta_stats'], true);
         $isOpenWorld = in_array($tool['name'], ['instituta_context', 'instituta_search'], true);
         expect($tool['outputSchema']['type'])->toBe('object')
             ->and($tool['outputSchema']['properties'])->not->toBeEmpty()

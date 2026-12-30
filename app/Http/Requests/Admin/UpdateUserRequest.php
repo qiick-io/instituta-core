@@ -30,6 +30,14 @@ class UpdateUserRequest extends StoreUserRequest
      */
     public function rules(): array
     {
+        $roleRules = $this->roleRules();
+        $actor = $this->user();
+
+        // An instance super-admin can clear the existing roles before a separate promotion.
+        if ($actor instanceof User && app(EffectivePermissionResolverService::class)->isSuperAdmin($actor)) {
+            $roleRules['roles'] = ['present', 'array'];
+        }
+
         return [
             'first_name' => ['required', ...User::NAME_RULES],
             'last_name' => ['nullable', ...User::NAME_RULES],
@@ -37,7 +45,7 @@ class UpdateUserRequest extends StoreUserRequest
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique(User::class)->ignore($this->target())],
             'password' => ['nullable', 'string', $this->passwordRule()],
             'is_active' => ['boolean'],
-            ...$this->roleRules(),
+            ...$roleRules,
         ];
     }
 

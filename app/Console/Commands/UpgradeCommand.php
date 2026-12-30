@@ -14,14 +14,21 @@ use App\Services\ActivityRetentionService;
 use App\Services\PrincipalLifecycleService;
 use App\Services\SettingsRepositoryService;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
+use App\Services\Upgrade\UpgradeCacheWorkflow;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
+use Illuminate\Console\OutputStyle;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
 use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Throwable;
 
 /**
@@ -47,6 +54,14 @@ class UpgradeCommand extends Command
     private const int SCHEMA_DRIFT_EXIT_CODE = 3;
 
     private const int INCOMPLETE_APP_REVOCATION_EXIT_CODE = 4;
+
+    /** The fresh worker runs every upgrade step, including migrations that backfill large tables. */
+    private const int UPGRADE_WORKER_TIMEOUT_SECONDS = 4 * 60 * 60;
+
+    /** The follow-up `audit:verify` reads the whole activity log. */
+    private const int AUDIT_VERIFY_TIMEOUT_SECONDS = 30 * 60;
+
+    private bool $hasRunFreshWorker = false;
 
     private const string OUTBOUND_LEGACY_ENCRYPTION = 'outbound.encryption.should_accept_legacy';
 
@@ -81,6 +96,7 @@ class UpgradeCommand extends Command
     {
         if (($exitCode = $this->beginUpgradeWithFreshConfiguration()) !== null) {
             $this->reportUpgradeFailure($exitCode);
+            $exitCode = $this->verifyAuditChainsAfterFreshWorker($exitCode);
 
             return $exitCode;
         }
@@ -174,6 +190,10 @@ class UpgradeCommand extends Command
             }
         }
 
+        if ($this->verifyAuditChains() !== self::SUCCESS) {
+            return self::FAILURE;
+        }
+
         if (DB::getDriverName() === 'mysql' && $this->call('instituta:index-mysql-keywords') !== self::SUCCESS) {
             return self::FAILURE;
         }
@@ -245,6 +265,146 @@ class UpgradeCommand extends Command
                 $connection->rollBack($transactionLevel);
             }
         }
+    }
+
+    /**
+     * Fails on a break. Historical gaps that no retention receipt explains are listed under `reviews`: the upgrade
+     * is complete, but a person must attribute and review them before the chain verifies and its purge resumes.
+     */
+    private function verifyAuditChains(): int
+    {
+        // Run directly with an OutputStyle of its own: Artisan::call() would replace the output callers read with
+        // Artisan::output(), and a test's mocked console output would swallow the report.
+        $buffer = new BufferedOutput;
+        $exitCode = $this->resolveCommand('audit:verify')->run(new ArrayInput(['--json' => true]), new OutputStyle(new ArrayInput([]), $buffer));
+
+        return $this->reportAuditVerification($exitCode, $buffer->fetch());
+    }
+
+    /**
+     * The fresh worker's output is never relayed, so its review step would stay hidden. Ask a fresh
+     * `audit:verify` here instead of trusting anything the worker left behind.
+     */
+    private function verifyAuditChainsAfterFreshWorker(int $exitCode): int
+    {
+        if ($exitCode !== self::SUCCESS || ! $this->hasRunFreshWorker) {
+            return $exitCode;
+        }
+
+        $targetEnvironment = $this->targetEnvironmentForUpgrade();
+        $command = [PHP_BINARY, 'artisan', 'audit:verify', '--json', '--no-interaction'];
+        if ($targetEnvironment !== null) {
+            $command[] = '--env='.$targetEnvironment;
+        }
+
+        // The environment the worker used, and a configuration cache path that does not exist, so a cache rebuilt
+        // meanwhile (possibly for another database) is never read: the verifier boots from the files like the worker.
+        $environment = [
+            ...UpgradeCacheWorkflow::clearChildEnvironment($targetEnvironment),
+            'APP_CONFIG_CACHE' => sys_get_temp_dir().'/instituta-upgrade-verify-'.bin2hex(random_bytes(8)).'-uncached.php',
+        ];
+
+        try {
+            $result = Process::path(base_path())->timeout(self::AUDIT_VERIFY_TIMEOUT_SECONDS)->env($environment)->run($command);
+        } catch (ProcessTimedOutException) {
+            $this->error('The upgrade finished, but audit:verify did not finish within '.intdiv(self::AUDIT_VERIFY_TIMEOUT_SECONDS, 60).' minutes. Run php artisan audit:verify --json yourself and complete any review step it lists.');
+
+            return self::FAILURE;
+        } catch (ProcessSignaledException) {
+            $this->error('The upgrade finished, but audit:verify was stopped by a signal. Run php artisan audit:verify --json yourself and complete any review step it lists.');
+
+            return self::FAILURE;
+        }
+
+        return $this->reportAuditVerification($result->exitCode() ?? self::FAILURE, $result->output());
+    }
+
+    /** Success when the chains verify, or when the only findings are gaps awaiting review, whose step it prints. */
+    private function reportAuditVerification(int $exitCode, string $output): int
+    {
+        $report = json_decode(trim($output), true);
+
+        if (! is_array($report) || ! is_array($report['breaks'] ?? null) || ! is_array($report['reviews'] ?? null)) {
+            $this->error('audit:verify did not return a readable report. Run php artisan audit:verify --json yourself and fix the problem it shows.');
+
+            return self::FAILURE;
+        }
+
+        foreach ($report['breaks'] as $chain => $break) {
+            $this->error("Audit chain {$chain}: ".(is_string($break) ? $break : json_encode($break)));
+        }
+
+        if ($report['breaks'] !== []) {
+            $this->error('The audit log does not verify. Investigate with php artisan audit:verify --json before you continue.');
+
+            return self::FAILURE;
+        }
+
+        // audit:verify ends with 1 for findings; any other status after reviews means it did not finish normally.
+        if ($report['reviews'] !== [] && $exitCode === self::FAILURE) {
+            $this->printAuditReviewStep($report['reviews']);
+
+            return self::SUCCESS;
+        }
+
+        if ($exitCode !== self::SUCCESS || $report['reviews'] !== []) {
+            $this->error('audit:verify ended with status '.$exitCode.' and an incomplete result. Run php artisan audit:verify --json yourself and fix the problem it shows.');
+
+            return self::FAILURE;
+        }
+
+        return self::SUCCESS;
+    }
+
+    /** Puts a deadline on the fresh worker and tells the operator what to do when it passes. */
+    protected function runUpgradeInFreshProcess(?string $targetEnvironment): int
+    {
+        $this->hasRunFreshWorker = true;
+        $command = UpgradeCacheWorkflow::buildUpgradeCommand(
+            PHP_BINARY,
+            $this->upgradeCommandName(),
+            $this->upgradeRerunOptionNames(),
+            fn (string $option) => $this->option($option),
+            $targetEnvironment,
+        );
+        $this->info('Running '.$this->upgradeCommandName().'…');
+
+        try {
+            $result = Process::path(base_path())->timeout(self::UPGRADE_WORKER_TIMEOUT_SECONDS)
+                ->env(UpgradeCacheWorkflow::workerEnvironment($targetEnvironment))->run($command);
+        } catch (ProcessSignaledException) {
+            $this->error('The fresh upgrade process was stopped by a signal. Keep the application in maintenance mode, check php artisan migrate:status, then run '.$this->upgradeCommandName().' again.');
+
+            return self::FAILURE;
+        } catch (ProcessTimedOutException) {
+            $this->error('The fresh upgrade process did not finish in time ('.intdiv(self::UPGRADE_WORKER_TIMEOUT_SECONDS, 3600).' hours) and was stopped. Keep the application in maintenance mode, check php artisan migrate:status, then run '.$this->upgradeCommandName().' again.');
+
+            return self::FAILURE;
+        }
+
+        $exitCode = UpgradeCacheWorkflow::preserveExitCode($result->exitCode() ?? self::FAILURE);
+        $this->line($this->upgradeCommandName().' exited '.$exitCode.'.');
+
+        return $exitCode;
+    }
+
+    /** @param  array<array-key, mixed>  $reviews  the `reviews` of `audit:verify --json`, keyed by chain */
+    private function printAuditReviewStep(array $reviews): void
+    {
+        $this->warn('Upgrade complete, with one manual step: these audit chains have historical gaps awaiting attribution and review.');
+        foreach ($reviews as $gaps) {
+            foreach ((array) $gaps as $gap) {
+                $chain = $gap['organisation_id'] ?? 'instance';
+                $this->line("  chain {$chain}: seal positions {$gap['first_position']}-{$gap['last_position']}");
+            }
+        }
+        $this->line('Attribute each range with the backups, exports or purge records from before the upgrade. Then record the review once per chain from trusted maintenance code. $reviewer is the stored user who did the review. Write the reason between the quotes: the package refuses an empty one.');
+        foreach ($reviews as $gaps) {
+            $gaps = array_values((array) $gaps);
+            $organisationId = ($gaps[0]['organisation_id'] ?? null) === null ? 'null' : var_export($gaps[0]['organisation_id'], true);
+            $this->line("  Audit::acknowledgeHistoricalGaps({$organisationId}, [".implode(', ', array_column($gaps, 'first_position'))."], '', \$reviewer);");
+        }
+        $this->line('Afterwards run php artisan audit:verify --json, which must pass. Until then the purge skips these chains. See docs/upgrade.md.');
     }
 
     private function checkOutbound(): int

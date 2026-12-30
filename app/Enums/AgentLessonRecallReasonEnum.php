@@ -9,6 +9,8 @@ enum AgentLessonRecallReasonEnum: string
 {
     case NoneMatched = 'none_matched';
     case NonePublished = 'none_published';
+    case NoSnapshot = 'no_snapshot';
+    case ActivityFiltered = 'activity_filtered';
     case BudgetUsed = 'budget_used';
     case ProductRequired = 'product_required';
     case RecallOff = 'recall_off';

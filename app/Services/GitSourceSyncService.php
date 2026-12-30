@@ -103,7 +103,7 @@ final class GitSourceSyncService
 
         $environment = $this->environment();
         $isAnonymousGithub = $auth === null && $remote['host'] === 'github.com';
-        $mirror = storage_path('app/instituta/sources/'.$source->id);
+        $mirror = self::mirrorPath($source->id);
         File::ensureDirectoryExists(dirname($mirror));
         $this->requireCurloptResolveSupport(dirname($mirror), $environment, $limit);
 
@@ -230,17 +230,12 @@ final class GitSourceSyncService
      */
     public function ancestorBlobs(string $mirror, string $previous, string $commit): ?array
     {
-        if (preg_match('/\A'.self::OBJECT_ID.'\z/', $previous) !== 1) {
+        if (! $this->hasAncestor($mirror, $previous, $commit)) {
             return null;
         }
 
         $environment = $this->environment();
         $limit = Config::integer('instituta.ingest.git_max_mib') * 1024 * 1024;
-        $ancestor = trim($this->git($mirror, ['merge-base', $previous, $commit], $environment, 30, $limit, canFail: true));
-
-        if ($ancestor !== $previous) {
-            return null;
-        }
 
         try {
             return $this->checkoutBlobs($mirror, $previous, $limit, $environment, shouldCheckSize: false);
@@ -248,6 +243,24 @@ final class GitSourceSyncService
             // The new checkout is valid even when the mirror cannot enumerate the old tree.
             return null;
         }
+    }
+
+    /** The worker and the source sync share the same local Git mirror. */
+    public static function mirrorPath(string $sourceId): string
+    {
+        return storage_path('app/instituta/sources/'.$sourceId);
+    }
+
+    /** Trust approval and gap resolutions follow verified history. */
+    public function hasAncestor(string $mirror, string $previous, string $commit, int $timeout = 30): bool
+    {
+        if (preg_match('/\A'.self::OBJECT_ID.'\z/', $previous) !== 1) {
+            return false;
+        }
+
+        $limit = Config::integer('instituta.ingest.git_max_mib') * 1024 * 1024;
+
+        return trim($this->git($mirror, ['merge-base', $previous, $commit], $this->environment(), $timeout, $limit, canFail: true)) === $previous;
     }
 
     /**

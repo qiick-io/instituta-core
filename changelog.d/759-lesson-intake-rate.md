@@ -4,4 +4,4 @@
 
 ### Upgrade notes
 
-- The three daily draft limit settings stay in storage and stop applying after the upgrade.
+- The three retired daily draft limit settings stay stored and declared, so `settings:verify` passes and a rollback keeps their values. They no longer apply.

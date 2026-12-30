@@ -8,10 +8,18 @@ use App\Enums\RoleEnum;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
+use Closure;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Contracts\ActorResolverContract;
-use Qiick\Access\ExclusiveSuperAdmin;
-use Qiick\Access\Resources\ResourceRoleWriteContextService;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\Contracts\TeamContextContract;
+use Qiick\Access\Data\ActorContextData;
+use Qiick\Access\Enums\ActorKindEnum;
+use Qiick\Access\Groups\WriteResourceGroupAction;
+use Qiick\Access\Laravel\AccessContext;
+use Qiick\Access\SuperAdminGuard;
 use Spatie\Permission\PermissionRegistrar;
 
 /**
@@ -30,27 +38,32 @@ final class InstanceSuperAdminGroupService
     public function __construct(
         private readonly EffectivePermissionResolverService $permissionResolver,
         private readonly PermissionRegistrar $permissionRegistrar,
-        private readonly ResourceRoleWriteContextService $writes,
-        private readonly ExclusiveSuperAdmin $exclusive,
+        private readonly WriteResourceGroupAction $groups,
         private readonly ActorResolverContract $actors,
+        private readonly TeamContextContract $teams,
+        private readonly SuperAdminGuard $superAdmins,
+        private readonly SuperAdminGuardService $roleGuard,
     ) {}
 
     /**
-     * Ensures the instance group exists (`is_instance`, no organisation) and carries the
-     * super-admin role definition.
+     * An already-authorized invitation may carry its inviter's authority. The
+     * demo seeder also supplies the administrator it just bootstrapped.
+     *
+     * @throws ValidationException when existing role assignments block the grant
      */
-    public function ensureGroup(): UserGroup
+    public function grant(User $user, ?User $authorizingAdmin = null): void
     {
-        $connection = (new UserGroup)->getConnection();
-
-        return $connection->transaction(function () use ($connection): UserGroup {
-            SuperAdminMutex::acquire($connection);
-            $group = UserGroup::query()->where('is_instance', true)->lockForUpdate()->first();
-
-            if ($group === null) {
-                $group = new UserGroup;
+        $grant = function (?UserGroup $group) use ($user): void {
+            $actor = $this->actors->current()->user;
+            if ($actor instanceof User) {
+                $this->permissionResolver->forget($actor);
             }
 
+            if (! $this->superAdmins->canManageSuperAdmins($actor)) {
+                throw new AuthorizationException;
+            }
+
+            $group ??= new UserGroup;
             $group->forceFill([
                 'name' => self::GROUP_NAME,
                 'organisation_id' => null,
@@ -59,27 +72,51 @@ final class InstanceSuperAdminGroupService
             ])->save();
 
             $this->permissionRegistrar->forgetCachedPermissions();
-
             $role = Role::findByName(RoleEnum::SuperAdmin->value, config('auth.defaults.guard', 'web'));
+            $roleIds = $group->roles()->allRelatedIds()->map(intval(...));
 
-            if (! $group->roles()->whereKey($role->getKey())->exists()) {
-                $this->writes->run($group, fn () => $group->roles()->attach($role->getKey()));
+            if (! $roleIds->contains($role->getKey())) {
+                $this->groups->syncRoles($group, array_values($roleIds->push((int) $role->getKey())->all()));
             }
 
-            return $group;
-        });
-    }
+            if ($group->members()->whereKey($user->getKey())->exists()) {
+                return;
+            }
 
-    /**
-     * Add the user to the instance super-admin group (idempotent).
-     */
-    public function grant(User $user): void
-    {
-        $group = $this->ensureGroup();
-        $this->exclusive->write($user, fn () => $this->writes->run($group, function () use ($group, $user): void {
-            $group->users()->syncWithoutDetaching([$user->getKey()]);
-        }), $this->actors->current()->user);
-        $this->permissionResolver->forget($user);
+            $this->roleGuard->validateRoleWrite(
+                $user,
+                fn () => $this->groups->addMember($group, $user),
+                'roles',
+                __('Remove this user’s organisation roles and any group memberships that grant them before assigning super-admin.'),
+            );
+        };
+
+        if ($authorizingAdmin === null) {
+            $this->write($user, $grant);
+
+            return;
+        }
+
+        if ($this->actors->current()->isApiActor()) {
+            throw new AuthorizationException;
+        }
+
+        $guard = Auth::guard();
+        $previousUser = $guard->user();
+        $context = app(AccessContext::class);
+        $context->push(new ActorContextData(ActorKindEnum::WebSession, $authorizingAdmin));
+        $guard->setUser($authorizingAdmin);
+
+        try {
+            $this->write($user, $grant);
+        } finally {
+            if ($previousUser !== null) {
+                $guard->setUser($previousUser);
+            } else {
+                $guard->forgetUser();
+            }
+            $context->pop();
+        }
     }
 
     /**
@@ -87,15 +124,11 @@ final class InstanceSuperAdminGroupService
      */
     public function revoke(User $user): void
     {
-        $group = UserGroup::query()->where('is_instance', true)->first();
-
-        if ($group !== null) {
-            $this->exclusive->write($user, fn () => $this->writes->run($group, function () use ($group, $user): void {
-                $group->users()->detach($user->getKey());
-            }), $this->actors->current()->user);
-        }
-
-        $this->permissionResolver->forget($user);
+        $this->write($user, function (?UserGroup $group) use ($user): void {
+            if ($group?->members()->whereKey($user->getKey())->exists()) {
+                $this->groups->removeMember($group, $user);
+            }
+        });
     }
 
     /**
@@ -110,5 +143,29 @@ final class InstanceSuperAdminGroupService
         }
 
         $this->revoke($user);
+    }
+
+    /**
+     * Instance writes use the null team. Take the authority lock before reading
+     * the group or a membership so a role sync cannot race a promotion.
+     *
+     * @param  Closure(?UserGroup): void  $change
+     */
+    private function write(User $user, Closure $change): void
+    {
+        $connection = $user->getConnection();
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
+        $previousTeam = $this->teams->currentId();
+        $this->teams->switchTo(null);
+
+        try {
+            $connection->transaction(function () use ($change, $connection): void {
+                AccessAuthorityLockService::acquire($connection, shouldAdvance: false);
+                $change(UserGroup::query()->where('is_instance', true)->lockForUpdate()->first());
+            });
+        } finally {
+            $this->teams->switchTo($previousTeam);
+            $this->permissionResolver->forget($user);
+        }
     }
 }

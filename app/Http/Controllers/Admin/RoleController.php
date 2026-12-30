@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\DeleteRoleAction;
 use App\Actions\SaveRoleAction;
+use App\Database\StablePaginationScope;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ListQueryRequest;
 use App\Http\Requests\Admin\RoleRequest;
@@ -37,6 +38,7 @@ class RoleController extends Controller
                 ->visibleTo($actor)
                 ->withCount('permissions')
                 ->orderBy('name')
+                ->tap(new StablePaginationScope)
                 ->paginate($request->perPage())
                 ->withQueryString()),
         ]);

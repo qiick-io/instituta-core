@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Mcp;
 
+use App\Exceptions\McpDatabaseBudgetExhaustedException;
 use App\Exceptions\McpDatabaseTimeoutException;
 use Closure;
 use Illuminate\Database\Connection;
@@ -34,6 +35,10 @@ final class McpDatabaseBudgetService
 
     /** @var array<int, array{Connection, PDO, string}> */
     private array $sessionRestores = [];
+
+    private int $refusedStatements = 0;
+
+    private ?McpDatabaseTimeoutException $firstRefusal = null;
 
     /** @param (Closure(): (int|float))|null $monotonicNanoseconds */
     public function __construct(?Closure $monotonicNanoseconds = null)
@@ -90,6 +95,16 @@ final class McpDatabaseBudgetService
         }
     }
 
+    /**
+     * Each refused statement has its own stack, and callers that swallow a refusal report it again.
+     * One summary per request keeps the exception monitor at one issue instead of one per caller.
+     */
+    public function exhaustion(?string $method, ?string $tool): ?McpDatabaseBudgetExhaustedException
+    {
+        return $this->firstRefusal === null ? null
+            : new McpDatabaseBudgetExhaustedException($method, $tool, $this->refusedStatements, $this->firstRefusal);
+    }
+
     private function watch(Connection $connection): void
     {
         self::$watchedConnections ??= new WeakMap;
@@ -111,7 +126,11 @@ final class McpDatabaseBudgetService
     private function assertCanStartQuery(): void
     {
         if (($this->monotonicNanoseconds)() >= $this->deadline) {
-            throw new McpDatabaseTimeoutException;
+            $refusal = new McpDatabaseTimeoutException;
+            $this->refusedStatements++;
+            $this->firstRefusal ??= $refusal;
+
+            throw $refusal;
         }
     }
 

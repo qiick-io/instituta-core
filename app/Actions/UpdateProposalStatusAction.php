@@ -12,6 +12,8 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\ReviewDecisionEnum;
+use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Jobs\MaterialiseProposalJob;
@@ -20,6 +22,8 @@ use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
+use App\Models\ReviewDecisionEntry;
+use App\Models\ReviewDecisionSet;
 use App\Models\Source;
 use App\Models\User;
 use App\Notifications\ProposalResolvedNotification;
@@ -35,7 +39,7 @@ use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalQueryService;
 use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Support\Facades\DB;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 
 /**
  * Accepts or rejects an open proposal inside the caller's perimeter.
@@ -59,8 +63,30 @@ final class UpdateProposalStatusAction
         UpdateProposalStatusData $payload,
         User $actor,
     ): Proposal {
-        if ($perimeter->principalType !== PrincipalTypeEnum::Person || $perimeter->credentialId !== null
-            || $perimeter->isAgentRequest || request()->bearerToken() !== null || auth('web')->id() !== $actor->id) {
+        if (request()->bearerToken() !== null || auth('web')->id() !== $actor->id) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
+        }
+
+        return $this->decide($perimeter, $proposal, $payload, $actor, isConfirmedReview: false);
+    }
+
+    /** The worker holds the set and entry locks and has revalidated the stored decision. */
+    public function executeConfirmedReview(ReviewDecisionSet $set, ReviewDecisionEntry $entry, PerimeterData $perimeter, Proposal $proposal, UpdateProposalStatusData $payload, User $actor): Proposal
+    {
+        $status = $entry->decision === ReviewDecisionEnum::Approve ? ProposalStatusEnum::Accepted : ProposalStatusEnum::Rejected;
+        if ($set->state !== ReviewDecisionSetStateEnum::Processing || $set->confirmed_at === null || $set->user_id !== $actor->id
+            || $entry->review_decision_set_id !== $set->id || $entry->result !== null || $entry->proposal_id !== $proposal->id
+            || $entry->decision === ReviewDecisionEnum::Dismiss || $payload->status !== $status
+            || ! array_key_exists($entry->id, $set->confirmation ?? [])) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require confirmation by the reviewer.');
+        }
+
+        return $this->decide($perimeter, $proposal, $payload, $actor, isConfirmedReview: true);
+    }
+
+    private function decide(PerimeterData $perimeter, Proposal $proposal, UpdateProposalStatusData $payload, User $actor, bool $isConfirmedReview): Proposal
+    {
+        if ($perimeter->principalType !== PrincipalTypeEnum::Person || $perimeter->credentialId !== null || $perimeter->isAgentRequest) {
             throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
         }
 
@@ -80,10 +106,10 @@ final class UpdateProposalStatusAction
         app(ProposalContentScreeningService::class)->assertNoInlineCredentials([(string) $payload->note]);
 
         $connection = $proposal->getConnection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
-        $proposal = $connection->transaction(function () use ($connection, $perimeter, $proposal, $payload, $actor): Proposal {
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
+        $proposal = $connection->transaction(function () use ($connection, $perimeter, $proposal, $payload, $actor, $isConfirmedReview): Proposal {
             // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
 
             if (! User::query()->useWritePdo()->whereKey($actor->id)->where('is_active', true)->exists()
                 || ! $actor->principals()->useWritePdo()->active()->whereKey($perimeter->principalId)->where('type', Principal::HUMAN_TYPE)->exists()) {
@@ -101,7 +127,7 @@ final class UpdateProposalStatusAction
             }
 
             if ($stored->source()->where('provider', SourceProviderEnum::Native)->exists()) {
-                return $this->decideNative($perimeter, $stored, $payload, $actor);
+                return $this->decideNative($perimeter, $stored, $payload, $actor, $isConfirmedReview);
             }
 
             app(CredentialLockService::class)->share($perimeter->principalId, null);
@@ -165,7 +191,7 @@ final class UpdateProposalStatusAction
         }
     }
 
-    private function decideNative(PerimeterData $perimeter, Proposal $proposal, UpdateProposalStatusData $decision, User $actor): Proposal
+    private function decideNative(PerimeterData $perimeter, Proposal $proposal, UpdateProposalStatusData $decision, User $actor, bool $isConfirmedReview): Proposal
     {
         $policy = app(NativePublishingPolicyService::class);
         app(ProposalContentScreeningService::class)->assertSafe([$decision->note]);
@@ -194,7 +220,7 @@ final class UpdateProposalStatusAction
         }
 
         foreach ($documents as $document) {
-            $this->decideNativeDocument($perimeter, $document, $decision, $actor, $source, $lockedKey);
+            $this->decideNativeDocument($perimeter, $document, $decision, $actor, $source, $lockedKey, $isConfirmedReview);
         }
         $this->recordDecision($perimeter, $actor, ...$documents->values()->all());
         $batch?->update(['status' => $decision->status->value, 'updated_at' => now()]);
@@ -202,13 +228,13 @@ final class UpdateProposalStatusAction
         return $proposal->refresh();
     }
 
-    private function decideNativeDocument(PerimeterData $perimeter, Proposal $document, UpdateProposalStatusData $decision, User $actor, Source $source, ?ApiKey $key): void
+    private function decideNativeDocument(PerimeterData $perimeter, Proposal $document, UpdateProposalStatusData $decision, User $actor, Source $source, ?ApiKey $key, bool $isConfirmedReview): void
     {
         if ($document->status !== ProposalStatusEnum::Open) {
             throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'Only open proposals can change status.');
         }
 
-        if (AgentLessonService::isReservedPath($document->path) && ! app(InstitutaStepUpService::class)->allowsBrowserSession(request())) {
+        if (AgentLessonService::isReservedPath($document->path) && ! $isConfirmedReview && ! app(InstitutaStepUpService::class)->allowsBrowserSession(request())) {
             throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
         }
 
@@ -224,6 +250,7 @@ final class UpdateProposalStatusAction
             app(PublishNativeProposalAction::class)->execute(
                 $document, $source, $current, $perimeter->principalId, $decision->note,
                 lessonReviewHash: $decision->lessonReviewHash, reviewerPerimeter: $perimeter, isLessonRemovingCheck: $decision->isLessonRemovingCheck,
+                isConfirmedReview: $isConfirmedReview,
             );
             $this->recordReviewTime($lesson, $decision);
 
@@ -244,7 +271,8 @@ final class UpdateProposalStatusAction
             'replay_hash' => null,
         ])->save();
         if (AgentLessonService::isReservedPath($document->path)) {
-            app(AgentLessonService::class)->forProposal($document)?->delete();
+            $draft = $document->action === ProposalActionEnum::Create ? $lesson : app(AgentLessonService::class)->forProposal($document);
+            $draft?->delete();
         }
         $this->recordReviewTime($lesson, $decision);
     }
@@ -282,7 +310,10 @@ final class UpdateProposalStatusAction
             'reviewed_on' => now('UTC')->toDateString(),
         ]);
         // The last draft of a group has nothing left beside it, but it was still read with the others.
-        AgentLesson::query()->where('product_id', $lesson->product_id)
-            ->whereIn('proposal_id', $decision->lessonReviewTime->similarProposalIds ?? [])->update(['was_grouped' => true]);
+        $similarProposalIds = $decision->lessonReviewTime->similarProposalIds ?? [];
+        if ($similarProposalIds !== []) {
+            AgentLesson::query()->where('product_id', $lesson->product_id)
+                ->whereIn('proposal_id', $similarProposalIds)->update(['was_grouped' => true]);
+        }
     }
 }

@@ -405,7 +405,7 @@ final readonly class McpProposalReviewService
 
         $queries = [(clone $listed)->visibleIn($actor->keyPerimeter)];
         if (! $isLesson && $actor->keyPerimeter->scopeType !== ScopeTypeEnum::Product) {
-            $queries[] = $listed->ordinaryBelow($actor->keyPerimeter);
+            $queries[] = $listed->belowForReview($actor->keyPerimeter, isLesson: false);
         }
 
         return $queries;

@@ -48,7 +48,7 @@
         "settings": "Einstellungen"
     },
     "ai": {
-        "fabDescription": "Schnelle Assistenten-Schublade. Öffnen Sie die Vollseite für den Verlauf.",
+        "fabDescription": "Schnelle Assistenten-Schublade. Jede Frage wird für sich beantwortet, und nichts bleibt erhalten, wenn du die Seite verlässt.",
         "fabTitle": "Neuer Chat",
         "openFullPage": "Ganze Seite öffnen",
         "reasoning": {
@@ -660,6 +660,7 @@
             "enable": "In-App-Assistenten einschalten",
             "enableDescription": "Wenn eingeschaltet, werden Fragen und die vom Assistenten gelesenen Abschnitte des Brains an den konfigurierten Anbieter gesendet (standardmäßig ein lokales Modell). Die Änderung wird im Aktivitätsprotokoll erfasst.",
             "provider": "Anbieter",
+            "providerNotConfigured": "Nicht konfiguriert (AI_ASSISTANT_PROVIDER setzen)",
             "status": "Status",
             "online": "Online",
             "offline": "Offline",
@@ -823,6 +824,9 @@
                 "title_one": "{{count}} Entscheidung wartet auf dich",
                 "title_other": "{{count}} Entscheidungen warten auf dich",
                 "body": "Dein Agent hat eine Liste vorbereitet. Referenz {{reference}}."
+            },
+            "gapAnswered": {
+                "title": "Antwort auf eine Wissenslücke"
             }
         },
         "emptyTitle": "Sie sind auf dem Laufenden",
@@ -949,7 +953,27 @@
             },
             "viewLabel": "Ansicht",
             "viewTable": "Tabelle",
-            "emptyDescription": "Hier erscheinen Einträge mit resolution_key im Frontmatter, der spezifischste Bereich zuerst."
+            "emptyDescription": "Hier erscheinen Einträge mit resolution_key im Frontmatter, der spezifischste Bereich zuerst.",
+            "check": {
+                "title": "Aktion prüfen",
+                "hint": "Beschreiben Sie eine Aktion und sehen Sie die Regeln und Entscheidungen, die für sie gelten.",
+                "label": "Aktion",
+                "help": "Was getan wird, woran und wen es betrifft. Lassen Sie Namen, Geheimnisse und kopierten Text weg.",
+                "submit": "Prüfen",
+                "guidanceFound": "Vorgaben gefunden",
+                "guidanceFoundNext": "Diese passen nach Wörtern und erlauben nichts. Lesen Sie sie, und wenn keine diese Aktion abdeckt, fragen Sie eine Person.",
+                "needsPerson": "Braucht eine Person",
+                "needsPersonNext": "Keine Regel oder Entscheidung, die Sie lesen können, deckt diese Aktion ab. Fragen Sie eine Person, bevor Sie handeln.",
+                "failedTitle": "Die Prüfung wurde nicht abgeschlossen",
+                "failed": "Behandeln Sie die Aktion so, als bräuchte sie eine Person, und prüfen Sie erneut.",
+                "rules": "Regeln",
+                "decisions": "Entscheidungen",
+                "severity": {
+                    "must": "Muss",
+                    "should": "Sollte",
+                    "may": "Kann"
+                }
+            }
         },
         "tables": {
             "title": "Strukturierte Tabellen",
@@ -1180,6 +1204,14 @@
                     "local": {
                         "title": "Ordner auf diesem Server",
                         "description": "Ein Ordner in einem erlaubten Importverzeichnis"
+                    },
+                    "upload": {
+                        "title": "Dateien hochladen",
+                        "description": "Markdown- oder Textdateien, in diesem Bereich gespeichert"
+                    },
+                    "note": {
+                        "title": "Neue Notiz",
+                        "description": "Markdown schreiben, in diesem Bereich gespeichert"
                     }
                 },
                 "repositoryLink": "Repository-Link",
@@ -1677,6 +1709,13 @@
             "citationsHeading": "Zitierte Quellen",
             "citationsDescription": "Jedes Zitat stand beim Speichern des Entwurfs wortgleich im zitierten Abschnitt. Prüfe, ob es die Änderung belegt.",
             "citationChanged": "Seit dem Speichern des Entwurfs geändert",
+            "citationPublication": {
+                "agent_unreviewed": "Vom Agenten ohne Prüfung veröffentlicht",
+                "direct": "Direkt veröffentlicht",
+                "reviewed": "Nach Prüfung veröffentlicht",
+                "source_sync": "Aus einer Quelle synchronisiert",
+                "unknown": "Veröffentlichungsart unbekannt"
+            },
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",
             "diffTooLarge": "Die Datei ist zu groß für einen Vergleich hier; öffne den Branch oder Pull Request.",
             "diffLine": {
@@ -1690,6 +1729,7 @@
                 "agent": "Agent",
                 "service": "Dienst"
             },
+            "statementForAgents": "Aussage für Agenten",
             "frontmatterHeading": "Änderungen an den Metadaten",
             "frontmatterRemoved": "entfernt",
             "risk": {
@@ -1717,6 +1757,7 @@
                 "governing": "Regel oder Entscheidung, die gilt",
                 "trust": {
                     "authoritative": "Maßgeblich",
+                    "reference": "Referenz",
                     "untrusted": "Nur als Beleg"
                 },
                 "reasons": "Grund für das Risiko",
@@ -1735,6 +1776,7 @@
                 "deletes": "Löscht ein Dokument",
                 "restores": "Stellt eine frühere Version wieder her",
                 "hidden_characters": "Enthält versteckte Zeichen, in den Änderungen ausgeschrieben",
+                "summary_not_in_body": "Die Aussage für Agenten weicht vom Dokumenttext ab",
                 "commands": "Fügt Befehle hinzu",
                 "embedded_content": "Fügt Bilder oder eingebettete Inhalte hinzu",
                 "citation_changed": "Eine zitierte Quelle hat sich seit dem Entwurf geändert",
@@ -1747,12 +1789,6 @@
                 "no_verified_source": "Hat keine geprüfte Quelle",
                 "other_type": "Ist keine gewöhnliche Notiz",
                 "long_document": "Ist ein langes Dokument"
-            },
-            "explanation": {
-                "title": "KI-Erklärung",
-                "hint": "Sendet die Zusammenfassung und die geänderten Zeilen an den KI-Anbieter dieser Instanz. Die Antwort kann falsch sein und ändert weder das Risiko noch deine Entscheidung.",
-                "action": "Mit KI erklären",
-                "loading": "Erkläre…"
             },
             "type": {
                 "label": "Typ",
@@ -1842,11 +1878,6 @@
             "fieldMarkdown": "Markdown",
             "markdownHint": "Behalte die Überschriftszeile. Hat sich der Inhalt seit dem Öffnen geändert, wird der Vorschlag abgelehnt und du kannst ihn neu lesen.",
             "submit": "Vorschlag öffnen",
-            "aiLabel": "Mit KI entwerfen",
-            "aiPlaceholder": "z. B. Primärfarbe auf Blau ändern",
-            "aiDraft": "Entwerfen",
-            "aiDrafting": "Entwerfe…",
-            "aiHint": "Der Entwurf ersetzt das Markdown unten. Prüfe ihn, bevor du den Vorschlag öffnest.",
             "fieldStatus": "Status",
             "statusUnchanged": "Unverändert",
             "fieldSupersededBy": "Ersetzt durch",
@@ -1884,8 +1915,11 @@
             "status": {
                 "open": "Offen",
                 "converted": "Vorgeschlagen",
-                "dismissed": "Verworfen"
-            }
+                "dismissed": "Verworfen",
+                "answered": "Beantwortet",
+                "resolved": "Gelöst"
+            },
+            "waitingForMerge": "Wartet auf die Zusammenführung des Pull Requests"
         },
         "sourceItems": {
             "path": "Pfad",
@@ -1935,6 +1969,59 @@
             "maxVisibilityLabel": "Sichtbarkeit",
             "followsRole": "Folgt der Rolle",
             "followsRoleDescription": "Nutzt die Standardobergrenze der Rolle (Gast Öffentlich, Mitglied Intern, Inhaber Eingeschränkt), bis du eine ausdrückliche Stufe wählst."
+        },
+        "upload": {
+            "title": "Dateien hochladen",
+            "description": "Markdown- und Textdateien werden im nativen Speicher von {{destination}} gespeichert, nach dessen Veröffentlichungsregel.",
+            "replaceTitle": "Dokument ersetzen",
+            "replaceDescription": "Die Datei wird eine neue Revision von „{{title}}“. Die frühere bleibt im Verlauf.",
+            "dropZone": "Dateien hier ablegen oder auswählen",
+            "limits_one": "Markdown oder Text, bis 64 KB Text, eine Datei.",
+            "limits_other": "Markdown oder Text, je bis 64 KB Text, {{count}} Dateien auf einmal. PDF- und Word-Dateien gehen über deine verbundene KI.",
+            "evidenceOnly": "Agenten nutzen hochgeladenen Text nur als Beleg. Wer die Vertrauensberechtigung hat, kann das später ändern. Die Datei selbst wird nicht aufbewahrt.",
+            "skipped_one": "1 Datei wurde ausgelassen: Lege sie in einem zweiten Schritt ab.",
+            "skipped_other": "{{count}} Dateien wurden ausgelassen: Lege sie in einem zweiten Schritt ab.",
+            "statusList": "Hochgeladene Dateien",
+            "done": "Fertig",
+            "open": "Dokument öffnen",
+            "openReview": "Vorschlag öffnen",
+            "extractWithAiLink": "So geht es",
+            "status": {
+                "queued": "Wartet",
+                "uploading": "Wird hochgeladen",
+                "published": "Gespeichert",
+                "in_review": "Wartet auf Prüfung",
+                "rejected": "Nicht gespeichert"
+            },
+            "reasons": {
+                "extract_with_ai": "Instituta liest PDF- und Office-Dateien noch nicht. Bitte deine verbundene KI, die Datei zu lesen und ihren Text in Instituta zu speichern.",
+                "unsupported_type": "Nur Markdown- (.md) und Textdateien (.txt) können hochgeladen werden.",
+                "too_large": "Die Datei ist zu groß: Ein Dokument enthält höchstens 64 KB Text.",
+                "text_too_long": "Der Text ist länger als 64 KB. Teile ihn in kleinere Dateien auf.",
+                "unreadable": "Die Datei ist leer oder kein UTF-8-Text.",
+                "already_waiting": "Eine Datei mit diesem Namen wartet bereits auf Prüfung. Entscheide zuerst über diesen Vorschlag.",
+                "refused": "Die Datei wurde abgelehnt.",
+                "failed": "Das Hochladen wurde nicht abgeschlossen. Versuche es erneut.",
+                "in_progress": "Diese Datei wird noch gespeichert. Warte einen Moment.",
+                "scope_changed": "Du hast in einem anderen Tab zu einem anderen Kunden oder Produkt gewechselt. Lade die Seite neu und lade erneut hoch."
+            },
+            "retry": "Erneut versuchen",
+            "replace": "Durch eine Datei ersetzen"
+        },
+        "editor": {
+            "modes": "Editormodus",
+            "write": "Schreiben",
+            "preview": "Vorschau",
+            "previewLoading": "Vorschau wird geladen",
+            "previewFailed": "Die Vorschau konnte nicht geladen werden. Dein Text bleibt unverändert.",
+            "previewEmpty": "Noch nichts für die Vorschau.",
+            "newNote": "Neue Notiz",
+            "newNoteDescription": "Die Notiz wird im nativen Speicher von {{destination}} gespeichert, nach dessen Veröffentlichungsregel.",
+            "evidenceOnly": "Markdown. Überschriften werden zu Abschnitten, die Agenten zitieren können. Agenten nutzen die Notiz nur als Beleg, bis jemand mit Vertrauensberechtigung das ändert.",
+            "save": "Notiz speichern"
+        },
+        "lessons": {
+            "searchPlaceholder": "Lektionen suchen…"
         }
     },
     "activity": {
@@ -2016,6 +2103,10 @@
                 "promoted_to_rule": "Lernhinweis durch eine Regel ersetzt",
                 "fixed_at_source": "Lernhinweis abgeschlossen, Ursache behoben"
             },
+            "document": {
+                "uploaded": "Dokument hochgeladen",
+                "upload_rejected": "Hochladen des Dokuments abgelehnt"
+            },
             "proposal": {
                 "accepted": "Vorschlag angenommen",
                 "opened": "Vorschlag eröffnet",
@@ -2055,7 +2146,15 @@
                 "reported": "Lücke gemeldet",
                 "dismissed": "Lücke verworfen",
                 "converted": "Lücke vorgeschlagen",
-                "mcp_call": "Lückenwerkzeug über MCP aufgerufen"
+                "mcp_call": "Lückenwerkzeug über MCP aufgerufen",
+                "archive": "Wissenslücke archiviert",
+                "answer_only": "Wissenslücke beantwortet",
+                "linked_pr": "Pull Request mit Wissenslücke verknüpft",
+                "linked_pr_merged": "Wissenslücke durch Pull Request gelöst",
+                "linked_pr_closed": "Geschlossenen Pull Request getrennt"
+            },
+            "action_check": {
+                "mcp_call": "Werkzeug zur Prüfung einer Aktion über MCP aufgerufen"
             },
             "activate-registry": "Zugriffsrichtlinie aktiviert",
             "activity_exported": "Aktivitätsprotokoll exportiert",
@@ -2123,6 +2222,7 @@
             "prune": "Abgelaufene Zugriffsrechte entfernt",
             "review": {
                 "decisions_cancelled": "Prüfentscheidungen abgebrochen",
+                "decisions_completed": "Verarbeitung der Prüfentscheidungen abgeschlossen",
                 "decisions_confirmed": "Prüfentscheidungen bestätigt",
                 "decisions_notified": "Benachrichtigung zu Prüfentscheidungen gesendet",
                 "mcp_call": "Prüfwerkzeug über MCP aufgerufen"
@@ -2135,13 +2235,17 @@
             "rule_export": {
                 "mcp_call": "Regelexportwerkzeug über MCP aufgerufen"
             },
+            "rule_import": {
+                "mcp_call": "Regelimportwerkzeug über MCP aufgerufen"
+            },
             "settings_updated": "Einstellungen aktualisiert",
             "web_push": {
                 "ended": "Push-Benachrichtigungen beendet",
                 "keys_rotated": "Push-Benachrichtigungsschlüssel ersetzt",
                 "moved": "Push-Benachrichtigungen zu einem anderen Konto verschoben",
                 "registered": "Gerät für Push-Benachrichtigungen registriert"
-            }
+            },
+            "historical-gaps-acknowledged": "Historische Lücken im Aktivitätsprotokoll geprüft"
         },
         "logs": {
             "default": "Anwendung",
@@ -2157,6 +2261,7 @@
             "identity_confirmation": "Ein Ereignis zur Identitätsbestätigung wurde protokolliert.",
             "review": {
                 "mcp_call": "Ein Prüfwerkzeug wurde über MCP aufgerufen.",
+                "decisions_completed": "Die bestätigten Prüfentscheidungen wurden verarbeitet.",
                 "decisions_confirmed": "Die vorbereiteten Prüfentscheidungen wurden bestätigt.",
                 "decisions_notified": "Eine Benachrichtigung zu den vorbereiteten Prüfentscheidungen wurde gesendet.",
                 "decisions_cancelled": "Die vorbereiteten Prüfentscheidungen wurden abgebrochen."
@@ -2233,13 +2338,6 @@
             "delete": "Löschen",
             "newRole": "Neue Rolle"
         },
-        "columns": {
-            "name": "Name",
-            "permissions": "Berechtigungen",
-            "actions": "Aktionen"
-        },
-        "empty": "Noch keine Rollen.",
-        "systemBadge": "System",
         "deleteTitle": "Rolle „{{name}}“ löschen?",
         "deleteDescription": "Das kann nicht rückgängig gemacht werden.",
         "deleteFallback": "Dies kann nicht rückgängig gemacht werden.",
@@ -2252,6 +2350,12 @@
             "save": "Rolle speichern",
             "create": "Rolle erstellen"
         }
+    },
+    "rolesPage": {
+        "name": "Name",
+        "permissions": "Berechtigungen",
+        "actions": "Aktionen",
+        "system": "System"
     },
     "permissions": {
         "description": "Berechtigungen sind in PermissionEnum definiert und werden mit der Datenbank synchronisiert. Weise sie auf der Bearbeitungsseite einer Rolle zu.",
@@ -2293,8 +2397,8 @@
             "filteredDescription": "Andere Suche versuchen oder Filter zurücksetzen."
         },
         "gaps": {
-            "title": "Keine Lücken gemeldet",
-            "description": "Hier melden Agenten, was im Gehirn fehlt oder sich widerspricht."
+            "title": "Keine Lücken zur Prüfung",
+            "description": "Gemeldete Lücken in diesem Bereich erscheinen hier."
         },
         "groups": {
             "title": "Noch keine Gruppen",
@@ -2308,6 +2412,14 @@
             "title": "Noch keine Benutzer",
             "description": "Erstellen Sie einen Benutzer, um ihm Zugriff auf Instituta zu geben.",
             "cta": "Benutzer erstellen"
+        },
+        "review": {
+            "title": "Keine Einträge zur Prüfung",
+            "description": "Neue Einträge, die geprüft werden müssen, erscheinen hier."
+        },
+        "lessons": {
+            "title": "Keine Lektionsentwürfe",
+            "description": "Zur Prüfung eingereichte Lektionsentwürfe erscheinen hier."
         }
     },
     "errors": {
@@ -2495,8 +2607,6 @@
         },
         "value": {
             "title": "Nutzen des Brains",
-            "repeatedMistakes": "Wiederholte Fehler nach einer Lektion",
-            "repeatedMistakesHint": "Wiederholungen werden noch nicht erfasst",
             "governingShare": "Kontextaufrufe mit verbindlichen Vorgaben",
             "governingCounts": "{{governing}} von {{total}} Aufrufen · {{tasks}} Aufgaben",
             "contextCalls": "Kontextaufrufe",
@@ -2536,7 +2646,7 @@
             "colDecisionTime": "Zeit bis zur Entscheidung",
             "colFixTime": "Zeit bis zur Behebung",
             "lessonsTitle": "Lektionen",
-            "lessonsHelp": "Abgelaufen und ausgesetzt beziehen sich auf diesen Zeitraum. Eine Auslieferung beweist nicht, dass eine Lektion genutzt wurde. Wiederholte Fehler, der Zeitpunkt einer Auslieferung und gemeldete Nutzung werden noch nicht gemessen.",
+            "lessonsHelp": "Abgelaufene und ausgesetzte zählen in diesem Zeitraum. Eine Zustellung beweist nicht, dass eine Lektion genutzt wurde.",
             "colActivity": "Tätigkeit",
             "colActive": "Aktiv",
             "colExpired": "Abgelaufen",
@@ -2553,7 +2663,23 @@
             "colOldest": "Älteste",
             "colDecided": "Entschieden",
             "colRejected": "Abgelehnt",
-            "colRejectionRate": "Ablehnungsquote"
+            "colRejectionRate": "Ablehnungsquote",
+            "impactTitle": "Wirken die Lektionen?",
+            "impactHelp": "Wiederholte Fehler: verschiedene Aufgaben nach der Freigabe, die den Fehler einer Lektion wiederholten, je 100 Aufgaben ihres Produkts und ihrer Tätigkeit. Es sind gemeldete Fälle, sie ändern sich also damit, wie oft Agenten melden. Nützliche Abrufe: Aufgaben, die eine Lektion erhielten und „geholfen“ oder „angewendet“ meldeten, von allen mit einem Ergebnis. Abschluss: abschlussreife Lektionen, die innerhalb von 30 Tagen endeten. Quoten brauchen 20 Aufgaben. Nach wiederholten Fehlern geordnet, die ersten 50.",
+            "repeatErrors": "Wiederholte Fehler nach der Freigabe",
+            "perHundredTasks": "{{value}} je 100 Aufgaben",
+            "repeatErrorsCounts": "{{repeats}} Wiederholungen in {{tasks}} Aufgaben · {{previous}} davor",
+            "usefulRecalls": "Nützliche Abrufe",
+            "usefulRecallsCounts": "{{useful}} von {{tasks}} Aufgaben mit Ergebnis · {{deliveries}} Zustellungen",
+            "graduation": "Innerhalb von 30 Tagen beendete Lektionen",
+            "graduationCounts": "{{ended}} von {{eligible}} abschlussreifen · {{rules}} durch eine Regel, {{fixes}} durch eine Korrektur",
+            "colLesson": "Lektion",
+            "colRepeats": "Wiederholungen",
+            "colRepeatRate": "Je 100 Aufgaben",
+            "colDeliveries": "Zustellungen",
+            "colHelped": "Geholfen",
+            "colApplied": "Angewendet",
+            "colNotHelped": "Nicht geholfen"
         },
         "brainActivity": {
             "title": "Aktivität des Brains",
@@ -2606,21 +2732,15 @@
     "assistant": {
         "title": "Assistent",
         "newChat": "Neuer Chat",
-        "conversations": "Unterhaltungen",
-        "noConversations": "Noch keine Unterhaltungen.",
-        "recent": "Zuletzt",
-        "untitled": "Unbenannte Unterhaltung",
-        "deleteConversation": "Unterhaltung löschen",
         "composerLabel": "Das Brain fragen",
         "send": "Senden",
         "placeholder": "Frag nach Regeln, Marke, Entscheidungen…",
         "offTitle": "Der Assistent ist aus",
-        "offDescription": "Ein Admin kann ihn unter Einstellungen → KI → Modelle einschalten und einen Anbieter konfigurieren: standardmäßig ein lokales Modell (Ollama, LM Studio), sonst Anthropic, OpenAI oder Gemini.",
+        "offDescription": "Der Assistent braucht einen KI-Anbieter in der Instanzkonfiguration (AI_ASSISTANT_PROVIDER: ein lokales Modell mit OPENAI_COMPATIBLE_URL oder Anthropic, OpenAI oder Gemini mit ihrem Schlüssel), und ein Admin muss ihn unter Einstellungen → KI → Modelle einschalten.",
         "emptyTitle": "Das Brain fragen",
         "emptyDescription": "Antworten kommen aus deinem Brain, innerhalb deines Bereichs, mit den zitierten Quellen.",
+        "notStoredHint": "Jede Frage wird für sich beantwortet. Fragen und Antworten bleiben auf dieser Seite, bis du sie verlässt, und werden nicht gespeichert.",
         "offlineDescription": "Das lokale Modell antwortet gerade nicht. Prüfe, ob Ollama oder LM Studio läuft.",
-        "confirmDeleteTitle": "Diese Unterhaltung löschen?",
-        "confirmDeleteDescription": "Ihre Nachrichten werden entfernt. Das lässt sich nicht rückgängig machen.",
         "thinking": "Denke nach…",
         "responseStatus": "Antwortstatus",
         "answerReady": "Die Antwort ist fertig.",
@@ -2670,18 +2790,23 @@
         "title": "Prüfung",
         "tabs": {
             "label": "Prüfansichten",
+            "all": "Alle",
             "proposals": "Vorschläge",
+            "lessons": "Lektionen",
             "gaps": "Lücken"
         },
+        "allDescription": "Prüfe Vorschläge, Lektionsentwürfe und gemeldete Lücken in diesem Bereich.",
         "proposalsDescription": "Von Agenten und Personen eingereichte Änderungen. Für Änderungen im nativen Speicher gilt die Veröffentlichungsregel des Bereichs. Repository-Vorschläge werden im Web geprüft, bevor ein Commit oder Pull Request erstellt wird.",
-        "gapsDescription": "Was Agenten im Gehirn als fehlend, widersprüchlich, unklar oder veraltet gefunden haben. Mache aus einer Lücke einen Vorschlag oder verwirf sie.",
+        "lessonsDescription": "Prüfe Lektionsentwürfe, bevor Agenten sie abrufen können.",
+        "gapsDescription": "Prüfe gemeldete Lücken. Du kannst einen Vorschlag daraus machen oder sie verwerfen.",
+        "searchPlaceholder": "Einträge zur Prüfung suchen…",
+        "riskHidesGaps": "Der Risikofilter blendet Lücken aus.",
         "decisions": {
             "title": "Entscheidungen bestätigen",
             "description": "Dein Agent hat diese Entscheidungen nach deiner Auswahl vorbereitet. Prüfe jede Änderung so, wie Instituta sie beschreibt, entferne das Häkchen bei allem, was du nicht möchtest, und bestätige einmal mit deinem Passkey oder mit Passwort und Authenticator-Code.",
             "closedDescription": "Von deinem Agenten vorbereitete Entscheidungen.",
             "preparedWith": "Vorbereitet mit dem Schlüssel {{key}}",
             "expiresAt": "Bis {{time}} bestätigen",
-            "nothingSelected": "Nichts ausgewählt",
             "proposerKey": "Schlüssel: {{key}}.",
             "proposerKeySince": "Schlüssel: {{key}}, {{time}}.",
             "agentNote": "Vom Agenten vorbereitete Notiz",
@@ -2698,7 +2823,10 @@
             "decision": {
                 "approve": "Annehmen",
                 "reject": "Ablehnen",
-                "dismiss": "Verwerfen"
+                "dismiss": "Verwerfen",
+                "archive": "Archivieren",
+                "answer_only": "Nur antworten",
+                "linked_pr": "Pull Request verknüpfen"
             },
             "effect": {
                 "approve_one": "{{count}} annehmen",
@@ -2706,7 +2834,13 @@
                 "reject_one": "{{count}} ablehnen",
                 "reject_other": "{{count}} ablehnen",
                 "dismiss_one": "{{count}} verwerfen",
-                "dismiss_other": "{{count}} verwerfen"
+                "dismiss_other": "{{count}} verwerfen",
+                "archive_one": "{{count}} archivieren",
+                "archive_other": "{{count}} archivieren",
+                "answer_only_one": "Auf {{count}} antworten",
+                "answer_only_other": "Auf {{count}} antworten",
+                "linked_pr_one": "Pull Requests für {{count}} verknüpfen",
+                "linked_pr_other": "Pull Requests für {{count}} verknüpfen"
             },
             "result": {
                 "applied": "Erledigt",
@@ -2715,6 +2849,8 @@
             },
             "state": {
                 "waiting": "Wartet auf dich",
+                "queued": "In Warteschlange",
+                "processing": "Entscheidungen werden angewendet",
                 "confirmed": "Bestätigt",
                 "expired": "Abgelaufen",
                 "stale": "Überholt",
@@ -2722,6 +2858,7 @@
             },
             "notice": {
                 "confirmed": "Deine Entscheidungen wurden angewendet. Nicht angewendete oder offen gelassene Einträge warten weiter auf die Prüfung.",
+                "completed_with_failures": "Die Verarbeitung wurde mit Fehlern abgeschlossen. Die betroffenen Einträge zeigen ihre Ergebnisse und Gründe.",
                 "expired": "Dieser Link ist abgelaufen und nichts wurde angewendet. Bitte deinen Agenten, die Entscheidungen erneut vorzubereiten.",
                 "stale": "Nach der Vorbereitung hat sich etwas geändert, daher wurde nichts angewendet. Bitte deinen Agenten, sie erneut vorzubereiten.",
                 "changed": "Eine Änderung unten ist nicht mehr die, die du gewählt hast. Prüfe die markierten Einträge und bitte deinen Agenten, die Entscheidungen erneut vorzubereiten.",
@@ -2731,6 +2868,9 @@
                 "cancelled": "Du hast diese Liste gestoppt und nichts wurde angewendet."
             },
             "reason": {
+                "processing_attempts_exhausted": "Dieser Eintrag konnte nach drei Versuchen nicht angewendet werden.",
+                "processing_timed_out": "Die Verarbeitung wurde nach einem Tag ohne Fortschritt beendet.",
+                "reviewer_unavailable": "Die prüfende Person ist nicht mehr verfügbar.",
                 "changed": "Seit deiner Auswahl geändert, entschieden oder entfernt.",
                 "four_eyes": "Das wurde mit deinem eigenen Schlüssel vorgeschlagen. Eine andere Person muss entscheiden.",
                 "permission": "Du darfst diesen Vorschlag nicht entscheiden.",
@@ -2822,7 +2962,21 @@
                     "access_lost": "Sie können in diesem Bereich keine Vorschläge mehr entscheiden."
                 }
             },
-            "answerLessons": "Für jeden Lernhinweis antworten",
+            "progress": "{{processed}} von {{total}} Einträgen verarbeitet. Du kannst diese Seite verlassen und später die Ergebnisse ansehen.",
+            "identityRequired": "Bestätige deine Identität mit einem Passkey oder mit Passwort und Authenticator-Code, um diese Entscheidungen zu senden.",
+            "confirmationFailed": "Die Entscheidungen konnten nicht bestätigt werden. Lade die Seite neu und prüfe den Status vor einem erneuten Versuch.",
+            "explainCheckHint": "Begründe die entfernte Prüfung, um den Lernhinweis zu genehmigen, oder wähle ihn ab, damit er offen bleibt.",
+            "setSummary": "Entscheidungsliste",
+            "reviewer": "Prüfung durch {{name}}",
+            "hideDetails": "Details ausblenden",
+            "entry": "Eintrag",
+            "entryReference": "Eintrag {{number}}",
+            "decisionColumn": "Entscheidung",
+            "productColumn": "Produkt",
+            "riskColumn": "Risiko",
+            "resultColumn": "Ergebnis",
+            "needsOwnAnswer": "Eigene Antwort erforderlich",
+            "search": "Einträge suchen …",
             "lessonNote": "Welche Prüfung oder welchen Schritt entfernt er, und warum ist das richtig?",
             "details": "Details",
             "selected": "{{selected}} von {{total}} ausgewählt",
@@ -2839,7 +2993,17 @@
                 "api_keysAction": "API-Schlüssel öffnen",
                 "connected_apps": "Wenn du nicht weißt, warum sie vorbereitet wurde, trenne die App, die sie vorbereitet hat.",
                 "connected_appsAction": "Verbundene Apps öffnen"
-            }
+            },
+            "gapReason": {
+                "obsolete": "Veraltet",
+                "duplicate": "Duplikat von {{id}}",
+                "noise": "Nicht relevant"
+            },
+            "reporterReply": "Antwort an die meldende Person",
+            "sourcePullRequest": "Pull Request in der Wissensquelle",
+            "reporterAudience": "Zugriff der meldenden Person: {{scope}} ({{visibility}})",
+            "reporterAudienceUnavailable": "Der aktuelle Zugriff der meldenden Person ist nicht verfügbar.",
+            "reporterAudienceHint": "Prüfen Sie, ob diese Person alle Informationen in der Antwort lesen darf."
         },
         "bulk": {
             "approve": "Annehmen",
@@ -3329,6 +3493,7 @@
         "loading": "Verfügbare Methoden werden geprüft…",
         "loadFailed": "Verfügbare Bestätigungsmethoden konnten nicht geprüft werden.",
         "blocked": "Für diese Aktion ist keine geeignete Bestätigungsmethode verfügbar.",
+        "strongMethodNeeded": "Diese Aktion braucht einen Passkey oder Passwort und Authenticator-Code. Richte einen Passkey oder eine Authenticator-App unter Einstellungen, dann Sicherheit, ein.",
         "enrolMethod": "Füge in den Sicherheitseinstellungen eine Bestätigungsmethode hinzu, um fortzufahren.",
         "setUpMethod": "Passkey oder 2FA einrichten",
         "expired": "Deine Bestätigung ist abgelaufen. Bestätige deine Identität erneut.",

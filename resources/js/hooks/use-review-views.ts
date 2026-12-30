@@ -1,32 +1,47 @@
 import { usePage } from '@inertiajs/react';
-import { CircleHelp, FilePenLine } from 'lucide-react';
+import { BookOpen, CircleHelp, FilePenLine, List } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { index as gapsIndex } from '@/routes/review/gaps';
 import { index as proposalsIndex } from '@/routes/review/proposals';
 
-/**
- * The views of Review (#255): proposed changes and reported gaps, each with its own URL and
- * its open count. The Review tabs render them and the command palette lists them as pages
- * under Review (app-ui optional pattern `command-palette`), so a new view appears in both.
- */
-export function useReviewViews() {
+export type ReviewKind = 'all' | 'proposal' | 'lesson' | 'gap';
+
+/** Review views shared by the tabs and command palette. */
+export function useReviewViews(query?: Record<string, string>) {
     const { t } = useTranslation();
     const { review } = usePage().props;
+    const href = (kind: ReviewKind) =>
+        proposalsIndex.url({
+            query: { ...query, kind: kind === 'all' ? null : kind },
+        });
 
     return [
         {
-            value: 'proposals',
-            href: proposalsIndex.url(),
-            icon: FilePenLine,
-            label: t('review.tabs.proposals'),
-            count: review?.open_proposals ?? 0,
+            value: 'all',
+            href: href('all'),
+            icon: List,
+            label: t('review.tabs.all'),
+            count: review && review.open_proposals + review.open_gaps,
         },
         {
-            value: 'gaps',
-            href: gapsIndex.url(),
+            value: 'proposal',
+            href: href('proposal'),
+            icon: FilePenLine,
+            label: t('review.tabs.proposals'),
+            count: review && review.open_proposals - review.open_lessons,
+        },
+        {
+            value: 'lesson',
+            href: href('lesson'),
+            icon: BookOpen,
+            label: t('review.tabs.lessons'),
+            count: review?.open_lessons,
+        },
+        {
+            value: 'gap',
+            href: href('gap'),
             icon: CircleHelp,
             label: t('review.tabs.gaps'),
-            count: review?.open_gaps ?? 0,
+            count: review?.open_gaps,
         },
     ] as const;
 }

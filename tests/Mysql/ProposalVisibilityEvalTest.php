@@ -99,10 +99,17 @@ it('reads one ordered page of proposals without sorting the rest or loading bodi
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
-    ]);
+    ], isOwner: true);
     $perimeter = app(BrainRequestScopeService::class)->fromGrant($principal, $grant);
     $first = Proposal::factory()->for($organisation)->create(['scope_id' => $organisation->id]);
     $newest = now()->startOfSecond();
+    $company = Company::factory()->for($organisation)->create();
+    $product = Product::factory()->for($company)->create();
+    $productProposal = Proposal::factory()->for($organisation)->create([
+        'company_id' => $company->id, 'product_id' => $product->id,
+        'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $product->id,
+        'created_at' => $newest->copy()->addMinutes(601),
+    ]);
     // Decided proposals and a long open list make the ordered index the cheaper plan, as on a used instance.
     $rows = array_map(fn (int $age): array => [
         ...$first->getRawOriginal(), 'id' => (string) Str::uuid(), 'path' => "notes/{$age}.md",
@@ -113,7 +120,7 @@ it('reads one ordered page of proposals without sorting the rest or loading bodi
     DB::statement('ANALYZE TABLE proposals');
     $sortedRows = fn (): int => (int) DB::selectOne("SHOW SESSION STATUS LIKE 'Sort_rows'")->Value;
 
-    app(BrainPerimeterActorResolverService::class)->forRecipient($principal->user, function () use ($perimeter, $rows, $sortedRows): void {
+    app(BrainPerimeterActorResolverService::class)->forRecipient($principal->user, function () use ($perimeter, $productProposal, $rows, $sortedRows): void {
         $service = app(ProposalQueryService::class);
         $service->listForUi($perimeter, ProposalStatusEnum::Open);
         $sortedBefore = $sortedRows();
@@ -123,9 +130,9 @@ it('reads one ordered page of proposals without sorting the rest or loading bodi
             ->filter(fn (string $sql): bool => str_contains($sql, 'order by `created_at` desc'))->values();
         DB::disableQueryLog();
 
-        expect(array_column($page->items(), 'id'))->toBe(array_column(array_slice($rows, 0, 20), 'id'))
+        expect(array_column($page->items(), 'id'))->toBe([$productProposal->id, ...array_column(array_slice($rows, 0, 19), 'id')])
             ->and($page->hasMorePages())->toBeTrue()
-            // The organisation's own proposals, and the lessons of its products.
+            // The organisation's own proposals, and the proposals of its products.
             ->and($listQueries)->toHaveCount(2)
             ->and($listQueries->first())->not->toContain('`body`')
             // The grant lookup sorts a handful of rows. The proposals add none.

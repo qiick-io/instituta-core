@@ -27,7 +27,7 @@ use App\Services\NativePublishingPolicyService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 
 /** Source policy changes from credentials are requests, even when they lower trust. */
 final readonly class ManageNativeSourcePolicyAction
@@ -84,9 +84,9 @@ final readonly class ManageNativeSourcePolicyAction
     {
         abort_unless(auth('web')->id() === $reviewer->id && request()->bearerToken() === null && $scopeId === $perimeter->scopeId, 403);
         $connection = DB::connection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
         $connection->transaction(function () use ($connection, $reviewer, $perimeter, $requestId, $isAccepted, $sourceName): void {
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
             $source = $this->publishing->sourceForSettings($perimeter);
             $proposal = $source === null ? null : SourcePolicyRequest::query()->where('source_id', $source->id)
                 ->where('organisation_id', $source->organisation_id)->find($requestId);

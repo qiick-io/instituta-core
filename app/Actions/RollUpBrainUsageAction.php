@@ -9,6 +9,9 @@ use App\Enums\BrainResultKindEnum;
 use App\Enums\OffboardingStatusEnum;
 use App\Services\BrainUsageTotalsService;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
+use Illuminate\Contracts\Database\Query\Expression;
+use Illuminate\Database\Grammar;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -23,6 +26,8 @@ final class RollUpBrainUsageAction
 {
     /** Bounds the memory and the locks of one transaction. */
     public const int BATCH_SIZE = 500;
+
+    private const int TRANSACTION_ATTEMPTS = 3;
 
     public const array OPERATIONS = [
         'instituta_context' => 'context',
@@ -44,12 +49,29 @@ final class RollUpBrainUsageAction
         $processed = 0;
         foreach (DB::table('organisations')->orderBy('id')->pluck('id') as $organisationId) {
             do {
-                $batch = DB::transaction(fn (): int => $this->rollUpBatch($organisationId), attempts: 3);
+                $batch = $this->runBatch($organisationId);
                 $processed += $batch;
             } while ($batch === self::BATCH_SIZE);
         }
 
         return $processed;
+    }
+
+    /** InnoDB range locks can obstruct inserts even when the rollup only needs existing rows. */
+    private function runBatch(string $organisationId): int
+    {
+        $connection = DB::connection();
+        $rollUp = fn (): int => $this->rollUpBatch($organisationId);
+        if (! in_array($connection->getDriverName(), ['mysql', 'mariadb'], true) || $connection->transactionLevel() > 0) {
+            return $connection->transaction($rollUp, attempts: self::TRANSACTION_ATTEMPTS);
+        }
+
+        return retry(self::TRANSACTION_ATTEMPTS, static function () use ($connection, $rollUp): int {
+            // This applies to the next transaction only. Each retry needs its own setting.
+            $connection->statement('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+
+            return $connection->transaction($rollUp);
+        }, when: app(ConcurrencyErrorDetector::class)->causedByConcurrencyError(...));
     }
 
     /** Lock order: organisation, calls, items, totals. */
@@ -62,15 +84,28 @@ final class RollUpBrainUsageAction
             return 0;
         }
 
-        // Lock by primary key, so new calls are not blocked. An overlapping run finds these already counted.
-        $calls = DB::table('contract_calls')->whereIn('id', $ids)->whereNull('rolled_up_at')->orderBy('id')->lockForUpdate()
+        $batch = DB::table('contract_calls')->whereIn('id', $ids);
+        if (in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
+            // Both statements need point lookups. A full InnoDB index scan locks gaps and blocks
+            // new audit inserts. Laravel's forceIndex() only emits the hint on SELECT.
+            $batch->from(new class implements Expression
+            {
+                public function getValue(Grammar $grammar): string
+                {
+                    return $grammar->wrapTable('contract_calls').' FORCE INDEX (PRIMARY)';
+                }
+            });
+        }
+
+        // An overlapping run finds these already counted.
+        $calls = (clone $batch)->whereNull('rolled_up_at')->orderBy('id')->lockForUpdate()
             ->get(['id', 'called_at', 'tool_or_endpoint', 'organisation_id', 'company_id', 'product_id', 'target_product_id',
                 'client_type', 'activity_type', 'result_kind', 'is_low_relevance', 'top_visibility', 'item_ids', 'sections', 'omitted_item_ids', 'is_task_start']);
 
         [$callRows, $itemHits] = $this->summarise($calls);
         $this->totals->addCalls($callRows);
         $this->totals->addItems($this->itemRows($itemHits));
-        DB::table('contract_calls')->whereIn('id', $ids)->update(['rolled_up_at' => now()]);
+        $batch->update(['rolled_up_at' => now()]);
 
         return count($ids);
     }

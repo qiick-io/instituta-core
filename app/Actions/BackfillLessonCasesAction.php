@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Enums\ProposalActionEnum;
 use App\Enums\SourceProviderEnum;
+use App\Exceptions\ContractException;
 use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Organisation;
@@ -14,7 +15,9 @@ use App\Models\Source;
 use App\Services\AgentLessonCaseService;
 use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
+use App\Services\NativePublishingPolicyService;
 use App\Services\PerimeterScopeColumnsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +35,8 @@ final readonly class BackfillLessonCasesAction
         private AgentLessonCaseService $cases,
         private BrainRequestScopeService $scopes,
         private PerimeterScopeColumnsService $scopeColumns,
+        private NativePublishingPolicyService $publishing,
+        private BrainPerimeterActorResolverService $actors,
     ) {}
 
     /** @return array{after: string|null, merged: int} */
@@ -71,9 +76,20 @@ final readonly class BackfillLessonCasesAction
             || $draft->expires_at->isPast() || ! $this->lessons->isSafeForRecall($draft)) {
             return false;
         }
-
         try {
-            $perimeter = $this->scopeColumns->withinProduct($this->scopes->fromApiKey($key), $alias->product_id);
+            $binding = $this->publishing->binding($key);
+        } catch (ContractException) {
+            return false;
+        }
+
+        // A console run has no API key on its request, so the perimeter checks act as the draft's key.
+        return $this->actors->forConsoleCredential($key, fn (): bool => $this->linkAs($alias, $alias->product_id, $source, $key, $draft, $draft->content_signature), $binding);
+    }
+
+    private function linkAs(Proposal $alias, string $productId, Source $source, ApiKey $key, AgentLesson $draft, string $signature): bool
+    {
+        try {
+            $perimeter = $this->scopeColumns->withinProduct($this->scopes->fromApiKey($key), $productId);
         } catch (InvalidArgumentException) {
             return false;
         }
@@ -85,7 +101,7 @@ final readonly class BackfillLessonCasesAction
         if (! is_string($origin)) {
             return false;
         }
-        $canonical = $this->intake->candidate($perimeter, $source, $draft->product_id, $draft->content_signature, [
+        $canonical = $this->intake->candidate($perimeter, $source, $draft->product_id, $signature, [
             'activity_type' => $draft->activity_type, 'outcome_kind' => $draft->outcome_kind,
             'situation' => $draft->situation, 'what_happened' => $draft->what_happened, 'takeaway' => $draft->takeaway,
             'scope' => $draft->scope,

@@ -13,6 +13,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Data\AgentLessonData;
 use App\Data\ProposeBrainChangeData;
 use App\Data\UpdateProposalStatusData;
+use App\Database\ReviewMySqlConnection;
 use App\Enums\AgentLessonSignalEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalActionEnum;
@@ -22,6 +23,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\ReviewDecisionEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Brain\IndexBrainProposalsRequest;
 use App\Http\Requests\Brain\RetryBrainProposalRequest;
@@ -57,10 +59,13 @@ use App\Services\SessionPerimeterService;
 use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\CursorPaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Arr;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
+use PDOException;
 
 /**
  * Human UI to list and accept/reject write proposals (#55).
@@ -94,44 +99,89 @@ final class ProposalsController extends Controller
     public function index(IndexBrainProposalsRequest $request): Response
     {
         $perimeter = $this->sessions->optionalPerimeter($request);
+        $kind = $request->reviewKind();
         $status = $request->statusFilter();
+        $gapStatus = $request->gapStatusFilter();
+        $isOwner = $perimeter?->role === RoleEnum::Owner;
+        $shouldShowProposals = $kind !== 'gap' && ($gapStatus === null || $gapStatus === GapReportStatusEnum::Open);
+        $hasProposalControls = $kind === 'all' || $kind === 'proposal';
         $person = $request->user();
         $policy = app(NativePublishingPolicyService::class);
-        $risk = $request->riskFilter();
-        [$riskIds, $isRiskPartial] = $perimeter === null || $risk === null ? [null, false] : $this->entriesWithRisk($perimeter, $risk);
-        $queue = $perimeter !== null && $person instanceof User && $status === ProposalStatusEnum::Open
-            && $request->lessonFilter() === true && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
-            ? $this->lessonQueue($request, $perimeter, $person) : null;
-        $page = $perimeter === null || $queue !== null ? null : $this->proposals->listForUi($perimeter, $status, $request->string('search')->trim()->substr(0, 200)->toString(), $riskIds, $request->lessonFilter());
-        $rows = $queue['rows'] ?? $page?->items() ?? [];
-        $rowIds = array_values(array_filter(array_column($rows, 'id'), is_string(...)));
+        $canRankLessons = $perimeter !== null && $person instanceof User && $status === ProposalStatusEnum::Open
+            && $kind === 'lesson' && app(InstitutaStepUpService::class)->allowsBrowserSession($request);
+        $risk = $shouldShowProposals && $hasProposalControls ? $request->riskFilter() : null;
+        $loadRisk = fn (): array => once(fn (): array => $perimeter === null || $risk === null ? [null, false] : $this->entriesWithRisk($perimeter, $risk));
+        $loadQueue = fn (): ?array => once(fn (): ?array => $canRankLessons ? $this->lessonQueue($request, $perimeter, $person) : null);
+        $search = $request->string('search')->trim()->substr(0, 200)->toString();
+        $loadPage = fn (): array => $perimeter === null || $canRankLessons ? [null, false]
+            : $this->loadReviewPage($perimeter, $status, $loadRisk()[0], $isOwner ? $gapStatus : null, $shouldShowProposals, $search, $request->lessonFilter());
+        $rows = fn (): array => $loadQueue()['rows'] ?? $loadPage()[0]?->items() ?? [];
+        $proposalRows = fn (): array => array_values(array_filter($rows(), static fn (mixed $row): bool => is_array($row) && isset($row['is_lesson'])));
+        $isLegacyGaps = $request->routeIs('review.gaps.index');
 
-        return Inertia::render('brain/proposals', [
-            'proposals' => $perimeter === null ? [] : $this->withLessonLabels($perimeter, $rows),
-            'lessonQueue' => $queue === null ? null : array_diff_key($queue, ['rows' => true, 'pagination' => true]),
-            'risks' => $perimeter === null || $status !== ProposalStatusEnum::Open ? [] : $this->summaries->risks($perimeter, $rowIds),
+        return Inertia::render($isLegacyGaps ? 'brain/gaps' : 'brain/proposals', [
+            'proposals' => fn (): array => $perimeter === null || ! $shouldShowProposals ? [] : $this->withLessonLabels($perimeter, $proposalRows()),
+            'gaps' => fn (): array => $gapStatus === null ? [] : array_values(array_filter($rows(), static fn (array $row): bool => ! isset($row['is_lesson']))),
+            'hasGapLoadError' => fn (): bool => $gapStatus !== null && $loadPage()[1],
+            'isOwner' => $isOwner,
+            'lessonQueue' => fn (): ?array => ($queue = $loadQueue()) === null ? null : array_diff_key($queue, ['rows' => true, 'pagination' => true]),
+            'risks' => fn (): array => $perimeter === null || ! $shouldShowProposals || ! $hasProposalControls || $status !== ProposalStatusEnum::Open ? [] : $this->summaries->risks($perimeter, array_values(array_filter(array_column($proposalRows(), 'id'), is_string(...)))),
             'riskFilter' => $risk?->value,
-            'typeFilter' => match ($request->lessonFilter()) {
-                true => 'lesson',
-                false => 'change',
-                null => 'all',
-            },
-            'isRiskPartial' => $isRiskPartial,
-            'similarLessonCounts' => $perimeter !== null && $status === ProposalStatusEnum::Open && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
+            'reviewKind' => $kind,
+            'isRiskPartial' => fn (): bool => $loadRisk()[1],
+            'similarLessonCounts' => fn (): array => $perimeter !== null && $shouldShowProposals && $status === ProposalStatusEnum::Open && $kind !== 'proposal' && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
                 ? $this->lessonGroups->similarCounts($perimeter)
                 : [],
-            'readyLessons' => $perimeter !== null && $person instanceof User && $status === ProposalStatusEnum::Open && $request->lessonFilter() !== false && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
+            'readyLessons' => fn (): array => $perimeter !== null && $person instanceof User && $shouldShowProposals && $status === ProposalStatusEnum::Open && $kind !== 'proposal' && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
                 ? $this->readyLessons($perimeter, $person)
                 : [],
-            'leftOut' => $perimeter === null ? [] : $this->decisionSets->leftOut($perimeter, $request->session()->get(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, [])),
-            'pagination' => $queue['pagination'] ?? ['previous' => $page?->previousPageUrl(), 'next' => $page?->nextPageUrl()],
+            'leftOut' => fn (): array => $perimeter === null || ! $shouldShowProposals ? [] : $this->decisionSets->leftOut($perimeter, $request->session()->get(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, [])),
+            'pagination' => function () use ($loadPage, $loadQueue): array {
+                $page = $loadPage()[0];
+
+                return $loadQueue()['pagination'] ?? ['previous' => $page?->previousPageUrl(), 'next' => $page?->nextPageUrl()];
+            },
             'hasPerimeter' => $perimeter !== null,
-            'statusFilter' => $status->value,
+            'statusFilter' => $gapStatus->value ?? $status->value,
             'canDecide' => $perimeter !== null && $perimeter->role !== RoleEnum::Guest,
-            'nativePublishing' => $perimeter === null ? null : $policy->settings($perimeter),
-            'nativePolicyRequests' => $perimeter === null || ! $person instanceof User ? [] : $policy->policyRequests($perimeter, $person),
-            'publishingScopeId' => $perimeter?->scopeId,
+            'nativePublishing' => fn () => $perimeter === null || ! $hasProposalControls ? null : $policy->settings($perimeter),
+            'nativePolicyRequests' => fn (): array => $perimeter === null || ! $hasProposalControls || ! $person instanceof User ? [] : $policy->policyRequests($perimeter, $person),
+            'publishingScopeId' => $hasProposalControls ? $perimeter?->scopeId : null,
         ]);
+    }
+
+    /**
+     * Read the list only when Inertia asks for it. Badge-only visits resolve their own aggregate.
+     *
+     * @param  list<string>|null  $riskIds
+     * @return array{CursorPaginator<int, array<string, mixed>>|Paginator<int, covariant array<string, mixed>>|null, bool}
+     */
+    private function loadReviewPage(PerimeterData $perimeter, ProposalStatusEnum $status, ?array $riskIds, ?GapReportStatusEnum $gapStatus, bool $shouldShowProposals, string $search, ?bool $isLesson): array
+    {
+        return once(function () use ($perimeter, $status, $riskIds, $gapStatus, $shouldShowProposals, $search, $isLesson): array {
+            $visibleGapStatus = $riskIds === null ? $gapStatus : null;
+            $proposalPage = fn () => $this->proposals->listForUi($perimeter, $status, $search, $riskIds, $isLesson);
+            if ($visibleGapStatus === null) {
+                return [$shouldShowProposals ? $proposalPage() : null, false];
+            }
+
+            try {
+                $page = $shouldShowProposals
+                    ? $this->proposals->listForUi($perimeter, $status, $search, $riskIds, gapStatus: $visibleGapStatus)
+                    : $this->gapReports->listForUi($perimeter, $visibleGapStatus, $search);
+
+                return [$page, false];
+            } catch (PDOException $exception) {
+                if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)
+                    && ($exception->errorInfo[1] ?? null) !== ReviewMySqlConnection::LOST_CONNECTION_DURING_QUERY) {
+                    throw $exception;
+                }
+
+                report($exception);
+
+                return [$shouldShowProposals ? $proposalPage() : null, true];
+            }
+        });
     }
 
     /** @return array<string, mixed> */
@@ -315,13 +365,19 @@ final class ProposalsController extends Controller
         }
 
         $diff = $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter);
+        $scan = app(ProposalTextScanService::class);
         $summary = $model?->status !== ProposalStatusEnum::Open || $isLesson ? null
             : $this->summaries->describe($perimeter, collect([$model]))[$model->id] ?? null;
 
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
             'summary' => $summary,
-            'diff' => $diff === null ? null : [...$diff, 'lines' => $this->diffs->visibleLines($diff['lines'])],
+            'diff' => $diff === null ? null : [
+                ...$diff,
+                'current' => $diff['current'] === null ? null : $scan->visible($diff['current']),
+                'proposed' => $diff['proposed'] === null ? null : $scan->visible($diff['proposed']),
+                'lines' => $this->diffs->visibleLines($diff['lines']),
+            ],
             'lesson' => $isLessonWithheld ? null : $review,
             'isLessonEvidenceUnavailable' => $isLessonEvidenceUnavailable,
             'lessonRecallStatus' => $lessonRecallStatus,
@@ -416,9 +472,15 @@ final class ProposalsController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 401);
 
+        $perimeter = $this->sessions->requirePerimeter($request);
+        $shownScopeId = $request->validated('scope_id');
+        if (is_string($shownScopeId) && $shownScopeId !== $perimeter->scopeId) {
+            return back()->withErrors(['body' => __('You switched to another client or product in another tab. Copy your text, reload the page and save again.')]);
+        }
+
         try {
             $proposal = $this->propose->execute(
-                $this->sessions->requirePerimeter($request),
+                $perimeter,
                 null,
                 ProposeBrainChangeData::fromInput($request->validated()),
                 'web',

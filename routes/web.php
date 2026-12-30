@@ -5,11 +5,8 @@ declare(strict_types=1);
 use App\Enums\PermissionEnum;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Ai\AiChatController;
-use App\Http\Controllers\Ai\AiConversationController;
-use App\Http\Controllers\Ai\AiDraftController;
 use App\Http\Controllers\Ai\AiPageController;
 use App\Http\Controllers\Ai\AiStatusController;
-use App\Http\Controllers\Ai\ProposalExplanationController;
 use App\Http\Controllers\Auth\AcceptInvitationController;
 use App\Http\Controllers\Auth\SetupController;
 use App\Http\Controllers\Brain\BrainAreasController;
@@ -21,12 +18,14 @@ use App\Http\Controllers\Brain\ClientLogoController;
 use App\Http\Controllers\Brain\ClientProductFormController;
 use App\Http\Controllers\Brain\ClientProductsController;
 use App\Http\Controllers\Brain\ClientsController;
+use App\Http\Controllers\Brain\DocumentUploadController;
 use App\Http\Controllers\Brain\EndAgentLessonController;
 use App\Http\Controllers\Brain\ExplorerController;
 use App\Http\Controllers\Brain\GapsController;
 use App\Http\Controllers\Brain\GraphController;
 use App\Http\Controllers\Brain\GraphPreviewController;
 use App\Http\Controllers\Brain\LegacyBrainRedirectController;
+use App\Http\Controllers\Brain\MarkdownPreviewController;
 use App\Http\Controllers\Brain\MoveSourceController;
 use App\Http\Controllers\Brain\NativePublishingAreasController;
 use App\Http\Controllers\Brain\NativePublishingRuleController;
@@ -34,6 +33,7 @@ use App\Http\Controllers\Brain\NativeSourcePolicyController;
 use App\Http\Controllers\Brain\OnboardSourceController;
 use App\Http\Controllers\Brain\ProposalsController;
 use App\Http\Controllers\Brain\ReconnectSourceController;
+use App\Http\Controllers\Brain\ResolvedActionCheckController;
 use App\Http\Controllers\Brain\ResolvedController;
 use App\Http\Controllers\Brain\ReviewDecisionsController;
 use App\Http\Controllers\Brain\ScopeSwitcherController;
@@ -133,13 +133,20 @@ Route::middleware(['auth', 'verified'])->whereUuid([
         ->name('graph.preview');
     Route::get('brain-assets/{item}', BrainAssetController::class)->name('brain.assets.show');
     Route::get('resolved', ResolvedController::class)->name('resolved');
+    Route::post('resolved/check', ResolvedActionCheckController::class)
+        ->middleware('throttle:30,1')
+        ->name('resolved.check');
     Route::get('tables', [TablesController::class, 'index'])->name('tables.index');
     Route::get('tables/{item}/{table}', [TablesController::class, 'show'])->name('tables.show');
 
     // What waits for a person: proposed changes and reported gaps.
-    Route::redirect('review', 'review/proposals')->name('review.index');
+    Route::get('review', fn (Request $request) => to_route('review.proposals.index', $request->query()))->name('review.index');
     Route::get('review/proposals', [ProposalsController::class, 'index'])->name('review.proposals.index');
     Route::post('review/proposals', [ProposalsController::class, 'store'])->name('review.proposals.store');
+    Route::post('review/proposals/documents', DocumentUploadController::class)
+        ->middleware('throttle:20,1')->name('review.proposals.documents.store');
+    Route::post('review/proposals/preview', MarkdownPreviewController::class)
+        ->middleware('throttle:60,1')->name('review.proposals.preview');
     Route::get('review/proposals/publishing/areas', NativePublishingAreasController::class)->name('review.proposals.publishing.areas');
     Route::patch('review/proposals/publishing', NativePublishingRuleController::class)->name('review.proposals.publishing.update');
     Route::patch('review/proposals/native-source-policy', NativeSourcePolicyController::class)
@@ -157,7 +164,7 @@ Route::middleware(['auth', 'verified'])->whereUuid([
     Route::post('review/decisions/{decisionSet}/cancel', [ReviewDecisionsController::class, 'cancel'])->name('review.decisions.cancel');
     Route::post('review/proposals/{proposal}/lesson-ending', EndAgentLessonController::class)
         ->middleware('throttle:sensitive-action')->name('review.proposals.lesson.end');
-    Route::get('review/gaps', [GapsController::class, 'index'])->name('review.gaps.index');
+    Route::get('review/gaps', [ProposalsController::class, 'index'])->name('review.gaps.index');
     Route::delete('review/gaps/{gap}', [GapsController::class, 'destroy'])->name('review.gaps.destroy');
 
     // Brain settings: the repositories the brain reads and the API keys agents use.
@@ -250,10 +257,5 @@ Route::middleware(['auth', 'verified', 'permission:'.PermissionEnum::CanUseAi->v
 
         Route::middleware(EnsureAiAssistantEnabledMiddleware::class)->group(function (): void {
             Route::post('chat', AiChatController::class)->middleware('throttle:20,1')->name('chat');
-            Route::post('drafts', AiDraftController::class)->middleware('throttle:20,1')->name('drafts');
-            Route::post('proposals/{proposal}/explanation', ProposalExplanationController::class)->whereUuid('proposal')->middleware('throttle:20,1')->name('proposals.explanation');
-            Route::get('conversations', [AiConversationController::class, 'index'])->name('conversations.index');
-            Route::get('conversations/{conversation}', [AiConversationController::class, 'show'])->whereUuid('conversation')->name('conversations.show');
-            Route::delete('conversations/{conversation}', [AiConversationController::class, 'destroy'])->whereUuid('conversation')->name('conversations.destroy');
         });
     });

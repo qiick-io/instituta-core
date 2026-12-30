@@ -74,6 +74,7 @@ final class InstitutaEvalsCommand extends Command
         $results = $runner->run($dataset, $fixture, $this->warn(...));
         $retrieval = $assessment->retrievalTotals($results);
         $regressions = $assessment->regressions($retrieval, $baseline['retrieval']);
+        array_push($regressions, ...$assessment->checkTargetMisses($retrieval));
         $contextTokens = array_column($results, 'context_tokens');
         sort($contextTokens);
         $count = count($contextTokens);
@@ -138,9 +139,19 @@ final class InstitutaEvalsCommand extends Command
             '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
         ];
         foreach ($report['retrieval'] as $tool => $metrics) {
+            if ($tool === 'check') {
+                continue;
+            }
+
             $lines[] = sprintf('| `instituta_%s` | %.6f | %.6f | %.6f | %.6f | %.6f | %.6f | %.6f |',
                 $tool, $metrics['mrr'], $metrics['recall@1'], $metrics['recall@5'], $metrics['recall@10'],
                 $metrics['ndcg@1'], $metrics['ndcg@5'], $metrics['ndcg@10']);
+        }
+
+        if (isset($report['retrieval']['check'])) {
+            $lines[] = '';
+            $lines[] = sprintf('`instituta_check`: right guidance among the matches %.6f, needs_person without a rule %.6f.',
+                $report['retrieval']['check']['guidance@5'] ?? 0.0, $report['retrieval']['check']['needs_person'] ?? 0.0);
         }
 
         $lines[] = '';

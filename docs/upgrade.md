@@ -14,9 +14,49 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## First-owner settings
+
+Take a pre-upgrade database snapshot and stop the previous build's web and queue workers before running the normal upgrade. The migration converts the old `setup.first_owner` closure marker and keeps pending setup links and setting history. Unexpected non-null scalar values other than `true` at the retired value version are preserved for inspection. `settings:verify` flags those rows. Check the original backup before correcting the setting.
+
+For an original version-2 settings export from before this upgrade, use `php artisan instituta:settings-import <file> --dry-run` to validate it. Run the same command without `--dry-run` to restore to an empty settings table. It converts the first-owner row in a private temporary copy and preserves the original export. For archives over 4 MiB, older archive formats, or edited exports that cannot be converted, restore with the exporting build on an isolated instance, run the upgrade there, then export again. Use `settings:import` for the newly exported archive.
+
+### Rolling back first-owner settings
+
+If the installation has no user rows, the previous build treats `{"is_closed":true}` as open setup. Keep traffic paused and restore the pre-upgrade snapshot before starting that build on such an installation. Follow the [rollback runbook](runbooks/deploy.md#rollback).
+
 ## Expired OAuth tokens
 
 A new daily task, `instituta:prune-oauth-tokens`, deletes the OAuth tokens and authorization codes of AI clients 30 days after they expire. Nothing deleted them before, so **the first run after the upgrade (00:00 UTC by default) deletes the whole backlog**. It deletes 500 rows at a time and commits each batch, and an interrupted run continues the next day. To see how many rows will go, run `php artisan instituta:prune-oauth-tokens --dry-run` first. Connected AI clients stay connected. Only a database backup brings the rows back.
+
+## Audit 1.0.0-rc.16
+
+This release includes the rc.14 fix for GHSA-c6mc-4387-6jgj. Upgrade promptly.
+
+1. Stop the scheduler during the deploy so `audit:seal` and the daily purge do not run while the migration does. Keep every key that sealed retained entries in `APP_KEY`, `APP_PREVIOUS_KEYS` or `AUDIT_CHAIN_PREVIOUS_KEYS`.
+2. `instituta:upgrade` runs an additive migration. It adds `activity_log.retention_digest` and the `audit_chain_evidence` table, then signs the legal holds of sealed entries and records a checkpoint for each chain in one transaction. If the backfill fails, nothing is recorded and the next run starts again. If the backfill committed but the migration was not marked as run, the next run checks the existing evidence the same way `audit:verify` does and finishes without changes. If that check fails, it stops and lists the findings: run `php artisan audit:verify --json` and investigate before migrating again. Database backups include the new table.
+3. `instituta:upgrade` then runs `audit:verify`. It aborts on a break. If the only findings are historical gaps awaiting attribution and review (missing seal positions that no retention receipt explains, recorded by the migration), the upgrade finishes and prints each gap with the review step below, also when it continued in a fresh process because the configuration was cached. It includes one acknowledgement call per chain with an empty reason for you to fill in. Until the review is recorded, `php artisan audit:verify --json` lists the gaps under `reviews` and exits 1, and the daily purge skips those chains.
+4. Attribute each listed range with the backups, exports or purge records from before the upgrade, and review it. Then record one acknowledgement per chain from trusted maintenance code, for example in `php artisan tinker`, with a non-blank reason and the stored user who did the review. Use `null` for the instance chain, and pass the `first_position` values of the report you reviewed:
+
+   ```php
+   use App\Models\User;
+   use Qiick\Audit\Audit;
+
+   // Write what you compared and what you found between the quotes. The package refuses an empty reason.
+   Audit::acknowledgeHistoricalGaps(null, [1], '', User::query()->where('email', 'reviewer@example.com')->firstOrFail());
+   ```
+
+   Run `php artisan audit:verify --json` again: it must pass. A break that you have preserved and investigated is acknowledged with `Audit::acknowledgeHistoricalBreak()`. [Audit upgrade guide](https://github.com/qiick-io/laravel-audit/blob/v1.0.0-rc.16/UPGRADING.md#from-100-rc15-to-100-rc16)
+5. Place new legal holds with `Audit::placeLegalHold()`, never by writing `retain_until` directly. Instituta itself does not write holds.
+
+The daily purge now skips a chain with a recorded break or an unreviewed historical gap, and keeps purging the others. Settings then shows the last purge as failed, and the job reports the skipped chains in the application log.
+
+## Package security releases of 27 December
+
+These releases fix GHSA-7rvv-w5rp-w6m2 (Access), GHSA-h4cv-jrq6-fh72 (MCP OAuth) and GHSA-m74w-v24f-9vjr (Outbound). Upgrade promptly.
+
+- **Outbound.** Pause the queue workers during the upgrade. `instituta:upgrade` runs the new additive migration, which adds the `webhook_encryption_conversions` table and records the conversion that the rc.6 cutover already finished. Instituta sends no outbound webhooks and sets no per-call HTTP deadlines, so the package's new `proc_open` requirement does not apply. [Outbound upgrade guide](https://github.com/qiick-io/laravel-outbound/blob/v1.0.0-rc.7/UPGRADING.md#to-100-rc7)
+- **MCP OAuth.** Instituta has no screen for blocking redirect hosts. If you blocked hosts in the package's tables some other way, block each one again after the upgrade so the current policy applies to existing clients. [MCP OAuth upgrade guide](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.11/UPGRADING.md#100-rc11)
+- **Access.** No schema change. `permission.teams` is already a boolean. Rebuild the configuration cache and restart long-lived workers. [Access upgrade guide](https://github.com/qiick-io/laravel-access/blob/v1.0.0-rc.10/UPGRADING.md#from-100-rc9-to-100-rc10)
 
 ## Package release candidates of 26 December
 
@@ -83,7 +123,7 @@ Run the normal upgrade. It adds columns to `contract_calls` and creates the dail
 
 Run `php artisan migrate`. It adds `brain_areas`, which holds the display names of areas, and `mcp_admin_changes`, which holds retry records. No existing key or connected app receives `admin:write`. Create a new key, or connect the app again, and choose it there.
 
-The migration also extends the decision set tables for [changes that a person confirms](CONTRACTS.md#3137-instituta_admin_prepare). Keep the scheduler running: every minute it deletes the details of prepared changes that expired. A key with `admin:write` can prepare invitations, role changes and shorter retention, and only its creator can confirm them.
+The migration also extends the decision set tables for [changes that a person confirms](CONTRACTS.md#3137-instituta_admin_prepare). Keep the scheduler running so it can clear expired change details every minute. On MySQL and MariaDB, it retries locked entries on its next run. A key with `admin:write` can prepare invitations, role changes and shorter retention, and only its creator can confirm them.
 
 ## Brain value dashboard
 
@@ -91,11 +131,13 @@ Run `php artisan migrate`. It adds `brain_client_type_groups` and one index each
 
 ## Hourly lesson intake
 
-Take a database snapshot before running the normal upgrade. The migration creates the per-key bucket table. The three daily-limit settings and their inherited overrides remain stored and stop applying. Organisation owners can set the hourly rate and burst in **Settings → Brain → Agent lessons**. With no explicit setting the defaults are 30 per hour and a burst of 10.
+Take a database snapshot before running the normal upgrade. The migration creates the per-key bucket table. The three retired daily-limit settings stay stored and declared, so `settings:verify` passes and a rollback to the previous release keeps their values. They no longer apply. Organisation owners can set the hourly rate and burst in **Settings → Brain → Agent lessons**. With no explicit setting the defaults are 30 per hour and a burst of 10.
 
 ## Agent lesson recall
 
-Run the normal upgrade, then run `php artisan instituta:backfill-account-erasure` to remove lesson records linked to accounts already erased. Reviewers can read retained older lessons in **Review → Proposals**. An approval from before pinned evidence was required is ineligible for recall. Submit a fresh draft with current task records to replace it. Recall is [on by default](#agent-lessons-on-by-default). Use `php artisan instituta:lesson-recall <product-uuid> off` to stop it for a product. For an activity-scoped pilot key, set `--lesson-activity` when issuing a product credential through `instituta:key:create`.
+Run the normal upgrade, then run `php artisan instituta:backfill-account-erasure` to remove lesson records linked to accounts already erased. Reviewers can read retained older lessons in **Review → Lessons**. An approval from before pinned evidence was required is ineligible for recall. Submit a fresh draft with current task records to replace it. Recall is [on by default](#agent-lessons-on-by-default). Use `php artisan instituta:lesson-recall <product-uuid> off` to stop it for a product. For an activity-scoped pilot key, set `--lesson-activity` when issuing a product credential through `instituta:key:create`.
+
+The normal upgrade adds product and activity defaults to context sessions. A session opened before the upgrade can reuse its selectors from the opening context audit record when that record is available.
 
 The proposal review page shows the current recall status. If a rule the lesson depends on changed, suspend the lesson and then approve and resume after checking the current evidence and policy. Expired lessons or lessons with changed evidence need a fresh draft. Existing signed approvals remain valid through application key rotation while their signing key is listed in `APP_PREVIOUS_KEYS`.
 
@@ -275,9 +317,13 @@ If MCP requests fail on Laravel Cloud or a Cloudflare-fronted host with HTTP 403
 
 The upgrade marks older web drafts from their submission audit, so a reviewer can still decide them after that audit expires. If a draft had no audit left at the time of the upgrade, submit a new draft in the web editor.
 
+## Assistant: AI draft and AI explanation removed
+
+**Draft with AI** in the propose drawer and **Explain with AI** on a proposal are gone, with their `POST /ai/drafts` and `POST /ai/proposals/{proposal}/explanation` endpoints and `AI_DRAFTS_MAX_TOKENS`. Write proposals in the drawer or with your own agent over MCP. The in-app assistant stays: it only answers questions with read tools and lists under each answer the sources its tools returned, linked to the brain. It is available only when `AI_ASSISTANT_PROVIDER` names a provider with its URL or key in the instance configuration **and** the switch under **Settings → AI → Models** is on. `AI_ASSISTANT_PROVIDER` no longer defaults to `openai-compatible`: set it explicitly if you use the assistant, for example `AI_ASSISTANT_PROVIDER=openai-compatible` with an explicit `OPENAI_COMPATIBLE_URL` for the local endpoint. The switch keeps its value. The assistant no longer keeps a history: each question is answered on its own, the page shows the questions and answers of the current page view only, and the conversation list, reopening, continuing and deleting chats (`GET /ai/conversations`, `GET` and `DELETE /ai/conversations/{conversation}`, and `conversation_id` on `POST /ai/chat`) are gone. OpenAI and Azure OpenAI requests always send `store: false`; remove `OPENAI_STORE` and `AZURE_OPENAI_STORE` from `.env`. Chats stored by earlier releases are not deleted and need no migration: they stay in the personal export and are removed by erasure, user deletion and `AI_CONVERSATIONS_RETENTION_DAYS` as before. Remove `AI_DRAFTS_MAX_TOKENS` from `.env` if you set it.
+
 ## In-app assistant and security headers
 
-`AI_ASSISTANT_ENABLED` is retired. The assistant is now the audited **Turn on the in-app assistant** switch under **Settings → AI → Models**, off on every install until an administrator turns it on, so an install that set the variable to `true` turns it on again there. `SECURITY_HEADERS_ENABLED` is retired too: the browser defence headers are always on, and their values stay tunable with `SECURITY_X_FRAME_OPTIONS`, `SECURITY_REFERRER_POLICY`, `SECURITY_PERMISSIONS_POLICY` and `SECURITY_CSP`. Remove both variables from `.env` after upgrading.
+`AI_ASSISTANT_ENABLED` is retired. The assistant is now the audited **Turn on the in-app assistant** switch under **Settings → AI → Models**, off on every install until an administrator turns it on, so an install that set the variable to `true` turns it on again there. It also needs a provider in `AI_ASSISTANT_PROVIDER` (see [above](#assistant-ai-draft-and-ai-explanation-removed)). `SECURITY_HEADERS_ENABLED` is retired too: the browser defence headers are always on, and their values stay tunable with `SECURITY_X_FRAME_OPTIONS`, `SECURITY_REFERRER_POLICY`, `SECURITY_PERMISSIONS_POLICY` and `SECURITY_CSP`. Remove both variables from `.env` after upgrading.
 
 ## Source ownership
 

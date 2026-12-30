@@ -9,8 +9,8 @@ use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
 use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
 use Laravel\Fortify\Fortify;
 use PragmaRX\Google2FA\Google2FA;
-use Qiick\Access\StepUp\StepUpStateService;
-use Qiick\Access\StepUp\StepUpStoreService;
+use Qiick\Access\Enums\StepUpMethodEnum;
+use Qiick\Access\Testing\StepUpFixtureService;
 
 const LOCKED_AUTHENTICATOR_FAILURES = 100;
 
@@ -72,18 +72,17 @@ it('clears the TOTP lockout only after verified enrollment commits', function ()
         ->and($failures())->toBe([LOCKED_AUTHENTICATOR_FAILURES, null]);
 });
 
-/** @return Closure(): array{mixed, mixed} */
+/** @return Closure(): array{?int, ?int} */
 function seedLockedStepUpAuthenticators(User $user): Closure
 {
-    $store = app(StepUpStoreService::class);
-    $userId = (string) $user->id;
-    $store->write($userId, function (StepUpStateService $state): void {
-        $state->put('factor:password', LOCKED_AUTHENTICATOR_FAILURES);
-        $state->put('factor:totp', LOCKED_AUTHENTICATOR_FAILURES);
-    });
+    // Load persisted lockouts without repeating the failed confirmations that produced them.
+    $accountId = (string) $user->getAuthIdentifier();
+    $fixtures = app(StepUpFixtureService::class);
+    $fixtures->seedAuthenticatorFailures($accountId, StepUpMethodEnum::Password, LOCKED_AUTHENTICATOR_FAILURES);
+    $fixtures->seedAuthenticatorFailures($accountId, StepUpMethodEnum::Totp, LOCKED_AUTHENTICATOR_FAILURES);
 
-    return fn (): array => $store->write($userId, fn (StepUpStateService $state): array => [
-        $state->get('factor:password'),
-        $state->get('factor:totp'),
-    ]);
+    return static fn (): array => [
+        $fixtures->authenticatorFailures($accountId, StepUpMethodEnum::Password),
+        $fixtures->authenticatorFailures($accountId, StepUpMethodEnum::Totp),
+    ];
 }

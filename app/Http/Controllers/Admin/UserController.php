@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Admin;
 use App\Actions\CreateUserAction;
 use App\Actions\DeleteUserAction;
 use App\Actions\UpdateUserAction;
+use App\Database\StablePaginationScope;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ListQueryRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
@@ -73,7 +74,7 @@ class UserController extends Controller
         }
 
         return UserResource::collection($query
-            ->orderByDesc('id')
+            ->tap(new StablePaginationScope($direction))
             ->paginate($request->perPage())
             ->withQueryString());
     }

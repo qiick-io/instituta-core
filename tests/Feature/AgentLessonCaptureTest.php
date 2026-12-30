@@ -624,16 +624,32 @@ it('measures lesson recall precision and recall on labelled tasks without activi
         ->and($correctCases / count($dataset['tasks']))->toBeGreaterThanOrEqual(0.8);
 });
 
-it('puts the lesson of the described step before the lesson of the task', function (): void {
+it('matches only the described step when a focus is present', function (): void {
     $task = approveLessonForRecall(['situation' => 'Adopting a package release that widens a database column on MySQL.']);
     $step = approveLessonForRecall(['situation' => 'Rendered parity text differs after a new tool.']);
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
     $call = ['q' => 'Adopt the release that widens the database columns', 'lesson_focus' => 'Parity check failed on rendered text'];
 
-    // Both have one issuer, so one call delivers one of them and the next call the other.
     $session = lessonContext($call)->assertJsonCount(1, 'result.structuredContent.lessons')
         ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $step->id)->json('result.structuredContent.session');
-    lessonContext([...$call, 'session' => $session])->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $task->id);
+    lessonContext([...$call, 'session' => $session])->assertJsonPath('result.structuredContent.lessons', []);
+    lessonContext(['q' => $call['q'], 'session' => $session])->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $task->id);
+});
+
+it('delivers up to three relevant lessons from the same submitter and issuer', function (): void {
+    $first = approveLessonForRecall(['situation' => 'CI lint reported a formatter mismatch.']);
+    $second = approveLessonForRecall(['situation' => 'CI lint missed namespace formatting in controller methods.']);
+    $third = approveLessonForRecall(['situation' => 'CI lint found fixture indentation after renaming a class.']);
+    $fourth = approveLessonForRecall(['situation' => 'CI lint detected invalid spacing around variable declarations.']);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $call = ['q' => 'Investigate the formatter mismatch', 'lesson_focus' => 'CI lint', 'budget' => 8000];
+
+    $session = lessonContext($call)->assertJsonCount(3, 'result.structuredContent.lessons')
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $first->id)
+        ->assertJsonPath('result.structuredContent.lessons.1.lesson_id', $second->id)
+        ->assertJsonPath('result.structuredContent.lessons.2.lesson_id', $third->id)->json('result.structuredContent.session');
+    lessonContext([...$call, 'session' => $session])->assertJsonCount(1, 'result.structuredContent.lessons')
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $fourth->id);
 });
 
 it('recalls exact quoted evidence on demand and records each session delivery once', function (): void {
@@ -947,7 +963,7 @@ it('requires approval and enforces the credential filters and live recall lifecy
     lessonContext($task + ['activity_type' => 'support'], lessonKey(activity: 'coding'))->assertJsonPath('result.structuredContent.lessons', [])
         ->assertJsonPath('result.structuredContent.lessons_reason', 'not_permitted');
     lessonContext($task + ['activity_type' => 'writing'])->assertJsonPath('result.structuredContent.lessons', [])
-        ->assertJsonPath('result.structuredContent.lessons_reason', 'none_matched');
+        ->assertJsonPath('result.structuredContent.lessons_reason', 'activity_filtered');
     lessonContext($task, lessonKey(paths: ['unrelated']))->assertJsonPath('result.structuredContent.lessons', [])
         ->assertJsonPath('result.structuredContent.lessons_reason', 'not_permitted');
     lessonContext($task + ['area' => 'legal'])->assertJsonPath('result.structuredContent.lessons', []);

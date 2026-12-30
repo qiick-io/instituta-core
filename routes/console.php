@@ -6,7 +6,9 @@ use App\Actions\EraseActivityAction;
 use App\Actions\ForgetAdminChangeDetailsAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\PurgeActivityAction;
+use App\Actions\UploadNativeDocumentAction;
 use App\Actions\WithdrawUnsupportedGapDraftsAction;
+use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\ReviewDecisionSet;
 use App\Services\InstanceHealthService;
 use Illuminate\Foundation\Inspiring;
@@ -23,10 +25,14 @@ Schedule::call(fn () => app(PurgeActivityAction::class)->execute())->dailyAt('03
 Schedule::call(fn () => app(EraseActivityAction::class)->resume())->hourly()->name('activity:resume-erasures')->onOneServer();
 Schedule::command('instituta:prune-client-exports')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-notifications')->daily();
+Schedule::call(fn () => app(UploadNativeDocumentAction::class)->pruneDeliveries())->daily()->name('uploads:prune-deliveries')->onOneServer();
 Schedule::command('model:prune', ['--model' => [ReviewDecisionSet::class]])->daily()->onOneServer()->withoutOverlapping();
+Schedule::call(ProcessReviewDecisionsJob::resumeInterrupted(...))->everyMinute()->name('review:resume-decisions')->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:roll-up-brain-stats')->hourly()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-brain-stats')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-oauth-tokens')->daily()->onOneServer()->withoutOverlapping();
+// failed_jobs keeps encrypted contract-audit replay payloads until retry or this prune.
+Schedule::command('queue:prune-failed', ['--hours' => 168])->daily()->name('queue:prune-failed')->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:notify-expiring-keys')->daily();
 Schedule::command('instituta:notify-expiring-git-credentials')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:sync-due')->everyMinute()->withoutOverlapping();

@@ -50,7 +50,7 @@ enum PermissionEnum: string
 
     case CanMoveSources = 'can-move-sources';
 
-    /** The in-app assistant: ask the brain and draft proposals (#203). */
+    /** The in-app assistant: ask the brain, read-only, with sources (#203). */
     case CanUseAi = 'can-use-ai';
 
     /**

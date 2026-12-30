@@ -1,6 +1,6 @@
 {
-    "$comment": "qiick standards pack: https://github.com/qiick-io/app-ui/tree/6581f88c73b9eb1cde5828dac799cb6336471a43/standards. Sync: node <app-ui>/scripts/sync-standards.mjs --target .",
-    "ref": "6581f88c73b9eb1cde5828dac799cb6336471a43",
+    "$comment": "qiick standards pack: https://github.com/qiick-io/app-ui/tree/f91f20d4263007023cc6ec4a4f297842d0e473af/standards. Sync: node <app-ui>/scripts/sync-standards.mjs --target .",
+    "ref": "f91f20d4263007023cc6ec4a4f297842d0e473af",
     "uiPreset": "Teal",
     "php": true,
     "frontendRoots": ["resources/js"],
@@ -588,7 +588,6 @@
         "hasUserIdentities": false
     },
     "divergences": {
-        "roles-page": "Instituta already ships Roles and Permissions as settings/roles.tsx and settings/permissions.tsx under the Access group; the shared @qiick/roles-page item is not adopted yet.",
         "C2": {
             "reason": "principals is the membership table (unique org+user); there is no separate membership table. Note: principals.organisation_id is NOT NULL while the decision says nullable (orchestrator is asking Luca).",
             "decision": "knowledge/decisions/2026-11-19-fleet-core-schema",
@@ -630,9 +629,9 @@
             "review_by": "2027-01-19"
         },
         "C34": {
-            "reason": "Keep the existing SDK migration intact and upgrade already migrated assistant context tables with one additive JSON column. FoldedCreateMigrationsTest allows this migration by exact filename.",
-            "decision": "https://github.com/qiick-io/instituta-core/pull/463",
-            "review_by": "2027-01-19"
+            "reason": "Production holds real data and is never reset, so migrations are never edited in place from 2026-12-27, before 1.0 too. The additive migrations on develop stay additive and are not folded into create_. FoldedCreateMigrationsTest allows each of them by exact filename. Rule: knowledge/rules/migrations/instituta-production-additive. See docs/convention-exceptions.md.",
+            "decision": "knowledge/decisions/2026-12-27-instituta-1-0-scope",
+            "review_by": "2027-04-30"
         },
         "org-switcher": "Instituta switches organisation, company and product perimeter through the header ScopeSwitcher (brain session perimeter), a superset of the sidebar organisation switcher. Keep ScopeSwitcher; do not mount @qiick/org-switcher."
     },

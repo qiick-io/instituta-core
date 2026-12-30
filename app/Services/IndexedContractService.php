@@ -11,6 +11,7 @@ use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Brain\Scanners\HiddenMarkupScanner;
 use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
 use App\Data\AgentLessonRecallData;
@@ -101,6 +102,9 @@ final class IndexedContractService
 
     /** Leave room for sections. The rules past the limit are listed as omitted. */
     private const int CONTEXT_RULE_LIMIT = 5;
+
+    /** Internal pack key with the governing items that matched the task strictly. Removed before it leaves the server. */
+    public const string ACTION_CHECK_MATCHES = '_strict_matches';
 
     private const string RULE_CANDIDATE_SQL = 'trust_level = ? and severity is not null and (area = ? or type = ?)';
 
@@ -360,6 +364,8 @@ final class IndexedContractService
         ?int $embeddingTimeoutSeconds = null,
         ?AgentLessonRecallData $lessonRecall = null,
         int $reservedTokens = 0,
+        bool $isActionCheck = false,
+        ?string $productInferenceText = null,
     ): array {
         $budget = max(self::CONTEXT_MIN_BUDGET, min(self::CONTEXT_MAX_BUDGET, $budget));
         $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
@@ -372,17 +378,17 @@ final class IndexedContractService
         $reservedTokens += self::CONTEXT_ENVELOPE_TOKENS;
         if ($lessonRecall !== null) {
             // An empty list and its longest reason join the pack after it is fitted too.
-            $reservedTokens += self::responseTokens(['lessons' => [], 'lessons_reason' => AgentLessonRecallReasonEnum::ProductRequired->value]);
+            $reservedTokens += self::responseTokens(['lessons' => [], 'lessons_reason' => AgentLessonRecallReasonEnum::ActivityFiltered->value]);
         }
         $lessonTokens = $lessonRecall !== null && $lessonPerimeter?->scopeType === ScopeTypeEnum::Product ? AgentLessonRecallService::maximumTokens($budget) : 0;
         $lessonRoom = static fn (array $pack): int => min($lessonTokens, $budget - $reservedTokens - self::responseTokens($pack));
-        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom): array {
+        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom, $isActionCheck, $productInferenceText): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $read->freeze === null) {
                 $vault = $this->snapshots()->latest($perimeter);
             }
 
-            [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens);
+            [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens, $isActionCheck, $productInferenceText);
             $session = $vault !== null && $snapshot?->id === $vault->id ? $suppliedSession : null;
             $lessons = match (true) {
                 $lessonRecall === null => [],
@@ -393,18 +399,27 @@ final class IndexedContractService
             return [$payload, $vault, $session, $lessons, $usage];
         }, $embeddingTimeoutSeconds);
 
+        if ($lessons === AgentLessonRecallReasonEnum::NonePublished && ($lessonPerimeter === null || ! $recall->canDiscloseEmptyPublication($lessonPerimeter))) {
+            $lessons = AgentLessonRecallReasonEnum::NoneMatched;
+        }
         $remainingLessonTokens = $lessonRoom($payload);
+        $activity = $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity;
         if ($vault !== null) {
             $payload['snapshot'] = $vault->label;
-            $session = $apiKey === null ? null : ($session ?? $this->snapshots()->mint($perimeter, $apiKey, $vault));
+            $shouldRememberContext = $lessonRecall !== null && ! $isActionCheck;
+            $session = $apiKey === null ? null : ($session ?? $this->snapshots()->mint(
+                $perimeter, $apiKey, $vault,
+                contextProductId: $shouldRememberContext ? $usage->targetProductId : null,
+                contextActivity: $shouldRememberContext ? $activity : null,
+            ));
             $payload['session'] = $session;
         }
 
         // A quota refusal must come before a lesson is claimed as delivered.
         $this->audit->recordRead(
-            'instituta_context', $perimeter, $apiKey, array_keys($usage->sections ?? []), $payload['token_estimate'],
+            $isActionCheck ? 'instituta_check' : 'instituta_context', $perimeter, $apiKey, array_keys($usage->sections ?? []), $payload['token_estimate'],
             $usage->forTask(
-                $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity,
+                $activity,
                 $session,
                 // A freeze or a newer snapshot can replace the supplied session.
                 isTaskStart: $suppliedSession === null || $session !== $suppliedSession,
@@ -440,6 +455,8 @@ final class IndexedContractService
         VaultReadData $read,
         ?QueryEmbeddingData $embedding,
         int $reservedTokens,
+        bool $isActionCheck = false,
+        ?string $productInferenceText = null,
     ): array {
         $tokensUsed = 0;
         $resolvedVisibilities = [];
@@ -480,15 +497,21 @@ final class IndexedContractService
         };
 
         $visibleProduct = $productId === null ? null : $this->visibleProduct($perimeter, $productId);
-        $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct);
+        // On the live MySQL path both queries start with the same unmaterialized perimeter.
+        // Share that SQL before applying their different search and policy filters.
+        $allowedLiveItems = $visibleProduct !== null && $read->usesLiveIndex() && app(MysqlKeywordIndexService::class)->canSearchLive()
+            ? Item::query()->withinPerimeter($perimeter) : null;
+        $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct, allowedLiveItems: $allowedLiveItems);
         $productEntries = $visibleProduct !== null
-            ? ($this->resolvedEntries($perimeter, $visibleProduct->id, $area, false, $read, visibleProduct: $visibleProduct) ?? [])
+            ? ($this->resolvedEntries($perimeter, $visibleProduct->id, $area, false, $read, visibleProduct: $visibleProduct, allowedLiveItems: $allowedLiveItems) ?? [])
             : [];
         $policyRanking = $productId === null
-            ? $this->namedProductRanking($perimeter, $q, $items, $read)
+            // An action check matches filtered text, but a product name in the original text still selects its policy.
+            ? $this->namedProductRanking($perimeter, $productInferenceText ?? $q, $items, $read)
             : $this->policyRanking($productId, $productEntries);
         ['mode' => $modeUsed, 'results' => $hits, 'rules' => $ruleHits] = $this->searchFor(
-            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking, shouldRankRules: true,
+            // An action check matches by keyword only: a semantic hit has no absolute floor and would count as guidance.
+            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking, shouldRankRules: true,
         );
         $inheritedMatches = [];
         foreach ([...$hits, ...$ruleHits] as $hit) {
@@ -607,11 +630,13 @@ final class IndexedContractService
             $oneLiner = [
                 'resolution_key' => $productEntry['resolution_key'],
                 'title' => $productEntry['title'],
+                ...(($productEntry['resolution_conflict'] ?? false) ? ['resolution_conflict' => true] : []),
                 'summary' => $productEntry['summary'],
                 'status' => $productEntry['status'],
                 'policy_scope' => $productEntry['policy_scope'],
                 'overridden_for_product' => $productEntry['overridden_for_product'],
                 'trust' => $productEntry['trust'],
+                'authority' => $productEntry['authority'],
                 'citation' => $productEntry['citation'],
             ];
             $cost = TokenEstimator::forText((string) json_encode($oneLiner));
@@ -684,25 +709,40 @@ final class IndexedContractService
             }
 
             $trust = $this->trust($item);
+            $markdown = $section->markdown ?? $section->body;
             $sections[] = [
                 'item' => $item->id,
                 'stable_key' => $item->stable_key,
                 'title' => $item->title,
                 'anchor' => $section->anchor,
                 'heading' => $section->heading,
-                'markdown' => $section->markdown ?? $section->body,
+                'markdown' => $markdown,
                 'trust' => $trust,
                 'type' => $hit['type'],
                 'area' => $hit['area'],
                 'product_id' => $hit['product_id'],
                 'policy_scope' => $hit['policy_scope'],
                 'overridden_for_product' => $hit['overridden_for_product'],
-                'authority' => $trust === TrustLevelEnum::Authoritative->value ? $hit['authority'] : 'evidence',
+                'authority' => $trust === TrustLevelEnum::Authoritative->value && ! HiddenMarkupScanner::hasHiddenMarkup($markdown) ? $hit['authority'] : 'evidence',
                 'status' => $hit['status'],
                 'superseded_by' => $hit['superseded_by'],
                 'token_estimate' => $section->token_estimate,
+                ...(($hit['resolution_conflict'] ?? false) ? ['resolution_conflict' => true] : []),
                 'citation' => $item->citation($section->anchor),
             ];
+        }
+
+        $revisionIds = array_values(array_unique(array_filter(array_map(
+            static fn (array $section): ?string => $section['citation']['revision_id'] ?? null,
+            $sections,
+        ))));
+        if ($revisionIds !== [] && $hitItems->first() !== null) {
+            $provenance = app(NativePublicationProvenanceService::class)->forRevisions($hitItems->first()->organisation_id, $revisionIds);
+            foreach ($sections as $index => $section) {
+                if (($provenance[$section['citation']['revision_id'] ?? ''] ?? null) === 'agent_unreviewed') {
+                    $sections[$index]['origin'] = 'agent_unreviewed';
+                }
+            }
         }
 
         $freeze = $this->freezeMeta($read->freeze);
@@ -763,7 +803,8 @@ final class IndexedContractService
             omittedItemIds: array_keys($omittedItemIds),
         );
 
-        return [$response(), $usage];
+        // An action check counts a governing decision only when it matches as strictly as a rule (ADR 0028).
+        return [$isActionCheck ? [...$response(), self::ACTION_CHECK_MATCHES => array_keys($ruleScores)] : $response(), $usage];
     }
 
     /**
@@ -879,7 +920,9 @@ final class IndexedContractService
         $claimedKeys = [];
         $snapshots = $this->snapshots();
 
-        foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $record) {
+        // The ranked hit lists already bound these IDs. One statement can authorize and load
+        // the candidates without walking the revision cursor and fetching its bodies separately.
+        foreach ($items->get() as $record) {
             $item = $snapshots->itemMetadata($record);
             $trust = $this->trust($item);
             $severity = $item->severity;
@@ -892,7 +935,9 @@ final class IndexedContractService
 
             if ($severity === null || ! SectionRetrievalService::canProjectWholeRule($item)
                 || ! SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $policyProduct)
+                || HiddenMarkupScanner::hasHiddenMarkup($item->summary ?? $item->title)
                 || isset($policyRanking?->overriddenItems[$item->id])
+                || ($policyRanking?->hasConflict($item) ?? false)
                 || ($position !== null && ($preferredProductItems[$resolutionKey] ?? null) !== $item->id
                     && ($ruleScores[$item->id] === 0.0 || $ruleScores[$rules[$position]['item']] > 0.0))) {
                 continue;
@@ -1326,27 +1371,34 @@ final class IndexedContractService
 
         $wordCount = count($terms);
         $terms = [...$terms, ...SearchQueryData::phrases($query)];
+        assert(count($terms) <= SearchQueryData::MAX_FEATURES);
         $frequencies = $ruleFrequencies = array_fill(0, count($terms), 0);
         $limit = max(1, min(50, $limit));
         $hydrator = app(SearchHitHydratorService::class);
         $snapshots = $this->snapshots();
-        $candidates = $ruleCandidates = [];
+        $hits = $matchesByHit = $ruleScores = [];
+        $matchSection = SearchQueryData::sectionMatcher($terms);
         $items = app(RevisionSearchIndexService::class)->narrow(clone $items, $terms);
 
         foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $revision) {
-            $item = $snapshots->item($revision, shouldLoadDetails: false);
+            ['item' => $item, 'sections' => $sections] = $snapshots->searchItem($revision);
             $title = $item->title;
             $projectHit = null;
             $isRuleCandidate = $shouldRankRules && (bool) $revision->getAttribute('is_rule_candidate');
 
-            foreach ($item->sections as $section) {
-                $body = $section->body;
-                $matches = SearchQueryData::matches($terms, $title, $section->heading, $body);
+            foreach ($sections as $section) {
+                $body = (string) $section['body'];
+                $matches = $matchSection($title, (string) $section['heading'], $body);
                 if ($matches === []) {
                     continue;
                 }
 
-                foreach (array_keys($matches) as $position) {
+                $matchedWords = 0;
+                $encodedMatches = '';
+                foreach ($matches as $position => $isTopical) {
+                    // One byte per feature retains its position and whether it matched the title or heading.
+                    $encodedMatches .= pack('C', ($position << 1) | (int) $isTopical);
+                    $matchedWords += (int) ($position < $wordCount);
                     $frequencies[$position]++;
                     if ($isRuleCandidate) {
                         $ruleFrequencies[$position]++;
@@ -1355,36 +1407,37 @@ final class IndexedContractService
 
                 $projectHit ??= $hydrator->projector($item, $this->trust($item), $effectiveAt, $policyRanking);
                 $hit = $projectHit($section, mb_substr(trim($body), 0, 160), 1.0);
-                $hit['_has_keyword_coverage'] = SearchQueryData::matchedWords($matches, $wordCount) >= min(2, $wordCount);
-                $candidate = [$matches, $hit];
-                $candidates[] = $candidate;
+                $hit['_has_keyword_coverage'] = $matchedWords >= min(2, $wordCount);
+                $position = count($hits);
+                $hits[] = $hit;
+                $matchesByHit[] = $encodedMatches;
                 if ($isRuleCandidate) {
-                    $ruleCandidates[] = $candidate;
+                    $ruleScores[$position] = 0.0;
                 }
             }
         }
 
-        return [
-            'results' => $this->rankRevisionHits($hydrator, $candidates, $frequencies, $limit),
-            'rules' => $this->rankRevisionHits($hydrator, $ruleCandidates, $ruleFrequencies, $limit),
-        ];
-    }
+        $scoreResult = SearchQueryData::scopedScorer($frequencies, count($hits));
+        $scoreRule = SearchQueryData::scopedScorer($ruleFrequencies, count($ruleScores));
+        // The two rankings share hit data and differ only in their corpus scores.
+        foreach ($hits as $position => &$hit) {
+            $matches = [];
+            foreach (str_split($matchesByHit[$position]) as $encodedMatch) {
+                $feature = ord($encodedMatch);
+                $matches[$feature >> 1] = ($feature & 1) === 1;
+            }
 
-    /**
-     * @param  list<array{array<int, bool>, SearchHit}>  $candidates
-     * @param  non-empty-array<int, int>  $frequencies
-     * @return list<SearchHit>
-     */
-    private function rankRevisionHits(SearchHitHydratorService $hydrator, array $candidates, array $frequencies, int $limit): array
-    {
-        $documents = count($candidates);
-        $results = [];
-        foreach ($candidates as [$matches, $hit]) {
-            $hit['score'] = round($hit['score'] * SearchQueryData::scopedScore($matches, $frequencies, $documents, $hit['token_estimate']), 6);
-            $results[] = $hit;
+            if (isset($ruleScores[$position])) {
+                $ruleScores[$position] = round($hit['score'] * $scoreRule($matches, $hit['token_estimate']), 6);
+            }
+            $hit['score'] = round($hit['score'] * $scoreResult($matches, $hit['token_estimate']), 6);
         }
+        unset($hit, $matchesByHit);
 
-        return $hydrator->bestHits($results, $limit);
+        return [
+            'results' => $hydrator->bestRankedHits($hits, $limit),
+            'rules' => $hydrator->bestRankedHits(array_intersect_key($hits, $ruleScores), $limit, $ruleScores),
+        ];
     }
 
     /**
@@ -1934,9 +1987,10 @@ final class IndexedContractService
             $shouldMaterializeSnapshotKeys = ! $read->usesLiveIndex() && DB::getDriverName() === 'pgsql';
             $resolved = $this->resolvedEntries(
                 $perimeter, $product->id, null, false, $read, shouldResolveOnlyPolicies: true, visibleProduct: $product,
-                shouldMaterializeSnapshotKeys: $shouldMaterializeSnapshotKeys,
+                shouldMaterializeSnapshotKeys: $shouldMaterializeSnapshotKeys, shouldDescribeExportWinners: true,
             ) ?? [];
-            $winners = array_column(array_filter($resolved, static fn (array $entry): bool => ! $entry['overridden_for_product']), 'id', 'resolution_key');
+            $winners = array_column(array_filter($resolved, static fn (array $entry): bool => ! $entry['overridden_for_product']), null, 'resolution_key');
+            $blockedWinnerKeys = [];
             $candidates = $this->searchItemsQuery($perimeter, null, $product->id, $read, $product, $shouldMaterializeSnapshotKeys);
             $this->onlyRules($candidates);
 
@@ -1951,26 +2005,28 @@ final class IndexedContractService
             }
 
             $rules = [];
-            $excluded = ['conditional' => 0, 'not_governing' => 0, 'not_projectable' => 0, 'overridden' => 0, 'visibility' => 0];
+            $excluded = ['blocked_winner' => 0, 'conditional' => 0, 'not_governing' => 0, 'not_projectable' => 0, 'overridden' => 0, 'visibility' => 0];
             $effectiveAt = $read->snapshot->created_at ?? now();
             $snapshots = $this->snapshots();
             foreach ($candidates->get() as $record) {
                 $item = $snapshots->itemMetadata($record);
                 $resolutionKey = (string) $item->resolution_key;
+                $winner = $winners[$resolutionKey] ?? null;
+                $isInArea = $request->areas === [] || in_array($item->area, $request->areas, true);
                 $reason = match (true) {
                     SectionRetrievalService::hasOtherConditions($item) => 'conditional',
+                    ($winner['resolution_conflict'] ?? false) => 'not_governing',
                     ! SectionRetrievalService::canGovern($item, $this->trust($item), $effectiveAt, $product->id) => 'not_governing',
                     ! SectionRetrievalService::canProjectWholeRule($item) => 'not_projectable',
-                    $resolutionKey !== '' && ($winners[$resolutionKey] ?? null) !== $item->id => 'overridden',
+                    $resolutionKey !== '' && ($winner['id'] ?? null) !== $item->id => 'overridden',
                     default => null,
                 };
-                if ($reason === 'overridden') {
-                    $excluded[$reason]++;
-
-                    continue;
+                $isOverridden = $reason === 'overridden';
+                if ($isOverridden) {
+                    $excluded['overridden']++;
                 }
 
-                if ($request->areas !== [] && ! in_array($item->area, $request->areas, true)) {
+                if (! $isInArea || ($isOverridden && ! ($winner['_blocks_rule_export'] ?? false))) {
                     continue;
                 }
 
@@ -1979,7 +2035,16 @@ final class IndexedContractService
                     VisibilityEnum::tryFromLoose($record->getAttribute('export_source_visibility')) ?? VisibilityEnum::Restricted,
                     $read->usesLiveIndex() ? $item->visibility : (VisibilityEnum::tryFromLoose($record->getAttribute('export_current_visibility')) ?? VisibilityEnum::Restricted),
                 ]);
-                if ($visibility === VisibilityEnum::Restricted || ($request->isPublic() && $visibility !== VisibilityEnum::Public)) {
+                $isVisibleAtDestination = $visibility !== VisibilityEnum::Restricted && (! $request->isPublic() || $visibility === VisibilityEnum::Public);
+                if ($isOverridden) {
+                    if ($isVisibleAtDestination) {
+                        $blockedWinnerKeys[$resolutionKey] = true;
+                    }
+
+                    continue;
+                }
+
+                if (! $isVisibleAtDestination) {
                     $reason = 'visibility';
                 }
 
@@ -1990,6 +2055,7 @@ final class IndexedContractService
                 }
             }
 
+            $excluded['blocked_winner'] = count($blockedWinnerKeys);
             $vault = $read->usesLiveIndex() && $read->freeze === null ? $snapshots->latest($perimeter) : $read->snapshot;
             $isLimited = $perimeter->isLimited() || $perimeter->maxVisibility !== VisibilityEnum::Restricted
                 || ! app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ);
@@ -2005,6 +2071,7 @@ final class IndexedContractService
      * The resolved entries of a product without the audit row, so the context pack (#224) can
      * reuse them; null when the product is unknown or outside the perimeter.
      *
+     * @param  Builder<Item>|null  $allowedLiveItems  Unmaterialized perimeter for this context read.
      * @return list<array<string, mixed>>|null
      */
     private function resolvedEntries(
@@ -2016,6 +2083,8 @@ final class IndexedContractService
         bool $shouldResolveOnlyPolicies = false,
         ?Product $visibleProduct = null,
         bool $shouldMaterializeSnapshotKeys = false,
+        bool $shouldDescribeExportWinners = false,
+        ?Builder $allowedLiveItems = null,
     ): ?array {
         $product = $visibleProduct ?? $this->visibleProduct($perimeter, $productId);
         $company = $product?->company;
@@ -2027,7 +2096,7 @@ final class IndexedContractService
         $shouldMaterializeKeys = $visibleProduct === null || ! app(MysqlKeywordIndexService::class)->canSearchLive();
         $query = ($read->usesLiveIndex()
             ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(
-                Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys)->select([
+                ($allowedLiveItems === null ? Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys) : clone $allowedLiveItems)->select([
                     'id', 'stable_key', 'source_id', 'path', 'commit', 'resolution_key', 'trust_level', 'severity',
                     'organisation_id', 'company_id', 'product_id', 'type', 'area', 'frontmatter',
                     'applies_to', 'title', 'summary', 'visibility', 'token_estimate', 'status', 'superseded_by',
@@ -2057,6 +2126,7 @@ final class IndexedContractService
         $effectiveAt = $read->snapshot->created_at ?? now();
         $resolved = [];
         $fleetPolicies = [];
+        $policyClaims = [];
 
         foreach ($records as $record) {
             $item = $this->readItem($record);
@@ -2064,12 +2134,20 @@ final class IndexedContractService
             $trust = $this->trust($item);
             $scope = SectionRetrievalService::policyScope($item);
             $canOverride = SectionRetrievalService::canOverride($item, $trust, $effectiveAt, $productId);
+            $layer = match (true) {
+                $item->product_id !== null => 'product',
+                $item->company_id === $company->id => 'company',
+                $item->company_id !== null => 'shared',
+                default => 'organisation',
+            };
+            $policyLayer = $layer.'|'.$scope;
             $previous = $resolved[$key] ?? null;
             $isAuthoritative = $trust === TrustLevelEnum::Authoritative->value;
             $entry = [
                 'id' => $item->id,
                 'resolution_key' => $key,
                 'trust' => $trust,
+                'authority' => SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $productId) ? 'governing' : 'evidence',
                 ...($isAuthoritative ? ['severity' => $item->severity?->value] : []),
                 'applies_to' => $item->applies_to ?: (object) [],
                 'title' => $item->title,
@@ -2078,6 +2156,7 @@ final class IndexedContractService
                 'token_estimate' => $item->token_estimate,
                 'policy_scope' => $scope,
                 'overridden_for_product' => false,
+                ...($shouldDescribeExportWinners ? ['_blocks_rule_export' => $canOverride && ! SectionRetrievalService::canProjectWholeRule($item)] : []),
                 ...$this->validity($item),
                 'origin' => [
                     'scope_type' => match (true) {
@@ -2096,6 +2175,10 @@ final class IndexedContractService
                 $fleetPolicies[$key][] = $entry;
             }
 
+            if ($canOverride) {
+                $policyClaims[$key][$policyLayer][$item->source_id] = [$item, $entry];
+            }
+
             if (! $isAuthoritative && ($previous['trust'] ?? null) === TrustLevelEnum::Authoritative->value) {
                 continue;
             }
@@ -2110,15 +2193,52 @@ final class IndexedContractService
                 continue;
             }
 
-            $resolved[$key] = [...$entry, '_can_override' => $canOverride];
+            $resolved[$key] = [...$entry, '_can_override' => $canOverride, '_policy_layer' => $policyLayer];
         }
 
         ksort($resolved);
 
+        $competingItems = new ModelCollection;
+        foreach ($resolved as $key => $entry) {
+            $claims = $policyClaims[$key][$entry['_policy_layer']] ?? [];
+            if (count($claims) > 1) {
+                foreach ($claims as [$item]) {
+                    $competingItems->push($item);
+                }
+            }
+        }
+        $competingItems->loadMissing('sections');
+
         $entries = [];
         foreach ($resolved as $key => $entry) {
+            $claims = $policyClaims[$key][$entry['_policy_layer']] ?? [];
+            $distinctClaims = [];
+            $projectableCopy = null;
+            if (count($claims) > 1) {
+                foreach ($claims as [$item, $claim]) {
+                    $distinctClaims[$this->policyClaimFingerprint($item)] = $claim;
+                    if (SectionRetrievalService::canProjectWholeRule($item)) {
+                        $projectableCopy = $claim;
+                    }
+                }
+            }
+            if (count($distinctClaims) > 1) {
+                foreach ($distinctClaims as $claim) {
+                    unset($claim['severity']);
+                    $entries[] = [...$claim, 'trust' => TrustLevelEnum::Untrusted->value, 'authority' => 'evidence', 'resolution_conflict' => true];
+                }
+
+                continue;
+            }
+
+            // A generated mirror cannot supply a whole rule, so retain its equivalent canonical copy.
+            if ($projectableCopy !== null && $entry['_can_override']
+                && ! SectionRetrievalService::canProjectWholeRule($claims[$entry['origin']['source']][0])) {
+                $entry = [...$entry, ...$projectableCopy];
+            }
+
             $hasProductPolicy = $entry['policy_scope'] === 'product' && $entry['_can_override'];
-            unset($entry['_can_override']);
+            unset($entry['_can_override'], $entry['_policy_layer']);
             $entries[] = $entry;
 
             if ($hasProductPolicy) {
@@ -2129,6 +2249,27 @@ final class IndexedContractService
         }
 
         return $entries;
+    }
+
+    /** Compare governing text and scope while ignoring the source path and revision identifiers. */
+    private function policyClaimFingerprint(Item $item): string
+    {
+        if ($item->sections->isEmpty()) {
+            // A summary without indexed body text cannot establish that two claims agree.
+            return $item->id;
+        }
+
+        return hash('sha256', serialize([
+            $item->type, $item->organisation_id, $item->company_id, $item->product_id,
+            $item->visibility->value, $item->area, SectionRetrievalService::declaredProduct($item),
+            $item->severity?->value, $item->applies_to, $this->validity($item),
+            SectionRetrievalService::ruleStatement($item),
+            $item->sections->sortBy('position')->values()->map(static fn (ItemSection $section): array => [
+                $section->heading,
+                $section->level,
+                Str::chopStart(str_replace(["\r\n", "\r"], "\n", $section->markdown ?? $section->body), "<!-- Generated from the canonical rule. -->\n\n"),
+            ])->all(),
+        ]));
     }
 
     /** @param  list<array<string, mixed>>  $entries */
@@ -2142,7 +2283,10 @@ final class IndexedContractService
             }
         }
 
-        return new ProductPolicyRankingData($productId, $overriddenItems);
+        $conflictingKeys = array_fill_keys(array_column(array_filter($entries,
+            static fn (array $entry): bool => $entry['resolution_conflict'] ?? false), 'resolution_key'), true);
+
+        return new ProductPolicyRankingData($productId, $overriddenItems, conflictingKeys: $conflictingKeys);
     }
 
     /**
@@ -2278,12 +2422,14 @@ final class IndexedContractService
 
     /**
      * @param  list<string>|null  $recordIds
+     * @param  Builder<Item>|null  $allowedLiveItems
      * @return Builder<Item>
      */
-    private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, ?array $recordIds = null): Builder
+    private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, ?array $recordIds = null, ?Builder $allowedLiveItems = null): Builder
     {
         $items = app(SharedSourceReadService::class)->productLayer(
-            app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, recordIds: $recordIds), $perimeter, $shouldIncludeParentPolicies,
+            $allowedLiveItems === null ? app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, recordIds: $recordIds) : clone $allowedLiveItems,
+            $perimeter, $shouldIncludeParentPolicies,
         );
 
         return $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter($items, $read->freeze));
@@ -2291,12 +2437,13 @@ final class IndexedContractService
 
     /**
      * @param  list<string>|null  $itemIds
+     * @param  Builder<Item>|null  $allowedLiveItems
      * @return Builder<Item>|Builder<ItemRevision>
      */
-    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, bool $shouldIncludeLessonShells = false, ?array $itemIds = null): Builder
+    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, bool $shouldIncludeLessonShells = false, ?array $itemIds = null, ?Builder $allowedLiveItems = null): Builder
     {
         $items = $read->usesLiveIndex()
-            ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys, $shouldIncludeParentPolicies, $itemIds)
+            ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys, $shouldIncludeParentPolicies, $itemIds, $allowedLiveItems)
             : app(SharedSourceReadService::class)->productLayer($this->readRevisions($perimeter, $read, $shouldMaterializeKeys, $itemIds), $perimeter, $shouldIncludeParentPolicies);
 
         if (! $shouldIncludeLessonShells) {
@@ -2408,6 +2555,7 @@ final class IndexedContractService
      * A selected product narrows the existing perimeter and freeze. Include its parent layers
      * only when it inherits them and the caller's perimeter already covers them.
      *
+     * @param  Builder<Item>|null  $allowedLiveItems
      * @return Builder<Item>|Builder<ItemRevision>
      */
     private function searchItemsQuery(
@@ -2417,12 +2565,13 @@ final class IndexedContractService
         VaultReadData $read,
         ?Product $visibleProduct = null,
         bool $shouldMaterializeSnapshotKeys = false,
+        ?Builder $allowedLiveItems = null,
     ): Builder {
         // The MySQL index probes a small candidate page. Materializing all authorized keys
         // would duplicate work for that page and for the context reads that reuse this query.
         $shouldMaterializeKeys = $shouldMaterializeSnapshotKeys || ($read->usesLiveIndex()
             && (DB::getDriverName() !== 'mysql' || ! app(MysqlKeywordIndexService::class)->canSearchLive()));
-        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeKeys, shouldIncludeParentPolicies: true)->where('type', '<>', 'archive');
+        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeKeys, shouldIncludeParentPolicies: true, allowedLiveItems: $allowedLiveItems)->where('type', '<>', 'archive');
 
         if ($area !== null && $area !== '') {
             $items->where('area', $area);
@@ -2614,7 +2763,7 @@ final class IndexedContractService
             return null;
         }
 
-        return app(BrainResolvedService::class)->visibleProducts($perimeter)->with('company')->find($productId);
+        return app(BrainResolvedService::class)->findVisibleProduct($perimeter, $productId);
     }
 
     /** Resolve explicit MCP selectors without disclosing inaccessible products. */

@@ -8,6 +8,8 @@ namespace App\Enums;
 enum ReviewDecisionSetStateEnum: string
 {
     case Waiting = 'waiting';
+    case Queued = 'queued';
+    case Processing = 'processing';
     case Confirmed = 'confirmed';
     case Expired = 'expired';
     case Stale = 'stale';

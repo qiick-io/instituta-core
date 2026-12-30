@@ -75,14 +75,17 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
     {
         $previous = $this->consoleCredential;
         $previousBinding = $this->consoleBinding;
+        $previousRecipient = $this->recipient;
         $this->consoleCredential = $verifiedCredential;
         $this->consoleBinding = $binding;
+        $this->recipient = null;
 
         try {
             return $read();
         } finally {
             $this->consoleCredential = $previous;
             $this->consoleBinding = $previousBinding;
+            $this->recipient = $previousRecipient;
         }
     }
 

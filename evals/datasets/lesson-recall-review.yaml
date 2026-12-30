@@ -1,0 +1,322 @@
+# Invented lessons and coding calls from an independent review of lesson recall (PR 988): o01-o22 original cases, h01-h18 hold-outs.
+# Every call uses an organisation key (not limited), activity_type coding and budget 8000. Omit expected when the agent should receive nothing.
+# Fields beyond the checked-in shape: activity_type on lessons, key and activity_type on calls.
+lessons:
+    migration:
+        product: instituta
+        activity_type: coding
+        situation: 'While adding a nullable column to a table that already holds production data, the agent edited the original create_ migration instead of writing a new additive migration. Local Pest passed because it rebuilds the schema from scratch.'
+        what_happened: 'Production kept the old schema and the deploy failed when the code read the missing column.'
+        takeaway: 'Never edit a create_ migration that production has run. Add a new additive migration.'
+    d3:
+        product: app-ui
+        activity_type: coding
+        situation: 'A chart component in the shared UI registry was styled by targeting D3 internal classes such as tick and domain from the stylesheet, so the axis styling broke after the chart library changed its generated markup.'
+        what_happened: 'The reviewer found the axis lost its colours after the dependency upgrade.'
+        takeaway: 'Style charts through the documented props and CSS variables, never through D3 internal classes.'
+    ci-phpstan:
+        product: instituta
+        activity_type: coding
+        situation: 'After pushing a branch, the required CI job failed on the PHPStan step because a new method lacked a return type, although the focused Pest tests had passed locally.'
+        what_happened: 'The pull request stayed red until a second push added the type.'
+        takeaway: 'Run PHPStan on the changed files before every push, not only the focused tests.'
+    package-release:
+        product: qiick-packages
+        activity_type: coding
+        situation: 'Releasing a qiick/laravel-access package version, the agent tagged the release before the changelog fragments were collected, so the GitHub release notes were empty.'
+        what_happened: 'The maintainer had to edit the release by hand.'
+        takeaway: 'Collect changelog fragments into CHANGELOG.md in the release PR before any tag is created.'
+    passkey:
+        product: instituta
+        activity_type: coding
+        situation: 'Signing in with a passkey on Safari failed because the WebAuthn relying party ID included the port of the local site, so the browser rejected the assertion.'
+        what_happened: 'Login with passkeys worked only in Chrome.'
+        takeaway: 'Derive the relying party ID from the host without the port.'
+    i18n-ci:
+        product: instituta
+        activity_type: coding
+        situation: 'New strings were added to a React settings page without entries in lang/de.json and lang/it.json, so the i18n lint job failed in CI.'
+        what_happened: 'The pull request needed another round.'
+        takeaway: 'Add every new UI string to each language file in the same commit.'
+    queue:
+        product: instituta
+        activity_type: coding
+        situation: 'A queued job that sends notifications was dispatched before the database transaction committed, so workers read a missing row and the job failed in production.'
+        what_happened: 'Users did not receive the notification.'
+        takeaway: 'Dispatch jobs after commit when they read rows the transaction creates.'
+    import-case:
+        product: instituta
+        activity_type: coding
+        situation: 'A Vite build passed on macOS but failed on the Linux runner because a React import used a different letter case than the component file name.'
+        what_happened: 'The build job stayed red until the import was renamed.'
+        takeaway: 'Match import paths to the exact file name case.'
+    pint-ci:
+        product: instituta
+        activity_type: coding
+        situation: 'The lint job in CI failed because Pint reformatted a PHP file that was edited without running the formatter, although every test passed.'
+        what_happened: 'A second push only to fix formatting.'
+        takeaway: 'Run Pint on the changed PHP files before pushing.'
+calls:
+    o01-migration-short-task:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: 'Add a nullable column with a new migration'
+        expected: migration
+    o02-migration-long-task:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: 'Review qiick-io/instituta-core PR #988 built by Codex: lesson recall in instituta_context almost never returned anything in production. Check whether this is the root cause of all the misses, build realistic fixtures shaped like the production lessons, test focuses like the ones agents send, look for other filters that drop everything, and verify security: recall never crosses audience or product scope and untrusted lesson text stays quoted data. Report approve or changes with numbered findings. Also add a nullable column with a migration.'
+        expected: migration
+    o03-migrations-word:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: &review-brief-1 'Review qiick-io/instituta-core PR #988 built by Codex: lesson recall in instituta_context almost never returned anything in production. Check whether this is the root cause of all the misses, build realistic fixtures shaped like the production lessons, test focuses like the ones agents send, look for other filters that drop everything, and verify security: recall never crosses audience or product scope and untrusted lesson text stays quoted data. Report approve or changes with numbered findings.'
+        focus: 'migrations'
+        expected: migration
+    o04-running-a-migration:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'running a migration'
+        expected: migration
+    o05-migration-new-column:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'adding a migration for a new column'
+        expected: migration
+    o06-create-migration-production-data:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'editing a create migration on production data'
+        expected: migration
+    o07-d3-internal-classes:
+        product: app-ui
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'D3 internal classes'
+        expected: d3
+    o08-styling-a-chart:
+        product: app-ui
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'styling a chart'
+        expected: d3
+    o09-failed-ci:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'failed CI'
+        expected: ci-phpstan
+    o10-ci-failed-after-push:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'CI failed after push'
+        expected: ci-phpstan
+    o11-phpstan-failed-in-ci:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'PHPStan failed in CI'
+        expected: ci-phpstan
+    o12-red-check-phpstan:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'red check after push: phpstan'
+        expected: ci-phpstan
+    o13-package-focus-on-app-ui:
+        product: app-ui
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'releasing a laravel-access package tag'
+    o14-package-release-tag:
+        product: qiick-packages
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'releasing a laravel-access package tag'
+        expected: package-release
+    o15-release-changelog-fragments:
+        product: qiick-packages
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'release changelog fragments'
+        expected: package-release
+    o16-phpstan-required-job:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'PHPStan required job'
+        expected: ci-phpstan
+    o17-phpstan-return-type:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'PHPStan return type'
+        expected: ci-phpstan
+    o18-fix-ci-phpstan:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: 'Fix CI'
+        focus: 'PHPStan'
+        expected: ci-phpstan
+    o19-create-migration:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'create migration'
+        expected: migration
+    o20-schema-rebuilt-from-scratch:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'schema rebuilt from scratch'
+        expected: migration
+    o21-forty-word-task:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: 'Add a nullable archived_at column to the documents table in Instituta with a migration, update the model, factory and the documents list filter, and cover it with Pest feature tests for listing archived and active documents.'
+        expected: migration
+    o22-d3-focus-other-product:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'D3 internal classes'
+    h01-ninety-word-migration-task:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: 'Add an archived_at timestamp to documents in Instituta. Write the Laravel migration for the new nullable column, update the Document model casts and factory, add an archive action and a policy check, show an Archived badge on the documents list with a filter, and cover listing, archiving and restoring with Pest feature tests. Keep the change small, follow the existing actions pattern, run the focused tests and the quality gate before pushing, then open a pull request into develop.'
+        expected: migration
+    h02-ninety-word-unrelated-task:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: 'Rewrite the onboarding email copy that new members receive after accepting an invitation. Keep the tone short and friendly, explain where to find the brain, how to connect their own agent and where to ask for help. Update the English source strings and the Italian and German translations, check the plain-text version renders well, send a preview to the local mail catcher and attach screenshots of the result in the pull request description for the maintainer to review.'
+    h03-review-task-alone:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+    h04-ci-lint-failed:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: &review-brief-2 'Implement the gaps export endpoint in Instituta: add a GET route returning open gaps as JSON for keys with brain-review:read, write the controller, service and resource, document it in the OpenAPI file, and add Pest tests. After pushing, the required php-quality check went red on PHPStan; find and fix the cause and push again.'
+        focus: 'CI lint failed'
+        expected: pint-ci
+    h05-phpstan-red-in-ci:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-2
+        focus: 'PHPStan red in CI'
+        expected: ci-phpstan
+    h06-ci-task-no-focus:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-2
+        expected: ci-phpstan
+    h07-pint-word:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'Pint'
+        expected: pint-ci
+    h08-d3-word:
+        product: app-ui
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'D3'
+        expected: d3
+    h09-passkeys-word:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'passkeys'
+        expected: passkey
+    h10-kubernetes-word:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'Kubernetes'
+    h11-docker-build-cache:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'Docker image build cache'
+    h12-rate-limit-headers:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'rate limit headers'
+    h13-ai-provider-fake:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'AI provider fake in tests'
+    h14-package-release-task:
+        product: qiick-packages
+        key: organisation
+        activity_type: coding
+        task: 'Prepare the next release of qiick/laravel-access: collect the merged pull requests since the last tag, write the release PR into main with the changelog, check that the required checks are green, and stop before tagging so the maintainer can approve the release. Do not bump the version yourself and do not publish anything to Packagist; list the included changes and any breaking change in the PR description.'
+        expected: package-release
+    h15-tagging-laravel-access:
+        product: qiick-packages
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'tagging laravel-access'
+        expected: package-release
+    h16-production-word:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'production'
+    h17-queued-job-failed:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'queued job failed in production'
+        expected: queue
+    h18-import-case-linux:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: 'import path letter case broke the Linux build'
+        expected: import-case

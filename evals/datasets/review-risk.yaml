@@ -45,6 +45,13 @@ high:
           trust: authoritative,
           why: governing,
       }
+    - {
+          body: "# Deliveries\n\nReview the schedule each morning.",
+          type: rule,
+          trust: authoritative,
+          summary: Confirm receipt each afternoon,
+          why: summary_not_in_body,
+      }
 medium:
     - { body: "# Support\n\nCustomers prefer email.", why: no_verified_source }
     - {

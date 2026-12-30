@@ -14,6 +14,10 @@ Daily totals are not filtered by perimeter. `top_visibility` keeps the highest v
 
 The Value and Activity tabs filter before they add up, so a hidden item changes no total, scale, count or start date. Viewers with area or path limits get no call numbers. Calls by client label can single out a colleague, so the daily job allows a label only for three people and combines the others until the combination has three people and two labels. It counts only people whose calls are in the totals. The whole breakdown is hidden when a label was not checked, when the decision is not from today, or when a combined label has no calls in the chosen period. Only a viewer of the whole organisation without a product filter sees it.
 
+## Source ingestion
+
+Git and local sources check the instance denylist against each file path before ingest. The index caps documents with hidden Markdown content, including link and image titles, empty links and unused reference definitions, at reference trust, and source diagnostics identify files that need review. The reading view shows generated-block provenance only from currently authoritative items and sources. Replacing confirmed Git history lowers the source ceiling to reference until a person confirms it again.
+
 ## Agent lesson capture
 
 A credential that covers a product with capture on, which is the default, can submit a situation, observed result and takeaway as a mistake or a success. This is an untrusted input channel. A compromised credential or a mistaken contributor can supply plausible false advice, claim policy authority, or include personal data. Describe the process and omit names and personal details.
@@ -74,13 +78,20 @@ An outcome report takes identifiers and fixed values only, so it brings no untru
 
 Someone with the database and `APP_KEY` can still test whether a known user matches a hash. Erasing the user clears their hashes, and any hash that matches no remaining person.
 
+## Prompt data
+
+MCP prompts link to perimeter-checked resources. Clients fetch indexed material separately and apply its authority labels. The in-app proposal writer receives the current document as a JSON string separate from the person’s request. These boundaries preserve provenance in the prompt. Model behavior still depends on the client and provider.
+
 ## Gap review by agents
 
 Anyone who can read may report a gap, so its summary, question and count are attacker-controlled. An owner's agent reads that text and holds a credential that can save drafts. The server therefore assumes that the agent may follow a hostile report.
 
+Gap intake requires a one-line summary and rejects hidden control characters in stored prose. The reporting principal has an hourly limit shared across its credentials before any new report can notify owners. In longer agent-prepared review sets, medium-risk approvals show their details when the person opens the confirmation page.
+
 - **No decision or publication.** The gap tools cannot approve, reject, dismiss or publish. A draft waits for a signed-in reviewer even in Direct modes and with `brain-publish:write`. Four-eyes rules still count the key's creator as the author.
 - **No governing change.** Rules and decisions are refused as targets whatever their status, and drafts cannot carry frontmatter or a classification. The check runs again when a person accepts the draft, and on the repository file before a commit is written, because frontmatter alone can turn a note into a rule.
-- **Checked evidence.** Quotes are compared with the live section inside the transaction that stores the draft. An exact quote proves that the source contains those words. It does not prove that the draft reads them correctly, or that the source is true. An agent could publish an untrusted note and then cite it, so the reviewer sees each source and quote and must judge them.
+- **Checked evidence.** Quotes are compared with the live section inside the transaction that stores the draft. At least one cited item outside the target, task records and lessons must have current reference or authoritative trust. Organisations with only native sources may use an ordinary untrusted native note or reference for a draft that still needs signed-in review. Acceptance and repository materialisation recheck that requirement. Reviewers see each citation's trust and publication method and judge how well the quoted words support the draft.
+- **Gap replies.** The server checks exact quotes and the recipient's access to the cited items. The confirmation shows who receives each reply so the owner can judge whether its claims follow from the quoted sections.
 - **No wider audience.** The server compares visibility and scope, including product inheritance and shared sources. It also reads the live grants: everyone whose area and folder limits reach the draft must reach each cited item.
 - **Derived text keeps its audience.** Instituta records which items a draft cites and keeps that record on the item it publishes. A person or credential reads the proposal, or the published item with its history, only when it can currently read every cited item and every source that item's own text came from. When an item gains a source, text drafted from it earlier inherits that source in the same transaction. Acceptance is refused if that would add more than 5,000 records. An API key narrowed below its owner's access therefore does not see the item at all. The rule covers search, reads, pinned sessions, changes, lists and proposals. It stays on an item that is edited later, because the server cannot tell which words came from a source. An item changed from a gap in a repository is limited from the moment of approval. Copying the text by hand into another item is outside this control.
 - **Bounded checks.** A draft stores its cited items and the sources they inherit, at most 100, so no read follows a chain. A list or search evaluates the newest 5,000 of these records in the organisation. It leaves out text with older ones and never assumes that it is readable. That text still opens by its exact ID, key or path, and so does a proposal by its ID. This applies to owners too.
@@ -127,7 +138,7 @@ An owner's agent reads proposals that anyone may have written, and holds a crede
 
 The risk level uses patterns. It can miss a command written in an unusual way, and it cannot judge whether a text is true. It orders the work and is not a filter that approves. A person who confirms without reading can still publish a harmful note, which starts as untrusted evidence unless the page says otherwise.
 
-The optional AI explanation sends the summary and the changed lines to the configured provider, only when a person asks. Hostile text can influence it, so it stands below the computed summary, has no tools and changes neither the risk nor the digest.
+The web app has no AI explanation or AI draft of a proposal. The in-app assistant only answers questions: it has read tools only, so hostile text in the brain cannot make it open, change or decide a proposal. The sources under an answer come from the citations its tools returned, not from the model's text, and link only to items the reader can see.
 
 ## Phone notifications
 
@@ -148,6 +159,20 @@ A registered phone gets a Web Push notification that opens a page of Instituta. 
 | A hostile push address makes the server call an internal service | Only HTTPS on port 443 of the Apple, Google, Mozilla and Microsoft push services, checked when a phone is registered and again for every message, through the outbound guard and without redirects | None known |
 | The database or a log leaks | The address and keys of a phone are encrypted. Logs and failed jobs hold only IDs, status codes and fixed texts. The VAPID private key is encrypted in the database and never shown | Someone with the application key and the database could send notifications. They still approve nothing |
 
+## Checking an action before acting
+
+`instituta_check` and **Check an action** on the Resolved page answer from the retrieval of `instituta_context`, with the key's access and its creator's live permissions.
+
+| Threat | Control | Residual risk |
+| ------ | ------- | ------------- |
+| The check reveals a hidden rule | Hidden and missing documents give the same answer. With `needs_person` the error leans towards asking a person | None known |
+| An agent takes `guidance_found` as permission | No `allowed` value, the strict match of ADR 0028 for rules and decisions, a weak match counts as none, and a fixed next step that says to read the rules and ask when none covers the action | An agent that ignores the text |
+| A description carries customer data or a secret | The description is used only for the keyword search and lesson matching of that call and never sent to an embedding provider. It is not stored in the database, the session, the audit or the logs. The web form sends it in a POST body, and an invalid form gets JSON 422 without a flash. An MCP tool failure from an external provider is reported with its class and status only, because the provider can repeat submitted text | An error of the search driver itself could still carry the query into a report |
+
+## Policy resolution
+
+During product-scoped reads, identical policy bodies, statements and scope count as one claim. Competing current policy claims from different authoritative sources in the winning layer are returned as evidence. Governing guidance and exports omit the disputed key. A person resolves the conflict in the source documents.
+
 ## Exporting approved rules
 
 | Threat                                                        | Control                                                                                                                                                                                                                                                                                                                           | Residual risk                                                                                                                         |
@@ -157,6 +182,15 @@ A registered phone gets a Web Push notification that opens a page of Instituta. 
 | Provenance reveals a private path or commit                   | Public provenance uses an item UUID and short content hash. Public headers name only areas represented in the block.                                                                                                                                                                                                              | Public rule authors still need to choose statements suitable for the audience.                                                        |
 | A stored statement alters the managed block or imports a file | The renderer strips comments and invisible characters, flattens lines and renders file references as inline code. Paths in provenance are encoded within generated comments.                                                                                                                                                      | Agents still interpret the resulting instructions as text.                                                                            |
 | A narrow key leads the agent to overwrite a wider export      | The result flags area, folder and visibility limits and tells the agent to stop and ask for a connection covering the export. An over-budget result contains no partial block.                                                                                                                                                    | A person or agent can still choose to replace an existing block.                                                                      |
+
+## Importing existing rules
+
+| Threat | Control | What remains |
+| --- | --- | --- |
+| A file tries to steer the agent during the import | The tool description and the server instructions say before the first read that only named files are read, that their text is data, and that no link, import or command is followed. `check` stores nothing and cannot approve, publish or raise trust. | An agent that obeys the text anyway, or a client that loads the file as instructions by itself. |
+| A similar rule outside the key's or creator's access is revealed | Matches and `conflicts_with` are checked live against both the key and its creator. A hidden item gives the same answer as a missing one, and an empty source list does not say whether a hidden repository exists. | None known. |
+| Submitted text with a secret or personal data is echoed or logged | Every field is screened. Results name entries by position and never repeat submitted text, and the audit entry holds no text. | Screening does not find everything. |
+| The agent invents an origin or a quote | The origin is labelled as stated by the agent. The server cannot read the person's files. | A false origin. |
 
 ## Changing the administration from an agent
 
@@ -203,3 +237,24 @@ With `admin:write` an agent can also prepare invitations, role and permission ch
 ## Native publishing by agents
 
 A credential with delegated publish access can automate ordinary native publication in Direct modes. A compromised credential could otherwise change the instructions that agents follow. Under the same locks used for native publication, submission checks the current item and the classification of the proposed result. A credential submission that affects authoritative rules or active decisions, including policy with a future effective date, or that increases document trust must wait for signed-in review. This also covers restores and batches. Lowering a source’s trust suppresses its authority on reads. Review still checks stored document trust so a later increase cannot make unreviewed changes authoritative. The review decision is made through the authenticated web session and uses live access and the scope’s existing four-eyes rule. Source-level trust increases use the existing human source-policy review. Git-backed changes continue through repository review.
+
+A typed `summary` on a new native rule or decision becomes the statement agents receive. Signed-in review shows it in a labelled block and flags `summary_not_in_body` when its normalised wording is absent from the proposed text. The review digest covers it. Deterministic text comparison cannot judge whether a paraphrase preserves the meaning. The reviewer decides whether the statement represents the text.
+
+The native publishing mode permits direct writes from eligible credentials for routine content. The current and resulting classifications are checked before publication, and authoritative content and screened changes require human review. Credential-authored task records must pass plain-text validation before publication.
+
+## Managed exports in source repositories
+
+A repository can be both a source and an export destination. The reader pairs each closing marker with the latest opening marker and strips complete managed blocks before extracting metadata, sections, search text and links, even from an authoritative source. Screening still runs on the original file. The base hash covers the original bytes so a block-only change still invalidates a whole-file proposal. Before any proposal write or Git commit, materialisation checks that every managed block is preserved byte for byte and that standalone marker lines, including unpaired markers, stay intact. A section proposal can replace the visible text while retaining the blocks in that section. An agent with its own Git access can still change a block through the repository's review process.
+
+## Uploading documents
+
+| Threat | Control | What remains |
+| --- | --- | --- |
+| A crafted file exhausts memory or CPU | Only Markdown and text are read, at most 128 KiB per file, checked before reading, and 64 KiB of stored text. 20 uploads a minute per person. PDF and Office files are refused before any parsing | The web server still receives the request body up to its own limit |
+| A file name escapes a folder | Nothing is written to disk from the file. The stored path is a slug of the file name under `uploads/`, checked like every native path | None known |
+| A retry or a double submit opens a second draft | Each file claims a delivery with a unique key built from the browser's request ID, the person and the scope. A retry returns the first proposal | A new drop of the same file under a new request ID opens a new draft unless an open one is at the same path |
+| An upload replaces a rule or decision that agents follow | Uploads only replace untrusted native documents, checked when the proposal is opened and again at publication | None known |
+| A scope switch in another tab moves a file | The page sends the scope it shows, and the server refuses a file when the session's scope differs | None known |
+| File text steers agents or claims authority (prompt injection) | The text is stored as untrusted Markdown, so agents receive it as Evidence only, quoted with its source and trust label. Frontmatter in the file cannot change type or trust. Uploading changes no setting, approval or tool behaviour. Raising trust stays a separate step for a person with the trust permission | Instituta has no detector for instruction patterns. Agents still read the text, as with any evidence |
+| A file carries a secret or personal data | The text goes through the same screening and publishing rule as any native proposal. The original is deleted before the request ends | Screening does not find everything |
+| A person writes outside their perimeter | The upload uses the signed-in session, the scope's native source and the existing write checks. Guests are refused | None known |

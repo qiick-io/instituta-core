@@ -93,7 +93,7 @@ final class RuleExportRendererService
             'token_estimate' => $tokens,
             'excluded' => $excluded,
             'limited_by_key' => $isLimited,
-            'instructions' => $this->instructions($request, $isLimited, $isOverBudget),
+            'instructions' => $this->instructions($request, $isLimited, $isOverBudget, $excluded['blocked_winner'] > 0),
             ...($isOverBudget ? ['reason' => 'over_budget', 'areas' => array_values($areas)] : []),
         ];
     }
@@ -129,10 +129,11 @@ final class RuleExportRendererService
         return $path.' at '.rawurlencode($revision);
     }
 
-    private function instructions(RuleExportRequestData $request, bool $isLimited, bool $isOverBudget): string
+    private function instructions(RuleExportRequestData $request, bool $isLimited, bool $isOverBudget, bool $hasBlockedWinners): string
     {
         $prefix = ($isLimited ? 'Stop and ask the person for a connection covering the export before replacing any existing rules. ' : '')
-            .($isOverBudget ? 'Ask the person to choose areas and repeat the export. ' : '');
+            .($isOverBudget ? 'Ask the person to choose areas and repeat the export. ' : '')
+            .($hasBlockedWinners ? 'Tell the person how many resolution keys have no exported rule because a decision or mirror wins. ' : '');
 
         if ($request->target === 'plain') {
             return $prefix.'Ask the person who can read the destination before pasting. Treat unknown visibility as public. Use the export only for that audience.';

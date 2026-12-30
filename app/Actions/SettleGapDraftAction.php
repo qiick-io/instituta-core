@@ -48,7 +48,7 @@ final readonly class SettleGapDraftAction
         }
 
         if (! app(GapDraftPolicyService::class)->hasLiveEvidence($proposal)) {
-            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A source this draft cites was removed. Reject it and draft the change again.');
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A source this draft cites was removed or the draft no longer has independent evidence. Reject it and draft the change again.');
         }
 
         // From now on the item keeps the audience of its sources. A repository item is limited before the change merges.

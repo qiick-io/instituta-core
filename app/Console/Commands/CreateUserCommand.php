@@ -8,6 +8,7 @@ use App\Actions\CreateUserAction;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Concerns\UsernameValidationRules;
 use App\Enums\RoleEnum;
+use App\Exceptions\InstanceSuperAdminAlreadyBootstrappedException;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\User;
@@ -114,16 +115,23 @@ class CreateUserCommand extends Command
             $brainRole = $resolvedBrainRole;
         }
 
-        $user = $createUser->execute(
-            $validated['first_name'],
-            ($validated['last_name'] ?? '') !== '' ? $validated['last_name'] : null,
-            $validated['username'],
-            $validated['email'],
-            $validated['password'],
-            [$validated['role']],
-            organisation: $organisation,
-            brainRole: $brainRole,
-        );
+        try {
+            $user = $createUser->execute(
+                $validated['first_name'],
+                ($validated['last_name'] ?? '') !== '' ? $validated['last_name'] : null,
+                $validated['username'],
+                $validated['email'],
+                $validated['password'],
+                [$validated['role']],
+                organisation: $organisation,
+                brainRole: $brainRole,
+                shouldBootstrapSuperAdmin: $validated['role'] === RoleEnum::SuperAdmin->value,
+            );
+        } catch (InstanceSuperAdminAlreadyBootstrappedException) {
+            $this->error('Instance super-admin setup is already complete. Sign in as an existing administrator or use account recovery.');
+
+            return self::FAILURE;
+        }
 
         $this->info("Created user {$user->email} with role {$validated['role']}.");
 

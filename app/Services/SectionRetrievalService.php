@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Brain\Scanners\HiddenMarkupScanner;
 use App\Brain\Support\MarkdownStructureParser;
 use App\Models\Item;
 use App\Models\ItemSection;
@@ -28,7 +29,12 @@ final class SectionRetrievalService
     /** @return SectionPolicy */
     public static function metadata(Item $item, ItemSection $section, string $trust, DateTimeInterface $effectiveAt, ?string $productId = null): array
     {
-        return self::sectionPolicy($item, $trust, $effectiveAt, $productId)($section->anchor);
+        $policy = self::sectionPolicy($item, $trust, $effectiveAt, $productId)($section->anchor);
+        if ($policy['authority'] === 'governing' && HiddenMarkupScanner::hasHiddenMarkup($section->markdown ?? $section->body ?? '')) {
+            $policy['authority'] = 'evidence';
+        }
+
+        return $policy;
     }
 
     /**
@@ -47,7 +53,8 @@ final class SectionRetrievalService
 
         $sections = $itemDeclaration['sections'] ?? null;
         $itemSuccessor = $item->superseded_by ?? null;
-        $canGovern = $itemStatus->isCurrent() && self::canGovern($item, $trust, $effectiveAt, $productId);
+        $canGovern = $itemStatus->isCurrent() && self::canGovern($item, $trust, $effectiveAt, $productId)
+            && ! HiddenMarkupScanner::hasHiddenMarkup($item->summary ?? $item->title);
 
         return static function (string $anchor) use ($sections, $itemStatus, $itemSuccessor, $canGovern): array {
             $declaration = is_array($sections) ? ($sections[$anchor] ?? null) : null;
@@ -175,7 +182,7 @@ final class SectionRetrievalService
      * default equality only collapses within one source. A declared canonical key joins copies
      * across sources after both have been authorized and checked against their current trust.
      *
-     * @return Closure(ItemSection, SectionPolicy): SectionMirror
+     * @return Closure(array<string, mixed>, SectionPolicy): SectionMirror
      */
     public static function sectionMirror(Item $item, string $trust): Closure
     {
@@ -188,13 +195,12 @@ final class SectionRetrievalService
             ($item->severity ?? null)?->value,
         ];
 
-        return static function (ItemSection $section, array $metadata) use ($scope, $sourceId, $canonical, $isGenerated): array {
-            $attributes = $section->getAttributes();
-            $text = array_key_exists('mirror_text', $attributes) ? $attributes['mirror_text'] : ($section->markdown ?? $section->body);
+        return static function (array $section, array $metadata) use ($scope, $sourceId, $canonical, $isGenerated): array {
+            $text = array_key_exists('mirror_text', $section) ? $section['mirror_text'] : ($section['markdown'] ?? $section['body'] ?? null);
             $fingerprint = is_string($text)
                 ? hash('sha256', trim(preg_replace('/^[ \t]*<!--.*?-->[ \t]*(?:\R|$)/ms', '', $text) ?? $text))
-                : $section->embedding_input_hash;
-            $sectionScope = [...$scope, $metadata, $section->heading, $fingerprint];
+                : ($section['embedding_input_hash'] ?? null);
+            $sectionScope = [...$scope, $metadata, $section['heading'], $fingerprint];
 
             return [
                 'mirror' => hash('sha256', serialize([$sourceId, ...$sectionScope])),

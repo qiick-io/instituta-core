@@ -44,7 +44,7 @@ it('shows who gets which access and confirms with one second factor', function (
         ->assertSee('can-show-users, can-use-ai')
         ->assertSee('The whole organisation')
         ->assertSee('Nobody in your organisation uses this email domain')
-        ->click('li:has-text("elsewhere.test") button[role="checkbox"]')
+        ->click('tr:has-text("elsewhere.test") button[role="checkbox"]')
         ->assertNoAccessibilityIssues()
         ->click('button:has-text("Apply 1 change")');
     confirmBrowserIdentityStrongly($page, $code);

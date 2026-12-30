@@ -18,14 +18,15 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Data\PerimeterActorData;
+use Qiick\Access\Data\ResourceGrantInventoryData;
 use Qiick\Access\Enums\GrantSubjectEnum;
-use Qiick\Access\Resources\PerimeterSubjectsService;
+use Qiick\Access\Resources\ResourceGrantInventoryService;
 use Qiick\Access\Resources\ResourceRegistryService;
 
 /** Reads the display contract for stored grants without aggregating record authority. */
 final readonly class BrainGrantService
 {
-    public function __construct(private PerimeterSubjectsService $subjects) {}
+    public function __construct(private ResourceGrantInventoryService $inventory) {}
 
     /** @return Collection<int, BrainGrantData> */
     public function availableFor(Principal $principal): Collection
@@ -48,18 +49,34 @@ final readonly class BrainGrantService
             return collect();
         }
 
-        $grants = $this->active($organisationId);
-        $instant = now('UTC')->format('Y-m-d H:i:s');
-
-        if ($this->subjects->chain(DB::connection(), $principal->id, $organisationId, $instant) === []) {
-            return collect();
-        }
-
         $actor = new PerimeterActorData($principal->id, $organisationId, 'web');
-        $this->subjects->apply($grants, $actor, $principal->id, $principal->user_id, $instant, 'grants');
-        $this->subjects->provenance($grants, $principal->id, $organisationId, 'grants');
 
-        return $this->display($grants);
+        $grants = $this->inventory->forEffectiveActor($actor, BrainResourceRegistryService::RESOURCE, now('UTC')->toDateTimeImmutable())
+            ->filter(static fn (ResourceGrantInventoryData $row): bool => $row->grant->bundleVersion === 1);
+        $relationalGrantIds = $grants->filter(static fn (ResourceGrantInventoryData $row): bool => in_array(
+            $row->grant->subjectKind, [GrantSubjectEnum::Group, GrantSubjectEnum::Role], true,
+        ))->pluck('publicId');
+
+        // The inventory exposes UUIDs. The product uses local group and role keys in its grant DTO.
+        // Read only those keys so the inventory remains the source of the selected grants and predicates.
+        $localSubjects = $relationalGrantIds->isEmpty() ? collect() : DB::table('resource_grants')->useWritePdo()
+            ->where('organisation_id', $organisationId)->whereIn('public_id', $relationalGrantIds)
+            ->get(['public_id', 'user_group_id', 'role_id'])->keyBy('public_id');
+
+        return $grants->map(static fn (ResourceGrantInventoryData $row): BrainGrantData => self::displayGrant(
+            (string) $row->grant->scope->publicId,
+            $row->grant->scope->kind,
+            $row->grant->actionKey,
+            $row->grant->constraints,
+            $row->grant->expiresAt,
+            $row->publicId,
+            $row->grant->subjectKind,
+            match ($row->grant->subjectKind) {
+                GrantSubjectEnum::Group => $localSubjects->get($row->publicId)?->user_group_id,
+                GrantSubjectEnum::Role => $localSubjects->get($row->publicId)?->role_id,
+                default => $row->grant->subject,
+            },
+        ))->values();
     }
 
     /** @return Collection<int, BrainGrantData> */
@@ -175,23 +192,43 @@ final readonly class BrainGrantService
     {
         return $grants->orderBy('id')->get()->map(static function (object $grant): BrainGrantData {
             $constraints = json_decode((string) $grant->constraints, true, flags: JSON_THROW_ON_ERROR);
-            $branches = $constraints['access.any-of'] ?? [$constraints];
-            $firstBranch = $branches[0];
-            $paths = array_column(array_column($branches, BrainResourceRegistryService::PATH_PREFIXES), 'value');
             $subjectKind = GrantSubjectEnum::from((string) $grant->subject_kind);
 
-            return new BrainGrantData(
+            return self::displayGrant(
                 (string) $grant->scope_public_id,
-                ScopeTypeEnum::from(strtok((string) $grant->scope_kind, '-') ?: ''),
-                RoleEnum::from((string) $grant->action_key),
-                VisibilityEnum::from($firstBranch[BrainResourceRegistryService::VISIBILITY]['level']),
-                $firstBranch[BrainResourceRegistryService::AREAS]['values'] ?? [],
-                $paths,
+                (string) $grant->scope_kind,
+                (string) $grant->action_key,
+                $constraints,
                 $grant->expires_at === null ? null : new DateTimeImmutable((string) $grant->expires_at),
                 (string) $grant->public_id,
                 $subjectKind,
-                $grant->{$subjectKind->column()},
+                match ($subjectKind) {
+                    GrantSubjectEnum::Principal => $grant->principal_id,
+                    GrantSubjectEnum::Group => $grant->user_group_id,
+                    GrantSubjectEnum::Role => $grant->role_id,
+                    GrantSubjectEnum::Audience => $grant->audience,
+                },
             );
         });
+    }
+
+    /** @param array<string, mixed> $constraints */
+    private static function displayGrant(string $scopeId, string $scopeKind, string $action, array $constraints, ?DateTimeImmutable $expiresAt, string $publicId, GrantSubjectEnum $subjectKind, int|string|null $subjectId): BrainGrantData
+    {
+        $branches = $constraints['access.any-of'] ?? [$constraints];
+        $firstBranch = $branches[0];
+
+        return new BrainGrantData(
+            $scopeId,
+            ScopeTypeEnum::from(strtok($scopeKind, '-') ?: ''),
+            RoleEnum::from($action),
+            VisibilityEnum::from($firstBranch[BrainResourceRegistryService::VISIBILITY]['level']),
+            $firstBranch[BrainResourceRegistryService::AREAS]['values'] ?? [],
+            array_column(array_column($branches, BrainResourceRegistryService::PATH_PREFIXES), 'value'),
+            $expiresAt,
+            $publicId,
+            $subjectKind,
+            $subjectId,
+        );
     }
 }

@@ -54,38 +54,32 @@ final readonly class LessonReviewScopeService
      * @param  Builder<TProposal>  $entries
      * @return Builder<TProposal>
      */
-    public function restrictToProducts(Builder $entries, PerimeterData $perimeter): Builder
+    private function restrictToProducts(Builder $entries, PerimeterData $perimeter): Builder
     {
         return $entries->where('proposals.scope_type', ScopeTypeEnum::Product)
             ->whereIn('proposals.scope_id', $this->products($perimeter));
     }
 
     /**
-     * Ordinary proposals of the products below, without their lesson drafts.
+     * Apply the review kind within the product scope so the ordered list needs only one product query.
      *
      * @template TProposal of Proposal
      *
      * @param  Builder<TProposal>  $entries
      * @return Builder<TProposal>
      */
-    public function restrictToOrdinaryBelow(Builder $entries, PerimeterData $perimeter): Builder
+    public function restrictProductReview(Builder $entries, PerimeterData $perimeter, ?bool $isLesson): Builder
     {
-        return $this->restrictToProducts($entries, $perimeter)
-            ->whereLike('proposals.path', AgentLessonService::PATH_PREFIX.'%', not: true);
-    }
+        $products = $this->restrictToProducts($entries, $perimeter);
+        $lessonPath = AgentLessonService::PATH_PREFIX.'%';
+        $nativeSources = Source::query()->select('id')->where('provider', SourceProviderEnum::Native);
 
-    /**
-     * The lessons of the products below an organisation or client.
-     *
-     * @template TProposal of Proposal
-     *
-     * @param  Builder<TProposal>  $entries
-     * @return Builder<TProposal>
-     */
-    public function restrictToLessons(Builder $entries, PerimeterData $perimeter): Builder
-    {
-        return $this->restrictToProducts($entries, $perimeter)->whereLike('proposals.path', AgentLessonService::PATH_PREFIX.'%')
-            ->whereIn('proposals.source_id', Source::query()->select('id')->where('provider', SourceProviderEnum::Native));
+        return match ($isLesson) {
+            true => $products->whereLike('proposals.path', $lessonPath)->whereIn('proposals.source_id', $nativeSources),
+            false => $products->whereLike('proposals.path', $lessonPath, not: true),
+            null => $products->where(static fn (Builder $reviewable): Builder => $reviewable
+                ->whereLike('proposals.path', $lessonPath, not: true)->orWhereIn('proposals.source_id', $nativeSources)),
+        };
     }
 
     /** The access to this entry, narrowed to its product. Null when the perimeter does not reach it. */
@@ -124,7 +118,7 @@ final readonly class LessonReviewScopeService
     }
 
     /**
-     * The products of the scope whose lessons this perimeter may review. Read first and bound as a list, so
+     * The products of the scope whose proposals this perimeter may review. Read first and bound as a list, so
      * MySQL finds their proposals by index instead of reading every proposal of the organisation.
      *
      * @return list<string>

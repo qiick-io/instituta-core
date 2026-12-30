@@ -42,6 +42,8 @@ final readonly class DecideGapReportAction
             'decided_by_user_id' => $owner->id,
             'decided_at' => now(),
             'proposal_id' => $proposal?->id,
+            'resolution' => null,
+            'resolution_source_id' => null,
         ])->save();
 
         $this->activity->gapReport($status->value, $gapReport, $owner, [

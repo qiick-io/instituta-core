@@ -136,6 +136,35 @@ it('filters session replay by principal and tool', function (): void {
             ->where('calls.data.0.principal.id', $principal->id));
 });
 
+it('pages tied call timestamps in descending ID order', function (): void {
+    ['org' => $organisation, 'user' => $owner, 'principal' => $principal] = sessionReplayOwnerContext();
+    $calledAt = now()->subMinute();
+    $idFor = static fn (int $number): string => sprintf('00000000-0000-4000-8000-%012d', $number);
+
+    foreach ([5, 2, 8, 3, 10, 4, 7, 9, 6, 11, 1] as $number) {
+        ContractCall::factory()->create([
+            'id' => $idFor($number),
+            'organisation_id' => $organisation->id,
+            'principal_id' => $principal->id,
+            'scope_type' => ScopeTypeEnum::Organisation,
+            'scope_id' => $organisation->id,
+            'called_at' => $calledAt,
+        ]);
+    }
+
+    $this->actingAs($owner)
+        ->get(route('activity.agent-calls', ['per_page' => 10, 'page' => 1]))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('calls.data', fn ($calls): bool => $calls->pluck('id')->all() === array_map($idFor, range(11, 2))));
+
+    $this->get(route('activity.agent-calls', ['per_page' => 10, 'page' => 2]))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('calls.data', 1)
+            ->where('calls.data.0.id', $idFor(1)));
+});
+
 it('renders the agent calls activity page', function (): void {
     ['user' => $user] = sessionReplayOwnerContext();
 

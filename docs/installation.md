@@ -9,6 +9,7 @@ Instituta is a single self-hosted Laravel app (`qiick/instituta-core`): MCP, RES
 - PHP 8.4+ with SQLite (default), or MySQL 8 / PostgreSQL 17
 - MariaDB is not supported for search and context until after 1.0. The migrations run on MariaDB 11.4, but it has no keyword search driver: search and `instituta_context` answer `search_unsupported`, and approved lessons do not arrive with the context. `php artisan instituta:check` warns about it.
 - For MySQL, at least 1 GB of database memory with the documented settings. 2 GB is recommended. [Database sizing](deployment/database-sizing.md)
+- On MySQL, usage rollups run under `READ COMMITTED`. When binary logging is enabled, set `binlog_format` to `ROW` or `MIXED`. With binary logging on, `STATEMENT` makes the rollup `UPDATE` fail.
 - Composer 2, Node.js 24, npm
 - Optional: Redis when using the `redis` install stack (queue/cache/broadcast)
 
@@ -55,6 +56,8 @@ docker compose up --build -d
 docker compose exec app php artisan instituta:setup-link
 ```
 
+The Compose file publishes the app on `127.0.0.1:${APP_PORT:-8080}` only, so the plain-HTTP quick start is meant to be reachable from this machine at `http://localhost:8080`. Docker Engine 28.0.0 or newer is required for that loopback bind to stay unreachable from other hosts on the same L2 segment. On older Engine releases, hosts on the same network switch can still reach a port published to localhost.
+
 The Dockerfile supplies a patched PHP 8.4 runtime. If you override the `PHP_VERSION` build argument, use a supported PHP release at or above 8.4.
 
 Instituta does not force `https` on the links it generates, also in production: the Docker quick start runs in production mode at `http://localhost:8080`, and forced `https` links would break it. This is a permanent exception to the fleet rule F25 (`qiick-standards.json`). For a public installation, set `APP_URL` to the `https://` address and `TRUSTED_PROXIES` to the addresses of your TLS proxy: requests get `https` links through the trusted proxy, and mails and jobs from the queue get them from `APP_URL`.
@@ -71,7 +74,7 @@ Set `APP_URL` and the database connection in the Cloud environment, then deploy 
 
 Two background processes keep the index in step with the brain repositories:
 
-- **Scheduler:** run `php artisan schedule:run` every minute (cron: `* * * * * cd /path/to/instituta && php artisan schedule:run >> /dev/null 2>&1`). It runs `instituta:sync-due`, which queues a sync for every source whose interval has passed (`sync_interval_minutes`: 15 by default for `git` / `github`, off for `local`; change it with `instituta:source:add --sync-interval=`). A source still at the indexed commit costs only a `git fetch`.
+- **Scheduler:** run `php artisan schedule:run` every minute (cron: `* * * * * cd /path/to/instituta && php artisan schedule:run >> /dev/null 2>&1`). It runs `instituta:sync-due`, which queues a sync for every source whose interval has passed (`sync_interval_minutes`: 15 by default for `git` / `github`, off for `local`; change it with `instituta:source:add --sync-interval=`). A source still at the indexed commit costs only a `git fetch`. It also runs `queue:prune-failed --hours=168` daily, which deletes failed jobs older than 7 days, including encrypted contract-audit replay payloads.
 - **Queue worker:** run `php artisan queue:work --timeout=300` with `DB_QUEUE_RETRY_AFTER=360` for the database queue. Horizon with Redis is also supported. See the [Git source worker settings](runbooks/deploy.md#git-source-workers) for timeout ordering, Docker and Laravel Cloud.
 
 For immediate updates, add a push webhook: `php artisan instituta:source:webhook <source-id>` prints the payload URL and a secret (shown once) to paste in the repository's webhook settings (GitHub: content type `application/json`, event `push`). GitHub/Gitea/Forgejo requests must be signed with `X-Hub-Signature-256` and include a delivery id (`X-GitHub-Delivery`, or `X-Gitea-Delivery` / `X-Forgejo-Delivery`); delivery ids and `sha256(body)` are claimed after signature verification, missing ids are refused with 400, identical signed bodies with a new delivery id are treated as duplicates for the replay TTL, and replay store/dispatch failures fail closed with 503. Standard Webhooks (`webhook-id` / `webhook-timestamp` / `webhook-signature`) are also accepted with a derived secret (`whsec_` + base64 of `hash_hmac('sha256', <source secret>, 'instituta-standard-webhooks-v1')`) and are preferred when both header sets are present. A holder of the source secret can still send a different signed body with a new delivery id; this is acceptable because sync ignores the body, jobs are unique per source for 600s, the endpoint is throttled, and an unchanged source costs one `git fetch`. `--disable` removes the secret. After each sync, materialised proposals whose change is now in the source are marked `merged`.

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\ApiKey;
+use App\Models\GapReport;
 use App\Models\Principal;
+use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
@@ -234,16 +236,17 @@ final class PersonalDataExportService
                 ])->all()),
             'item_revisions' => $this->store(self::PROVIDED, $this->revisionContributions($principalIds)),
             'gap_reports' => $this->store(self::PROVIDED, [
-                ...DB::table('gap_reports')->whereIn('reported_by_principal_id', $principalIds)->orderBy('created_at')->orderBy('id')->get()
-                    ->map(fn (object $report): array => [
+                ...GapReport::query()->whereIn('reported_by_principal_id', $principalIds)->orderBy('created_at')->orderBy('id')->get()
+                    ->map(fn (GapReport $report): array => [
                         'id' => $report->id,
                         'organisation_id' => $report->organisation_id,
-                        'scope_type' => $report->scope_type,
+                        'scope_type' => $report->scope_type->value,
                         'scope_id' => $report->scope_id,
-                        'kind' => $report->kind,
-                        'status' => $report->status,
+                        'kind' => $report->kind->value,
+                        'status' => $report->status->value,
                         'summary' => $report->summary,
                         'question' => $report->question,
+                        'answer' => app(GapReplyAudienceService::class)->answerForReporter($report),
                         'decided_at' => $this->instant($report->decided_at),
                         'created_at' => $this->instant($report->created_at),
                     ])->all(),
@@ -274,19 +277,20 @@ final class PersonalDataExportService
                     'proposal_citations.item_id', 'proposal_citations.anchor', 'proposal_citations.quote',
                 ])->map(fn (object $citation): array => (array) $citation)->all()),
             // The choices an agent prepared for the person or they selected themselves, with their notes and what became of them.
-            'review_decision_sets' => $this->store(self::PROVIDED, DB::table('review_decision_sets')->where('user_id', $user->id)
+            'review_decision_sets' => $this->store(self::PROVIDED, ReviewDecisionSet::query()->where('user_id', $user->id)
                 ->orderBy('created_at')->orderBy('id')->get()
-                ->map(fn (object $set): array => [
+                ->map(fn (ReviewDecisionSet $set): array => [
                     'id' => $set->id,
                     'organisation_id' => $set->organisation_id,
-                    'purpose' => $set->purpose,
-                    'state' => $set->state,
-                    'is_prepared_in_browser' => (bool) $set->is_prepared_in_browser,
+                    'purpose' => $set->purpose->value,
+                    'state' => $set->state->value,
+                    'is_prepared_in_browser' => $set->is_prepared_in_browser,
                     'expires_at' => $this->instant($set->expires_at),
                     'confirmed_at' => $this->instant($set->confirmed_at),
+                    'confirmation' => $set->confirmation,
                     // The kind of an admin change only: its details can name someone else and live for 30 minutes.
                     'entries' => DB::table('review_decision_entries')->where('review_decision_set_id', $set->id)->orderBy('position')
-                        ->get(['proposal_id', 'gap_report_id', 'kind', 'decision', 'note', 'result'])->map(fn (object $entry): array => (array) $entry)->all(),
+                        ->get(['id', 'proposal_id', 'gap_report_id', 'kind', 'decision', 'note', 'result'])->map(fn (object $entry): array => (array) $entry)->all(),
                 ])->all()),
             'context_freezes' => $this->store(self::PROVIDED, DB::table('context_freezes')->whereIn('frozen_by_principal_id', $principalIds)->orderBy('frozen_at')->orderBy('id')->get()
                 ->map(fn (object $freeze): array => [
@@ -297,10 +301,12 @@ final class PersonalDataExportService
                     'lifted_at' => $this->instant($freeze->lifted_at),
                 ])->all()),
             'agent_sessions' => $this->store(self::OBSERVED, DB::table('agent_sessions')->whereIn('api_key_id', $apiKeyIds)
-                ->orderBy('started_at')->orderBy('id')->get(['scope_type', 'scope_id', 'started_at', 'invalidated_at'])
+                ->orderBy('started_at')->orderBy('id')->get(['scope_type', 'scope_id', 'context_product_id', 'context_activity_type', 'started_at', 'invalidated_at'])
                 ->map(fn (object $session): array => [
                     'scope_type' => $session->scope_type,
                     'scope_id' => $session->scope_id,
+                    'context_product_id' => $session->context_product_id,
+                    'context_activity_type' => $session->context_activity_type,
                     'started_at' => $this->instant($session->started_at),
                     'invalidated_at' => $this->instant($session->invalidated_at),
                 ])->all()),

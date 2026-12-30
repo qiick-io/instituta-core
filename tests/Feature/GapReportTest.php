@@ -25,6 +25,7 @@ use App\Models\User;
 use App\Notifications\GapReportedNotification;
 use App\Notifications\SyncFinishedNotification;
 use App\Services\BrainRequestScopeService;
+use App\Services\GapGroupingService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\SessionPerimeterService;
 use App\Services\SourceRegistryService;
@@ -35,6 +36,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -113,6 +115,86 @@ it('lets a read-only agent key report a gap and notifies only owners who can see
     Notification::assertNotSentTo($limitedOwner, GapReportedNotification::class);
 });
 
+it('limits new gap reports across credentials of the same principal', function (): void {
+    foreach (range(1, 10) as $number) {
+        reportGap(['summary' => 'Workshop report '.$number])->assertCreated();
+    }
+
+    $second = app(CreateApiKeyAction::class)->execute(
+        principal: $this->key->principal,
+        name: 'another reader',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $this->organisation->id,
+        role: RoleEnum::Guest,
+        maxVisibility: VisibilityEnum::Internal,
+        scopes: [ApiKeyScopeEnum::BrainRead->value],
+    )['plain'];
+    $this->headers = ['Authorization' => 'Bearer '.$second];
+    reportGap()->assertTooManyRequests()->assertJsonPath('error', 'rate_limited')
+        ->assertHeader('X-RateLimit-Limit', '10')->assertHeader('X-RateLimit-Remaining', '0')->assertHeader('Retry-After');
+    $this->assertDatabaseCount('gap_reports', 10);
+
+    $this->travel(61)->minutes();
+    reportGap()->assertCreated();
+    $this->assertDatabaseCount('gap_reports', 11);
+});
+
+it('counts duplicate MCP feedback and limits each credential independently with a retry time', function (): void {
+    $this->freezeSecond();
+    $feedback = fn (array $headers): TestResponse => $this->postJson('/mcp', [
+        'jsonrpc' => '2.0',
+        'id' => 1,
+        'method' => 'tools/call',
+        'params' => ['name' => 'instituta_feedback', 'arguments' => ['kind' => 'missing', 'summary' => 'No rule for handling a late return.']],
+    ], ['Accept' => 'application/json, text/event-stream', ...$headers]);
+
+    foreach (range(1, 30) as $report) {
+        $feedback($this->headers)->assertOk()->assertJsonPath('result.structuredContent.status', 'open');
+    }
+    $refusal = $feedback($this->headers)->assertTooManyRequests()->assertHeader('Retry-After');
+    $retryAfter = (int) $refusal->headers->get('Retry-After');
+    expect($retryAfter)->toBeGreaterThan(0)->toBeLessThanOrEqual(300);
+    $refusal->assertSee("[rate_limited] This credential has reached the feedback limit. Retry in {$retryAfter} seconds.", false);
+    $reports = app(GapGroupingService::class)->group(GapReport::query()->oldest()->limit(3)->get());
+    expect($reports)->toHaveCount(1)->and($reports[0]['reports'])->toHaveCount(3)->and($reports[0]['duplicate_ids'])->toHaveCount(2);
+    $this->assertDatabaseCount('gap_reports', 30);
+
+    $second = app(CreateApiKeyAction::class)->execute(
+        principal: $this->key->principal,
+        name: 'another reader',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $this->organisation->id,
+        role: RoleEnum::Guest,
+        maxVisibility: VisibilityEnum::Internal,
+        scopes: [ApiKeyScopeEnum::BrainRead->value],
+    )['plain'];
+    $feedback(['Authorization' => 'Bearer '.$second])->assertOk()->assertJsonPath('result.structuredContent.status', 'open');
+    $this->travel($retryAfter)->seconds();
+    $feedback($this->headers)->assertOk()->assertJsonPath('result.structuredContent.status', 'open');
+    $this->assertDatabaseCount('gap_reports', 32);
+
+    // Simulate earlier activity in the same hour without another 87 notification-producing requests.
+    RateLimiter::increment('instituta:mcp:feedback-principal:'.$this->key->principal->id, 3600, 87);
+    $feedback($this->headers)->assertOk()->assertJsonPath('result.structuredContent.status', 'open');
+    $principalRetry = 3600 - $retryAfter;
+    $feedback(['Authorization' => 'Bearer '.$second])->assertTooManyRequests()->assertHeader('Retry-After', (string) $principalRetry)
+        ->assertSee("[rate_limited] This principal has reached the hourly feedback limit across credentials. Retry in {$principalRetry} seconds.", false);
+    $this->assertDatabaseCount('gap_reports', 33);
+    $this->travel($principalRetry)->seconds();
+    $feedback(['Authorization' => 'Bearer '.$second])->assertOk()->assertJsonPath('result.structuredContent.status', 'open');
+    $this->assertDatabaseCount('gap_reports', 34);
+});
+
+it('refuses gap reports whose overview could render differently from their stored text', function (array $fields): void {
+    reportGap($fields)->assertUnprocessable();
+    $this->assertDatabaseEmpty('gap_reports');
+    Notification::assertNothingSent();
+})->with([
+    'multiline summary' => [['summary' => "Workshop\nreport"]],
+    'invisible character in summary' => [['summary' => 'Workshop​ report']],
+    'direction marker in question' => [['question' => 'When is the workshop‮ open?']],
+]);
+
 it('withholds sync details from a user outside the source perimeter', function (): void {
     $outsider = User::factory()->create();
     Principal::factory()->create(['user_id' => $outsider->id, 'organisation_id' => $this->organisation->id]);
@@ -138,6 +220,15 @@ it('paginates visible gap reports and searches across pages', function (): void 
         ->assertInertia(fn (Assert $page) => $page->has('gaps', 1)->where('gaps.0.summary', 'Original gap'));
 });
 
+/** Recognises the page query with or without the linked-source existence projection. */
+function isGapListQuery(string $sql): bool
+{
+    return preg_match(
+        '~^select (?:/\*\+.*?\*/ )?(?:gap_reports\.)?\*(?:, exists\s*\(.*?\) as resolution_source_exists)? from gap_reports\b~is',
+        str_replace(['"', '`'], '', $sql),
+    ) === 1;
+}
+
 it('keeps the gap list query budget fixed as the page fills', function (): void {
     $gap = GapReport::query()->findOrFail(reportGap()->assertCreated()->json('id'));
     $this->actingAs($this->owner);
@@ -154,7 +245,7 @@ it('keeps the gap list query budget fixed as the page fills', function (): void 
                 static function (array $query): bool {
                     $sql = str_replace(['"', '`'], '', $query['query']);
 
-                    return preg_match('~^select (?:/\*\+.*?\*/ )?(?:gap_reports\.)?\* from gap_reports\b~', $sql) === 1
+                    return isGapListQuery($query['query'])
                         || str_contains($sql, 'from principals where principals.id in (')
                         || str_contains($sql, ') as items where items.id in (');
                 },
@@ -202,8 +293,7 @@ it('does not reload the gap list on a badge-only visit', function (): void {
     reportGap()->assertCreated();
     $connection = DB::connection();
     $connection->beforeExecuting(static function (string $query): void {
-        expect(str_replace(['"', '`'], '', $query))
-            ->not->toMatch('~^select (?:/\*\+.*?\*/ )?(?:gap_reports\.)?\* from gap_reports\b~');
+        expect(isGapListQuery($query))->toBeFalse();
     });
 
     $this->actingAs($this->owner)->get(route('review.gaps.index'), [

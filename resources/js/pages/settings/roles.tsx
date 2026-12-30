@@ -1,15 +1,12 @@
-import type { ColumnDef } from '@tanstack/react-table';
 import { Head, Link, router } from '@inertiajs/react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTable } from '@/components/admin/data-table';
-import { Badge } from '@/components/ui/badge';
-import { ButtonGroup } from '@/components/ui/button-group';
+import { DataTableRowActions } from '@/components/admin/data-table';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
+import { RolesPage } from '@/components/admin/roles-page';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
 import Heading from '@/components/heading';
-import { PageLayout } from '@/components/layout/page-layout';
 import { Button } from '@/components/ui/button';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
@@ -22,7 +19,7 @@ import rolesRoutes from '@/routes/roles';
 import type { AdminRoleRow, BreadcrumbItem, Paginated } from '@/types';
 
 /**
- * Admin roles list with permissions overview and icon row actions.
+ * Connects the shared Roles list to Instituta's settings routes and permissions.
  * Built-in roles (RoleEnum) open read-only and cannot be deleted.
  */
 export default function AdminRolesIndex({
@@ -53,69 +50,12 @@ export default function AdminRolesIndex({
         [t],
     );
 
-    const columns: ColumnDef<(typeof rows)[number]>[] = [
-        {
-            id: 'name',
-            header: t('roles.columns.name'),
-            meta: { cellClassName: 'font-medium' },
-            cell: ({ row }) => (
-                <span className="flex items-center gap-2">
-                    <span className="truncate">{row.original.name}</span>
-                    {row.original.is_built_in ? (
-                        <Badge variant="muted">{t('roles.systemBadge')}</Badge>
-                    ) : null}
-                </span>
-            ),
-        },
-        {
-            id: 'permissions',
-            header: t('roles.columns.permissions'),
-            meta: {
-                headerClassName: 'text-right',
-                cellClassName: 'text-right text-muted-foreground tabular-nums',
-            },
-            cell: ({ row }) => row.original.permissions_count ?? '—',
-        },
-        {
-            id: 'actions',
-            size: 72,
-            header: t('roles.columns.actions'),
-            meta: {
-                headerClassName: 'w-[1%] text-right',
-                cellClassName: 'text-right',
-                isRowClickIgnored: true,
-            },
-            cell: ({ row }) => (
-                <ButtonGroup
-                    aria-label={t('roles.columns.actions')}
-                    className="ml-auto"
-                >
-                    <HeaderIconButton
-                        variant="outline"
-                        size="icon-sm"
-                        label={t('roles.actions.edit')}
-                        asChild
-                    >
-                        <Link href={rolesRoutes.edit.url(row.original.id)}>
-                            <Pencil className="size-3.5" />
-                        </Link>
-                    </HeaderIconButton>
-                    {row.original.can_edit ? (
-                        <HeaderIconButton
-                            type="button"
-                            variant="outline"
-                            size="icon-sm"
-                            className="text-destructive hover:text-destructive"
-                            label={t('roles.actions.delete')}
-                            onClick={() => setPendingRoleId(row.original.id)}
-                        >
-                            <Trash2 className="size-3.5" />
-                        </HeaderIconButton>
-                    ) : null}
-                </ButtonGroup>
-            ),
-        },
-    ];
+    const roleRows = rows.map((role) => ({
+        id: String(role.id),
+        name: role.name,
+        permissionsCount: role.permissions_count ?? 0,
+        isSystem: role.is_built_in,
+    }));
 
     return (
         <AppLayout
@@ -139,24 +79,42 @@ export default function AdminRolesIndex({
                     title={t('settingsNavigation.items.roles')}
                     description={t('roles.description')}
                 />
-                <PageLayout className="p-0">
-                    <DataTable
-                        columns={columns}
-                        data={rows}
-                        getRowId={(role) => String(role.id)}
-                        columnPinning={{ left: ['name'], right: ['actions'] }}
-                        pagination={roles}
-                        onRowClick={(role) =>
-                            router.visit(rolesRoutes.edit.url(role.id))
-                        }
-                        getRowProps={() => ({ className: 'cursor-pointer' })}
-                        emptyState={
-                            <span className="text-muted-foreground">
-                                {t('roles.empty')}
-                            </span>
-                        }
-                    />
-                </PageLayout>
+                <RolesPage
+                    roles={roleRows}
+                    toolbar={null}
+                    pagination={roles}
+                    rowActions={(role) => {
+                        const roleId = Number(role.id);
+                        const sourceRole = rows.find(
+                            (row) => row.id === roleId,
+                        );
+
+                        return (
+                            <DataTableRowActions label={t('rolesPage.actions')}>
+                                <HeaderIconButton
+                                    size="icon-sm"
+                                    label={t('roles.actions.edit')}
+                                    asChild
+                                >
+                                    <Link href={rolesRoutes.edit.url(roleId)}>
+                                        <Pencil className="size-3.5" />
+                                    </Link>
+                                </HeaderIconButton>
+                                {sourceRole?.can_edit ? (
+                                    <HeaderIconButton
+                                        type="button"
+                                        size="icon-sm"
+                                        className="text-destructive hover:text-destructive"
+                                        label={t('roles.actions.delete')}
+                                        onClick={() => setPendingRoleId(roleId)}
+                                    >
+                                        <Trash2 className="size-3.5" />
+                                    </HeaderIconButton>
+                                ) : null}
+                            </DataTableRowActions>
+                        );
+                    }}
+                />
             </SettingsLayout>
 
             <ConfirmDestructiveDialog

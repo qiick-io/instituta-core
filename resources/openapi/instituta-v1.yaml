@@ -827,6 +827,24 @@ paths:
                     $ref: '#/components/responses/Unauthorized'
                 '422':
                     $ref: '#/components/responses/ValidationError'
+                '429':
+                    description: The reporting principal has reached the gap report limit.
+                    headers:
+                        Retry-After:
+                            description: Seconds until the report window resets.
+                            schema: { type: integer, minimum: 1 }
+                        X-RateLimit-Limit:
+                            description: Number of reports admitted per principal per hour.
+                            schema: { type: integer, const: 10 }
+                        X-RateLimit-Remaining:
+                            schema: { type: integer, const: 0 }
+                        X-RateLimit-Reset:
+                            description: Unix timestamp when the report window resets.
+                            schema: { type: integer }
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Message'
     /proposals:
         get:
             tags: [Contract]
@@ -1314,6 +1332,10 @@ components:
                     type: ['object', 'null']
                     additionalProperties: true
                     description: Update only. Frontmatter keys to set (null removes one), alone or with a body or section edit.
+                summary:
+                    type: ['string', 'null']
+                    maxLength: 1000
+                    description: Native create of a rule or decision only. The statement agents receive instead of the first paragraph. Kept through edits and restores.
         ProposalSummary:
             type: object
             properties:

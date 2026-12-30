@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FilterBar } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
+import { CheckActionPanel } from '@/components/brain/check-action-panel';
 import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
@@ -232,6 +233,9 @@ export default function BrainResolved({
                     ) : null
                 }
             >
+                {hasPerimeter ? (
+                    <CheckActionPanel productId={product_id} />
+                ) : null}
                 {!hasPerimeter ? (
                     <p className="text-sm text-muted-foreground">
                         {t('brain.scope.none')}

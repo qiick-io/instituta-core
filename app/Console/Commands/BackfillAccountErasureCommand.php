@@ -11,8 +11,8 @@ use App\Models\Principal;
 use App\Models\User;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Enums\DeactivationReasonEnum;
-use Qiick\Access\SuperAdminMutex;
 use Symfony\Component\Console\Attribute\AsCommand;
 
 #[AsCommand(name: 'instituta:backfill-account-erasure')]
@@ -26,14 +26,14 @@ final class BackfillAccountErasureCommand extends Command
     {
         $passkeys = $invitations = $lessons = 0;
         $connection = DB::connection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
         foreach (User::onlyTrashed()->whereLike('email', 'deleted+%@example.invalid')->lazyById() as $user) {
             if ($user->email !== 'deleted+'.$user->public_id.'@example.invalid') {
                 continue;
             }
 
             [$removedPasskeys, $removedInvitations, $removedLessons] = $connection->transaction(function () use ($connection, $user, $eraseInvitations, $eraseLessons): array {
-                SuperAdminMutex::acquire($connection);
+                AccessAuthorityLockService::acquire($connection);
 
                 return [
                     $user->passkeys()->delete(),
@@ -58,7 +58,7 @@ final class BackfillAccountErasureCommand extends Command
             ->whereNotNull('last_used_ip')->update(['last_used_ip' => null]);
         foreach ($erasedPrincipals->lazyById() as $principal) {
             $lessons += $connection->transaction(function () use ($connection, $eraseLessons, $principal): int {
-                SuperAdminMutex::acquire($connection);
+                AccessAuthorityLockService::acquire($connection);
 
                 return $eraseLessons->execute([], [$principal->id], [$principal->id]);
             });

@@ -252,3 +252,18 @@ it('schedules one daily purge and shows its result with the limits and the readi
             ->where('activityRetentionReadiness.isReady', false)
             ->where('activityRetentionReadiness.message', fn (string $message): bool => str_contains($message, 'CACHE_STORE'))));
 });
+
+it('records a purge that skipped a damaged audit chain as failed and keeps purging the healthy ones', function (): void {
+    app(SettingsRepositoryService::class)->save(['activity_keep_latest' => 0, 'activity_max_rows' => null]);
+    loggedActivity('default', 900);
+    DB::table('audit_chain_evidence')->insert([
+        'activity_table' => 'activity_log', 'chain_partition' => 'damaged-organisation', 'first_position' => 1, 'last_position' => 1,
+        'content_hash' => 'fixture', 'created_at' => now('UTC'), 'kind' => 'historical-break', 'digest' => 'fixture',
+    ]);
+
+    expect(fn () => app(PurgeActivityAction::class)->execute())->toThrow(RuntimeException::class, 'damaged-organisation');
+
+    expect(DB::table('activity_log')->where('description', 'default-900')->exists())->toBeFalse()
+        ->and(app(ActivityRetentionService::class)->lastPurge())->toMatchArray(['isSuccessful' => false, 'deletedRows' => 1])
+        ->and(Activity::query()->where('event', PurgeActivityAction::EVENT)->latest('id')->value('properties')->get('failed_chains'))->toBe(['damaged-organisation']);
+});

@@ -279,6 +279,8 @@ it('fails when a setting is added without deciding whether an agent may read it'
         // Internal values. The first one holds the pending setup link, and the last one the private push key.
         'first_owner', 'legacy_source_sharing_reset', 'native_section_anchors_reindexed',
         SettingsRepositoryService::OUTBOUND_ENCRYPTION_UPGRADED, VapidKeyService::SETTING_KEY,
+        // Retired limits that no longer apply, declared only for verification and rollback.
+        ...array_keys(SettingsRepositoryService::DEPRECATED_LESSON_DRAFT_LIMITS),
     ];
 
     expect($returned)->toEqualCanonicalizing(array_map(static fn (Definition $definition): string => $definition->key, app(SettingsRepositoryService::class)->definitions()));
@@ -532,7 +534,7 @@ it('reads every view with a fixed number of queries', function (): void {
         $source = Source::factory()->create(['organisation_id' => $this->organisation->id]);
         foreach (range(1, 8) as $number) {
             $person = adminPerson(['role' => RoleEnum::Member]);
-            writeGroupFixture($group, fn () => $group->users()->attach($person));
+            writeGroupFixture($group, fn ($write) => $write->addMember($group, $person, isProvisioning: true));
             Product::factory()->for(Company::factory()->for($this->organisation)->client())->create();
             Item::factory()->for($source)->create(['organisation_id' => $this->organisation->id]);
         }

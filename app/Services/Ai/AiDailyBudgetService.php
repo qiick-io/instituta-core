@@ -7,23 +7,17 @@ namespace App\Services\Ai;
 use App\Models\Activity;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
-use Laravel\Ai\Models\ConversationMessage;
 
 /**
  * Per-user daily AI budget (#203): the prompt cap (`ai.daily_prompt_limit`) and the token budget
  * (`ai.daily_token_budget`), both 0 = off. Copied from externa-core's AiDailyBudgetService.
  *
  * "Today" starts at midnight in the app timezone. Prompts are today's `ai_prompt` activity rows
- * (chat and drafts). Tokens are the input + output tokens of today's assistant messages plus the
- * usage recorded on draft and explanation prompts, which keep no conversation.
+ * (chat). Tokens are the input + output tokens recorded on today's `ai_response` rows.
  */
 final class AiDailyBudgetService
 {
     public const string SURFACE_CHAT = 'chat';
-
-    public const string SURFACE_DRAFT = 'draft';
-
-    public const string SURFACE_EXPLANATION = 'explanation';
 
     public function promptLimit(): int
     {
@@ -77,56 +71,35 @@ final class AiDailyBudgetService
 
     public function promptsUsedToday(User $user): int
     {
-        return $this->todaysPrompts($user)->count();
+        return $this->todaysEvents($user, 'ai_prompt')->count();
     }
 
     public function tokensUsedToday(User $user): int
     {
-        $conversationTokens = ConversationMessage::query()
-            ->where('participant_type', $user->getMorphClass())
-            ->where('participant_id', $user->id)
-            ->where('role', 'assistant')
-            ->where('created_at', '>=', now()->startOfDay())
-            ->pluck('usage')
-            ->sum(fn (mixed $usage): int => $this->totalTokens($usage));
+        return (int) $this->todaysEvents($user, 'ai_response')
+            ->get(['properties'])
+            ->sum(function (Activity $response): int {
+                $usage = $response->properties?->get('usage');
 
-        $draftTokens = $this->todaysPrompts($user)
-            ->whereIn('properties->surface', [self::SURFACE_DRAFT, self::SURFACE_EXPLANATION])
-            ->pluck('properties')
-            ->sum(fn (mixed $properties): int => $this->totalTokens(data_get($properties, 'usage')));
-
-        return (int) $conversationTokens + (int) $draftTokens;
+                return is_array($usage) ? $this->count($usage['input'] ?? 0) + $this->count($usage['output'] ?? 0) : 0;
+            });
     }
 
     /**
      * @return Builder<Activity>
      */
-    private function todaysPrompts(User $user): Builder
+    private function todaysEvents(User $user, string $event): Builder
     {
         return Activity::query()
             ->where('log_name', 'ai')
-            ->where('event', 'ai_prompt')
+            ->where('event', $event)
             ->where('causer_type', $user->getMorphClass())
             ->where('causer_id', $user->id)
             ->where('created_at', '>=', now()->startOfDay());
     }
 
-    /**
-     * Input + output tokens of a laravel/ai usage payload (`{"input_tokens":…,"output_tokens":…}`).
-     */
-    private function totalTokens(mixed $usage): int
+    private function count(mixed $value): int
     {
-        if (is_string($usage)) {
-            $usage = json_decode($usage, true);
-        }
-
-        if (! is_array($usage)) {
-            return 0;
-        }
-
-        $input = $usage['input_tokens'] ?? 0;
-        $output = $usage['output_tokens'] ?? 0;
-
-        return (is_numeric($input) ? (int) $input : 0) + (is_numeric($output) ? (int) $output : 0);
+        return is_numeric($value) ? (int) $value : 0;
     }
 }
