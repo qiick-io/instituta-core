@@ -11,6 +11,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\MySqlConnection;
 use PDO;
 use PDOException;
+use SensitiveParameter;
 use WeakMap;
 
 /** Applies database limits only while a remote MCP request is dispatching. */
@@ -37,6 +38,11 @@ final class McpDatabaseBudgetService
     private array $sessionRestores = [];
 
     private int $refusedStatements = 0;
+
+    private int $statementTimeouts = 0;
+
+    /** @var WeakMap<PDOException, true>|null */
+    private ?WeakMap $recordedStatementTimeouts = null;
 
     private ?McpDatabaseTimeoutException $firstRefusal = null;
 
@@ -97,9 +103,16 @@ final class McpDatabaseBudgetService
         }
     }
 
-    /** Keep the first engine timeout for the request summary, without reporting the raw PDO exception. */
-    public function recordStatementTimeout(#[\SensitiveParameter] PDOException $timeout): void
+    /** Deduplicate a statement failure that recovery code and the exception handler both observe. */
+    public function recordStatementTimeout(#[SensitiveParameter] PDOException $timeout): void
     {
+        $this->recordedStatementTimeouts ??= new WeakMap;
+        if (isset($this->recordedStatementTimeouts[$timeout])) {
+            return;
+        }
+
+        $this->recordedStatementTimeouts[$timeout] = true;
+        $this->statementTimeouts++;
         $this->firstStatementTimeout ??= $timeout;
     }
 
@@ -107,7 +120,7 @@ final class McpDatabaseBudgetService
     public function exhaustion(?string $method, ?string $tool): ?McpDatabaseBudgetExhaustedException
     {
         return $this->firstRefusal === null && $this->firstStatementTimeout === null ? null
-            : new McpDatabaseBudgetExhaustedException($method, $tool, $this->refusedStatements, $this->firstRefusal, $this->firstStatementTimeout);
+            : new McpDatabaseBudgetExhaustedException($method, $tool, $this->refusedStatements, $this->statementTimeouts, $this->firstRefusal, $this->firstStatementTimeout);
     }
 
     private function watch(Connection $connection): void

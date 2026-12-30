@@ -9,7 +9,7 @@ use RuntimeException;
 use SensitiveParameter;
 use Throwable;
 
-/** One report per MCP request whose database time budget ran out, raised from a single place. */
+/** One report for the database timeouts and budget refusals observed during an MCP request. */
 final class McpDatabaseBudgetExhaustedException extends RuntimeException
 {
     private const string BUDGET_SERVICE_FILE = 'McpDatabaseBudgetService.php';
@@ -26,10 +26,11 @@ final class McpDatabaseBudgetExhaustedException extends RuntimeException
         private readonly ?string $method,
         private readonly ?string $tool,
         private readonly int $refusedStatements,
+        private readonly int $statementTimeouts,
         ?McpDatabaseTimeoutException $firstRefusal,
         #[SensitiveParameter] ?PDOException $firstStatementTimeout,
     ) {
-        parent::__construct('The MCP database time budget ran out during a request.');
+        parent::__construct('Database timeout during an MCP request.');
         $this->firstRefusedAt = self::applicationCaller($firstRefusal);
         $this->firstStatementTimeoutAt = self::applicationCaller($firstStatementTimeout);
         $sqlState = $firstStatementTimeout->errorInfo[0] ?? null;
@@ -45,6 +46,7 @@ final class McpDatabaseBudgetExhaustedException extends RuntimeException
             'mcp_method' => $this->method,
             'mcp_tool' => $this->tool,
             'refused_statements' => $this->refusedStatements,
+            'statement_timeouts' => $this->statementTimeouts,
             'first_refused_at' => $this->firstRefusedAt,
             'first_statement_timeout_at' => $this->firstStatementTimeoutAt,
             'statement_sqlstate' => $this->statementSqlState,

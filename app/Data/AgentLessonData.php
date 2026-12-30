@@ -305,7 +305,7 @@ final readonly class AgentLessonData
         foreach ($spellings as $spelling) {
             $comparison = Normalizer::normalize($spelling, Normalizer::FORM_KC);
             if ($comparison === false || preg_match(self::MIXED_SCRIPT_WORD, $comparison) !== 0 || preg_match(self::UNSAFE_PROSE, $spelling) !== 0
-                || preg_match(self::UNSAFE_PROSE, self::foldScreenedWords($comparison)) !== 0) {
+                || preg_match(self::UNSAFE_PROSE, self::foldScreenedWords($comparison, $field)) !== 0) {
                 throw self::invalidText($field);
             }
         }
@@ -314,7 +314,7 @@ final readonly class AgentLessonData
     }
 
     /** Fold lookalikes of screened terms for matching only, preserving the prose a reviewer sees. */
-    private static function foldScreenedWords(#[SensitiveParameter] string $text): string
+    private static function foldScreenedWords(#[SensitiveParameter] string $text, ?string $field): string
     {
         if (preg_match('/[^\x00-\x7f]|[0-9]/', $text) === 0) {
             return $text;
@@ -322,7 +322,9 @@ final readonly class AgentLessonData
 
         if (! class_exists(Spoofchecker::class)) {
             if (preg_match('/[^\x00-\x7f]/', $text) !== 0) {
-                throw new ContractException(ContractErrorCodeEnum::RequestFailed, 'Unicode lesson screening is unavailable on this installation.');
+                $message = 'Unicode lesson screening is unavailable on this installation.';
+
+                throw new ContractException(ContractErrorCodeEnum::RequestFailed, $message, $field === null ? [] : [$field => [$message]]);
             }
 
             return $text;
@@ -346,12 +348,17 @@ final readonly class AgentLessonData
             return $word;
         }, $text);
 
-        return $folded ?? throw self::invalidText();
+        return $folded ?? throw self::invalidText($field);
     }
 
-    private static function invalidText(?string $field = null): ContractException
+    private static function invalidText(?string $field): ContractException
     {
-        return new ContractException(ContractErrorCodeEnum::InvalidChange, ($field === null ? '' : $field.': ')
-            .'Use short, plain lesson prose without links, role markers, operational payloads, authority claims or policy overrides.');
+        $message = 'Use short, plain lesson prose without links, role markers, operational payloads, authority claims or policy overrides.';
+
+        return new ContractException(
+            ContractErrorCodeEnum::InvalidChange,
+            $field === null ? $message : $field.': '.$message,
+            $field === null ? [] : [$field => [$message]],
+        );
     }
 }
