@@ -400,6 +400,7 @@ final class StepUpActionService
             $groupIds = [...$groupIds, ...DB::table('user_group_user')->where('user_id', $seatsOf->id)->pluck('user_group_id')->all()];
         }
 
+        // This lookup binds the proof. Per-entry form validation enforces organisation scope.
         $groups = UserGroup::withTrashed()
             ->where(fn ($query) => $query->whereIn('id', $groupIds)->orWhereIn('public_id', $groupPublicIds))
             ->orderBy('id')->lockForUpdate()->get();

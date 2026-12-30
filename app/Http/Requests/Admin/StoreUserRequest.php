@@ -94,6 +94,7 @@ class StoreUserRequest extends FormRequest
 
     /**
      * Resolve submitted public UUIDs to internal group keys; null keeps the current groups.
+     * The per-entry rules enforce organisation scope before the write.
      *
      * @return list<int>|null
      */

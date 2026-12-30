@@ -270,7 +270,7 @@ it('keeps a shared account active when the update leaves the active state out', 
     expect($shared->fresh()->is_active)->toBeTrue();
 });
 
-it('keeps a shared user\'s seat in another organisation\'s trashed group, and logs only the admin\'s seats', function (): void {
+it('keeps a shared user\'s seat in another organisation\'s trashed group, and logs only public IDs for the admin\'s seats', function (): void {
     $setup = twoOrganisations();
     $shared = sharedAccount($setup);
     writeGroupFixture($setup['groupB'], fn ($write) => $write->delete($setup['groupB'], isProvisioning: true));
@@ -283,7 +283,7 @@ it('keeps a shared user\'s seat in another organisation\'s trashed group, and lo
         ->toBe(collect([$setup['groupA']->id, $setup['groupB']->id])->sort()->values()->all());
 
     $logged = Activity::query()->where('event', 'groups_synced')->where('subject_id', $shared->id)->latest('id')->value('properties');
-    expect(collect($logged)->get('group_ids'))->toBe([$setup['groupA']->id]);
+    expect(collect($logged)->get('group_ids'))->toBe([$setup['groupA']->public_id]);
 });
 
 it('keeps one role definition per name wherever roles are assigned by name', function (): void {
