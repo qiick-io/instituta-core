@@ -37,7 +37,6 @@ use App\Services\GapPullRequestService;
 use App\Services\PersonalDataExportService;
 use App\Services\ProposalDiffService;
 use App\Services\ProposalTextScanService;
-use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Process\Factory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -50,6 +49,9 @@ use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Mcp\Enums\MetaKey;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Ssrf\RemoteUrlGuard;
+use Qiick\Outbound\Testing\FakeHostResolver;
 use Symfony\Component\Process\Process as GitProcess;
 use Symfony\Component\Yaml\Yaml;
 
@@ -62,6 +64,9 @@ beforeEach(function (): void {
     Queue::fake()->except(ProcessReviewDecisionsJob::class);
     Notification::fake();
     Http::preventStrayRequests();
+    // The outbound guard resolves the GitHub host before Laravel serves a fake response.
+    app()->instance(HostResolverContract::class, new FakeHostResolver(['api.github.com' => ['93.184.215.14']]));
+    app()->forgetInstance(RemoteUrlGuard::class);
     $this->withoutVite();
 
     $this->organisation = Organisation::factory()->create(['native_publish_mode' => 'direct']);
@@ -690,6 +695,7 @@ it('requires a linked merge to be an ancestor in the local mirror', function ():
         Process::swap(new Factory);
         $action = app(ReconcileGapPullRequestsAction::class);
         $action->execute($source, $mirror, $unrelated);
+        Http::assertSentCount(1);
         expect($gap->fresh()->status)->toBe(GapReportStatusEnum::Open);
         $source->forceFill(['last_synced_commit' => $descendant])->save();
         $action->execute($source, $mirror, $descendant);
@@ -730,8 +736,7 @@ it('validates a linked pull request against its gap source and closes it only af
     $commit = str_repeat('a', 40);
     $url = 'https://api.github.com/repos/example/knowledge/pulls/42';
     $hasMerged = false;
-    Http::swap(new HttpFactory);
-    Http::preventStrayRequests()->fake([$url => static function () use (&$hasMerged, $commit) {
+    Http::fake([$url => static function () use (&$hasMerged, $commit) {
         return Http::response(['merged' => $hasMerged, 'merge_commit_sha' => $hasMerged ? $commit : null]);
     }]);
     $source->forceFill(['last_synced_commit' => $commit])->save();
