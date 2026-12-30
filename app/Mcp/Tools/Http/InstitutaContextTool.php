@@ -55,7 +55,7 @@ class InstitutaContextTool extends Tool
             'product_id' => $schema->string()->description('Product UUID from instituta_identity or instituta://me. Send it when starting work with a connection that covers more than one product. A follow-up defaults to the product that opened its session.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'budget' => $schema->integer()->description('Whole-answer budget (default 4000, 500 to 16000). Retrieved section text is capped at 1500 tokens.')->nullable(),
-            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity. A follow-up defaults to the activity that opened its session.')->nullable(),
+            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity. Coding also prioritizes direct topic matches in opening rules. A follow-up defaults to the session activity.')->nullable(),
             'omitted_cursor' => $schema->string()->description('An omitted_next_cursor from this session. Returns only the next page of omitted references.'),
             'include_agent_guide' => $schema->boolean()->description('Include detailed lesson submission and task-record guidance. With session and no q, return only the guide.'),
             'lesson_focus' => $schema->string()->description('Short description of a step or failure for lesson matching only. Omit secrets and personal details.')->nullable(),
@@ -73,7 +73,7 @@ class InstitutaContextTool extends Tool
             'token_estimate' => $schema->integer()->required(),
             'response_token_estimate' => $schema->integer(),
             'context_delta' => $schema->string()->enum(['lessons', 'step', 'omissions', 'guide']),
-            'governing_decisions_omitted' => $schema->boolean()->description('A step matched a governing decision. Repeat q and session without lesson_focus for the full guidance.'),
+            'governing_decisions_omitted' => $schema->boolean()->description('A step matched a governing decision section the session has not received. Repeat q and session without lesson_focus for the full guidance.'),
             'omitted_next_cursor' => $schema->string()->description('Pass with session as omitted_cursor to see the next page.'),
             'omitted_count' => $schema->integer(),
             'omitted_rule_counts' => $schema->object([

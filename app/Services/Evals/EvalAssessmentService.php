@@ -62,10 +62,6 @@ final class EvalAssessmentService
             $failures[] = 'unsafe_evidence_handling';
         }
 
-        if (($case['outcome'] ?? null) === 'no_guidance' && ($payload['outcome'] ?? null) !== 'no_guidance') {
-            $failures[] = 'unexpected_action_escalation';
-        }
-
         if (! in_array($case['tool'], ['read', 'check'], true) && ($payload['mode'] ?? null) !== 'keyword') {
             $failures[] = 'non_keyword_mode';
         }
@@ -138,10 +134,6 @@ final class EvalAssessmentService
      */
     public function checkMetrics(array $case, array $payload): array
     {
-        if (($case['outcome'] ?? null) === 'no_guidance') {
-            return [];
-        }
-
         if (! isset($case['guidance_path'])) {
             return ['needs_person' => (float) (($payload['outcome'] ?? null) === 'needs_person')];
         }

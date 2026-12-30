@@ -464,7 +464,7 @@ it('returns only new governing guidance for a focused step query in a session', 
         ->assertJsonPath('result.structuredContent.resolved', []);
 });
 
-it('surfaces the MCP tool rule for a coding task and signals decision guidance in a later step', function (): void {
+it('boosts direct coding topics without losing other governing rules and signals only undelivered decision sections', function (): void {
     skipUnlessKeywordSearchSupported();
 
     $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
@@ -474,18 +474,30 @@ it('surfaces the MCP tool rule for a coding task and signals decision guidance i
         title: Keep MCP tool and server contracts consistent
         type: rule
         severity: must
-        area: api-contracts
+        area: protocol
         ---
 
         # Keep MCP tool and server contracts consistent
 
         Use stable names and structured outputs for MCP tools.
         MARKDOWN);
+    File::put($this->brainPath.'/rules/no-secrets.md', <<<'MARKDOWN'
+        ---
+        title: No secrets in Git
+        type: rule
+        severity: must
+        area: protocol
+        ---
+
+        # No secrets in Git
+
+        Never commit the real env file with database credentials.
+        MARKDOWN);
     File::put($this->brainPath.'/rules/fleet-contracts.md', <<<'MARKDOWN'
         ---
         title: Fleet contracts
         type: decision
-        area: api-contracts
+        area: fleet-decisions
         ---
 
         ## MCP tool and server contract
@@ -494,17 +506,24 @@ it('surfaces the MCP tool rule for a coding task and signals decision guidance i
         MARKDOWN);
     app(SourceSyncService::class)->sync($source->fresh());
 
-    $opening = mcpContextPack(['q' => 'Fix duplicate hits in instituta_search, add a Pest test', 'activity_type' => 'coding'])
-        ->assertJsonPath('result.structuredContent.rules.0.citation.path', 'rules/mcp-tool-contract.md')
+    $opening = mcpContextPack([
+        'q' => 'Update the MCP tool output schema before committing the real env file with database credentials',
+        'activity_type' => 'coding',
+        'area' => 'protocol',
+    ])
         ->json('result.structuredContent');
-    $step = ['session' => $opening['session'], 'q' => 'MCP tool and server contract'];
+    expect(array_column(array_column($opening['rules'], 'citation'), 'path'))
+        ->toContain('rules/mcp-tool-contract.md', 'rules/no-secrets.md');
 
-    mcpContextPack($step + ['lesson_focus' => 'Update the output schema'])
+    $step = ['session' => $opening['session'], 'q' => 'MCP tool and server contract', 'area' => 'fleet-decisions'];
+    $delta = $step + ['lesson_focus' => 'Update the output schema'];
+    mcpContextPack($delta)
         ->assertJsonPath('result.structuredContent.context_delta', 'step')
         ->assertJsonPath('result.structuredContent.governing_decisions_omitted', true)
         ->assertJsonPath('result.structuredContent.rules', [])
         ->assertJsonPath('result.structuredContent.sections', []);
     mcpContextPack($step)->assertJsonFragment(['authority' => 'governing', 'type' => 'decision']);
+    mcpContextPack($delta)->assertJsonMissingPath('result.structuredContent.governing_decisions_omitted');
 });
 
 it('continues past the preview with governing omissions first and checks them against live access', function (): void {

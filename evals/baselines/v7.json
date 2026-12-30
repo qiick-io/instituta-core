@@ -1,9 +1,19 @@
 {
     "dataset": "v7",
     "case_counts": {
-        "check": 100
+        "check": 105,
+        "retrieval": 1
     },
     "retrieval": {
+        "context": {
+            "mrr": 1,
+            "recall@1": 0.5,
+            "ndcg@1": 1,
+            "recall@5": 1,
+            "ndcg@5": 1,
+            "recall@10": 1,
+            "ndcg@10": 1
+        },
         "check": {
             "guidance@5": 0.97619,
             "needs_person": 0.961538

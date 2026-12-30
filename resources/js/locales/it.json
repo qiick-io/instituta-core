@@ -986,8 +986,6 @@
                 "submit": "Verifica",
                 "guidanceFound": "Indicazioni trovate",
                 "guidanceFoundNext": "Corrispondono per parole e non permettono nulla. Leggile e, se nessuna copre questa azione, chiedi a una persona.",
-                "noGuidance": "Nessuna indicazione trovata",
-                "noGuidanceNext": "Nessuna regola o decisione leggibile corrisponde a questa archiviazione locale di file temporanei. Segui le istruzioni dell’area di lavoro.",
                 "needsPerson": "Serve una persona",
                 "needsPersonNext": "Nessuna regola o decisione che puoi leggere copre questa azione. Chiedi a una persona prima di agire.",
                 "failedTitle": "La verifica non è stata completata",

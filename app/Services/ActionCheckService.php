@@ -25,15 +25,11 @@ final readonly class ActionCheckService
 
     public const string OUTCOME_NEEDS_PERSON = 'needs_person';
 
-    public const string OUTCOME_NO_GUIDANCE = 'no_guidance';
-
-    public const array OUTCOMES = [self::OUTCOME_GUIDANCE_FOUND, self::OUTCOME_NEEDS_PERSON, self::OUTCOME_NO_GUIDANCE];
+    public const array OUTCOMES = [self::OUTCOME_GUIDANCE_FOUND, self::OUTCOME_NEEDS_PERSON];
 
     public const string NEXT_STEP_GUIDANCE_FOUND = 'Read these rules and decisions before you act. If none covers an action that requires a check, ask a person and report it with instituta_feedback.';
 
     public const string NEXT_STEP_NEEDS_PERSON = 'No readable rule or decision covers this action, so ask a person before you act and report it with instituta_feedback.';
-
-    public const string NEXT_STEP_NO_GUIDANCE = 'No readable rule or decision matched this local scratch-file archive. Use the existing workspace instructions.';
 
     private const int DECISION_LIMIT = 3;
 
@@ -56,11 +52,9 @@ final readonly class ActionCheckService
      * @var list<string>
      */
     private const array GENERIC_ACTION_WORDS = [
-        'archive', 'branch', 'change', 'code', 'commit', 'current', 'describe', 'develop', 'feature', 'file', 'github',
-        'into', 'merge', 'open', 'pr', 'pull', 'push', 'repository', 'request', 'review', 'scratch', 'team', 'tool', 'update',
+        'archive', 'branch', 'branches', 'change', 'code', 'commit', 'current', 'describe', 'develop', 'feature', 'file', 'git', 'github',
+        'into', 'merge', 'open', 'pr', 'pull', 'push', 'repository', 'request', 'review', 'team', 'tool', 'update',
     ];
-
-    public const array REPOSITORY_AREAS = ['git', 'repository-governance'];
 
     public function __construct(private IndexedContractService $contract, private BrainResolvedService $resolved) {}
 
@@ -100,7 +94,7 @@ final readonly class ActionCheckService
         $decisions = [];
         foreach ($pack['sections'] as $section) {
             if ($section['authority'] === 'governing' && $section['type'] === 'decision' && isset($strictMatches[$section['item']])
-                && self::coversAction($actionText, $section['title'].' '.$section['heading'], $section['title'], $section['area'])
+                && self::coversAction($actionText, $section['title'].' '.$section['heading'], $section['title'])
                 && count($decisions) < self::DECISION_LIMIT) {
                 $decisions[] = [
                     'item' => $section['item'],
@@ -111,23 +105,15 @@ final readonly class ActionCheckService
             }
         }
 
-        $outcome = match (true) {
-            $rules !== [] || $decisions !== [] => self::OUTCOME_GUIDANCE_FOUND,
-            preg_match('/\Aarchive (?:local )?(?:scratch|temporary) files(?: (?:in|into|to) (?:local )?(?:archive|folder|directory))?\z/u', self::normalisePhrase($actionText)) === 1 => self::OUTCOME_NO_GUIDANCE,
-            default => self::OUTCOME_NEEDS_PERSON,
-        };
+        $isCovered = $rules !== [] || $decisions !== [];
 
         return [
-            'outcome' => $outcome,
+            'outcome' => $isCovered ? self::OUTCOME_GUIDANCE_FOUND : self::OUTCOME_NEEDS_PERSON,
             'rules' => $rules,
             'decisions' => $decisions,
             ...($lessonRecall === null ? [] : ['lessons' => $pack['lessons'] ?? []]),
             ...(isset($pack['lessons_reason']) ? ['lessons_reason' => $pack['lessons_reason']] : []),
-            'next_step' => match ($outcome) {
-                self::OUTCOME_GUIDANCE_FOUND => self::NEXT_STEP_GUIDANCE_FOUND,
-                self::OUTCOME_NO_GUIDANCE => self::NEXT_STEP_NO_GUIDANCE,
-                default => self::NEXT_STEP_NEEDS_PERSON,
-            },
+            'next_step' => $isCovered ? self::NEXT_STEP_GUIDANCE_FOUND : self::NEXT_STEP_NEEDS_PERSON,
             'omitted_count' => $pack['omitted_count'],
             ...(isset($pack['product_id']) ? ['product_id' => $pack['product_id']] : []),
             ...(isset($pack['snapshot']) ? ['snapshot' => $pack['snapshot']] : []),
@@ -136,48 +122,51 @@ final readonly class ActionCheckService
     }
 
     /**
-     * Recognize routine operations by their verb and object. A bare mention of a branch,
-     * a request or an archive in a policy on another subject is insufficient.
+     * Recognize repository policies by subject before comparing the operation in the task
+     * and statement. A workflow mentioned in a policy about another subject is incidental.
      */
-    public static function repositoryAction(string $description): ?string
+    public static function hasRepositoryCoverage(string $action, string $text, string $title): bool
     {
-        $phrase = self::normalisePhrase($description);
+        $action = self::normalisePhrase($action);
+        $title = self::normalisePhrase($title);
+        $policy = $title.' '.self::normalisePhrase($text);
 
-        return match (true) {
-            preg_match('/\barchiv(?:e|ing)\b(?: [\w-]+){0,5} \b(?:scratch|temporary)\b/u', $phrase) === 1 => 'archive',
-            preg_match('/\b(?:create|cut|start|push|archive|rename|delete)\b(?: [\w-]+){0,6} \bbranch(?:es)?\b/u', $phrase) === 1,
-            preg_match('/\b(?:open|create|file|submit|merge|close|update)\b(?: [\w-]+){0,5} \b(?:pr|pull request)\b/u', $phrase) === 1 => 'git',
-            default => null,
-        };
+        if (preg_match('/\barchiv\w*\b/u', $title) === 1 && preg_match('/\barchiv\w*\b/u', $action) === 1) {
+            $archiveTerms = SearchQueryData::terms($action, additionalStopWords: ['archive', 'archiving', 'directory', 'file', 'files', 'folder', 'local']);
+
+            return SearchQueryData::matches($archiveTerms, $title, '', $text) !== [];
+        }
+
+        if (preg_match('/\b(?:git|branch(?:es)?|merg(?:e|ing))\b/u', $title) !== 1) {
+            return false;
+        }
+
+        $isBranchAction = preg_match('/\b(?:creat\w*|cut|start|push\w*|archiv\w*|renam\w*|delet\w*|rewrit\w*)\b(?: \w+){0,6} branch(?:es)?\b/u', $action) === 1;
+        if (preg_match('/\b(?:destruct\w*|force push\w*|rewrit\w*|delet\w*)\b/u', $title) === 1) {
+            return $isBranchAction && preg_match('/\b(?:force push\w*|delet\w*|rewrit\w*|renam\w*)\b/u', $action) === 1;
+        }
+
+        return ($isBranchAction && preg_match('/\b(?:branch protections?|(?:creat\w*|push\w*|archiv\w*|renam\w*|delet\w*) (?:\w+ ){0,3}branch(?:es)?)\b/u', $policy) === 1)
+            || (preg_match('/\b(?:open|create|file|submit|merge|close|update)\b(?: \w+){0,5} (?:pr|pull request)\b/u', $action) === 1
+                && preg_match('/\b(?:pr|pull request)\b/u', $policy) === 1);
     }
 
     /**
-     * Match common Git operations against their own policies. Retain a title match for
-     * another subject in a compound action, such as an MCP change followed by a PR.
+     * A compound action can name another governed subject in the statement or title.
      */
-    public static function coversAction(string $action, string $text, string $title, string $area): bool
+    public static function coversAction(string $action, string $text, string $title): bool
     {
         $actionPhrase = self::normalisePhrase($action);
         $titlePhrase = self::normalisePhrase($title);
         $textPhrase = self::normalisePhrase($text);
-        $repositoryAction = self::repositoryAction($action);
-        $distinctiveTerms = SearchQueryData::terms($action, additionalStopWords: self::GENERIC_ACTION_WORDS);
-        if ($repositoryAction !== null && in_array($area, self::REPOSITORY_AREAS, true)) {
-            $policy = $titlePhrase.' '.$textPhrase;
-            $coversRepositoryAction = match ($repositoryAction) {
-                'archive' => preg_match('/\b(?:scratch|temporary)\b/u', $policy) === 1 && preg_match('/\barchiv(?:e|ing)\b/u', $policy) === 1,
-                default => preg_match('/\b(?:pull request|pr)\b/u', $actionPhrase) === 1
-                    && preg_match('/\b(?:pull request|pr)\b/u', $policy) === 1
-                    || preg_match('/\bbranch(?:es)?\b/u', $actionPhrase) === 1
-                    && preg_match('/\b(?:branch protections?|(?:create|push|archive|rename|delete) (?:\w+ ){0,3}branch(?:es)?)\b/u', $policy) === 1
-                    && (! str_contains($titlePhrase, 'destructive') || preg_match('/\b(?:force push|delete|rewrite)\b/u', $actionPhrase) === 1),
-            };
-            if ($coversRepositoryAction) {
-                return true;
-            }
+        $stopWords = self::GENERIC_ACTION_WORDS;
+        if (preg_match('/\barchiv\w*\b/u', $actionPhrase) === 1) {
+            $stopWords = [...$stopWords, 'archiving', 'directory', 'files', 'folder', 'local'];
         }
 
-        return SearchQueryData::matches($distinctiveTerms, $repositoryAction === null ? $text : $title, '', '') !== []
+        $distinctiveTerms = SearchQueryData::terms($action, additionalStopWords: $stopWords);
+
+        return SearchQueryData::matches($distinctiveTerms, $title, '', $text) !== []
             || ($actionPhrase !== '' && str_contains(' '.$textPhrase.' ', ' '.$actionPhrase.' '))
             || (str_contains($titlePhrase, ' ') && str_contains(' '.$actionPhrase.' ', ' '.$titlePhrase.' '));
     }
