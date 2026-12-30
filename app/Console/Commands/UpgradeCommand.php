@@ -15,12 +15,11 @@ use App\Services\PrincipalLifecycleService;
 use App\Services\SettingsRepositoryService;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Services\Upgrade\UpgradeCacheWorkflow;
+use App\Services\Upgrade\UpgradeInstallationLockService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
 use Illuminate\Console\OutputStyle;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
-use Illuminate\Contracts\Cache\Lock;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
@@ -57,8 +56,8 @@ class UpgradeCommand extends Command
 
     private const int INCOMPLETE_APP_REVOCATION_EXIT_CODE = 4;
 
-    /** One upgrade at a time per installation (fleet queue-and-scheduler-defaults). */
-    private const string UPGRADE_INSTALLATION_LOCK_NAME = 'instituta:upgrade';
+    /** Headroom so a lock outlives the longest upgrade step, including the fresh worker. */
+    private const int UPGRADE_INSTALLATION_LOCK_SECONDS_BUFFER = 300;
 
     /** The fresh worker runs every upgrade step, including migrations that backfill large tables. */
     private const int UPGRADE_WORKER_TIMEOUT_SECONDS = 4 * 60 * 60;
@@ -67,6 +66,8 @@ class UpgradeCommand extends Command
     private const int AUDIT_VERIFY_TIMEOUT_SECONDS = 30 * 60;
 
     private bool $hasRunFreshWorker = false;
+
+    private ?UpgradeInstallationLockService $heldInstallationLock = null;
 
     private const string OUTBOUND_LEGACY_ENCRYPTION = 'outbound.encryption.should_accept_legacy';
 
@@ -99,11 +100,11 @@ class UpgradeCommand extends Command
 
     public function handle(): int
     {
-        $installationLock = $this->acquireUpgradeInstallationLock();
-
-        if ($installationLock === false) {
+        if (! UpgradeCacheWorkflow::isCacheWorker() && ! $this->acquireUpgradeInstallationLock()) {
             return self::FAILURE;
         }
+
+        set_time_limit(self::upgradeInstallationLockMaximumSeconds());
 
         try {
             if (($exitCode = $this->beginUpgradeWithFreshConfiguration()) !== null) {
@@ -230,25 +231,28 @@ class UpgradeCommand extends Command
 
             return self::SUCCESS;
         } finally {
-            $installationLock?->release();
+            $this->heldInstallationLock?->release();
         }
     }
 
-    private function acquireUpgradeInstallationLock(): Lock|false|null
+    public static function upgradeInstallationLockMaximumSeconds(): int
     {
-        if (UpgradeCacheWorkflow::isCacheWorker()) {
-            return null;
-        }
+        return self::UPGRADE_WORKER_TIMEOUT_SECONDS + self::UPGRADE_INSTALLATION_LOCK_SECONDS_BUFFER;
+    }
 
-        $lock = Cache::lock(self::UPGRADE_INSTALLATION_LOCK_NAME, self::UPGRADE_WORKER_TIMEOUT_SECONDS);
+    private function acquireUpgradeInstallationLock(): bool
+    {
+        $lock = new UpgradeInstallationLockService;
 
-        if (! $lock->get()) {
+        if (! $lock->acquire(self::upgradeInstallationLockMaximumSeconds())) {
             $this->error('Another upgrade is already running on this installation. Wait for it to finish, then run instituta:upgrade again.');
 
             return false;
         }
 
-        return $lock;
+        $this->heldInstallationLock = $lock;
+
+        return true;
     }
 
     /** Writes the one-time marker and converted rows together, only after strict Outbound validation passes. */
