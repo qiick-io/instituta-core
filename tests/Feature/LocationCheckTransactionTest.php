@@ -96,6 +96,7 @@ final class LocationCheckTransactionTest extends TestCase
     {
         $access = app(BrainPerimeterQueryService::class);
         $answers = [];
+        $readableLevels = [];
 
         foreach ([BrainResourceRegistryService::READ, BrainResourceRegistryService::WRITE, BrainResourceRegistryService::REVIEW, BrainResourceRegistryService::EXPORT] as $action) {
             foreach ([[null, ''], ['rules', 'rules/coding.md'], ['notes', 'docs/start.md']] as [$area, $path]) {
@@ -105,9 +106,14 @@ final class LocationCheckTransactionTest extends TestCase
                     $answer = $check();
                     $this->assertSame(DB::transaction($check), $answer, implode(' ', [$perimeter->scopeType->value, $perimeter->role->value, $action, $path, $visibility->value]));
                     $answers[] = $answer;
+                    if ($answer && $action === BrainResourceRegistryService::READ && $area === null) {
+                        $readableLevels[] = $visibility;
+                    }
                 }
             }
         }
+
+        $this->assertSame($readableLevels, $access->readableVisibilityLevels($perimeter));
 
         return $answers;
     }

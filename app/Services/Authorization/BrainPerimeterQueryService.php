@@ -628,13 +628,7 @@ final readonly class BrainPerimeterQueryService
             return false;
         }
 
-        // Prospective rows reuse the scope entity candidate (not the restricted scope-* rows).
-        $locationTable = $this->resources->candidateTable(match ($perimeter->scopeType) {
-            ScopeTypeEnum::Organisation => 'organisations',
-            ScopeTypeEnum::Company => 'companies',
-            ScopeTypeEnum::Product => 'products',
-        });
-        $candidate = DB::table($locationTable)->where('record_id', $perimeter->scopeId)
+        $candidate = $this->scopeLocation($perimeter)
             ->select(['record_key', 'organisation_id', 'company_id', 'product_id'])
             ->selectRaw('? as area, ? as path, ? as visibility', [$area, $path, $visibility->value]);
 
@@ -647,7 +641,7 @@ final readonly class BrainPerimeterQueryService
         }
 
         if (DB::transactionLevel() === 0) {
-            return $this->provesLocation($request, $candidate);
+            return $this->readableLocations($request, $candidate)->exists();
         }
 
         // A prospective row carries the key of its organisation, company or product. Of those only a
@@ -660,16 +654,54 @@ final readonly class BrainPerimeterQueryService
         return $evaluator->allowsProspective($request, $candidate);
     }
 
-    /** The same live grant proof without a lock, for a check that no write follows. */
-    private function provesLocation(PerimeterRequestData $request, QueryBuilder $candidate): bool
+    /**
+     * Checks every visibility at the same scope in one read proof for usage aggregates.
+     * Each candidate has its own key so a grant can allow or deny each visibility independently.
+     *
+     * @return list<VisibilityEnum>
+     */
+    public function readableVisibilityLevels(PerimeterData $perimeter): array
     {
-        // Shadow a typed candidate with the one proposed row, as the author's own waiting creates do.
+        $request = $this->request($perimeter, BrainResourceRegistryService::READ);
+        if ($request === null) {
+            return [];
+        }
+
+        $levels = VisibilityEnum::cases();
+        $visibilityRows = implode(' UNION ALL ', array_fill(0, count($levels), 'SELECT ? AS visibility'));
+        $candidates = $this->scopeLocation($perimeter)
+            ->crossJoinSub($visibilityRows, 'location_levels')
+            ->addBinding(array_column($levels, 'value'), 'join')
+            ->select('organisation_id', 'company_id', 'product_id', 'location_levels.visibility')
+            // MySQL gives a bare NULL a binary charset, which the text grant predicate cannot collate.
+            ->selectRaw("location_levels.visibility as record_key, CAST(NULL AS CHAR) as area, '' as path");
+        $allowed = $this->readableLocations($request, $candidates)->pluck('record_key')->all();
+
+        return array_values(array_filter($levels, static fn (VisibilityEnum $level): bool => in_array($level->value, $allowed, true)));
+    }
+
+    private function scopeLocation(PerimeterData $perimeter): QueryBuilder
+    {
+        // Prospective locations reuse the scope entity rather than the restricted scope-* candidate.
+        $table = $this->resources->candidateTable(match ($perimeter->scopeType) {
+            ScopeTypeEnum::Organisation => 'organisations',
+            ScopeTypeEnum::Company => 'companies',
+            ScopeTypeEnum::Product => 'products',
+        });
+
+        return DB::table($table)->where('record_id', $perimeter->scopeId);
+    }
+
+    /** Applies the live grant proof for a read that has no protected write to make. */
+    private function readableLocations(PerimeterRequestData $request, QueryBuilder $candidates): QueryBuilder
+    {
+        // Shadow the typed candidate with the proposed rows, as the author's own waiting creates do.
         $table = $this->resources->candidateTable('proposals');
         $authorised = $this->evaluator->constraintFor($request, 'proposals')->query()->select('record_key');
-        $sql = "WITH {$table} AS ({$candidate->toSql()}), brain_perimeter_product_scope AS (SELECT record_key, organisation_id, product_id FROM {$table} WHERE product_id IS NOT NULL) {$authorised->toSql()}";
+        $sql = "WITH {$table} AS ({$candidates->toSql()}), brain_perimeter_product_scope AS (SELECT record_key, organisation_id, product_id FROM {$table} WHERE product_id IS NOT NULL) {$authorised->toSql()}";
 
         return DB::query()->useWritePdo()->fromSub($sql, 'proposed_location')
-            ->addBinding([...$candidate->getBindings(), ...$authorised->getBindings()], 'from')->exists();
+            ->addBinding([...$candidates->getBindings(), ...$authorised->getBindings()], 'from');
     }
 
     private function scopeRecordKey(PerimeterData $perimeter): string
