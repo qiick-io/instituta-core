@@ -505,6 +505,35 @@ it('keeps a preparing set unavailable for confirmation and stops it when the key
         ->and(GapReport::query()->whereKey($gaps->pluck('id')->all())->where('status', GapReportStatusEnum::Open)->count())->toBe(21);
 });
 
+it('resumes gap validation and opens one confirmation for the entries that pass', function (): void {
+    $member = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
+    $refused = openGap('Reply needs a citation', ['reported_by_principal_id' => $principal->id]);
+    $eligible = collect(range(1, 21))->map(fn (int $number): GapReport => openGap('Reply '.$number));
+    $prepared = gapTool('instituta_gap_resolve', [
+        'gap_ids' => [$refused->id, ...$eligible->pluck('id')->all()],
+        'outcome' => 'answer_only',
+        'gap_details' => ['answer' => 'A reply.'],
+    ]);
+
+    $setId = $prepared['decision_set_id'];
+    $validator = app(ValidatePreparedGapDecisionsAction::class);
+    (new PrepareGapReviewDecisionsJob($setId))->handle($validator);
+    $pending = gapTool('instituta_reviews', ['decision_set_id' => $setId])['decision_set'];
+    expect($pending)->toMatchArray(['state' => 'preparing', 'confirm_url' => null, 'entries' => []])
+        ->and($pending['refused'][0])->toMatchArray(['gap_id' => $refused->id, 'reason' => 'invalid_change']);
+
+    (new PrepareGapReviewDecisionsJob($setId))->handle($validator);
+    $ready = gapTool('instituta_reviews', ['decision_set_id' => $setId])['decision_set'];
+    expect($ready['state'])->toBe('waiting')->and($ready['entries'])->toHaveCount(21)
+        ->and($ready['confirm_url'])->toBe(route('review.decisions.show', $setId))
+        ->and($refused->fresh()->status)->toBe(GapReportStatusEnum::Open);
+    confirmSet($setId)->assertRedirect();
+    expect($eligible->first()->fresh()->status)->toBe(GapReportStatusEnum::Answered)
+        ->and($eligible->last()->fresh()->status)->toBe(GapReportStatusEnum::Answered)
+        ->and($refused->fresh()->status)->toBe(GapReportStatusEnum::Open);
+});
+
 it('keeps archive and reply payloads through a sweep between confirmed chunks', function (): void {
     Queue::fake();
     $archives = collect(range(1, 25))->map(fn (int $number): GapReport => openGap('Archive '.$number));

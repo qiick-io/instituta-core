@@ -134,8 +134,15 @@ it('matches the discovered MCP schema in every review decision set state', funct
         ])->save();
         $response = gapMcp('tools/call', ['name' => 'instituta_reviews', 'arguments' => ['decision_set_id' => $set->id]]);
         $schemas->assertOutput('instituta_reviews', $response);
-        $response->assertJsonPath('result.structuredContent.decision_set.state', $state->value)
-            ->assertJsonCount(count($decisions), 'result.structuredContent.decision_set.entries')
+        $response->assertJsonPath('result.structuredContent.decision_set.state', $state->value);
+        if ($state === ReviewDecisionSetStateEnum::Preparing) {
+            $response->assertJsonCount(0, 'result.structuredContent.decision_set.entries')
+                ->assertJsonPath('result.structuredContent.decision_set.confirm_url', null);
+
+            continue;
+        }
+
+        $response->assertJsonCount(count($decisions), 'result.structuredContent.decision_set.entries')
             ->assertJsonPath('result.structuredContent.decision_set.entries.0.result', null);
     }
 
