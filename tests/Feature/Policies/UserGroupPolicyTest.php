@@ -28,7 +28,7 @@ beforeEach(function (): void {
         'name' => 'Owners',
         'organisation_id' => $this->organisation->id,
     ]);
-    writeGroupFixture($this->superAdminGroup, fn () => $this->superAdminGroup->roles()->sync([Role::findByName(RoleEnum::SuperAdmin->value)->id]));
+    writeGroupFixture($this->superAdminGroup, fn ($write) => $write->syncRoles($this->superAdminGroup, [Role::findByName(RoleEnum::SuperAdmin->value)->id], isProvisioning: true));
 
     $managerRole = Role::query()->create(['name' => 'groups-manager', 'guard_name' => 'web', 'organisation_id' => null]);
     $managerRole->syncPermissions([
@@ -66,10 +66,10 @@ test('a group manager inheriting the permissions through a group passes too', fu
         'name' => 'Managers',
         'organisation_id' => $this->organisation->id,
     ]);
-    writeGroupFixture($managers, fn () => $managers->roles()->sync([Role::findByName('groups-manager')->id]));
+    writeGroupFixture($managers, fn ($write) => $write->syncRoles($managers, [Role::findByName('groups-manager')->id], isProvisioning: true));
 
     $viaGroup = User::factory()->create();
-    writeGroupFixture($managers, fn () => $managers->members()->attach($viaGroup->id));
+    writeGroupFixture($managers, fn ($write) => $write->addMember($managers, $viaGroup, isProvisioning: true));
     app(PermissionsTeamContextService::class)->setOrganisation($this->organisation->id, $viaGroup);
 
     expect(Gate::forUser($viaGroup)->allows('update', $this->group))->toBeTrue()

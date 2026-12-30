@@ -61,6 +61,16 @@ final readonly class RequireRecentIdentityMiddleware
         Cache::put(self::SECURITY_CONTINUATION.':'.hash('sha256', $proof), self::browser($request, $user), self::SECURITY_CONTINUATION_SECONDS);
     }
 
+    /**
+     * Confirming an authenticator is covered by the enable confirmation, so that request carries no
+     * proof. The Security redirect still has to load once after the factor change.
+     */
+    public static function continueCoveredSecurityVisit(Request $request, User $user): void
+    {
+        $browser = self::browser($request, $user);
+        Cache::put(self::SECURITY_CONTINUATION.':covered:'.$browser, $browser, self::SECURITY_CONTINUATION_SECONDS);
+    }
+
     /** The person in this browser: a ticket is of no use to another session of the same account. */
     private static function browser(Request $request, User $user): string
     {
@@ -90,11 +100,18 @@ final readonly class RequireRecentIdentityMiddleware
 
         $proof = $request->header(RequireIdentityConfirmationMiddleware::PROOF);
         $visit = is_string($proof) ? self::SECURITY_CONTINUATION.':'.hash('sha256', $proof) : null;
-        if ($visit === null || Cache::get($visit) !== self::browser($request, $user) || ! $this->claims($visit.':page')) {
+        if ($visit !== null && Cache::get($visit) === self::browser($request, $user) && $this->claims($visit.':page')) {
+            Cache::put($browser, $visit, self::SECURITY_CONTINUATION_SECONDS);
+
+            return true;
+        }
+
+        $covered = self::SECURITY_CONTINUATION.':covered:'.self::browser($request, $user);
+        if (Cache::get($covered) !== self::browser($request, $user) || ! $this->claims($covered.':page')) {
             return false;
         }
 
-        Cache::put($browser, $visit, self::SECURITY_CONTINUATION_SECONDS);
+        Cache::put($browser, $covered, self::SECURITY_CONTINUATION_SECONDS);
 
         return true;
     }

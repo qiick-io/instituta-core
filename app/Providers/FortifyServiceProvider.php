@@ -7,6 +7,7 @@ namespace App\Providers;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Models\User;
 use App\Services\SettingsRepositoryService;
+use App\Services\StepUp\StepUpFactorsService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\PasswordBroker;
 use Illuminate\Http\Request;
@@ -105,6 +106,9 @@ class FortifyServiceProvider extends ServiceProvider
 
             $user->setRawAttributes(['password' => $rehash] + $user->getAttributes(), true);
         }
+
+        // Login listeners see the original HTTP request, not the resolved Fortify FormRequest.
+        app(Request::class)->attributes->set(StepUpFactorsService::VERIFIED_PASSWORD_USER, (string) $user->id);
 
         return $user;
     }

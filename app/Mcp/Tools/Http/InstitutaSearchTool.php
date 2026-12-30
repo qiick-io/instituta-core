@@ -68,6 +68,7 @@ class InstitutaSearchTool extends Tool
                 'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
                 'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
                 'overridden_for_product' => $schema->boolean()->required(),
+                'resolution_conflict' => $schema->boolean()->description('The selected product has conflicting claims for this policy key.'),
                 'status' => $schema->string()->required(),
                 'superseded_by' => $schema->string()->nullable()->required(),
                 'citation' => $schema->object()->required(),

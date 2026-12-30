@@ -17,13 +17,13 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Contracts\ActorResolverContract;
 use Qiick\Access\Contracts\ResourceGrantGovernanceContract;
 use Qiick\Access\Contracts\ResourceRoleDelegationContract;
 use Qiick\Access\Contracts\TeamContextContract;
 use Qiick\Access\Data\ResourceGrantData;
 use Qiick\Access\Groups\UserGroup;
-use Qiick\Access\SuperAdminMutex;
 
 /** Holds authorized product provisioning and records package lifecycle writes in the activity log. */
 final class BrainGrantGovernanceService implements ResourceGrantGovernanceContract, ResourceRoleDelegationContract
@@ -59,10 +59,10 @@ final class BrainGrantGovernanceService implements ResourceGrantGovernanceContra
     public function changeGroupAccess(ProductUserGroup $group, bool $isReplacingGrants, Closure $write): mixed
     {
         $connection = $group->getConnection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
 
         return $connection->transaction(function () use ($group, $isReplacingGrants, $write, $connection): mixed {
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
             if ($this->isProvisioning && Auth::user() === null) {
                 return $write(true);
             }

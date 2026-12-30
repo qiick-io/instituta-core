@@ -12,8 +12,10 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\EmbedItemSectionJob;
+use App\Jobs\ReconcileGapPullRequestsJob;
 use App\Jobs\SyncSourceJob;
 use App\Models\Activity;
+use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemRevision;
@@ -26,92 +28,148 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionCommitted;
-use Illuminate\Process\PendingProcess;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Mcp\Enums\ProtocolVersion;
-use Qiick\Outbound\Contracts\HostResolverContract;
-use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Symfony\Component\Finder\SplFileInfo;
+use Symfony\Component\Yaml\Yaml;
 
-/**
- * Exercise the production Git entry point with recorded tree and ancestry responses
- * and a checkout that contains only the fixture commit's files.
- *
- * @param  array<string, array<string, string>>  $commits
- * @param  array<string, string>  $parents
- * @param  list<string>  $unavailableTrees
- */
-function fakeIncrementalGitCheckout(Source $source, array $commits, array $parents, string &$head, array $unavailableTrees = []): string
-{
-    config(['instituta.ingest.git_allowed_hosts' => 'example.test:443']);
-    $resolver = Mockery::mock(HostResolverContract::class);
-    $resolver->shouldReceive('resolve')->with('example.test')->andReturn(['8.8.8.8']);
-    app()->instance(HostResolverContract::class, $resolver);
-    app()->forgetInstance(RemoteUrlGuard::class);
+require_once __DIR__.'/../Support/git-source-helpers.php';
 
-    $mirror = storage_path('app/instituta/sources/'.$source->id);
-    File::ensureDirectoryExists($mirror.'/.git');
+it('publishes and releases the source lock before checking linked pull requests', function (): void {
+    Queue::fake();
+    $source = Source::factory()->github()->create([
+        'remote_url' => 'https://github.com/example/knowledge.git', 'path' => null, 'access_mode' => 'anonymous',
+    ]);
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $source->organisation, RoleEnum::Owner);
+    $gap = GapReport::query()->forceCreate([
+        'organisation_id' => $source->organisation_id, 'scope_type' => 'organisation', 'scope_id' => $source->organisation_id,
+        'kind' => 'missing', 'status' => 'open', 'summary' => 'Check a linked change', 'reported_by_principal_id' => $principal->id,
+        'resolution_source_id' => $source->id, 'resolution' => ['pr_url' => 'https://github.com/example/knowledge/pull/42'],
+    ]);
+    $head = str_repeat('a', 40);
+    $mirror = fakeIncrementalGitCheckout($source, [$head => ['handbook.md' => '# The handbook']], [], $head);
+    $sync = app(SourceSyncService::class);
+    Http::swap(new HttpFactory);
+    Http::preventStrayRequests()->fake(['https://api.github.com/repos/example/knowledge/pulls/42' => function () use ($sync, $source, $head) {
+        $lock = $sync->lockFor($source->id);
+        expect($lock->get())->toBeTrue();
+        $lock->release();
 
-    Process::fake(function (PendingProcess $process) use ($commits, $parents, &$head, $mirror, $unavailableTrees) {
-        $command = (array) $process->command;
-        if (in_array('ls-tree', $command, true)) {
-            if (! in_array('-l', $command, true) && in_array(last($command), $unavailableTrees, true)) {
-                return Process::result(exitCode: 128);
+        return Http::response(['state' => 'closed', 'merged' => true, 'merge_commit_sha' => $head]);
+    }]);
+
+    try {
+        expect($sync->sync($source))->not->toHaveKey('reason')
+            ->and($source->fresh()->last_synced_commit)->toBe($head);
+        Http::assertNothingSent();
+        Queue::assertPushed(ReconcileGapPullRequestsJob::class);
+        $job = new ReconcileGapPullRequestsJob($source->id);
+        app()->call($job->handle(...));
+        Http::assertSentCount(1);
+        expect($gap->fresh()->status->value)->toBe('resolved');
+        app()->call($job->handle(...));
+        Http::assertSentCount(1);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
+
+it('keeps hidden Markdown out of governing context and screens individual Git paths', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $dataset = Yaml::parseFile(base_path('evals/datasets/source-screening.yaml'));
+    setIngestDenylist([$dataset['denylist']['token']]);
+    $source = Source::factory()->create([
+        'provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test:443/brain.git', 'path' => null,
+        'maximum_trust_level' => TrustLevelEnum::Authoritative, 'default_visibility' => VisibilityEnum::Internal,
+    ]);
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $source->organisation, RoleEnum::Owner);
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $principal,
+        name: 'source screening reader',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $source->organisation_id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Internal,
+    )['plain'];
+
+    $files = [];
+    foreach ([...$dataset['hidden'], ...$dataset['allowed']] as $fixture) {
+        $summary = array_key_exists('summary', $fixture) ? 'summary: "'.$fixture['summary'].'"'."\n" : '';
+        $files['rules/'.$fixture['name'].'.md'] = "---\ntitle: Workshop ledger {$fixture['name']}\ntype: rule\nseverity: must\n{$summary}---\n\n## Workshop ledger\n\n"
+            .($fixture['body'] ?? 'Verify the workshop ledger.');
+    }
+
+    foreach ($dataset['denylist']['paths'] as $path) {
+        $files[$path] = '# Excluded document';
+    }
+
+    $head = $first = str_repeat('a', 40);
+    $second = str_repeat('b', 40);
+    $mirror = fakeIncrementalGitCheckout($source, [$first => $files, $second => [...$files, 'extra.md' => '# Extra note']], [$second => $first], $head);
+    try {
+        $sync = app(SourceSyncService::class);
+        $report = $sync->sync($source);
+        expect(array_count_values(array_column($report['issues'], 'code')))->toMatchArray(['hidden_markup' => count($dataset['hidden'])])
+            ->and(array_column($report['skipped'], 'reason'))->toBe(['denylist', 'denylist'])
+            ->and(json_encode($report, JSON_UNESCAPED_UNICODE))->not->toContain('CAFÉ', 'Cafe');
+        expect($source->items()->where('trust_level', TrustLevelEnum::Authoritative)->pluck('path')->all())->toBe(['rules/ordinary.md']);
+        $this->assertDatabaseCount('items', count($files) - count($dataset['denylist']['paths']));
+
+        $result = $this->postJson('/mcp', [
+            'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+            'params' => ['name' => 'instituta_context', 'arguments' => ['q' => 'workshop ledger']],
+        ], ['Authorization' => 'Bearer '.$key, 'Accept' => 'application/json, text/event-stream',
+            'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25'])
+            ->assertJsonPath('result.isError', false)->assertJsonCount(1, 'result.structuredContent.rules')
+            ->assertJsonPath('result.structuredContent.rules.0.citation.path', 'rules/ordinary.md')->json('result.structuredContent.sections');
+        foreach ($result as $section) {
+            if ($section['citation']['path'] !== 'rules/ordinary.md') {
+                expect($section['authority'])->toBe('evidence');
             }
-
-            $entries = '';
-            foreach ($commits[last($command)] as $path => $contents) {
-                $sha = sha1('blob '.strlen($contents)."\0".$contents);
-                $size = in_array('-l', $command, true) ? ' '.strlen($contents) : '';
-                $entries .= sprintf("100644 blob %s%s\t%s\0", $sha, $size, $path);
-            }
-
-            return Process::result(output: $entries);
         }
 
-        if (in_array('merge-base', $command, true)) {
-            $previous = $command[count($command) - 2];
+        $head = $second;
+        $incremental = $sync->sync($source->fresh());
+        expect(array_count_values(array_column($incremental['issues'], 'code')))->toMatchArray(['hidden_markup' => count($dataset['hidden'])])
+            ->and(array_column($incremental['skipped'], 'reason'))->toBe(['denylist', 'denylist']);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
 
-            return ($parents[$head] ?? null) === $previous
-                ? Process::result(output: $previous."\n")
-                : Process::result(exitCode: 1);
-        }
+it('requires source trust confirmation after Git history is replaced', function (): void {
+    $source = Source::factory()->create([
+        'provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test:443/brain.git', 'path' => null,
+        'maximum_trust_level' => TrustLevelEnum::Authoritative,
+    ]);
+    [$first, $second, $rewritten] = [str_repeat('a', 40), str_repeat('b', 40), str_repeat('c', 40)];
+    $head = $first;
+    $files = ['notes.md' => '# Workshop notes'];
+    $mirror = fakeIncrementalGitCheckout($source, [$first => $files, $second => $files, $rewritten => $files], [$second => $first], $head);
+    try {
+        $sync = app(SourceSyncService::class);
+        expect($sync->sync($source)['commit'])->toBe($first);
+        $head = $second;
+        expect($sync->sync($source->fresh())['commit'])->toBe($second)
+            ->and($source->fresh()->trust_level)->toBe(TrustLevelEnum::Authoritative);
 
-        if (in_array('checkout', $command, true)) {
-            foreach (File::allFiles($mirror) as $file) {
-                File::delete($file->getPathname());
-            }
-
-            foreach (File::directories($mirror) as $directory) {
-                if (basename($directory) !== '.git') {
-                    File::deleteDirectory($directory);
-                }
-            }
-
-            foreach ($commits[$head] as $path => $contents) {
-                File::ensureDirectoryExists(dirname($mirror.'/'.$path));
-                File::put($mirror.'/'.$path, $contents);
-            }
-        }
-
-        return Process::result(output: match (true) {
-            in_array('help', $command, true) => "http.curloptResolve\n",
-            in_array('remote.origin.url', $command, true) => "https://example.test:443/brain.git\n",
-            in_array('ls-remote', $command, true) => $head."\tHEAD\n".$head."\trefs/heads/main\n",
-            in_array('rev-parse', $command, true) => $head."\n",
-            default => '',
-        });
-    });
-
-    return $mirror;
-}
+        $head = $rewritten;
+        expect(array_column($sync->sync($source->fresh())['issues'], 'code'))->toContain('git_history_changed');
+        expect($source->fresh()->maximum_trust_level)->toBe(TrustLevelEnum::Reference)
+            ->and($source->fresh()->trust_level)->toBe(TrustLevelEnum::Reference)
+            ->and($source->items()->sole()->trust_level)->toBe(TrustLevelEnum::Reference);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
 
 it('keeps unchanged skip diagnostics until a Git file is repaired or removed', function (): void {
     $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test:443/brain.git', 'path' => null]);

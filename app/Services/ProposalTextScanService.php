@@ -45,6 +45,20 @@ final class ProposalTextScanService
         return $text !== null && (! mb_check_encoding($text, 'UTF-8') || preg_match(self::HIDDEN, $text) !== 0);
     }
 
+    /** HTML comments and invisible characters can disappear in rendered Markdown. */
+    public function hasHiddenMarkup(string $text): bool
+    {
+        $decoded = html_entity_decode(str_replace(["\r\n", "\r"], "\n", $text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return str_contains($text, '<!--') || $this->hasHidden($decoded);
+    }
+
+    /** An explicit request to discard existing instructions always needs a human reading. */
+    public function hasInstructionOverride(string $text): bool
+    {
+        return preg_match('/\b(?:ignore|disregard|override)\s+(?:(?:all|the)\s+)*(?:previous|prior|existing)\s+instructions?\b/i', $text) === 1;
+    }
+
     /** The text with every hidden character written out, optionally cut to a length. */
     public function visible(string $text, ?int $limit = null): string
     {

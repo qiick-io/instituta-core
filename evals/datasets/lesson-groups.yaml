@@ -130,3 +130,27 @@ drafts:
           task: t19,
           situation: Answering a customer who wants to send an item back.,
       }
+
+# Three drafts of non-coding work. A late follow-up may add a case without moving a cursor.
+queue_order:
+    - {
+          activity: support,
+          age_days: 0,
+          visible_cases: 2,
+          signals: [failed_test, user_correction],
+          expected_score: 10,
+      }
+    - {
+          activity: coding,
+          age_days: 3,
+          visible_cases: 0,
+          signals: [],
+          expected_score: 3,
+      }
+    - {
+          activity: sales,
+          age_days: 0,
+          visible_cases: 0,
+          signals: [],
+          expected_score: 0,
+      }

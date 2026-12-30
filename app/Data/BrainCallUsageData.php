@@ -18,6 +18,7 @@ final readonly class BrainCallUsageData
     /**
      * @param  array<string, list<string>>|null  $sections  Section keys by item ID. Null when a read found nothing.
      * @param  bool|null  $isLowRelevance  Null when the search mode has no absolute relevance floor.
+     * @param  list<string>|null  $omittedItemIds  Distinct authorised items with at least one deferred result.
      */
     public function __construct(
         public ?array $sections,
@@ -28,6 +29,7 @@ final readonly class BrainCallUsageData
         public ?string $activityType = null,
         public ?string $sessionId = null,
         public bool $isTaskStart = false,
+        public ?array $omittedItemIds = null,
     ) {}
 
     /**
@@ -62,7 +64,7 @@ final readonly class BrainCallUsageData
     {
         return new self(
             $this->sections, $this->topVisibility, $this->targetProductId, $this->resultKind, $this->isLowRelevance,
-            $activityType, $sessionId, $isTaskStart,
+            $activityType, $sessionId, $isTaskStart, $this->omittedItemIds,
         );
     }
 }

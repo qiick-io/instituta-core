@@ -71,13 +71,19 @@ function gapError(string $tool, array $arguments = [], ?string $key = null, arra
 }
 
 /** Publishes a native document through the ordinary tool. @param array<string, mixed> $overrides */
-function gapDocument(string $path, string $body, array $overrides = [], ?string $key = null): Item
+function gapDocument(string $path, string $body, array $overrides = [], ?string $key = null, bool $isReference = false): Item
 {
     gapMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => [
         'action' => 'create', 'target' => 'native', 'title' => Str::headline(basename($path, '.md')), 'path' => $path, 'body' => $body, ...$overrides,
     ]], $key)->assertJsonPath('result.structuredContent.status', 'applied');
 
-    return Item::query()->where('path', $path)->latest('id')->firstOrFail();
+    $item = Item::query()->where('path', $path)->latest('id')->firstOrFail();
+    if ($isReference) {
+        $item->source()->update(['trust_level' => 'reference', 'maximum_trust_level' => 'reference']);
+        $item->forceFill(['trust_level' => 'reference'])->save();
+    }
+
+    return $item;
 }
 
 /** @param array<string, mixed> $attributes */

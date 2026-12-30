@@ -1,6 +1,6 @@
 # Organising your brain
 
-> **Working name.** "Instituta" is a working name pending legal clearance. This repository stays private; do not publish Packagist, GHCR, npm or a public domain until the maintainer says so.
+> **Working name.** "Instituta" is a working name and may still change until legal clearance. Do not publish Packagist, GHCR, npm or a public domain until the maintainer says so.
 
 How to place organisations, companies, products and sources so inheritance and perimeters stay clear. Grounded in [`SPEC.md`](SPEC.md) cases 1–8 and 10 (case 9 schema only) and the shipped tenancy model (`organisation` → `company` kind `own`|`client` → `product` with `inherits_from_parent`). For whether Instituta fits at all, start with [`use-cases.md`](use-cases.md).
 
@@ -36,7 +36,7 @@ Turn inheritance **off** to isolate the product's own perimeter from its parents
 
 A rule or decision without a product selector is a fleet default. It applies to every product that can read it within the existing perimeter. Put organisation-wide policy in an organisation source. A company source keeps its own access limits and sharing settings.
 
-Put a product exception in that product's source, or set `product` to its slug or UUID in the frontmatter of an accessible parent note. Use the same `resolution_key` for the default and the exception. When both policies are visible and applicable, an active authoritative product exception appears first. The fleet default appears as overridden for that product and still applies elsewhere. A query without a product selection can see both, with their policy scopes labelled. When an agent describes a task with `instituta_context` and names one product, that product's exception applies as if it were selected.
+Put a product exception in that product's source, or set `product` to its slug or UUID in the frontmatter of an accessible parent note. Use the same `resolution_key` for the default and the exception. When both policies are visible and applicable, a context pack for the product includes only the active authoritative exception, even when the task uses the fleet default’s wording. Search and the resolved product view can show the fleet default marked as overridden, and the fleet default still applies elsewhere. A query without a product selection can see both, with their policy scopes labelled. When an agent describes a task with `instituta_context` and names one product, that product's exception applies as if it were selected. A one-word context lookup can find a rule by a term used in its body, such as a provider name, when the term appears in no matching rule title or heading. Use the paths in `omitted` to read governing rule candidates whose relevance was too low for the pack.
 
 Brain health checks for repeated keys within each product scope. A registered product’s slug, UUID and source scope count as the same product. A fleet default and its product exception can share a key.
 
@@ -115,6 +115,8 @@ Instituta creates a **Native store** automatically for each organisation, compan
 
 Use `instituta_propose` with `target: "native"` to submit a note to the selected scope's native store. Provide a lowercase relative Markdown path, such as `notes/meeting.md`. The store generates the stable key and uses **Inbox** when you omit the area. The tool returns the source ID and either the published revision ID or a web review link.
 
+An agent with publish access can also create a rule or decision in the native store. It can give it a `summary`: the one-paragraph statement other agents receive. Without one, they receive the first paragraph. The review page shows the summary next to the text, and later edits keep it.
+
 For a create without a destination, Instituta uses the scope's sole writable Git, GitHub or local source. It uses the native store when no such source is available. If several sources are eligible, pass `source_id`. Each proposal keeps its destination through review.
 
 In **Add source → Review**, choose the organisation, company or product. The search fields show the destinations you can manage. With the relevant permission, create a client or product from Review.
@@ -129,6 +131,27 @@ In **Add source → Review**, choose the organisation, company or product. The s
 In **Settings → Sources**, use **Move to another client or product** to reassign an existing source. You need permission to move sources, owner access to both locations in the same organisation, and you [confirm your identity](identity-confirmation.md). A cross-company move resets trust and requires fresh personal-data approval. See [How to organise sources](configuration.md#how-to-organise-sources).
 
 After you add a source, keep the scheduler and queue worker running so sync stays current ([installation](installation.md#keeping-the-brain-fresh)).
+
+## Uploading files
+
+In **Settings → Sources**, choose **Add source → Upload files** and drop Markdown (`.md`) or text (`.txt`) files, up to 10 at a time, each with at most 64 KB of text. They go to the native store of the scope you are working in, so they follow its publishing rule: each file is saved at once or waits for review. Every file gets its own status, with a link to the saved document or to the proposal, or the reason it was not saved.
+
+- Only the text is kept. The file itself is deleted right away.
+- Headings become sections that agents can cite. The file name becomes the title.
+- Agents use the text as **Evidence only**, also when the file claims to be a rule. Someone with trust permission can change that later.
+- The text goes through the same secret and personal-data checks as other native changes. A longer document is refused, never cut: split it first.
+- If you switch to another client or product in another tab, files from the open page are refused instead of landing in the new scope. Reload the page.
+- Sending the same file again after a lost connection does not save it twice.
+- Instituta does not read PDF or Word files yet. Ask your connected AI to read the file and save its text: see [Save a PDF or Word file](working-with-your-agent.md#save-a-pdf-or-word-file).
+
+## Writing notes
+
+Choose **Add source → New note** to write a note in Markdown in the native store of the scope you are working in. **Preview** shows it as the reading view will. If you switch to another client or product in another tab, the save is refused and your text stays in the editor. Headings become sections that agents can cite, and agents use the note as **Evidence only** until someone with trust permission changes it. Saving follows the scope's publishing rule, like an upload.
+
+To change a native note or document, open it in the **Explorer**:
+
+- **Propose change** opens the same editor with the current text. If someone else changed the note in the meantime, the save is refused with a message and your text stays in the editor: copy it, reopen the note and apply your change again.
+- **Replace with a file** uploads a Markdown or text file as a new revision. The title stays, and the earlier revision stays in the history. It is offered only for **Evidence only** documents: uploaded text never replaces a document that agents treat as a rule or reference.
 
 ## Reviewing changes
 
@@ -150,6 +173,8 @@ Owners can ask their own AI agent what is missing in the brain and let it prepar
 2. Ask the agent what is missing. It lists similar reports as one topic with the number of reports.
 3. Ask it to resolve a topic. It searches your sources and saves a draft that quotes them, or records in one line what no source says and who could answer.
 4. Open the link it gives you. The proposal shows the change and every quoted source, and marks a source that changed since. Check that the quotes support the text, then accept or reject.
+
+For bulk triage, ask the agent to prepare one list. It can archive gaps as obsolete, duplicates or noise, send a private reply to the reporter, or link a pull request in a connected GitHub source. Confirm the full selection once. A linked gap stays open until source sync sees the merge. An answer closes the report and leaves the brain unchanged.
 
 The published item stays limited to people and keys that can read all the quoted sources. If a source is removed before you decide, Instituta withdraws the draft and leaves the gap open.
 
@@ -190,9 +215,9 @@ Instituta computes the risk from the change, not from what the proposer says:
 
 Risk helps you decide what to read first. It never approves anything, and a low risk does not mean that the text is true.
 
-A high-risk proposal must be confirmed in a list of its own. Two changes to the same document cannot be approved in one list. If anything on the list changes before you confirm, nothing is applied and the agent has to prepare it again. If one entry can no longer be applied, it stays open and the others go through. The list can hold up to 100 entries, including gap dismissals or lessons from your products. Ordinary proposals can cover up to 20 documents. The confirmation page shows gap dismissals in a compact list with **Select all**. A list that long can take about half a minute to apply, and other publications wait meanwhile. Everything on the list starts selected. Each line shows what agents would receive from the lesson, and **Details** opens its full text, the links to its task records and the note of your agent. Untick what you do not want: it stays open for later. Say once for all lessons whether they remove a check or step, and explain it if so. You can answer differently for one lesson under **Details**. Your agent can mark a lesson that removes a check: that lesson is open and needs an answer of its own. An agent cannot answer for you. A lesson that your own key proposed must be approved by someone else if another reviewer is eligible. If your scope requires a second reviewer, you cannot approve what your own keys proposed.
+A high-risk proposal must be confirmed in a list of its own. Two changes to the same document cannot be approved in one list. A changed proposal or lesson can require a new set. A changed or unavailable gap fails individually and the other entries continue. One confirmation can cover all the gap decisions you prepared. A set can also include up to 100 proposal and lesson entries, with up to 20 documents from ordinary proposals. The confirmation page has a filter bar, a table with bulk selection, progress and an outcome for each entry. Everything starts selected. Each line shows what agents would receive from the lesson, and **Details** opens its full text, the links to its task records and the note of your agent. Untick what you do not want: it stays open for later. Say once for all lessons whether they remove a check or step, and explain it if so. You can answer differently for one lesson under **Details**. Your agent can mark a lesson that removes a check: that lesson is open and needs an answer of its own. An agent cannot answer for you. A lesson that your own key proposed must be approved by someone else if another reviewer is eligible. If your scope requires a second reviewer, you cannot approve what your own keys proposed.
 
-The same summary and risk appear under **Review → Proposals**, where you can filter by type, such as **Lessons**, and by risk. You can also work through many there without an agent: select the open entries of a page, choose **Approve** or **Reject**, check the list on the next page and confirm it once. If an administrator turned the assistant on, **Explain with AI** on a proposal sends the summary and the changed lines to the AI provider of your instance. The explanation can be wrong and changes nothing.
+Open **Review** and choose **All**, **Proposals**, **Lessons** or **Gaps** above the table. Each tab shows how many entries are open in your current scope, and **All** includes every entry you can see there. The tab is part of the URL, so you can share a filtered link or use Back to return to the previous view. Use **Filters** to narrow the list further, for example by status or proposal risk. To review several proposals or lessons together, select open entries, choose **Approve** or **Reject**, check the list on the next page and confirm it once.
 
 ### Changing your Instituta with your agent
 
@@ -245,7 +270,7 @@ Deactivating an account in **Users** permanently revokes the API keys owned by t
 
 ### Reviewing agent lessons
 
-Open the lesson in **Review → Proposals**. With the organisation or a client selected in the header, the list includes the lessons of all products you own there. The page starts with the takeaway, which is the text agents would receive. Below it are the situation, the result, the facts and the records. Your answers are under **Your decision**, and the buttons are in the page header. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Open the linked records under **Pinned task records** to inspect the supporting evidence. Verify the takeaway against those records and the governing rules before choosing **Approve lesson**. Confirm with your passkey, or your password and an authenticator code. Record whether the takeaway removes a check or step and explain any removal in the decision note. Keep suspected causes out of the observed result unless the record confirms them. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. If you issued the key that submitted the lesson, another eligible reviewer must approve it. You can approve it yourself only when you are the sole reviewer and the product does not require four-eyes.
+Open the lesson in **Review → Lessons**. With the organisation or a client selected in the header, the list includes the lessons of all products you own there. The page starts with the takeaway, which is the text agents would receive. Below it are the situation, the result, the facts and the records. Your answers are under **Your decision**, and the buttons are in the page header. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Open the linked records under **Pinned task records** to inspect the supporting evidence. Verify the takeaway against those records and the governing rules before choosing **Approve lesson**. Confirm with your passkey, or your password and an authenticator code. Record whether the takeaway removes a check or step and explain any removal in the decision note. Keep suspected causes out of the observed result unless the record confirms them. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. If you issued the key that submitted the lesson, another eligible reviewer must approve it. You can approve it yourself only when you are the sole reviewer and the product does not require four-eyes.
 
 Open an approved lesson's proposal to review the stored text. If you have deletion access, choose **Propose lesson removal** to open a deletion for review. Approval removes the lesson text, its pinned references and delivery records. Rejecting a lesson draft also deletes its text. For an immediate pause, use **Suspend lesson recall**. Restoring recall requires explicit review of the current revision. If a pinned record changed or is no longer available, submit a fresh draft with current evidence. An expired lesson or a lesson approved before evidence was required also needs a fresh draft.
 
@@ -257,9 +282,9 @@ A connected agent learns this from the first context answer of a task, so you do
 
 The agent must cite a task record it can read, such as a short ticket summary stored in Instituta, and supply one to three readable evidence pins at fixed revisions. If the task has no record, the agent saves a short neutral one under `tasks` and cites it. In a **Direct** scope that record is published without review. The lesson itself always waits for you. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there. A new record then waits for you too, and the agent skips the lesson for that task.
 
-Each key or connected app can open 3 lesson drafts a day in a product, also when it does not name an event. Change it under **Lesson drafts per day**, from 1 to 20. All keys of one issuer share a default of 5 open drafts in each product and 10 new drafts a day across all products. The organisation defaults to 20 new drafts a day. An organisation owner can change these settings on the same page, up to 50 open drafts per person and product, 50 new drafts per day for one person, and 100 new drafts per day for the organisation. These three settings can only be changed on the web settings page.
+Each key or connected app has a continuously refilled submission allowance shared across products. Organisation owners manage the allowance and open backlog on the Agent lessons settings page.
 
-In **Review → Proposals** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. To see the text, you must be able to read the original task record and the pinned evidence. Otherwise the page shows a notice and another reviewer must decide. If the record was deleted, the lesson is no longer delivered and you can only reject the draft or propose its removal. Approve or reject each draft on its own page. After a decision the page still links to the rest of the group. The task count helps you decide what to read first. It is not proof.
+In **Review → Lessons** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. To see the text, you must be able to read the original task record and the pinned evidence. Otherwise the page shows a notice and another reviewer must decide. If the record was deleted, the lesson is no longer delivered and you can only reject the draft or propose its removal. The **Lessons** tab lists canonical drafts in priority order. You can narrow them by product, activity, signal or age and select up to 100 across pages. Each selected draft keeps its own decision and the list shares one confirmation. The task count and reported signals help you choose what to read first. After a single decision the page still links to the other drafts in the group.
 
 #### Reviewer minutes
 
@@ -273,7 +298,7 @@ The goal is a median at least 30% below the manual baseline. Read the sample siz
 
 #### When the same mistake returns
 
-Tell your agents: "If a mistake covered by a published lesson happens again, report it with `instituta_feedback`, `kind: lesson_outcome` and the path of the task record." The [contract](CONTRACTS.md#313-instituta_feedback--post-gaps) lists the fields. An agent that never received the lesson usually submits a new draft instead. Its review page then lists published lessons about a similar situation. Choose **Reject and count as a repeat** when it is the same mistake. The draft's tasks move to the published lesson.
+Tell your agents: "If a mistake covered by a published lesson happens again, report it with `instituta_feedback`, `kind: lesson_outcome` and the path of the task record." The [contract](CONTRACTS.md#313-instituta_feedback--post-gaps) lists the fields. Add: "If a lesson you received kept you from the mistake, report the outcome `helped`. If you followed it, report `applied`, and if it did not fit, `not_helped`. Without a task record, send only your context session." Without a record the session stands for the task: it counts once, only for a lesson that session received, and a later report with the record replaces it. An agent that submits a draft with exactly the text of an approved lesson adds a repeat to that lesson instead of a new draft. An agent that never received the lesson usually submits a new draft in its own words. Its review page then lists published lessons about a similar situation. Choose **Reject and count as a repeat** when it is the same mistake. The draft's tasks move to the published lesson.
 
 ```bash
 php artisan instituta:lesson-effect <product-uuid>
@@ -285,7 +310,7 @@ The report divides repeated mistakes by all tasks of the same activity, over equ
 - New mistakes that followed a lesson.
 - How lessons ended, and the share with three or more cases that ended as a rule or a fix within 30 days.
 
-For one lesson, open its proposal. **History** shows whether agents receive it now, when it was approved, how often it was delivered, and how many repeats and new mistakes were reported. These are counts, not rates, and they name nobody.
+For one lesson, open its proposal. **History** shows whether agents receive it now, when it was approved, how often it was delivered, how often agents reported that it helped, and how many repeats and new mistakes were reported. These are counts, not rates, and they name nobody.
 
 Lessons submitted by hand or drafted before this version have no baseline, because nothing counted their cases before approval. For other lessons, cases before approval are counted only from the first draft on, so the earlier rate can be too low. The periods compare different tasks, and a change in reporting changes the rate. For stronger evidence, use the [paired replays](../evals/README.md#lesson-replays). No report has a breakdown by person.
 
@@ -295,11 +320,25 @@ A lesson is temporary. It should end as a rule, as a fix, or by expiring. Open t
 
 | Choice | Use it when | What you need |
 | --- | --- | --- |
-| **A rule replaces it** | The advice should hold every time | The published rule in effect for this product, at least three separate cases and the task record of one better result |
 | **The cause is fixed** | A script, form or help article was corrected | A note on what was fixed, and the corrected entry if it is in Instituta |
+| **A rule replaces it** | The advice should hold every time | The published rule in effect for this product, at least three separate cases and the task record of one better result |
 | **It contradicts a rule** | The rule and the lesson disagree | The rule. This opens a contradiction under **Gaps** and leaves the lesson as it is |
 
-Write and publish the rule yourself first, in the normal workflow. Instituta never turns lesson text into a rule. The rule must govern the lesson's product. A company or fleet rule from a Git source counts too, unless this product overrides it. A rule with a later effective date or further conditions does not count yet, and neither does any rule while the context is frozen. Open each case and the better result before you confirm.
+**Lessons ready to end** at the top of **Review → Lessons** lists the lessons that have at least three separate cases and one task in which an agent reported that the lesson helped. Each line shows these counts and two buttons:
+
+1. **Fix the cause** is the first choice. A CI check, a helper or a safer default needs no one to remember it. Fix it, then close the lesson with a note.
+2. **Promote to a rule** is for advice that nothing can enforce. Prefer a few good rules.
+
+Your agent sees the same list if its key has **Review with your agent (MCP tools)**. Ask it:
+
+- "Which lessons are ready to end? Can we fix the cause?"
+- "Write the rule for the first one and open a pull request."
+
+Instituta gives the agent the lesson, its evidence and a suggested place for the rule. The agent writes the rule as a pull request in your Git source, and you review and merge it. If the agent sees no authoritative Git source, it asks you whether the rules live in a repository. If they do not, it proposes the rule in Instituta and you approve it.
+
+The rule names the lesson in its front matter, as `lesson_ending: <lesson ID>`. Your merge is the approval: the next sync closes the lesson, links the rule and stops the delivery. **Activity** records it. This works only for an active rule from an authoritative Git source that governs the product. Agents whose key cannot read the rule keep the lesson until it expires. Close it by hand to end it for everyone before the sync does. Remove the line from the pull request if you want to close the lesson yourself.
+
+You can always close a lesson by hand, for example with a rule without that line or one written in Instituta. The rule must be approved and published first, in the normal workflow. After a merge, wait for the next sync. Then close the lesson and name the rule. Instituta never turns lesson text into a rule. The rule must govern the lesson's product. A company or fleet rule from a Git source counts too, unless this product overrides it. A rule with a later effective date or further conditions does not count yet, and neither does any rule while the context is frozen. The form fills in the newest better result that an agent reported. Open it and each case before you confirm.
 
 If another reviewer is eligible, the cases must come from at least two operators. An operator is the person who issued the reporting key, so several keys of one person count once. As the only eligible reviewer you can close the lesson with cases from one operator, and the record says so.
 
@@ -309,11 +348,13 @@ A closed lesson is no longer delivered from the next request. You cannot reopen 
 
 Open **Settings → Agent lessons** and choose the product under **Settings for**. The page opens on the scope selected in the header. In **Clients → products**, the **Agent lessons** button of a product opens the same settings in a drawer. You need to be an owner of the product without area or folder limits, and you see only the products you may change.
 
-Everything is on at first, with 3 lesson drafts a day. No lesson reaches another agent before a person approves it, also in a **Direct** scope.
+Capture, recall and each automatic signal start on. No lesson reaches another agent before a person approves it, also in a **Direct** scope.
 
 - **Let agents propose lessons** opens the product for lesson submissions.
 - **Show approved lessons to agents** delivers the exact approved text as quoted evidence below governing guidance.
-- **Automatic drafts** has one switch per event, and the daily limit.
+- **Automatic drafts** has one switch per event.
+
+**Submission limits.** The organisation selection shows the hourly rate and burst for each key or connected app and the open backlog per issuer and product. The defaults are 30 submissions per hour, a burst of 10 and five open drafts. Only an organisation owner can change them here.
 
 **Defaults.** An owner of the whole organisation can also choose the organisation, a client or the own company under **Settings for**. A product follows its client, and a client follows the organisation, as long as **Use the defaults of …** is on. Turn it off to give a product its own settings or to opt it out. **Apply to all products of …** saves the page and removes the separate settings below it, after a confirmation. To switch lessons off everywhere, turn the switches off for the organisation and apply that to all products.
 
@@ -330,16 +371,18 @@ Issue each participant a separate key with `brain:read` and `brain:write`, the `
 
 ## Seeing what the brain is worth
 
+Via MCP, `instituta_stats` with `view: items` lists the most opened, unread and most often deferred items in the period. It reports only readable items and contains no activity attributed to a person. See [the usage contract](CONTRACTS.md#3134-instituta_stats).
+
 The Dashboard has two statistics tabs. Everyone with brain access can open them, and each number covers only what that person may read.
 
-- **Value** shows how often agents call the brain and what context calls return. It also shows lessons by activity, counting only lessons whose task record and pinned evidence you can read. Owners also see gaps, contradictions and review cost. Someone whose access is limited to areas or folders sees no call numbers, because one call can use several areas.
+- **Value** shows how often agents call the brain and what context calls return. It also shows whether lessons work: repeat errors after approval per 100 tasks, the share of useful recalls and the share of lessons ready to end that ended within 30 days, each with the previous period, and a table of lessons by repeat errors. `instituta_stats` with `view: lessons` returns the same numbers. Below are lessons by activity, counting only lessons whose task record and pinned evidence you can read. Owners also see gaps, contradictions and review cost. Someone whose access is limited to areas or folders sees no call numbers, because one call can use several areas.
 - **Activity** shows which areas are used on which days. Open an area for its items and an item for its sections. Choose one measure at a time: served, context, search, read or lessons delivered. Below are the most used items and sections, and active items that nobody used in 90 days.
 
 Days are UTC and totals are updated every hour. Days before recording started are shown as missing, not as zero.
 
 The numbers describe the brain, not people. There is no statistic per person. Calls by agent type appear only when at least three people used that type in the last 30 days, and smaller types are combined. A rate appears only from 20 tasks, or 20 decisions for reviews. In a very small organisation a colleague may still guess whose work a number describes.
 
-Repeated mistakes, low relevance and the time a reviewer spends are not measured yet.
+Low relevance and the time a reviewer spends are not measured yet.
 
 ## Related
 

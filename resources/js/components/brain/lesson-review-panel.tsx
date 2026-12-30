@@ -19,6 +19,7 @@ import {
     LessonAccount,
     LessonFactGrid,
     LessonRecords,
+    LessonCases,
     LessonTakeaway,
     useLessonFacts,
     type LessonFact,
@@ -46,6 +47,7 @@ export type LessonRecallStatus =
 export type LessonHistory = {
     approved_at: string | null;
     deliveries: number;
+    helped: number;
     repeats: number;
     new_mistakes: number;
 };
@@ -233,6 +235,10 @@ function LessonHistorySection({
                 formatNumber(history.deliveries),
             ],
             [
+                t('brain.proposals.lesson.history.helped'),
+                formatNumber(history.helped),
+            ],
+            [
                 t('brain.proposals.lesson.history.repeats'),
                 formatNumber(history.repeats),
             ],
@@ -389,6 +395,7 @@ export function LessonReviewPanel({
                             {t('brain.proposals.lesson.taskRecords')}
                         </h2>
                         <LessonRecords evidence={lesson.evidence} />
+                        <LessonCases cases={lesson.cases} />
                         {group && group.occurrence_count > 0 ? (
                             <p className="text-xs text-muted-foreground">
                                 {t('brain.proposals.lesson.occurrences', {

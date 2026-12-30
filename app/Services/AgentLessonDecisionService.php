@@ -18,7 +18,10 @@ use Illuminate\Support\Collection;
  * page again: the exact text and evidence, the answer about removed checks, four-eyes and the issuer rule.
  *
  * @phpstan-type LessonText array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string, title: string}>, product_name: string}
- * @phpstan-type LessonDraft array{lesson: AgentLesson, text: LessonText, review_hash: string, digest: string}
+ *
+ * @phpstan-import-type ScoredCase from AgentLessonReviewCaseService
+ *
+ * @phpstan-type LessonDraft array{lesson: AgentLesson, text: LessonText, cases: list<ScoredCase>, review_hash: string, digest: string}
  */
 final readonly class AgentLessonDecisionService
 {
@@ -27,6 +30,7 @@ final readonly class AgentLessonDecisionService
         private ReviewEligibilityService $eligibility,
         private NativePublishingPolicyService $policy,
         private ProposalTextScanService $scan,
+        private AgentLessonReviewCaseService $cases,
     ) {}
 
     /**
@@ -40,16 +44,18 @@ final readonly class AgentLessonDecisionService
     {
         $lessons = $this->visibleLessons($perimeter, $entries->where('action', ProposalActionEnum::Create));
         $evidence = $this->lessons->readableEvidence($perimeter, $lessons->values());
+        $policies = $this->lessons->reviewPolicies($lessons->filter(static fn (AgentLesson $lesson): bool => isset($evidence[$lesson->id]))->values());
         $products = $this->productNames($entries);
+        $cases = $this->cases->visible($perimeter, $lessons);
 
         $drafts = [];
         foreach ($entries as $entry) {
             $lesson = $lessons->get($entry->id);
-            if ($lesson === null || ! isset($evidence[$lesson->id])) {
+            if ($lesson === null || ! isset($evidence[$lesson->id], $policies[$lesson->id])) {
                 continue;
             }
 
-            $text = $this->lessons->review($lesson, $perimeter, evidence: $evidence[$lesson->id]);
+            $text = $this->lessons->review($lesson, $perimeter, policy: $policies[$lesson->id], evidence: $evidence[$lesson->id], cases: $cases[$lesson->id] ?? []);
             if ($text['evidence'] === null || ! isset($text['review_hash'])) {
                 continue;
             }
@@ -65,6 +71,7 @@ final readonly class AgentLessonDecisionService
             $drafts[$entry->id] = [
                 'lesson' => $lesson,
                 'text' => $text,
+                'cases' => $cases[$lesson->id] ?? [],
                 'review_hash' => $reviewHash,
                 // The hash proves a review on the lesson page, so a set stores only a digest of it.
                 'digest' => hash('sha256', 'lesson|'.$reviewHash),

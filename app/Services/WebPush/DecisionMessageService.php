@@ -22,6 +22,9 @@ final class DecisionMessageService
                     ReviewDecisionEnum::Approve => __('approve :count', ['count' => $count], $locale),
                     ReviewDecisionEnum::Reject => __('reject :count', ['count' => $count], $locale),
                     ReviewDecisionEnum::Dismiss => __('dismiss :count', ['count' => $count], $locale),
+                    ReviewDecisionEnum::Archive => __('archive :count', ['count' => $count], $locale),
+                    ReviewDecisionEnum::AnswerOnly => __('reply to :count', ['count' => $count], $locale),
+                    ReviewDecisionEnum::LinkedPr => __('link pull requests for :count', ['count' => $count], $locale),
                 };
             }
         }

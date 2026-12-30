@@ -15,7 +15,7 @@ use App\Services\NativePublishingPolicyService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 
 /** Changes the exact scope's rule and overrides under the same lock as publication. */
 final readonly class UpdateNativePublishingRuleAction
@@ -27,10 +27,10 @@ final readonly class UpdateNativePublishingRuleAction
     {
         abort_unless($scopeId === $perimeter->scopeId && auth('web')->id() === $actor->id && request()->bearerToken() === null, 403);
         $connection = DB::connection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
 
         $connection->transaction(function () use ($connection, $perimeter, $actor, $mode, $fourEyes, $areas, $sourceOverride, $hasConfirmedIdentity): void {
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
             $source = $this->policy->sourceForSettings($perimeter);
             abort_if($source === null, 403);
             Organisation::query()->lockForUpdate()->findOrFail($source->organisation_id);

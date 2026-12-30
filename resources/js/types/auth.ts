@@ -24,6 +24,7 @@ export type Auth = {
     permissions: string[];
     roleNames: string[];
     isSuperAdmin: boolean;
+    hasLocalPassword: boolean;
     canManageSettings?: boolean;
     /** Whether any product's lesson settings are this person's to change. */
     canManageAgentLessons?: boolean;

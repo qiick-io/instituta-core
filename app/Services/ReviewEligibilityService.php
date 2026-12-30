@@ -14,6 +14,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
+use Illuminate\Database\Eloquent\Collection as ModelCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -43,7 +44,7 @@ final readonly class ReviewEligibilityService
             return [];
         }
 
-        $entries->each(static fn (Proposal $entry) => $entry->loadMissing(['source', 'apiKey', 'proposedByPrincipal']));
+        (new ModelCollection($entries->all()))->loadMissing(['source', 'apiKey', 'proposedByPrincipal']);
         $decidable = $this->proposals->forDecision($perimeter, $ids)->pluck('id')->all();
         $documents = Proposal::query()->useWritePdo()->whereKey($ids)
             ->orWhereIn('batch_id', array_values($entries->pluck('batch_id')->filter()->all()))->get(['id', 'batch_id', 'action']);

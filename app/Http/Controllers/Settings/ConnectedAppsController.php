@@ -12,7 +12,6 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Inertia\Support\Header;
 use Qiick\McpOAuth\Services\ConnectedAppsService;
-use Qiick\McpOAuth\Services\PendingRevocationsService;
 
 /**
  * Renders the user's OAuth grants in settings and preserves the package's JSON list contract.
@@ -38,7 +37,7 @@ final class ConnectedAppsController
         ];
         $pendingIds = $grantIds === []
             ? []
-            : PendingRevocationsService::query()->whereIn('grant_id', $grantIds)->pluck('grant_id')->all();
+            : $connectedApps->pendingRevocationsOf($grantIds);
         $props = [
             'connectedApps' => $active,
             'revokedApps' => $history,

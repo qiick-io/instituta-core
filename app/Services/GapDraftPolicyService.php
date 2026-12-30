@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Actions\ProposeBrainChangeAction;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\FrontmatterParser;
 use App\Data\BrainGrantData;
 use App\Data\McpReviewActorData;
@@ -14,6 +15,7 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\GapDraftAudienceException;
 use App\Exceptions\ProposalConflictException;
 use App\Models\EvidenceDependency;
 use App\Models\Item;
@@ -95,33 +97,21 @@ final readonly class GapDraftPolicyService
         }
 
         $this->screening->assertSafe(array_column($citations, 'quote'));
+        $isNativeOnly = self::isNativeOnly($source->organisation_id);
         $hasIndependentEvidence = false;
+        $hasAudienceMismatch = false;
         $checked = [];
 
         foreach ($citations as $citation) {
             /** @var Item $item */
             $item = $items->get($citation['item_id']);
-            $section = ItemSection::query()->useWritePdo()->where('item_id', $item->id)->where('anchor', $citation['anchor'])->first();
-            $sectionHash = ItemSection::hashOf($section?->markdown);
-
-            if ($section === null || $section->markdown === null || $sectionHash === null) {
-                throw new ContractException(ContractErrorCodeEnum::SectionMissing, 'A cited section is not available. Re-read the item.');
-            }
-
-            if (! hash_equals($sectionHash, $citation['section_hash'])) {
-                throw new ContractException(ContractErrorCodeEnum::StaleBase, 'A cited section changed since you read it. Re-read it and check that it still supports the draft.');
-            }
-
-            if (! str_contains($section->markdown, $citation['quote'])) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A quote does not appear word for word in its cited section.');
-            }
+            $section = $this->checkedSection($citation);
 
             if (! $this->isReadableByAudienceOf($item, $source, $target) || ! $this->isInsideReaderLimits($item, $proposal, $source, $target, $audience, $products)) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A cited item has a narrower audience than the draft. Choose another target or record the gap as unanswered.');
+                $hasAudienceMismatch = true;
             }
 
-            $hasIndependentEvidence = $hasIndependentEvidence
-                || ($item->id !== $target?->id && ! AgentLessonService::isReservedPath($item->path));
+            $hasIndependentEvidence = $hasIndependentEvidence || $this->isIndependentEvidence($item, $proposal, $isNativeOnly);
 
             $checked[] = (new ProposalCitation)->forceFill([
                 'organisation_id' => $item->organisation_id,
@@ -130,16 +120,120 @@ final readonly class GapDraftPolicyService
                     ->where('source_id', $item->source_id)->where('item_id', $item->id)->whereNull('withdrawn_at')
                     ->orderByDesc('binding_generation')->orderByDesc('revision_generation')->orderByDesc('id')->value('id'),
                 'anchor' => $section->anchor,
-                'section_hash' => $sectionHash,
+                'section_hash' => $citation['section_hash'],
                 'quote' => $citation['quote'],
             ]);
         }
 
+        if ($hasAudienceMismatch) {
+            throw new GapDraftAudienceException($this->suggestedAudience($actor, $proposal, $source, $items->values(), $audience, $products));
+        }
+
         if (! $hasIndependentEvidence) {
-            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A draft needs evidence outside its own target and agent lessons.');
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A draft needs independent reference or authoritative evidence outside its target, task records and agent lessons.');
         }
 
         return $checked;
+    }
+
+    /**
+     * Verify the original section and quote after the caller has checked its item visibility.
+     *
+     * @param  array{item_id: string, anchor: string, section_hash: string, quote: string}  $citation
+     */
+    public function checkedSection(array $citation): ItemSection
+    {
+        $section = ItemSection::query()->useWritePdo()->where('item_id', strtolower($citation['item_id']))->where('anchor', $citation['anchor'])->first();
+        $hash = ItemSection::hashOf($section?->markdown);
+        if ($section === null || $section->markdown === null || $hash === null) {
+            throw new ContractException(ContractErrorCodeEnum::SectionMissing, 'A cited section is not available. Re-read the item.');
+        }
+        if (! hash_equals($hash, $citation['section_hash'])) {
+            throw new ContractException(ContractErrorCodeEnum::StaleBase, 'A cited section changed since you read it. Re-read it and check that it still supports the answer.');
+        }
+        if (! str_contains($section->markdown, $citation['quote'])) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A quote does not appear word for word in its cited section.');
+        }
+
+        return $section;
+    }
+
+    /**
+     * Intersect the citation scopes and visibility ceilings. A sibling product or client cannot
+     * be suggested where reaching it would require widening or sharing a cited item.
+     *
+     * @param  Collection<int, Item>  $items
+     * @param  Collection<int, BrainGrantData>  $audience
+     * @param  Collection<string, Product>  $products
+     * @return array{scope_type: string, scope_id: string, visibility: string}|null
+     */
+    private function suggestedAudience(McpReviewActorData $actor, Proposal $proposal, Source $source, Collection $items, Collection $audience, Collection $products): ?array
+    {
+        $companyIds = $items->pluck('company_id')->push($source->company_id)->filter()->unique()->values();
+        $productIds = $items->pluck('product_id')->push($source->product_id)->filter()->unique()->values();
+        if ($companyIds->count() > 1 || $productIds->count() > 1) {
+            return null;
+        }
+
+        $productId = $productIds->first();
+        $companyId = $companyIds->first();
+        $visibility = $actor->keyPerimeter->maxVisibility;
+        if (in_array($actor->personPerimeter->maxVisibility, $visibility->widerLevels(), true)) {
+            $visibility = $actor->personPerimeter->maxVisibility;
+        }
+
+        $destination = clone $source;
+        $destination->forceFill([
+            'company_id' => $companyId,
+            'product_id' => $productId,
+            'default_visibility' => $visibility,
+            'is_shared' => false,
+        ]);
+        if (! $items->every(fn (Item $item): bool => $this->isReadableByAudienceOf($item, $destination, null)
+            && $this->isInsideReaderLimits($item, $proposal, $destination, null, $audience, $products))) {
+            return null;
+        }
+
+        $scopeId = $productId ?? $companyId ?? $source->organisation_id;
+
+        return [
+            'scope_type' => match (true) {
+                $productId !== null => ScopeTypeEnum::Product->value,
+                $companyId !== null => ScopeTypeEnum::Company->value,
+                default => ScopeTypeEnum::Organisation->value,
+            },
+            'scope_id' => $scopeId,
+            'visibility' => $visibility->value,
+        ];
+    }
+
+    /** A task record and the draft's target can provide context but cannot establish its answer. */
+    private function isIndependentEvidence(Item $item, Proposal $proposal, bool $isNativeOnly): bool
+    {
+        return ($item->source_id !== $proposal->source_id || $item->path !== $proposal->path)
+            && self::canSupportDraft($item, $isNativeOnly);
+    }
+
+    public static function isNativeOnly(?string $organisationId): bool
+    {
+        return $organisationId !== null && ! Source::query()->useWritePdo()->where('organisation_id', $organisationId)
+            ->where('provider', '<>', SourceProviderEnum::Native)->exists();
+    }
+
+    /** Whether a cited item could count as independent evidence before choosing the draft target. */
+    public static function canSupportDraft(Item $item, bool $isNativeOnly): bool
+    {
+        $hasReferenceTrust = $item->trust_level->cappedBy($item->source->trust_level ?? TrustLevelEnum::Untrusted) !== TrustLevelEnum::Untrusted;
+
+        // Native-only stores can still submit independent native notes to the existing signed-in review.
+        // A previously trusted item on a demoted source does not qualify as a default-untrusted note.
+        $isNativeNote = $isNativeOnly && $item->source?->provider === SourceProviderEnum::Native
+            && $item->trust_level === TrustLevelEnum::Untrusted && ! SectionRetrievalService::isRule($item)
+            && in_array($item->type, ['note', 'reference'], true);
+
+        return ! AgentLessonService::isReservedPath($item->path)
+            && ! AgentLessonTaskRecordService::isTaskRecordPath($item->path)
+            && ($hasReferenceTrust || $isNativeNote);
     }
 
     /**
@@ -209,9 +303,12 @@ final readonly class GapDraftPolicyService
             ->map(static fn (EvidenceDependency $dependency): string => $dependency->cited_item_id)->all();
 
         // Lock the rows, which an aggregate cannot do on PostgreSQL.
-        $live = Item::query()->useWritePdo()->whereKey($citedIds)->sharedLock()->get(['id'])->map(static fn (Item $item): string => $item->id)->all();
+        $live = Item::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id)->whereKey($citedIds)
+            ->with('source')->sharedLock()->get();
+        $isNativeOnly = self::isNativeOnly($proposal->organisation_id);
 
-        return array_diff($citedIds, $live) === [];
+        return $live->count() === count(array_unique($citedIds))
+            && $live->contains(fn (Item $item): bool => $this->isIndependentEvidence($item, $proposal, $isNativeOnly));
     }
 
     public static function isGapDraft(Proposal $proposal): bool
@@ -232,7 +329,7 @@ final readonly class GapDraftPolicyService
         }
 
         if (! $this->hasLiveEvidence($proposal)) {
-            throw new ProposalConflictException('A source this draft cites was removed. Write the change again from current sources.');
+            throw new ProposalConflictException('A source this draft cites was removed or the draft no longer has independent evidence. Write the change again from current sources.');
         }
 
         $parsed = $this->frontmatter->parse($currentContents);

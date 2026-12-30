@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Data;
 
 use App\Enums\ProposalActionEnum;
+use JsonSerializable;
 
 /**
  * Validated payload for opening a brain write proposal.
@@ -13,8 +14,14 @@ use App\Enums\ProposalActionEnum;
  * / `instituta_get_section`); `sectionAnchor` turns an update into a one-section edit whose
  * body is that section's new markdown (#198).
  */
-readonly class ProposeBrainChangeData
+readonly class ProposeBrainChangeData implements JsonSerializable
 {
+    /** A typed summary is the statement agents receive, so it stays one short paragraph. */
+    public const int MAX_SUMMARY_CHARACTERS = 1000;
+
+    /** Fields added after batch retries were first stored. */
+    private const array LATER_FIELDS = ['summary', 'ingestMetadata'];
+
     public function __construct(
         public ProposalActionEnum $action,
         public string $stableKey,
@@ -34,7 +41,21 @@ readonly class ProposeBrainChangeData
         public ?string $type = null,
         public ?string $trust = null,
         public ?string $severity = null,
+        /** The statement of a new native rule or decision, instead of its first paragraph. */
+        public ?string $summary = null,
+        /** @var array<string, int|string>|null Set only by the upload action, never from request input. */
+        public ?array $ingestMetadata = null,
     ) {}
+
+    /**
+     * Batch retries compare a digest of this encoding, so fields added later are left out while they are unset.
+     *
+     * @return array<string, mixed>
+     */
+    public function jsonSerialize(): array
+    {
+        return array_filter(get_object_vars($this), static fn (mixed $value, string $field): bool => $value !== null || ! in_array($field, self::LATER_FIELDS, true), ARRAY_FILTER_USE_BOTH);
+    }
 
     /** The same change for the item its source and path resolved to. */
     public function forStableKey(string $stableKey): self
@@ -42,10 +63,10 @@ readonly class ProposeBrainChangeData
         return new self(...[...get_object_vars($this), 'stableKey' => $stableKey]);
     }
 
-    /** @return array{type?: string, trust?: string, severity?: string}|null */
+    /** @return array{type?: string, trust?: string, severity?: string, summary?: string}|null */
     public function nativeMetadata(): ?array
     {
-        $fields = array_filter(['type' => $this->type, 'trust' => $this->trust, 'severity' => $this->severity], is_string(...));
+        $fields = array_filter(['type' => $this->type, 'trust' => $this->trust, 'severity' => $this->severity, 'summary' => $this->summary], is_string(...));
 
         return $fields === [] ? null : $fields;
     }
@@ -102,6 +123,8 @@ readonly class ProposeBrainChangeData
             type: $optionalString('type'),
             trust: $optionalString('trust'),
             severity: $optionalString('severity'),
+            // An explicit blank summary reaches the action, which refuses it instead of falling back to the first paragraph.
+            summary: isset($input['summary']) && is_string($input['summary']) ? $input['summary'] : null,
         );
     }
 }

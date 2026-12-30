@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Database\StablePaginationScope;
 use App\Http\Requests\Notifications\MarkNotificationsReadRequest;
 use App\Http\Requests\Notifications\MarkNotificationsUnreadRequest;
 use App\Models\User;
@@ -28,6 +29,7 @@ class NotificationController extends Controller
 
         $paginator = $user
             ->notifications()
+            ->tap(new StablePaginationScope('desc'))
             ->paginate(20);
 
         return response()->json([

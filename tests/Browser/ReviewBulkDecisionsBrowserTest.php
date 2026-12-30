@@ -2,26 +2,55 @@
 
 declare(strict_types=1);
 
+use App\Actions\ConfirmReviewDecisionsAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Enums\GapReportKindEnum;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\AgentLesson;
 use App\Models\Company;
+use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\Organisation;
+use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\AgentLessonService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Support\Facades\Queue;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
 
 require_once __DIR__.'/BrowserIdentityConfirmation.php';
 require_once __DIR__.'/../Support/gap-review-helpers.php';
+
+it('keeps focus visible on the narrow review tab strip', function (): void {
+    $organisation = Organisation::factory()->create();
+    $owner = User::factory()->create(['locale' => 'en']);
+    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $this->actingAs($owner);
+
+    visit(route('review.proposals.index', absolute: false))->resize(320, 800)
+        ->keys('[role="tab"]:has-text("All")', 'End')
+        ->keys('[role="tab"]:has-text("Gaps")', 'Enter')
+        ->assertQueryStringHas('kind', 'gap')
+        ->waitForText('Gaps0')
+        ->assertScript(<<<'JS'
+            async function () {
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                const tab = document.activeElement;
+                const strip = tab.closest('[data-slot="tabs"]');
+                return tab.getAttribute('aria-selected') === 'true' && strip !== null
+                    && tab.getBoundingClientRect().right <= strip.getBoundingClientRect().right;
+            }
+            JS);
+});
 
 it('selects lessons and proposals and confirms them once, all selected at first', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);
@@ -42,15 +71,76 @@ it('selects lessons and proposals and confirms them once, all selected at first'
     ]), ['Include the eligibility condition.', 'Name the deadline.', 'Quote the order number.']);
     app('request')->attributes->remove('instituta.api_key');
 
+    $reporter = Principal::factory()->for($this->organisation)->create();
+    GapReport::query()->create([
+        'organisation_id' => $this->organisation->id,
+        'company_id' => $product->company_id,
+        'product_id' => $product->id,
+        'scope_type' => ScopeTypeEnum::Product,
+        'scope_id' => $product->id,
+        'kind' => GapReportKindEnum::Missing,
+        'status' => GapReportStatusEnum::Open,
+        'summary' => 'Holiday hours are missing',
+        'reported_by_principal_id' => $reporter->id,
+    ]);
+
     $code = browserAuthenticatorCode($this->owner);
     $this->actingAs($this->owner)->withSession([SessionPerimeterService::SESSION_SCOPE_TYPE => 'product', SessionPerimeterService::SESSION_SCOPE_ID => $product->id]);
 
     // The type filter shows lessons only.
-    visit(route('review.proposals.index', ['type' => 'lesson'], absolute: false))->waitForText('agent-lessons/')->assertDontSee('Opening hours')->assertCount('[data-slot="table-body"] > tr', 3);
+    visit(route('review.proposals.index', ['type' => 'lesson'], absolute: false))->waitForText('Include the eligibility condition.')->assertDontSee('Opening hours')->assertCount('[data-slot="table-body"] > tr', 3);
+    visit(route('review.proposals.index', ['risk' => 'high'], absolute: false))
+        ->assertSee('The risk filter hides gaps.')
+        ->assertDontSee('Holiday hours are missing');
 
     $pending = visit(route('review.proposals.index', absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
-    $page->waitForText('Opening hours')->assertCount('[data-slot="table-body"] > tr', 4)
+    $page->waitForText('Opening hours')->assertCount('[data-slot="table-body"] > tr', 5)
+        ->assertSee('Holiday hours are missing')
+        ->assertSeeIn('[role="tab"]:has-text("All")', '5')
+        ->assertSeeIn('[role="tab"]:has-text("Proposals")', '1')
+        ->assertSeeIn('[role="tab"]:has-text("Lessons")', '3')
+        ->assertSeeIn('[role="tab"]:has-text("Gaps")', '1')
+        ->click('[role="tab"]:has-text("Proposals")')
+        ->assertQueryStringHas('kind', 'proposal')
+        ->assertCount('[data-slot="table-body"] > tr', 1)
+        ->click('[role="tab"]:has-text("Gaps")')
+        ->assertQueryStringHas('kind', 'gap')
+        ->assertSee('Holiday hours are missing')
+        ->assertCount('[data-slot="table-body"] > tr', 1)
+        ->keys('[role="tab"]:has-text("Lessons")', 'Enter')
+        ->assertQueryStringHas('kind', 'lesson')
+        ->assertAttribute('[role="tab"]:has-text("Lessons")', 'aria-selected', 'true')
+        ->assertScript('document.activeElement?.matches(\'[role="tab"][aria-selected="true"]\') === true')
+        ->assertSee('Review lesson drafts before agents can recall them.')
+        ->assertPresent('input[placeholder="Search lessons…"]')
+        ->assertSeeIn('[data-slot="table-header"]', 'Product')
+        ->assertDontSeeIn('[data-slot="table-header"]', 'Path')
+        ->assertDontSeeIn('[data-slot="table-header"]', 'Action')
+        ->assertDontSeeIn('[data-slot="table-header"]', 'Risk')
+        ->assertDontSee('Native publishing')
+        ->assertCount('[data-slot="filter-bar"]', 1)
+        ->assertCount('[data-slot="table-body"] > tr', 3)
+        ->assertDontSee('Opening hours')
+        ->assertDontSee('Holiday hours are missing')
+        ->assertNoAccessibilityIssues()
+        ->screenshot(filename: 'review-lessons-'.$scheme)
+        ->back()
+        ->assertQueryStringHas('kind', 'gap')
+        ->assertAttribute('[role="tab"]:has-text("Gaps")', 'aria-selected', 'true')
+        ->click('[role="tab"]:has-text("All")')
+        ->assertQueryStringMissing('kind')
+        ->fill('input[placeholder="Search review items…"]', 'hours')
+        ->assertQueryStringHas('search', 'hours')
+        ->click('[role="tab"]:has-text("Proposals")')
+        ->assertQueryStringHas('kind', 'proposal')
+        ->assertQueryStringHas('search', 'hours')
+        ->back()
+        ->assertQueryStringMissing('kind')
+        ->assertQueryStringHas('search', 'hours')
+        ->fill('input[placeholder="Search review items…"]', '')
+        ->assertQueryStringMissing('search')
+        ->assertCount('[data-slot="table-body"] > tr', 5)
         ->click('thead button[role="checkbox"]')
         ->assertCount('[data-test^="bulk-"][data-slot="button"] > svg', 2)
         ->assertNoAccessibilityIssues()
@@ -59,33 +149,40 @@ it('selects lessons and proposals and confirms them once, all selected at first'
         ->waitForText('Include the eligibility condition.')
         ->assertSee('Confirm decisions')
         ->assertDontSee('Your agent prepared')
+        ->assertVisible('[data-slot="card"]:has-text("Decision set"):has-text("Do the lessons you approve remove a check or step?")')
+        ->fill('input[placeholder="Search entries…"]', 'eligibility')
+        ->assertSee('Include the eligibility condition.')
+        ->assertDontSee('Quote the order number.')
+        ->assertSee('4 of 4 selected')
+        ->fill('input[placeholder="Search entries…"]', '')
         // Closed, a lesson shows its takeaway only.
         ->assertDontSee('A return reply was drafted.')
-        ->click('li:has-text("Include the eligibility condition.") button:has-text("Details")')
+        ->click('tr:has-text("Include the eligibility condition.") button[aria-label="Details"]')
         ->assertSee('A return reply was drafted.')
         ->assertSee('Untrusted evidence.')
         ->assertVisible('a[href="'.route('explorer.show', ['item' => $evidence['item_id']], absolute: false).'"]')
         // Everything starts selected, but nobody has answered for the lessons yet.
         ->assertSee('4 of 4 selected')
-        ->assertDisabled('button:has-text("Answer for each lesson")')
-        ->click('label:has-text("Select all")')
-        ->assertDisabled('button:has-text("Nothing selected")')
-        ->click('label:has-text("Select all")')
-        ->click('li:has-text("Quote the order number.") button[role="checkbox"]')
-        ->assertDisabled('button:has-text("Answer for each lesson")')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->click('thead button[aria-label="Select all"]')
+        ->assertSee('0 of 4 selected')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->click('thead button[aria-label="Select all"]')
+        ->click('tr:has-text("Quote the order number.") button[role="checkbox"]')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
         // One answer for all lessons, and one lesson that keeps an answer of its own.
-        ->click('li:has-text("Name the deadline.") button:has-text("Details")')
-        ->click('li:has-text("Name the deadline.") button[role="combobox"]')
+        ->click('tr:has-text("Name the deadline.") button[aria-label="Details"]')
+        ->click('tr:has-text("Name the deadline.") + tr button[role="combobox"]')
         ->click('[role="option"]:has-text("Removes a check or step")')
         ->wait(0.5)
-        ->click('li:has-text("Name the deadline.") button[role="combobox"]')
+        ->click('tr:has-text("Name the deadline.") + tr button[role="combobox"]')
         ->click('[role="option"]:has-text("Keeps existing checks")')
         ->wait(0.5)
         ->click('button[role="combobox"][id$="-lessons-check"]')
         ->click('[role="option"]:has-text("Removes a check or step")')
-        // The button leads to the missing explanation.
-        ->click('button:has-text("Explain the removed check")')
-        ->assertVisible('textarea[id$="-lessons-note"]:focus')
+        // The shared field stays in the summary, with confirmation disabled until it is complete.
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->assertVisible('textarea[id$="-lessons-note"]')
         ->fill('textarea[id$="-lessons-note"]', 'The form checks it now.')
         // The list of the select closes with an animation.
         ->wait(0.5)
@@ -125,27 +222,43 @@ it('opens a lesson the agent marked and leaves it out of the shared answer', fun
     $this->actingAs($this->owner);
     $pending = visit(parse_url($prepared['confirm_url'], PHP_URL_PATH));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
-    $noteField = 'li:has-text("Skip the second check.") textarea';
+    $noteField = 'tr:has-text("Skip the second check.") + tr textarea';
+    Queue::fake([ProcessReviewDecisionsJob::class]);
 
     $page->assertSee('Your agent says it removes a check')
+        ->assertVisible('[data-slot="card"]:has-text("Prepared with the key"):has-text("I did not ask for this")')
+        ->assertVisible('tr:has-text("Skip the second check."):has-text("untick it to leave it open") button:has-text("Explain the removed check")')
         ->assertSee('Untrusted evidence.')
         ->assertVisible($noteField)
-        ->assertMissing('li:has-text("Name the deadline.") button[role="combobox"]')
-        ->assertDisabled('button:has-text("Answer for each lesson")')
+        ->assertMissing('tr:has-text("Name the deadline.") + tr button[role="combobox"]')
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->click('[data-slot="filter-bar"] button:has-text("Filters")')
+        ->click('[role="option"]:has-text("Needs its own answer")')
+        ->assertDontSee('Name the deadline.')
+        ->assertSee('2 of 2 selected')
+        ->click('button:text-is("Clear all")')
+        ->assertSee('Name the deadline.')
         ->click('button[role="combobox"][id$="-lessons-check"]')
         ->click('[role="option"]:has-text("Keeps existing checks")')
         ->wait(0.5)
+        ->assertDisabled('header button:text-is("Confirm decisions")')
+        ->assertMissing('header:has-text("Skip the second check.")')
+        ->assertMissing('header [title="Skip the second check."]')
+        ->assertMissing('header button:has-text("Explain the removed check")')
         ->assertNoAccessibilityIssues()
         ->screenshot(filename: 'review-marked-lesson-'.$scheme)
-        // The shared answer does not cover the marked lesson, also when its card is closed.
-        ->click('li:has-text("Skip the second check.") button:has-text("Details")')
+        // The shared answer does not cover the marked lesson, also when its details are closed.
+        ->click('tr:has-text("Skip the second check.") button[aria-label="Hide details"]')
         ->assertMissing($noteField)
-        ->click('button:has-text("Explain the removed check")')
+        ->click('tr:has-text("Skip the second check.") button:has-text("Explain the removed check")')
         ->assertVisible($noteField.':focus')
         ->fill($noteField, 'The form checks it now.')
         ->click('button:has-text("Approve 2")');
     confirmBrowserIdentityStrongly($page, $code);
 
+    $page->waitForText('0 of 2 entries processed');
+    Queue::assertPushed(ProcessReviewDecisionsJob::class);
+    (new ProcessReviewDecisionsJob($prepared['decision_set_id']))->handle(app(ConfirmReviewDecisionsAction::class));
     $page->waitForText('Your decisions were applied')->assertNoJavaScriptErrors();
     expect(AgentLesson::query()->where('proposal_id', $marked)->value('approval_reason'))->toBe('The form checks it now.')
         ->and(AgentLesson::query()->where('proposal_id', $plain)->value('approval_reason'))->toBeNull();

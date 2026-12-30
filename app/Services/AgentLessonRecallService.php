@@ -14,6 +14,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Data\AgentLessonDeliveryData;
 use App\Data\AgentLessonRecallData;
+use App\Enums\AgentLessonEndingEnum;
 use App\Enums\AgentLessonRecallReasonEnum;
 use App\Enums\AgentLessonRecallStatusEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
@@ -23,6 +24,7 @@ use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemRevision;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\VaultVersion;
@@ -35,9 +37,9 @@ use Illuminate\Support\Facades\Log;
 /** Selects reviewed product lessons within the snapshot and claims deliveries after it closes. */
 final readonly class AgentLessonRecallService
 {
-    private const int MAX_LESSONS = 2;
+    private const int MAX_LESSONS = 3;
 
-    private const int MAX_TOKENS = 300;
+    private const int MAX_TOKENS = 450;
 
     private const int BUDGET_DIVISOR = 10;
 
@@ -49,19 +51,24 @@ final readonly class AgentLessonRecallService
 
     private const int MAX_TASK_TERMS = 200;
 
-    private const float MIN_COVERAGE = 0.34;
+    private const float MIN_FOCUS_COVERAGE = 0.34;
+
+    private const float MIN_TASK_COVERAGE = 0.30;
+
+    private const float MIN_RELATIVE_STRENGTH = 0.75;
 
     /** Stems that fit almost any task. They need company from words that name the subject. */
     private const array GENERIC_STEMS = [
-        'add', 'after', 'against', 'another', 'apply', 'before', 'change', 'check', 'code', 'cover', 'existing', 'fail', 'file', 'fix',
+        'add', 'after', 'against', 'agent', 'already', 'another', 'apply', 'because', 'before', 'branch', 'change', 'check', 'code',
+        'confirm', 'cover', 'data', 'existing', 'fail', 'file', 'fix', 'head', 'instead',
         'issue', 'local', 'locally', 'make', 'new', 'old', 'one', 'only', 'package', 'pass', 'product', 'pull', 'push', 'request', 'review',
-        'run', 'still', 'such', 'task', 'test', 'update', 'while', 'work', 'write',
+        'production', 'red', 'report', 'repository', 'result', 'reviewer', 'run', 'still', 'such', 'task', 'test', 'update', 'while', 'work', 'write',
     ];
 
     // Apply the same function-word filter to the task and situation, even in a mixed-language pack.
     private const array ADDITIONAL_STOP_WORDS = [
         // Italian
-        'agli', 'ai', 'al', 'alla', 'alle', 'allo', 'anche', 'che', 'chi', 'ci', 'con', 'come', 'cui',
+        'agli', 'al', 'alla', 'alle', 'allo', 'anche', 'che', 'chi', 'con', 'come', 'cui',
         'da', 'dagli', 'dai', 'dal', 'dalla', 'dalle', 'dallo', 'degli', 'dei', 'del', 'della', 'delle',
         'dello', 'di', 'dove', 'fra', 'già', 'gli', 'ha', 'il', 'la', 'le', 'lo', 'nel', 'nella', 'nelle',
         'nello', 'non', 'per', 'più', 'quale', 'quando', 'quindi', 'se', 'senza', 'si', 'sono', 'stata', 'stato', 'su',
@@ -90,6 +97,7 @@ final readonly class AgentLessonRecallService
 
     /**
      * The caller has validated any existing session and opened a consistent read.
+     * Confirm a snapshot's empty publication reason against live access before returning it.
      *
      * @param  array<string, mixed>  $pack
      * @return non-empty-list<AgentLessonDeliveryData>|AgentLessonRecallReasonEnum The matches, or why there are none.
@@ -112,19 +120,43 @@ final readonly class AgentLessonRecallService
         if (! $this->lessons->isEnabled($organisationId, $productId, AgentLessonService::RECALL_ENABLED)) {
             return AgentLessonRecallReasonEnum::RecallOff;
         }
+        if ($vault === null) {
+            return AgentLessonRecallReasonEnum::NoSnapshot;
+        }
 
         /** @var string $task */
         $task = $pack['q'];
-        $focusTerms = self::subjectStems($recall->focus ?? '');
-        // The focus names the step and the task names the subject, so a lesson may need words from both.
-        $terms = array_slice(array_values(array_unique([...$focusTerms, ...self::subjectStems($task)])), 0, self::MAX_TASK_TERMS);
-        if ($vault === null || count($terms) < self::MIN_MATCHED_TERMS) {
-            return $this->emptyReason($perimeter, $key, $organisationId, $productId, $vault);
+        // Dispatcher prompts may carry a standard lesson footer whose examples are not task instructions.
+        $task = preg_split('/^\h*(?:\#{1,6}\h*)?(?:Instituta dogfooding|Lessons in daily work)\b/im', $task, 2)[0] ?? $task;
+        $published = AgentLesson::query()->useWritePdo()->where('organisation_id', $organisationId)->where('product_id', $productId)
+            ->whereNotNull('approval_fingerprint')
+            ->whereIn('native_revision_id', DB::table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'))
+            ->selectRaw('1')->limit(1);
+        $product = Product::query()->useWritePdo()->select(['name', 'slug'])->addSelect(['has_published_lesson' => $published])->find($productId);
+        if ($product === null || ! $product->getAttribute('has_published_lesson')) {
+            return $perimeter->isLimited() || $perimeter->maxVisibility !== VisibilityEnum::Restricted
+                ? AgentLessonRecallReasonEnum::NoneMatched : AgentLessonRecallReasonEnum::NonePublished;
+        }
+        $ignored = self::stems($product->name.' '.$product->slug);
+        $generic = array_map(self::stem(...), self::GENERIC_STEMS);
+        $focusWords = array_diff(self::stems($recall->focus ?? ''), $ignored);
+        $focusTerms = array_diff($focusWords, $generic);
+        $taskTerms = array_slice(array_values(array_diff(self::stems($task), $ignored, $generic)), 0, self::MAX_TASK_TERMS);
+        if ($recall->focus === null ? count($taskTerms) < self::MIN_MATCHED_TERMS : $focusTerms === []) {
+            return AgentLessonRecallReasonEnum::NoneMatched;
         }
 
-        $candidates = $this->candidates($organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session);
+        $candidates = $this->candidatesFor($perimeter, $organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session);
         if ($candidates->isEmpty()) {
-            return $this->emptyReason($perimeter, $key, $organisationId, $productId, $vault);
+            if ($boundActivity === null && $recall->activity !== null && $area === null) {
+                // A diagnostic is optional. Verify at most one different-activity witness through the live gate.
+                $other = $this->candidates($organisationId, $productId, null, $vault, $session, otherActivity: $recall->activity)->first();
+                if ($other !== null && $this->status($other, $perimeter) === AgentLessonRecallStatusEnum::Available) {
+                    return AgentLessonRecallReasonEnum::ActivityFiltered;
+                }
+            }
+
+            return AgentLessonRecallReasonEnum::NoneMatched;
         }
 
         $candidates = $this->lessons->readable($perimeter, $candidates);
@@ -144,21 +176,40 @@ final readonly class AgentLessonRecallService
             ->when($area !== null, fn ($query) => $query->where('area', $area))
             ->get()->keyBy('id');
 
-        $ranked = [];
+        $readableEvidence = $this->lessons->readableEvidence($perimeter, $candidates);
+        $triggers = [];
         foreach ($candidates as $lesson) {
             $item = $items->get($lesson->item_id);
-            if ($item === null || $item->source_id !== $lesson->source_id || $item->stable_key !== $lesson->id
+            if ($item === null || ! isset($readableEvidence[$lesson->id]) || $item->source_id !== $lesson->source_id || $item->stable_key !== $lesson->id
                 || $lesson->getAttribute('reviewed_key') !== $lesson->id
                 || $item->path !== AgentLessonService::path($lesson->id)
                 || (int) $item->getRawOriginal('revision_generation') !== (int) $lesson->getAttribute('reviewed_generation')) {
                 continue;
             }
 
-            $trigger = array_slice(self::subjectStems($lesson->situation), 0, self::MAX_TRIGGER_TERMS);
-            $matches = count(array_intersect($trigger, $terms));
-            // A short task cannot repeat a third of a long situation, so the shorter text sets the share.
-            if ($matches >= self::MIN_MATCHED_TERMS && $matches >= min(count($trigger), count($terms)) * self::MIN_COVERAGE) {
-                $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => [count(array_intersect($trigger, $focusTerms)), $matches]];
+            $triggerWords = array_diff(self::stems($lesson->situation), $ignored);
+            $trigger = array_slice(array_values(array_diff($triggerWords, $generic)), 0, self::MAX_TRIGGER_TERMS);
+            $triggers[] = ['lesson' => $lesson, 'item' => $item, 'terms' => $trigger, 'words' => $triggerWords];
+        }
+
+        $frequencies = array_count_values(array_merge(...array_column($triggers, 'terms')));
+        $corpusSize = count($triggers);
+        $weights = array_map(static fn (int $frequency): float => 1.0 + log(($corpusSize + 1) / ($frequency + 1)), $frequencies);
+        $ranked = [];
+        foreach ($triggers as ['lesson' => $lesson, 'item' => $item, 'terms' => $trigger, 'words' => $triggerWords]) {
+            $input = $recall->focus === null ? $taskTerms : $focusTerms;
+            $matched = array_intersect($trigger, $input);
+            $matchedWeight = self::termWeight($matched, $weights);
+            $triggerWeight = self::termWeight($trigger, $weights);
+            $threshold = $recall->focus === null ? self::MIN_TASK_COVERAGE : self::MIN_FOCUS_COVERAGE;
+            $hasSingleFocusMatch = $recall->focus !== null && count($input) === 1 && $matched !== [];
+            if ($hasSingleFocusMatch || (count($matched) >= self::MIN_MATCHED_TERMS
+                && $matchedWeight >= min($triggerWeight, self::termWeight($input, $weights)) * $threshold)) {
+                // A broad task can break a tie between relevant focuses, but cannot supply a missing focus match.
+                $focusContext = count(array_intersect($triggerWords, $focusWords, $generic));
+                $specificity = $recall->focus !== null && count($focusTerms) > 1 ? $matchedWeight / $triggerWeight : 0.0;
+                $taskWeight = self::termWeight(array_intersect($trigger, $taskTerms), $weights);
+                $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => [$matchedWeight, $focusContext, $specificity, $taskWeight]];
             }
         }
         usort($ranked, static fn (array $left, array $right): int => ($right['score'] <=> $left['score']) ?: strcmp($left['lesson']->id, $right['lesson']->id));
@@ -168,7 +219,7 @@ final readonly class AgentLessonRecallService
         $statements = array_column($rules, 'statement');
         $selected = [];
         $hasMatch = false;
-        foreach ($ranked as ['lesson' => $lesson, 'item' => $item]) {
+        foreach ($ranked as ['lesson' => $lesson, 'item' => $item, 'score' => $score]) {
             if ($this->isCoveredByRule($lesson->takeaway, $statements) || ! $this->lessons->isSafeForRecall($lesson)) {
                 continue;
             }
@@ -191,7 +242,7 @@ final readonly class AgentLessonRecallService
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
             ));
             if ($estimate <= $remaining) {
-                $selected[] = new AgentLessonDeliveryData($lesson, [...$evidence, 'token_estimate' => $estimate]);
+                $selected[] = new AgentLessonDeliveryData($lesson, [...$evidence, 'token_estimate' => $estimate], $score);
             } elseif (! $hasMatch) {
                 // Never hint at a lesson that this credential could not receive with a larger budget.
                 $hasMatch = $this->isStillEligible($lesson, $perimeter);
@@ -205,20 +256,19 @@ final readonly class AgentLessonRecallService
         return $hasMatch ? AgentLessonRecallReasonEnum::BudgetUsed : AgentLessonRecallReasonEnum::NoneMatched;
     }
 
-    /** A restricted view cannot use an empty match to infer that a hidden lesson exists. */
-    private function emptyReason(PerimeterData $perimeter, ApiKey $key, string $organisationId, string $productId, ?VaultVersion $vault): AgentLessonRecallReasonEnum
+    /**
+     * @param  array<int, string>  $terms
+     * @param  array<string, float>  $weights
+     */
+    private static function termWeight(array $terms, array $weights): float
     {
-        if ($key->scope_type !== ScopeTypeEnum::Product || $perimeter->isLimited() || $perimeter->maxVisibility !== VisibilityEnum::Restricted
-            || ! $this->perimeters->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ)) {
-            return AgentLessonRecallReasonEnum::NoneMatched;
-        }
+        return array_sum(array_map(static fn (string $term): float => $weights[$term] ?? 1.0, $terms));
+    }
 
-        $hasPublished = $vault !== null && AgentLesson::query()->useWritePdo()->where('organisation_id', $organisationId)->where('product_id', $productId)
-            ->whereNotNull('approval_fingerprint')
-            ->whereIn('native_revision_id', DB::table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'))
-            ->exists();
-
-        return $hasPublished ? AgentLessonRecallReasonEnum::NoneMatched : AgentLessonRecallReasonEnum::NonePublished;
+    /** A restricted view cannot use an empty match to infer that a hidden lesson exists. */
+    public function canDiscloseEmptyPublication(PerimeterData $perimeter): bool
+    {
+        return $this->perimeters->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ);
     }
 
     /**
@@ -233,28 +283,28 @@ final readonly class AgentLessonRecallService
         $tokensUsed = $pack['token_estimate'];
         $delivered = [];
         $submitters = [];
-        $issuers = [];
-        foreach ($selected as $candidate) {
+        $minimumStrength = null;
+        while ($selected !== [] && count($delivered) < self::MAX_LESSONS) {
+            $index = self::nextDelivery($selected, $submitters);
+            $candidate = $selected[$index];
+            unset($selected[$index]);
+            if ($minimumStrength !== null && $candidate->score[0] < $minimumStrength) {
+                break;
+            }
             $submitter = $candidate->lesson->getAttribute('submitter');
-            $issuer = $candidate->lesson->getAttribute('issuer');
             $estimate = $candidate->evidence['token_estimate'];
-            if ($estimate > $remaining || ($submitter !== null && isset($submitters[$submitter]))
-                || ($issuer !== null && isset($issuers[$issuer])) || ! $this->isStillEligible($candidate->lesson, $perimeter)
-                || ! $this->deliveries->execute($candidate->lesson, $session)) {
+            if ($estimate > $remaining || ! $this->isStillEligible($candidate->lesson, $perimeter)
+                || ! $this->deliveries->execute($candidate->lesson, $session, $perimeter)) {
                 continue;
             }
 
             $delivered[] = $candidate->evidence;
+            // Compare weaker matches against a lesson the session could actually receive.
+            $minimumStrength ??= $candidate->score[0] * self::MIN_RELATIVE_STRENGTH;
             $remaining -= $estimate;
             $tokensUsed += $estimate;
             if ($submitter !== null) {
                 $submitters[$submitter] = true;
-            }
-            if ($issuer !== null) {
-                $issuers[$issuer] = true;
-            }
-            if (count($delivered) === self::MAX_LESSONS) {
-                break;
             }
         }
 
@@ -263,6 +313,28 @@ final readonly class AgentLessonRecallService
             $pack['lessons'] = $delivered;
             unset($pack['lessons_reason']);
         }
+    }
+
+    /**
+     * Prefer an unrepresented submitter within the highest remaining score.
+     *
+     * @param  non-empty-array<int, AgentLessonDeliveryData>  $selected
+     * @param  array<string, true>  $submitters
+     */
+    private static function nextDelivery(array $selected, array $submitters): int
+    {
+        $first = array_key_first($selected);
+        foreach ($selected as $index => $candidate) {
+            if ($candidate->score !== $selected[$first]->score) {
+                break;
+            }
+            $submitter = $candidate->lesson->getAttribute('submitter');
+            if ($submitter === null || ! isset($submitters[$submitter])) {
+                return $index;
+            }
+        }
+
+        return $first;
     }
 
     /** A historical selection cannot authorize a delivery after the vault transaction closes. */
@@ -278,7 +350,8 @@ final readonly class AgentLessonRecallService
     /** Explain the same live eligibility that the delivery path applies to a published lesson. */
     public function status(AgentLesson $lesson, PerimeterData $perimeter): AgentLessonRecallStatusEnum
     {
-        if ($this->lessons->isEnded($lesson)) {
+        $ending = $this->lessons->ending($lesson);
+        if ($ending !== null && $this->lessons->endsFor($ending, $perimeter)) {
             return AgentLessonRecallStatusEnum::Ended;
         }
         if (! $lesson->expires_at->isFuture()) {
@@ -290,7 +363,7 @@ final readonly class AgentLessonRecallService
         if ($lesson->evidence === null) {
             return AgentLessonRecallStatusEnum::Legacy;
         }
-        if (! $this->lessons->hasLiveApproval($lesson, $this->lessons->policyFingerprints($lesson))
+        if (! $this->lessons->hasLiveApproval($lesson, $this->lessons->policyFingerprints($lesson, $ending?->reference_item_id))
             || ! $this->hasCurrentPublishedRevision($lesson, $perimeter) || ! $this->lessons->isSafeForRecall($lesson)) {
             return AgentLessonRecallStatusEnum::NeedsReview;
         }
@@ -385,20 +458,24 @@ final readonly class AgentLessonRecallService
     }
 
     /**
-     * The subject words of a text, with English endings removed so that "migrations" meets "running a migration".
+     * Keep capitalised acronyms even when the lower-case spelling is a function word.
      *
      * @return list<string>
      */
-    private static function subjectStems(#[\SensitiveParameter] string $text): array
+    private static function stems(#[\SensitiveParameter] string $text): array
     {
-        $stems = array_map(self::stem(...), self::matchingTerms($text));
+        preg_match_all('/(?<![\p{L}\p{N}])\p{Lu}{2,}(?![\p{L}\p{N}])/u', $text, $acronyms);
+        $words = [...self::matchingTerms($text), ...array_map(mb_strtolower(...), $acronyms[0])];
 
-        return array_values(array_unique(array_diff($stems, array_map(self::stem(...), self::GENERIC_STEMS))));
+        return array_values(array_unique(array_map(self::stem(...), $words)));
     }
 
     private static function stem(string $word): string
     {
         $stem = SearchQueryData::wordPrefix($word);
+        if ($stem === 'failure') {
+            return 'fail';
+        }
         if (preg_match('/\A[a-z]{3,}ing\z/', $stem) === 1) {
             $stem = substr($stem, 0, -3);
         }
@@ -410,13 +487,38 @@ final readonly class AgentLessonRecallService
         return preg_match('/\A[a-z]{3,}e\z/', $stem) === 1 ? substr($stem, 0, -1) : $stem;
     }
 
-    /** @return Collection<int, AgentLesson> */
-    private function candidates(string $organisationId, string $productId, ?string $activity, VaultVersion $vault, ?string $session): Collection
+    /**
+     * The lessons that this reader could still receive. Those covered by a rule they can read must not use up
+     * the limit, so a page that holds a covered lesson is read again without them.
+     *
+     * @return Collection<int, AgentLesson>
+     */
+    private function candidatesFor(PerimeterData $perimeter, string $organisationId, string $productId, ?string $activity, VaultVersion $vault, ?string $session): Collection
+    {
+        $candidates = $this->candidates($organisationId, $productId, $activity, $vault, $session);
+        if ($candidates->every(static fn (AgentLesson $lesson): bool => $lesson->getAttribute('covering_rule_id') === null)) {
+            return $candidates;
+        }
+
+        $ruleIds = Item::query()->useWritePdo()->where('status', ItemStatusEnum::Active->value)
+            ->whereIn('id', DB::table('agent_lesson_endings')->join('agent_lessons', 'agent_lessons.id', '=', 'agent_lesson_endings.lesson_id')
+                ->where('agent_lessons.organisation_id', $organisationId)->where('agent_lessons.product_id', $productId)
+                ->where('agent_lesson_endings.ending', AgentLessonEndingEnum::PromotedToRule->value)->whereNull('agent_lesson_endings.improvement')
+                ->select('agent_lesson_endings.reference_item_id'))->pluck('id');
+        $readable = Item::query()->withinPerimeter($perimeter)->whereIn('items.id', $ruleIds)->pluck('items.id');
+
+        return $this->candidates($organisationId, $productId, $activity, $vault, $session, array_values($ruleIds->diff($readable)->all()));
+    }
+
+    /**
+     * @param  list<string>|null  $hiddenRuleIds  Rules this reader cannot read. Null: keep every lesson that a sync closed.
+     * @return Collection<int, AgentLesson>
+     */
+    private function candidates(string $organisationId, string $productId, ?string $activity, VaultVersion $vault, ?string $session, ?array $hiddenRuleIds = null, ?string $otherActivity = null): Collection
     {
         // shortcut: bound the pilot scan to 200 scoped rows. Index reviewed triggers before expanding the pilot.
         $candidates = AgentLesson::query()->useWritePdo()
             ->join('proposals', 'proposals.id', '=', 'agent_lessons.proposal_id')
-            ->leftJoin('api_keys', 'api_keys.id', '=', 'proposals.api_key_id')
             ->join('sources', 'sources.id', '=', 'agent_lessons.source_id')
             ->join('item_revisions', 'item_revisions.id', '=', 'agent_lessons.native_revision_id')
             ->where('agent_lessons.organisation_id', $organisationId)->where('agent_lessons.product_id', $productId)
@@ -439,12 +541,17 @@ final readonly class AgentLessonRecallService
                 DB::table('agent_lesson_deliveries')->where('agent_session_id', $session)->select('lesson_id'),
             ))
             ->whereNotNull('agent_lessons.approval_fingerprint')
-            ->whereNotIn('agent_lessons.id', DB::table('agent_lesson_endings')->select('lesson_id'))
+            // A lesson that a synced rule closed stays a candidate for readers without that rule (AgentLessonService::endsFor).
+            ->leftJoin('agent_lesson_endings', 'agent_lesson_endings.lesson_id', '=', 'agent_lessons.id')
+            ->where(static fn ($endings) => $endings->whereNull('agent_lesson_endings.lesson_id')
+                ->orWhere(static fn ($covered) => $covered->where('agent_lesson_endings.ending', AgentLessonEndingEnum::PromotedToRule->value)->whereNull('agent_lesson_endings.improvement')
+                    ->when($hiddenRuleIds !== null, static fn ($hidden) => $hidden->whereIn('agent_lesson_endings.reference_item_id', $hiddenRuleIds ?? []))))
             ->whereNull('agent_lessons.suspended_at')->where('agent_lessons.expires_at', '>', now('UTC'))
             ->when($activity !== null, fn ($query) => $query->where('agent_lessons.activity_type', $activity))
-            ->orderByDesc('proposals.decided_at')->orderByDesc('agent_lessons.id')->limit(self::MAX_CANDIDATES + 1)
+            ->when($otherActivity !== null, fn ($query) => $query->where('agent_lessons.activity_type', '!=', $otherActivity))
+            ->orderByDesc('proposals.decided_at')->orderByDesc('agent_lessons.id')->limit($otherActivity === null ? self::MAX_CANDIDATES + 1 : 1)
             ->get(['agent_lessons.*', 'item_revisions.revision_generation as reviewed_generation', 'proposals.stable_key as reviewed_key',
-                'proposals.proposed_by_principal_id as submitter', 'api_keys.created_by as issuer']);
+                'proposals.proposed_by_principal_id as submitter', 'agent_lesson_endings.reference_item_id as covering_rule_id']);
 
         if ($candidates->count() > self::MAX_CANDIDATES) {
             Log::notice('brain.lesson_recall_candidate_limit', ['product_id' => $productId, 'limit' => self::MAX_CANDIDATES]);

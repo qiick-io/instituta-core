@@ -8,11 +8,13 @@ use App\Models\User;
 use App\Services\StepUp\SessionConfirmationRevocationService;
 use App\Services\StepUp\SourceOnboardingConfirmationService;
 use App\Services\StepUp\StepUpActionService;
+use App\Services\StepUp\TwoFactorSetupConfirmationService;
 use Closure;
 use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Laravel\Fortify\Fortify;
 use Qiick\Access\Contracts\StepUpProductContract;
 use Qiick\Access\Data\StepUpConfirmationData;
 use Qiick\Access\StepUp\StepUpProtectionService;
@@ -43,6 +45,7 @@ final readonly class RequireIdentityConfirmationMiddleware
         private StepUpProtectionService $protection,
         private SessionConfirmationRevocationService $revocations,
         private SourceOnboardingConfirmationService $onboarding,
+        private TwoFactorSetupConfirmationService $twoFactorSetup,
     ) {}
 
     /** @param Closure(Request): Response $next */
@@ -58,6 +61,26 @@ final readonly class RequireIdentityConfirmationMiddleware
             || $request->bearerToken() !== null || $request->headers->has('X-Api-Key')) {
             $this->product->audit($request, 'protected.caller_denied', null);
             abort(403);
+        }
+
+        if ($this->twoFactorSetup->covers($request, $user)) {
+            $response = DB::transaction(function () use ($request, $next, $user): ?Response {
+                $this->revocations->lockAccount((string) $user->id);
+                abort_unless($this->actions->hasLiveBrowserSession($request, $user), 403);
+
+                return $this->twoFactorSetup->covers($request, $user) ? $next($request) : null;
+            });
+
+            if ($response !== null) {
+                if ($request->routeIs('two-factor.confirm') && $response->isRedirection()
+                    && $request->session()->get('status') === Fortify::TWO_FACTOR_AUTHENTICATION_CONFIRMED
+                    && ($response->exception ?? null) === null
+                    && parse_url((string) $response->headers->get('Location'), PHP_URL_PATH) === route('security.edit', absolute: false)) {
+                    RequireRecentIdentityMiddleware::continueCoveredSecurityVisit($request, $user);
+                }
+
+                return $response;
+            }
         }
 
         if (! $this->actions->requiresProof($request, $user)) {
@@ -95,7 +118,8 @@ final readonly class RequireIdentityConfirmationMiddleware
         if (is_string($proof) && preg_match('/\A[0-9a-f]{64}\z/D', $proof) === 1) {
             try {
                 $confirmed = null;
-                $apply = function (StepUpConfirmationData $confirmation) use ($request, $next, $user, $proof, &$confirmed): Response {
+                $enrollmentVersion = null;
+                $apply = function (StepUpConfirmationData $confirmation) use ($request, $next, $user, $proof, &$confirmed, &$enrollmentVersion): Response {
                     $request->attributes->set(self::CONFIRMED_METHOD, $confirmation->method);
                     $request->attributes->set(self::APPROVED_ACTION, $request->route()?->getName());
 
@@ -108,6 +132,10 @@ final readonly class RequireIdentityConfirmationMiddleware
                     $isExternalRedirect = $response->getStatusCode() === 409 && $response->headers->has('X-Inertia-Location');
                     if (! $isPendingRevocation && ! $isExternalRedirect && ($response->isClientError() || $response->isServerError() || ($response->exception ?? null) !== null)) {
                         throw new HttpResponseException($response);
+                    }
+
+                    if ($request->routeIs('two-factor.enable') && ($response->isSuccessful() || $response->isRedirection())) {
+                        $enrollmentVersion = $this->twoFactorSetup->pendingVersion($request, $user);
                     }
 
                     // A factor change invalidates existing confirmations. Let its Security visit finish.
@@ -126,6 +154,9 @@ final readonly class RequireIdentityConfirmationMiddleware
                     : $this->consume($request, $proof, $apply);
                 // The proof is consumed and committed: only now may it cover the next step of its flow.
                 $this->onboarding->publish($request, $user, $response, $confirmed);
+                if ($enrollmentVersion !== null && $confirmed !== null) {
+                    $this->twoFactorSetup->publish($request, $user, $confirmed, $enrollmentVersion);
+                }
 
                 return $response;
             } catch (Throwable $exception) {

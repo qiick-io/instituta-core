@@ -5,6 +5,7 @@ import { countDeltaOf } from '@/components/dashboard/brain-stats';
 import type {
     BrainStatsScope,
     GapMetrics,
+    LessonImpact,
     LessonMetrics,
     ReviewMetrics,
     UsageMetrics,
@@ -13,6 +14,7 @@ import {
     BrainStatsPage,
     StatsFallback,
 } from '@/components/dashboard/brain-stats-page';
+import { ValueLessonImpact } from '@/components/dashboard/value-lesson-impact';
 import {
     ValueGaps,
     ValueLessons,
@@ -30,6 +32,7 @@ type ValueMetrics = {
     gaps: GapMetrics | null;
     reviews: ReviewMetrics | null;
     lessons: LessonMetrics;
+    lessonImpact: LessonImpact;
 };
 
 type ValueProps =
@@ -46,8 +49,14 @@ export default function DashboardValue(props: ValueProps) {
         >
             {props.hasPerimeter ? (
                 <Deferred
-                    data={['usage', 'gaps', 'reviews', 'lessons']}
-                    fallback={<StatsFallback tileCount={5} />}
+                    data={[
+                        'usage',
+                        'gaps',
+                        'reviews',
+                        'lessons',
+                        'lessonImpact',
+                    ]}
+                    fallback={<StatsFallback tileCount={4} />}
                 >
                     <div className="flex flex-col gap-4">
                         <KeyNumbers
@@ -55,6 +64,9 @@ export default function DashboardValue(props: ValueProps) {
                             gaps={props.gaps ?? null}
                             reviews={props.reviews ?? null}
                         />
+                        {props.lessonImpact ? (
+                            <ValueLessonImpact impact={props.lessonImpact} />
+                        ) : null}
                         <ValueUsage usage={props.usage ?? null} />
                         {props.gaps ? <ValueGaps gaps={props.gaps} /> : null}
                         <ValueLessons lessons={props.lessons ?? []} />
@@ -90,19 +102,10 @@ function KeyNumbers({
     return (
         <section
             className={cn(
-                'grid grid-cols-1 gap-4 sm:grid-cols-2 sm:*:last:odd:col-span-2 xl:*:last:odd:col-span-1',
-                isOwner ? 'xl:grid-cols-5' : 'xl:grid-cols-3',
+                'grid grid-cols-1 gap-4 sm:grid-cols-2',
+                isOwner ? 'xl:grid-cols-4' : 'xl:grid-cols-2',
             )}
         >
-            <KpiTile
-                label={t('dashboard.value.repeatedMistakes')}
-                value={
-                    <MissingValue>
-                        {t('dashboard.stats.notMeasured')}
-                    </MissingValue>
-                }
-                secondary={t('dashboard.value.repeatedMistakesHint')}
-            />
             <KpiTile
                 label={t('dashboard.value.governingShare')}
                 value={

@@ -37,7 +37,7 @@ export function AppAssistantPanel() {
             .catch(() => undefined);
     }, [isOpen, status]);
 
-    const isUsable = status?.enabled === true;
+    const isUsable = status?.enabled === true && status.configured;
 
     return (
         <AssistantPanel
@@ -45,7 +45,7 @@ export function AppAssistantPanel() {
             onOpenChange={setIsOpen}
             enabled={isEnabled}
             onOpenWithPrompt={(prompt) => {
-                chat.startNew();
+                chat.clear();
                 setDraft(prompt);
             }}
             onOpenFullPage={() => router.visit(assistantIndex.url())}

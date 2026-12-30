@@ -43,6 +43,43 @@ it('shows shared create sections and caps Maximum available when Write is disabl
         ->assertSeeIn('button[id$="-brain"]', 'Read');
 });
 
+it('starts a new key on Brain Read with native grants off and grants them on Maximum available', function () {
+    $account = User::factory()->create();
+    $organisation = Organisation::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($account, $organisation, RoleEnum::Owner);
+    $this->actingAs($account);
+
+    $page = visit(route('api-keys.index', absolute: false))
+        ->click('[data-test="api-key-create-open"]')
+        ->assertVisible('[data-test="api-key-form"]')
+        ->assertVisible('button[id$="-brain-publish"]')
+        ->assertSeeIn('button[id$="-brain"]', 'Read')
+        ->assertSeeIn('button[id$="-brain-publish"]', 'No access')
+        ->assertSeeIn('button[id$="-brain-delete"]', 'No access');
+
+    $page->click('button[id$="-brain"]')
+        ->click('[role="option"]:has-text("Write")')
+        ->assertSeeIn('button[id$="-brain"]', 'Write')
+        ->assertSeeIn('button[id$="-brain-publish"]', 'No access')
+        ->assertSeeIn('button[id$="-brain-delete"]', 'No access')
+        ->click('[data-test="api-key-set-all"]')
+        ->click('[role="option"]:has-text("Maximum available")')
+        ->assertSeeIn('button[id$="-brain"]', 'Write')
+        ->assertSeeIn('button[id$="-brain-publish"]', 'Write')
+        ->assertSeeIn('button[id$="-brain-delete"]', 'Write')
+        ->click('button[id$="-brain"]')
+        ->click('[role="option"]:has-text("Read")')
+        ->assertSeeIn('button[id$="-brain"]', 'Read')
+        ->assertSeeIn('button[id$="-brain-publish"]', 'No access')
+        ->assertSeeIn('button[id$="-brain-delete"]', 'No access')
+        ->click('[data-test="api-key-set-all"]')
+        ->click('[role="option"]:has-text("Maximum available")')
+        ->assertSeeIn('button[id$="-brain"]', 'Write')
+        ->assertSeeIn('button[id$="-brain-publish"]', 'Write')
+        ->assertSeeIn('button[id$="-brain-delete"]', 'Write')
+        ->assertNoJavaScriptErrors();
+});
+
 it('starts the create drawer on Name and opens field help by tap at 390px', function () {
     $account = User::factory()->create();
     $organisation = Organisation::factory()->create();
@@ -84,14 +121,12 @@ it('explains why creating an agent key is blocked and focuses the missing agent 
         ->fill('#api-key-create-form-name', 'Automation')
         ->click('[data-test="api-key-set-all"]')
         ->click('[role="option"]:has-text("Maximum available")')
-        ->click('[data-test="api-key-set-all"]')
-        ->click('[role="option"]:has-text("Maximum available")')
         ->assertSeeIn('button[id$="-brain"]', 'Write')
         ->assertSeeIn('button[id$="-sources"]', 'Read')
         ->assertSeeIn('button[id$="-brain-review"]', 'Write')
         ->assertSeeIn('button[id$="-brain-publish"]', 'Write')
         ->assertSeeIn('button[id$="-brain-delete"]', 'Write')
-        ->assertSeeIn('[id$="-brain-publish-description"]', 'Write is required to publish eligible native edits in publisher-only mode')
+        ->assertSeeIn('[id$="-brain-publish-description"]', 'Write lets this key publish eligible native changes')
         ->assertSeeIn('[id$="-brain-delete-description"]', 'Write lets this key request deletion of native documents')
         ->click('[data-test="api-key-create-submit"]');
 
@@ -110,4 +145,26 @@ it('explains why creating an agent key is blocked and focuses the missing agent 
     $key = ApiKey::query()->sole();
     expect($key->scope_id)->toBe($target->id)
         ->and($key->scopes)->toEqualCanonicalizing(['brain:write', 'sources:read', 'brain-publish:write', 'brain-delete:write', 'brain-review:write']);
+});
+
+it('refuses to issue a key when Brain is set to No access', function () {
+    $account = User::factory()->create();
+    $organisation = Organisation::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($account, $organisation, RoleEnum::Owner);
+    $this->actingAs($account);
+
+    $page = visit(route('api-keys.index', absolute: false))
+        ->click('[data-test="api-key-create-open"]')
+        ->assertVisible('[data-test="api-key-form"]')
+        ->fill('#api-key-create-form-name', 'Automation')
+        ->fill('#api_key_agent_name', 'Company agent')
+        ->click('button[id$="-brain"]')
+        ->click('[role="option"]:has-text("No access")')
+        ->assertSeeIn('button[id$="-brain"]', 'No access')
+        ->click('[data-test="api-key-create-submit"]');
+
+    $page->assertSeeIn('[data-test="api-key-permissions"]', 'Choose Read or Write access for the Brain.')
+        ->assertSeeIn('#api-key-create-form-validation-summary', 'Choose Read or Write access for the Brain.')
+        ->assertVisible('[data-test="api-key-form"]');
+    expect(ApiKey::query()->count())->toBe(0);
 });

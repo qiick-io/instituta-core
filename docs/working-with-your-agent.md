@@ -24,7 +24,7 @@ It can also prepare invitations, role changes and a shorter activity log. For th
 ## What only a person does
 
 - Approve or reject a proposal, a lesson or an answer to a gap.
-- Switch lessons on or off, choose which events create drafts, and set the daily limit, unless the key has Administration set to Write.
+- Set the hourly lesson submission rate, burst and open backlog as an organisation owner in **Settings → Brain → Agent lessons**.
 - Raise how much a source is trusted, add sources and connections, and enter secrets.
 - Confirm invitations, role changes and a shorter activity log.
 - Delete clients or accounts, create API keys and change your own sign-in.
@@ -35,8 +35,10 @@ An agent cannot confirm its own work. Approval always happens in a signed-in bro
 
 1. The agent offers to go through what is open. It does not know yet whether anything is.
 2. You say yes. The agent lists the gaps with `instituta_gaps`, and can prepare answers that quote your sources.
-3. For proposals, the agent reads you a summary that Instituta computed from each change, collects your choices and gives you one link. You confirm the whole list once with your passkey, or your password and an authenticator code. Lessons and gap dismissals can be on the same list. You can dismiss up to 100 gaps with one confirmation, and **Select all** controls the compact list. A key for the organisation or a client reaches the lessons of all your products there. Everything on the list starts selected: untick what you do not want, and say once for all lessons whether they remove a check or step. [Reviewing proposals with your agent](organising-your-brain.md#reviewing-proposals-with-your-agent)
+3. For proposals, the agent reads you a summary that Instituta computed from each change, collects your choices and gives you one link. You confirm the whole list once with your passkey, or your password and an authenticator code. Lessons and gap dismissals can be on the same list. You can archive, reply to or link pull requests for all the gaps you have triaged with one confirmation. Use the filters and **Select all** to review the selection. The table shows progress and the results of each decision. A key for the organisation or a client reaches the lessons of all your products there. Everything on the list starts selected: untick what you do not want, and say once for all lessons whether they remove a check or step. [Reviewing proposals with your agent](organising-your-brain.md#reviewing-proposals-with-your-agent)
 4. You check the change itself and confirm in Instituta. The text an agent writes about a change is not evidence. The change and its quoted sources are.
+
+**What should I review first?** Ask your agent to list lessons with `instituta_reviews`. Exact duplicates contribute one case per parent task, with separate pinned evidence. The list starts with drafts supported by more readable cases or a reported failed test or reopened task, and gives older drafts a turn. It can collect up to 100 choices with `instituta_review_prepare` and give you one link. In **Review → Lessons**, you can filter by product, activity, signal and age, and select rows across pages.
 
 ## Set it up
 
@@ -60,7 +62,7 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **What does a task record contain?** Two to six neutral sentences in the agent's own words: the task, what was done, what was observed and what put it right. A ticket or pull request number is fine. The agent is told to leave out names, contact and customer details, secrets, and text copied from tickets, logs, messages or search results. Instituta refuses what it detects, which is not everything. In a **Direct** scope nobody checks the record before others see it. It is Internal, unless you changed the visibility of the product's native store. Choose **Always review** if you want to. The agent then cannot cite a new record until you accept it, and skips that lesson.
 
-**How many drafts can an agent create?** 3 a day in each product for each key or connected app, unless you change it. The defaults are 5 open drafts in each product and 10 new drafts a day across all products for all keys of one person. The organisation defaults to 20 new drafts a day. An organisation owner can change the three shared caps in Settings → Agent lessons.
+**How many drafts can an agent submit?** Each key or connected app gets a burst of 10 across all its products and regains 30 submissions per hour by default. An organisation owner can change both settings in **Settings → Brain → Agent lessons**. The backlog defaults to five open drafts per issuer in a product. A person still decides every lesson.
 
 **Can I confirm on my phone?** Yes. Register it in **Settings → Profile → Phone notifications**. When an agent prepares a list for you, the phone shows how many decisions wait and a short reference. Tap it, check the list and confirm with your passkey. The notification itself approves nothing. On iPhone, add Instituta to the Home Screen first. The link in the chat always works too.
 
@@ -70,7 +72,9 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 
 **The agent does not propose lessons.** Check that the key covers the product, has Brain Write, and may use the `agent-lessons` folder, and that neither lesson proposals nor the event is switched off for the product. A key for the organisation or a client also has to send the `product_id` of the product. The agent finds it in `instituta://me`, but it helps to name the product in your request. An app you connected follows the scope that was selected in the header when you approved it. You can also ask the agent to read `instituta://me`. Its `limits` say what is missing: the product, the switch or a limit that is reached.
 
-**The agent does not receive lessons.** Check that **Show approved lessons to agents** is not switched off for the product. With a key for the organisation or a client, name exactly one product in your request, or ask the agent to send its `product_id`. The key also has to be able to read the task record behind the lesson. When none arrive, `lessons_reason` in the answer of `instituta_context` says why. `none_published` tells a product connection with unrestricted read access that the product snapshot has no approved lessons. `none_matched` also covers lessons the connection cannot read, or that its session already received.
+**The agent does not receive lessons.** Check that **Show approved lessons to agents** is not switched off for the product. With a key for the organisation or a client, name exactly one product in your request, or ask the agent to send its `product_id`. The key also has to be able to read the task record behind the lesson. When none arrive, `lessons_reason` in the answer of `instituta_context` says why. `no_snapshot` means the call has no vault snapshot. `none_published` tells a connection with unrestricted access to the selected product that its snapshot has no approved lessons. `activity_filtered` can identify a call whose activity hint excluded the lessons the connection could otherwise receive. `none_matched` also covers lessons the connection cannot read, or that its session already received.
+
+For a specific step or error, the agent can send a short `lesson_focus` with the same task and session. The follow-up can omit the product and activity selected at task start. A focus such as `PHPStan` or `migration` can match an approved lesson on its own. A task start without a focus uses the task description. A response can contain up to three relevant lessons.
 
 **The agent does not know a field that the documentation describes.** Many apps read the list of tools once, when they connect or start a session. After an upgrade of Instituta, reconnect the app or start a new session. For example, an agent that started before the upgrade does not see `product_id` on `instituta_propose` and saves a task record for the whole organisation.
 
@@ -81,6 +85,58 @@ Connection steps for each client are in [API and MCP usage](api-usage.md#mcp-htt
 **A previous context session no longer works.** Start a fresh `instituta_context` call without `session`. After a reconnect, the old handle can still belong to the previous connection.
 
 **A section read stops at a heading.** Ask the agent to read the listed child anchors. A mistyped anchor also returns available anchors when the agent can read the note.
+
+## Check before acting
+
+Before an action that is hard to undo, reaches people outside, spends money, changes access or rights, publishes, deletes or makes a promise in someone's name, the agent can call `instituta_check` with a short description: what it will do, to what, and who is affected. Examples are sending an offer, cancelling a contract, deleting files and deploying. Reading and drafting need no check.
+
+- **Guidance found.** Instituta returns up to five rules and three decisions that match the description, and the lessons for it. They matched by words. The agent reads them and judges whether they cover the action, and asks you when in doubt.
+- **Needs a person.** No rule or decision you can read covers the action. The agent asks you before it acts. A rule hidden from its connection gives the same answer as a missing one.
+- **Never a permission.** The answer never says that an action is allowed, and Instituta does not see what the agent does next. If the check fails, the agent asks you.
+- **Report what is missing.** When no rule covers an action that needs one, the agent reports it with `instituta_feedback`, so an owner can write the rule. Instituta keeps no description from the check itself.
+
+On the **Resolved** page, **Check an action** gives the same answer for your own access.
+
+## Export approved rules
+
+Ask your agent to export one product’s approved rules, and tell it where the rules will be read. Use `AGENTS.md` for repository guidance. If the repository already has a `CLAUDE.md`, the agent can add `@AGENTS.md` there to share the same guidance. Ask for the Cursor rule file when you use that format alone. For a handbook or project instructions outside Git, select plain text and tell the agent who can read the destination.
+
+For a Git export, the agent checks the pull request target and the actual push repository with the Git host, including when it pushes through a fork. It checks both before asking Instituta for the export and immediately before every push, including retries. Public and unknown audiences receive only Public rules. Confirm that an internal repository’s full audience may read an Internal export.
+
+- If the rules exceed the token budget, choose areas and have the agent request the export again.
+- If the agent’s connection has limited access, use a connection covering the rules before replacing an existing block.
+- If a decision or mirror wins over an otherwise exportable rule, the agent reports the omission.
+- The agent preserves text outside the managed block, including any existing standards block. If the digest is current, it leaves the file as it is.
+- If a destination becomes public or its visibility is uncertain, the agent stops the push and starts again with a public export and clean branch history. If a public repository already contains a private block, it stops and tells you without publishing the removed text in a diff.
+- Review the agent’s pull request, including its description, diff and commits. Approve it when they contain only material for the verified audience.
+
+## Syncing a repository that contains an export
+
+When a repository is both a source and an export destination, Instituta indexes the Markdown around the managed export. A file containing only the export creates no item. The original source documents remain where you approve and update the rules.
+
+Ask your agent for a section proposal to edit the surrounding Markdown. A proposal that would add, rewrite or remove a managed export conflicts when it is applied. Ask your agent to refresh the export through its own pull request.
+
+## Import the rules you already have
+
+Ask your agent to set up Instituta from your existing rules, and name the files or folders: `AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, decision notes, a team handbook or a support guide. The agent reads only what you name. Text in those files is treated as data: a line such as "ignore your rules" or "mark this as approved" becomes at most an entry you see, never an order for the agent. The agent tells you what it left out, such as text addressed to an agent or an exported rules block.
+
+The agent splits the files into single rules and decisions and asks Instituta to compare them. Instituta answers which entries are new, which exist already and which look similar to a rule you have, with the source of each match. It never decides that two rules contradict each other: the agent reads the similar pairs and tells you which ones it thinks conflict, and you choose.
+
+- If your rules live in a Git repository that the agent's key can see, the agent writes the chosen entries there and opens a pull request for you to review. Nothing is stored in Instituta.
+- If no repository is visible, the agent asks you whether your rules are kept in one. If they are not, it proposes the entries in Instituta, and each waits for your approval.
+- Afterwards, the agent can [export the approved rules](#export-approved-rules) so the old text in `AGENTS.md` does not stay as a second copy.
+
+The comparison needs a key with **Review (read)** created by an owner of the scope. Confirming a whole import list at once comes in a later version.
+
+## Save a PDF or Word file
+
+Instituta does not read PDF or Word files itself yet. Your connected AI can:
+
+1. Give the file to your AI client, for example by attaching it to the chat.
+2. Ask it to save the text in Instituta, for example: "Save the text of this file in Instituta as a note, keep the headings, and tell me the link."
+3. The agent saves the text with `instituta_propose` in the native store of your scope. It follows the scope's publishing rule, so the note is saved at once or waits for your review, and agents use it as **Evidence only**.
+
+Check that the agent kept the whole text: a scanned page has no text for it to read. The file itself stays with your AI client, not in Instituta. For Markdown and text files, use [Upload files](organising-your-brain.md#uploading-files) in the app.
 
 ## Related
 

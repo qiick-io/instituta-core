@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Console\QueueResumeCommand;
 use App\Console\ResilientQueueWorkCommand;
 use App\Contracts\SearchIndexContract;
 use App\Database\ReviewMySqlConnection;
@@ -14,6 +15,7 @@ use App\Http\Middleware\PinOutboundHttpMiddleware;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Item;
+use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\Principal;
 use App\Models\Role;
@@ -21,6 +23,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Observers\ItemObserver;
+use App\Observers\ItemRevisionObserver;
 use App\Observers\ItemSectionObserver;
 use App\Policies\InstitutaConversationPolicy;
 use App\Policies\PermissionPolicy;
@@ -69,7 +72,9 @@ use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Queue\Console\ResumeCommand;
 use Illuminate\Queue\Console\WorkCommand;
+use Illuminate\Queue\Worker;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -89,6 +94,7 @@ use Qiick\Access\Contracts\RoleCatalogContract;
 use Qiick\Access\Contracts\TeamContextContract;
 use Qiick\Access\Contracts\TwoFactorPolicyContract;
 use Qiick\Access\Contracts\TwoFactorResponderContract;
+use Qiick\Access\Events\InstanceSuperAdminBootstrappedEvent;
 use Qiick\Access\Laravel\SpatieTeamContext;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
 use Qiick\Access\Resources\ResourceRegistryService;
@@ -100,8 +106,8 @@ use Qiick\ApiKeys\Contracts\ScopeVocabularyContract;
 use Qiick\Audit\Contracts\AuditActorResolverContract;
 use Qiick\Settings\Contracts\SettingsChangeRecorderContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
+use Qiick\Settings\Data\SettingChangeData;
 use Qiick\Settings\ScopeRegistry;
-use Qiick\Settings\Support\NullSettingsChangeRecorder;
 use Spatie\Activitylog\Facades\Activity as ActivityFacade;
 use Spatie\Permission\Models\Permission;
 use Symfony\Component\HttpFoundation\Response;
@@ -122,6 +128,7 @@ class AppServiceProvider extends ServiceProvider
     {
         Connection::resolverFor('mysql', static fn ($pdo, $database, $prefix, $config) => new ReviewMySqlConnection($pdo, $database, $prefix, $config));
         $this->app->singleton(HttpFactory::class, OutboundHttpFactory::class);
+        $this->app->extend(ResumeCommand::class, fn (): ResumeCommand => new QueueResumeCommand);
         $this->app->extend(WorkCommand::class, fn (): WorkCommand => new ResilientQueueWorkCommand(
             $this->app->make('queue.worker'), $this->app->make('cache.store'),
         ));
@@ -172,6 +179,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Pause polling costs two cache reads per worker loop on the database store. Off for every
+        // process, so queue:pause and queue:resume refuse instead of claiming a pause no worker reads.
+        Worker::$pausable = false;
         $this->app->make(ScopeRegistry::class)->register('company');
         $this->app->make(ScopeRegistry::class)->register('product');
         $this->configureDefaults();
@@ -184,6 +194,12 @@ class AppServiceProvider extends ServiceProvider
         $this->configureTransactionalEmailTemplates();
         $this->configureRateLimiting();
         $this->configureActivityLogging();
+        Event::listen(InstanceSuperAdminBootstrappedEvent::class, static function (InstanceSuperAdminBootstrappedEvent $event): void {
+            activity('access')
+                ->event('group-membership')
+                ->withProperties(['public_id' => $event->groupPublicId, 'user_public_id' => $event->userPublicId])
+                ->log('Instance super-admin bootstrapped');
+        });
         $this->registerAuthActivityListeners();
         $this->registerTwoFactorActivityListeners();
 
@@ -209,6 +225,7 @@ class AppServiceProvider extends ServiceProvider
 
         Item::observe(ItemObserver::class);
         ItemSection::observe(ItemSectionObserver::class);
+        ItemRevision::observe(ItemRevisionObserver::class);
     }
 
     /** Register product policies for models without a convention-discovered policy. */
@@ -265,7 +282,10 @@ class AppServiceProvider extends ServiceProvider
 
         // laravel-audit would log every setting with its value, including the never-ingest tokens and
         // the setup link. The settings pages log the changed keys instead.
-        $this->app->bind(SettingsChangeRecorderContract::class, NullSettingsChangeRecorder::class);
+        $this->app->bind(SettingsChangeRecorderContract::class, static fn (): SettingsChangeRecorderContract => new class implements SettingsChangeRecorderContract
+        {
+            public function record(SettingChangeData $change): void {}
+        });
 
         // A purge by hand deletes activity with the policy of Settings → General.
         Event::listen(CommandStarting::class, static function (CommandStarting $event): void {

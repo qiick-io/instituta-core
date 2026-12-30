@@ -24,7 +24,8 @@ trait ValidatesToolArgumentsTrait
     {
         $rules = $this->argumentRules();
 
-        if (array_diff_key($arguments, $rules) !== []) {
+        $argumentNames = array_filter(array_keys($rules), static fn (string $name): bool => ! str_contains($name, '.'));
+        if (array_diff(array_keys($arguments), $argumentNames) !== []) {
             throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'An argument is not accepted by this tool.');
         }
 
@@ -34,15 +35,54 @@ trait ValidatesToolArgumentsTrait
             throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.implode(', ', $empty).'.');
         }
 
+        // Check a list's outer limit before Laravel expands its wildcard rules.
+        foreach ($argumentNames as $name) {
+            $value = $arguments[$name] ?? null;
+            $fieldRules = $rules[$name];
+            if (! is_array($value) || ! is_array($fieldRules) || ! in_array('array', $fieldRules, true)) {
+                continue;
+            }
+
+            foreach ($fieldRules as $rule) {
+                if (is_string($rule) && str_starts_with($rule, 'max:') && count($value) > (int) substr($rule, 4)) {
+                    throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.$name.'.');
+                }
+            }
+        }
+
         $validator = Validator::make($arguments, $rules);
 
         if ($validator->fails()) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.implode(', ', array_keys($validator->failed())).'.');
+            $paths = array_values(array_unique(array_map(fn (string $path): string => $this->rulePath($path, array_keys($rules)), array_keys($validator->failed()))));
+
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.implode(', ', $paths).'.');
         }
 
         /** @var array<string, mixed> $validated */
         $validated = $validator->validated();
 
         return $validated;
+    }
+
+    /**
+     * The rule a failed path belongs to, so an error names only paths of the schema. A wildcard path such as
+     * candidates.*.title stands for every index, because a caller can choose the keys of a nested object.
+     *
+     * @param  list<string>  $ruleNames
+     */
+    private function rulePath(string $path, array $ruleNames): string
+    {
+        if (in_array($path, $ruleNames, true)) {
+            return $path;
+        }
+
+        foreach ($ruleNames as $ruleName) {
+            if (str_contains($ruleName, '*')
+                && preg_match('/\A'.str_replace('\\*', '[^.]+', preg_quote($ruleName, '/')).'\z/u', $path) === 1) {
+                return $ruleName;
+            }
+        }
+
+        return 'an argument';
     }
 }

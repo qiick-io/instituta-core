@@ -23,8 +23,8 @@ use App\Services\VaultSnapshotService;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Links a follow-up task to a published lesson: the mistake came back, or the lesson caused a new
- * one. It feeds counts and the review page, and never changes the lesson, its approval or ranking.
+ * Links a follow-up task to a published lesson: the mistake came back, the lesson caused a new one,
+ * or it helped. It feeds counts and the review page, and never changes the lesson, its approval or ranking.
  */
 final readonly class ReportAgentLessonOutcomeAction
 {
@@ -38,7 +38,7 @@ final readonly class ReportAgentLessonOutcomeAction
     ) {}
 
     /**
-     * False when this task record already counts for the lesson.
+     * False when this task record, or this session without a record, already counts for the lesson.
      *
      * @param  mixed  $productId  The product of the lesson, for a credential that covers more than one.
      */
@@ -73,18 +73,31 @@ final readonly class ReportAgentLessonOutcomeAction
             }
 
             $delivery = $this->delivery($report, $lesson->id);
-            $isRepeat = $report->outcome === AgentLessonOutcomeEnum::Repeated;
-            if ($isRepeat ? $lesson->outcome_kind !== 'mistake' : $delivery !== AgentLessonDeliveryStateEnum::Before) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, $isRepeat
-                    ? 'Only a lesson about a mistake can repeat.'
-                    : 'A lesson can cause a new mistake only after it was delivered in this session.');
+            // Without a record the session is the task, so it must have received the lesson. The same answer as an unknown lesson.
+            if ($report->taskReference === null && $delivery === AgentLessonDeliveryStateEnum::NotDelivered) {
+                throw new ContractException(ContractErrorCodeEnum::NotFound, 'lesson_id is not a published lesson in your perimeter.');
             }
-            $taskItemId = $this->intake->taskItemId($perimeter, $report->taskReference);
-            if (DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->count() >= AgentLessonCaseService::MAX_OUTCOMES) {
+            $problem = match ($report->outcome) {
+                AgentLessonOutcomeEnum::Repeated => $lesson->outcome_kind !== 'mistake' ? 'Only a lesson about a mistake can repeat.' : null,
+                AgentLessonOutcomeEnum::NotHelped => $delivery === AgentLessonDeliveryStateEnum::NotDelivered ? 'A lesson can fail to help only after it was delivered in this session.' : null,
+                default => $delivery !== AgentLessonDeliveryStateEnum::Before ? match ($report->outcome) {
+                    AgentLessonOutcomeEnum::NewMistake => 'A lesson can cause a new mistake only after it was delivered in this session.',
+                    AgentLessonOutcomeEnum::Applied => 'A lesson can be applied only after it was delivered in this session.',
+                    default => 'A lesson can help only after it was delivered in this session.',
+                } : null,
+            };
+            if ($problem !== null) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, $problem);
+            }
+            $taskItemId = $report->taskReference === null ? null : $this->intake->taskItemId($perimeter, $report->taskReference);
+            $reports = DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->count() + DB::table('agent_lesson_session_outcomes')->where('lesson_id', $lesson->id)->count();
+            if ($reports >= AgentLessonCaseService::MAX_OUTCOMES) {
                 throw new ContractException(ContractErrorCodeEnum::QuotaExceeded, 'This lesson has enough reports. Continue the task without another one.');
             }
 
-            $isNew = $this->cases->record($lesson->id, $taskItemId, $report->outcome, $delivery, $key->created_by, $report->session);
+            $isNew = $taskItemId === null
+                ? $this->cases->recordOnSession($lesson->id, $report->session, $report->outcome, $delivery, $key->created_by)
+                : $this->cases->record($lesson->id, $taskItemId, $report->outcome, $delivery, $key->created_by, $report->session);
             $this->audit->record('instituta_feedback', $perimeter, $key, [(string) $lesson->item_id]);
 
             return $isNew;
@@ -101,7 +114,7 @@ final readonly class ReportAgentLessonOutcomeAction
         return match ($report->wasDeliveredFirst) {
             true => AgentLessonDeliveryStateEnum::Before,
             false => AgentLessonDeliveryStateEnum::After,
-            null => throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'This session received the lesson. Send was_delivered_first: true if it arrived before the mistake, false if after.'),
+            null => throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'This session received the lesson. Send was_delivered_first: true if it arrived before the mistake or the step it helped with, false if after.'),
         };
     }
 }

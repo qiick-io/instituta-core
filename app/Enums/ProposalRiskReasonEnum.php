@@ -15,6 +15,7 @@ enum ProposalRiskReasonEnum: string
     case Deletes = 'deletes';
     case Restores = 'restores';
     case HiddenCharacters = 'hidden_characters';
+    case SummaryNotInBody = 'summary_not_in_body';
     case Commands = 'commands';
     case EmbeddedContent = 'embedded_content';
     case CitationChanged = 'citation_changed';
@@ -48,6 +49,7 @@ enum ProposalRiskReasonEnum: string
             self::Deletes => __('it deletes a document'),
             self::Restores => __('it restores an earlier version'),
             self::HiddenCharacters => __('it contains hidden characters'),
+            self::SummaryNotInBody => __('the statement agents receive differs from the document text'),
             self::Commands => __('it adds commands'),
             self::EmbeddedContent => __('it adds images or embedded content'),
             self::CitationChanged => __('a cited source changed since the draft was saved'),

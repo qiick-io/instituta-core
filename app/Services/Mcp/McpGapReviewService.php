@@ -15,9 +15,12 @@ use App\Enums\ProposalStatusEnum;
 use App\Exceptions\ContractException;
 use App\Models\GapReport;
 use App\Models\GapTriage;
+use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Services\AgentLessonService;
+use App\Services\GapDraftPolicyService;
 use App\Services\GapGroupingService;
 use App\Services\GapReportQueryService;
 use App\Services\HybridSearchService;
@@ -33,6 +36,8 @@ final readonly class McpGapReviewService
 
     private const int MAX_REPORTS = 500;
 
+    public const int MAX_GROUPED_REPORTS = 5000;
+
     private const int MAX_CANDIDATES = 5;
 
     /** Hits the creator cannot read or an agent cannot cite are dropped after the search. */
@@ -45,6 +50,7 @@ final readonly class McpGapReviewService
         private GapReportQueryService $gapReports,
         private GapGroupingService $grouping,
         private IndexedContractService $contract,
+        private int $maxGroupedReports = self::MAX_GROUPED_REPORTS,
     ) {}
 
     /**
@@ -60,8 +66,12 @@ final readonly class McpGapReviewService
     public function list(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId, ?string $cursor, int $limit): array
     {
         $productId = $this->contract->productIdForSelector($actor->keyPerimeter, $productId);
-        $newest = $this->newestVisible($actor, $kind, $productId);
-        $groups = $this->grouping->group($newest->take(self::MAX_REPORTS));
+        // shortcut: regroups visible gaps per page, persist group keys when queues routinely exceed a few thousand reports.
+        $reports = $this->newestVisible($actor, $kind, $productId, $this->maxGroupedReports);
+        if ($reports->count() > $this->maxGroupedReports) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Too many open gaps to group. Narrow the listing by kind or product_id.');
+        }
+        $groups = $this->grouping->group($reports);
 
         // Most reported first. The key of a group is stable while its reports are, so a cursor
         // can resume after the group it names even when others changed.
@@ -77,7 +87,7 @@ final readonly class McpGapReviewService
         return [
             'groups' => $this->describe($actor, $page),
             'next_cursor' => $last !== null && count($groups) > $limit ? count($last['reports']).'.'.$last['reports'][0]->id : null,
-            'has_older_reports' => $newest->count() > self::MAX_REPORTS,
+            'has_older_reports' => false,
         ];
     }
 
@@ -88,13 +98,12 @@ final readonly class McpGapReviewService
     }
 
     /**
-     * The newest reports both the key and its creator may see, and one more than the limit when
-     * older ones exist. The cap applies after both perimeters, so a report the creator cannot
-     * read neither takes a place nor shows in the overflow flag.
+     * Read bounded SQL pages under both perimeters. Listing groups all matches before ordering
+     * them. The review badge stops at one more than its count limit.
      *
      * @return Collection<int, GapReport>
      */
-    private function newestVisible(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId): Collection
+    private function newestVisible(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId, int $maximum = self::MAX_REPORTS): Collection
     {
         $visible = new Collection;
         $last = null;
@@ -102,10 +111,12 @@ final readonly class McpGapReviewService
         do {
             $page = $this->gapReports->newestOpen($actor->keyPerimeter, self::MAX_REPORTS + 1, $kind, $productId, $last);
             $last = $page->last();
-            $visible = $visible->concat($this->visibleToPerson($actor, $page));
-        } while ($page->count() > self::MAX_REPORTS && $visible->count() <= self::MAX_REPORTS);
+            foreach ($this->visibleToPerson($actor, $page) as $gap) {
+                $visible->push($gap);
+            }
+        } while ($page->count() > self::MAX_REPORTS && $visible->count() <= $maximum);
 
-        return $visible;
+        return $visible->take($maximum + 1);
     }
 
     /**
@@ -114,10 +125,7 @@ final readonly class McpGapReviewService
      */
     public function detail(McpReviewActorData $actor, array $gapIds): array
     {
-        $gapReports = $this->visible($actor, $gapIds);
-        if ($gapReports->contains(static fn (GapReport $gapReport): bool => $gapReport->status !== GapReportStatusEnum::Open)) {
-            throw $this->notFound();
-        }
+        $gapReports = $this->visible($actor, $gapIds, isOpenRequired: true);
 
         $groups = $this->grouping->group($gapReports);
 
@@ -144,18 +152,21 @@ final readonly class McpGapReviewService
     }
 
     /**
-     * Every requested gap, or one refusal that does not say which is missing or hidden.
+     * Every requested gap, or one refusal that names the missing, hidden and, with $isOpenRequired, closed IDs without saying which case applies.
      *
      * @param  non-empty-list<string>  $gapIds
      * @return Collection<int, GapReport>
      *
      * @throws ContractException
      */
-    public function visible(McpReviewActorData $actor, array $gapIds): Collection
+    public function visible(McpReviewActorData $actor, array $gapIds, bool $isOpenRequired = false): Collection
     {
         $gapReports = $this->visibleToPerson($actor, $this->gapReports->findManyInPerimeter($actor->keyPerimeter, $gapIds));
+        $usable = $gapReports->filter(static fn (GapReport $gapReport): bool => ! $isOpenRequired || $gapReport->status === GapReportStatusEnum::Open)
+            ->map(static fn (GapReport $gapReport): string => $gapReport->id)->all();
+        $refused = array_values(array_diff($gapIds, $usable));
 
-        return $gapReports->count() === count($gapIds) ? $gapReports : throw $this->notFound();
+        return $refused === [] ? $gapReports : throw $this->notOpen($refused);
     }
 
     /**
@@ -171,9 +182,16 @@ final readonly class McpGapReviewService
             ->map(static fn (GapReport $gapReport): string => $gapReport->id)->all());
     }
 
-    private function notFound(): ContractException
+    /**
+     * Names only request UUIDs, with the same refusal for closed, hidden and unknown reports.
+     *
+     * @param  non-empty-list<string>  $gapIds
+     */
+    public function notOpen(array $gapIds): ContractException
     {
-        return new ContractException(ContractErrorCodeEnum::NotFound, 'A gap is not open in your perimeter. List them with instituta_gaps.');
+        $named = count($gapIds) === 1 ? 'Gap '.$gapIds[0].' is' : 'Gaps '.implode(', ', $gapIds).' are';
+
+        return new ContractException(ContractErrorCodeEnum::NotFound, $named.' not open in your perimeter. List them with instituta_gaps.');
     }
 
     /**
@@ -211,12 +229,15 @@ final readonly class McpGapReviewService
     private function describe(McpReviewActorData $actor, array $groups): array
     {
         $gapIds = array_merge(...array_map(static fn (array $group): array => array_column($group['reports'], 'id'), $groups));
+        $sources = array_filter(array_merge(...array_map(static fn (array $group): array => array_column($group['reports'], 'resolution_source_id'), $groups)));
+        $liveSources = $sources === [] ? [] : array_fill_keys(Source::query()->useWritePdo()->where('organisation_id', $actor->key->organisation_id)
+            ->whereKey(array_values(array_unique($sources)))->pluck('id')->all(), true);
         $triages = GapTriage::query()->useWritePdo()->whereIn('gap_report_id', $gapIds)->orderByDesc('id')->get()->toBase();
         $proposals = Proposal::query()->useWritePdo()
             ->whereKey($this->access->visibleProposalIds($actor, array_values(array_unique(array_filter($triages->map(static fn (GapTriage $triage): ?string => $triage->proposal_id)->all())))))
             ->get(['id', 'status'])->keyBy('id');
 
-        return array_map(function (array $group) use ($triages, $proposals): array {
+        return array_map(function (array $group) use ($triages, $proposals, $liveSources): array {
             $reports = $group['reports'];
             $ids = array_map(static fn (GapReport $gapReport): string => $gapReport->id, $reports);
             // A draft the caller cannot read, or that no longer exists, leaves no trace in the listing.
@@ -240,6 +261,10 @@ final readonly class McpGapReviewService
                 'maybe_related_gap_ids' => [],
                 'triage' => $triage === null ? null : $this->triage($triage, $proposals->get($triage->proposal_id ?? '')),
                 'draft_proposal_id' => $draft?->proposal_id,
+                'linked_gap_ids' => array_values(array_map(
+                    static fn (GapReport $gap): string => $gap->id,
+                    array_filter($reports, static fn (GapReport $gap): bool => isset($liveSources[$gap->resolution_source_id])),
+                )),
             ];
         }, $groups);
     }
@@ -278,6 +303,8 @@ final readonly class McpGapReviewService
         $hits = $this->contract->search($actor->keyPerimeter, $actor->key, trim(mb_substr($query, 0, self::MAX_QUERY_CHARACTERS)),
             limit: self::SEARCHED_CANDIDATES, mode: HybridSearchService::MODE_KEYWORD)['results'];
         $visibleItems = $this->access->visibleItemIds($actor, array_values(array_unique(array_column($hits, 'id'))));
+        $items = Item::query()->useWritePdo()->whereKey($visibleItems)->with('source')->get()->keyBy('id');
+        $isNativeOnly = GapDraftPolicyService::isNativeOnly($actor->key->organisation_id);
         $sections = ItemSection::query()->useWritePdo()->whereIn('item_id', $visibleItems)
             ->whereIn('anchor', array_values(array_filter(array_column($hits, 'anchor'), is_string(...))))
             ->get(['id', 'item_id', 'anchor', 'markdown'])
@@ -285,8 +312,9 @@ final readonly class McpGapReviewService
 
         $candidates = [];
         foreach ($hits as $hit) {
+            $item = $items->get($hit['id']);
             $sectionHash = ItemSection::hashOf($sections->get($hit['id'].'#'.$hit['anchor'])?->markdown);
-            if ($sectionHash === null || AgentLessonService::isReservedPath($hit['citation']['path'])) {
+            if ($item === null || $sectionHash === null || AgentLessonService::isReservedPath($hit['citation']['path'])) {
                 continue;
             }
 
@@ -299,6 +327,7 @@ final readonly class McpGapReviewService
                 'source_id' => $hit['citation']['source'],
                 'trust' => $hit['trust'],
                 'authority' => $hit['authority'],
+                'can_support_draft' => GapDraftPolicyService::canSupportDraft($item, $isNativeOnly),
                 'citation' => $hit['citation'],
             ];
         }

@@ -30,3 +30,13 @@ cases:
         situation: Reviewing an invoice dispute summary.
         task: Review the invoice dispute summary.
         change: policy
+
+draft_cases:
+    stale-preparation:
+        activity: operations
+        change: A separate case with current evidence is added after preparation.
+        expected: The prepared approval stays unapplied.
+    hidden-pin:
+        activity: support
+        change: An additional case cites evidence outside the review key's visibility.
+        expected: The case title, pin and signal have no effect on that reader's preview or score.

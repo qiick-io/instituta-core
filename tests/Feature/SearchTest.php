@@ -11,8 +11,6 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
-use App\Mcp\Prompts\InstitutaProductContextPrompt;
-use App\Mcp\Resources\InstitutaResolvedProductResource;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaContextTool;
 use App\Mcp\Tools\Http\InstitutaSearchTool;
@@ -34,6 +32,7 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Ai\Embeddings;
 use Laravel\Ai\Tools\Request;
+use Laravel\Mcp\Enums\ProtocolVersion;
 
 function searchSeed(): array
 {
@@ -182,14 +181,22 @@ it('limits MCP search, context and product resolution to the requested product',
             ->where('sections.0.item', $seed['selectedItem']->id)
             ->where('omitted', [])
             ->etc());
-    HttpBrainServer::resource(InstitutaResolvedProductResource::class, $productArguments)
-        ->assertOk()
-        ->assertSee(['rules.selected'])
-        ->assertDontSee(['rules.sibling']);
-    HttpBrainServer::prompt(InstitutaProductContextPrompt::class, $productArguments)
-        ->assertOk()
-        ->assertSee(['rules.selected'])
-        ->assertDontSee(['rules.sibling']);
+    $headers = ['Authorization' => 'Bearer '.$seed['plain'], 'Accept' => 'application/json, text/event-stream',
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25'];
+    $uri = 'instituta://products/'.$seed['product']->id.'/resolved';
+    $link = $this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'prompts/get',
+        'params' => ['name' => 'instituta_product_context', 'arguments' => $productArguments],
+    ], $headers)->assertOk()
+        ->assertJsonPath('result.messages.1.content.type', 'resource_link')
+        ->assertJsonPath('result.messages.1.content.uri', $uri)
+        ->assertDontSee(['rules.selected', 'rules.sibling'])
+        ->json('result.messages.1.content.uri');
+    $resource = $this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 2, 'method' => 'resources/read', 'params' => ['uri' => $link],
+    ], $headers)->assertOk()->json('result.contents.0.text');
+    $resourceEntries = json_decode($resource, true, flags: JSON_THROW_ON_ERROR)['entries'];
+    expect(array_column($resourceEntries, 'resolution_key'))->toBe(['rules.selected']);
 
     $context = json_decode((new BrainContextTool($perimeter))->handle(new Request($searchArguments)), true);
     $search = json_decode((new SearchBrainTool($perimeter))->handle(new Request($searchArguments)), true);

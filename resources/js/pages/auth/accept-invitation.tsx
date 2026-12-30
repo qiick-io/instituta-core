@@ -4,7 +4,7 @@ import { InvitationFlow } from '@/components/auth/invitation-flow';
 import AuthLayout from '@/layouts/auth-layout';
 
 type InvitationProps =
-    | { state: 'unavailable' }
+    | { state: 'unavailable'; message?: string }
     | { state: 'sign-in'; signInHref: string; email: string }
     | { state: 'accept'; acceptHref: string; organisationName: string }
     | {
@@ -24,11 +24,16 @@ export default function AcceptInvitation({
 }) {
     const { t } = useTranslation();
     const title = t('invitationFlow.title');
+    const message =
+        invitation.state === 'unavailable' ? invitation.message : undefined;
 
     return (
-        <AuthLayout>
+        <AuthLayout
+            title={message === undefined ? undefined : title}
+            description={message}
+        >
             <Head title={title} />
-            <InvitationFlow {...invitation} />
+            {message === undefined && <InvitationFlow {...invitation} />}
         </AuthLayout>
     );
 }

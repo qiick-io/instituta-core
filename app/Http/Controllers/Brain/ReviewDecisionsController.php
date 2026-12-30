@@ -50,11 +50,14 @@ final class ReviewDecisionsController extends Controller
         // Staff acting as this person can neither open nor confirm what their agent prepared.
         abort_unless($stepUp->allowsBrowserSession($request), 403);
 
-        $perimeter = $sessions->optionalPerimeter($request);
-
         return Inertia::render('brain/review-decisions', [
-            'decisionSet' => $sets->page($decisionSet, $person),
-            'leftOut' => $perimeter === null ? [] : $sets->leftOut($perimeter, $request->session()->get(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, [])),
+            'decisionSet' => fn (): array => $sets->page($decisionSet, $person),
+            'leftOut' => function () use ($request, $sessions, $sets): array {
+                $reasons = $request->session()->get(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, []);
+                $perimeter = $reasons === [] ? null : $sessions->optionalPerimeter($request);
+
+                return $perimeter === null ? [] : $sets->leftOut($perimeter, $reasons);
+            },
         ]);
     }
 

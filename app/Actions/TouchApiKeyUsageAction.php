@@ -36,11 +36,23 @@ final readonly class TouchApiKeyUsageAction
 
         try {
             // A concurrent request may already have refreshed these values since authentication.
-            ApiKey::query()->whereKey($key->id)
+            $matchingKey = ApiKey::query()->whereKey($key->id)
                 ->whereNull('revoked_at')
                 ->where('last_used_at', $key->last_used_at)
-                ->where('last_used_ip', $key->last_used_ip)
-                ->update(['last_used_at' => $now, ...($clientIp === null ? [] : ['last_used_ip' => $clientIp])]);
+                ->where('last_used_ip', $key->last_used_ip);
+            $usage = ['last_used_at' => $now, ...($clientIp === null ? [] : ['last_used_ip' => $clientIp])];
+            $connection = $matchingKey->getModel()->getConnection();
+
+            if (in_array($connection->getDriverName(), ['mysql', 'mariadb'], true)) {
+                // Last-used metadata can wait for a later request when another operation holds the credential.
+                $connection->transaction(static function () use ($matchingKey, $usage): void {
+                    if ((clone $matchingKey)->lock('for update skip locked')->value('id') !== null) {
+                        $matchingKey->update($usage);
+                    }
+                });
+            } else {
+                $matchingKey->update($usage);
+            }
         } catch (PDOException|McpDatabaseTimeoutException $exception) {
             report($exception);
         }

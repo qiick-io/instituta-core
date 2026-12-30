@@ -15,7 +15,7 @@ use App\Services\ActivityEventLoggerService;
 use App\Services\MaterialiseProposalService;
 use App\Services\ProposalQueryService;
 use Illuminate\Auth\Access\AuthorizationException;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 use Throwable;
 
 /** Schedules a new materialisation attempt without changing the review decision. */
@@ -34,9 +34,9 @@ final class RetryProposalMaterialisationAction
         }
 
         $connection = $proposal->getConnection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
         $pending = $connection->transaction(function () use ($connection, $perimeter, $proposal, $actor, $failedAttempt): ?Proposal {
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
             $stored = $this->proposals->forDecision($perimeter, [$proposal->id])->findOrFail($proposal->id);
             if (! $stored->source()->syncable()->exists()) {
                 throw new AuthorizationException;

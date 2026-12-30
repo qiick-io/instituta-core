@@ -9,11 +9,18 @@ use App\Data\BrainCallUsageData;
 use App\Enums\BrainClientTypeEnum;
 use App\Enums\QuotaMetricEnum;
 use App\Exceptions\McpDatabaseTimeoutException;
+use App\Exceptions\QuotaExceededException;
+use App\Jobs\RecordContractReadAuditJob;
 use App\Models\ApiKey;
 use App\Models\ContractCall;
+use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
+use Illuminate\Queue\DatabaseQueue;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use PDOException;
+use Throwable;
 
 /**
  * Appends contract_calls audit rows (never content or secrets).
@@ -23,14 +30,18 @@ final class ContractAuditService
     /** Request attribute holding the validated context session that a call reuses. */
     public const string SESSION_ATTRIBUTE = 'instituta.session';
 
+    private const int READ_WRITE_ATTEMPTS = 2;
+
+    private const int READ_RETRY_DELAY_MILLISECONDS = 25;
+
     public function __construct(
         private readonly QuotaEnforcementService $quotas = new QuotaEnforcementService,
         private readonly PerimeterScopeColumnsService $scopeColumns = new PerimeterScopeColumnsService,
     ) {}
 
     /**
-     * Read bookkeeping runs after the snapshot releases its locks. Database failures
-     * are reported independently of the read result. Configured quota refusals still propagate.
+     * Audit outside the snapshot locks. Return a read only after its audit is written
+     * or accepted durably for replay, with its quota admission committed in either case.
      *
      * @param  list<string>|null  $itemIds
      */
@@ -43,11 +54,17 @@ final class ContractAuditService
         ?BrainCallUsageData $usage = null,
     ): void {
         $record = function () use ($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $usage): void {
+            $call = $this->newCall($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $usage);
+
             try {
-                $this->record($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, shouldLockCredential: true, usage: $usage);
-            } catch (PDOException|McpDatabaseTimeoutException $exception) {
-                Log::error('brain.contract_read_served_without_audit', ['tool_or_endpoint' => $toolOrEndpoint]);
-                report($exception);
+                retry(
+                    self::READ_WRITE_ATTEMPTS,
+                    fn (): ContractCall => $this->persist($call, shouldLockCredential: true, attempts: 1),
+                    self::READ_RETRY_DELAY_MILLISECONDS,
+                    $this->canRetryReadAudit(...),
+                );
+            } catch (PDOException|McpDatabaseTimeoutException $failure) {
+                $this->deferRead($call, $failure);
             }
         };
 
@@ -58,6 +75,32 @@ final class ContractAuditService
         }
 
         $record();
+    }
+
+    private function deferRead(ContractCall $call, PDOException|McpDatabaseTimeoutException $failure): void
+    {
+        try {
+            $queue = Queue::connection();
+            if (! $this->canRetryReadAudit($failure) || ! $queue instanceof DatabaseQueue || $queue->getDatabase() !== DB::connection()
+                || ! in_array(config('queue.failed.driver'), ['database', 'database-uuids'], true)) {
+                throw $failure;
+            }
+
+            // Reserve quota in the same commit that makes the encrypted job visible.
+            DB::transaction(function () use ($call, $queue): void {
+                $this->consumeQuota($call);
+                Bus::dispatch((new RecordContractReadAuditJob($call->getAttributes()))
+                    ->onConnection($queue->getConnectionName())->beforeCommit());
+            });
+        } catch (QuotaExceededException $refusal) {
+            throw $refusal;
+        } catch (Throwable $deferFailure) {
+            Log::error('brain.contract_read_audit_unavailable', ['tool_or_endpoint' => $call->tool_or_endpoint]);
+
+            throw $deferFailure;
+        }
+
+        Log::warning('brain.contract_read_audit_deferred', ['tool_or_endpoint' => $call->tool_or_endpoint, 'public_id' => $call->id]);
     }
 
     /**
@@ -72,6 +115,22 @@ final class ContractAuditService
         bool $shouldLockCredential = false,
         ?BrainCallUsageData $usage = null,
     ): ContractCall {
+        return $this->persist(
+            $this->newCall($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $usage),
+            $shouldLockCredential,
+            attempts: 3,
+        );
+    }
+
+    /** @param list<string>|null $itemIds */
+    private function newCall(
+        string $toolOrEndpoint,
+        PerimeterData $perimeter,
+        ?ApiKey $apiKey,
+        ?array $itemIds,
+        ?int $tokenEstimate,
+        ?BrainCallUsageData $usage,
+    ): ContractCall {
         [$organisationId, $companyId, $productId] = $this->scopeColumns->columnsFor($perimeter);
         $usageColumns = $usage === null ? [] : [
             'agent_session_id' => $usage->sessionId ?? request()->attributes->get(self::SESSION_ATTRIBUTE),
@@ -82,40 +141,56 @@ final class ContractAuditService
             'is_low_relevance' => $usage->isLowRelevance,
             'top_visibility' => $usage->topVisibility,
             'sections' => $usage->sections,
+            'omitted_item_ids' => $usage->omittedItemIds,
             'is_task_start' => $usage->isTaskStart,
         ];
 
-        return DB::transaction(function () use ($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $shouldLockCredential, $organisationId, $companyId, $productId, $usageColumns): ContractCall {
-            if ($shouldLockCredential) {
-                app(CredentialLockService::class)->share($perimeter->principalId, $apiKey?->id);
+        $call = new ContractCall([
+            'principal_id' => $perimeter->principalId,
+            'api_key_id' => $apiKey?->id,
+            'tool_or_endpoint' => $toolOrEndpoint,
+            'scope_type' => $perimeter->scopeType,
+            'scope_id' => $perimeter->scopeId,
+            'organisation_id' => $organisationId,
+            'company_id' => $companyId,
+            'product_id' => $productId,
+            'item_ids' => $itemIds,
+            'token_estimate' => $tokenEstimate,
+            'called_at' => now(),
+            ...$usageColumns,
+        ]);
+
+        return $call->forceFill(['id' => $call->newUniqueId()]);
+    }
+
+    /** @param positive-int $attempts */
+    private function persist(ContractCall $pending, bool $shouldLockCredential, int $attempts): ContractCall
+    {
+        return DB::transaction(function () use ($pending, $shouldLockCredential): ContractCall {
+            $call = clone $pending;
+            if ($shouldLockCredential && $call->principal_id !== null) {
+                app(CredentialLockService::class)->share($call->principal_id, $call->api_key_id);
             }
 
-            // InnoDB takes parent foreign-key locks on insert. Take them before quota
-            // locks, as feedback and lesson writers do, and roll back both on refusal.
-            $call = ContractCall::query()->create([
-                'principal_id' => $perimeter->principalId,
-                'api_key_id' => $apiKey?->id,
-                'tool_or_endpoint' => $toolOrEndpoint,
-                'scope_type' => $perimeter->scopeType,
-                'scope_id' => $perimeter->scopeId,
-                'organisation_id' => $organisationId,
-                'company_id' => $companyId,
-                'product_id' => $productId,
-                'item_ids' => $itemIds,
-                'token_estimate' => $tokenEstimate,
-                'called_at' => now(),
-                ...$usageColumns,
-            ]);
-
-            if ($organisationId !== null && $organisationId !== '') {
-                $this->quotas->consume(
-                    organisationId: $organisationId,
-                    metric: QuotaMetricEnum::ContractCalls,
-                    companyId: $companyId,
-                );
-            }
+            // Take the foreign-key locks before quota locks, as feedback and lesson writers do.
+            $call->save();
+            $this->consumeQuota($call);
 
             return $call;
-        }, attempts: 3);
+        }, attempts: $attempts);
+    }
+
+    private function consumeQuota(ContractCall $call): void
+    {
+        if ($call->organisation_id !== null && $call->organisation_id !== '') {
+            $this->quotas->consume($call->organisation_id, QuotaMetricEnum::ContractCalls, $call->company_id);
+        }
+    }
+
+    /** Retry a rolled-back statement, never an ambiguous commit or an exhausted request budget. */
+    private function canRetryReadAudit(Throwable $failure): bool
+    {
+        return $failure instanceof PDOException && (McpDatabaseTimeoutException::isDatabaseTimeout($failure)
+            || app(ConcurrencyErrorDetector::class)->causedByConcurrencyError($failure));
     }
 }

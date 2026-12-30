@@ -16,6 +16,7 @@ use App\Mcp\Support\HttpBrainContext;
 use App\Services\BrainResolvedService;
 use App\Services\IndexedContractService;
 use App\Services\Mcp\McpAgentBriefingService;
+use App\Services\VaultSnapshotService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -50,10 +51,10 @@ class InstitutaContextTool extends Tool
             ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('The task or question, in words. Required if query is omitted.'),
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
-            'product_id' => $schema->string()->description('Product UUID from instituta://me. Send it when this connection covers more than one product: approved lessons and lesson duties belong to one product.')->nullable(),
+            'product_id' => $schema->string()->description('Product UUID from instituta://me. Send it when starting work with a connection that covers more than one product. A follow-up defaults to the product that opened its session.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'budget' => $schema->integer()->description('Token budget for the whole answer (default 4000, 500 to 16000)')->nullable(),
-            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity.')->nullable(),
+            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity. A follow-up defaults to the activity that opened its session.')->nullable(),
             'lesson_focus' => $schema->string()->description('Short description of a step or failure for lesson matching only. Omit secrets and personal details.')->nullable(),
         ];
     }
@@ -81,17 +82,21 @@ class InstitutaContextTool extends Tool
                 'citation' => $schema->object()->required(),
             ]))->required(),
             'resolved' => $schema->array()->items($schema->object([
+                'resolution_conflict' => $schema->boolean()->description('Multiple sources claim this policy key in the selected layer.'),
                 'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
+                'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
             ]))->required(),
             'sections' => $schema->array()->items($schema->object([
                 'item' => $schema->string()->required(),
                 'anchor' => $schema->string()->required(),
                 'markdown' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
+                'origin' => $schema->string()->enum(['agent_unreviewed'])->description('Present for native content published directly by a credential.'),
                 'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
                 // JSON Schema intersects the type and enum constraints, so both must allow null.
                 'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
                 'overridden_for_product' => $schema->boolean()->required(),
+                'resolution_conflict' => $schema->boolean()->description('The selected product has conflicting claims for this policy key.'),
                 'status' => $schema->string()->required(),
                 'superseded_by' => $schema->string()->nullable()->required(),
                 'citation' => $schema->object()->required(),
@@ -112,16 +117,18 @@ class InstitutaContextTool extends Tool
                 'citation' => $schema->object()->required(),
                 'token_estimate' => $schema->integer()->required(),
             ]))->description('Always present. When it is empty, lessons_reason says why.')->required(),
-            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Only with an empty lessons list. none_published: no approved lesson in this product snapshot, for a product connection that can read the entire product. none_matched: no approved lesson can be delivered for this call. budget_used: one matches, but the pack has no room, so send a larger budget. product_required: send product_id. recall_off: the product does not show lessons to agents. not_permitted: the folders, areas or activity of this key exclude them.'),
+            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Only with an empty lessons list. no_snapshot: there is no vault snapshot for this call. none_published: no approved lesson in this product snapshot, for a connection that can read the entire product. activity_filtered: the requested activity has no candidates, and the connection can receive lessons in another activity. none_matched: no approved lesson can be delivered for this call. budget_used: one matches, but the pack has no room, so send a larger budget. product_required: send product_id. recall_off: the product does not show lessons to agents. not_permitted: the folders, areas or activity of this key exclude them.'),
             'agent_duties' => $schema->object([
                 'propose_lesson_after' => $schema->array()->items($schema->string()->enum(AgentLessonSignalEnum::class))->required(),
                 'how' => $schema->string()->required(),
                 'limits' => $schema->object([
-                    'drafts_per_day' => $schema->integer()->required(),
+                    'rate_per_hour' => $schema->integer()->required(),
+                    'burst' => $schema->integer()->required(),
+                    'retry_after_seconds' => $schema->integer()->description('Seconds until the next token, or zero when one is available.')->required(),
                     'open_drafts' => $schema->integer()->required(),
-                    'drafts_remaining' => $schema->integer()->description('Drafts left in the rolling 24-hour window for this connection and its issuer, subject to the organisation limit.')->required(),
+                    'drafts_remaining' => $schema->integer()->description('Whole tokens available to this connection across its products.')->required(),
                     'open_drafts_remaining' => $schema->integer()->description('Additional drafts the issuer can keep open in this product.')->required(),
-                ])->description('Per product: drafts_per_day is the cap for this key, open_drafts is the cap across all keys of its issuer.'),
+                ])->description('The hourly rate and burst apply to the connection. The open cap applies across the keys of its issuer in this product.'),
             ])->description('On the first call of a task, when the product collects lessons and this key can propose them. A key for more than one product gets the duties of the product_id it sends, or of the only product its task names.'),
             'pending_review' => $schema->object([
                 'hint' => $schema->string()->required(),
@@ -162,7 +169,8 @@ class InstitutaContextTool extends Tool
 
             return $this->brain->readSnapshot($request, function ($snapshot) use ($isTaskStart, $query, $productId, $area, $budget, $activity, $focus): array {
                 $perimeter = $this->brain->perimeter();
-                $selectedId = $this->brain->contract()->productIdForSelector($perimeter, $productId);
+                $defaults = VaultSnapshotService::contextDefaults();
+                $selectedId = $this->brain->contract()->productIdForSelector($perimeter, $productId ?? $defaults?->productId);
                 $lessonProductId = $selectedId ?? $this->namedProductId($perimeter, $query);
 
                 $briefing = $isTaskStart ? $this->briefing->forTask($perimeter, $this->brain->apiKey(), $lessonProductId) : [];
@@ -176,10 +184,10 @@ class InstitutaContextTool extends Tool
                     is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
                     $snapshot,
                     embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
-                    lessonRecall: new AgentLessonRecallData($activity, $focus, $lessonProductId),
+                    lessonRecall: new AgentLessonRecallData($activity ?? $defaults?->activity, $focus, $lessonProductId),
                     reservedTokens: $briefing === [] ? 0 : IndexedContractService::responseTokens($briefing),
                 ));
-            });
+            }, shouldLoadContextDefaults: true);
         } catch (McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {

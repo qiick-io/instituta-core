@@ -222,6 +222,9 @@ documents:
     angebote.md: "# Angebote\n\n## Gültigkeit\n\nEin Angebot für Neukunden ist 14 Tage gültig."
     imports.md: "# Import job\n\n## Retries\n\nThe import job retries a failed request three times and then alerts the team."
     writing.md: "# Writing guide\n\n## Contractions\n\nUse contractions in help articles."
+    forum.md: "# Forum notes\n\n## Shipping\n\nThe forum mentions prepaid labels."
+    tasks/labels.md: "# Task record\n\n## Labels\n\nThe label wording was checked."
+references: [terms.md, garanzia.md, angebote.md, tasks/labels.md]
 # The section that answers a gap must be among the five candidates.
 answers:
     refund-1: 'terms.md#Refund period'
@@ -273,3 +276,15 @@ drafts:
           error: invalid_change,
       }
     - { gap: discount-1, error: validation_failed }
+    - {
+          gap: refund-cost,
+          section: 'forum.md#Shipping',
+          quote: 'mentions prepaid labels',
+          error: invalid_change,
+      }
+    - {
+          gap: refund-cost,
+          section: 'tasks/labels.md#Labels',
+          quote: 'wording was checked',
+          error: invalid_change,
+      }

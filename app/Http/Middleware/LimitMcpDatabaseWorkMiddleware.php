@@ -6,6 +6,7 @@ namespace App\Http\Middleware;
 
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Http\Responses\DatabaseUnavailableResponse;
+use App\Mcp\Servers\HttpBrainServer;
 use App\Services\Mcp\McpDatabaseBudgetService;
 use Closure;
 use Illuminate\Http\Request;
@@ -53,6 +54,20 @@ final class LimitMcpDatabaseWorkMiddleware
             $request->attributes->remove(McpDatabaseBudgetService::REQUEST_ATTRIBUTE);
             $request->attributes->remove(DatabaseUnavailableResponse::MCP_ATTRIBUTE);
             $budget->restore();
+            self::reportExhaustion($budget, $request);
+        }
+    }
+
+    /** The summary is diagnostics: a failing reporter must not replace the response or an exception in flight. */
+    private static function reportExhaustion(McpDatabaseBudgetService $budget, Request $request): void
+    {
+        try {
+            $exhaustion = $budget->exhaustion(...HttpBrainServer::reportLabels($request->input('method'), $request->input('params.name')));
+            if ($exhaustion !== null) {
+                report($exhaustion);
+            }
+        } catch (Throwable) {
+            // Nothing else can carry the report when the reporter itself fails.
         }
     }
 

@@ -266,16 +266,21 @@ final class SecretPiiScanner
     /** Keep contact lines intact and remove only the registration token from the phone scan. */
     private function withoutTrademarkNumbers(#[\SensitiveParameter] string $contents): string
     {
-        return preg_replace_callback('~^[^\r\n]*'.self::TRADEMARK_NUMBER.'[^\r\n]*~m', static function (array $match): string {
+        // A note names the register once and cites the number with its country code on other lines.
+        $isAboutTrademarks = preg_match(self::TRADEMARK_CONTEXT, $contents) === 1;
+
+        return preg_replace_callback('~^[^\r\n]*'.self::TRADEMARK_NUMBER.'[^\r\n]*~m', static function (array $match) use ($isAboutTrademarks): string {
             $line = $match[0];
             if (preg_match(self::PHONE_CONTEXT, $line) !== 0) {
                 return $line;
             }
 
             $number = self::TRADEMARK_NUMBER.'\.\d';
+            if ($isAboutTrademarks) {
+                $number .= '|\bDE\h+\**'.self::TRADEMARK_NUMBER;
+            }
             if (preg_match(self::TRADEMARK_CONTEXT, $line) === 1) {
-                $number .= '|\bDE\h+\**'.self::TRADEMARK_NUMBER
-                    .'|\bDE\h+word\h+mark\h+[\w-]{1,64}\h+\**'.self::TRADEMARK_NUMBER
+                $number .= '|\bDE\h+word\h+mark\h+[\w-]{1,64}\h+\**'.self::TRADEMARK_NUMBER
                     .'|\b(?:DPMA|Registernummer|registry\h+number)\h*[:=]\h*\**'.self::TRADEMARK_NUMBER;
             }
 

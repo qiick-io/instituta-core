@@ -29,11 +29,11 @@ final class BrainAuthorizationMemoService
     public static function remember(array $identity, Closure $resolve): mixed
     {
         $request = app(Request::class);
-        if ($request->route() === null) {
+        $memo = $request->attributes->get(self::ATTRIBUTE);
+        if ($request->route() === null && ! $memo instanceof self) {
             return $resolve();
         }
 
-        $memo = $request->attributes->get(self::ATTRIBUTE);
         if (! $memo instanceof self) {
             $memo = new self;
             $request->attributes->set(self::ATTRIBUTE, $memo);
@@ -51,6 +51,28 @@ final class BrainAuthorizationMemoService
         }
 
         return $memo->entries[$key] = $resolve();
+    }
+
+    /**
+     * Gives one worker operation the same memo lifetime as an HTTP request.
+     * Each write transaction still advances the access epoch after acquiring its locks.
+     *
+     * @template TValue
+     *
+     * @param  Closure(): TValue  $operation
+     * @return TValue
+     */
+    public static function forOperation(Closure $operation): mixed
+    {
+        $request = app(Request::class);
+        $previous = $request->attributes->get(self::ATTRIBUTE);
+        $request->attributes->set(self::ATTRIBUTE, new self);
+
+        try {
+            return $operation();
+        } finally {
+            $request->attributes->set(self::ATTRIBUTE, $previous);
+        }
     }
 
     public static function advance(Request $request): void

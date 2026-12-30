@@ -11,7 +11,7 @@ use App\Data\ReviewDecisionData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\DecisionNotificationEnum;
-use App\Enums\GapReportStatusEnum;
+use App\Enums\ReviewDecisionEnum;
 use App\Exceptions\ContractException;
 use App\Models\GapReport;
 use App\Models\Organisation;
@@ -19,6 +19,7 @@ use App\Models\ReviewDecisionEntry;
 use App\Models\ReviewDecisionSet;
 use App\Services\AgentLessonDecisionService;
 use App\Services\ContractAuditService;
+use App\Services\GapReviewDecisionService;
 use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpActingCredentialService;
 use App\Services\Mcp\McpGapReviewService;
@@ -39,6 +40,7 @@ use Illuminate\Support\Facades\DB;
  *
  * @phpstan-import-type Reviewed from McpProposalReviewService
  * @phpstan-import-type ReviewedLesson from McpProposalReviewService
+ * @phpstan-import-type LessonDraft from AgentLessonDecisionService
  *
  * @phpstan-type PreparedEntry array{proposal_id: string|null, gap_id: string|null, decision: string, summary: string|null, risk: string|null, risk_reasons: list<string>, trust: string}
  * @phpstan-type PreparedResult array{decision_set_id: string|null, state: string|null, confirm_url: string|null, expires_at: string|null, reference: string|null, notification: string|null, entries: list<PreparedEntry>, refused: list<array{proposal_id: string|null, gap_id: string|null, reason: string}>}
@@ -50,6 +52,9 @@ final readonly class PrepareReviewDecisionsAction
     /** Decisions in one set. A lesson is short, so one set can hold those of many products. */
     public const int MAX_ENTRIES = 100;
 
+    /** Bounds request validation and the organisation lock while allowing a large triage in one set. */
+    public const int MAX_GAP_ENTRIES = 2000;
+
     /** Documents under ordinary proposals in one set. Each can be long. */
     public const int MAX_DOCUMENTS = 20;
 
@@ -60,6 +65,7 @@ final readonly class PrepareReviewDecisionsAction
         private McpActingCredentialService $credentials,
         private McpProposalReviewService $reviews,
         private McpGapReviewService $gaps,
+        private GapReviewDecisionService $gapDecisions,
         private ProposalSummaryService $summaries,
         private ProposalContentScreeningService $screening,
         private ProposalTextScanService $scan,
@@ -104,28 +110,59 @@ final readonly class PrepareReviewDecisionsAction
      */
     private function store(McpReviewActorData $actor, #[\SensitiveParameter] array $decisions, ?IdempotencyKeyData $idempotency, Closure $audit): array
     {
+        if (count($decisions) > self::MAX_GAP_ENTRIES) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'A set can hold up to '.self::MAX_GAP_ENTRIES.' decisions.');
+        }
+
         $this->screening->assertSafe(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->note, $decisions));
         $this->screening->assertNoInlineCredentials(array_map(static fn (ReviewDecisionData $decision): string => (string) $decision->note, $decisions));
         $proposalIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->proposalId, $decisions)));
         $gapIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->gapId, $decisions)));
+        if (count($proposalIds) > self::MAX_ENTRIES) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'A set can hold up to '.self::MAX_ENTRIES.' proposals and lessons.');
+        }
         $lessons = $this->reviews->lessons($actor, $proposalIds);
+        foreach ($decisions as $decision) {
+            if ($decision->reviewVersion === null) {
+                continue;
+            }
+
+            $lesson = $lessons[$decision->proposalId ?? ''] ?? null;
+            if ($lesson === null || ! hash_equals($this->reviews->reviewVersion($lesson), $decision->reviewVersion)) {
+                throw new ContractException(ContractErrorCodeEnum::StaleBase, 'A lesson changed or is no longer reviewable. Read a fresh preview.');
+            }
+        }
         $ordinaryIds = array_values(array_diff($proposalIds, array_keys($lessons)));
         $reviewed = $ordinaryIds === [] ? [] : array_combine($ordinaryIds, $this->reviews->reviewOpen($actor, $ordinaryIds));
-        $gaps = $gapIds === [] ? collect() : $this->gaps->visible($actor, $gapIds)->keyBy('id');
-        if ($gaps->contains(static fn (GapReport $gapReport): bool => $gapReport->status !== GapReportStatusEnum::Open)) {
-            throw new ContractException(ContractErrorCodeEnum::NotFound, 'A gap is not open in your perimeter. List them with instituta_gaps.');
+        $gaps = $gapIds === [] ? collect() : $this->gaps->visible($actor, $gapIds, isOpenRequired: true)->keyBy('id');
+        $archived = array_fill_keys(array_values(array_filter(array_map(
+            static fn (ReviewDecisionData $decision): ?string => in_array($decision->decision, [ReviewDecisionEnum::Archive, ReviewDecisionEnum::Dismiss], true) ? $decision->gapId : null,
+            $decisions,
+        ))), true);
+        foreach ($decisions as $decision) {
+            $original = strtolower($decision->gapDetails['duplicate_of'] ?? '');
+            if ($original !== $decision->gapId && isset($archived[$original])) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Keep the original report when archiving its duplicates in the same set.');
+            }
+            $gap = $decision->gapId === null ? null : $gaps->get($decision->gapId);
+            if ($gap !== null) {
+                $this->gapDecisions->assertUsable($actor, $gap, $decision->decision, $decision->gapDetails);
+            }
         }
 
-        $this->assertSameForPerson($actor, $reviewed, $lessons);
+        $personDrafts = $this->readForPerson($actor, $reviewed, $lessons);
         $candidates = [
             ...array_map(static fn (array $review): array => ReviewDecisionSetService::candidate($review['entry'], $review['summary'], $review['block']), $reviewed),
-            ...array_map(static fn (array $lesson): array => ReviewDecisionSetService::lessonCandidate($lesson['entry'], $lesson['draft'], $lesson['block']), $lessons),
+            ...array_map(static fn (array $lesson): array => ReviewDecisionSetService::lessonCandidate(
+                $lesson['entry'], $personDrafts[$lesson['entry']->id], $lesson['block'],
+            ), $lessons),
         ];
         $refused = ReviewDecisionSetService::refusals($decisions, $candidates);
         $entries = array_map(fn (ReviewDecisionData $decision): array => $this->entry(
             $decision, $reviewed[$decision->proposalId ?? ''] ?? null, $lessons[$decision->proposalId ?? ''] ?? null, $gaps->get($decision->gapId ?? ''),
         ), $decisions);
         $digests = [...array_column($candidates, 'digest', 'id'), ...$gaps->map(ReviewDecisionSetService::gapDigest(...))->all()];
+        $versions = array_map($this->reviews->reviewVersion(...), $lessons);
 
         if ($refused !== []) {
             $result = ['decision_set_id' => null, 'state' => null, 'confirm_url' => null, 'expires_at' => null, 'reference' => null, 'notification' => null, 'entries' => $entries, 'refused' => $refused];
@@ -135,7 +172,7 @@ final readonly class PrepareReviewDecisionsAction
             return $result;
         }
 
-        return DB::transaction(function () use ($actor, $decisions, $idempotency, $audit, $digests, $entries, $proposalIds, $gapIds): array {
+        return DB::transaction(function () use ($actor, $decisions, $idempotency, $audit, $digests, $entries, $proposalIds, $gapIds, $versions): array {
             $this->credentials->lock($actor->key);
             Organisation::query()->lockForUpdate()->findOrFail($actor->key->organisation_id);
             // The creator's role can change while this call waits for its locks.
@@ -150,7 +187,7 @@ final readonly class PrepareReviewDecisionsAction
                 'user_id' => $live->person->id,
                 'idempotency_key' => $idempotency?->key,
                 'idempotency_fingerprint' => $idempotency?->fingerprint,
-            ], $decisions, $digests);
+            ], $decisions, $digests, $versions);
 
             $this->contractCalls->record(self::TOOL, $live->keyPerimeter, $live->key, [...$proposalIds, ...$gapIds]);
             $result = $this->result($set, $entries, $this->notify->execute($set, $live->person));
@@ -166,19 +203,26 @@ final readonly class PrepareReviewDecisionsAction
      *
      * @param  array<string, Reviewed>  $reviewed
      * @param  array<string, ReviewedLesson>  $lessons
+     * @return array<string, LessonDraft>
      */
-    private function assertSameForPerson(McpReviewActorData $actor, array $reviewed, array $lessons): void
+    private function readForPerson(McpReviewActorData $actor, array $reviewed, array $lessons): array
     {
-        $forPerson = $this->access->asPerson($actor, fn (PerimeterData $perimeter): array => [
-            ...$this->summaries->describe($perimeter, collect(array_column($reviewed, 'entry'))),
-            ...$this->lessonDecisions->drafts($perimeter, collect(array_column($lessons, 'entry'))),
+        [$forPerson, $drafts] = $this->access->asPerson($actor, fn (PerimeterData $perimeter): array => [
+            $this->summaries->describe($perimeter, collect(array_column($reviewed, 'entry'))),
+            $this->lessonDecisions->drafts($perimeter, collect(array_column($lessons, 'entry'))),
         ]);
-        foreach ([...array_column($reviewed, 'summary'), ...array_column($lessons, 'draft')] as $position => $described) {
-            $proposalId = [...array_keys($reviewed), ...array_keys($lessons)][$position];
-            if (($forPerson[$proposalId]['digest'] ?? null) !== $described['digest']) {
+        foreach ($reviewed as $proposalId => $review) {
+            if (($forPerson[$proposalId]['digest'] ?? null) !== $review['summary']['digest']) {
                 throw new ContractException(ContractErrorCodeEnum::NotFound, 'A proposal cannot be prepared with this credential. Review it on its own page.');
             }
         }
+        foreach ($lessons as $proposalId => $lesson) {
+            if (($drafts[$proposalId]['text'] ?? null) !== $lesson['draft']['text']) {
+                throw new ContractException(ContractErrorCodeEnum::NotFound, 'A lesson cannot be prepared with this credential. Review it on its own page.');
+            }
+        }
+
+        return $drafts;
     }
 
     /**
@@ -193,6 +237,7 @@ final readonly class PrepareReviewDecisionsAction
             'gap_id' => $decision->gapId,
             'decision' => $decision->decision->value,
             'summary' => match (true) {
+                $gapReport !== null && $decision->gapDetails !== null => $this->scan->visible($gapReport->summary),
                 $gapReport !== null => (string) __('Dismisses the report “:summary”.', ['summary' => $this->scan->visible($gapReport->summary)]),
                 $lesson !== null => (string) __('Agent lesson: “:takeaway”', ['takeaway' => $lesson['draft']['text']['takeaway']]),
                 default => $review['summary']['sentence'] ?? null,

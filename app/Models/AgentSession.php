@@ -24,6 +24,8 @@ use Illuminate\Support\Carbon;
  * @property ScopeTypeEnum $scope_type
  * @property string $scope_id
  * @property string $vault_version_id
+ * @property string|null $context_product_id
+ * @property string|null $context_activity_type
  * @property Carbon $started_at
  * @property Carbon|null $invalidated_at
  * @property Carbon|null $created_at
@@ -34,6 +36,8 @@ use Illuminate\Support\Carbon;
     'scope_type',
     'scope_id',
     'vault_version_id',
+    'context_product_id',
+    'context_activity_type',
     'started_at',
     'invalidated_at',
 ])]

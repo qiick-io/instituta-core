@@ -11,9 +11,9 @@ use App\Enums\CompanyKindEnum;
 use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\User;
-use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\SetupTokenService;
 use Illuminate\Support\Str;
+use Qiick\Access\Groups\BootstrapInstanceSuperAdminAction;
 use Qiick\Access\Passwords\PasswordPolicyService;
 
 /** Creates the first organisation and the owner with both brain and instance access. */
@@ -21,7 +21,7 @@ class ProvisionFirstOwnerAction
 {
     public function __construct(
         private readonly GrantOrganisationAccessAction $grantOrganisationAccess,
-        private readonly InstanceSuperAdminGroupService $instanceSuperAdmins,
+        private readonly BootstrapInstanceSuperAdminAction $bootstrapSuperAdmin,
         private readonly PasswordPolicyService $passwords,
         private readonly ProvisionNativeSourceAction $nativeSource,
     ) {}
@@ -50,7 +50,7 @@ class ProvisionFirstOwnerAction
         $this->nativeSource->execute($company, $user);
 
         $principal = $this->grantOrganisationAccess->execute($user, $organisation, RoleEnum::Owner);
-        $this->instanceSuperAdmins->grant($user);
+        $this->bootstrapSuperAdmin->execute($user);
 
         return new ProvisionedFirstOwnerData($organisation, $company, $user, $principal);
     }

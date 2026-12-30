@@ -107,7 +107,8 @@ it('shows the write tools only with admin:write, which includes reading', functi
     }
 
     expect([...adminState(), 'principals' => null, 'resource_grants' => null])->toBe([...$before, 'principals' => null, 'resource_grants' => null])
-        ->and(adminToolNames())->toContain('instituta_admin', STRUCTURE, SETTINGS)
+        ->and(adminMcp('tools/list')->json('result.nextCursor'))->toBeNull()
+        ->and(adminToolNames())->toContain('instituta_admin', STRUCTURE, SETTINGS, 'instituta_admin_prepare')
         ->and(adminTool(['view' => 'structure'])['structure']['companies'])->toHaveCount(1);
     $tools = collect(adminMcp('tools/list')->json('result.tools'))->keyBy('name');
     expect($tools[STRUCTURE]['annotations'])->toMatchArray(['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => false])
@@ -338,19 +339,17 @@ it('changes the lesson settings of a product and says what was there before', fu
     $sibling = Product::factory()->for($this->client)->create();
     $changes = [
         settingChange(AgentLessonService::CAPTURE_ENABLED, false, true, $this->product->id),
-        settingChange(AgentLessonService::DAILY_DRAFT_LIMIT, 5, 3, $this->product->id),
         settingChange(AgentLessonService::RECALL_ENABLED, false, true, $sibling->id),
     ];
     $result = collect(adminTool(['changes' => $changes], tool: SETTINGS)['settings']);
     $lessons = app(AgentLessonService::class);
 
-    expect($result->firstWhere('key', AgentLessonService::DAILY_DRAFT_LIMIT))->toBe(['key' => AgentLessonService::DAILY_DRAFT_LIMIT,
+    expect($result->firstWhere('key', AgentLessonService::CAPTURE_ENABLED))->toBe(['key' => AgentLessonService::CAPTURE_ENABLED,
         'product_id' => $this->product->id, 'client_id' => null, 'organisation_id' => null,
-        'previous_value' => 3, 'was_inherited' => true, 'value' => 5, 'is_inherited' => false, 'removed_overrides' => []])
+        'previous_value' => true, 'was_inherited' => true, 'value' => false, 'is_inherited' => false, 'removed_overrides' => []])
         ->and($lessons->isEnabled($this->organisation->id, $this->product->id, AgentLessonService::CAPTURE_ENABLED))->toBeFalse()
         ->and($lessons->isEnabled($this->organisation->id, $this->product->id, AgentLessonService::RECALL_ENABLED))->toBeTrue()
         ->and($lessons->isEnabled($this->organisation->id, $sibling->id, AgentLessonService::RECALL_ENABLED))->toBeFalse()
-        ->and($lessons->dailyDraftLimit($this->organisation->id, $this->product->id))->toBe(5)
         ->and(Activity::query()->where('event', 'lesson.settings_updated')->count())->toBe(2)
         // Already in place: succeeds and writes no second entry.
         ->and(adminTool(['changes' => $changes], tool: SETTINGS)['settings'][0])->toHaveKeys(['previous_value', 'value'])
@@ -405,7 +404,7 @@ it('applies all settings changes or none', function (): void {
     $recall = AgentLessonService::RECALL_ENABLED;
     $before = adminState();
     $refused = [
-        'stale_base' => [[$good, settingChange(AgentLessonService::DAILY_DRAFT_LIMIT, 4, 9, $this->product->id)]],
+        'stale_base' => [[$good, settingChange($recall, false, false, $this->product->id)]],
         'not_found' => [[$good, settingChange($recall, true, false, $foreign->id)], [$good, settingChange($recall, true, false, (string) Str::uuid7())],
             [$good, [...settingChange($recall, false, true), 'client_id' => $foreign->company_id]], [$good, [...settingChange($recall, false, true), 'client_id' => $this->product->id]],
             [$good, [...settingChange($recall, false, true), 'organisation_id' => $foreign->company->organisation_id]]],
@@ -416,7 +415,6 @@ it('applies all settings changes or none', function (): void {
             [[...settingChange($recall, false, true, $this->product->id), 'apply_below' => true]], [[...settingChange('default_language', 'it', 'en'), 'apply_below' => true]],
             [[...settingChange('theme_preset', null, 'teal'), ...$own]], [settingChange('default_language', 'it', 'en', $this->product->id)],
             [settingChange($recall, 1, false, $this->product->id)], [settingChange($recall, 'true', false, $this->product->id)],
-            [settingChange(AgentLessonService::DAILY_DRAFT_LIMIT, 0, 3, $this->product->id)], [settingChange(AgentLessonService::DAILY_DRAFT_LIMIT, '4', 3, $this->product->id)],
             [['key' => $recall, 'value' => true, 'product_id' => $this->product->id]], [[...$good, 'note' => 'canary']], [], array_fill(0, 11, $good),
         ],
     ];
@@ -486,7 +484,7 @@ it('refuses every setting that is not on the list, also for a super-admin', func
     $before = adminState();
 
     // A new setting is refused until someone adds it to the list and to this one.
-    expect(ApplyMcpSettingsChangeAction::keys())->toEqualCanonicalizing(array_values(array_filter($keys, static fn (string $name): bool => (str_contains($name, 'agent_lesson') && ! in_array($name, AgentLessonSettingsService::ORGANISATION_KEYS, true))
+    expect(ApplyMcpSettingsChangeAction::keys())->toEqualCanonicalizing(array_values(array_filter($keys, static fn (string $name): bool => (str_contains($name, 'agent_lesson') && ! in_array($name, AgentLessonSettingsService::ORGANISATION_KEYS, true) && ! array_key_exists($name, SettingsRepositoryService::DEPRECATED_LESSON_DRAFT_LIMITS))
         || in_array($name, ['activity_retention_days', 'activity_keep_latest', 'activity_max_rows', 'default_language', 'default_appearance', 'theme_preset'], true))));
 
     foreach (array_diff($keys, ApplyMcpSettingsChangeAction::keys()) as $name) {
@@ -515,7 +513,7 @@ it('shows the shared draft limits and refuses to change them over MCP', function
     $listed = collect(adminTool(['view' => 'settings', 'organisation_id' => $this->organisation->id])['settings'])->keyBy('key');
     expect($listed[$limit])->toMatchArray(['value' => AgentLessonSettingsService::defaultValue($limit), 'change_via' => 'web', 'page_url' => route('agent-lessons.edit', $this->organisation)])
         ->and(adminState())->toBe($before);
-})->with([AgentLessonService::PERSON_DRAFT_LIMIT, AgentLessonService::ORGANISATION_DRAFT_LIMIT]);
+})->with([AgentLessonService::DRAFT_RATE_PER_HOUR, AgentLessonService::DRAFT_BURST]);
 
 it('replays a settings change with the current values', function (): void {
     $headers = ['Idempotency-Key' => (string) Str::uuid7()];

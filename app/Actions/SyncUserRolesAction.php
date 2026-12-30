@@ -31,19 +31,27 @@ class SyncUserRolesAction
         private BrainGrantGovernanceService $governance,
         private ActorResolverContract $actors,
         private SuperAdminGuardService $superAdminGuard,
+        private BootstrapConsoleSuperAdminAction $bootstrapSuperAdmin,
     ) {}
 
     /**
      * @param  list<string>  $roles  role names (may include super-admin)
      * @param  string|null  $organisationId  required when any non-super-admin role is present
+     * @param  bool  $shouldBootstrapSuperAdmin  Only the first-admin CLI path supplies this flag.
      */
-    public function execute(User $user, array $roles, ?string $organisationId = null): void
+    public function execute(User $user, array $roles, ?string $organisationId = null, bool $shouldBootstrapSuperAdmin = false): void
     {
         $wantsSuperAdmin = in_array(RoleEnum::SuperAdmin->value, $roles, true);
         $organisationRoles = array_values(array_filter(
             $roles,
             static fn (string $role): bool => $role !== RoleEnum::SuperAdmin->value,
         ));
+
+        if ($wantsSuperAdmin && $organisationRoles !== []) {
+            throw ValidationException::withMessages([
+                'roles' => __('Select super-admin on its own.'),
+            ]);
+        }
 
         if ($organisationRoles !== [] && ($organisationId === null || $organisationId === '')) {
             throw ValidationException::withMessages([
@@ -55,7 +63,11 @@ class SyncUserRolesAction
             throw ValidationException::withMessages(['roles' => __('The last active super-admin must stay an active super-admin.')]);
         }
 
-        $this->instanceSuperAdmins->sync($user, $wantsSuperAdmin);
+        if ($wantsSuperAdmin && $shouldBootstrapSuperAdmin) {
+            $this->bootstrapSuperAdmin->execute($user);
+        } else {
+            $this->instanceSuperAdmins->sync($user, $wantsSuperAdmin);
+        }
 
         if ($organisationId !== null && $organisationId !== '') {
             $this->syncOrganisationRoles($user, $organisationRoles, $organisationId);
@@ -98,7 +110,7 @@ class SyncUserRolesAction
         }
 
         if ($wantsSuperAdmin) {
-            $this->instanceSuperAdmins->grant($user);
+            $this->instanceSuperAdmins->grant($user, $inviter);
         }
 
         $this->logRolesSynced($user, $organisationId, $wantsSuperAdmin);

@@ -33,6 +33,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { activityEventLabel } from '@/lib/activity-event-label';
 import { formatNumber } from '@/lib/format';
 import { formatRelativeTime } from '@/lib/relative-time';
 import { cn } from '@/lib/utils';
@@ -558,9 +559,7 @@ function ActivityTable({
                             <div className="truncate font-medium">
                                 {event.event !== null &&
                                 event.description === event.event
-                                    ? t(`activity.events.${event.event}`, {
-                                          defaultValue: event.description,
-                                      })
+                                    ? activityEventLabel(t, event.event)
                                     : event.description}
                             </div>
                             {event.log_name !== null ? (

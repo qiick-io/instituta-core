@@ -5,12 +5,14 @@ declare(strict_types=1);
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\PermissionEnum;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
+use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
@@ -157,6 +159,40 @@ it('has no critical or serious axe issues on the dashboard in high contrast', fu
 
     assertAxeCheckedColorContrast($page)->assertNoJavaScriptErrors();
 });
+
+it('opens role forms from the Access settings list', function (string $mode, int $width): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create(['locale' => 'en'])));
+    $role = Role::query()->create(['name' => 'content-reviewer', 'guard_name' => 'web']);
+    $role->givePermissionTo(PermissionEnum::CanShowUsers->value);
+
+    $index = route('roles.index', absolute: false);
+    $edit = route('roles.edit', $role, false);
+    $create = route('roles.create', absolute: false);
+    $permissions = route('permissions.index', absolute: false);
+    $systemRow = 'tbody tr:has-text("super-admin")';
+    $customRow = 'tbody tr:has-text("content-reviewer")';
+
+    visitA11y($index, $mode)
+        ->resize($width, 900)
+        ->assertPresent('nav a[href="'.$index.'"][aria-current="page"]')
+        ->assertPresent('nav a[href="'.$permissions.'"]')
+        ->assertSeeIn($systemRow, 'System')
+        ->assertMissing($systemRow.' button[aria-label="Delete"]')
+        ->assertSeeIn($customRow.' td:nth-child(2)', '1')
+        ->assertVisible($customRow.' button[aria-label="Delete"]')
+        ->assertNoAccessibilityIssues(1)
+        ->click($customRow.' a[href="'.$edit.'"][aria-label="Edit"]')
+        ->assertPathIs($edit)
+        ->back()
+        ->click('a[href="'.$create.'"]')
+        ->assertPathIs($create)
+        ->assertNoJavaScriptErrors();
+})->with([
+    'light' => ['light', 1440],
+    'dark' => ['dark', 1440],
+    'phone' => ['light', 390],
+]);
 
 /**
  * Axe measures alpha-composited colors. Scan after overlays and tooltips finish
@@ -382,7 +418,7 @@ it('names the two-factor setup controls and returns keyboard focus when dismisse
     $page = visitA11y(route('security.edit', absolute: false), $mode);
     confirmBrowserIdentity($page, isDialog: false)
         ->keys(exactA11yRole('button', 'Enable 2FA'), 'Enter');
-    confirmBrowserTwoFactorSetup($page)
+    confirmBrowserIdentity($page)
         ->assertVisible(exactA11yRole('dialog', 'Enable two-factor authentication'))
         ->assertVisible($setupKey)
         ->assertVisible(exactA11yRole('button', 'Copy'));
@@ -576,7 +612,7 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
         ->assertEnabled($setupTrigger);
 });
 
-it('restarts cleared two-factor enrollment and asks to confirm identity for every enrollment', function (): void {
+it('confirms a restarted two-factor enrollment and reopens its pending setup', function (): void {
     // Fortify's back redirect must return to the page even when the browser omits Referer.
     config(['security.referrer_policy' => 'no-referrer']);
     $user = User::factory()->create();
@@ -587,7 +623,7 @@ it('restarts cleared two-factor enrollment and asks to confirm identity for ever
 
     $page = visitA11y(route('security.edit', absolute: false), 'light');
     confirmBrowserIdentity($page, isDialog: false)->keys($setupTrigger, 'Enter');
-    confirmBrowserTwoFactorSetup($page)->assertVisible($setupKey);
+    confirmBrowserIdentity($page)->assertVisible($setupKey);
 
     assertA11yAfterTransitions($page)
         ->keys($dialog, 'Escape')
@@ -619,15 +655,15 @@ it('restarts cleared two-factor enrollment and asks to confirm identity for ever
         ->assertScript('() => typeof window.releaseTwoFactorRestart === "function"')
         ->assertDisabled(exactA11yRole('button', 'Retry setup'));
     $page->script('() => window.releaseTwoFactorRestart()');
-    confirmBrowserTwoFactorSetup($page)->assertVisible($setupKey);
+    confirmBrowserIdentity($page)->assertVisible($setupKey);
 
     assertA11yAfterTransitions($page)
         ->keys($dialog, 'Escape')
         ->assertMissing($dialog);
 
-    // An earlier confirmation never carries over to the next enrollment.
+    // This is still the same enrollment, so its setup key opens without another prompt.
     $page->keys($setupTrigger, 'Enter')
-        ->waitForText('Confirm it’s you')
+        ->assertVisible($setupKey)
         ->assertPathIs(route('security.edit', absolute: false));
 });
 

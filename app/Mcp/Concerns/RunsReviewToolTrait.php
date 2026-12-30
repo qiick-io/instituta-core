@@ -9,6 +9,7 @@ use App\Data\McpReviewActorData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\GapDraftAudienceException;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
@@ -75,7 +76,15 @@ trait RunsReviewToolTrait
         } catch (ContractException $exception) {
             $outcome = $exception->errorCode->value;
 
-            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+            $error = Response::error($exception->errorCode->mcpText($exception->getMessage()));
+            if ($exception instanceof GapDraftAudienceException) {
+                return (new ResponseFactory($error))->withStructuredContent([
+                    'error' => $exception->errorCode->value,
+                    'suggested_audience' => $exception->suggestedAudience,
+                ]);
+            }
+
+            return $error;
         } finally {
             if ($outcome !== 'ok') {
                 // Preserve the original refusal or failure if recording it also fails.

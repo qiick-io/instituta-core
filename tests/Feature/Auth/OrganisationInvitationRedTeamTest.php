@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Actions\AcceptOrganisationInvitationAction;
+use App\Actions\GrantOrganisationAccessAction;
+use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Enums\RoleEnum;
 use App\Models\Company;
 use App\Models\Organisation;
@@ -12,6 +14,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\Authorization\PermissionsTeamContextService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
@@ -20,7 +23,9 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
-use Qiick\Access\Resources\ResourceRoleWriteContextService;
+use Qiick\Access\Data\ActorContextData;
+use Qiick\Access\Enums\ActorKindEnum;
+use Qiick\Access\Laravel\AccessContext;
 use Qiick\Access\Resources\SyncResourceRolesAction;
 use Spatie\Activitylog\Models\Activity;
 
@@ -98,7 +103,10 @@ it('P3 re-checks the inviter authority at accept time (inviter demoted before ac
     rtInvite($organisation, $admin, 'p3@example.test', 'p3-token-demoted', [RoleEnum::Admin->value]);
 
     setPermissionsTeamId($organisation->id);
-    app(ResourceRoleWriteContextService::class)->run($admin, fn () => $admin->syncRoles([RoleEnum::Reader->value]));
+    $readerRole = Role::findByName(RoleEnum::Reader->value);
+    app(BrainGrantGovernanceService::class)->provision(
+        fn () => app(SyncResourceRolesAction::class)->execute($admin, [(int) $readerRole->getKey()], $organisation->id, isProvisioning: true),
+    );
 
     $this->actingAs($invitee)->post(route('invitations.accept.store', ['token' => 'p3-token-demoted']));
 
@@ -114,6 +122,49 @@ it('P4 refuses super-admin in an invitation from an organisation admin', functio
         ->assertSessionHasErrors('roles.0');
 
     expect(OrganisationInvitation::query()->count())->toBe(0);
+});
+
+it('uses the verified inviter for instance membership and restores the invitee for the acceptance audit', function (): void {
+    $organisation = Organisation::factory()->create();
+    $inviter = grantInstanceSuperAdmin(User::factory()->create());
+    app(GrantOrganisationAccessAction::class)->execute($inviter, $organisation, BrainRoleEnum::Owner);
+    $invitee = User::factory()->create();
+    $token = 'p4-authorized-instance-invitation';
+    rtInvite($organisation, $inviter, $invitee->email, $token, [RoleEnum::SuperAdmin->value]);
+
+    $this->actingAs($invitee);
+    app(AcceptOrganisationInvitationAction::class)->execute($token, $invitee);
+
+    $this->assertAuthenticatedAs($invitee);
+    expect(rtIsSuperAdmin($invitee))->toBeTrue();
+    $this->assertDatabaseHas('activity_log', ['event' => 'organisation_invitation_accepted', 'causer_id' => (string) $invitee->id]);
+});
+
+it('refuses a super-admin invitation after the inviter loses instance super-admin membership', function (): void {
+    $organisation = Organisation::factory()->create();
+    $inviter = grantInstanceSuperAdmin(User::factory()->create());
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+    app(GrantOrganisationAccessAction::class)->execute($inviter, $organisation, BrainRoleEnum::Owner);
+    $invitee = User::factory()->create();
+    $token = 'p4-former-instance-admin';
+    $invitation = rtInvite($organisation, $inviter, $invitee->email, $token, [RoleEnum::SuperAdmin->value]);
+
+    $this->actingAs($admin);
+    $context = app(AccessContext::class);
+    $context->push(new ActorContextData(ActorKindEnum::WebSession, $admin));
+
+    try {
+        app(InstanceSuperAdminGroupService::class)->revoke($inviter);
+    } finally {
+        $context->pop();
+    }
+
+    $this->actingAs($invitee);
+    expect(fn () => app(AcceptOrganisationInvitationAction::class)->execute($token, $invitee))
+        ->toThrow(ValidationException::class, 'This invitation is no longer available.');
+    expect($invitation->fresh()->accepted_at)->toBeNull()
+        ->and(rtIsSuperAdmin($invitee))->toBeFalse()
+        ->and($invitee->principals()->exists())->toBeFalse();
 });
 
 it('P5 provisionInvitee never hands back an existing account (TOCTOU login as existing user)', function (): void {
