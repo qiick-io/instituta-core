@@ -3021,11 +3021,11 @@
                 "description": "Controlla ogni modifica come la descrive Instituta, togli la spunta a ciò che non vuoi, poi conferma una volta con la tua passkey, oppure con password e codice dell’app di autenticazione.",
                 "closedDescription": "Decisioni che hai selezionato in Revisione.",
                 "notice": {
-                    "expired": "Questo elenco è scaduto e non è stato applicato nulla. Seleziona di nuovo le proposte in Revisione.",
-                    "stale": "Qualcosa è cambiato dopo la selezione, quindi non è stato applicato nulla. Seleziona di nuovo le proposte in Revisione.",
-                    "changed": "Una modifica qui sotto non è più quella che hai selezionato. Controlla le voci segnate, poi seleziona di nuovo le proposte in Revisione.",
+                    "expired": "Questo elenco è scaduto. Seleziona di nuovo le voci in Revisione.",
+                    "stale": "L’elenco è cambiato dopo la selezione. Seleziona di nuovo le voci in Revisione.",
+                    "changed": "Controlla le voci segnate, poi seleziona di nuovo le voci in Revisione.",
                     "blocked": "Non puoi confermare l’elenco così com’è. Le voci segnate spiegano perché. Seleziona di nuovo le altre in Revisione.",
-                    "access_lost": "Non puoi più decidere sulle proposte in questo ambito."
+                    "access_lost": "Il tuo permesso di confermare questo elenco è cambiato."
                 }
             },
             "progress": "{{processed}} di {{total}} voci elaborate. Puoi lasciare la pagina e tornare per vedere i risultati.",
@@ -3073,7 +3073,10 @@
         },
         "bulk": {
             "approve": "Approva",
-            "reject": "Rifiuta"
+            "reject": "Rifiuta",
+            "archiveGapsTitle": "Archivia le lacune selezionate",
+            "archiveGapsDescription": "Scegli un motivo per le segnalazioni selezionate. Puoi controllare l’elenco prima di confermare.",
+            "archiveReason": "Motivo dell’archiviazione"
         },
         "leftOut": {
             "title_one": "{{count}} voce selezionata non è in questo elenco",
@@ -3085,7 +3088,8 @@
             "lesson": "Lezione per {{product}} del {{date}}, testo nascosto",
             "unknown": "Una voce che non puoi più vedere",
             "open": "Apri e decidi",
-            "openLabel": "Apri e decidi: {{name}}"
+            "openLabel": "Apri e decidi: {{name}}",
+            "openGaps": "Apri la scheda Lacune"
         }
     },
     "groups": {

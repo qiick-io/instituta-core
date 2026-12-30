@@ -2956,11 +2956,11 @@
                 "description": "Check each change as Instituta describes it, untick what you do not want, then confirm once with your passkey, or your password and an authenticator code.",
                 "closedDescription": "Decisions you selected under Review.",
                 "notice": {
-                    "expired": "This list expired and nothing was applied. Select the proposals again under Review.",
-                    "stale": "Something changed after you selected these proposals, so nothing was applied. Select them again under Review.",
-                    "changed": "A change below is no longer the one you selected. Check the marked entries, then select the proposals again under Review.",
+                    "expired": "This list expired. Select the entries again under Review.",
+                    "stale": "The list changed after you made your selection. Select the entries again under Review.",
+                    "changed": "Check the marked entries, then select the entries again under Review.",
                     "blocked": "You cannot confirm this list as it is. The marked entries say why. Select the others again under Review.",
-                    "access_lost": "You can no longer decide proposals in this scope."
+                    "access_lost": "Your access to confirm this list has changed."
                 }
             },
             "progress": "{{processed}} of {{total}} entries processed. You can leave this page and return for the results.",
@@ -3008,7 +3008,10 @@
         },
         "bulk": {
             "approve": "Approve",
-            "reject": "Reject"
+            "reject": "Reject",
+            "archiveGapsTitle": "Archive selected gaps",
+            "archiveGapsDescription": "Choose a reason for the selected gap reports. You can review the list before confirming.",
+            "archiveReason": "Archive reason"
         },
         "leftOut": {
             "title_one": "{{count}} selected entry is not in this list",
@@ -3018,7 +3021,8 @@
             "lesson": "Lesson for {{product}} from {{date}}, text hidden",
             "unknown": "An entry you can no longer see",
             "open": "Open and decide it",
-            "openLabel": "Open and decide it: {{name}}"
+            "openLabel": "Open and decide it: {{name}}",
+            "openGaps": "Open the Gaps tab"
         }
     },
     "groups": {

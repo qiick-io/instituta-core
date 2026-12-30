@@ -2956,11 +2956,11 @@
                 "description": "Prüfen Sie jede Änderung so, wie Instituta sie beschreibt, entfernen Sie das Häkchen bei allem, was Sie nicht möchten, und bestätigen Sie einmal mit Ihrem Passkey oder mit Passwort und Authenticator-Code.",
                 "closedDescription": "Entscheidungen, die Sie unter Prüfung ausgewählt haben.",
                 "notice": {
-                    "expired": "Diese Liste ist abgelaufen, und es wurde nichts angewendet. Wählen Sie die Vorschläge unter Prüfung erneut aus.",
-                    "stale": "Nach Ihrer Auswahl hat sich etwas geändert, daher wurde nichts angewendet. Wählen Sie die Vorschläge unter Prüfung erneut aus.",
-                    "changed": "Eine Änderung unten ist nicht mehr die, die Sie ausgewählt haben. Prüfen Sie die markierten Einträge und wählen Sie die Vorschläge unter Prüfung erneut aus.",
+                    "expired": "Diese Liste ist abgelaufen. Wählen Sie die Einträge unter Prüfung erneut aus.",
+                    "stale": "Die Liste hat sich seit Ihrer Auswahl geändert. Wählen Sie die Einträge unter Prüfung erneut aus.",
+                    "changed": "Prüfen Sie die markierten Einträge und wählen Sie die Einträge unter Prüfung erneut aus.",
                     "blocked": "Sie können diese Liste so nicht bestätigen. Die markierten Einträge nennen den Grund. Wählen Sie die übrigen unter Prüfung erneut aus.",
-                    "access_lost": "Sie können in diesem Bereich keine Vorschläge mehr entscheiden."
+                    "access_lost": "Ihre Berechtigung zum Bestätigen dieser Liste hat sich geändert."
                 }
             },
             "progress": "{{processed}} von {{total}} Einträgen verarbeitet. Du kannst diese Seite verlassen und später die Ergebnisse ansehen.",
@@ -3008,7 +3008,10 @@
         },
         "bulk": {
             "approve": "Annehmen",
-            "reject": "Ablehnen"
+            "reject": "Ablehnen",
+            "archiveGapsTitle": "Ausgewählte Lücken archivieren",
+            "archiveGapsDescription": "Wähle einen Grund für die ausgewählten Meldungen. Du kannst die Liste vor dem Bestätigen prüfen.",
+            "archiveReason": "Archivierungsgrund"
         },
         "leftOut": {
             "title_one": "{{count}} ausgewählter Eintrag ist nicht in dieser Liste",
@@ -3018,7 +3021,8 @@
             "lesson": "Lernhinweis für {{product}} vom {{date}}, Text ausgeblendet",
             "unknown": "Ein Eintrag, den du nicht mehr sehen kannst",
             "open": "Öffnen und entscheiden",
-            "openLabel": "Öffnen und entscheiden: {{name}}"
+            "openLabel": "Öffnen und entscheiden: {{name}}",
+            "openGaps": "Zum Tab „Lücken“"
         }
     },
     "groups": {

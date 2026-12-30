@@ -19,6 +19,7 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
+use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use App\Services\AgentLessonService;
 use App\Services\SessionPerimeterService;
@@ -29,6 +30,70 @@ use Tests\Support\LessonEvidenceFixture;
 
 require_once __DIR__.'/BrowserIdentityConfirmation.php';
 require_once __DIR__.'/../Support/gap-review-helpers.php';
+
+it('archives selected gaps across pages after one browser identity confirmation', function (string $scheme): void {
+    $this->organisation = Organisation::factory()->create();
+    $this->owner = User::factory()->create(['locale' => 'en']);
+    $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $oldest = openGap('Old report on the second page');
+    $oldest->forceFill(['created_at' => now()->subDay()])->save();
+    for ($index = 1; $index <= 25; $index++) {
+        openGap('Report on the first page '.$index);
+    }
+
+    browserAuthenticatorCode($this->owner);
+    $this->actingAs($this->owner)->withoutAutomaticIdentityConfirmation();
+    $pending = visit(route('review.proposals.index', absolute: false));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $archive = '[data-test="bulk-archive-gaps"]';
+    $selectPage = 'thead button[aria-label="Select all"]';
+    $page->click('[role="tab"]:has-text("Gaps")')
+        ->assertQueryStringHas('kind', 'gap')
+        ->click($selectPage)
+        ->assertSee('25 selected')
+        ->click('button:text-is("Next")')
+        ->assertSee($oldest->summary)
+        ->assertSee('25 selected')
+        ->assertAttribute($selectPage, 'aria-checked', 'false')
+        ->click($selectPage)
+        ->assertSee('26 selected')
+        ->click('[role="tab"]:has-text("All")')
+        ->click('[role="tab"]:has-text("Gaps")')
+        ->assertMissing($archive)
+        ->fill('input[placeholder="Search gaps…"]', 'Old report')
+        ->assertQueryStringHas('search', 'Old report')
+        ->assertSee($oldest->summary)
+        ->assertMissing($archive)
+        ->fill('input[placeholder="Search gaps…"]', '')
+        ->assertQueryStringMissing('search')
+        ->click($selectPage)
+        ->click('button:text-is("Next")')
+        ->click($selectPage)
+        ->assertSee('26 selected')
+        ->click($archive)
+        ->assertDisabled('[role="dialog"] button:text-is("Continue")')
+        ->assertScript(<<<'JS'
+            async function () {
+                const dialogParts = document.querySelectorAll('[data-slot="dialog-content"], [data-slot="dialog-overlay"]');
+                await Promise.all([...dialogParts].flatMap(part => part.getAnimations().map(animation => animation.finished)));
+                return true;
+            }
+            JS)
+        ->assertNoAccessibilityIssues()
+        ->click('[role="dialog"] button[role="combobox"]')
+        ->click('[role="option"]:has-text("Obsolete")')
+        ->click('[role="dialog"] button:text-is("Continue")')
+        ->waitForText('26 of 26 selected');
+
+    expect($oldest->fresh()->status)->toBe(GapReportStatusEnum::Open)
+        ->and(ReviewDecisionSet::query()->sole()->entries_count)->toBe(26);
+    $code = browserAuthenticatorCode($this->owner);
+    $page->click('header button:text-is("Archive 26")');
+    confirmBrowserIdentityStrongly($page, $code);
+    $page->waitForText('Your decisions were applied')->assertNoJavaScriptErrors();
+    expect($oldest->fresh()->resolution)->toBe(['reason' => 'obsolete'])
+        ->and(GapReport::query()->where('status', GapReportStatusEnum::Dismissed)->count())->toBe(26);
+})->with(['light', 'dark']);
 
 it('keeps focus visible on the narrow review tab strip', function (): void {
     $organisation = Organisation::factory()->create();

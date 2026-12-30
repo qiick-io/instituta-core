@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
 use App\Data\ReviewDecisionData;
+use App\Enums\ReviewBlockEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use App\Exceptions\ContractException;
 use App\Models\Organisation;
@@ -30,7 +31,7 @@ final readonly class PrepareBrowserReviewDecisionsAction
 
     /**
      * @param  non-empty-list<ReviewDecisionData>  $decisions
-     * @return array{set: ReviewDecisionSet|null, left_out: array<string, string>} No set when nothing can be in it. The reasons are by proposal ID.
+     * @return array{set: ReviewDecisionSet|null, left_out: array<string, string>} No set when nothing can be in it. The reasons are by proposal or gap ID.
      *
      * @throws ContractException
      */
@@ -40,16 +41,21 @@ final readonly class PrepareBrowserReviewDecisionsAction
 
         return DB::transaction(function () use ($perimeter, $person, $decisions, $organisationId): array {
             Organisation::query()->lockForUpdate()->findOrFail($organisationId);
-            $proposalIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->proposalId, $decisions)));
-            $candidates = $this->sets->candidates($perimeter, $person, $proposalIds);
-            $leftOut = $this->sets->missingReasons($perimeter, array_values(array_diff($proposalIds, array_keys($candidates))));
-            // The rules between entries apply to the ones that can be in the list at all.
-            $decisions = $this->without($decisions, $leftOut);
-            if ($decisions !== []) {
-                $refused = array_column(ReviewDecisionSetService::refusals($decisions, $candidates), 'reason', 'proposal_id');
-                $leftOut = [...$leftOut, ...$refused];
-                $decisions = $this->without($decisions, $refused);
+            if ($decisions[0]->gapId !== null) {
+                $gapIds = array_values(array_filter(array_column($decisions, 'gapId')));
+                $digests = $this->sets->openGaps($perimeter, $gapIds)->map(ReviewDecisionSetService::gapDigest(...))->all();
+                $leftOut = array_fill_keys(array_diff($gapIds, array_keys($digests)), ReviewBlockEnum::Changed->value);
+            } else {
+                $proposalIds = array_values(array_filter(array_column($decisions, 'proposalId')));
+                $candidates = $this->sets->candidates($perimeter, $person, $proposalIds);
+                $digests = array_column($candidates, 'digest', 'id');
+                $missing = $this->sets->missingReasons($perimeter, array_values(array_diff($proposalIds, array_keys($candidates))));
+                // The rules between entries apply to the ones that can be in the list at all.
+                $refused = array_column(ReviewDecisionSetService::refusals($this->without($decisions, $missing), $candidates), 'reason', 'proposal_id');
+                $leftOut = [...$missing, ...$refused];
             }
+
+            $decisions = $this->without($decisions, $leftOut);
             if ($decisions === []) {
                 return ['set' => null, 'left_out' => $leftOut];
             }
@@ -65,7 +71,7 @@ final readonly class PrepareBrowserReviewDecisionsAction
                 'scope_id' => $perimeter->scopeId,
                 'user_id' => $person->id,
                 'is_prepared_in_browser' => true,
-            ], $decisions, array_column($candidates, 'digest', 'id'));
+            ], $decisions, $digests);
 
             return ['set' => $set, 'left_out' => $leftOut];
         });
@@ -78,6 +84,6 @@ final readonly class PrepareBrowserReviewDecisionsAction
      */
     private function without(array $decisions, array $leftOut): array
     {
-        return array_values(array_filter($decisions, static fn (ReviewDecisionData $decision): bool => ! isset($leftOut[$decision->proposalId ?? ''])));
+        return array_values(array_filter($decisions, static fn (ReviewDecisionData $decision): bool => ! isset($leftOut[$decision->proposalId ?? $decision->gapId ?? ''])));
     }
 }

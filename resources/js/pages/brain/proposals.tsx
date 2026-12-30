@@ -15,6 +15,7 @@ import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import type { FilterBarBulkAction } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { PageLoadState } from '@/components/admin/page-load-state';
+import { useGapArchive } from '@/components/brain/gap-archive-dialog';
 import { useGapReviewActions } from '@/components/brain/gap-review-actions';
 import type { GapRow } from '@/components/brain/gap-review-actions';
 import { reviewColumns } from '@/components/brain/review-columns';
@@ -104,6 +105,7 @@ type Props = {
     hasPerimeter: boolean;
     statusFilter: string;
     canDecide: boolean;
+    canArchiveGaps: boolean;
     nativePublishing: NativePublishingSettingsData | null;
     nativePolicyRequests: NativeSourcePolicyRequestData[];
     publishingScopeId: string | null;
@@ -227,7 +229,19 @@ function useProposalFilters({
 /**
  * Write proposals index: status filter, DataTable, row opens the detail page.
  */
-export default function BrainProposals({
+export default function BrainProposals(props: Props) {
+    const { perimeter } = usePage().props.instituta;
+
+    return (
+        <ReviewList
+            key={`${perimeter?.scope_id}:${props.reviewKind}:${props.statusFilter}`}
+            {...props}
+        />
+    );
+}
+
+/** Keeps the list selection within the current review scope and tab. */
+function ReviewList({
     proposals,
     gaps,
     hasGapLoadError,
@@ -244,6 +258,7 @@ export default function BrainProposals({
     hasPerimeter,
     statusFilter,
     canDecide,
+    canArchiveGaps,
     nativePublishing,
     nativePolicyRequests,
     publishingScopeId,
@@ -268,7 +283,8 @@ export default function BrainProposals({
     });
     const isGaps = reviewKind === 'gap';
     const copy = REVIEW_COPY[reviewKind];
-    const canSelect = canDecide && statusFilter === 'open' && !isGaps;
+    const canSelect =
+        statusFilter === 'open' && (isGaps ? canArchiveGaps : canDecide);
     const { actions: gapActions, dialogs: gapDialogs } = useGapReviewActions();
     const [isRetrying, setIsRetrying] = useState(false);
     const isLessonQueue = !!lessonQueue;
@@ -276,11 +292,21 @@ export default function BrainProposals({
         ? Object.keys(rowSelection).filter(
               (id) =>
                   rowSelection[id] &&
-                  (isLessonQueue ||
+                  (isGaps ||
+                      isLessonQueue ||
                       proposals.some((proposal) => proposal.id === id)),
           )
         : [];
-    const bulkActions = useBulkDecisions(selected);
+    const proposalBulkActions = useBulkDecisions(selected);
+    const gapArchive = useGapArchive(isGaps ? selected : []);
+    const bulkActions = isGaps ? [gapArchive.action] : proposalBulkActions;
+    const selectionError =
+        errors.proposal_ids ??
+        errors.gap_ids ??
+        errors.reason ??
+        Object.entries(errors).find(([field]) =>
+            field.startsWith('gap_ids.'),
+        )?.[1];
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [{ title: t('review.title'), href: reviewIndex.url() }],
@@ -390,11 +416,9 @@ export default function BrainProposals({
                     <LeftOutEntries entries={leftOut} hasList={false} />
                 </div>
                 <ReadyLessons lessons={readyLessons} />
-                {errors.proposal_ids ? (
+                {selectionError ? (
                     <Alert variant="warning" className="mb-3">
-                        <AlertDescription>
-                            {errors.proposal_ids}
-                        </AlertDescription>
+                        <AlertDescription>{selectionError}</AlertDescription>
                     </Alert>
                 ) : null}
                 {isRiskPartial ? (
@@ -432,8 +456,9 @@ export default function BrainProposals({
                             columns={columns}
                             data={rows}
                             canSelectRow={(row) =>
-                                !('summary' in row) &&
-                                row.is_bulk_eligible !== false
+                                'summary' in row
+                                    ? isGaps && row.status === 'open'
+                                    : row.is_bulk_eligible !== false
                             }
                             getRowId={(proposal) => proposal.id}
                             rowSelection={canSelect ? rowSelection : undefined}
@@ -467,10 +492,11 @@ export default function BrainProposals({
                 )}
                 <AdjacentPageLinks
                     pagination={pagination}
-                    preserveState={isLessonQueue}
+                    preserveState={isGaps || isLessonQueue}
                 />
             </PageLayout>
             {gapDialogs}
+            {isGaps && canSelect && gapArchive.dialog}
         </AppLayout>
     );
 }
