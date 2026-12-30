@@ -95,16 +95,13 @@ final readonly class BrainResponseMetricsService
      */
     private function releaseMarkers(Collection $rows): array
     {
-        $previousReleases = [];
         $markers = [];
         foreach ($rows->whereNotNull('release_label')->groupBy('day') as $day => $dailyRows) {
-            $releases = $dailyRows->pluck('release_label')->unique()->sort()->all();
-            foreach (array_diff($releases, $previousReleases) as $release) {
-                $markers[] = ['day' => (string) $day, 'release' => $release];
+            foreach ($dailyRows->pluck('release_label')->unique()->sort() as $release) {
+                $markers[$release] ??= ['day' => (string) $day, 'release' => $release];
             }
-            $previousReleases = $releases;
         }
 
-        return $markers;
+        return array_values($markers);
     }
 }
