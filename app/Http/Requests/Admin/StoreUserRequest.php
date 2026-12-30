@@ -8,11 +8,11 @@ use App\Concerns\UsernameValidationRules;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
-use App\Rules\RecordIdRule;
 use App\Services\Authorization\RoleGrantService;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Qiick\Access\Passwords\PasswordPolicyService;
@@ -93,13 +93,20 @@ class StoreUserRequest extends FormRequest
     }
 
     /**
-     * User group ids when the payload has them; null keeps the current groups.
+     * Resolve submitted public UUIDs to internal group keys; null keeps the current groups.
+     * The per-entry rules enforce organisation scope before the write.
      *
      * @return list<int>|null
      */
     public function groupIds(): ?array
     {
-        return $this->has('group_ids') ? array_values(array_map(intval(...), $this->array('group_ids'))) : null;
+        if (! $this->has('group_ids')) {
+            return null;
+        }
+
+        $publicIds = array_values(array_filter($this->array('group_ids'), Str::isUuid(...)));
+
+        return array_values(array_map(intval(...), UserGroup::query()->whereIn('public_id', $publicIds)->pluck('id')->all()));
     }
 
     /**
@@ -116,15 +123,15 @@ class StoreUserRequest extends FormRequest
             'group_ids' => ['sometimes', 'array', function (string $attribute, mixed $groupIds, Closure $fail): void {
                 $actor = $this->user();
 
-                if (is_array($groupIds) && (! $actor instanceof User || ! app(RoleGrantService::class)->canGrantGroups($actor, $groupIds))) {
+                if (is_array($groupIds) && (! $actor instanceof User || ! app(RoleGrantService::class)->canGrantGroups($actor, $this->groupIds() ?? []))) {
                     $fail(__('You cannot assign groups that carry roles you cannot grant.'));
                 }
             }],
-            'group_ids.*' => [new RecordIdRule, 'distinct', Rule::exists('user_groups', 'id')->whereNull('deleted_at'), function (string $attribute, mixed $groupId, Closure $fail): void {
+            'group_ids.*' => ['bail', 'required', 'uuid', 'distinct:ignore_case', function (string $attribute, mixed $publicId, Closure $fail): void {
                 $actor = $this->user();
 
                 // Only the groups of the actor's organisation (#434), never another organisation's.
-                if (! $actor instanceof User || RecordIdRule::parse($groupId) === null || ! UserGroup::query()->visibleTo($actor)->whereKey(RecordIdRule::parse($groupId))->exists()) {
+                if (! $actor instanceof User || ! UserGroup::query()->visibleTo($actor)->where('public_id', $publicId)->exists()) {
                     $fail(__('The selected :attribute is invalid.'));
                 }
             }],

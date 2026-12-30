@@ -39,7 +39,7 @@ const EMPTY_USER_FORM = {
     password: '',
     is_active: true,
     roles: [] as string[],
-    group_ids: [] as number[],
+    group_ids: [] as string[],
 };
 
 export type UserFormDrawerProps = {
@@ -402,7 +402,7 @@ export function UserFormDrawer({
                                     onChange={(groupIds) =>
                                         form.setData(
                                             'group_ids',
-                                            groupIds.map(Number),
+                                            groupIds.map(String),
                                         )
                                     }
                                     initialGroups={editing?.groups}

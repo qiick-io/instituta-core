@@ -61,10 +61,14 @@ class SyncUserGroupsAction
 
         $this->permissionResolver->forget($user);
 
+        $groupPublicIds = $groupIds === []
+            ? []
+            : UserGroup::withTrashed()->whereKey($groupIds)->pluck('public_id')->all();
+
         activity()
             ->performedOn($user)
             ->event('groups_synced')
-            ->withProperties(['group_ids' => $groupIds])
+            ->withProperties(['group_ids' => $groupPublicIds])
             ->log('User groups synced');
     }
 }

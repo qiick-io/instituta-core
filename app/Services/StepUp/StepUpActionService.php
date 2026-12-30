@@ -341,22 +341,22 @@ final class StepUpActionService
         $bound = collect($request->route()?->parameters() ?? []);
         $organisationId = getPermissionsTeamId();
         $target = $request->route('user');
-        $submittedIds = static fn (string $field): array => array_values(array_filter(array_map(RecordIdRule::parse(...), (array) $request->input($field, []))));
+        $groupPublicIds = array_values(array_filter(
+            $request->array($request->routeIs('groups.bulk-actions') ? 'ids' : 'group_ids'),
+            Str::isUuid(...),
+        ));
 
         return $this->accessBinding(
-            groupIds: [
-                ...$bound->whereInstanceOf(UserGroup::class)->map->getKey()->all(),
-                ...$submittedIds('group_ids'),
-                ...($request->routeIs('groups.bulk-actions') ? UserGroup::withTrashed()->whereIn('public_id', array_values(array_filter((array) $request->input('ids', []), is_string(...))))->pluck('id')->all() : []),
-            ],
+            groupIds: $bound->whereInstanceOf(UserGroup::class)->map->getKey()->all(),
             roleIds: [
                 ...$bound->whereInstanceOf(Role::class)->map->getKey()->all(),
-                ...$submittedIds('role_ids'),
+                ...array_values(array_filter(array_map(RecordIdRule::parse(...), $request->array('role_ids')))),
             ],
             roleNames: array_values(array_filter((array) $request->input('roles', []), is_string(...))),
             organisationId: is_string($organisationId) ? $organisationId : null,
             // Replacing a person's seats also removes the ones the form leaves out, also when it submits none.
             seatsOf: $request->has('group_ids') && $target instanceof User ? $target : null,
+            groupPublicIds: $groupPublicIds,
         );
     }
 
@@ -368,17 +368,24 @@ final class StepUpActionService
      * and the roles the request names, the rows that give roles to groups, the roles' permissions,
      * the groups' Brain grants, and the members with the start and expiry that decide who has access.
      *
-     * A person's current seats are read after the writers' lock, so the write that follows in
-     * the same transaction removes exactly the seats that were confirmed.
+     * Submitted group UUIDs and current seats are resolved after the writers' lock, so the write
+     * in the same transaction uses exactly the groups and seats that were confirmed.
      *
      * @param  array<array-key, mixed>  $groupIds
      * @param  array<array-key, mixed>  $roleIds
      * @param  list<string>  $roleNames
+     * @param  list<string>  $groupPublicIds
      * @return list<mixed>
      */
-    public function accessBinding(array $groupIds, array $roleIds = [], array $roleNames = [], ?string $organisationId = null, ?User $seatsOf = null): array
-    {
-        if ($groupIds === [] && $roleIds === [] && $roleNames === [] && $seatsOf === null) {
+    public function accessBinding(
+        array $groupIds,
+        array $roleIds = [],
+        array $roleNames = [],
+        ?string $organisationId = null,
+        ?User $seatsOf = null,
+        array $groupPublicIds = [],
+    ): array {
+        if ($groupIds === [] && $groupPublicIds === [] && $roleIds === [] && $roleNames === [] && $seatsOf === null) {
             return [];
         }
 
@@ -393,7 +400,10 @@ final class StepUpActionService
             $groupIds = [...$groupIds, ...DB::table('user_group_user')->where('user_id', $seatsOf->id)->pluck('user_group_id')->all()];
         }
 
-        $groups = UserGroup::withTrashed()->whereIn('id', $groupIds)->orderBy('id')->lockForUpdate()->get();
+        // This lookup binds the proof. Per-entry form validation enforces organisation scope.
+        $groups = UserGroup::withTrashed()
+            ->where(fn ($query) => $query->whereIn('id', $groupIds)->orWhereIn('public_id', $groupPublicIds))
+            ->orderBy('id')->lockForUpdate()->get();
         $groupIds = $groups->modelKeys();
         // Roles before the rows that give them to groups, as a role deletion takes them: it locks the
         // role and the database then removes those rows. Group roles only change under the lock above.

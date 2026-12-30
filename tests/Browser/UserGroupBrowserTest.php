@@ -45,6 +45,27 @@ it('creates a user group from the drawer, in light and dark', function (string $
     expect(UserGroup::query()->where('name', 'Content editors')->exists())->toBeTrue();
 })->with(['light', 'dark']);
 
+it('opens and shares the group edit drawer using its public ID', function (string $mode): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $organisation = Organisation::factory()->create();
+    $group = UserGroup::factory()->create(['name' => 'Support team', 'organisation_id' => $organisation->id]);
+    $admin = assignOrganisationRole(User::factory()->create(['locale' => 'en']), RoleEnum::Admin->value, $organisation->id);
+    $this->actingAs($admin);
+
+    $index = route('groups.index', ['search' => $group->name], absolute: false);
+    $page = visit($index);
+    $page = $mode === 'dark' ? $page->inDarkMode() : $page->inLightMode();
+
+    $page->click('Support team')
+        ->assertValue('#group_name', $group->name)
+        ->assertQueryStringHas('edit', $group->public_id)
+        ->assertQueryStringHas('search', $group->name);
+
+    visit(route('groups.index', ['search' => $group->name, 'edit' => $group->public_id], absolute: false))
+        ->assertValue('#group_name', $group->name)
+        ->assertNoJavaScriptErrors();
+})->with(['light', 'dark']);
+
 it('searches company scopes and saves the selected Brain grant', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $organisation = Organisation::factory()->create();

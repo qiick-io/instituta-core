@@ -50,7 +50,7 @@ class UserResource extends JsonResource
             // Only the seats the actor may see: a shared user's other organisations stay hidden (#434).
             'groups' => $this->whenLoaded('groups', fn (): array => $user->groups
                 ->filter(fn (UserGroup $group): bool => $actor instanceof User && $group->isVisibleTo($actor))
-                ->map(fn (UserGroup $group): array => ['id' => $group->id, 'name' => $group->name])
+                ->map(fn (UserGroup $group): array => ['id' => $group->public_id, 'name' => $group->name])
                 ->values()
                 ->all()),
             'can_update' => $canUpdate,

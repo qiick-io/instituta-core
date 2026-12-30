@@ -15,9 +15,15 @@ export type PermissionGroup = {
     permissions: string[];
 };
 
-/** Generic id/label pair for admin select components. */
+/** Spatie role option for admin select components. */
 export type AdminRoleRef = {
     id: number;
+    name: string;
+};
+
+/** Group option for the user form, keyed by its public UUID. */
+export type AdminGroupRef = {
+    id: string;
     name: string;
 };
 
@@ -35,7 +41,7 @@ export type AdminUserRow = {
     email_verified_at: string | null;
     roles: AdminRoleRef[];
     /** User groups (`{ id, name }`); their roles add to the direct roles. */
-    groups: AdminRoleRef[];
+    groups: AdminGroupRef[];
     can_update: boolean;
     /** False on your own account unless you are a super-admin. */
     can_change_roles: boolean;
@@ -56,10 +62,8 @@ export type AdminGroupMember = {
 };
 
 /** One row of `App\Http\Resources\Admin\UserGroupResource`. */
-export type AdminGroupRow = {
-    id: number;
+export type AdminGroupRow = AdminGroupRef & {
     public_id: string;
-    name: string;
     slug: string;
     description: string | null;
     users_count: number | null;
