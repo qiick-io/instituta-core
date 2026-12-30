@@ -41,9 +41,9 @@ final readonly class BrainResponseMetricsService
         }
 
         $rows = $history->whereBetween('day', [$period->previousFrom, $period->to])
-            ->selectRaw('day, tool, release, token_estimate, sum(calls) as calls, sum(omission_candidates) as omission_candidates,
+            ->selectRaw('day, tool, release_label, token_estimate, sum(calls) as calls, sum(omission_candidates) as omission_candidates,
                 sum(session_delivered_items) as session_delivered_items, sum(repeated_items) as repeated_items, sum(omitted_items) as omitted_items')
-            ->groupBy('day', 'tool', 'release', 'token_estimate')->orderBy('day')->orderBy('tool')->orderBy('token_estimate')->get();
+            ->groupBy('day', 'tool', 'release_label', 'token_estimate')->orderBy('day')->orderBy('tool')->orderBy('token_estimate')->get();
         $days = [];
         foreach ($rows->groupBy('day') as $day => $dailyRows) {
             foreach ($dailyRows->groupBy('tool') as $tool => $toolRows) {
@@ -97,8 +97,8 @@ final readonly class BrainResponseMetricsService
     {
         $previousReleases = [];
         $markers = [];
-        foreach ($rows->whereNotNull('release')->groupBy('day') as $day => $dailyRows) {
-            $releases = $dailyRows->pluck('release')->unique()->sort()->all();
+        foreach ($rows->whereNotNull('release_label')->groupBy('day') as $day => $dailyRows) {
+            $releases = $dailyRows->pluck('release_label')->unique()->sort()->all();
             foreach (array_diff($releases, $previousReleases) as $release) {
                 $markers[] = ['day' => (string) $day, 'release' => $release];
             }

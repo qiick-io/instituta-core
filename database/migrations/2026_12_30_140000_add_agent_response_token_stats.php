@@ -30,7 +30,7 @@ return new class extends Migration
             $table->string('tool', 48);
             $table->boolean('has_session');
             $table->string('top_visibility', 16);
-            $table->string('release', 80)->nullable();
+            $table->string('release_label', 80)->nullable();
             // Weight each estimate by its frequency so percentiles compose across scope and release.
             $table->unsignedInteger('token_estimate');
             $table->unsignedInteger('calls');

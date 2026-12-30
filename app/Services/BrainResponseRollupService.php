@@ -45,7 +45,7 @@ final readonly class BrainResponseRollupService
                 'product_id' => $companyId === null ? null : $productId,
                 'tool' => in_array($call->tool_or_endpoint, self::READ_OPERATIONS, true) ? 'instituta_read' : $call->tool_or_endpoint,
                 'has_session' => (int) $call->response_has_session,
-                'release' => $call->response_release,
+                'release_label' => $call->response_release,
                 'top_visibility' => $call->response_visibility,
                 'token_estimate' => (int) $call->response_token_estimate,
             ];

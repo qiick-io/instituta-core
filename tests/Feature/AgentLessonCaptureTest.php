@@ -749,11 +749,16 @@ it('rolls back lesson delivery if the completed MCP answer exceeds call quota', 
     $session = lessonContext(['q' => 'Review the ticket'])->assertJsonPath('result.structuredContent.lessons', [])
         ->json('result.structuredContent.session');
 
+    $hasAttemptedDelivery = false;
+    DB::listen(static function ($query) use (&$hasAttemptedDelivery): void {
+        $hasAttemptedDelivery = $hasAttemptedDelivery || (str_starts_with($query->sql, 'insert ') && str_contains($query->sql, 'agent_lesson_deliveries'));
+    });
     lessonContext(['session' => $session, 'lesson_focus' => 'Drafting a return reply from the product help article'])
         ->assertJsonPath('result.isError', true);
 
     $this->assertDatabaseEmpty('agent_lesson_deliveries');
-    expect(ContractCall::query()->where('agent_session_id', $session)->count())->toBe(1);
+    expect($hasAttemptedDelivery)->toBeTrue()
+        ->and(ContractCall::query()->where('agent_session_id', $session)->count())->toBe(1);
 });
 
 it('keeps the context and existing session when a lesson delivery cannot be recorded', function (): void {
