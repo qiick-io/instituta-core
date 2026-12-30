@@ -6,8 +6,10 @@ namespace App\Actions;
 
 use App\Data\McpReviewActorData;
 use App\Data\ReviewDecisionData;
+use App\Enums\ContractErrorCodeEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ReviewDecisionEnum;
+use App\Exceptions\ContractException;
 use App\Models\GapReport;
 use App\Models\ReviewDecisionEntry;
 use App\Models\User;
@@ -16,6 +18,7 @@ use App\Services\ActivityEventLoggerService;
 use App\Services\GapReplyAudienceService;
 use App\Services\GapReviewDecisionService;
 use App\Services\Mcp\McpGapReviewService;
+use App\Services\ReviewDecisionSetService;
 
 /**
  * Applies one selected gap entry inside the confirmed review worker's write transaction.
@@ -34,15 +37,19 @@ final readonly class ApplyGapReviewDecisionAction
 
     public function execute(ReviewDecisionEntry $entry, User $person, ?McpReviewActorData $actor): void
     {
-        $gap = GapReport::query()->lockForUpdate()->findOrFail($entry->gap_report_id);
+        $gap = GapReport::query()->lockForUpdate()->find($entry->gap_report_id);
+        // A report may close between the worker's visibility check and the write lock.
+        if ($gap === null || $gap->status !== GapReportStatusEnum::Open || ! hash_equals($entry->digest, ReviewDecisionSetService::gapDigest($gap))) {
+            throw new ContractException(ContractErrorCodeEnum::StaleBase, 'This gap report changed or is no longer open.');
+        }
+
         if ($entry->decision === ReviewDecisionEnum::Dismiss) {
             $this->dismiss->execute($gap, $person);
 
             return;
         }
 
-        assert($actor !== null);
-        $visible = $this->gaps->visible($actor, [$gap->id], isOpenRequired: true)->firstOrFail();
+        $visible = $actor === null ? $gap : $this->gaps->visible($actor, [$gap->id], isOpenRequired: true)->firstOrFail();
         /** @var GapDetails $details */
         $details = $entry->payload ?? [];
         $this->decisions->assertUsable($actor, $visible, $entry->decision, $details);
@@ -55,6 +62,7 @@ final readonly class ApplyGapReviewDecisionAction
         };
         $sourceId = $details['source_id'] ?? null;
         if ($entry->decision === ReviewDecisionEnum::AnswerOnly) {
+            assert($actor !== null); // Only a credential can prepare a reply and determine its audience.
             $details = [
                 'answer' => $details['answer'] ?? '',
                 'citation_item_ids' => array_values(array_unique(array_map(strtolower(...), array_column($details['citations'] ?? [], 'item_id')))),
@@ -78,7 +86,7 @@ final readonly class ApplyGapReviewDecisionAction
         $this->activity->gapReport($event, $gap, $person, [
             'organisation_id' => $gap->organisation_id,
             'gap_report_id' => $gap->id,
-            'api_key_id' => $actor->key->id,
+            'api_key_id' => $actor?->key->id,
             'source_id' => $gap->resolution_source_id,
         ]);
     }

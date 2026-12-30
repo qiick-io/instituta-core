@@ -29,6 +29,9 @@ final readonly class GapReviewDecisionService
 
     public const array ARCHIVE_REASONS = ['obsolete', 'duplicate', 'noise'];
 
+    /** A reason applied to the whole selection needs no original gap from outside the set. */
+    public const array BROWSER_ARCHIVE_REASONS = ['obsolete', 'noise'];
+
     public function __construct(
         private McpGapReviewService $gaps,
         private BrainPerimeterQueryService $perimeters,
@@ -39,22 +42,28 @@ final readonly class GapReviewDecisionService
     ) {}
 
     /** @param array<string, mixed>|null $details */
-    public function assertUsable(McpReviewActorData $actor, GapReport $gap, ReviewDecisionEnum $decision, ?array $details): void
+    public function assertUsable(?McpReviewActorData $actor, GapReport $gap, ReviewDecisionEnum $decision, ?array $details): void
     {
         $this->assertInput($decision, $details);
         $details ??= [];
 
         if ($decision === ReviewDecisionEnum::Archive) {
-            if (! in_array($details['reason'], self::ARCHIVE_REASONS, true)) {
+            if (! in_array($details['reason'], $actor === null ? self::BROWSER_ARCHIVE_REASONS : self::ARCHIVE_REASONS, true)) {
                 throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Archive with a reason of obsolete, duplicate or noise.');
             }
-            if ($details['reason'] === 'duplicate') {
+            if ($actor !== null && $details['reason'] === 'duplicate') {
                 $duplicateOf = strtolower((string) $details['duplicate_of']);
                 $target = $duplicateOf === $gap->id ? null : $this->gaps->visible($actor, [$duplicateOf])->first();
                 if ($target === null || isset($target->resolution['duplicate_of'])) {
                     throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Choose the original gap as duplicate_of.');
                 }
             }
+
+            return;
+        }
+
+        if ($actor === null) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Select an archive reason for the gap reports.');
         }
 
         if ($decision === ReviewDecisionEnum::AnswerOnly) {

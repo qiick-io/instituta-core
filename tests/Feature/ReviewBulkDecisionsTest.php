@@ -7,9 +7,11 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\ReviewEntryResultEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\Activity;
 use App\Models\AgentLesson;
@@ -266,6 +268,74 @@ it('selects rows in the browser and confirms them without a key', function (): v
         ->and($note->fresh()->status)->toBe(ProposalStatusEnum::Accepted)
         ->and(Activity::query()->where('event', 'review.decisions_completed')->latest('id')->firstOrFail()->properties)
         ->toMatchArray(['is_prepared_in_browser' => true, 'prepared_by' => null, 'proposal_ids' => [$lesson->id, $note->id]]);
+});
+
+it('archives browser-selected gaps in a shared set after one selection-bound identity confirmation', function (): void {
+    Queue::fake();
+    $scope = [
+        'company_id' => $this->product->company_id,
+        'product_id' => $this->product->id,
+        'scope_type' => ScopeTypeEnum::Product,
+        'scope_id' => $this->product->id,
+    ];
+    $first = openGap('Obsolete opening hours', $scope);
+    $second = openGap('An outdated guide', $scope);
+    $changed = openGap('A gap that will change', $scope);
+    $closed = openGap('An already closed gap', [...$scope, 'status' => GapReportStatusEnum::Dismissed]);
+    $outside = openGap('Outside the browser perimeter');
+    $payload = ['decision' => 'archive', 'reason' => 'obsolete', 'gap_ids' => [$first->id, $second->id, $changed->id, $closed->id, $outside->id]];
+    $store = route('review.decisions.store');
+    $member = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
+    bulkReviewer($member);
+    $this->post($store, $payload)->assertForbidden();
+
+    bulkReviewer();
+    $this->from(route('review.gaps.index'))->post($store, [...$payload, 'reason' => null])->assertSessionHasErrors('reason');
+    $this->post($store, $payload)->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    $show = route('review.decisions.show', $set);
+    $this->get($show)->assertInertia(fn (Assert $page) => $page->where('decisionSet.state', 'waiting')
+        ->where('decisionSet.is_prepared_in_browser', true)->has('decisionSet.entries', 3)
+        ->where('decisionSet.entries.0.decision', 'archive')->where('decisionSet.entries.0.gap.details.reason', 'obsolete')
+        ->has('leftOut', 2)->where('leftOut.0.title', $closed->summary)->where('leftOut.1.title', null));
+    expect($set->api_key_id)->toBeNull()->and($first->fresh()->status)->toBe(GapReportStatusEnum::Open);
+    Queue::assertNothingPushed();
+
+    $this->withoutAutomaticIdentityConfirmation();
+    $confirm = route('review.decisions.confirm', $set);
+    $entryIds = $set->entries()->pluck('id')->all();
+    $selection = ['entry_ids' => $entryIds];
+    $context = $this->postJson($confirm, $selection)->assertStatus(423)->json('context');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProofWithAuthenticator($context, $this->owner)['proof']];
+    $this->postJson($confirm, ['entry_ids' => [$entryIds[0]]], $proof)->assertStatus(423);
+    $this->postJson($confirm, $selection, $proof)->assertRedirect($show);
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Queued)->and($first->fresh()->status)->toBe(GapReportStatusEnum::Open);
+    Queue::assertPushed(ProcessReviewDecisionsJob::class, fn (ProcessReviewDecisionsJob $job): bool => $job->setId === $set->id);
+
+    $changed->update(['summary' => 'Changed after confirmation']);
+    (new ProcessReviewDecisionsJob($set->id))->handle(app(ConfirmReviewDecisionsAction::class));
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and($first->fresh()->status)->toBe(GapReportStatusEnum::Dismissed)
+        ->and($first->fresh()->resolution)->toBe(['reason' => 'obsolete'])
+        ->and($second->fresh()->status)->toBe(GapReportStatusEnum::Dismissed)
+        ->and($changed->fresh()->status)->toBe(GapReportStatusEnum::Open)
+        ->and($set->entries()->where('gap_report_id', $changed->id)->sole()->result)->toBe(ReviewEntryResultEnum::Failed)
+        ->and($outside->fresh()->status)->toBe(GapReportStatusEnum::Open);
+});
+
+it('prepares browser gap archives beyond the proposal limit in a single set', function (): void {
+    $scope = [
+        'company_id' => $this->product->company_id,
+        'product_id' => $this->product->id,
+        'scope_type' => ScopeTypeEnum::Product,
+        'scope_id' => $this->product->id,
+    ];
+    $gapIds = array_map(fn (int $number): string => openGap('Report '.$number, $scope)->id, range(1, 101));
+    bulkReviewer();
+    $this->post(route('review.decisions.store'), ['decision' => 'archive', 'reason' => 'noise', 'gap_ids' => $gapIds])
+        ->assertSessionHasNoErrors()->assertRedirect();
+    expect(ReviewDecisionSet::query()->sole()->entries_count)->toBe(count($gapIds));
 });
 
 it('keeps the issuer rule and four-eyes for lessons in a set', function (): void {

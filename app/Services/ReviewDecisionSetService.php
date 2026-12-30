@@ -32,6 +32,7 @@ use App\Services\Mcp\McpActingCredentialService;
 use App\Services\Mcp\McpGapReviewService;
 use App\Services\Mcp\McpReviewAccessService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 /**
  * Reads a decision set as the person who must confirm it sees it now (#784): every entry is
@@ -50,6 +51,8 @@ final readonly class ReviewDecisionSetService
 
     /** Reasons by proposal ID, for the page that opens after a person selected rows. */
     public const string LEFT_OUT_SESSION_KEY = 'review_left_out';
+
+    public const string GAP_LEFT_OUT_SESSION_KEY = 'review_gaps_left_out';
 
     private const int GAP_DIGEST_VERSION = 1;
 
@@ -101,6 +104,18 @@ final readonly class ReviewDecisionSetService
     }
 
     /**
+     * The same owner-visible reports are eligible at preparation and during apply.
+     *
+     * @param  list<string>  $gapIds
+     * @return Collection<string, GapReport>
+     */
+    public function openGaps(PerimeterData $perimeter, array $gapIds): Collection
+    {
+        return $gapIds === [] || $perimeter->role !== RoleEnum::Owner ? collect()
+            : $this->gapReports->findManyInPerimeter($perimeter, $gapIds)->where('status', GapReportStatusEnum::Open)->keyBy('id');
+    }
+
+    /**
      * Call it as the person. An entry without a block can be confirmed as prepared.
      *
      * @param  list<string>|null  $entryIds
@@ -115,8 +130,7 @@ final readonly class ReviewDecisionSetService
         $entries = $set->entries()->when($entryIds !== null, static fn (Builder $entries) => $entries->whereKey($entryIds))->get();
         $described = $this->describe($perimeter, $person, array_values($entries->pluck('proposal_id')->filter()->all()));
         $gapIds = array_values($entries->pluck('gap_report_id')->filter()->all());
-        $gaps = $gapIds === [] || $perimeter->role !== RoleEnum::Owner ? collect()
-            : $this->gapReports->findManyInPerimeter($perimeter, $gapIds)->where('status', GapReportStatusEnum::Open)->keyBy('id');
+        $gaps = $this->openGaps($perimeter, $gapIds);
 
         return array_map(function (ReviewDecisionEntry $entry) use ($set, $described, $gaps): array {
             $proposal = $described[$entry->proposal_id ?? ''] ?? null;
@@ -248,13 +262,27 @@ final readonly class ReviewDecisionSetService
     /**
      * Names what a selection left out, as this person may see it now. One they can no longer see keeps only its reason.
      *
-     * @param  array<string, string>  $reasons  By proposal ID.
-     * @return list<array{id: string, title: string|null, product_name: string|null, created_at: string|null, is_visible: bool, reason: string}>
+     * @param  array<string, string>  $reasons  By proposal or gap ID.
+     * @return list<array{id: string, title: string|null, product_name: string|null, created_at: string|null, is_visible: bool, reason: string, is_gap?: true}>
      */
-    public function leftOut(PerimeterData $perimeter, array $reasons): array
+    public function leftOut(PerimeterData $perimeter, array $reasons, bool $isGap = false): array
     {
         if ($reasons === []) {
             return [];
+        }
+
+        if ($isGap) {
+            $gaps = $perimeter->role === RoleEnum::Owner ? $this->gapReports->findManyInPerimeter($perimeter, array_keys($reasons))->keyBy('id') : collect();
+
+            return array_map(fn (string $id, string $reason): array => [
+                'id' => $id,
+                'title' => $gaps->has($id) ? $this->scan->visible($gaps->get($id)->summary) : null,
+                'product_name' => null,
+                'created_at' => $gaps->get($id)?->created_at?->toIso8601String(),
+                'is_visible' => $gaps->has($id),
+                'reason' => $reason,
+                'is_gap' => true,
+            ], array_keys($reasons), array_values($reasons));
         }
 
         $proposals = Proposal::query()->reviewableIn($perimeter, array_keys($reasons))->get()->keyBy('id');
@@ -363,7 +391,7 @@ final readonly class ReviewDecisionSetService
     {
         return match (true) {
             $set->purpose === ReviewDecisionPurposeEnum::Admin => $perimeter->role === RoleEnum::Owner && ! $perimeter->isLimited(),
-            $set->is_prepared_in_browser => $perimeter->role !== RoleEnum::Guest,
+            $set->is_prepared_in_browser && $perimeter->role === RoleEnum::Member => ! $set->entries()->whereNotNull('gap_report_id')->exists(),
             default => $perimeter->role === RoleEnum::Owner,
         };
     }

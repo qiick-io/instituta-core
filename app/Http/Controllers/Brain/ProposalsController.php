@@ -135,7 +135,12 @@ final class ProposalsController extends Controller
             'readyLessons' => fn (): array => $perimeter !== null && $person instanceof User && $shouldShowProposals && $status === ProposalStatusEnum::Open && $kind !== 'proposal' && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
                 ? $this->readyLessons($perimeter, $person)
                 : [],
-            'leftOut' => fn (): array => $perimeter === null || ! $shouldShowProposals ? [] : $this->decisionSets->leftOut($perimeter, $request->session()->get(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, [])),
+            'leftOut' => fn (): array => match (true) {
+                $perimeter === null => [],
+                $kind === 'gap' => $this->decisionSets->leftOut($perimeter, $request->session()->get(ReviewDecisionSetService::GAP_LEFT_OUT_SESSION_KEY, []), isGap: true),
+                $shouldShowProposals => $this->decisionSets->leftOut($perimeter, $request->session()->get(ReviewDecisionSetService::LEFT_OUT_SESSION_KEY, [])),
+                default => [],
+            },
             'pagination' => function () use ($loadPage, $loadQueue): array {
                 $page = $loadPage()[0];
 
@@ -144,6 +149,7 @@ final class ProposalsController extends Controller
             'hasPerimeter' => $perimeter !== null,
             'statusFilter' => $gapStatus->value ?? $status->value,
             'canDecide' => $perimeter !== null && $perimeter->role !== RoleEnum::Guest,
+            'canArchiveGaps' => $isOwner && app(InstitutaStepUpService::class)->allowsBrowserSession($request),
             'nativePublishing' => fn () => $perimeter === null || ! $hasProposalControls ? null : $policy->settings($perimeter),
             'nativePolicyRequests' => fn (): array => $perimeter === null || ! $hasProposalControls || ! $person instanceof User ? [] : $policy->policyRequests($perimeter, $person),
             'publishingScopeId' => $hasProposalControls ? $perimeter?->scopeId : null,
