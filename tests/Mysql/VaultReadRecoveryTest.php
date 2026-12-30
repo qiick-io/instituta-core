@@ -93,7 +93,9 @@ it('restarts an interrupted vault read on a new MySQL connection', function (boo
                         && str_starts_with($original->getSql(), 'select * from `context_freezes`');
                 });
             } else {
-                $response->assertJsonPath('result.isError', false);
+                $response->assertJsonPath('result.isError', false)
+                    ->assertJsonPath('result.structuredContent.lessons', [])
+                    ->assertJsonPath('result.structuredContent.lessons_reason', 'no_snapshot');
                 expect(ContractCall::query()->where('tool_or_endpoint', 'instituta_context')->count())->toBe(1);
             }
         } else {
