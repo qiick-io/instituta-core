@@ -126,6 +126,30 @@ it('requires a method-bearing confirmation for security, sessions and the export
     $this->getJson(route('sessions.index'))->assertStatus(423);
 });
 
+it('clears private history when the verifier ends the browser session', function (bool $isInertia): void {
+    $this->signInForConfirmation(User::factory()->create());
+
+    for ($failure = 1; $failure <= 5; $failure++) {
+        $attempt = $this->postJson(route('access.step-up.begin'), ['context' => 'recent', 'method' => 'password'])
+            ->assertOk()->json('attempt');
+        $response = $this->postJson(route('access.step-up.verify'), ['attempt' => $attempt, 'password' => 'incorrect'],
+            $isInertia ? ['X-Inertia' => 'true'] : []);
+
+        if ($failure < 5) {
+            $response->assertUnprocessable();
+        } elseif ($isInertia) {
+            $response->assertRedirect(route('login'))->assertStatus(303);
+        } else {
+            $response->assertUnauthorized()->assertJsonPath('code', 'step_up_session_terminated');
+        }
+    }
+
+    $this->assertGuest();
+    $this->get(route('login'), [
+        'X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+    ])->assertOk()->assertJsonPath('clearHistory', true);
+})->with(['JSON' => false, 'Inertia' => true]);
+
 it('binds a password-only proof to one email change and leaves other profile edits unprompted', function (): void {
     $user = User::factory()->create();
     $this->signInForConfirmation($user);

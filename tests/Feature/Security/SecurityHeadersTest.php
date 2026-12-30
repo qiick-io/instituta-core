@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SetSecurityHeadersMiddleware;
 use App\Models\User;
@@ -64,6 +65,27 @@ test('private Inertia pages are not cached and sign-out rotates their history ke
     $this->assertGuest();
     $this->get(route('login'), $inertiaHeaders)->assertOk()->assertJsonPath('clearHistory', true);
     $this->get(route('login'), $inertiaHeaders)->assertOk()->assertJsonMissingPath('clearHistory');
+});
+
+test('revoked Inertia sessions are redirected to sign-in with private history cleared', function (): void {
+    $this->actingAs(User::factory()->create())
+        ->withSession([EnsureActiveBrowserSessionMiddleware::VERSION => 'revoked-version']);
+    $inertiaHeaders = [
+        'X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+    ];
+
+    $this->get(route('profile.edit'), $inertiaHeaders)->assertRedirect(route('login'))->assertStatus(303);
+    $this->assertGuest();
+    $this->get(route('login'), $inertiaHeaders)->assertOk()->assertJsonPath('clearHistory', true);
+});
+
+test('a protected Inertia visit without a live session clears private history at sign-in', function (): void {
+    $inertiaHeaders = [
+        'X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+    ];
+
+    $this->get(route('profile.edit'), $inertiaHeaders)->assertRedirect(route('login'));
+    $this->get(route('login'), $inertiaHeaders)->assertOk()->assertJsonPath('clearHistory', true);
 });
 
 test('one fresh response nonce covers every rendered script and the page cannot be cached', function (): void {

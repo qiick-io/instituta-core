@@ -1,8 +1,9 @@
-import { http } from '@inertiajs/react';
+import { http, router } from '@inertiajs/react';
 import type {
     StepUpConfirmation,
     StepUpTransport,
 } from '@/components/step-up-dialog-support';
+import { login } from '@/routes';
 import { begin, verify } from '@/routes/access/step-up';
 
 type IdentityChallenge = {
@@ -98,6 +99,14 @@ async function postStepUp<ResponseData>(
     });
 
     if (!response.ok) {
+        if (response.status === 401) {
+            const failure = await response.json().catch(() => null);
+            if (failure?.code === 'step_up_session_terminated') {
+                router.clearHistory();
+                window.location.assign(login.url());
+            }
+        }
+
         throw response.status;
     }
 

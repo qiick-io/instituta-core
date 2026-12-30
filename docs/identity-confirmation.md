@@ -6,6 +6,8 @@ Creating a client export, erasing a client, deleting a source and updating insta
 
 Confirming the decisions or changes your agent prepared asks once for the whole list. A password alone is not enough, also for invitations and roles, which accept it on their own pages.
 
+You can confirm a pending action from another browser signed in to the same account, and each browser verifies your identity on its own.
+
 Adding a private repository asks once: confirming the first check of its token also covers the rest of that flow.
 
 Confirming **Enable** for an authenticator app covers the QR code, the setup key and submitting the app's code. You can reopen the setup key in the same browser session without a prompt while the same setup is pending and fewer than five minutes have passed since you confirmed **Enable**. Once five minutes have passed or setup is complete, reading an existing setup key asks you to confirm again. Starting a new setup and showing or replacing recovery codes each ask for confirmation.

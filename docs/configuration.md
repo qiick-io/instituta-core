@@ -35,6 +35,8 @@ To grant **super-admin** to an existing user, first remove and save their organi
 
 PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sections for word prefixes. MariaDB has no keyword search driver and is [not supported for search and context until after 1.0](installation.md#requirements).
 
+Serve Instituta over HTTPS outside localhost. Inertia history encryption requires a [secure browser context](https://inertiajs.com/docs/v3/security/history-encryption), and plain HTTP on a non-localhost host stores browser history entries unencrypted.
+
 ## Activity log retention
 
 A super-admin sets how long the activity log is kept in **Settings → General → Activity log retention**. Each change is recorded in the activity log with the old and new values.
