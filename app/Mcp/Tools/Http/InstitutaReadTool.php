@@ -7,6 +7,7 @@ namespace App\Mcp\Tools\Http;
 use App\Enums\ContractErrorCodeEnum;
 use App\Mcp\Concerns\ReadsRequestedSectionsTrait;
 use App\Mcp\Support\HttpBrainContext;
+use App\Models\Product;
 use App\Services\VaultSnapshotService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -149,8 +150,8 @@ class InstitutaReadTool extends Tool
                 return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText(self::INVALID_SECTIONS_MESSAGE.' Omit id and anchor for a batch.'));
             }
 
-            $read = function ($snapshot, ?string $selectedId) use ($contract, $perimeter, $key, $requestedSections, $isMarkdownOnly): array {
-                $payload = $contract->getSections($perimeter, $key, $requestedSections, $snapshot, shouldIncludeAnchors: true, policyProductId: $selectedId);
+            $read = function ($snapshot, ?Product $selectedProduct) use ($contract, $perimeter, $key, $requestedSections, $isMarkdownOnly): array {
+                $payload = $contract->getSections($perimeter, $key, $requestedSections, $snapshot, shouldIncludeAnchors: true, policyProduct: $selectedProduct);
                 if ($isMarkdownOnly) {
                     $payload['sections'] = array_map($this->markdownSection(...), $payload['sections']);
                 }
@@ -160,22 +161,22 @@ class InstitutaReadTool extends Tool
         } elseif (! is_string($reference) || trim($reference) === '' || ($anchor !== null && (! is_string($anchor) || trim($anchor) === ''))) {
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send an item id and optional anchor, or a sections batch.'));
         } elseif ($anchor !== null) {
-            $read = function ($snapshot, ?string $selectedId) use ($contract, $perimeter, $key, $reference, $anchor, $isMarkdownOnly): array {
-                $payload = $contract->getSectionResponse($perimeter, $key, $reference, $anchor, $snapshot, policyProductId: $selectedId);
+            $read = function ($snapshot, ?Product $selectedProduct) use ($contract, $perimeter, $key, $reference, $anchor, $isMarkdownOnly): array {
+                $payload = $contract->getSectionResponse($perimeter, $key, $reference, $anchor, $snapshot, policyProduct: $selectedProduct);
 
                 return $isMarkdownOnly ? $this->markdownSection($payload) : $payload;
             };
         } else {
-            $read = fn ($snapshot, ?string $selectedId): array => [
-                'item' => $contract->get($perimeter, $key, $reference, $snapshot, isMarkdownOnly: $isMarkdownOnly, policyProductId: $selectedId),
+            $read = fn ($snapshot, ?Product $selectedProduct): array => [
+                'item' => $contract->get($perimeter, $key, $reference, $snapshot, isMarkdownOnly: $isMarkdownOnly, policyProduct: $selectedProduct),
             ];
         }
 
         return $this->brain->readSnapshot($request, static function ($snapshot) use ($contract, $perimeter, $read, $productId): array {
-            $selectedId = $contract->productIdForSelector($perimeter, $productId ?? VaultSnapshotService::contextDefaults()?->productId);
-            $payload = $read($snapshot, $selectedId);
+            $selectedProduct = $contract->productForSelector($perimeter, $productId ?? VaultSnapshotService::contextDefaults()?->productId);
+            $payload = $read($snapshot, $selectedProduct);
 
-            return $selectedId === null ? $payload : [...$payload, 'product_id' => $selectedId];
+            return $selectedProduct === null ? $payload : [...$payload, 'product_id' => $selectedProduct->id];
         }, shouldLoadContextDefaults: true);
     }
 

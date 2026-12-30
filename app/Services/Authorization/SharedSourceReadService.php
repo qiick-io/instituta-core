@@ -93,13 +93,15 @@ final readonly class SharedSourceReadService
      * @param  EloquentBuilder<Record>  $items
      * @return EloquentBuilder<Record>
      */
-    public function productLayer(EloquentBuilder $items, PerimeterData $perimeter, bool $shouldIncludeParentPolicies = false): EloquentBuilder
+    public function productLayer(EloquentBuilder $items, PerimeterData $perimeter, bool $shouldIncludeParentPolicies = false, ?Product $knownProduct = null): EloquentBuilder
     {
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
             return $items;
         }
 
-        $product = Product::query()->useWritePdo()->find($perimeter->scopeId);
+        $product = $knownProduct?->id === $perimeter->scopeId
+            ? $knownProduct
+            : Product::query()->useWritePdo()->find($perimeter->scopeId);
         if ($product === null || ! $product->inherits_from_parent) {
             return $items->where('product_id', $perimeter->scopeId);
         }
