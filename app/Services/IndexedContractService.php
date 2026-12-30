@@ -47,6 +47,7 @@ use App\Services\Mcp\McpCredentialGuidanceService;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as ModelCollection;
 use Illuminate\Support\Arr;
@@ -55,6 +56,7 @@ use Illuminate\Support\Enumerable;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -71,6 +73,8 @@ final class IndexedContractService
     public const int MAX_REQUESTED_SECTIONS = 20;
 
     private const int MAX_ANCHOR_HINTS = 30;
+
+    private const int MYSQL_SERVER_GONE_AWAY = 2006;
 
     /**
      * The context pack's token budget (#224): default, floor and ceiling.
@@ -2516,9 +2520,6 @@ final class IndexedContractService
     }
 
     /**
-     * MySQL repeatable reads see the draft marker and its associated rows from one committed
-     * snapshot. Other isolation levels still need the same fence as draft creation and publication.
-     *
      * @template TResult
      *
      * @param  Closure(VaultReadData): TResult  $read
@@ -2527,11 +2528,41 @@ final class IndexedContractService
     private function readConsistently(PerimeterData $perimeter, ?VaultVersion $snapshot, Closure $read): mixed
     {
         $connection = DB::connection();
-        $hasCommittedSnapshot = $connection->getDriverName() === 'mysql'
-            && $connection->transactionLevel() === 0
+        $isStandaloneMysqlRead = $connection->getDriverName() === 'mysql' && $connection->transactionLevel() === 0;
+        $isReading = false;
+
+        try {
+            return $this->readVaultSnapshot($connection, $perimeter, $snapshot, $read, $isStandaloneMysqlRead, $isReading);
+        } catch (PDOException $exception) {
+            // A dropped connection loses its snapshot. Restart the read after rollback, before commit or audit writes.
+            if ($connection->transactionLevel() !== 0 || ! $isStandaloneMysqlRead || ! $isReading
+                || ($exception->errorInfo[1] ?? null) !== self::MYSQL_SERVER_GONE_AWAY) {
+                throw $exception;
+            }
+
+            $connection->reconnect();
+
+            return $this->readVaultSnapshot($connection, $perimeter, $snapshot, $read, $isStandaloneMysqlRead, $isReading);
+        }
+    }
+
+    /**
+     * MySQL repeatable reads see the draft marker and its rows from one committed snapshot.
+     * Other isolation levels need the same fence as draft creation and publication.
+     *
+     * @template TResult
+     *
+     * @param  Closure(VaultReadData): TResult  $read
+     * @param  bool  $isReading  Remains true on a failed read, and is cleared before commit.
+     * @return TResult
+     */
+    private function readVaultSnapshot(Connection $connection, PerimeterData $perimeter, ?VaultVersion $snapshot, Closure $read, bool $isStandaloneMysqlRead, bool &$isReading): mixed
+    {
+        $hasCommittedSnapshot = $isStandaloneMysqlRead
             && $connection->scalar('select @@transaction_isolation', [], false) === 'REPEATABLE-READ';
 
-        return $connection->transaction(function () use ($perimeter, $snapshot, $read, $hasCommittedSnapshot) {
+        return $connection->transaction(function () use ($perimeter, $snapshot, $read, $hasCommittedSnapshot, &$isReading) {
+            $isReading = true;
             [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
             if (! $hasCommittedSnapshot) {
                 Organisation::query()->sharedLock()->find($organisationId, ['id']);
@@ -2539,15 +2570,17 @@ final class IndexedContractService
 
             $freeze = $this->activeFreeze($perimeter);
             $published = $freeze === null ? $snapshot : $freeze->vaultVersion;
-            if ($published?->sequence !== null) {
-                return $read(new VaultReadData($published, freeze: $freeze));
-            }
+            $selection = match (true) {
+                $published?->sequence !== null => new VaultReadData($published, freeze: $freeze),
+                $organisationId !== null && $this->snapshots()->hasDraft($organisationId) => new VaultReadData(
+                    $freeze === null ? $this->snapshots()->latest($perimeter) : null, isPublishedFallback: true, freeze: $freeze,
+                ),
+                default => new VaultReadData(null, freeze: $freeze),
+            };
+            $result = $read($selection);
+            $isReading = false;
 
-            if ($organisationId !== null && $this->snapshots()->hasDraft($organisationId)) {
-                return $read(new VaultReadData($freeze === null ? $this->snapshots()->latest($perimeter) : null, isPublishedFallback: true, freeze: $freeze));
-            }
-
-            return $read(new VaultReadData(null, freeze: $freeze));
+            return $result;
         }, attempts: 3);
     }
 
