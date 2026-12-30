@@ -50,7 +50,8 @@ function serve(logFile) {
         if (input.include_agent_guide) {
             context = session.guide;
         } else if (input.session && input.lesson_focus) {
-            context = input.q || input.query ? session.step : session.lessonFocus;
+            context =
+                input.q || input.query ? session.step : session.lessonFocus;
         } else if (input.session) {
             context = session.followUp;
         }
