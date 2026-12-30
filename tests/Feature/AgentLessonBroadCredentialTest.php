@@ -150,7 +150,7 @@ it('lets one organisation key record and propose lessons for two products', func
     // A context session needs a published vault.
     broadRecord($this->alpha, 'help/shared-queries.md');
     foreach ([$this->alpha, $this->gamma] as $used => $product) {
-        $context = broadTool($this->wide, 'instituta_context', ['q' => 'Change a shared query', 'product_id' => $product->id])['structuredContent'];
+        $context = broadTool($this->wide, 'instituta_context', ['q' => 'Change a shared query', 'product_id' => $product->id, 'include_agent_guide' => true])['structuredContent'];
         expect($context['agent_duties'])->toMatchArray(['propose_lesson_after' => array_column(AgentLessonSignalEnum::cases(), 'value'), 'limits' => [
             'rate_per_hour' => 30, 'burst' => 10, 'drafts_remaining' => 10 - $used, 'retry_after_seconds' => 0, 'open_drafts' => 5, 'open_drafts_remaining' => 5,
         ]])

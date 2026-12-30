@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mcp\Support;
 
 use App\Brain\Data\PerimeterData;
+use App\Data\McpErrorData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
@@ -116,14 +117,22 @@ final class HttpBrainContext
     }
 
     /** @param Closure(?VaultVersion): array<string, mixed> $read */
-    public function readSnapshot(Request $request, Closure $read, bool $shouldLoadContextDefaults = false): Response|ResponseFactory
+    public function readSnapshot(Request $request, Closure $read, bool $shouldLoadContextDefaults = false): ResponseFactory
     {
+        $session = $request->get('session');
         try {
-            $snapshot = app(VaultSnapshotService::class)->select($this->perimeter(), $this->apiKey(), $request->get('session'), $request->get('as_of'), $shouldLoadContextDefaults);
+            $snapshot = app(VaultSnapshotService::class)->select($this->perimeter(), $this->apiKey(), $session, $request->get('as_of'), $shouldLoadContextDefaults);
+        } catch (ContractException $exception) {
+            $code = $session !== null && $exception->errorCode === ContractErrorCodeEnum::NotFound
+                ? ContractErrorCodeEnum::SessionUnavailable : $exception->errorCode;
 
+            return (new McpErrorData($code))->response($exception->errorCode->mcpText($exception->getMessage()));
+        }
+
+        try {
             return Response::structured($read($snapshot));
         } catch (ContractException $exception) {
-            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+            return (new McpErrorData($exception->errorCode))->response($exception->errorCode->mcpText($exception->getMessage()));
         }
     }
 }

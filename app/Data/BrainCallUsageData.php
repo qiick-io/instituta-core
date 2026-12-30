@@ -15,6 +15,9 @@ final readonly class BrainCallUsageData
 {
     public const string WHOLE_ITEM = '';
 
+    /** A resolved one-liner is tracked separately from a rule statement and section text. */
+    public const string RESOLVED_SUMMARY = 'resolved';
+
     /**
      * @param  array<string, list<string>>|null  $sections  Section keys by item ID. Null when a read found nothing.
      * @param  bool|null  $isLowRelevance  Null when the search mode has no absolute relevance floor.

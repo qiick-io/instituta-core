@@ -14,5 +14,6 @@ enum AgentLessonRecallReasonEnum: string
     case BudgetUsed = 'budget_used';
     case ProductRequired = 'product_required';
     case RecallOff = 'recall_off';
+    case Unavailable = 'unavailable';
     case NotPermitted = 'not_permitted';
 }

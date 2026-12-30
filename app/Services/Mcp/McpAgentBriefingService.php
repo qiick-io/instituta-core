@@ -38,7 +38,7 @@ final readonly class McpAgentBriefingService
 
     private const string LESSON_PRODUCT = 'Send product_id %s with the lesson, with its task record and when you report a lesson outcome.';
 
-    private const string REVIEW_HINT = 'End your first answer with one question: ask the person whether to go through open proposals, gaps and lesson drafts for review now. You can list them after a yes, with instituta_reviews if it is listed, with instituta_gaps for gaps, or by sharing review_url. This hint is the same whether or not any are open, so do not say that some are. The person decides and confirms every item.';
+    private const string REVIEW_HINT = 'Ask whether to review proposals, gaps and lesson drafts. After a yes, use instituta_reviews and instituta_review_prepare if listed, or share review_url. The person confirms each item.';
 
     public function __construct(
         private McpReviewAccessService $access,
@@ -61,16 +61,16 @@ final readonly class McpAgentBriefingService
      * @param  string|null  $productId  The product the call selected, or the only one its task names.
      * @return array{agent_duties?: array<string, mixed>, pending_review?: array<string, mixed>}
      */
-    public function forTask(PerimeterData $perimeter, ApiKey $key, ?string $productId = null): array
+    public function forTask(PerimeterData $perimeter, ApiKey $key, ?string $productId, bool $shouldIncludeGuide, bool $isTaskStart): array
     {
         return array_filter([
-            'agent_duties' => rescue(fn (): ?array => $this->duties($perimeter, $key, $productId)),
-            'pending_review' => rescue(fn (): ?array => $this->pendingReview($perimeter, $key)),
+            'agent_duties' => rescue(fn (): ?array => $this->duties($perimeter, $key, $productId, $shouldIncludeGuide)),
+            'pending_review' => $isTaskStart ? rescue(fn (): ?array => $this->pendingReview($perimeter, $key)) : null,
         ]);
     }
 
     /** @return array<string, mixed>|null */
-    private function duties(PerimeterData $perimeter, ApiKey $key, ?string $productId): ?array
+    private function duties(PerimeterData $perimeter, ApiKey $key, ?string $productId, bool $shouldIncludeGuide): ?array
     {
         // The same conditions the lesson intake applies: a key that can write lessons in the product.
         if ($key->organisation_id === null || ! $perimeter->allowsLocation(null, AgentLessonService::PATH_PREFIX)
@@ -98,7 +98,7 @@ final readonly class McpAgentBriefingService
 
             return [
                 'propose_lesson_after' => $signals,
-                'how' => ($signals === [] ? self::LESSON_ON_REQUEST : self::LESSON_DUTY).' '.self::LESSON_OUTCOME,
+                'how' => $signals === [] ? self::LESSON_ON_REQUEST : self::LESSON_DUTY,
             ];
         });
         if ($duties === []) {
@@ -115,7 +115,14 @@ final readonly class McpAgentBriefingService
         }
 
         // The switches are cached for the product, but what can be saved depends on this key.
-        $duties['how'] = rtrim($duties['how'].($isBroad ? ' '.sprintf(self::LESSON_PRODUCT, $perimeter->scopeId) : '').' '.$this->records->saveHelp($perimeter));
+        $instructions = $duties['how'];
+        if (! $shouldIncludeGuide && $duties['propose_lesson_after'] !== []) {
+            $instructions = 'After a listed signal, finish the correction and propose one lesson. Cite the task record and pinned evidence, and supply expires_at.';
+        }
+        $productHelp = $isBroad ? ' '.sprintf(self::LESSON_PRODUCT, $perimeter->scopeId) : '';
+        $duties['how'] = $instructions.$productHelp.($shouldIncludeGuide
+            ? ' '.self::LESSON_OUTCOME.' '.$this->records->saveHelp($perimeter)
+            : ' Report outcomes with instituta_feedback. A task record in a Direct scope is published without review. Get the guide with session and include_agent_guide before saving one.');
 
         return $duties;
     }
