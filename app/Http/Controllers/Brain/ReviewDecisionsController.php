@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Brain;
 use App\Actions\CancelReviewDecisionsAction;
 use App\Actions\ConfirmReviewDecisionsAction;
 use App\Actions\PrepareBrowserReviewDecisionsAction;
+use App\Enums\ReviewDecisionSetStateEnum;
 use App\Exceptions\ContractException;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
@@ -47,6 +48,7 @@ final class ReviewDecisionsController extends Controller
     {
         $person = $request->user();
         abort_unless($person instanceof User && $decisionSet->user_id === $person->id, 404);
+        abort_if($decisionSet->currentState() === ReviewDecisionSetStateEnum::Preparing, 404);
         // Staff acting as this person can neither open nor confirm what their agent prepared.
         abort_unless($stepUp->allowsBrowserSession($request), 403);
 

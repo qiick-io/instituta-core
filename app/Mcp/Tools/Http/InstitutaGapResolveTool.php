@@ -43,7 +43,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Saves a cited draft for review, or what is missing, for gaps the agent worked on (#753). */
 #[Name('instituta_gap_resolve')]
-#[Description('Record findings or prepare resolutions for open gaps. outcome archive, answer_only or linked_pr prepares one decision set for all gap_ids. Supply gap_details and give the owner confirm_url. Only that person can confirm, once for the set. For different choices per gap, use instituta_review_prepare. outcome draft saves a change for review with 1 to 10 verbatim citations and independent evidence. It cannot change rules, decisions, trust or frontmatter. outcome unanswered records what is missing when sources do not answer or disagree. Draft and unanswered cover up to 25 gaps on one topic. Needs brain-review:write, plus brain:write for a draft, and the person who created the key must own the scope. Ask the person before calling it. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
+#[Description('Record findings or prepare resolutions for open gaps. outcome archive, answer_only or linked_pr prepares one decision set for eligible gap_ids. Supply gap_details. For preparing, poll instituta_reviews with decision_set_id until it returns waiting. Give the owner confirm_url and report any refused gaps by ID and reason. Only that person can confirm, once for the set. For different choices per gap, use instituta_review_prepare. outcome draft saves a change for review with 1 to 10 verbatim citations and independent evidence. It cannot change rules, decisions, trust or frontmatter. outcome unanswered records what is missing when sources do not answer or disagree. Draft and unanswered cover up to 25 gaps on one topic. Needs brain-review:write, plus brain:write for a draft, and the person who created the key must own the scope. Ask the person before calling it. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -116,10 +116,11 @@ class InstitutaGapResolveTool extends Tool
             'status' => $schema->string()->enum(ProposalStatusEnum::class)->description('open for a new draft. A retry returns the current status.'),
             'review_url' => $schema->string()->description('Give this link to a reviewer.'),
             'routing_reason' => $schema->string()->enum([ProposeBrainChangeAction::GAP_DRAFT_REQUIRES_REVIEW]),
-            'decision_set_id' => $schema->string()->description('Decision set UUID, only for a prepared resolution.'),
-            'state' => $schema->string()->enum(ReviewDecisionSetStateEnum::class)->description('Only for a prepared resolution.'),
-            'confirm_url' => $schema->string()->description('Give this link to the owner to confirm all prepared resolutions once.'),
-            'expires_at' => $schema->string()->description('Only for a prepared resolution.'),
+            'decision_set_id' => $schema->string()->nullable()->description('Decision set UUID, only for a prepared resolution.'),
+            'refused' => GapReviewArgumentsService::refusalsSchema($schema),
+            'state' => $schema->string()->enum([...array_column(ReviewDecisionSetStateEnum::cases(), 'value'), null])->nullable()->description('Only for a prepared resolution.'),
+            'confirm_url' => $schema->string()->nullable()->description('Give this link to the owner to confirm all prepared resolutions once.'),
+            'expires_at' => $schema->string()->nullable()->description('Only for a prepared resolution.'),
         ];
     }
 
@@ -127,6 +128,11 @@ class InstitutaGapResolveTool extends Tool
     {
         return $this->runReviewTool($request, function (McpReviewActorData $actor, array $arguments) use ($brain): array {
             /** @var array{gap_ids: non-empty-list<string>, outcome: string, change?: array<string, string|null>|null, citations?: list<array{item_id: string, anchor: string, section_hash: string, quote: string}>, missing?: string, could_answer_principal_id?: string|null, could_answer_role?: string|null, gap_details?: array{reason?: string, duplicate_of?: string, answer?: string, source_id?: string, pr_url?: string}} $arguments Validated by argumentRules(). */
+            $gapIds = array_map(strtolower(...), $arguments['gap_ids']);
+            if (count($gapIds) !== count(array_unique($gapIds))) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send each gap ID once.');
+            }
+
             $outcome = GapTriageOutcomeEnum::tryFrom($arguments['outcome']);
             if ($outcome !== null && (count($arguments['gap_ids']) > GapGroupingService::MAX_GROUP_SIZE || isset($arguments['gap_details']))) {
                 throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Draft and unanswered take up to 25 gaps and do not accept gap_details.');
@@ -142,21 +148,24 @@ class InstitutaGapResolveTool extends Tool
             }
 
             if ($outcome === null) {
-                $gapIds = array_map(strtolower(...), $arguments['gap_ids']);
                 $decision = ReviewDecisionEnum::from($arguments['outcome']);
                 $decisions = array_map(static fn (string $gapId): ReviewDecisionData => new ReviewDecisionData(
                     null, $gapId, $decision, null, gapDetails: $arguments['gap_details'] ?? null,
                 ), $gapIds);
                 $prepared = $this->prepare->execute($actor, $decisions, $this->idempotency($arguments),
-                    fn (array $result) => $this->auditCall($brain, 'ok', $gapIds, reviewed: ['decision_set_id' => $result['decision_set_id']]));
+                    fn (array $result) => $this->auditCall($brain, $result['decision_set_id'] === null ? 'refused' : 'ok', $gapIds, reviewed: ['decision_set_id' => $result['decision_set_id']]));
 
-                return ['outcome' => $decision->value, 'gap_ids' => $gapIds, ...Arr::only($prepared, ['decision_set_id', 'state', 'confirm_url', 'expires_at'])];
+                if (count($gapIds) === 1 && ($refused = $prepared['refused'][0] ?? null) !== null) {
+                    throw new ContractException(ContractErrorCodeEnum::from($refused['reason']), $gapIds[0].': '.($refused['message'] ?? 'This gap could not be prepared.'));
+                }
+
+                return ['outcome' => $decision->value, 'gap_ids' => $gapIds, ...Arr::only($prepared, ['decision_set_id', 'state', 'confirm_url', 'expires_at', 'refused'])];
             }
 
             $change = $arguments['change'] ?? null;
             // MySQL matches an upper case UUID, but the stored result would no longer match its gap.
             $payload = new ResolveGapData(
-                array_map(strtolower(...), $arguments['gap_ids']),
+                $gapIds,
                 $outcome,
                 $change === null ? null : ProposeBrainChangeData::fromInput([
                     ...$change,
@@ -193,7 +202,7 @@ class InstitutaGapResolveTool extends Tool
 
         return [
             'gap_ids' => ['required', 'array', 'list', 'min:1', 'max:'.PrepareReviewDecisionsAction::MAX_GAP_ENTRIES],
-            'gap_ids.*' => ['required', 'string', 'uuid', 'distinct:ignore_case'],
+            'gap_ids.*' => ['required', 'string', 'uuid'],
             'outcome' => ['required', 'string', Rule::in(self::outcomes())],
             ...GapReviewArgumentsService::rules(),
             'change' => ['required_if:'.$isDraft, 'prohibited_unless:'.$isDraft, 'array:'.implode(',', self::CHANGE_FIELDS)],

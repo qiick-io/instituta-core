@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Mcp\Support;
 
+use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ReviewBlockEnum;
 use App\Services\GapReviewDecisionService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\Types\ArrayType;
 use Illuminate\JsonSchema\Types\ObjectType;
 use Illuminate\Validation\Rule;
 
@@ -30,6 +33,19 @@ final class GapReviewArgumentsService
             'source_id' => $schema->string()->format('uuid')->description('The gap’s connected GitHub source, only for linked_pr.'),
             'pr_url' => $schema->string()->max(512)->description('The existing PR URL in that repository, only for linked_pr.'),
         ])->withoutAdditionalProperties();
+    }
+
+    public static function refusalsSchema(JsonSchema $schema): ArrayType
+    {
+        return $schema->array()->items($schema->object([
+            'proposal_id' => $schema->string()->nullable()->required(),
+            'gap_id' => $schema->string()->nullable()->required(),
+            'reason' => $schema->string()->enum(array_values(array_unique([
+                ...array_column(ReviewBlockEnum::cases(), 'value'),
+                ...array_column(ContractErrorCodeEnum::cases(), 'value'),
+            ])))->required(),
+            'message' => $schema->string()->description('Why this gap was left out and how to correct it.'),
+        ]));
     }
 
     /** @return array<string, list<mixed>> */

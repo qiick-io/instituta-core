@@ -7,6 +7,7 @@ namespace App\Enums;
 /** Expired is derived from the clock and never stored. */
 enum ReviewDecisionSetStateEnum: string
 {
+    case Preparing = 'preparing';
     case Waiting = 'waiting';
     case Queued = 'queued';
     case Processing = 'processing';

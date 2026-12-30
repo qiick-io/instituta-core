@@ -12,7 +12,9 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\DecisionNotificationEnum;
 use App\Enums\ReviewDecisionEnum;
+use App\Enums\ReviewDecisionSetStateEnum;
 use App\Exceptions\ContractException;
+use App\Jobs\PrepareGapReviewDecisionsJob;
 use App\Models\GapReport;
 use App\Models\Organisation;
 use App\Models\ReviewDecisionEntry;
@@ -31,6 +33,7 @@ use App\Services\ProposalTextScanService;
 use App\Services\ReviewDecisionSetService;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -43,7 +46,8 @@ use Illuminate\Support\Facades\DB;
  * @phpstan-import-type LessonDraft from AgentLessonDecisionService
  *
  * @phpstan-type PreparedEntry array{proposal_id: string|null, gap_id: string|null, decision: string, summary: string|null, risk: string|null, risk_reasons: list<string>, trust: string}
- * @phpstan-type PreparedResult array{decision_set_id: string|null, state: string|null, confirm_url: string|null, expires_at: string|null, reference: string|null, notification: string|null, entries: list<PreparedEntry>, refused: list<array{proposal_id: string|null, gap_id: string|null, reason: string}>}
+ * @phpstan-type RefusedEntry array{proposal_id: string|null, gap_id: string|null, reason: string, message?: string}
+ * @phpstan-type PreparedResult array{decision_set_id: string|null, state: string|null, confirm_url: string|null, expires_at: string|null, reference: string|null, notification: string|null, entries: list<PreparedEntry>, refused: list<RefusedEntry>}
  */
 final readonly class PrepareReviewDecisionsAction
 {
@@ -57,6 +61,9 @@ final readonly class PrepareReviewDecisionsAction
 
     /** Documents under ordinary proposals in one set. Each can be long. */
     public const int MAX_DOCUMENTS = 20;
+
+    /** Replies, linked PRs and duplicate targets require per-gap database checks. */
+    private const int INLINE_GAP_CHECK_LIMIT = 20;
 
     private const int TRANSACTION_ATTEMPTS = 3;
 
@@ -76,16 +83,17 @@ final readonly class PrepareReviewDecisionsAction
     ) {}
 
     /**
-     * @param  non-empty-list<ReviewDecisionData>  $decisions
+     * @param  list<ReviewDecisionData>  $decisions
      * @param  Closure(PreparedResult): void  $audit  Writes the entry in the same transaction as the set.
+     * @param  list<array{proposal_id: null, gap_id: string, reason: string, message: string}>  $inputRefusals
      * @return PreparedResult
      *
      * @throws ContractException
      */
-    public function execute(McpReviewActorData $actor, #[\SensitiveParameter] array $decisions, ?IdempotencyKeyData $idempotency, Closure $audit): array
+    public function execute(McpReviewActorData $actor, #[\SensitiveParameter] array $decisions, ?IdempotencyKeyData $idempotency, Closure $audit, array $inputRefusals = []): array
     {
         if ($idempotency === null) {
-            return $this->store($actor, $decisions, null, $audit);
+            return $this->store($actor, $decisions, null, $audit, $inputRefusals);
         }
 
         // Correctness rests on the unique index. The lock only answers a retry that overlaps the first call.
@@ -95,7 +103,7 @@ final readonly class PrepareReviewDecisionsAction
         }
 
         try {
-            return $this->replay($actor, $idempotency, $audit) ?? $this->store($actor, $decisions, $idempotency, $audit);
+            return $this->replay($actor, $idempotency, $audit) ?? $this->store($actor, $decisions, $idempotency, $audit, $inputRefusals);
         } catch (UniqueConstraintViolationException $exception) {
             return $this->replay($actor, $idempotency, $audit) ?? throw $exception;
         } finally {
@@ -104,18 +112,21 @@ final readonly class PrepareReviewDecisionsAction
     }
 
     /**
-     * @param  non-empty-list<ReviewDecisionData>  $decisions
+     * @param  list<ReviewDecisionData>  $decisions
      * @param  Closure(PreparedResult): void  $audit
+     * @param  list<array{proposal_id: null, gap_id: string, reason: string, message: string}>  $inputRefusals
      * @return PreparedResult
      */
-    private function store(McpReviewActorData $actor, #[\SensitiveParameter] array $decisions, ?IdempotencyKeyData $idempotency, Closure $audit): array
+    private function store(McpReviewActorData $actor, #[\SensitiveParameter] array $decisions, ?IdempotencyKeyData $idempotency, Closure $audit, array $inputRefusals): array
     {
         if (count($decisions) > self::MAX_GAP_ENTRIES) {
             throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'A set can hold up to '.self::MAX_GAP_ENTRIES.' decisions.');
         }
 
-        $this->screening->assertSafe(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->note, $decisions));
-        $this->screening->assertNoInlineCredentials(array_map(static fn (ReviewDecisionData $decision): string => (string) $decision->note, $decisions));
+        $proposalNotes = array_values(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->note,
+            array_filter($decisions, static fn (ReviewDecisionData $decision): bool => $decision->proposalId !== null)));
+        $this->screening->assertSafe($proposalNotes);
+        $this->screening->assertNoInlineCredentials(array_values(array_filter($proposalNotes, is_string(...))));
         $proposalIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->proposalId, $decisions)));
         $gapIds = array_values(array_filter(array_map(static fn (ReviewDecisionData $decision): ?string => $decision->gapId, $decisions)));
         if (count($proposalIds) > self::MAX_ENTRIES) {
@@ -134,21 +145,9 @@ final readonly class PrepareReviewDecisionsAction
         }
         $ordinaryIds = array_values(array_diff($proposalIds, array_keys($lessons)));
         $reviewed = $ordinaryIds === [] ? [] : array_combine($ordinaryIds, $this->reviews->reviewOpen($actor, $ordinaryIds));
-        $gaps = $gapIds === [] ? collect() : $this->gaps->visible($actor, $gapIds, isOpenRequired: true)->keyBy('id');
-        $archived = array_fill_keys(array_values(array_filter(array_map(
-            static fn (ReviewDecisionData $decision): ?string => in_array($decision->decision, [ReviewDecisionEnum::Archive, ReviewDecisionEnum::Dismiss], true) ? $decision->gapId : null,
-            $decisions,
-        ))), true);
-        foreach ($decisions as $decision) {
-            $original = strtolower($decision->gapDetails['duplicate_of'] ?? '');
-            if ($original !== $decision->gapId && isset($archived[$original])) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Keep the original report when archiving its duplicates in the same set.');
-            }
-            $gap = $decision->gapId === null ? null : $gaps->get($decision->gapId);
-            if ($gap !== null) {
-                $this->gapDecisions->assertUsable($actor, $gap, $decision->decision, $decision->gapDetails);
-            }
-        }
+        $gaps = $this->gaps->visibleReports($actor, $gapIds)->keyBy('id');
+        $isQueued = count(array_filter($decisions, static fn (ReviewDecisionData $decision): bool => in_array($decision->decision, [ReviewDecisionEnum::AnswerOnly, ReviewDecisionEnum::LinkedPr], true)
+            || isset($decision->gapDetails['duplicate_of']))) > self::INLINE_GAP_CHECK_LIMIT;
 
         $personDrafts = $this->readForPerson($actor, $reviewed, $lessons);
         $candidates = [
@@ -157,14 +156,19 @@ final readonly class PrepareReviewDecisionsAction
                 $lesson['entry'], $personDrafts[$lesson['entry']->id], $lesson['block'],
             ), $lessons),
         ];
-        $refused = ReviewDecisionSetService::refusals($decisions, $candidates);
+        $gapRefusals = $this->gapRefusals($actor, $decisions, $gaps, $isQueued);
+        $allGapRefusals = [...$inputRefusals, ...array_values($gapRefusals)];
+        $accepted = array_values(array_filter($decisions,
+            static fn (ReviewDecisionData $decision): bool => ! isset($gapRefusals[$decision->gapId ?? ''])));
+        $proposalRefusals = ReviewDecisionSetService::refusals($accepted, $candidates);
+        $refused = [...$proposalRefusals, ...$allGapRefusals];
         $entries = array_map(fn (ReviewDecisionData $decision): array => $this->entry(
             $decision, $reviewed[$decision->proposalId ?? ''] ?? null, $lessons[$decision->proposalId ?? ''] ?? null, $gaps->get($decision->gapId ?? ''),
-        ), $decisions);
+        ), $accepted);
         $digests = [...array_column($candidates, 'digest', 'id'), ...$gaps->map(ReviewDecisionSetService::gapDigest(...))->all()];
         $versions = array_map($this->reviews->reviewVersion(...), $lessons);
 
-        if ($refused !== []) {
+        if ($proposalRefusals !== [] || $accepted === []) {
             $result = ['decision_set_id' => null, 'state' => null, 'confirm_url' => null, 'expires_at' => null, 'reference' => null, 'notification' => null, 'entries' => $entries, 'refused' => $refused];
             $this->contractCalls->recordRead(self::TOOL, $actor->keyPerimeter, $actor->key, [...$proposalIds, ...$gapIds]);
             $audit($result);
@@ -172,11 +176,11 @@ final readonly class PrepareReviewDecisionsAction
             return $result;
         }
 
-        return DB::transaction(function () use ($actor, $decisions, $idempotency, $audit, $digests, $entries, $proposalIds, $gapIds, $versions): array {
-            $this->credentials->lock($actor->key);
+        return DB::transaction(function () use ($actor, $accepted, $idempotency, $audit, $digests, $entries, $proposalIds, $gapIds, $versions, $allGapRefusals, $refused, $isQueued): array {
+            $key = $this->credentials->lock($actor->key);
             Organisation::query()->lockForUpdate()->findOrFail($actor->key->organisation_id);
             // The creator's role can change while this call waits for its locks.
-            $live = $this->access->actor($actor->key, $actor->keyPerimeter, ApiKeyScopeEnum::BrainReviewWrite);
+            $live = $this->access->actor($key, $actor->keyPerimeter, ApiKeyScopeEnum::BrainReviewWrite);
             ReviewDecisionSetService::assertBelowLimit((string) $live->key->organisation_id, $live->person->id);
 
             $set = $this->storeSet->execute([
@@ -187,14 +191,77 @@ final readonly class PrepareReviewDecisionsAction
                 'user_id' => $live->person->id,
                 'idempotency_key' => $idempotency?->key,
                 'idempotency_fingerprint' => $idempotency?->fingerprint,
-            ], $decisions, $digests, $versions);
+                'preparation_refusals' => $allGapRefusals === [] ? null : $allGapRefusals,
+            ], $accepted, $digests, $versions, $isQueued ? ReviewDecisionSetStateEnum::Preparing : ReviewDecisionSetStateEnum::Waiting);
 
             $this->contractCalls->record(self::TOOL, $live->keyPerimeter, $live->key, [...$proposalIds, ...$gapIds]);
-            $result = $this->result($set, $entries, $this->notify->execute($set, $live->person));
+            if ($isQueued) {
+                DB::afterCommit(static fn () => rescue(static fn () => PrepareGapReviewDecisionsJob::dispatchSet($set->id)));
+            }
+            $result = $this->result($set, $isQueued ? [] : $entries,
+                $isQueued ? null : $this->notify->execute($set, $live->person), $refused);
             $audit($result);
 
             return $result;
         }, self::TRANSACTION_ATTEMPTS);
+    }
+
+    /**
+     * Screen text before storage and keep the original reports of duplicate archives out of the selected archives.
+     *
+     * @param  list<ReviewDecisionData>  $decisions
+     * @param  Collection<string, GapReport>  $gaps
+     * @return array<string, array{proposal_id: null, gap_id: string, reason: string, message: string}>
+     */
+    private function gapRefusals(McpReviewActorData $actor, array $decisions, Collection $gaps, bool $isQueued): array
+    {
+        $textByGapId = $archived = $refused = [];
+        foreach ($decisions as $decision) {
+            if ($decision->gapId === null || ! $gaps->has($decision->gapId)) {
+                continue;
+            }
+
+            $fields = array_values(array_filter([$decision->note, $decision->gapDetails['answer'] ?? null,
+                $decision->gapDetails['pr_url'] ?? null, ...array_column($decision->gapDetails['citations'] ?? [], 'quote'),
+                ...array_column($decision->gapDetails['citations'] ?? [], 'anchor')], is_string(...)));
+            if ($fields !== []) {
+                $textByGapId[$decision->gapId] = $fields;
+            }
+
+            if (in_array($decision->decision, [ReviewDecisionEnum::Archive, ReviewDecisionEnum::Dismiss], true)) {
+                $archived[$decision->gapId] = true;
+            }
+        }
+
+        $textRefusals = $this->screening->gapTextRefusals($textByGapId);
+        foreach ($decisions as $decision) {
+            $gapId = $decision->gapId;
+            if ($gapId === null) {
+                continue;
+            }
+
+            try {
+                $gap = $gaps->get($gapId) ?? throw $this->gaps->notOpen([$gapId]);
+                if (isset($textRefusals[$gapId])) {
+                    throw $textRefusals[$gapId];
+                }
+
+                $original = strtolower($decision->gapDetails['duplicate_of'] ?? '');
+                if ($original !== $gapId && isset($archived[$original])) {
+                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Keep the original report when archiving its duplicates in the same set.');
+                }
+
+                if ($isQueued) {
+                    $this->gapDecisions->assertInput($decision->decision, $decision->gapDetails);
+                } else {
+                    $this->gapDecisions->assertUsable($actor, $gap, $decision->decision, $decision->gapDetails);
+                }
+            } catch (ContractException $exception) {
+                $refused[$gapId] = GapReviewDecisionService::refusal($gapId, $exception);
+            }
+        }
+
+        return $refused;
     }
 
     /**
@@ -279,7 +346,10 @@ final readonly class PrepareReviewDecisionsAction
             'proposal_id' => $entry->proposal_id, 'gap_id' => $entry->gap_report_id, 'decision' => $entry->decision->value,
             // A decided proposal has no change left to describe. instituta_reviews describes the open ones.
             'summary' => null, 'risk' => null, 'risk_reasons' => [], 'trust' => 'untrusted',
-        ])->all()));
+        ])->all()), refused: $set->preparation_refusals ?? []);
+        if ($set->state === ReviewDecisionSetStateEnum::Preparing) {
+            $result['entries'] = [];
+        }
         $this->contractCalls->record(self::TOOL, $actor->keyPerimeter, $actor->key, [...$proposalIds, ...$gapIds]);
         $audit($result);
 
@@ -288,19 +358,20 @@ final readonly class PrepareReviewDecisionsAction
 
     /**
      * @param  list<PreparedEntry>  $entries
+     * @param  list<RefusedEntry>  $refused
      * @return PreparedResult
      */
-    private function result(ReviewDecisionSet $set, array $entries, ?DecisionNotificationEnum $notification = null): array
+    private function result(ReviewDecisionSet $set, array $entries, ?DecisionNotificationEnum $notification = null, array $refused = []): array
     {
         return [
             'decision_set_id' => $set->id,
             'state' => $set->currentState()->value,
-            'confirm_url' => route('review.decisions.show', $set),
+            'confirm_url' => $set->state === ReviewDecisionSetStateEnum::Preparing || $set->entries_count === 0 ? null : route('review.decisions.show', $set),
             'expires_at' => $set->expires_at->toIso8601String(),
             'reference' => $set->reference(),
             'notification' => $notification?->value,
             'entries' => $entries,
-            'refused' => [],
+            'refused' => $refused,
         ];
     }
 }

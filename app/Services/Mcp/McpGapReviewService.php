@@ -66,10 +66,22 @@ final readonly class McpGapReviewService
     public function list(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId, ?string $cursor, int $limit): array
     {
         $productId = $this->contract->productIdForSelector($actor->keyPerimeter, $productId);
-        // shortcut: regroups visible gaps per page, persist group keys when queues routinely exceed a few thousand reports.
-        $reports = $this->newestVisible($actor, $kind, $productId, $this->maxGroupedReports);
+        if ($cursor !== null && str_starts_with($cursor, '0.')) {
+            $before = $this->visibleReports($actor, [substr($cursor, 2)], isOpenOnly: false)->first()
+                ?? throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'This gap listing cursor is no longer available. Restart the listing.');
+            $reports = $this->newestVisible($actor, $kind, $productId, $limit, $before);
+
+            return $this->describeWindow($actor, $reports, $limit);
+        }
+
+        // shortcut: group one bounded window per page when the backlog is too large to group globally.
+        $reports = $this->newestVisible($actor, $kind, $productId, max($this->maxGroupedReports, $limit));
         if ($reports->count() > $this->maxGroupedReports) {
-            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Too many open gaps to group. Narrow the listing by kind or product_id.');
+            if ($cursor !== null) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The backlog has grown since this cursor was issued. Restart the listing.');
+            }
+
+            return $this->describeWindow($actor, $reports, $limit);
         }
         $groups = $this->grouping->group($reports);
 
@@ -91,6 +103,22 @@ final readonly class McpGapReviewService
         ];
     }
 
+    /**
+     * @param  Collection<int, GapReport>  $reports  Newest first.
+     * @return array{groups: list<array<string, mixed>>, next_cursor: string|null, has_older_reports: bool}
+     */
+    private function describeWindow(McpReviewActorData $actor, Collection $reports, int $limit): array
+    {
+        $window = $reports->take($limit);
+        $tail = $window->last();
+
+        return [
+            'groups' => $this->describe($actor, $this->grouping->group($window)),
+            'next_cursor' => $tail !== null && $reports->count() > $limit ? '0.'.$tail->id : null,
+            'has_older_reports' => false,
+        ];
+    }
+
     /** Open reports both may see, counted up to one more than the grouping limit. */
     public function countOpen(McpReviewActorData $actor): int
     {
@@ -103,18 +131,19 @@ final readonly class McpGapReviewService
      *
      * @return Collection<int, GapReport>
      */
-    private function newestVisible(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId, int $maximum = self::MAX_REPORTS): Collection
+    private function newestVisible(McpReviewActorData $actor, ?GapReportKindEnum $kind, ?string $productId, int $maximum = self::MAX_REPORTS, ?GapReport $before = null): Collection
     {
         $visible = new Collection;
-        $last = null;
+        $last = $before;
+        $pageSize = min($maximum, self::MAX_REPORTS);
 
         do {
-            $page = $this->gapReports->newestOpen($actor->keyPerimeter, self::MAX_REPORTS + 1, $kind, $productId, $last);
+            $page = $this->gapReports->newestOpen($actor->keyPerimeter, $pageSize + 1, $kind, $productId, $last);
             $last = $page->last();
             foreach ($this->visibleToPerson($actor, $page) as $gap) {
                 $visible->push($gap);
             }
-        } while ($page->count() > self::MAX_REPORTS && $visible->count() <= $maximum);
+        } while ($page->count() > $pageSize && $visible->count() <= $maximum);
 
         return $visible->take($maximum + 1);
     }
@@ -161,9 +190,8 @@ final readonly class McpGapReviewService
      */
     public function visible(McpReviewActorData $actor, array $gapIds, bool $isOpenRequired = false): Collection
     {
-        $gapReports = $this->visibleToPerson($actor, $this->gapReports->findManyInPerimeter($actor->keyPerimeter, $gapIds));
-        $usable = $gapReports->filter(static fn (GapReport $gapReport): bool => ! $isOpenRequired || $gapReport->status === GapReportStatusEnum::Open)
-            ->map(static fn (GapReport $gapReport): string => $gapReport->id)->all();
+        $gapReports = $this->visibleReports($actor, $gapIds, $isOpenRequired);
+        $usable = $gapReports->pluck('id')->all();
         $refused = array_values(array_diff($gapIds, $usable));
 
         return $refused === [] ? $gapReports : throw $this->notOpen($refused);
@@ -177,9 +205,17 @@ final readonly class McpGapReviewService
      */
     public function visibleIds(McpReviewActorData $actor, array $gapIds, bool $isOpenOnly = true): array
     {
-        return $gapIds === [] ? [] : array_values($this->visibleToPerson($actor, $this->gapReports->findManyInPerimeter($actor->keyPerimeter, $gapIds))
-            ->filter(static fn (GapReport $gapReport): bool => ! $isOpenOnly || $gapReport->status === GapReportStatusEnum::Open)
-            ->map(static fn (GapReport $gapReport): string => $gapReport->id)->all());
+        return array_values($this->visibleReports($actor, $gapIds, $isOpenOnly)->map(static fn (GapReport $gapReport): string => $gapReport->id)->all());
+    }
+
+    /**
+     * @param  list<string>  $gapIds
+     * @return Collection<int, GapReport>
+     */
+    public function visibleReports(McpReviewActorData $actor, array $gapIds, bool $isOpenOnly = true): Collection
+    {
+        return $this->visibleToPerson($actor, $this->gapReports->findManyInPerimeter($actor->keyPerimeter, $gapIds))
+            ->filter(static fn (GapReport $gapReport): bool => ! $isOpenOnly || $gapReport->status === GapReportStatusEnum::Open);
     }
 
     /**
@@ -263,7 +299,7 @@ final readonly class McpGapReviewService
                 'draft_proposal_id' => $draft?->proposal_id,
                 'linked_gap_ids' => array_values(array_map(
                     static fn (GapReport $gap): string => $gap->id,
-                    array_filter($reports, static fn (GapReport $gap): bool => isset($liveSources[$gap->resolution_source_id])),
+                    array_filter($reports, static fn (GapReport $gap): bool => isset($liveSources[$gap->resolution_source_id ?? ''])),
                 )),
             ];
         }, $groups);
