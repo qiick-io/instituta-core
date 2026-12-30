@@ -41,6 +41,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use ReflectionMethod;
 
 /**
  * What changed in the brain since a date or version (#228).
@@ -652,16 +653,10 @@ it('backfills type on a removed tombstone when the item row is gone', function (
     $tombstone = ItemChange::query()->where('stable_key', 'decisions/one-repo')->where('kind', ItemChangeKindEnum::Removed)->orderByDesc('changed_at')->firstOrFail();
     ItemChange::query()->whereKey($tombstone->id)->update(['type' => null]);
 
-    DB::statement('UPDATE item_changes SET type = (SELECT type FROM items WHERE items.id = item_changes.item_id) WHERE type IS NULL');
-    DB::statement('UPDATE item_changes SET type = (
-            SELECT item_revisions.type FROM item_revisions
-            WHERE item_revisions.id = COALESCE(item_changes.to_revision_id, item_changes.from_revision_id)
-        ) WHERE type IS NULL AND COALESCE(item_changes.to_revision_id, item_changes.from_revision_id) IS NOT NULL');
-    DB::statement('UPDATE item_changes SET type = (
-            SELECT item_revisions.type FROM item_revisions
-            WHERE item_revisions.item_id = item_changes.item_id
-            ORDER BY item_revisions.created_at DESC LIMIT 1
-        ) WHERE type IS NULL');
+    $migration = require database_path('migrations/2026_12_30_221800_add_type_to_item_changes_table.php');
+    $backfill = new ReflectionMethod($migration, 'backfillTypes');
+    $backfill->setAccessible(true);
+    $backfill->invoke($migration);
 
     expect($tombstone->fresh()->type)->toBe('decision');
 

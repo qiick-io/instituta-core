@@ -284,10 +284,7 @@ class HttpBrainServer extends Server
             //
         }
 
-        $append = implode(' ', $scoped);
-        if ($personGatedTools !== []) {
-            $append = trim($append.' '.McpDiscoveryGuidance::personRequestFor($personGatedTools));
-        }
+        $append = trim(implode(' ', $scoped).' '.McpDiscoveryGuidance::personRequestFor($personGatedTools));
 
         $context->instructions .= ' '.$append.' '.McpDiscoveryGuidance::QUOTED_DATA;
     }
