@@ -490,7 +490,7 @@ final readonly class AgentLessonRecallService
     {
         $normalized = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $focus) ?? $focus));
         if (isset(self::RELAXED_FOCUS_PHRASES[$normalized])) {
-            return array_values(array_map(self::stem(...), self::RELAXED_FOCUS_PHRASES[$normalized]));
+            return array_map(self::stem(...), self::RELAXED_FOCUS_PHRASES[$normalized]);
         }
 
         $focusWords = array_diff(self::stems($focus), $ignored);
