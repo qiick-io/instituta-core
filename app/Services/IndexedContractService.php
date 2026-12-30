@@ -467,10 +467,10 @@ final class IndexedContractService
             $payload['lessons'] = [];
             $remainingLessonTokens = min($lessonTokens, $budget - $reservedTokens - self::responseTokens($payload));
             try {
-                $lessons = $apiKey === null || $lessonPerimeter === null
-                    ? AgentLessonRecallReasonEnum::NotPermitted
-                    : $this->readConsistently($perimeter, $vault, function (VaultReadData $read) use ($payload, $q, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $recall): array|AgentLessonRecallReasonEnum {
-                        if ($read->freeze !== null && $read->snapshot?->id !== $vault?->id) {
+                $lessons = AgentLessonRecallReasonEnum::NotPermitted;
+                if ($apiKey !== null && $lessonPerimeter !== null) {
+                    $selectLessons = function (?VaultReadData $read) use ($payload, $q, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $recall): array|AgentLessonRecallReasonEnum {
+                        if ($read?->freeze !== null && $read->snapshot?->id !== $vault?->id) {
                             return AgentLessonRecallReasonEnum::Unavailable;
                         }
 
@@ -478,7 +478,12 @@ final class IndexedContractService
 
                         return $matches === AgentLessonRecallReasonEnum::NonePublished && ! $recall->canDiscloseEmptyPublication($lessonPerimeter)
                             ? AgentLessonRecallReasonEnum::NoneMatched : $matches;
-                    });
+                    };
+
+                    // Without a snapshot, recall only checks eligibility and cannot select any lessons.
+                    $lessons = $vault === null ? $selectLessons(null) : $this->readConsistently($perimeter, $vault, $selectLessons);
+                }
+
                 $payload['lessons_reason'] = ($lessons instanceof AgentLessonRecallReasonEnum ? $lessons : AgentLessonRecallReasonEnum::NoneMatched)->value;
                 if (is_string($session) && is_array($lessons)) {
                     $recall->append($payload, $session, $lessons, $lessonPerimeter, $remainingLessonTokens);
