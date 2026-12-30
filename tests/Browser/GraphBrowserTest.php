@@ -13,6 +13,8 @@ use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\BrainGraphService;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 
 /**
  * Owner with a perimeter, three linked items (A→B→C), and a section on A for the side-card preview.
@@ -117,6 +119,25 @@ it('renders the graph in light and dark', function (string $mode): void {
         ->assertNoAccessibilityIssues(1)
         ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);
+
+it('pages a large graph and searches across page boundaries', function (): void {
+    $seed = graphBrowserSeed();
+    $seed['far']->update(['title' => 'Unique distant result']);
+    Item::factory()->count(BrainGraphService::NODE_PAGE_SIZE)
+        ->sequence(fn (Sequence $sequence): array => ['path' => "notes/filler-{$sequence->index}.md"])
+        ->create(['organisation_id' => $seed['org']->id, 'source_id' => $seed['item']->source_id]);
+    $this->actingAs($seed['user']);
+
+    $page = visit(route('graph', absolute: false));
+    $page->assertSee('Showing part of the graph.')
+        ->click('Next')
+        ->assertQueryStringHas('page', '2')
+        ->fill('[placeholder="Find an item…"]', 'Unique distant result')
+        ->assertQueryStringHas('search', 'Unique distant result')
+        ->assertPresent('canvas[role="img"]')
+        ->assertDontSee('Showing part of the graph.')
+        ->assertNoJavaScriptErrors();
+});
 
 /**
  * `?focus=` opens the side card with the item title, preview section text and a linked neighbour.
