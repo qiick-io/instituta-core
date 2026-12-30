@@ -26,6 +26,7 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\VaultReadRetryException;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContextFreeze;
@@ -2529,20 +2530,26 @@ final class IndexedContractService
     {
         $connection = DB::connection();
         $isStandaloneMysqlRead = $connection->getDriverName() === 'mysql' && $connection->transactionLevel() === 0;
-        $isReading = false;
+        $readFailure = null;
 
         try {
-            return $this->readVaultSnapshot($connection, $perimeter, $snapshot, $read, $isStandaloneMysqlRead, $isReading);
+            return $this->readVaultSnapshot($connection, $perimeter, $snapshot, $read, $isStandaloneMysqlRead, $readFailure);
         } catch (PDOException $exception) {
-            // A dropped connection loses its snapshot. Restart the read after rollback, before commit or audit writes.
-            if ($connection->transactionLevel() !== 0 || ! $isStandaloneMysqlRead || ! $isReading
+            // Rollback can surface 2006 even when the interrupted query failed with 2013.
+            if ($connection->transactionLevel() !== 0 || ! $isStandaloneMysqlRead || $readFailure === null
                 || ($exception->errorInfo[1] ?? null) !== self::MYSQL_SERVER_GONE_AWAY) {
                 throw $exception;
             }
 
-            $connection->reconnect();
+            $retryReadFailure = null;
 
-            return $this->readVaultSnapshot($connection, $perimeter, $snapshot, $read, $isStandaloneMysqlRead, $isReading);
+            try {
+                $connection->reconnect();
+
+                return $this->readVaultSnapshot($connection, $perimeter, $snapshot, $read, $isStandaloneMysqlRead, $retryReadFailure);
+            } catch (PDOException $retryFailure) {
+                throw new VaultReadRetryException($retryFailure, $readFailure);
+            }
         }
     }
 
@@ -2553,34 +2560,39 @@ final class IndexedContractService
      * @template TResult
      *
      * @param  Closure(VaultReadData): TResult  $read
-     * @param  bool  $isReading  Remains true on a failed read, and is cleared before commit.
+     * @param  PDOException|null  $readFailure  Captures a read failure before rollback can replace it.
      * @return TResult
      */
-    private function readVaultSnapshot(Connection $connection, PerimeterData $perimeter, ?VaultVersion $snapshot, Closure $read, bool $isStandaloneMysqlRead, bool &$isReading): mixed
+    private function readVaultSnapshot(Connection $connection, PerimeterData $perimeter, ?VaultVersion $snapshot, Closure $read, bool $isStandaloneMysqlRead, ?PDOException &$readFailure): mixed
     {
         $hasCommittedSnapshot = $isStandaloneMysqlRead
             && $connection->scalar('select @@transaction_isolation', [], false) === 'REPEATABLE-READ';
 
-        return $connection->transaction(function () use ($perimeter, $snapshot, $read, $hasCommittedSnapshot, &$isReading) {
-            $isReading = true;
-            [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
-            if (! $hasCommittedSnapshot) {
-                Organisation::query()->sharedLock()->find($organisationId, ['id']);
+        return $connection->transaction(function () use ($perimeter, $snapshot, $read, $hasCommittedSnapshot, &$readFailure) {
+            $readFailure = null;
+
+            try {
+                [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+                if (! $hasCommittedSnapshot) {
+                    Organisation::query()->sharedLock()->find($organisationId, ['id']);
+                }
+
+                $freeze = $this->activeFreeze($perimeter);
+                $published = $freeze === null ? $snapshot : $freeze->vaultVersion;
+                $selection = match (true) {
+                    $published?->sequence !== null => new VaultReadData($published, freeze: $freeze),
+                    $organisationId !== null && $this->snapshots()->hasDraft($organisationId) => new VaultReadData(
+                        $freeze === null ? $this->snapshots()->latest($perimeter) : null, isPublishedFallback: true, freeze: $freeze,
+                    ),
+                    default => new VaultReadData(null, freeze: $freeze),
+                };
+
+                return $read($selection);
+            } catch (PDOException $exception) {
+                $readFailure = $exception;
+
+                throw $exception;
             }
-
-            $freeze = $this->activeFreeze($perimeter);
-            $published = $freeze === null ? $snapshot : $freeze->vaultVersion;
-            $selection = match (true) {
-                $published?->sequence !== null => new VaultReadData($published, freeze: $freeze),
-                $organisationId !== null && $this->snapshots()->hasDraft($organisationId) => new VaultReadData(
-                    $freeze === null ? $this->snapshots()->latest($perimeter) : null, isPublishedFallback: true, freeze: $freeze,
-                ),
-                default => new VaultReadData(null, freeze: $freeze),
-            };
-            $result = $read($selection);
-            $isReading = false;
-
-            return $result;
         }, attempts: 3);
     }
 

@@ -7,15 +7,18 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Exceptions\VaultReadRetryException;
 use App\Models\Company;
 use App\Models\ContractCall;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Inertia\Testing\AssertableInertia;
 
-it('restarts an interrupted vault read on a new MySQL connection', function (bool $isMcp): void {
+it('restarts an interrupted vault read on a new MySQL connection', function (bool $isMcp, bool $shouldTimeoutOnRetry = false): void {
     $connection = DB::connection();
     if ($connection->getDriverName() !== 'mysql') {
         $this->markTestSkipped('MySQL provides the connection ID and disconnect error used here.');
@@ -36,26 +39,63 @@ it('restarts an interrupted vault read on a new MySQL connection', function (boo
     config(['database.connections.vault_read_interrupt' => $connection->getConfig()]);
     $interrupt = DB::connection('vault_read_interrupt');
     $connectionIds = [];
-    $connection->beforeExecuting(static function (string $sql) use ($connection, $interrupt, &$connectionIds): void {
+    $retryLimits = null;
+    $connection->beforeExecuting(static function (string $sql, array $bindings) use ($connection, $interrupt, $isMcp, $shouldTimeoutOnRetry, &$connectionIds, &$retryLimits): void {
         if ($connection->transactionLevel() !== 1 || ! str_starts_with($sql, 'select * from `context_freezes`')) {
             return;
         }
 
-        $connectionIds[] = (int) $connection->getPdo()->query('select connection_id()')->fetchColumn();
+        $pdo = $connection->getPdo();
+        $connectionIds[] = (int) $pdo->query('select connection_id()')->fetchColumn();
         if (count($connectionIds) === 1) {
             $interrupt->unprepared('KILL CONNECTION '.$connectionIds[0]);
+
+            if ($shouldTimeoutOnRetry) {
+                $disconnect = new PDOException('Lost connection to MySQL server during query');
+                $disconnect->errorInfo = ['HY000', 2013, $disconnect->getMessage()];
+
+                throw new QueryException($connection->getName(), $sql, $bindings, $disconnect);
+            }
+        } elseif ($isMcp) {
+            $retryLimits = $pdo->query('select @@session.max_execution_time, @@session.innodb_lock_wait_timeout, @@session.lock_wait_timeout')->fetch(PDO::FETCH_NUM);
+
+            if ($shouldTimeoutOnRetry) {
+                $timeout = new PDOException('Statement timeout');
+                $timeout->errorInfo = ['HY000', 3024, 'Statement timeout'];
+
+                throw $timeout;
+            }
         }
     });
 
     try {
         if ($isMcp) {
-            $this->postJson('/mcp', [
+            if ($shouldTimeoutOnRetry) {
+                Exceptions::fake();
+            }
+
+            $response = $this->postJson('/mcp', [
                 'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
                 'params' => ['name' => 'instituta_context', 'arguments' => ['q' => 'policy', 'product_id' => $product->id]],
             ], ['Authorization' => 'Bearer '.$credential['plain'], 'Accept' => 'application/json, text/event-stream'])
-                ->assertOk()->assertJsonPath('result.isError', false);
+                ->assertOk();
 
-            expect(ContractCall::query()->where('tool_or_endpoint', 'instituta_context')->count())->toBe(1);
+            expect($retryLimits)->toBe([8000, 2, 2]);
+            if ($shouldTimeoutOnRetry) {
+                $response->assertJsonPath('result.isError', true)
+                    ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
+                Exceptions::assertReported(static function (VaultReadRetryException $exception): bool {
+                    $original = $exception->getPrevious();
+
+                    return ($exception->errorInfo[1] ?? null) === 3024
+                        && $original instanceof QueryException
+                        && ($original->errorInfo[1] ?? null) === 2013
+                        && str_starts_with($original->getSql(), 'select * from `context_freezes`');
+                });
+            } else {
+                $response->assertJsonPath('result.isError', false);
+                expect(ContractCall::query()->where('tool_or_endpoint', 'instituta_context')->count())->toBe(1);
+            }
         } else {
             $this->actingAs($user)->get(route('resolved', ['product' => $product->id]))
                 ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
@@ -66,4 +106,8 @@ it('restarts an interrupted vault read on a new MySQL connection', function (boo
     } finally {
         DB::purge('vault_read_interrupt');
     }
-})->with(['MCP context' => true, 'resolved web view' => false]);
+})->with([
+    'MCP context' => [true],
+    'MCP context with a statement timeout on retry' => [true, true],
+    'resolved web view' => [false],
+]);
