@@ -171,13 +171,13 @@ it('assigns only the admin\'s own groups on the user form, and keeps a shared us
     // Another organisation's group is refused, on create and on update.
     $this->actingAs($setup['adminA'])->post(route('users.store'), [
         'first_name' => 'New', 'email' => 'new@a.example', 'password' => 'correct-horse-battery', 'roles' => [RoleEnum::Reader->value], 'is_active' => true,
-        'group_ids' => [$setup['groupB']->id],
+        'group_ids' => [$setup['groupB']->public_id],
     ])->assertSessionHasErrors('group_ids.0');
-    $this->actingAs($setup['adminA'])->put(route('users.update', $setup['readerA']), unchangedAccountPayload($setup['readerA'], ['group_ids' => [$setup['groupB']->id]]))
+    $this->actingAs($setup['adminA'])->put(route('users.update', $setup['readerA']), unchangedAccountPayload($setup['readerA'], ['group_ids' => [$setup['groupB']->public_id]]))
         ->assertSessionHasErrors('group_ids.0');
 
     // Replacing the shared user's groups from A changes only the A seats.
-    $this->actingAs($setup['adminA'])->put(route('users.update', $shared), unchangedAccountPayload($shared, ['group_ids' => [$setup['groupA']->id]]))
+    $this->actingAs($setup['adminA'])->put(route('users.update', $shared), unchangedAccountPayload($shared, ['group_ids' => [$setup['groupA']->public_id]]))
         ->assertSessionHasNoErrors();
 
     expect($shared->groups()->pluck('user_groups.id')->sort()->values()->all())
@@ -270,12 +270,12 @@ it('keeps a shared account active when the update leaves the active state out', 
     expect($shared->fresh()->is_active)->toBeTrue();
 });
 
-it('keeps a shared user\'s seat in another organisation\'s trashed group, and logs only the admin\'s seats', function (): void {
+it('keeps a shared user\'s seat in another organisation\'s trashed group, and logs only public IDs for the admin\'s seats', function (): void {
     $setup = twoOrganisations();
     $shared = sharedAccount($setup);
     writeGroupFixture($setup['groupB'], fn ($write) => $write->delete($setup['groupB'], isProvisioning: true));
 
-    $this->actingAs($setup['adminA'])->put(route('users.update', $shared), unchangedAccountPayload($shared, ['group_ids' => [$setup['groupA']->id]]))
+    $this->actingAs($setup['adminA'])->put(route('users.update', $shared), unchangedAccountPayload($shared, ['group_ids' => [$setup['groupA']->public_id]]))
         ->assertSessionHasNoErrors();
 
     writeGroupFixture($setup['groupB'], fn ($write) => $write->restore($setup['groupB'], isProvisioning: true));
@@ -283,7 +283,7 @@ it('keeps a shared user\'s seat in another organisation\'s trashed group, and lo
         ->toBe(collect([$setup['groupA']->id, $setup['groupB']->id])->sort()->values()->all());
 
     $logged = Activity::query()->where('event', 'groups_synced')->where('subject_id', $shared->id)->latest('id')->value('properties');
-    expect(collect($logged)->get('group_ids'))->toBe([$setup['groupA']->id]);
+    expect(collect($logged)->get('group_ids'))->toBe([$setup['groupA']->public_id]);
 });
 
 it('keeps one role definition per name wherever roles are assigned by name', function (): void {

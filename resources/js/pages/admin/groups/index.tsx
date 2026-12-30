@@ -134,8 +134,10 @@ export default function AdminGroupsIndex({
     const [confirmError, setConfirmError] = useState<string | null>(null);
 
     const deepLink = useDrawerDeepLink({
-        onEdit: (id) => {
-            const row = groups.data.find((group) => String(group.id) === id);
+        onEdit: (publicId) => {
+            const row = groups.data.find(
+                (group) => group.public_id === publicId,
+            );
 
             if (!row?.can_update || isTrashed) {
                 return;
@@ -221,7 +223,7 @@ export default function AdminGroupsIndex({
 
         setEditing(group);
         setDrawerOpen(true);
-        deepLink.syncEdit(group.id);
+        deepLink.syncEdit(group.public_id);
     };
 
     const handleDrawerOpenChange = (open: boolean): void => {
