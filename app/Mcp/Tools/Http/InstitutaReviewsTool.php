@@ -250,6 +250,7 @@ class InstitutaReviewsTool extends Tool
                 'decision_set_id' => $schema->string()->required(),
                 'state' => $schema->string()->enum(ReviewDecisionSetStateEnum::class)
                     ->description('Preparing means validation is running. Waiting means the owner can confirm. Confirmation puts the set in queued. The worker moves it to processing after revalidation. A confirmed set has finished processing.')->required(),
+                'review_url' => $schema->string()->description('While preparing, the owner can open this link to see progress and cancel.'),
                 'confirm_url' => $schema->string()->nullable()->required(),
                 'refused' => GapReviewArgumentsService::refusalsSchema($schema)->required(),
                 'expires_at' => $schema->string()->required(),

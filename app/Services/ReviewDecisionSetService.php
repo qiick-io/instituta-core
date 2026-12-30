@@ -376,7 +376,8 @@ final readonly class ReviewDecisionSetService
     public function page(ReviewDecisionSet $set, User $person): array
     {
         $perimeter = $this->credentials->perimeterOf($person, $set->organisation_id, $set->scope_type, $set->scope_id);
-        $isWaiting = $set->isWaiting();
+        $state = $set->currentState();
+        $isWaiting = $state === ReviewDecisionSetStateEnum::Waiting;
         $hasAccess = $perimeter !== null && self::canDecideIn($set, $perimeter);
         $live = $isWaiting && $hasAccess ? $this->live($set, $perimeter, $person) : [];
         $key = $set->api_key_id === null ? null : $set->apiKey()->first();
@@ -409,14 +410,14 @@ final readonly class ReviewDecisionSetService
             }
 
             return $this->liveRow($candidate, $recipient);
-        }, $live) : $this->storedRows($set, $hasAccess ? $perimeter : null);
+        }, $live) : ($state === ReviewDecisionSetStateEnum::Preparing ? [] : $this->storedRows($set, $hasAccess ? $perimeter : null));
 
         return [
             'id' => $set->id,
             'reference' => $set->reference(),
             'purpose' => $set->purpose->value,
             'is_prepared_in_browser' => $set->is_prepared_in_browser,
-            'state' => $set->currentState()->value,
+            'state' => $state->value,
             'scope' => $this->sessions->labelForScope($set->scope_type, $set->scope_id),
             'reviewer_name' => $this->scan->visible($person->name),
             'key_name' => $key === null ? null : $this->scan->visible($key->name),
@@ -592,7 +593,15 @@ final readonly class ReviewDecisionSetService
     {
         $refused = $set->preparation_refusals ?? [];
         if ($set->state === ReviewDecisionSetStateEnum::Preparing) {
-            return [...$this->resultHead($set), 'confirm_url' => null, 'entries' => [], 'refused' => $refused];
+            $head = $this->resultHead($set);
+
+            return [
+                ...$head,
+                ...($set->currentState() === ReviewDecisionSetStateEnum::Preparing ? ['review_url' => $head['confirm_url']] : []),
+                'confirm_url' => null,
+                'entries' => [],
+                'refused' => $refused,
+            ];
         }
 
         $entries = $set->entries()->get();

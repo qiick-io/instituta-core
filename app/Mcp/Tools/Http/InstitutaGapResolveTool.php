@@ -43,7 +43,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Saves a cited draft for review, or what is missing, for gaps the agent worked on (#753). */
 #[Name('instituta_gap_resolve')]
-#[Description('Record findings or prepare resolutions for open gaps. outcome archive, answer_only or linked_pr prepares one decision set for eligible gap_ids. Supply gap_details. For preparing, poll instituta_reviews with decision_set_id until it returns waiting. Give the owner confirm_url and report any refused gaps by ID and reason. Only that person can confirm, once for the set. For different choices per gap, use instituta_review_prepare. outcome draft saves a change for review with 1 to 10 verbatim citations and independent evidence. It cannot change rules, decisions, trust or frontmatter. outcome unanswered records what is missing when sources do not answer or disagree. Draft and unanswered cover up to 25 gaps on one topic. Needs brain-review:write, plus brain:write for a draft, and the person who created the key must own the scope. Ask the person before calling it. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
+#[Description('Record findings or prepare resolutions for open gaps. outcome archive, answer_only or linked_pr prepares one decision set for eligible gap_ids. Supply gap_details. For preparing, give the owner review_url to see or cancel the set. Poll instituta_reviews with decision_set_id until it returns waiting. Give the owner confirm_url and report any refused gaps by ID and reason. Only that person can confirm, once for the set. For different choices per gap, use instituta_review_prepare. outcome draft saves a change for review with 1 to 10 verbatim citations and independent evidence. It cannot change rules, decisions, trust or frontmatter. outcome unanswered records what is missing when sources do not answer or disagree. Draft and unanswered cover up to 25 gaps on one topic. Needs brain-review:write, plus brain:write for a draft, and the person who created the key must own the scope. Ask the person before calling it. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -114,7 +114,7 @@ class InstitutaGapResolveTool extends Tool
             'gap_ids' => $schema->array()->items($schema->string())->required(),
             'proposal_id' => $schema->string()->description('Only for a draft.'),
             'status' => $schema->string()->enum(ProposalStatusEnum::class)->description('open for a new draft. A retry returns the current status.'),
-            'review_url' => $schema->string()->description('Give this link to a reviewer.'),
+            'review_url' => $schema->string()->description('Link to a draft or to the owner’s preparing set, where they can cancel it.'),
             'routing_reason' => $schema->string()->enum([ProposeBrainChangeAction::GAP_DRAFT_REQUIRES_REVIEW]),
             'decision_set_id' => $schema->string()->nullable()->description('Decision set UUID, only for a prepared resolution.'),
             'refused' => GapReviewArgumentsService::refusalsSchema($schema),
@@ -159,7 +159,7 @@ class InstitutaGapResolveTool extends Tool
                     throw new ContractException(ContractErrorCodeEnum::from($refused['reason']), $gapIds[0].': '.($refused['message'] ?? 'This gap could not be prepared.'));
                 }
 
-                return ['outcome' => $decision->value, 'gap_ids' => $gapIds, ...Arr::only($prepared, ['decision_set_id', 'state', 'confirm_url', 'expires_at', 'refused'])];
+                return ['outcome' => $decision->value, 'gap_ids' => $gapIds, ...Arr::only($prepared, ['decision_set_id', 'state', 'review_url', 'confirm_url', 'expires_at', 'refused'])];
             }
 
             $change = $arguments['change'] ?? null;

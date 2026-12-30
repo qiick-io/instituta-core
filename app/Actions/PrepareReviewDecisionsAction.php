@@ -47,7 +47,7 @@ use Illuminate\Support\Facades\DB;
  *
  * @phpstan-type PreparedEntry array{proposal_id: string|null, gap_id: string|null, decision: string, summary: string|null, risk: string|null, risk_reasons: list<string>, trust: string}
  * @phpstan-type RefusedEntry array{proposal_id: string|null, gap_id: string|null, reason: string, message?: string}
- * @phpstan-type PreparedResult array{decision_set_id: string|null, state: string|null, confirm_url: string|null, expires_at: string|null, reference: string|null, notification: string|null, entries: list<PreparedEntry>, refused: list<RefusedEntry>}
+ * @phpstan-type PreparedResult array{decision_set_id: string|null, state: string|null, confirm_url: string|null, review_url?: string, expires_at: string|null, reference: string|null, notification: string|null, entries: list<PreparedEntry>, refused: list<RefusedEntry>}
  */
 final readonly class PrepareReviewDecisionsAction
 {
@@ -363,9 +363,12 @@ final readonly class PrepareReviewDecisionsAction
      */
     private function result(ReviewDecisionSet $set, array $entries, ?DecisionNotificationEnum $notification = null, array $refused = []): array
     {
+        $state = $set->currentState();
+
         return [
             'decision_set_id' => $set->id,
-            'state' => $set->currentState()->value,
+            'state' => $state->value,
+            ...($state === ReviewDecisionSetStateEnum::Preparing ? ['review_url' => route('review.decisions.show', $set)] : []),
             'confirm_url' => $set->state === ReviewDecisionSetStateEnum::Preparing || $set->entries_count === 0 ? null : route('review.decisions.show', $set),
             'expires_at' => $set->expires_at->toIso8601String(),
             'reference' => $set->reference(),

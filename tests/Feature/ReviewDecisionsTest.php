@@ -505,13 +505,14 @@ it('keeps a preparing set unavailable for confirmation and stops it when the key
         ->and(GapReport::query()->whereKey($gaps->pluck('id')->all())->where('status', GapReportStatusEnum::Open)->count())->toBe(21);
 });
 
-it('resumes gap validation and opens one confirmation for the entries that pass', function (): void {
+it('refuses a gap whose digest changes during preparation and keeps the remaining choices', function (): void {
     $member = User::factory()->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
     $refused = openGap('Reply needs a citation', ['reported_by_principal_id' => $principal->id]);
     $eligible = collect(range(1, 21))->map(fn (int $number): GapReport => openGap('Reply '.$number));
+    $changed = openGap('Original question');
     $prepared = gapTool('instituta_gap_resolve', [
-        'gap_ids' => [$refused->id, ...$eligible->pluck('id')->all()],
+        'gap_ids' => [$refused->id, ...$eligible->pluck('id')->all(), $changed->id],
         'outcome' => 'answer_only',
         'gap_details' => ['answer' => 'A reply.'],
     ]);
@@ -523,15 +524,63 @@ it('resumes gap validation and opens one confirmation for the entries that pass'
     expect($pending)->toMatchArray(['state' => 'preparing', 'confirm_url' => null, 'entries' => []])
         ->and($pending['refused'][0])->toMatchArray(['gap_id' => $refused->id, 'reason' => 'invalid_change']);
 
+    $changed->update(['summary' => 'Updated question']);
     (new PrepareGapReviewDecisionsJob($setId))->handle($validator);
     $ready = gapTool('instituta_reviews', ['decision_set_id' => $setId])['decision_set'];
     expect($ready['state'])->toBe('waiting')->and($ready['entries'])->toHaveCount(21)
+        ->and($ready['refused'][1])->toMatchArray(['gap_id' => $changed->id, 'reason' => 'stale_base'])
+        ->and($ready['refused'][1]['message'])->toContain('changed during preparation')
+        ->and(ReviewDecisionSet::query()->findOrFail($setId)->entries()->where('gap_report_id', $changed->id)->exists())->toBeFalse()
         ->and($ready['confirm_url'])->toBe(route('review.decisions.show', $setId))
         ->and($refused->fresh()->status)->toBe(GapReportStatusEnum::Open);
     confirmSet($setId)->assertRedirect();
     expect($eligible->first()->fresh()->status)->toBe(GapReportStatusEnum::Answered)
         ->and($eligible->last()->fresh()->status)->toBe(GapReportStatusEnum::Answered)
-        ->and($refused->fresh()->status)->toBe(GapReportStatusEnum::Open);
+        ->and($refused->fresh()->status)->toBe(GapReportStatusEnum::Open)
+        ->and($changed->fresh()->status)->toBe(GapReportStatusEnum::Open);
+});
+
+it('lets only the owner cancel a preparing set and clears its payloads', function (): void {
+    $gapIds = collect(range(1, 21))->map(fn (int $number): string => openGap('Reply '.$number)->id)->all();
+    $prepared = gapTool('instituta_gap_resolve', [
+        'gap_ids' => $gapIds, 'outcome' => 'answer_only', 'gap_details' => ['answer' => 'A reply.'],
+    ]);
+    $set = ReviewDecisionSet::query()->findOrFail($prepared['decision_set_id']);
+    $url = route('review.decisions.show', $set);
+    expect($prepared)->toMatchArray(['state' => 'preparing', 'confirm_url' => null, 'review_url' => $url])
+        ->and(gapTool('instituta_reviews', ['decision_set_id' => $set->id])['decision_set'])->toMatchArray(['review_url' => $url, 'confirm_url' => null]);
+
+    gapReviewer();
+    $this->get($url)->assertNotFound();
+    $this->post(route('review.decisions.cancel', $set))->assertNotFound();
+
+    gapReviewer($this->owner);
+    $this->get($url)->assertInertia(fn (Assert $page) => $page->where('decisionSet.state', 'preparing')->has('decisionSet.entries', 0));
+    $this->post(route('review.decisions.cancel', $set))->assertRedirect($url);
+    expect(app(ValidatePreparedGapDecisionsAction::class)->execute($set->id))->toBeFalse()
+        ->and($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Cancelled)
+        ->and($set->entries()->whereNotNull('payload')->exists())->toBeFalse()
+        ->and(GapReport::query()->whereKey($gapIds)->where('status', GapReportStatusEnum::Open)->count())->toBe(21);
+    Queue::assertNotPushed(ProcessReviewDecisionsJob::class);
+});
+
+it('sweeps only expired preparations and leaves their gaps open', function (): void {
+    $gapIds = collect(range(1, 21))->map(fn (int $number): string => openGap('Reply '.$number)->id)->all();
+    $prepare = fn (): ReviewDecisionSet => ReviewDecisionSet::query()->findOrFail(gapTool('instituta_gap_resolve', [
+        'gap_ids' => $gapIds, 'outcome' => 'answer_only', 'gap_details' => ['answer' => 'A reply.'],
+    ])['decision_set_id']);
+    $expired = $prepare();
+    $expired->forceFill(['expires_at' => now()->subMinute()])->save();
+    $active = $prepare();
+
+    $sweep = app(ForgetAdminChangeDetailsAction::class);
+    expect($sweep->execute())->toBe(21)
+        ->and($expired->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Stale)
+        ->and($expired->entries()->whereNotNull('payload')->exists())->toBeFalse()
+        ->and($active->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Preparing)
+        ->and($active->entries()->whereNotNull('payload')->count())->toBe(21)
+        ->and(GapReport::query()->whereKey($gapIds)->where('status', GapReportStatusEnum::Open)->count())->toBe(21)
+        ->and($sweep->execute())->toBe(0);
 });
 
 it('keeps archive and reply payloads through a sweep between confirmed chunks', function (): void {

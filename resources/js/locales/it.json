@@ -2912,6 +2912,7 @@
                 "unticked": "Lasciata aperta"
             },
             "state": {
+                "preparing": "Decisioni in verifica",
                 "waiting": "In attesa di te",
                 "queued": "In coda",
                 "processing": "Decisioni in applicazione",
