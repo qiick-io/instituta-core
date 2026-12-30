@@ -473,6 +473,14 @@ it('offers compact sections and resource views to tool-only clients', function (
     $outline = $call('instituta_read', ['id' => $item->id, 'view' => 'outline'])->json('result.structuredContent.outline');
     expect($outline)->toBe($resource('instituta://items/'.$item->id.'/outline'))
         ->and($outline['sections'][0])->not->toHaveKeys(['body', 'markdown']);
+    $upperId = strtoupper($item->id);
+    $outlineWithProduct = $call('instituta_read', [
+        'id' => $upperId,
+        'view' => 'outline',
+        'product_id' => $seed['product']->id,
+    ])->json('result.structuredContent');
+    expect($outlineWithProduct['outline']['id'])->toBe($item->id)
+        ->and($outlineWithProduct['product_id'])->toBe($seed['product']->id);
 
     $arguments = ['id' => $item->id, 'anchor' => $section->anchor];
     $default = $call('instituta_read', $arguments)->json('result.structuredContent.section');

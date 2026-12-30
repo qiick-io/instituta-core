@@ -57,11 +57,22 @@ final readonly class AgentLessonRecallService
 
     private const float MIN_RELATIVE_STRENGTH = 0.75;
 
+    /**
+     * Focus phrases whose trailing word is generic task language. Only the listed distinctive
+     * stems participate in matching, so unrelated focuses such as database lock stay abstained.
+     *
+     * @var array<string, list<string>>
+     */
+    private const array RELAXED_FOCUS_PHRASES = [
+        'migration lock' => ['migration'],
+        'phpstan error' => ['phpstan'],
+    ];
+
     /** Stems that fit almost any task. They need company from words that name the subject. */
     private const array GENERIC_STEMS = [
         'add', 'after', 'against', 'agent', 'already', 'another', 'apply', 'because', 'before', 'branch', 'change', 'check', 'code',
         'confirm', 'cover', 'data', 'error', 'existing', 'fail', 'file', 'fix', 'head', 'instead',
-        'assertion', 'issue', 'local', 'locally', 'lock', 'make', 'new', 'old', 'one', 'only', 'package', 'pass', 'product', 'pull', 'push', 'request', 'review',
+        'issue', 'local', 'locally', 'make', 'new', 'old', 'one', 'only', 'package', 'pass', 'product', 'pull', 'push', 'request', 'review',
         'production', 'red', 'report', 'repository', 'result', 'reviewer', 'run', 'still', 'such', 'task', 'test', 'update', 'while', 'work', 'write',
     ];
 
@@ -139,8 +150,8 @@ final readonly class AgentLessonRecallService
         }
         $ignored = self::stems($product->name.' '.$product->slug);
         $generic = array_map(self::stem(...), self::GENERIC_STEMS);
+        $focusTerms = $recall->focus === null ? [] : self::focusTerms($recall->focus, $ignored, $generic);
         $focusWords = array_diff(self::stems($recall->focus ?? ''), $ignored);
-        $focusTerms = array_diff($focusWords, $generic);
         $taskTerms = array_slice(array_values(array_diff(self::stems($task), $ignored, $generic)), 0, self::MAX_TASK_TERMS);
         if ($recall->focus === null ? count($taskTerms) < self::MIN_MATCHED_TERMS : $focusTerms === []) {
             return AgentLessonRecallReasonEnum::NoneMatched;
@@ -468,6 +479,23 @@ final readonly class AgentLessonRecallService
         $words = [...self::matchingTerms($text), ...array_map(mb_strtolower(...), $acronyms[0])];
 
         return array_values(array_unique(array_map(self::stem(...), $words)));
+    }
+
+    /**
+     * @param  list<string>  $ignored
+     * @param  list<string>  $generic
+     * @return list<string>
+     */
+    private static function focusTerms(#[\SensitiveParameter] string $focus, array $ignored, array $generic): array
+    {
+        $normalized = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $focus) ?? $focus));
+        if (isset(self::RELAXED_FOCUS_PHRASES[$normalized])) {
+            return array_values(array_map(self::stem(...), self::RELAXED_FOCUS_PHRASES[$normalized]));
+        }
+
+        $focusWords = array_diff(self::stems($focus), $ignored);
+
+        return array_values(array_diff($focusWords, $generic));
     }
 
     private static function stem(string $word): string

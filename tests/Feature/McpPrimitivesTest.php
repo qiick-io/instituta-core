@@ -89,6 +89,19 @@ it('falls back to keyword search on semantic mode while embeddings are off', fun
         });
 });
 
+it('keeps no-results diagnostics with the semantic fallback notice', function (): void {
+    config(['ai.embeddings.enabled' => false]);
+
+    HttpBrainServer::tool(InstitutaSearchTool::class, ['q' => 'zzz-no-match-phrase', 'mode' => 'semantic'])
+        ->assertOk()
+        ->assertStructuredContent(function (AssertableJson $json): void {
+            $json->where('mode', 'keyword')
+                ->where('message', 'Embeddings are disabled on this install; search used keyword mode. No relevant results found.')
+                ->where('results', [])
+                ->etc();
+        });
+});
+
 it('finds sections by meaning inside the perimeter and audits the call', function (): void {
     config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
     Embeddings::fake([[[1.0, 0.0]], [[1.0, 0.0]]]);

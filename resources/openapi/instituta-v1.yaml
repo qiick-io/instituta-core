@@ -564,7 +564,7 @@ paths:
                       default: 20
                 - name: mode
                   in: query
-                  description: hybrid (default) merges words and meaning when embeddings are on; keyword or semantic alone. Without embeddings every mode runs as keyword.
+                  description: hybrid (default) merges words and meaning when embeddings are on; keyword or semantic alone. Without embeddings every mode runs as keyword. A requested semantic mode returns mode keyword and prefixes the message with an embeddings-disabled notice while keeping low-relevance and no-results diagnostics.
                   schema:
                       type: string
                       enum: [hybrid, keyword, semantic]
@@ -581,6 +581,9 @@ paths:
                                         type: string
                                         enum: [hybrid, keyword, semantic]
                                         description: The mode that ran
+                                    message:
+                                        type: string
+                                        description: Optional notice, including the semantic fallback prefix, no relevant results, or low keyword relevance
                                     results:
                                         type: array
                                         items:
@@ -1240,9 +1243,12 @@ components:
                             [
                                 id,
                                 name,
+                                scope_type,
+                                scope_name,
                                 maximum_trust_level,
                                 declared_trust_level,
                                 trust_level,
+                                allows_personal_data,
                             ]
                         properties:
                             id:
@@ -1250,6 +1256,12 @@ components:
                                 format: uuid
                             name:
                                 type: string
+                            scope_type:
+                                type: string
+                                enum: [organisation, company, product]
+                            scope_name:
+                                type: string
+                                description: Visible organisation, company or product name for the source scope
                             maximum_trust_level:
                                 description: Operator ceiling.
                                 enum: [untrusted, reference, authoritative]
@@ -1260,6 +1272,8 @@ components:
                             trust_level:
                                 description: Effective trust currently applied to the index.
                                 enum: [untrusted, reference, authoritative]
+                            allows_personal_data:
+                                type: boolean
         GraphResponse:
             type: object
             properties:

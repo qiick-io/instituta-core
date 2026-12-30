@@ -323,3 +323,15 @@ calls:
         task: *review-brief-1
         focus: 'import path letter case broke the Linux build'
         expected: import-case
+    h19-database-lock:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: database lock
+    h20-react-assertion:
+        product: instituta
+        key: organisation
+        activity_type: coding
+        task: *review-brief-1
+        focus: React assertion

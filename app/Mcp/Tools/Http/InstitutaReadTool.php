@@ -138,7 +138,7 @@ class InstitutaReadTool extends Tool
                     ?? ($perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null);
                 $selectedProduct = $contract->productForSelector($perimeter, $productId);
                 $payload = [
-                    'outline' => $contract->outline($perimeter, $this->brain->apiKey(), $reference, $snapshot),
+                    'outline' => $contract->outline($perimeter, $this->brain->apiKey(), $reference, $snapshot, $selectedProduct),
                 ];
                 if ($selectedProduct !== null && $payload['outline'] !== null) {
                     $payload['product_id'] = $selectedProduct->id;

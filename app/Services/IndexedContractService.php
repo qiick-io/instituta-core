@@ -352,10 +352,15 @@ final class IndexedContractService
                 isLowRelevance: $this->isLowRelevance($modeUsed, $results),
             ));
 
-            $message = $this->searchMessage($modeUsed, $results);
+            $messages = [];
             if ($mode === HybridSearchService::MODE_SEMANTIC && ! HybridSearchService::isSemanticAvailable()) {
-                $message = ['message' => self::SEMANTIC_FALLBACK_MESSAGE];
+                $messages[] = self::SEMANTIC_FALLBACK_MESSAGE;
             }
+            $diagnostic = $this->searchMessage($modeUsed, $results);
+            if ($diagnostic !== []) {
+                $messages[] = $diagnostic['message'];
+            }
+            $message = $messages === [] ? [] : ['message' => implode(' ', $messages)];
 
             return [
                 'mode' => $modeUsed,
@@ -2287,10 +2292,11 @@ final class IndexedContractService
     /**
      * @return array<string, mixed>|null
      */
-    public function outline(PerimeterData $perimeter, ?ApiKey $apiKey, string $id, ?VaultVersion $snapshot = null): ?array
+    public function outline(PerimeterData $perimeter, ?ApiKey $apiKey, string $id, ?VaultVersion $snapshot = null, ?Product $policyProduct = null): ?array
     {
-        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id): ?array {
-            $item = $this->findItem($perimeter, $id, $read);
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $policyProduct): ?array {
+            $authorizedCandidates = $policyProduct !== null && Str::isUuid($id) ? $this->exactReadCandidates($perimeter, $read) : null;
+            $item = $this->findItem($perimeter, $id, $read, authorizedCandidates: $authorizedCandidates, knownProduct: $policyProduct);
             if ($item === null) {
                 $this->audit->recordRead('instituta_outline', $perimeter, $apiKey, [], usage: new BrainCallUsageData(null));
 
