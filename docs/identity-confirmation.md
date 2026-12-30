@@ -8,9 +8,9 @@ Confirming the decisions or changes your agent prepared asks once for the whole 
 
 Adding a private repository asks once: confirming the first check of its token also covers the rest of that flow.
 
-Turning on an authenticator app asks once: confirming **Enable** also covers the QR code, the setup key and the code that confirms the app. Reading the setup key again later, and showing or replacing recovery codes, still asks for that action.
+Confirming **Enable** for an authenticator app covers the QR code, the setup key and submitting the app's code. You can reopen the setup key in the same browser session without a prompt while the same setup is pending and fewer than five minutes have passed since you confirmed **Enable**. Once five minutes have passed or setup is complete, reading an existing setup key asks you to confirm again. Starting a new setup and showing or replacing recovery codes each ask for confirmation.
 
-A confirmation for the Security and Sessions pages can be reused for five minutes. Every sensitive action asks again when you submit it, and the confirmation only applies to what you submitted. Your form stays open while you confirm.
+A confirmation for the Security and Sessions pages can be reused for five minutes. For other sensitive actions, you confirm when you submit, and the confirmation applies to what you submitted. Your form stays open while you confirm.
 
 ## Which method you can use
 

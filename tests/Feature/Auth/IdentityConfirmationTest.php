@@ -370,6 +370,29 @@ it('does not let another browser use an authenticator setup cover', function ():
     $this->getJson(route('two-factor.qr-code'))->assertStatus(423);
 });
 
+it('ends authenticator setup coverage when the pending secret changes', function (?string $replacementSecret, int $secretReadStatus): void {
+    $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
+    Features::twoFactorAuthentication(['confirm' => true, 'confirmPassword' => true]);
+    $this->freezeSecond();
+    $user = User::factory()->create();
+    $this->signInForConfirmation($user);
+
+    $context = $this->from(route('security.edit'))->postJson(route('two-factor.enable'))->assertStatus(423)->json('context');
+    $proof = [IDENTITY_PROOF => $this->identityProof($context)['proof']];
+    $this->from(route('security.edit'))->post(route('two-factor.enable'), [], $proof)->assertRedirect(route('security.edit'));
+    $this->getJson(route('two-factor.secret-key'))->assertOk();
+
+    $user->forceFill([
+        'two_factor_secret' => $replacementSecret === null ? null : Fortify::currentEncrypter()->encrypt($replacementSecret),
+    ])->save();
+
+    $this->getJson(route('two-factor.secret-key'))->assertStatus($secretReadStatus);
+    $this->postJson(route('two-factor.confirm'), ['code' => '000000'])->assertStatus(423);
+})->with([
+    'replaced' => ['JBSWY3DPEHPK3PXP', 423],
+    'cleared' => [null, 404],
+]);
+
 it('expires authenticator setup at the freshness boundary', function (): void {
     $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
     Features::twoFactorAuthentication(['confirm' => true, 'confirmPassword' => true]);
