@@ -69,6 +69,9 @@ final class ExplorerController extends Controller
         Gate::authorize('view', $itemModel);
         $search = $request->string('search')->trim()->substr(0, 200)->toString();
         $tree = $this->tree->tree($perimeter, $search);
+        $neighbourhood = $this->graph->neighbours($perimeter, $itemModel);
+        $areas = array_values(array_unique([...$tree['areas'], $itemModel->area, ...array_column($neighbourhood['neighbours'], 'area')]));
+        sort($areas);
 
         return Inertia::render('brain/explorer', [
             'nodes' => $tree['nodes'],
@@ -77,10 +80,10 @@ final class ExplorerController extends Controller
             'search' => $search,
             ...$this->sourceProps($request, $perimeter),
             'item' => $this->reading->item($perimeter, $itemModel),
-            'areaNames' => (object) $this->areaNames->names($perimeter, $tree['areas']),
+            'areaNames' => (object) $this->areaNames->names($perimeter, $areas),
             'neighbourhood' => [
-                'areas' => $tree['areas'],
-                'neighbours' => $this->graph->neighbours($perimeter, $itemModel),
+                'areas' => $areas,
+                ...$neighbourhood,
             ],
             'hasPerimeter' => true,
             'canPropose' => $perimeter->role !== RoleEnum::Guest,

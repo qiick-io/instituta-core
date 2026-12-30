@@ -19,6 +19,7 @@ export function GraphPathCard({
     to,
     steps,
     areaColour,
+    isPartial,
     onFocus,
     onClose,
 }: {
@@ -27,6 +28,7 @@ export function GraphPathCard({
     /** The items from `from` to `to`, or null when they are not connected. */
     steps: PlacedBrainNode[] | null;
     areaColour: (area: string) => string;
+    isPartial: boolean;
     onFocus: (id: string) => void;
     onClose: () => void;
 }) {
@@ -41,10 +43,15 @@ export function GraphPathCard({
                 </CardTitle>
                 <CardDescription>
                     {steps === null
-                        ? t('brain.graph.pathNone', {
-                              from: from.title,
-                              to: to.title,
-                          })
+                        ? t(
+                              isPartial
+                                  ? 'brain.graph.pathNoneInView'
+                                  : 'brain.graph.pathNone',
+                              {
+                                  from: from.title,
+                                  to: to.title,
+                              },
+                          )
                         : t('brain.graph.pathSteps', {
                               count: steps.length - 1,
                           })}
