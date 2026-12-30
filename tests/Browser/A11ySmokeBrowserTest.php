@@ -418,7 +418,7 @@ it('names the two-factor setup controls and returns keyboard focus when dismisse
     $page = visitA11y(route('security.edit', absolute: false), $mode);
     confirmBrowserIdentity($page, isDialog: false)
         ->keys(exactA11yRole('button', 'Enable 2FA'), 'Enter');
-    confirmBrowserTwoFactorSetup($page)
+    confirmBrowserIdentity($page)
         ->assertVisible(exactA11yRole('dialog', 'Enable two-factor authentication'))
         ->assertVisible($setupKey)
         ->assertVisible(exactA11yRole('button', 'Copy'));
@@ -612,7 +612,7 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
         ->assertEnabled($setupTrigger);
 });
 
-it('restarts cleared two-factor enrollment and asks to confirm identity for every enrollment', function (): void {
+it('confirms a restarted two-factor enrollment and reopens its pending setup', function (): void {
     // Fortify's back redirect must return to the page even when the browser omits Referer.
     config(['security.referrer_policy' => 'no-referrer']);
     $user = User::factory()->create();
@@ -623,7 +623,7 @@ it('restarts cleared two-factor enrollment and asks to confirm identity for ever
 
     $page = visitA11y(route('security.edit', absolute: false), 'light');
     confirmBrowserIdentity($page, isDialog: false)->keys($setupTrigger, 'Enter');
-    confirmBrowserTwoFactorSetup($page)->assertVisible($setupKey);
+    confirmBrowserIdentity($page)->assertVisible($setupKey);
 
     assertA11yAfterTransitions($page)
         ->keys($dialog, 'Escape')
@@ -655,15 +655,15 @@ it('restarts cleared two-factor enrollment and asks to confirm identity for ever
         ->assertScript('() => typeof window.releaseTwoFactorRestart === "function"')
         ->assertDisabled(exactA11yRole('button', 'Retry setup'));
     $page->script('() => window.releaseTwoFactorRestart()');
-    confirmBrowserTwoFactorSetup($page)->assertVisible($setupKey);
+    confirmBrowserIdentity($page)->assertVisible($setupKey);
 
     assertA11yAfterTransitions($page)
         ->keys($dialog, 'Escape')
         ->assertMissing($dialog);
 
-    // An earlier confirmation never carries over to the next enrollment.
+    // This is still the same enrollment, so its setup key opens without another prompt.
     $page->keys($setupTrigger, 'Enter')
-        ->waitForText('Confirm it’s you')
+        ->assertVisible($setupKey)
         ->assertPathIs(route('security.edit', absolute: false));
 });
 

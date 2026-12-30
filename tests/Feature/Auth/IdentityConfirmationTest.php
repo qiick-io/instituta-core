@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
+use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
 use Laravel\Passkeys\Actions\DeletePasskey;
 use PragmaRX\Google2FA\Google2FA;
@@ -329,6 +330,83 @@ it('asks for a proof to read authenticator setup secrets only once an enrollment
     $user->forceFill(['two_factor_secret' => Fortify::currentEncrypter()->encrypt('JBSWY3DPEHPK3PXP')])->save();
     $this->getJson(route('two-factor.secret-key'))->assertStatus(423);
     $this->getJson(route('two-factor.qr-code'))->assertStatus(423);
+});
+
+it('lets one confirmation cover authenticator setup reads and confirm', function (): void {
+    $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
+    Features::twoFactorAuthentication(['confirm' => true, 'confirmPassword' => true]);
+    $this->freezeSecond();
+    $user = User::factory()->create();
+    $this->signInForConfirmation($user);
+
+    $context = $this->from(route('security.edit'))->postJson(route('two-factor.enable'))->assertStatus(423)->json('context');
+    $proof = [IDENTITY_PROOF => $this->identityProof($context)['proof']];
+    $this->from(route('security.edit'))->post(route('two-factor.enable'), [], $proof)->assertRedirect(route('security.edit'));
+
+    $this->getJson(route('two-factor.qr-code'))->assertOk()->assertJsonStructure(['svg']);
+    $secret = $this->getJson(route('two-factor.secret-key'))->assertOk()->json('secretKey');
+    $this->from(route('security.edit'))->post(route('two-factor.confirm'), ['code' => (new Google2FA)->getCurrentOtp($secret)])
+        ->assertRedirect(route('security.edit'));
+    expect($user->refresh()->two_factor_confirmed_at)->not->toBeNull();
+
+    // Confirm carries no proof of its own. Its Security redirect still loads once.
+    $this->get(route('security.edit'))->assertOk();
+
+    // After confirm the cover ends with the credential change. A later secret read asks again.
+    $this->getJson(route('two-factor.secret-key'))->assertStatus(423);
+});
+
+it('does not let another browser use an authenticator setup cover', function (): void {
+    $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
+    Features::twoFactorAuthentication(['confirm' => true, 'confirmPassword' => true]);
+    $user = User::factory()->create();
+    $this->signInForConfirmation($user);
+    $context = $this->from(route('security.edit'))->postJson(route('two-factor.enable'))->assertStatus(423)->json('context');
+    $proof = [IDENTITY_PROOF => $this->identityProof($context)['proof']];
+    $this->from(route('security.edit'))->post(route('two-factor.enable'), [], $proof)->assertRedirect(route('security.edit'));
+
+    $this->app['session.store']->setId(null);
+    $this->signInForConfirmation($user);
+    $this->getJson(route('two-factor.qr-code'))->assertStatus(423);
+});
+
+it('ends authenticator setup coverage when the pending secret changes', function (?string $replacementSecret, int $secretReadStatus): void {
+    $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
+    Features::twoFactorAuthentication(['confirm' => true, 'confirmPassword' => true]);
+    $this->freezeSecond();
+    $user = User::factory()->create();
+    $this->signInForConfirmation($user);
+
+    $context = $this->from(route('security.edit'))->postJson(route('two-factor.enable'))->assertStatus(423)->json('context');
+    $proof = [IDENTITY_PROOF => $this->identityProof($context)['proof']];
+    $this->from(route('security.edit'))->post(route('two-factor.enable'), [], $proof)->assertRedirect(route('security.edit'));
+    $this->getJson(route('two-factor.secret-key'))->assertOk();
+
+    $user->forceFill([
+        'two_factor_secret' => $replacementSecret === null ? null : Fortify::currentEncrypter()->encrypt($replacementSecret),
+    ])->save();
+
+    $this->getJson(route('two-factor.secret-key'))->assertStatus($secretReadStatus);
+    $this->postJson(route('two-factor.confirm'), ['code' => '000000'])->assertStatus(423);
+})->with([
+    'replaced' => ['JBSWY3DPEHPK3PXP', 423],
+    'cleared' => [null, 404],
+]);
+
+it('expires authenticator setup at the freshness boundary', function (): void {
+    $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
+    Features::twoFactorAuthentication(['confirm' => true, 'confirmPassword' => true]);
+    $this->freezeSecond();
+    $this->signInForConfirmation(User::factory()->create());
+
+    $context = $this->from(route('security.edit'))->postJson(route('two-factor.enable'))->assertStatus(423)->json('context');
+    $proof = [IDENTITY_PROOF => $this->identityProof($context)['proof']];
+    $this->from(route('security.edit'))->post(route('two-factor.enable'), [], $proof)->assertRedirect(route('security.edit'));
+
+    $this->travel(299)->seconds();
+    $this->getJson(route('two-factor.secret-key'))->assertOk();
+    $this->travel(1)->seconds();
+    $this->getJson(route('two-factor.secret-key'))->assertStatus(423);
 });
 
 it('lets only the redirect of a factor change load Security, once, with its deferred props once', function (): void {
