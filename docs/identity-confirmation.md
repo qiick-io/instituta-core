@@ -10,7 +10,7 @@ You can confirm a pending action from another browser signed in to the same acco
 
 Adding a private repository asks once: confirming the first check of its token also covers the rest of that flow.
 
-Confirming **Enable** for an authenticator app covers the QR code, the setup key and submitting the app's code. You can reopen the setup key in the same browser session without a prompt while the same setup is pending and fewer than five minutes have passed since you confirmed **Enable**. Once five minutes have passed or setup is complete, reading an existing setup key asks you to confirm again. Starting a new setup and showing or replacing recovery codes each ask for confirmation.
+Confirming **Enable** or **Replace authenticator app** covers the QR code, setup key and submitting the new app's code in the same browser session for five minutes. If a replacement expires, start it again. The current authenticator keeps working until you verify its replacement. Once verified, the old authenticator and recovery codes stop working. Instituta signs out your other browsers, disconnects connected apps, ends existing phone push subscriptions, and sends a security notice. The browser where you verified the replacement stays signed in. Save the new recovery codes from **Settings → Security**. Showing or regenerating recovery codes asks for confirmation.
 
 A confirmation for the Security and Sessions pages can be reused for five minutes. For other sensitive actions, you confirm when you submit, and the confirmation applies to what you submitted. Your form stays open while you confirm.
 

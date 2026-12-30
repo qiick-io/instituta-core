@@ -86,7 +86,7 @@ final class InstitutaMcpOAuthServiceProvider extends ServiceProvider
         Event::listen(RecoveryCodesGenerated::class, function (RecoveryCodesGenerated $event): void {
             // Dedicated account recovery retires these grants after its credential transaction commits.
             if ($event->user->two_factor_secret !== null
-                && ! request()->routeIs('identity-confirmation.complete-recovered-totp', 'identity-confirmation.complete-recovered-passkey')) {
+                && ! request()->routeIs('two-factor.confirm', 'identity-confirmation.complete-recovered-totp', 'identity-confirmation.complete-recovered-passkey')) {
                 $this->revokeAfterFactorChange($event->user, RevocationReasonEnum::TwoFactorReset);
             }
         });

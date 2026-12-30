@@ -17,6 +17,7 @@ use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Laravel\Fortify\Contracts\TwoFactorEnabledResponse;
 use Laravel\Fortify\Fortify;
 use Qiick\Access\Contracts\StepUpProductContract;
 use Qiick\Access\Data\StepUpConfirmationData;
@@ -72,7 +73,21 @@ final readonly class RequireIdentityConfirmationMiddleware
                 $this->revocations->lockAccount((string) $user->id);
                 abort_unless($this->actions->hasLiveBrowserSession($request, $user), 403);
 
-                return $this->twoFactorSetup->covers($request, $user) ? $next($request) : null;
+                $setup = $this->twoFactorSetup->coveredEnrollment($request, $user);
+                if ($setup === null) {
+                    return null;
+                }
+
+                $secret = $setup['secret'];
+                if ($secret !== null && $request->routeIs('two-factor.qr-code', 'two-factor.secret-key')) {
+                    $candidate = (clone $user)->forceFill(['two_factor_secret' => $secret]);
+
+                    return response()->json($request->routeIs('two-factor.qr-code')
+                        ? ['svg' => $candidate->twoFactorQrCodeSvg(), 'url' => $candidate->twoFactorQrCodeUrl()]
+                        : ['secretKey' => Fortify::currentEncrypter()->decrypt($secret)])->header('Cache-Control', 'private, no-store');
+                }
+
+                return $next($request);
             });
 
             if ($response !== null) {
@@ -122,9 +137,9 @@ final readonly class RequireIdentityConfirmationMiddleware
         if (is_string($proof) && preg_match('/\A[0-9a-f]{64}\z/D', $proof) === 1) {
             try {
                 $confirmed = null;
-                $enrollmentVersion = null;
+                $enrollment = null;
                 $isPasskeyRecovery = $request->routeIs('passkey.store') && $request->boolean('replace_lost_passkey');
-                $apply = function (StepUpConfirmationData $confirmation) use ($request, $next, $user, $proof, $isPasskeyRecovery, &$confirmed, &$enrollmentVersion): Response {
+                $apply = function (StepUpConfirmationData $confirmation) use ($request, $next, $user, $proof, $isPasskeyRecovery, &$confirmed, &$enrollment): Response {
                     $request->attributes->set(self::CONFIRMED_METHOD, $confirmation->method);
                     $request->attributes->set(self::APPROVED_ACTION, $request->route()?->getName());
 
@@ -132,7 +147,10 @@ final readonly class RequireIdentityConfirmationMiddleware
                     if ($isPasskeyRecovery) {
                         app(ForgetIdempotencyKeysAction::class)->forAccountRecovery($user, $user);
                     }
-                    $response = $next($request);
+                    // A fresh proof alone cannot redisplay the seed of an active authenticator.
+                    abort_if($request->routeIs('two-factor.qr-code', 'two-factor.secret-key') && $user->hasEnabledTwoFactorAuthentication(), 404);
+                    $enrollment = $this->twoFactorSetup->prepareReplacement($request, $user);
+                    $response = $enrollment === null ? $next($request) : app(TwoFactorEnabledResponse::class)->toResponse($request);
                     // Sessions and grants are already revoked when only the follow-up revocation is still pending.
                     $isPendingRevocation = $response->getStatusCode() === 409
                         && $request->routeIs('mcp-oauth.connected-apps.destroy', 'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy');
@@ -152,7 +170,7 @@ final readonly class RequireIdentityConfirmationMiddleware
                     }
 
                     if ($request->routeIs('two-factor.enable') && ($response->isSuccessful() || $response->isRedirection())) {
-                        $enrollmentVersion = $this->twoFactorSetup->pendingVersion($request, $user);
+                        $enrollment ??= $this->twoFactorSetup->pendingEnrollment($request, $user);
                     }
 
                     // A factor change invalidates existing confirmations. Let its Security visit finish.
@@ -165,18 +183,18 @@ final readonly class RequireIdentityConfirmationMiddleware
                     return $response;
                 };
 
-                // Revoking a browser also ends its confirmations, which has to follow the proof in one transaction.
+                // Session revocations and TOTP replay claims must follow the proof write in the same transaction.
                 // Take both account locks before the access mutex, as recovery also takes the account lock first.
                 $target = $request->routeIs('users.update') ? $request->route('user') : null;
                 $accountIds = $target instanceof User && ($request->filled('password') || ($request->has('is_active') && ! $request->boolean('is_active')))
                     ? [(string) $user->id, (string) $target->id] : [];
-                $response = $isPasskeyRecovery || $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy', 'users.update', 'user-password.update')
+                $response = $isPasskeyRecovery || $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy', 'users.update', 'user-password.update', 'two-factor.confirm')
                     ? $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply), $accountIds)
                     : $this->consume($request, $proof, $apply);
                 // The proof is consumed and committed: only now may it cover the next step of its flow.
                 $this->onboarding->publish($request, $user, $response, $confirmed);
-                if ($enrollmentVersion !== null && $confirmed !== null) {
-                    $this->twoFactorSetup->publish($request, $user, $confirmed, $enrollmentVersion);
+                if ($enrollment !== null && $confirmed !== null) {
+                    $this->twoFactorSetup->publish($request, $user, $confirmed, $enrollment);
                 }
 
                 return $response;

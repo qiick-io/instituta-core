@@ -280,6 +280,8 @@
             "verifyCode": "Authentifizierungscode prüfen",
             "verifyCodeDescription": "Gib den sechsstelligen Code aus deiner Authenticator-App ein.",
             "setupTitle": "Zwei-Faktor-Authentifizierung aktivieren",
+            "replaceAuthenticator": "Authenticator-App ersetzen",
+            "replaceAuthenticatorDescription": "Scanne den QR-Code oder gib den Einrichtungsschlüssel in der neuen App ein. Die bisherige App funktioniert weiter, bis du die neue bestätigst.",
             "setupDescription": "Scanne den QR-Code oder gib den Schlüssel in deiner Authenticator-App ein, um die Einrichtung abzuschließen.",
             "setupLoadFailed": "Zwei-Faktor-Einrichtung konnte nicht geladen werden",
             "setupQrFetchFailed": "Der QR-Code konnte nicht geladen werden.",
@@ -2144,7 +2146,8 @@
             },
             "two_factor": {
                 "disabled": "2FA deaktiviert",
-                "enabled": "2FA aktiviert"
+                "enabled": "2FA aktiviert",
+                "replaced": "Authenticator-App ersetzt"
             },
             "gap": {
                 "reported": "Lücke gemeldet",

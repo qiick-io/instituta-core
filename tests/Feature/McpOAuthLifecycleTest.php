@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
+use PragmaRX\Google2FA\Google2FA;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
 use Qiick\McpOAuth\Actions\RevokeUserOAuthGrantsAction;
 use Qiick\McpOAuth\Contracts\AccountGrantStoreContract;
@@ -72,6 +73,13 @@ it('revokes access and refresh tokens across organisations after account securit
 
     $changed = $this->json($method, route($route), $parameters, [RequireIdentityConfirmationMiddleware::PROOF => $proof]);
     expect($changed->status())->toBeIn([200, 302]);
+
+    if ($route === 'two-factor.enable') {
+        expect($first->fresh()->revoked_at)->toBeNull()
+            ->and($second->fresh()->revoked_at)->toBeNull();
+        $replacement = $this->getJson(route('two-factor.secret-key'))->assertOk()->json('secretKey');
+        $this->postJson(route('two-factor.confirm'), ['code' => (new Google2FA)->getCurrentOtp($replacement)])->assertOk();
+    }
 
     foreach ([$first, $second] as $grant) {
         expect($grant->fresh()->oauth_revocation_reason)->toBe($reason)

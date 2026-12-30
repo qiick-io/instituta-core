@@ -166,7 +166,8 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
             [PasskeyRegistered::class, PasskeyDeleted::class, TwoFactorAuthenticationConfirmed::class, TwoFactorAuthenticationDisabled::class, RecoveryCodesGenerated::class],
             static function (object $event): void {
                 if (isset($event->user) && $event->user instanceof User
-                    && ! ($event instanceof PasskeyRegistered && app(Request::class)->routeIs('identity-confirmation.complete-recovered-passkey'))) {
+                    && ! ($event instanceof PasskeyRegistered && app(Request::class)->routeIs('identity-confirmation.complete-recovered-passkey'))
+                    && ! ($event instanceof RecoveryCodesGenerated && app(Request::class)->routeIs('two-factor.confirm'))) {
                     app(NotifyAccountConfirmationChangedAction::class)->execute($event->user);
                 }
             },
@@ -190,11 +191,6 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
                     app(EndWebPushSubscriptionsAction::class)->execute($event->user, WebPushEndReasonEnum::FactorReset);
                 }
 
-                // Fortify's in-place replacement keeps the confirmation timestamp of an enabled factor.
-                if ($isReset && $event instanceof TwoFactorAuthenticationEnabled && $event->user->hasEnabledTwoFactorAuthentication()
-                    && ! app(Request::class)->routeIs('identity-confirmation.complete-recovered-totp')) {
-                    app(NotifyAccountConfirmationChangedAction::class)->execute($event->user);
-                }
             },
         );
 
