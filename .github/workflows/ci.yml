@@ -220,6 +220,7 @@ jobs:
           tests/Browser/AgentLessonEndingBrowserTest.php
           tests/Browser/AgentLessonSuspensionBrowserTest.php
           tests/Browser/DashboardKpiTilesBrowserTest.php
+          tests/Browser/BrainHealthTableBrowserTest.php
           tests/Browser/BrainValueDashboardBrowserTest.php
           tests/Browser/McpOAuthConsentBrowserTest.php
           tests/Browser/ExplorerReadingBrowserTest.php
