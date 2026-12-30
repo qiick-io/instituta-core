@@ -12,6 +12,8 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\BrainTreeService;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function treeSeed(): array
@@ -102,6 +104,31 @@ it('opens a file next to the tree', function (): void {
             ->component('brain/explorer')
             ->where('item.title', 'Coding rules')
             ->where('total', 2));
+});
+
+it('pages files with identical paths from different sources in item ID order', function (): void {
+    $seed = treeSeed();
+    $source = Source::query()->sole();
+    $otherSource = Source::factory()->create(['organisation_id' => $source->organisation_id]);
+    $earlierPaths = Item::factory()->count(BrainTreeService::PAGE_SIZE - 1)
+        ->sequence(fn (Sequence $sequence): array => ['path' => "paging-chapter-{$sequence->index}.md"])
+        ->create(['organisation_id' => $source->organisation_id, 'source_id' => $source->id]);
+    $tied = collect([$source, $otherSource])->map(fn (Source $repository): Item => Item::factory()->create([
+        'organisation_id' => $repository->organisation_id,
+        'source_id' => $repository->id,
+        'path' => 'paging-shared.md',
+    ]))->sortBy('id')->values();
+
+    $this->actingAs($seed['user']);
+    $first = $this->get(route('explorer.index', ['search' => 'paging-']))->assertOk();
+    $second = $this->get((string) $first->inertiaProps('pagination.next'))->assertOk();
+    $fileIds = fn ($response) => collect($response->inertiaProps('nodes'))->flatMap(
+        fn (array $source): array => array_column($source['children'], 'id'),
+    );
+
+    expect($fileIds($first)->all())->toEqualCanonicalizing([...$earlierPaths->modelKeys(), $tied[0]->id])
+        ->and($fileIds($second)->all())->toBe([$tied[1]->id])
+        ->and($second->inertiaProps('pagination.next'))->toBeNull();
 });
 
 it('sends the old map to the explorer', function (): void {

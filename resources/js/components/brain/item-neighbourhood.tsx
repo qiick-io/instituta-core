@@ -24,6 +24,7 @@ export type NeighbourhoodNeighbour = {
 export type Neighbourhood = {
     areas: string[];
     neighbours: NeighbourhoodNeighbour[];
+    hasMore: boolean;
 };
 
 type Props = {
@@ -165,6 +166,11 @@ export function ItemNeighbourhood({ centre, neighbourhood }: Props) {
                 </svg>
             )}
 
+            {neighbourhood.hasMore ? (
+                <p className="text-sm text-muted-foreground">
+                    {t('brain.reading.moreNeighbours')}
+                </p>
+            ) : null}
             <Link
                 href={graphHref}
                 className="text-sm text-muted-foreground underline-offset-4 hover:underline"

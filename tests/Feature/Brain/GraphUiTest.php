@@ -19,7 +19,10 @@ use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\BrainGraphService;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
@@ -76,7 +79,7 @@ function graphUiSeed(): array
     return compact('user', 'org', 'item', 'neighbour');
 }
 
-it('renders every item of the perimeter and each link once, with link counts', function (): void {
+it('renders a complete small graph with each link once and its link counts', function (): void {
     $seed = graphUiSeed();
     // The same pair linked back is one edge, not two.
     ItemLink::factory()->create([
@@ -96,7 +99,96 @@ it('renders every item of the perimeter and each link once, with link counts', f
             ->where('focus', $seed['item']->stable_key)
             ->has('nodes', 2)
             ->has('edges', 1)
+            ->where('hasTruncatedNodes', false)
+            ->where('hasTruncatedEdges', false)
             ->where('nodes', fn ($nodes): bool => collect($nodes)->every(fn (array $node): bool => $node['degree'] === 1)));
+});
+
+it('pages visible nodes, keeps focus reachable and applies search before the cap', function (): void {
+    $seed = graphUiSeed();
+    $last = Item::factory()->create([
+        'id' => 'ffffffff-ffff-7fff-bfff-ffffffffffff',
+        'organisation_id' => $seed['org']->id,
+        'source_id' => $seed['item']->source_id,
+        'area' => 'decisions',
+        'path' => 'decisions/far.md',
+        'title' => 'Far 100% decision',
+    ]);
+    Item::factory()->count(BrainGraphService::NODE_PAGE_SIZE - 2)
+        ->sequence(fn (Sequence $sequence): array => ['path' => "notes/filler-{$sequence->index}.md"])
+        ->create(['organisation_id' => $seed['org']->id, 'source_id' => $seed['item']->source_id]);
+    $looseAsset = Item::factory()->create([
+        'organisation_id' => $seed['org']->id,
+        'source_id' => $seed['item']->source_id,
+        'path' => 'loose.PNG',
+        'type' => 'image',
+    ]);
+    ItemLink::factory()->create([
+        'from_item_id' => $looseAsset->id,
+        'to_item_id' => $seed['item']->id,
+        'organisation_id' => $seed['org']->id,
+        'target' => $seed['item']->stable_key,
+        'relation' => 'related',
+    ]);
+
+    $this->actingAs($seed['user']);
+    $first = $this->get(route('graph'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->has('nodes', BrainGraphService::NODE_PAGE_SIZE)
+            ->where('hasTruncatedNodes', true)->where('pagination.previous', null));
+    $firstIds = array_column($first->inertiaProps('nodes'), 'id');
+    expect($firstIds)->not->toContain($last->id);
+
+    $second = $this->get((string) $first->inertiaProps('pagination.next'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->has('nodes', 2)
+            ->where('hasTruncatedNodes', true)->where('pagination.next', null));
+    $secondIds = array_column($second->inertiaProps('nodes'), 'id');
+    expect(array_intersect($firstIds, $secondIds))->toBe([])
+        ->and([...$firstIds, ...$secondIds])->toContain($last->id, $looseAsset->id);
+
+    $this->get(route('graph', ['focus' => $last->stable_key, 'to' => $seed['item']->stable_key]))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('nodes', fn ($nodes): bool => in_array($last->id, array_column($nodes->all(), 'id'), true)));
+
+    $this->get(route('graph', ['search' => '100%', 'area' => 'decisions']))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('nodes', 1)->where('nodes.0.id', $last->id)->where('hasTruncatedNodes', false));
+
+    ItemLink::query()->where('from_item_id', $looseAsset->id)->delete();
+    $this->get(route('graph', ['search' => 'loose']))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->has('nodes', 0)->where('hasTruncatedNodes', false));
+});
+
+it('caps distinct visible links and prioritises links to the focused item', function (): void {
+    $seed = graphUiSeed();
+    $items = Item::factory()->count(46)->sequence(fn (Sequence $sequence): array => ['path' => "notes/dense-{$sequence->index}.md"])
+        ->create(['organisation_id' => $seed['org']->id, 'source_id' => $seed['item']->source_id]);
+    $items->push($seed['item']);
+    $links = [];
+    foreach ($items as $index => $from) {
+        foreach ($items->slice($index + 1) as $to) {
+            $links[] = [
+                'id' => (string) Str::uuid7(),
+                'from_item_id' => $from->id,
+                'to_item_id' => $to->id,
+                'organisation_id' => $seed['org']->id,
+                'target' => $to->stable_key,
+                'relation' => 'related',
+            ];
+        }
+    }
+
+    foreach (array_chunk($links, 100) as $batch) {
+        ItemLink::query()->insert($batch);
+    }
+
+    $response = $this->actingAs($seed['user'])
+        ->get(route('graph', ['focus' => $seed['item']->stable_key]))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('hasTruncatedNodes', false)->where('hasTruncatedEdges', true)
+        ->has('edges', BrainGraphService::EDGE_LIMIT));
+    $edges = collect($response->inertiaProps('edges'));
+    expect($edges->filter(fn (array $edge): bool => in_array($seed['item']->id, $edge, true)))->toHaveCount(47)
+        ->and($edges->unique(fn (array $edge): string => implode(',', $edge)))->toHaveCount(BrainGraphService::EDGE_LIMIT);
 });
 
 it('requires authentication for the graph', function (): void {
