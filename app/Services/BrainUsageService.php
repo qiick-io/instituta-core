@@ -9,7 +9,6 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Models\Company;
 use App\Models\Product;
 use App\Services\Authorization\BrainPerimeterQueryService;
-use App\Services\Authorization\BrainResourceRegistryService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -75,8 +74,7 @@ final readonly class BrainUsageService
     public function visibleLevels(PerimeterData $perimeter): array
     {
         // Asked of the live grants, because the perimeter's own maximum is only the credential's ceiling.
-        return $perimeter->isLimited() ? [] : array_values(array_filter(VisibilityEnum::cases(), fn (VisibilityEnum $level): bool => $this->perimeters
-            ->allowsLocation($perimeter, BrainResourceRegistryService::READ, null, '', $level)));
+        return $perimeter->isLimited() ? [] : $this->perimeters->readableVisibilityLevels($perimeter);
     }
 
     /**
