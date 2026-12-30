@@ -195,6 +195,9 @@ final readonly class AgentLessonRecallService
         $frequencies = array_count_values(array_merge(...array_column($triggers, 'terms')));
         $corpusSize = count($triggers);
         $weights = array_map(static fn (int $frequency): float => 1.0 + log(($corpusSize + 1) / ($frequency + 1)), $frequencies);
+        /** @var list<array{statement: string}> $rules */
+        $rules = $pack['rules'];
+        $statements = array_column($rules, 'statement');
         $ranked = [];
         foreach ($triggers as ['lesson' => $lesson, 'item' => $item, 'terms' => $trigger, 'words' => $triggerWords]) {
             $input = $recall->focus === null ? $taskTerms : $focusTerms;
@@ -203,8 +206,9 @@ final readonly class AgentLessonRecallService
             $triggerWeight = self::termWeight($trigger, $weights);
             $threshold = $recall->focus === null ? self::MIN_TASK_COVERAGE : self::MIN_FOCUS_COVERAGE;
             $hasSingleFocusMatch = $recall->focus !== null && count($input) === 1 && $matched !== [];
-            if ($hasSingleFocusMatch || (count($matched) >= self::MIN_MATCHED_TERMS
-                && $matchedWeight >= min($triggerWeight, self::termWeight($input, $weights)) * $threshold)) {
+            if (($hasSingleFocusMatch || (count($matched) >= self::MIN_MATCHED_TERMS
+                && $matchedWeight >= min($triggerWeight, self::termWeight($input, $weights)) * $threshold))
+                && ! $this->isCoveredByRule($lesson->takeaway, $statements)) {
                 // A broad task can break a tie between relevant focuses, but cannot supply a missing focus match.
                 $focusContext = count(array_intersect($triggerWords, $focusWords, $generic));
                 $specificity = $recall->focus !== null && count($focusTerms) > 1 ? $matchedWeight / $triggerWeight : 0.0;
@@ -214,13 +218,11 @@ final readonly class AgentLessonRecallService
         }
         usort($ranked, static fn (array $left, array $right): int => ($right['score'] <=> $left['score']) ?: strcmp($left['lesson']->id, $right['lesson']->id));
 
-        /** @var list<array{statement: string}> $rules */
-        $rules = $pack['rules'];
-        $statements = array_column($rules, 'statement');
+        $safeIds = $this->lessons->safeRecallIds(array_column($ranked, 'lesson'));
         $selected = [];
         $hasMatch = false;
         foreach ($ranked as ['lesson' => $lesson, 'item' => $item, 'score' => $score]) {
-            if ($this->isCoveredByRule($lesson->takeaway, $statements) || ! $this->lessons->isSafeForRecall($lesson)) {
+            if (! isset($safeIds[$lesson->id])) {
                 continue;
             }
 

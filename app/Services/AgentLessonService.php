@@ -174,20 +174,33 @@ final readonly class AgentLessonService
     /** Apply current screening to prose approved on an earlier version. */
     public function isSafeForRecall(AgentLesson $lesson): bool
     {
-        $fields = [$lesson->situation, $lesson->what_happened, $lesson->takeaway];
-        try {
-            foreach ($fields as $field) {
-                if (AgentLessonData::plainText($field) !== $field) {
-                    return false;
+        return isset($this->safeRecallIds([$lesson])[$lesson->id]);
+    }
+
+    /**
+     * Screen candidates from one read snapshot together. Delivery still rechecks the live denylist.
+     *
+     * @param  list<AgentLesson>  $lessons
+     * @return array<string, true>
+     */
+    public function safeRecallIds(array $lessons): array
+    {
+        $textById = [];
+        foreach ($lessons as $lesson) {
+            $fields = [$lesson->situation, $lesson->what_happened, $lesson->takeaway];
+            try {
+                foreach ($fields as $field) {
+                    if (AgentLessonData::plainText($field) !== $field) {
+                        continue 2;
+                    }
                 }
+            } catch (ContractException) {
+                continue;
             }
-            $this->screening->assertSafe($fields);
-            $this->screening->assertNoInlineCredentials($fields);
-        } catch (ContractException) {
-            return false;
+            $textById[$lesson->id] = $fields;
         }
 
-        return true;
+        return array_map(static fn (): true => true, array_diff_key($textById, $this->screening->shortTextRefusals($textById)));
     }
 
     /**

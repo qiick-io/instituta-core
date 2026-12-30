@@ -645,13 +645,21 @@ it('delivers up to three relevant lessons from the same submitter and issuer', f
     $third = approveLessonForRecall(['situation' => 'CI lint found fixture indentation after renaming a class.']);
     $fourth = approveLessonForRecall(['situation' => 'CI lint detected invalid spacing around variable declarations.']);
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
-    $call = ['q' => 'Investigate the formatter mismatch', 'lesson_focus' => 'CI lint', 'budget' => 8000];
+    $session = lessonContext(['q' => 'Inspect the repository', 'budget' => 8000])
+        ->assertJsonCount(0, 'result.structuredContent.lessons')->json('result.structuredContent.session');
+    $followUp = ['session' => $session, 'lesson_focus' => 'CI lint'];
 
-    $session = lessonContext($call)->assertJsonCount(3, 'result.structuredContent.lessons')
+    DB::enableQueryLog();
+    lessonContext($followUp)->assertJsonCount(3, 'result.structuredContent.lessons')
         ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $first->id)
         ->assertJsonPath('result.structuredContent.lessons.1.lesson_id', $second->id)
-        ->assertJsonPath('result.structuredContent.lessons.2.lesson_id', $third->id)->json('result.structuredContent.session');
-    lessonContext([...$call, 'session' => $session])->assertJsonCount(1, 'result.structuredContent.lessons')
+        ->assertJsonPath('result.structuredContent.lessons.2.lesson_id', $third->id);
+    $denylistReads = collect(DB::getQueryLog())->filter(static fn (array $query): bool => in_array(SettingsRepositoryService::INGEST_DENYLIST, $query['bindings'], true));
+    DB::disableQueryLog();
+    // One snapshot read screens all matches, followed by one fresh read per delivered lesson.
+    expect($denylistReads)->toHaveCount(4);
+
+    lessonContext($followUp)->assertJsonCount(1, 'result.structuredContent.lessons')
         ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $fourth->id);
 });
 

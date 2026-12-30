@@ -233,7 +233,7 @@ final readonly class PrepareReviewDecisionsAction
             }
         }
 
-        $textRefusals = $this->screening->gapTextRefusals($textByGapId);
+        $textRefusals = $this->screening->shortTextRefusals($textByGapId);
         foreach ($decisions as $decision) {
             $gapId = $decision->gapId;
             if ($gapId === null) {

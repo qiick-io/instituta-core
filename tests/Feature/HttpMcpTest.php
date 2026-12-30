@@ -404,6 +404,49 @@ it('uses the credential product for exact reads without a session', function ():
     }
 });
 
+it('bounds MySQL row reads for product-key references in a published vault', function (): void {
+    if (DB::getDriverName() !== 'mysql') {
+        $this->markTestSkipped('The row-read budget measures the MySQL plan.');
+    }
+
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $product = $seed['product'];
+    $items = Item::factory()->for($seed['source'])->count(300)->create([
+        'company_id' => $product->company_id,
+        'product_id' => $product->id,
+        'type' => 'note',
+    ]);
+    $target = $items->firstOrFail();
+    $section = ItemSection::factory()->for($target)->create();
+    $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
+    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, $items->modelKeys());
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $seed['principal'],
+        name: 'product reader',
+        scopeType: ScopeTypeEnum::Product,
+        scopeId: $product->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
+        expiresAt: now()->addDay(),
+    );
+
+    // Measure database work rather than elapsed time so a slower CI host can use the same budget.
+    $rowReads = static fn (): int => (int) collect(DB::select("SHOW SESSION STATUS LIKE 'Handler_read%'"))->sum('Value');
+    $before = $rowReads();
+    mcpHttpCall($key['plain'], 'tools/call', ['name' => 'instituta_read', 'arguments' => [
+        'sections' => [
+            ['item' => $target->stable_key, 'anchor' => $section->anchor],
+            ['item' => 'missing-note.md', 'anchor' => $section->anchor],
+        ],
+        'as_of' => $vault->label,
+    ]])->assertOk()->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.sections.0.section.id', $target->id)
+        ->assertJsonPath('result.structuredContent.sections.1.error', 'not_found');
+
+    expect($rowReads() - $before)->toBeLessThan(600);
+});
+
 it('offers compact sections and resource views to tool-only clients', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
