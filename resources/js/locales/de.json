@@ -2616,6 +2616,18 @@
             "contextCalls": "Kontextaufrufe",
             "openGaps": "Offene Lücken",
             "openReviews": "Offene Reviews",
+            "agentResponses": {
+                "title": "Geschätzte an Agenten gesendete Token",
+                "help": "Tägliche Schätzwerte pro Aufruf für diesen und den vorherigen Zeitraum. Der Wiederholungsanteil zählt bereits in derselben Sitzung gesendete Verweise. Der Anteil ausgelassener Inhalte zählt zurückgestellte Ergebnisse.",
+                "tool": "MCP-Werkzeug",
+                "calls": "Aufrufe",
+                "p50": "P50 pro Aufruf",
+                "p95": "P95 pro Aufruf",
+                "repeated": "Wiederholungsanteil",
+                "omitted": "Anteil ausgelassener Inhalte",
+                "releases": "Erstmals beobachtete Releases",
+                "marker": "{{date}} · {{release}}"
+            },
             "usageTitle": "Nutzung im Zeitverlauf",
             "usageMetric": "Art des Aufrufs",
             "context": "Kontext",

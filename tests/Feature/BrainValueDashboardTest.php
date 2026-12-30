@@ -483,6 +483,7 @@ it('serves both tabs from the daily totals without reading a call or naming a pe
     ContractCall::factory()->create([
         'principal_id' => $principal->id, 'organisation_id' => $this->organisation->id, 'scope_id' => $this->organisation->id,
         'tool_or_endpoint' => 'instituta_context', 'client_type' => 'claude', 'sections' => [valueItem()->id => ['']],
+        'response_token_estimate' => 42, 'response_has_session' => false, 'response_visibility' => 'internal',
     ]);
     $this->artisan('instituta:roll-up-brain-stats')->assertSuccessful();
     $queries = [];
@@ -494,13 +495,16 @@ it('serves both tabs from the daily totals without reading a call or naming a pe
         ->assertInertia(fn (Assert $page) => $page->where('period', 30)->where('products.0.id', $this->product->id)
             ->loadDeferredProps(function (Assert $deferred) use ($props, $principal): void {
                 $deferred->hasAll($props);
+                if (in_array('agentResponses', $props, true)) {
+                    $deferred->where('agentResponses.days.0.p50_estimated_tokens', 42);
+                }
                 $payload = json_encode(array_intersect_key($deferred->toArray()['props'], array_flip($props)));
                 expect($payload)->not->toContain('Zebrafish', $principal->id);
             }));
 
     expect(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'contract_calls')))->toBe([]);
 })->with([
-    'value' => ['dashboard.value', ['usage', 'gaps', 'reviews', 'lessons', 'lessonImpact']],
+    'value' => ['dashboard.value', ['usage', 'agentResponses', 'gaps', 'reviews', 'lessons', 'lessonImpact']],
     'activity' => ['dashboard.activity', ['activity', 'unused']],
 ]);
 

@@ -19,6 +19,8 @@ use App\Mcp\Support\HttpBrainContext;
 use App\Models\SourcePolicyRequest;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
+use App\Services\IndexedContractService;
+use App\Services\Mcp\McpReadResponseService;
 use App\Services\Mcp\McpSecretArgumentGuardService;
 use App\Services\Mcp\McpSourceManagementService;
 use Closure;
@@ -136,7 +138,13 @@ trait ManagesSourcesTrait
 
             $validated = $validator->validated();
             $respond = function () use ($handle, $actor, $validated, $brain, $shouldCommitWithAudit): ResponseFactory {
-                $response = Response::structured($handle($actor, $validated));
+                $payload = $handle($actor, $validated);
+                if ($this->requiredScope() === ApiKeyScopeEnum::SourcesRead) {
+                    $estimate = IndexedContractService::responseTokens($payload);
+                    $payload[McpReadResponseService::ESTIMATE] = $estimate;
+                    $this->auditDetails[McpReadResponseService::ESTIMATE] = $estimate;
+                }
+                $response = Response::structured($payload);
 
                 // A source update and its audit must commit together.
                 if ($shouldCommitWithAudit) {

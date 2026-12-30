@@ -2669,6 +2669,18 @@
             "contextCalls": "Chiamate di contesto",
             "openGaps": "Lacune aperte",
             "openReviews": "Revisioni aperte",
+            "agentResponses": {
+                "title": "Stima dei token inviati agli agenti",
+                "help": "Stime giornaliere per chiamata per questo periodo e quello precedente. La quota ripetuta conta i riferimenti già inviati nella stessa sessione. La quota omessa conta i risultati rimandati.",
+                "tool": "Strumento MCP",
+                "calls": "Chiamate",
+                "p50": "P50 per chiamata",
+                "p95": "P95 per chiamata",
+                "repeated": "Quota ripetuta",
+                "omitted": "Quota omessa",
+                "releases": "Release osservate per la prima volta",
+                "marker": "{{date}} · {{release}}"
+            },
             "usageTitle": "Utilizzo nel tempo",
             "usageMetric": "Tipo di chiamata",
             "context": "Contesto",

@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Data\BrainCallUsageData;
 use App\Enums\BrainResultKindEnum;
 use App\Enums\OffboardingStatusEnum;
+use App\Services\BrainResponseRollupService;
 use App\Services\BrainUsageTotalsService;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
@@ -41,7 +42,7 @@ final class RollUpBrainUsageAction
     /** The tools of an operation that counts only when it found something. */
     public const string ANSWERED_OPERATION = 'read';
 
-    public function __construct(private readonly BrainUsageTotalsService $totals) {}
+    public function __construct(private readonly BrainUsageTotalsService $totals, private readonly BrainResponseRollupService $responses) {}
 
     /** @return int The number of calls processed. */
     public function execute(): int
@@ -78,8 +79,15 @@ final class RollUpBrainUsageAction
     private function rollUpBatch(string $organisationId): int
     {
         $this->totals->shareOrganisation($organisationId);
-        $ids = DB::table('contract_calls')->where('organisation_id', $organisationId)->whereNull('rolled_up_at')
+        $organisationCalls = DB::table('contract_calls')->where('organisation_id', $organisationId);
+        $ids = (clone $organisationCalls)->whereNull('rolled_up_at')
             ->orderBy('id')->limit(self::BATCH_SIZE)->pluck('id')->all();
+        if (count($ids) < self::BATCH_SIZE) {
+            // A worker on the previous build may have counted usage while leaving response history pending.
+            $ids = [...$ids, ...$organisationCalls->whereNotNull('rolled_up_at')
+                ->whereNull('response_repeated_items')->whereNotNull('response_token_estimate')
+                ->orderBy('id')->limit(self::BATCH_SIZE - count($ids))->pluck('id')->all()];
+        }
         if ($ids === []) {
             return 0;
         }
@@ -97,29 +105,36 @@ final class RollUpBrainUsageAction
             });
         }
 
-        // An overlapping run finds these already counted.
-        $calls = (clone $batch)->whereNull('rolled_up_at')->orderBy('id')->lockForUpdate()
+        // An overlapping run rechecks the markers under the same point locks.
+        $calls = (clone $batch)->orderBy('id')->lockForUpdate()
             ->get(['id', 'called_at', 'tool_or_endpoint', 'organisation_id', 'company_id', 'product_id', 'target_product_id',
-                'client_type', 'activity_type', 'result_kind', 'is_low_relevance', 'top_visibility', 'item_ids', 'sections', 'omitted_item_ids', 'is_task_start']);
+                'client_type', 'activity_type', 'result_kind', 'is_low_relevance', 'top_visibility', 'item_ids', 'sections', 'omitted_item_ids', 'is_task_start',
+                'agent_session_id', 'rolled_up_at', 'response_token_estimate', 'response_omitted_count', 'response_has_session',
+                'response_release', 'response_visibility', 'response_repeated_items']);
 
-        [$callRows, $itemHits] = $this->summarise($calls);
+        $companies = $this->companiesByProduct($calls);
+        $erased = DB::table('offboarding_requests')->where('status', OffboardingStatusEnum::Erased->value)
+            ->whereIn('company_id', [...array_values($companies), ...$calls->pluck('company_id')->filter()->unique()])->pluck('company_id')->flip();
+        $firstKeptDay = BrainUsageTotalsService::firstKeptDay();
+        [$callRows, $itemHits] = $this->summarise($calls->whereNull('rolled_up_at'), $companies, $erased, $firstKeptDay);
         $this->totals->addCalls($callRows);
         $this->totals->addItems($this->itemRows($itemHits));
-        $batch->update(['rolled_up_at' => now()]);
+        foreach ($this->responses->add($calls, $companies, $erased, $firstKeptDay) as $repeatedItems => $callIds) {
+            (clone $batch)->whereIn('id', $callIds)->update(['response_repeated_items' => $repeatedItems]);
+        }
+        $batch->whereNull('rolled_up_at')->update(['rolled_up_at' => now()]);
 
         return count($ids);
     }
 
     /**
      * @param  Collection<int, \stdClass>  $calls
+     * @param  array<string, string>  $companies
+     * @param  Collection<string, int>  $erased
      * @return array{0: list<array<string, int|string|null>>, 1: array<string, array<string, array<string, array<string, int>>>>}
      */
-    private function summarise(Collection $calls): array
+    private function summarise(Collection $calls, array $companies, Collection $erased, string $firstKeptDay): array
     {
-        $companies = $this->companiesByProduct($calls);
-        $erased = DB::table('offboarding_requests')->where('status', OffboardingStatusEnum::Erased->value)
-            ->whereIn('company_id', [...array_values($companies), ...$calls->pluck('company_id')->filter()->unique()])->pluck('company_id')->flip();
-        $firstKeptDay = BrainUsageTotalsService::firstKeptDay();
         $rows = [];
         $items = [];
 

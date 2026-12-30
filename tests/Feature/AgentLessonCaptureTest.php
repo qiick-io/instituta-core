@@ -16,6 +16,7 @@ use App\Brain\Support\MarkdownStructureParser;
 use App\Data\BrainCallUsageData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\QuotaMetricEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseTimeoutException;
@@ -36,6 +37,7 @@ use App\Models\VaultVersion;
 use App\Services\AgentLessonService;
 use App\Services\PersonalDataExportService;
 use App\Services\ProductPolicyScopeService;
+use App\Services\QuotaEnforcementService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
 use App\Services\SourceRegistryService;
@@ -736,6 +738,22 @@ it('keeps plausible approved advice in the evidence quote without changing gover
     $this->assertDatabaseCount('proposals', 1);
     $this->assertDatabaseCount('item_revisions', 2);
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
+    $audit = ContractCall::query()->where('agent_session_id', $pack['session'])->sole();
+    expect((int) $audit->getAttribute('response_token_estimate'))->toBe($pack['response_token_estimate']);
+});
+
+it('rolls back lesson delivery if the completed MCP answer exceeds call quota', function (): void {
+    approveLessonForRecall([]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    app(QuotaEnforcementService::class)->setLimit(ScopeTypeEnum::Organisation, $this->organisation->id, QuotaMetricEnum::ContractCalls, 1);
+    $session = lessonContext(['q' => 'Review the ticket'])->assertJsonPath('result.structuredContent.lessons', [])
+        ->json('result.structuredContent.session');
+
+    lessonContext(['session' => $session, 'lesson_focus' => 'Drafting a return reply from the product help article'])
+        ->assertJsonPath('result.isError', true);
+
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+    expect(ContractCall::query()->where('agent_session_id', $session)->count())->toBe(1);
 });
 
 it('keeps the context and existing session when a lesson delivery cannot be recorded', function (): void {

@@ -146,30 +146,92 @@ it('records what context, search and read returned without storing any text', fu
         ->assertOk()->assertJsonPath('result.isError', false);
 
     $question = 'refund requests window zebrafish';
-    $session = $call('instituta_context', ['q' => $question, 'product_id' => $this->product->id])->json('result.structuredContent.session');
-    $call('instituta_context', ['q' => $question, 'session' => $session]);
-    $call('instituta_search', ['q' => $question, 'session' => $session]);
-    $call('instituta_read', ['id' => $item->id, 'anchor' => $section->anchor, 'session' => $session]);
-    $call('instituta_read', ['id' => $item->id]);
-    $call('instituta_read', ['sections' => [['item' => $item->id, 'anchor' => 'caller-text'], ['item' => $item->id, 'anchor' => $section->anchor]]]);
-    $call('instituta_read', ['id' => $item->id, 'anchor' => 'caller-text']);
+    $start = $call('instituta_context', ['q' => $question, 'product_id' => $this->product->id]);
+    $session = $start->json('result.structuredContent.session');
+    $responses = [
+        $start,
+        $call('instituta_context', ['q' => $question, 'session' => $session]),
+        $call('instituta_search', ['q' => $question, 'session' => $session]),
+        $call('instituta_read', ['id' => $item->id, 'anchor' => $section->anchor, 'session' => $session]),
+        $call('instituta_read', ['id' => $item->id]),
+        $call('instituta_read', ['sections' => [['item' => $item->id, 'anchor' => 'caller-text'], ['item' => $item->id, 'anchor' => $section->anchor]]]),
+        $call('instituta_read', ['id' => $item->id, 'anchor' => 'caller-text']),
+        $call('instituta_changes', ['since' => '2026-12-20T00:00:00Z']),
+    ];
 
     $served = [$item->id => [BrainCallUsageData::sectionKey($item->id, 'refund-window')]];
     $rows = ContractCall::query()->orderBy('id')->get();
-    expect($rows)->toHaveCount(7)
-        ->and($rows->pluck('client_type')->unique()->all())->toBe([BrainClientTypeEnum::Claude])
-        ->and($rows->pluck('agent_session_id')->all())->toBe([$session, $session, $session, $session, null, null, null])
-        ->and($rows->pluck('is_task_start')->all())->toBe([true, false, false, false, false, false, false])
-        ->and($rows->pluck('sections')->all())->toBe([$served, $served, $served, $served, [$item->id => ['']], $served, null])
+    expect($rows)->toHaveCount(8)
+        ->and($rows->pluck('client_type')->unique()->values()->all())->toBe([BrainClientTypeEnum::Claude, null])
+        ->and($rows->pluck('agent_session_id')->all())->toBe([$session, $session, $session, $session, null, null, null, null])
+        ->and($rows->pluck('is_task_start')->all())->toBe([true, false, false, false, false, false, false, false])
+        ->and($rows->pluck('sections')->all())->toBe([$served, $served, $served, $served, [$item->id => ['']], $served, null, null])
         ->and($rows[0]->target_product_id)->toBe($this->product->id)
         ->and($rows[0]->result_kind)->toBeIn([BrainResultKindEnum::Governing, BrainResultKindEnum::Evidence])
         ->and($rows[0]->top_visibility)->toBe(VisibilityEnum::Internal)
         ->and($rows[2]->result_kind)->toBeNull();
 
+    foreach ($responses as $index => $response) {
+        $estimate = $response->json('result.structuredContent.response_token_estimate');
+        expect($estimate)->toBeInt()->toBeGreaterThan(0)
+            ->and((int) $rows[$index]->getAttribute('response_token_estimate'))->toBe($estimate)
+            ->and($rows[$index]->getAttribute('response_omitted_count'))->toBe($response->json('result.structuredContent.omitted_count'));
+    }
+
     $stored = json_encode($rows->map->getAttributes());
     foreach (['zebrafish', 'Jane', 'thirty days', 'Refund', 'refund-window', 'caller-text'] as $text) {
         expect($stored)->not->toContain($text);
     }
+});
+
+it('retains per-tool response percentiles, repeated references and release markers in daily history', function (): void {
+    $session = AgentSession::factory()->create();
+    $item = usageItem();
+    $scope = ['target_product_id' => $this->product->id, 'response_visibility' => 'internal'];
+    $record = fn (array $attributes) => usageCall([...$scope, ...$attributes]);
+    $record([
+        'called_at' => now()->subDay(), 'tool_or_endpoint' => 'instituta_context',
+        'response_release' => '1.0.0', 'response_token_estimate' => 80,
+        'agent_session_id' => $session->id, 'response_has_session' => true, 'item_ids' => [$item->id],
+        // An older worker can mark ordinary usage before a current worker counts the response.
+        'rolled_up_at' => now(),
+    ]);
+    expect(rollUpUsage())->toBe(1);
+
+    $repeated = $record([
+        'tool_or_endpoint' => 'instituta_get_section', 'response_release' => '1.0.1',
+        'response_token_estimate' => 20, 'response_omitted_count' => 1,
+        'agent_session_id' => $session->id, 'response_has_session' => true, 'item_ids' => [$item->id],
+    ]);
+    $record([
+        'tool_or_endpoint' => 'instituta_get', 'response_release' => '1.0.1',
+        'response_token_estimate' => 70, 'response_omitted_count' => 0, 'response_has_session' => false, 'item_ids' => [$item->id],
+    ]);
+    $record(['tool_or_endpoint' => 'instituta_get', 'token_estimate' => 1000]);
+    $record([
+        'tool_or_endpoint' => 'instituta_get', 'response_release' => 'private',
+        'response_token_estimate' => 900, 'response_has_session' => false, 'response_visibility' => 'restricted',
+    ]);
+    expect(rollUpUsage())->toBe(4)->and(rollUpUsage())->toBe(0);
+    expect((int) $repeated->fresh()->getAttribute('response_repeated_items'))->toBe(1);
+    $session->delete();
+
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Owner);
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $principal, name: 'Usage fixture', scopeType: ScopeTypeEnum::Product, scopeId: $this->product->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, scopes: [ApiKeyScopeEnum::BrainRead->value],
+    )['plain'];
+    $stats = $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => [
+        'name' => 'instituta_stats', 'arguments' => ['view' => 'usage', 'period_days' => 7, 'product_id' => $this->product->id],
+    ]], ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.$key])
+        ->assertOk()->assertJsonPath('result.isError', false);
+
+    $stats->assertJsonPath('result.structuredContent.agent_responses.days.1', [
+        'day' => '2026-12-22', 'tool' => 'instituta_read', 'calls' => 2,
+        'p50_estimated_tokens' => 20, 'p95_estimated_tokens' => 70, 'repeated_share' => 100, 'omitted_share' => 33.3,
+    ])->assertJsonPath('result.structuredContent.agent_responses.release_markers', [
+        ['day' => '2026-12-21', 'release' => '1.0.0'], ['day' => '2026-12-22', 'release' => '1.0.1'],
+    ]);
 });
 
 it('marks a context call as empty and keeps relevance unmeasured when nothing matches', function (): void {

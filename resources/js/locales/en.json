@@ -2616,6 +2616,18 @@
             "contextCalls": "Context calls",
             "openGaps": "Open gaps",
             "openReviews": "Open reviews",
+            "agentResponses": {
+                "title": "Estimated tokens sent to agents",
+                "help": "Daily estimates per call for this period and the previous one. Repeated counts item references already sent in the same session. Omitted counts candidates deferred from the response.",
+                "tool": "MCP tool",
+                "calls": "Calls",
+                "p50": "P50 per call",
+                "p95": "P95 per call",
+                "repeated": "Repeated share",
+                "omitted": "Omitted share",
+                "releases": "Releases first observed",
+                "marker": "{{date}} · {{release}}"
+            },
             "usageTitle": "Usage over time",
             "usageMetric": "Kind of call",
             "context": "Context",

@@ -14,6 +14,10 @@ import {
     BrainStatsPage,
     StatsFallback,
 } from '@/components/dashboard/brain-stats-page';
+import {
+    type AgentResponses,
+    ValueAgentResponses,
+} from '@/components/dashboard/value-agent-responses';
 import { ValueLessonImpact } from '@/components/dashboard/value-lesson-impact';
 import {
     ValueGaps,
@@ -29,6 +33,7 @@ import proposalRoutes from '@/routes/review/proposals';
 
 type ValueMetrics = {
     usage: UsageMetrics | null;
+    agentResponses: AgentResponses | null;
     gaps: GapMetrics | null;
     reviews: ReviewMetrics | null;
     lessons: LessonMetrics;
@@ -51,6 +56,7 @@ export default function DashboardValue(props: ValueProps) {
                 <Deferred
                     data={[
                         'usage',
+                        'agentResponses',
                         'gaps',
                         'reviews',
                         'lessons',
@@ -68,6 +74,9 @@ export default function DashboardValue(props: ValueProps) {
                             <ValueLessonImpact impact={props.lessonImpact} />
                         ) : null}
                         <ValueUsage usage={props.usage ?? null} />
+                        <ValueAgentResponses
+                            responses={props.agentResponses ?? null}
+                        />
                         {props.gaps ? <ValueGaps gaps={props.gaps} /> : null}
                         <ValueLessons lessons={props.lessons ?? []} />
                         {props.reviews ? (
