@@ -78,7 +78,7 @@ final readonly class ReviewDecisionSetService
     {
         // A locking read counts the set another key stored while this call waited for the organisation.
         $waiting = ReviewDecisionSet::query()->useWritePdo()->where('organisation_id', $organisationId)->where('user_id', $userId)
-            ->where('state', ReviewDecisionSetStateEnum::Waiting)->where('expires_at', '>', now())->orderBy('expires_at')->lockForUpdate()->get(['id', 'expires_at']);
+            ->whereIn('state', [ReviewDecisionSetStateEnum::Preparing, ReviewDecisionSetStateEnum::Waiting])->where('expires_at', '>', now())->orderBy('expires_at')->lockForUpdate()->get(['id', 'expires_at']);
         $first = $waiting->first();
 
         if ($first !== null && $waiting->count() >= self::MAX_WAITING_SETS) {
@@ -303,7 +303,7 @@ final readonly class ReviewDecisionSetService
     /**
      * The entries that cannot be in this set, with the reason.
      *
-     * @param  non-empty-list<ReviewDecisionData>  $decisions
+     * @param  list<ReviewDecisionData>  $decisions
      * @param  array<string, Candidate>  $candidates
      * @return list<array{proposal_id: string|null, gap_id: string|null, reason: string}>
      */
@@ -392,7 +392,24 @@ final readonly class ReviewDecisionSetService
             default => null,
         };
 
-        $rows = $live !== [] ? array_map($this->liveRow(...), $live) : $this->storedRows($set, $hasAccess ? $perimeter : null);
+        $recipients = [];
+        $rows = $live !== [] ? array_map(function (array $candidate) use (&$recipients): array {
+            $gap = $candidate['gap'];
+            $recipient = null;
+            if ($gap !== null && $candidate['entry']->decision === ReviewDecisionEnum::AnswerOnly) {
+                $identity = implode(':', [$gap->reported_by_principal_id, $gap->api_key_id, $gap->scope_type->value, $gap->scope_id]);
+                if (! array_key_exists($identity, $recipients)) {
+                    $audience = app(GapReplyAudienceService::class)->recipient($gap);
+                    $recipients[$identity] = $audience === null ? null : [
+                        ...$audience,
+                        'scope_label' => $this->sessions->labelForScope(ScopeTypeEnum::from($audience['scope_type']), $audience['scope_id']) ?? $audience['scope_type'],
+                    ];
+                }
+                $recipient = $recipients[$identity];
+            }
+
+            return $this->liveRow($candidate, $recipient);
+        }, $live) : $this->storedRows($set, $hasAccess ? $perimeter : null);
 
         return [
             'id' => $set->id,
@@ -446,13 +463,12 @@ final readonly class ReviewDecisionSetService
 
     /**
      * @param  LiveEntry  $live
+     * @param  array{scope_type: string, scope_id: string, visibility: string, role: string, scope_label: string}|null  $recipient
      * @return array<string, mixed>
      */
-    private function liveRow(array $live): array
+    private function liveRow(array $live, ?array $recipient): array
     {
         ['entry' => $entry, 'summary' => $summary, 'gap' => $gap, 'lesson' => $lesson] = $live;
-        $recipient = $gap !== null && $entry->decision === ReviewDecisionEnum::AnswerOnly
-            ? app(GapReplyAudienceService::class)->recipient($gap) : null;
 
         return [
             ...$this->row($entry),
@@ -473,10 +489,7 @@ final readonly class ReviewDecisionSetService
                 'summary' => $this->scan->visible($gap->summary),
                 'question' => $gap->question === null ? null : $this->scan->visible($gap->question),
                 'details' => $entry->payload,
-                'recipient' => $recipient === null ? null : [
-                    ...$recipient,
-                    'scope_label' => $this->sessions->labelForScope(ScopeTypeEnum::from($recipient['scope_type']), $recipient['scope_id']) ?? $recipient['scope_type'],
-                ],
+                'recipient' => $recipient,
             ],
             'label' => $summary['path'] ?? null,
             'change' => $live['change'],
@@ -577,15 +590,22 @@ final readonly class ReviewDecisionSetService
      */
     public function result(ReviewDecisionSet $set, McpReviewActorData $actor): ?array
     {
+        $refused = $set->preparation_refusals ?? [];
+        if ($set->state === ReviewDecisionSetStateEnum::Preparing) {
+            return [...$this->resultHead($set), 'confirm_url' => null, 'entries' => [], 'refused' => $refused];
+        }
+
         $entries = $set->entries()->get();
         $readable = array_fill_keys([
             ...$this->access->visibleEntryIds($actor, array_values($entries->pluck('proposal_id')->filter()->all())),
             ...$this->gaps->visibleIds($actor, array_values($entries->pluck('gap_report_id')->filter()->all()), isOpenOnly: false),
         ], true);
-        $entries = $entries->filter(static fn (ReviewDecisionEntry $entry): bool => isset($readable[$entry->proposal_id ?? $entry->gap_report_id]));
+        $entries = $entries->filter(static fn (ReviewDecisionEntry $entry): bool => isset($readable[$entry->proposal_id ?? $entry->gap_report_id ?? '']));
 
-        return $entries->isEmpty() ? null : [
+        return $entries->isEmpty() && $refused === [] ? null : [
             ...$this->resultHead($set),
+            ...($set->entries_count === 0 ? ['confirm_url' => null] : []),
+            'refused' => $refused,
             'entries' => array_values($entries->map(static fn (ReviewDecisionEntry $entry): array => [
                 'proposal_id' => $entry->proposal_id,
                 'gap_id' => $entry->gap_report_id,

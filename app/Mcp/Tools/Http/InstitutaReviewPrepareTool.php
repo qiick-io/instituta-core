@@ -12,7 +12,6 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\DecisionNotificationEnum;
 use App\Enums\ProposalRiskEnum;
-use App\Enums\ReviewBlockEnum;
 use App\Enums\ReviewDecisionEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use App\Exceptions\ContractException;
@@ -20,11 +19,13 @@ use App\Mcp\Concerns\RunsReviewToolTrait;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Support\GapReviewArgumentsService;
 use App\Mcp\Support\HttpBrainContext;
+use App\Services\GapReviewDecisionService;
 use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpActingCredentialService;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use JsonException;
@@ -41,7 +42,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Collects a person's choices into one set they confirm in Instituta with their second factor (#784). */
 #[Name('instituta_review_prepare')]
-#[Description('Turn the choices a person just made into one decision set. Call it only after the person told you what to approve, reject or dismiss. It decides nothing. Send confirm_url to the person right away, as a link they can open, also when their client already offered to open it: there they check the same list and confirm it once with a passkey, or their password and an authenticator code, within 30 minutes. If notification is queued, their registered phone also gets a notification: tell them to check it and name the reference, and still give the link. Never call the tool again to resend it. Then read the results with instituta_reviews and decision_set_id. If any entry is refused, no set is created and refused says why: tell the person and prepare the rest again if they agree. A high-risk proposal needs a set of its own. Lesson drafts of different products can be in one set: each one is quoted there with its full text and your note. Every entry starts selected, and the person can untick any of them. They answer once for all lessons whether these remove a check or step, and you cannot send that answer. Send removes_check: true for each lesson that does or may remove one, and tell the person: they then answer for that lesson on its own. A set cannot be edited, and a new choice creates a new set. Needs brain-review:write, and the person who created the key must own the scope. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
+#[Description('Turn the choices a person just made into one decision set. Call it only after the person told you what to approve, reject or dismiss. It decides nothing. Send confirm_url to the person right away, as a link they can open, also when their client already offered to open it: there they check the same list and confirm it once with a passkey, or their password and an authenticator code, within 30 minutes. If notification is queued, their registered phone also gets a notification: tell them to check it and name the reference, and still give the link. Never call the tool again to resend it. Then read the results with instituta_reviews and decision_set_id. A large gap set can return preparing. Poll instituta_reviews with decision_set_id until it returns waiting and gives the confirmation link. Tell the person which gap IDs were refused and why. Refused gaps are left out, and a refused proposal prevents the set from being created. A high-risk proposal needs a set of its own. Lesson drafts of different products can be in one set: each one is quoted there with its full text and your note. Every entry starts selected, and the person can untick any of them. They answer once for all lessons whether these remove a check or step, and you cannot send that answer. Send removes_check: true for each lesson that does or may remove one, and tell the person: they then answer for that lesson on its own. A set cannot be edited, and a new choice creates a new set. Needs brain-review:write, and the person who created the key must own the scope. An optional HTTP Idempotency-Key UUID makes a call retryable.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -89,8 +90,8 @@ class InstitutaReviewPrepareTool extends Tool
         ];
 
         return [
-            'decision_set_id' => $schema->string()->nullable()->description('Null when an entry was refused.')->required(),
-            'state' => $schema->string()->enum([...array_column(ReviewDecisionSetStateEnum::cases(), 'value'), null])->nullable()->description('waiting for a new set. A retry returns the current state.')->required(),
+            'decision_set_id' => $schema->string()->nullable()->description('Null when no decision set was created.')->required(),
+            'state' => $schema->string()->enum([...array_column(ReviewDecisionSetStateEnum::cases(), 'value'), null])->nullable()->description('preparing while the worker checks gaps, waiting when the set can be confirmed. A retry returns the current state.')->required(),
             'confirm_url' => $schema->string()->nullable()->description('Send this link to the person right away. Only they can open it, and only they can confirm.')->required(),
             'expires_at' => $schema->string()->nullable()->required(),
             'reference' => $schema->string()->nullable()->description('Four characters the person also sees in the notification and on the page. Null when no set was created.')->required(),
@@ -103,10 +104,7 @@ class InstitutaReviewPrepareTool extends Tool
                 'risk_reasons' => $schema->array()->items($schema->string())->required(),
                 'trust' => $schema->string()->enum(['untrusted'])->required(),
             ]))->required(),
-            'refused' => $schema->array()->items($schema->object([
-                ...$identifiers,
-                'reason' => $schema->string()->enum(ReviewBlockEnum::class)->required(),
-            ]))->required(),
+            'refused' => GapReviewArgumentsService::refusalsSchema($schema)->required(),
         ];
     }
 
@@ -118,9 +116,9 @@ class InstitutaReviewPrepareTool extends Tool
                 $this->credentials->hitLimit('mcp-review-prepare:'.$subject, self::CALLS_PER_MINUTE, 'Too many decision sets.');
             }
 
-            /** @var non-empty-list<ReviewDecisionData> $decisions Validated by argumentRules(). */
-            $decisions = array_map(ReviewDecisionData::fromInput(...), $arguments['decisions']);
-            $this->assertChoices($decisions);
+            /** @var non-empty-list<mixed> $input */
+            $input = $arguments['decisions'];
+            [$decisions, $refused] = $this->choices($input);
 
             $offered = $this->offered($actor);
             $resumed = $offered['idempotency_key'] ?? null;
@@ -129,9 +127,9 @@ class InstitutaReviewPrepareTool extends Tool
 
             $prepared = $this->prepare->execute($actor, $decisions, $idempotency, fn (array $result) => $this->auditCall(
                 $brain, $result['decision_set_id'] === null ? 'refused' : 'ok',
-                array_values(array_filter(array_column($result['entries'], 'gap_id'))),
-                reviewed: ['proposal_ids' => array_values(array_filter(array_column($result['entries'], 'proposal_id'))), 'decision_set_id' => $result['decision_set_id']],
-            ));
+                array_values(array_unique([...array_filter(array_column($decisions, 'gapId')), ...array_column($refused, 'gap_id')])),
+                reviewed: ['proposal_ids' => array_values(array_filter(array_column($decisions, 'proposalId'))), 'decision_set_id' => $result['decision_set_id']],
+            ), $refused);
             if ($opensLinks && $resumed === null && $idempotency !== null && $prepared['state'] === ReviewDecisionSetStateEnum::Waiting->value) {
                 $this->offerLink($actor, $idempotency, $prepared);
             }
@@ -184,19 +182,50 @@ class InstitutaReviewPrepareTool extends Tool
             : throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'The requestState does not belong to this call. Call the tool again without it.');
     }
 
-    /** @param list<ReviewDecisionData> $decisions */
-    private function assertChoices(array $decisions): void
+    /**
+     * Validate one row at a time so wildcard rules do not expand against the whole batch.
+     *
+     * @param  non-empty-list<mixed>  $input
+     * @return array{list<ReviewDecisionData>, list<array{proposal_id: null, gap_id: string, reason: string, message: string}>}
+     */
+    private function choices(#[\SensitiveParameter] array $input): array
     {
-        $ids = array_map(static fn (ReviewDecisionData $decision): string => (string) ($decision->proposalId ?? $decision->gapId), $decisions);
-        if (count(array_unique($ids)) !== count($ids)) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send each proposal or gap once.');
+        $decisions = $refused = $seen = [];
+        $rules = $this->choiceRules();
+        foreach ($input as $choice) {
+            $validator = Validator::make(['choice' => $choice], $rules);
+            $gapId = is_array($choice) && is_string($choice['gap_id'] ?? null) && Str::isUuid($choice['gap_id']) ? strtolower($choice['gap_id']) : null;
+
+            if ($gapId !== null && ($choice['proposal_id'] ?? null) !== null) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send exactly one proposal or gap ID per decision.');
+            }
+
+            $decision = $validator->fails() ? null : ReviewDecisionData::fromInput($validator->validated()['choice']);
+            $id = $gapId ?? $decision?->proposalId;
+            if ($id !== null && isset($seen[$id])) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send each proposal or gap once.');
+            }
+            if ($id !== null) {
+                $seen[$id] = true;
+            }
+
+            if ($decision !== null && ($decision->gapId !== null) === $decision->decision->isForGap()
+                && ($decision->gapId === null ? $decision->gapDetails === null
+                    : $decision->proposalId === null && $decision->reviewVersion === null)) {
+                $decisions[] = $decision;
+
+                continue;
+            }
+
+            $exception = new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Supply a valid decision and the fields for this gap or proposal.');
+            if ($gapId === null) {
+                throw $exception;
+            }
+
+            $refused[] = GapReviewDecisionService::refusal($gapId, $exception);
         }
 
-        foreach ($decisions as $decision) {
-            if (($decision->gapId !== null) !== $decision->decision->isForGap() || ($decision->gapId === null && $decision->gapDetails !== null)) {
-                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send a decision that matches its gap or proposal.');
-            }
-        }
+        return [$decisions, $refused];
     }
 
     protected function requiredScope(): ApiKeyScopeEnum
@@ -213,15 +242,22 @@ class InstitutaReviewPrepareTool extends Tool
     {
         return [
             'decisions' => ['required', 'array', 'list', 'min:1', 'max:'.PrepareReviewDecisionsAction::MAX_GAP_ENTRIES],
-            'decisions.*' => ['required', 'array:proposal_id,gap_id,decision,note,removes_check,review_version,gap_details'],
-            ...GapReviewArgumentsService::rules('decisions.*.'),
-            'decisions.*.proposal_id' => ['required_without:decisions.*.gap_id', 'prohibits:decisions.*.gap_id', 'nullable', 'string', 'uuid'],
-            'decisions.*.gap_id' => ['required_without:decisions.*.proposal_id', 'nullable', 'string', 'uuid'],
-            'decisions.*.decision' => ['required', 'string', Rule::enum(ReviewDecisionEnum::class)],
-            'decisions.*.note' => ['nullable', 'string', 'max:'.self::MAX_NOTE_CHARACTERS, self::VISIBLE_TEXT],
+        ];
+    }
+
+    /** @return array<string, list<mixed>> */
+    private function choiceRules(): array
+    {
+        return [
+            'choice' => ['required', 'array:proposal_id,gap_id,decision,note,removes_check,review_version,gap_details'],
+            ...GapReviewArgumentsService::rules('choice.'),
+            'choice.proposal_id' => ['required_without:choice.gap_id', 'prohibits:choice.gap_id', 'nullable', 'string', 'uuid'],
+            'choice.gap_id' => ['required_without:choice.proposal_id', 'nullable', 'string', 'uuid'],
+            'choice.decision' => ['required', 'string', Rule::enum(ReviewDecisionEnum::class)],
+            'choice.note' => ['nullable', 'string', 'max:'.self::MAX_NOTE_CHARACTERS, self::VISIBLE_TEXT],
             // Only a warning can be sent. Whether a lesson keeps every check is for the person to say.
-            'decisions.*.review_version' => ['nullable', 'string', 'regex:/\A[0-9a-f]{64}\z/'],
-            'decisions.*.removes_check' => ['nullable', 'boolean:strict', Rule::in([true])],
+            'choice.review_version' => ['nullable', 'string', 'regex:/\A[0-9a-f]{64}\z/'],
+            'choice.removes_check' => ['nullable', 'boolean:strict', Rule::in([true])],
         ];
     }
 }

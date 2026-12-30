@@ -41,16 +41,8 @@ final readonly class GapReviewDecisionService
     /** @param array<string, mixed>|null $details */
     public function assertUsable(McpReviewActorData $actor, GapReport $gap, ReviewDecisionEnum $decision, ?array $details): void
     {
-        $fields = match ($decision) {
-            ReviewDecisionEnum::Archive => ($details['reason'] ?? null) === 'duplicate' ? ['reason', 'duplicate_of'] : ['reason'],
-            ReviewDecisionEnum::AnswerOnly => isset($details['citations']) ? ['answer', 'citations'] : ['answer'],
-            ReviewDecisionEnum::LinkedPr => ['source_id', 'pr_url'],
-            default => [],
-        };
+        $this->assertInput($decision, $details);
         $details ??= [];
-        if (count($fields) !== count($details) || array_diff($fields, array_keys($details)) !== []) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Supply the fields required by the gap decision.');
-        }
 
         if ($decision === ReviewDecisionEnum::Archive) {
             if (! in_array($details['reason'], self::ARCHIVE_REASONS, true)) {
@@ -79,6 +71,31 @@ final readonly class GapReviewDecisionService
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Use a pull request URL from a readable GitHub source connected to this gap.');
             }
         }
+    }
+
+    /**
+     * Check the decision's own fields before keeping its payload for validation.
+     *
+     * @param  array<string, mixed>|null  $details
+     */
+    public function assertInput(ReviewDecisionEnum $decision, ?array $details): void
+    {
+        $fields = match ($decision) {
+            ReviewDecisionEnum::Archive => ($details['reason'] ?? null) === 'duplicate' ? ['reason', 'duplicate_of'] : ['reason'],
+            ReviewDecisionEnum::AnswerOnly => isset($details['citations']) ? ['answer', 'citations'] : ['answer'],
+            ReviewDecisionEnum::LinkedPr => ['source_id', 'pr_url'],
+            default => [],
+        };
+        $details ??= [];
+        if (count($fields) !== count($details) || array_diff($fields, array_keys($details)) !== []) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Supply the fields required by the gap decision.');
+        }
+    }
+
+    /** @return array{proposal_id: null, gap_id: string, reason: string, message: string} */
+    public static function refusal(string $gapId, ContractException $exception): array
+    {
+        return ['proposal_id' => null, 'gap_id' => $gapId, 'reason' => $exception->errorCode->value, 'message' => $exception->getMessage()];
     }
 
     /** A related item names its source. Without a related item the source must belong to the gap's own scope. */

@@ -30,6 +30,8 @@ use Illuminate\Support\Carbon;
  * @property bool $is_prepared_in_browser Selected by the person under Review, so there is no key.
  * @property ReviewDecisionPurposeEnum $purpose
  * @property ReviewDecisionSetStateEnum $state
+ * @property int|null $preparation_position The last checked gap position.
+ * @property list<array{proposal_id: null, gap_id: string, reason: string, message: string}>|null $preparation_refusals
  * @property int $entries_count
  * @property string|null $idempotency_key
  * @property string|null $idempotency_fingerprint
@@ -39,7 +41,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Hidden(['confirmation'])]
+#[Hidden(['confirmation', 'preparation_refusals'])]
 final class ReviewDecisionSet extends Model
 {
     use HasUuids, MassPrunable;
@@ -66,6 +68,7 @@ final class ReviewDecisionSet extends Model
             'expires_at' => 'datetime',
             'confirmed_at' => 'datetime',
             'confirmation' => 'encrypted:array',
+            'preparation_refusals' => 'array',
         ];
     }
 
@@ -89,7 +92,7 @@ final class ReviewDecisionSet extends Model
 
     public function currentState(): ReviewDecisionSetStateEnum
     {
-        return $this->state === ReviewDecisionSetStateEnum::Waiting && $this->expires_at->isPast()
+        return in_array($this->state, [ReviewDecisionSetStateEnum::Waiting, ReviewDecisionSetStateEnum::Preparing], true) && $this->expires_at->isPast()
             ? ReviewDecisionSetStateEnum::Expired
             : $this->state;
     }

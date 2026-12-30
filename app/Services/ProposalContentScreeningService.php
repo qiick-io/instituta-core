@@ -48,25 +48,60 @@ final readonly class ProposalContentScreeningService
             });
         }
 
+        $tokens = $this->denylistTokens();
+        foreach ($fields as $text) {
+            if ($text !== null) {
+                $this->assertAllowedText($text, $tokens);
+            }
+        }
+    }
+
+    /**
+     * Screen each gap payload with one read of the denylist.
+     *
+     * @param  array<string, list<string>>  $textByGapId
+     * @return array<string, ContractException>
+     */
+    public function gapTextRefusals(#[SensitiveParameter] array $textByGapId): array
+    {
+        $tokens = $textByGapId === [] ? [] : $this->denylistTokens();
+        $refused = [];
+        foreach ($textByGapId as $gapId => $fields) {
+            try {
+                foreach ($fields as $text) {
+                    $this->assertAllowedText($text, $tokens);
+                }
+                $this->assertNoInlineCredentials($fields);
+            } catch (ContractException $exception) {
+                $refused[$gapId] = $exception;
+            }
+        }
+
+        return $refused;
+    }
+
+    /** @return list<string> */
+    private function denylistTokens(): array
+    {
         $tokens = [];
         foreach ($this->denylist->tokens() as $token) {
             $tokens[] = mb_strtolower($token, 'UTF-8');
             $tokens[] = mb_strtolower($this->normalise($token), 'UTF-8');
         }
 
+        return $tokens;
+    }
+
+    /** @param list<string> $tokens */
+    private function assertAllowedText(#[SensitiveParameter] string $text, array $tokens): void
+    {
         try {
-            foreach ($fields as $text) {
-                if ($text === null) {
-                    continue;
+            foreach ($this->spellings($text) as $spelling) {
+                if ($this->scanner->skipReasonForContent($spelling) !== null) {
+                    throw $this->unsafeContent();
                 }
 
-                foreach ($this->spellings($text) as $spelling) {
-                    if ($this->scanner->skipReasonForContent($spelling) !== null) {
-                        throw $this->unsafeContent();
-                    }
-
-                    $this->denylistScanner->assertAllowed($tokens, [mb_strtolower($spelling, 'UTF-8')]);
-                }
+                $this->denylistScanner->assertAllowed($tokens, [mb_strtolower($spelling, 'UTF-8')]);
             }
         } catch (DenylistHitException) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The proposal contains content blocked by the ingest denylist.');

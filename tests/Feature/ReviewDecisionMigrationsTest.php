@@ -61,6 +61,20 @@ function interruptReviewDecisionMigration(Migration $migration, ?string $table =
     expect(fn () => $migration->up())->toThrow(RuntimeException::class, 'Stopped after the first ALTER.');
 }
 
+it('rolls back and resumes the review preparation migration without touching a waiting set', function (): void {
+    $migration = require database_path('migrations/2026_12_30_100000_add_preparation_to_review_decision_sets.php');
+    $migration->down();
+    interruptReviewDecisionMigration($migration, 'review_decision_sets');
+
+    expect(Schema::hasColumn('review_decision_sets', 'preparation_position'))->toBeTrue()
+        ->and(Schema::hasColumn('review_decision_sets', 'preparation_refusals'))->toBeFalse();
+
+    $migration->up();
+    expect(Schema::hasColumn('review_decision_sets', 'preparation_refusals'))->toBeTrue()
+        ->and($this->set->fresh()->isWaiting())->toBeTrue()
+        ->and($this->set->entries()->sole()->id)->toBe($this->entry->id);
+});
+
 it('resumes the confirmation migration after the column was added', function (): void {
     $migration = require database_path('migrations/2026_12_29_120000_add_confirmation_to_review_decision_sets.php');
     $migration->down();
