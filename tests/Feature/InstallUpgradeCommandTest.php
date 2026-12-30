@@ -160,6 +160,7 @@ it('uses the shared fleet password check for the owner', function (): void {
 });
 
 it('refuses a second concurrent upgrade on the same installation', function (): void {
+    useSharedUpgradeInstallationStorage();
     Process::fake();
 
     $lock = new UpgradeInstallationLockService;
@@ -175,6 +176,7 @@ it('refuses a second concurrent upgrade on the same installation', function (): 
 });
 
 it('refuses a second upgrade when the cache prefix differs from an in-flight run', function (): void {
+    useSharedUpgradeInstallationStorage();
     Process::fake();
 
     config(['cache.prefix' => 'stale-config-prefix-']);

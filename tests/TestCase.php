@@ -7,6 +7,7 @@ namespace Tests;
 use App\Services\AppBuildService;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Laravel\Fortify\Features;
@@ -33,6 +34,13 @@ abstract class TestCase extends BaseTestCase
         $application->instance(AppBuildService::class, new AppBuildService(
             dirname($application->getCachedPackagesPath()).'/build.json',
         ));
+
+        $parallelTestToken = $_SERVER['TEST_TOKEN'] ?? $_ENV['TEST_TOKEN'] ?? getenv('TEST_TOKEN');
+        if (is_string($parallelTestToken) && $parallelTestToken !== '') {
+            $parallelStoragePath = $application->basePath('storage/framework/testing/paratest-'.$parallelTestToken);
+            File::ensureDirectoryExists($parallelStoragePath.'/framework/upgrade');
+            $application->useStoragePath($parallelStoragePath);
+        }
 
         return $application;
     }
