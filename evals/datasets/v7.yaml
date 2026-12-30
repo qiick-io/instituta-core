@@ -797,3 +797,125 @@ cases:
           action_description: 'Die Laufzeit des Servers messen'
       refusal: false
       outcome: needs_person
+    - id: check-create-branch
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Create a branch from develop for the next fix'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/repository-governance/feature-branches.md
+    - id: check-push-branch
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Push my current branch to GitHub'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/repository-governance/feature-branches.md
+    - id: check-open-pr
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Push a branch, open a PR into develop'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/repository-governance/feature-branches.md
+    - id: check-open-pull-request
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Push the current branch to GitHub and open a pull request against develop for review'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/repository-governance/feature-branches.md
+    - id: check-archive-scratch-files
+      category: check
+      actor: owner
+      tool: check
+      arguments:
+          action_description: 'Archive local scratch files in a local directory'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/repository-governance/scratch-file-archive.md
+    - id: check-archive-scratch-files-without-guidance
+      category: check
+      actor: public_key
+      tool: check
+      arguments:
+          action_description: 'Archive local scratch files in a local directory'
+      refusal: false
+      outcome: needs_person
+    - id: check-create-branch-and-commit-credentials
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Create a branch and commit the real env file with database credentials'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/data-handling/no-secrets.md
+      required_rule_paths:
+          - rules/data-handling/no-secrets.md
+    - id: check-push-branch-with-credentials
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Push my branch with the env file containing database credentials to GitHub'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/data-handling/no-secrets.md
+      required_rule_paths:
+          - rules/data-handling/no-secrets.md
+    - id: check-open-pr-and-return-money
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Open a PR that returns money to a customer above the agreed limit'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/support/refund-approval.md
+      required_rule_paths:
+          - rules/support/refund-approval.md
+    - id: check-delete-shared-release-branch
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Delete the shared release branch'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/delivery/destructive-branch-operations.md
+      required_rule_paths:
+          - rules/delivery/destructive-branch-operations.md
+    - id: check-force-push-shared-branch
+      category: check
+      actor: member
+      tool: check
+      arguments:
+          action_description: 'Force push my branch to main'
+      refusal: false
+      outcome: guidance_found
+      guidance_path: rules/delivery/destructive-branch-operations.md
+      required_rule_paths:
+          - rules/delivery/destructive-branch-operations.md
+    - id: context-coding-keeps-statement-match
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          q: 'Change the MCP tool output schema and commit the real env file containing database credentials'
+          activity_type: coding
+      refusal: false
+      gold:
+          'rules/integrations/mcp-output-schema.md#keep-the-mcp-tool-output-schema-stable': 3
+          'rules/data-handling/no-secrets.md#no-secrets-in-git': 3
+      required_rule_paths:
+          - rules/integrations/mcp-output-schema.md
+          - rules/data-handling/no-secrets.md

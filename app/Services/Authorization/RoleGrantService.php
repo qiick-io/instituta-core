@@ -33,7 +33,16 @@ class RoleGrantService
      */
     public function grantableRoleNames(User $actor): array
     {
-        return array_values($this->grantableRoles($actor)->pluck('name')->all());
+        return array_values($this->grantableNamedRoles($actor)->pluck('name')->all());
+    }
+
+    /** @return Collection<int, Role> */
+    public function grantableNamedRoles(User $actor): Collection
+    {
+        $roles = $this->visibleRoles($actor);
+
+        // A named assignment resolves the organisation's definition before the global one.
+        return $this->filterGrantableRoles($actor, $roles->unique('name'));
     }
 
     /**
@@ -44,8 +53,22 @@ class RoleGrantService
      */
     public function grantableRoles(User $actor): Collection
     {
-        $roles = Role::query()->visibleTo($actor)->with('permissions:id,name')->orderBy('name')->get();
+        return $this->filterGrantableRoles($actor, $this->visibleRoles($actor));
+    }
 
+    /** @return Collection<int, Role> */
+    private function visibleRoles(User $actor): Collection
+    {
+        return Role::query()->visibleTo($actor)->where('guard_name', 'web')->with('permissions:id,name')
+            ->orderBy('name')->orderByRaw('CASE WHEN organisation_id IS NULL THEN 1 ELSE 0 END')->get();
+    }
+
+    /**
+     * @param  Collection<int, Role>  $roles
+     * @return Collection<int, Role>
+     */
+    private function filterGrantableRoles(User $actor, Collection $roles): Collection
+    {
         if ($this->permissionResolver->isSuperAdmin($actor)) {
             return $roles->values();
         }
@@ -54,11 +77,9 @@ class RoleGrantService
         $heldPermissions = $this->permissionResolver->permissionsFor($actor);
 
         return $roles
-            ->filter(fn (Role $role): bool => match ($role->name) {
-                RoleEnum::SuperAdmin->value => false,
-                RoleEnum::Admin->value => in_array(RoleEnum::Admin->value, $heldRoles, true),
-                default => $role->permissions->every(fn (Permission $permission): bool => in_array($permission->name, $heldPermissions, true)),
-            })
+            ->filter(fn (Role $role): bool => $role->name !== RoleEnum::SuperAdmin->value
+                && ($role->name !== RoleEnum::Admin->value || in_array(RoleEnum::Admin->value, $heldRoles, true))
+                && $role->permissions->every(fn (Permission $permission): bool => in_array($permission->name, $heldPermissions, true)))
             ->values();
     }
 
@@ -123,6 +144,6 @@ class RoleGrantService
             return false;
         }
 
-        return $this->canGrantRoles($actor, $this->permissionResolver->roleNamesFor($target));
+        return array_diff($this->permissionResolver->effectiveRoleIds($target), $this->grantableRoles($actor)->modelKeys()) === [];
     }
 }

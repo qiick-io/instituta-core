@@ -7,6 +7,7 @@ namespace App\Providers;
 use App\Actions\ConfirmTwoFactorAuthenticationAction;
 use App\Actions\DeletePasskeyAction;
 use App\Actions\EndWebPushSubscriptionsAction;
+use App\Actions\NotifyAccountConfirmationChangedAction;
 use App\Enums\WebPushEndReasonEnum;
 use App\Http\Controllers\Settings\SavedRecoveryCodesController;
 use App\Http\Controllers\Settings\TwoFactorSignInController;
@@ -14,7 +15,6 @@ use App\Http\Middleware\ConfirmLegacyIdentityMiddleware;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Http\Middleware\RequireRecentIdentityMiddleware;
 use App\Models\User;
-use App\Notifications\AccountConfirmationChangedNotification;
 use App\Services\StepUp\InstitutaStepUpService;
 use App\Services\StepUp\SessionConfirmationRevocationService;
 use App\Services\StepUp\StepUpActionService;
@@ -76,6 +76,11 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
         $this->app->booted(function (): void {
             $routes = Route::getRoutes();
             $routes->refreshNameLookups();
+
+            // These writes need a verified address to receive the factor-change notice.
+            foreach (['passkey.store', 'two-factor.enable', 'two-factor.confirm'] as $name) {
+                $routes->getByName($name)?->middleware('verified');
+            }
 
             foreach (StepUpActionService::RECENT as $name) {
                 $routes->getByName($name)?->middleware(RequireRecentIdentityMiddleware::class);
@@ -162,7 +167,7 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
             static function (object $event): void {
                 if (isset($event->user) && $event->user instanceof User
                     && ! ($event instanceof PasskeyRegistered && app(Request::class)->routeIs('identity-confirmation.complete-recovered-passkey'))) {
-                    $event->user->notify(new AccountConfirmationChangedNotification);
+                    app(NotifyAccountConfirmationChangedAction::class)->execute($event->user);
                 }
             },
         );
@@ -183,6 +188,12 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
                 };
                 if ($isReset) {
                     app(EndWebPushSubscriptionsAction::class)->execute($event->user, WebPushEndReasonEnum::FactorReset);
+                }
+
+                // Fortify's in-place replacement keeps the confirmation timestamp of an enabled factor.
+                if ($isReset && $event instanceof TwoFactorAuthenticationEnabled && $event->user->hasEnabledTwoFactorAuthentication()
+                    && ! app(Request::class)->routeIs('identity-confirmation.complete-recovered-totp')) {
+                    app(NotifyAccountConfirmationChangedAction::class)->execute($event->user);
                 }
             },
         );
