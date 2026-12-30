@@ -138,6 +138,8 @@ final class IndexedContractService
 
     private const string LOW_RELEVANCE = 'Low relevance. Each result matches at most one query word.';
 
+    private const string SEMANTIC_FALLBACK_MESSAGE = 'Embeddings are disabled on this install; search used keyword mode.';
+
     /** Keep compact supporting clauses before applying the relevance cutoff. */
     private const int CONTEXT_MIN_SECTION_TOKENS = 250;
 
@@ -350,12 +352,17 @@ final class IndexedContractService
                 isLowRelevance: $this->isLowRelevance($modeUsed, $results),
             ));
 
+            $message = $this->searchMessage($modeUsed, $results);
+            if ($mode === HybridSearchService::MODE_SEMANTIC && ! HybridSearchService::isSemanticAvailable()) {
+                $message = ['message' => self::SEMANTIC_FALLBACK_MESSAGE];
+            }
+
             return [
                 'mode' => $modeUsed,
                 'product_id' => $productId,
                 'area' => $area,
                 'results' => $this->publicSearchHits($results),
-                ...$this->searchMessage($modeUsed, $results),
+                ...$message,
                 ...$this->freezeMeta($read->freeze),
             ];
         }, $embeddingTimeoutSeconds);

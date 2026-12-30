@@ -479,7 +479,7 @@ it('evaluates coding recall across products and audiences', function (string $fi
     expect($recalled >= $minimumRecall)->toBeTrue($summary);
     expect($unexpectedExtras)->toBe([], $summary);
 })->with([
-    'original' => ['lesson-recall-coding.yaml', 28, 20],
+    'original' => ['lesson-recall-coding.yaml', 29, 21],
     'independent review' => ['lesson-recall-review.yaml', 40, 28],
 ]);
 

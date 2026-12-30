@@ -77,11 +77,16 @@ beforeEach(function (): void {
     ]);
 });
 
-it('refuses semantic search while embeddings are off', function (): void {
+it('falls back to keyword search on semantic mode while embeddings are off', function (): void {
     config(['ai.embeddings.enabled' => false]);
 
     HttpBrainServer::tool(InstitutaSearchTool::class, ['q' => 'brand colour', 'mode' => 'semantic'])
-        ->assertHasErrors(['Embeddings are disabled on this install.']);
+        ->assertOk()
+        ->assertStructuredContent(function (AssertableJson $json): void {
+            $json->where('mode', 'keyword')
+                ->where('message', 'Embeddings are disabled on this install; search used keyword mode.')
+                ->etc();
+        });
 });
 
 it('finds sections by meaning inside the perimeter and audits the call', function (): void {

@@ -33,7 +33,12 @@ class InstitutaIdentityTool extends Tool
             'principal' => $schema->object()->required(),
             'perimeter' => $schema->object()->required(),
             'scopes' => $schema->array()->items($schema->object())->required(),
-            'sources' => $schema->array()->items($schema->object())->required(),
+            'sources' => $schema->array()->items($schema->object([
+                'id' => $schema->string()->required(),
+                'name' => $schema->string()->required(),
+                'scope_type' => $schema->string()->required(),
+                'scope_name' => $schema->string()->required(),
+            ]))->required(),
             'products' => $schema->array()->items($schema->object([
                 'id' => $schema->string()->required(),
                 'name' => $schema->string()->required(),

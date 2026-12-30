@@ -145,7 +145,7 @@ The local stdio server (`instituta:mcp`) reads a single folder under the local p
 
 ### 3.1 Identity resource / `GET /scopes`
 
-**Returns:** principal, resolved perimeter, visible scopes and a `products` list with `id`, `name` and `slug` for each product the caller can select.
+**Returns:** principal, resolved perimeter, visible scopes, readable `sources` (each with `id`, `name`, `scope_type`, `scope_name`, trust fields and `allows_personal_data`), and a `products` list with `id`, `name` and `slug` for each product the caller can select. Native stores keep the name `Native store`; `scope_name` distinguishes the organisation, company or product they belong to.
 
 A credential scoped to a product always lists that product. A wider credential lists the products in its organisation or client. If folder or area limits apply, it lists a product only when content of that product, or content the product inherits or receives through sharing, is readable. Sharing a source never lets a credential select a product outside its own scope.
 
@@ -159,7 +159,7 @@ The `instituta_identity` tool takes no arguments and returns the same view as `i
 
 ### 3.2.1 `instituta_context` / `GET /context`
 
-For MCP, send the task as `q` or its alias `query`. If both are present, `q` takes precedence.
+For MCP, send the task as `q` or its alias `query`. If both are present, `q` takes precedence. A follow-up that only recalls lessons may send `session` and `lesson_focus` without repeating `q`.
 
 The first call for a task (#224): the context to work from, in one call instead of a round of search, outline and section reads.
 
@@ -268,7 +268,7 @@ A parent-source rule's `product` frontmatter gives it product priority when two 
 
 Keyword search parses punctuation as word boundaries and matches the remaining prefixes after ignoring common English query words and trimming regular English inflections. Rare terms, distinct query-term coverage, nearby terms and relevant headings improve relevance. SQLite combines scoped FTS5 BM25 with query coverage. PostgreSQL and historical reads use inverse document frequency from authorized candidates. Live MySQL search reranks up to 200 authorized indexed sections. The shortlist reserves full word matches first and probes shorter bands for partial matches until it fills. Bounded per-word probes then order partial matches by coverage and rarity among authorized candidates. MySQL rechecks saturated words within the caller's perimeter and discards words whose authorized matches exceed the per-word cap. Completed probes and the original shortlist supply results when the probe budget expires. Reranking reuses precomputed word frequencies for items whose entire section group is on the shortlist, and counts only shortlisted sections for partial groups. Hidden documents contribute neither frequency nor length statistics. Within the selected scope, equivalent mirrors share one result. Search places substantive text before navigational sections and prioritizes active sections within each group. Each hit carries the section's `status` and `superseded_by`, along with its note type, stable key, scope and `authority`.
 
-With embeddings on, `hybrid` merges keyword and semantic hits by reciprocal rank fusion and `semantic` uses meaning alone. With embeddings off, search uses `keyword`. The answer includes the executed `mode`, requested `product_id` and `area`. Hybrid hits also report `match` as `keyword`, `semantic` or `both`. Indexed keyword drivers are PostgreSQL, SQLite FTS5 and MySQL. MariaDB is not supported for search and context until after 1.0: both answer `search_unsupported`. Keyword search and context include a low-relevance message when each result matches at most one distinctive word in a multi-word query across its indexed section text. In that case, context leaves the rule list empty and reports each section's governing or evidence status from its source and lifecycle metadata.
+With embeddings on, `hybrid` merges keyword and semantic hits by reciprocal rank fusion and `semantic` uses meaning alone. With embeddings off, search uses `keyword`. A requested `semantic` mode on MCP or REST therefore returns `mode: keyword` and `message: Embeddings are disabled on this install; search used keyword mode.` instead of an error. Hybrid still degrades to keyword silently. The answer includes the executed `mode`, requested `product_id` and `area`. Hybrid hits also report `match` as `keyword`, `semantic` or `both`. Indexed keyword drivers are PostgreSQL, SQLite FTS5 and MySQL. MariaDB is not supported for search and context until after 1.0: both answer `search_unsupported`. Keyword search and context include a low-relevance message when each result matches at most one distinctive word in a multi-word query across its indexed section text. In that case, context leaves the rule list empty and reports each section's governing or evidence status from its source and lifecycle metadata.
 
 **Returns:** one hit per matching **section** (at most two per item, best first): item id, title, summary, the section's `anchor` and `heading`, a short snippet from that section, score, and a citation whose `section` is the anchor, so the caller opens it with `get_section` directly. An empty result list includes `message: "No relevant results found."` **No full bodies.**
 
@@ -288,7 +288,7 @@ Backed by the sync, which records per item what it created, changed or removed (
 
 **Returns:** section anchors, headings, levels, block types. **No bodies.**
 
-For tool-only MCP clients, call `instituta_read` with `id` and `view: "outline"`. The result wraps the outline as `{outline: …}` and takes the optional `session` or `as_of` selector. A missing or unreadable item returns `outline: null`. Use the returned anchors to read only the sections you need from long items.
+For tool-only MCP clients, call `instituta_read` with `id` and `view: "outline"`. The result wraps the outline as `{outline: …}` and accepts the same optional `session`, `as_of`, `product_id` and `all_products` selectors as other reads. A missing or unreadable item returns `outline: null`. When a product is selected and the outline is present, the answer includes top-level `product_id`. Use the returned anchors to read only the sections you need from long items.
 
 ### 3.5 `instituta_read` / `GET /items/{id}`
 
@@ -883,7 +883,7 @@ HTTP MCP tool errors preserve `isError` and their text and add `result._meta["in
 | `self_accept_refused`, `agent_accept_refused` | 422 | Legacy key decision errors | Use the web review page. |
 | `quota_exceeded` | 429 | A plan quota, or the limit for automatic lesson drafts, is used up | Stop; report it. For a lesson draft, continue the task without it. |
 | `rate_limited` | 429 | Too many requests | Wait and retry. |
-| `embeddings_disabled` | 501 | Semantic search on an install without embeddings | Use `instituta_search` / `GET /search` (keyword). |
+| `embeddings_disabled` | 501 | Similar-item search on an install without embeddings | Use keyword `instituta_search` / `GET /search`; `mode: semantic` there already falls back to keyword. |
 | `search_unsupported` | 501 | Search or context on a database without a keyword search driver. MariaDB has none until after 1.0 | Use list / outline instead. |
 | `database_timeout` | MCP tool error or 503 | The database time limit was reached | Narrow the read or retry later. |
 | `database_unavailable` | 503 | The database connection is temporarily unavailable | Wait for `retry_after_seconds` before retrying a read. |

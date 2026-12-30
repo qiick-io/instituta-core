@@ -61,7 +61,7 @@ final readonly class AgentLessonRecallService
     private const array GENERIC_STEMS = [
         'add', 'after', 'against', 'agent', 'already', 'another', 'apply', 'because', 'before', 'branch', 'change', 'check', 'code',
         'confirm', 'cover', 'data', 'error', 'existing', 'fail', 'file', 'fix', 'head', 'instead',
-        'issue', 'local', 'locally', 'make', 'new', 'old', 'one', 'only', 'package', 'pass', 'product', 'pull', 'push', 'request', 'review',
+        'assertion', 'issue', 'local', 'locally', 'lock', 'make', 'new', 'old', 'one', 'only', 'package', 'pass', 'product', 'pull', 'push', 'request', 'review',
         'production', 'red', 'report', 'repository', 'result', 'reviewer', 'run', 'still', 'such', 'task', 'test', 'update', 'while', 'work', 'write',
     ];
 
