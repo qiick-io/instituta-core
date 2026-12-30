@@ -56,6 +56,11 @@ class UpdateUserAction
             || $this->revokeOAuth->executeForInactiveAccount($user);
 
         return $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user, $firstName, $lastName, $username, $email, $password, $roles, $isActive, $groupIds, $organisationId, $managedGroupIds, $isOAuthCleanupComplete): User {
+            if ($password !== null) {
+                // An administrator may change the email in the same update. Notify the previously verified address.
+                app(NotifyAccountConfirmationChangedAction::class)->execute($user);
+            }
+
             $user->forceFill([
                 'first_name' => $firstName,
                 'last_name' => $lastName,

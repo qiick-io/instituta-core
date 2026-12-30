@@ -17,6 +17,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
@@ -92,6 +93,22 @@ it('keeps existing grants when the user enrolls their first authenticator', func
         ->post(route('two-factor.enable'))->assertRedirect();
 
     expect($grant->fresh()->revoked_at)->toBeNull();
+});
+
+it('ends connected-app access when a password is reset', function (): void {
+    $user = User::factory()->create();
+    $grant = lifecycleGrant($user, Organisation::factory()->create());
+
+    $this->post(route('password.update'), [
+        'token' => Password::createToken($user),
+        'email' => $user->email,
+        'password' => 'correct-horse-battery',
+        'password_confirmation' => 'correct-horse-battery',
+    ])->assertRedirect(route('login'));
+
+    expect($grant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
+        ->and((bool) DB::table('oauth_access_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue()
+        ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue();
 });
 
 it('revokes credentials left on inactive accounts during an upgrade', function (): void {

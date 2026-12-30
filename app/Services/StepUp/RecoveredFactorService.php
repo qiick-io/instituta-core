@@ -6,8 +6,10 @@ namespace App\Services\StepUp;
 
 use App\Actions\ConsumeSavedRecoveryCodeAction;
 use App\Actions\EndWebPushSubscriptionsAction;
+use App\Actions\RevokeBrowserSessionsAction;
 use App\Actions\RevokeMcpOAuthAfterAccountChangeAction;
 use App\Enums\WebPushEndReasonEnum;
+use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
@@ -65,8 +67,9 @@ final readonly class RecoveredFactorService
     public function complete(Request $request, User $user, StepUpMethodEnum $method, Closure $enroll): array
     {
         abort_unless($this->isEligible($request, $user), 403);
-        $codes = $user->getConnection()->transaction(function () use ($request, $user, $method, $enroll): array {
-            // Confirmation takes the Access state lock first. Roll back the reset if enrollment fails.
+        $restoration = $user->getConnection()->transaction(function () use ($request, $user, $method, $enroll): array {
+            // Keep the lock order used by confirmation and session revocation.
+            app(SessionConfirmationRevocationService::class)->lockAccount((string) $user->id);
             if ($method === StepUpMethodEnum::Totp) {
                 app(StepUpService::class)->resetAuthenticator((string) $user->id, $method);
             }
@@ -76,9 +79,10 @@ final readonly class RecoveredFactorService
             $enroll($locked);
             app(GenerateNewRecoveryCodes::class)($locked);
             app(EndWebPushSubscriptionsAction::class)->execute($locked, WebPushEndReasonEnum::Recovered);
+            app(RevokeBrowserSessionsAction::class)->afterCredentialsChange($locked, $request->session()->getId());
             $this->product->audit($request, 'recovery.factor_restored', $method);
 
-            return array_values($locked->recoveryCodes());
+            return ['codes' => array_values($locked->recoveryCodes()), 'browser_session_version' => $locked->browser_session_version];
         });
 
         // A recovered account may have been used by someone else: retire its connected apps, as a factor reset does.
@@ -86,7 +90,8 @@ final readonly class RecoveredFactorService
         $request->session()->forget([StepUpFactorsService::RECOVERED_SIGN_IN, self::TOTP_SETUP, self::PASSKEY_SETUP]);
         $request->session()->regenerate(true);
         $user->refresh();
+        $request->session()->put(EnsureActiveBrowserSessionMiddleware::VERSION, $restoration['browser_session_version']);
 
-        return $codes;
+        return $restoration['codes'];
     }
 }

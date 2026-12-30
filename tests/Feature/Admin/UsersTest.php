@@ -17,6 +17,7 @@ use App\Models\Principal;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Notifications\AccountConfirmationChangedNotification;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
@@ -131,7 +132,11 @@ it('loads the role picker catalog once for the instance administrator', function
         $connection->flushQueryLog();
     }
 
-    $roleCatalogQueries = array_filter($queries, fn (array $entry): bool => str_replace(['"', '`'], '', $entry['query']) === 'select * from roles order by name asc');
+    $roleCatalogQueries = array_filter($queries, function (array $entry): bool {
+        $sql = str_replace(['"', '`'], '', $entry['query']);
+
+        return str_starts_with($sql, 'select * from roles') && str_contains($sql, 'order by name');
+    });
     expect($roleCatalogQueries)->toHaveCount(1);
 });
 
@@ -215,6 +220,21 @@ it('asks the user to verify an email an admin changed', function (): void {
     expect($user->refresh()->email)->toBe('grace@example.com')
         ->and($user->hasVerifiedEmail())->toBeFalse();
     Notification::assertSentToTimes($user, VerifyEmail::class, 1);
+});
+
+it('notifies the prior verified address when an administrator changes both email and password', function (): void {
+    Notification::fake();
+    $user = managedUser();
+    $previousEmail = $user->email;
+
+    $this->actingAs(managedUser(RoleEnum::Admin))
+        ->put(route('users.update', $user), userPayload(['email' => 'grace@example.com']))
+        ->assertRedirect(route('users.index'));
+
+    Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
+        static fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $previousEmail);
+    Notification::assertSentTo($user, VerifyEmail::class);
+    expect($user->refresh()->hasVerifiedEmail())->toBeFalse();
 });
 
 it('deactivates a user, who can then not log in', function (): void {
@@ -571,6 +591,24 @@ it('lists the roles the user may grant for the role picker', function (): void {
         ->toBe([RoleEnum::Reader->value]);
 
     $this->actingAs(User::factory()->create())->getJson(route('users.assignable-roles'))->assertForbidden();
+});
+
+it('checks the organisation role when a global role with the same name is grantable', function (): void {
+    $organisationId = permissionsOrganisation();
+    Role::query()->create(['name' => 'delegated-editor', 'guard_name' => 'web', 'organisation_id' => null])
+        ->givePermissionTo([PermissionEnum::CanShowUsers->value, PermissionEnum::CanEditUsers->value]);
+    Role::query()->create(['name' => 'scoped-reader', 'guard_name' => 'web', 'organisation_id' => null])
+        ->givePermissionTo(PermissionEnum::CanShowUsers->value);
+    $scopedRole = Role::query()->create(['name' => 'scoped-reader', 'guard_name' => 'web', 'organisation_id' => $organisationId]);
+    $scopedRole->givePermissionTo(PermissionEnum::CanDeleteUsers->value);
+
+    $editor = assignOrganisationRole(User::factory()->create(), 'delegated-editor', $organisationId);
+    $target = assignOrganisationRole(User::factory()->create(), $scopedRole, $organisationId);
+
+    $this->actingAs($editor)->getJson(route('users.assignable-roles', ['search' => 'scoped-reader']))
+        ->assertOk()->assertJsonCount(0, 'data');
+    $this->put(route('users.update', $target), userPayload(['email' => $target->email, 'roles' => ['scoped-reader']]))
+        ->assertForbidden();
 });
 
 it('makes a user created by an admin a member of the admin organisation', function (): void {

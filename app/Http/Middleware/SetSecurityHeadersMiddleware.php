@@ -30,7 +30,8 @@ final class SetSecurityHeadersMiddleware
         $nonce = Vite::useCspNonce();
         $response = $next($request);
 
-        if (str_starts_with((string) $response->headers->get('Content-Type'), 'text/html')) {
+        if (str_starts_with((string) $response->headers->get('Content-Type'), 'text/html')
+            || $request->routeIs('two-factor.qr-code', 'two-factor.secret-key')) {
             $response->headers->set('Cache-Control', 'private, no-store');
         }
 

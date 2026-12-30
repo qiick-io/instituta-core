@@ -2,12 +2,15 @@
 
 namespace App\Actions\Fortify;
 
+use App\Actions\NotifyAccountConfirmationChangedAction;
 use App\Actions\RevokeBrowserSessionsAction;
+use App\Actions\RevokeMcpOAuthAfterAccountChangeAction;
 use App\Concerns\PasswordValidationRules;
 use App\Models\User;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
 use Qiick\Access\Passwords\PasswordPolicyService;
+use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 
 class ResetUserPassword implements ResetsUserPasswords
 {
@@ -29,5 +32,7 @@ class ResetUserPassword implements ResetsUserPasswords
         ]);
 
         app(RevokeBrowserSessionsAction::class)->afterCredentialsChange($user);
+        app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::SessionsRevoked);
+        app(NotifyAccountConfirmationChangedAction::class)->execute($user);
     }
 }

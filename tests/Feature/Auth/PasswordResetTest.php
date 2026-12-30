@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use App\Notifications\AccountConfirmationChangedNotification;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Defer\DeferredCallbackCollection;
@@ -76,6 +77,8 @@ it('password can be reset with valid token', function (): void {
 
         return true;
     });
+    Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
+        static fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $user->email);
 });
 
 it('password cannot be reset with invalid token', function (): void {

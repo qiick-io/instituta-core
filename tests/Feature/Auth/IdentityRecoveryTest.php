@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
 use App\Models\User;
 use App\Notifications\AccountConfirmationChangedNotification;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Fortify;
@@ -27,6 +29,7 @@ function signInWithSavedRecoveryCode(TestCase $test, User $user): array
     $test->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])->assertRedirect(route('two-factor.login'));
     $test->post(route('two-factor.login.store'), ['recovery_code' => $codes[0]])
         ->assertRedirect(route('identity-confirmation.recover-passkey', absolute: false));
+    $test->withCredentials()->withCookie(config()->string('session.cookie'), session()->getId());
     $test->assertAuthenticatedAs($user);
 
     return $codes;
@@ -34,8 +37,13 @@ function signInWithSavedRecoveryCode(TestCase $test, User $user): array
 
 it('restores an authenticator app after a recovery-code sign-in and keeps sensitive actions closed until then', function (): void {
     $this->freezeSecond();
-    $user = User::factory()->create();
+    config(['session.driver' => 'database']);
+    $user = User::factory()->create(['remember_token' => 'old-remember-token']);
     $oldCodes = signInWithSavedRecoveryCode($this, $user);
+    $oldSessionVersion = $user->browser_session_version;
+    DB::table('sessions')->insert([
+        'id' => 'other-recovery-browser', 'user_id' => $user->id, 'payload' => '', 'last_activity' => time(),
+    ]);
     Notification::fake();
 
     expect($user->fresh()->recoveryCodes())->not->toContain($oldCodes[0]);
@@ -49,6 +57,7 @@ it('restores an authenticator app after a recovery-code sign-in and keeps sensit
     $secret = $this->postJson(route('identity-confirmation.begin-recovered-totp'))->assertOk()->json('secret_key');
     $this->postJson($complete, ['code' => '000000'])->assertUnprocessable();
     expect(Fortify::currentEncrypter()->decrypt($user->fresh()->two_factor_secret))->toBe('JBSWY3DPEHPK3PXP');
+    $this->assertDatabaseHas('sessions', ['id' => 'other-recovery-browser']);
 
     $code = (new Google2FA)->oathTotp($secret, intdiv(now()->getTimestamp(), 30));
     $restored = $this->postJson($complete, ['code' => $code])->assertOk()->assertJsonCount(8, 'recovery_codes');
@@ -56,12 +65,37 @@ it('restores an authenticator app after a recovery-code sign-in and keeps sensit
     expect($restored->json('recovery_codes'))->toBe($user->fresh()->recoveryCodes())
         ->and(array_intersect($oldCodes, $user->fresh()->recoveryCodes()))->toBe([])
         ->and(Fortify::currentEncrypter()->decrypt($user->fresh()->two_factor_secret))->toBe($secret);
-    Notification::assertSentTo($user, AccountConfirmationChangedNotification::class);
+    Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
+        static fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $user->email);
+    $this->assertDatabaseMissing('sessions', ['id' => 'other-recovery-browser']);
+    $user->refresh();
+    expect($user->browser_session_version)->not->toBe($oldSessionVersion)
+        ->and($user->remember_token)->not->toBe('old-remember-token');
+    $restored->assertSessionHas(EnsureActiveBrowserSessionMiddleware::VERSION, $user->browser_session_version);
 
     // The restored browser is an ordinary one again: recovery is closed and confirmation works.
-    $this->signInForConfirmation($user->fresh());
+    $this->withCookie(config()->string('session.cookie'), session()->getId());
+    $this->get(route('profile.edit'))->assertOk();
     $this->postJson($complete, ['code' => $code])->assertForbidden();
     $this->postJson(route('access.step-up.begin'), ['context' => 'recent'])->assertOk()->assertJsonPath('methods', ['totp', 'password']);
+});
+
+it('does not send factor-change notices to an unverified address', function (): void {
+    Notification::fake();
+    $user = User::factory()->unverified()->create();
+
+    app(GenerateNewRecoveryCodes::class)($user);
+
+    Notification::assertNothingSent();
+});
+
+it('requires a verified email before enrolling or restoring a factor', function (): void {
+    $user = User::factory()->unverified()->create();
+    $this->signInForConfirmation($user);
+
+    foreach (['two-factor.enable', 'two-factor.confirm', 'passkey.store', 'identity-confirmation.begin-recovered-totp'] as $route) {
+        $this->postJson(route($route))->assertForbidden();
+    }
 });
 
 it('refuses factor restoration from an ordinary sign-in and after the account factors changed', function (): void {
