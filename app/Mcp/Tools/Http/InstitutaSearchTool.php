@@ -44,7 +44,8 @@ class InstitutaSearchTool extends Tool
             ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('Search text. Required if query is omitted.'),
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
-            'product_id' => $schema->string()->description('Optional product UUID from instituta://me.')->nullable(),
+            'product_id' => $schema->string()->description('Product UUID from instituta_identity or instituta://me. Defaults to the product that opened the session.')->nullable(),
+            'all_products' => $schema->boolean()->description(HttpBrainContext::ALL_PRODUCTS_DESCRIPTION),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'tag' => $schema->string()->description('Optional tag filter, written as in the file, such as area/topic')->nullable(),
             'limit' => $schema->integer()->description('Max hits (default 20, max 50)')->nullable(),
@@ -85,11 +86,6 @@ class InstitutaSearchTool extends Tool
         $tag = $request->get('tag');
         $mode = $request->get('mode') ?? HybridSearchService::MODE_HYBRID;
         $limit = $request->get('limit');
-        $productId = $request->get('product_id');
-
-        if ($productId !== null && ! is_string($productId)) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a string.'));
-        }
 
         if (! is_string($query) || trim($query) === '' || ($area !== null && ! is_string($area)) || ($tag !== null && ! is_string($tag))) {
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send non-empty text in q (or query) and an optional string area and tag.'));
@@ -111,12 +107,12 @@ class InstitutaSearchTool extends Tool
                 $area,
                 is_numeric($limit) ? (int) $limit : 20,
                 $mode,
-                $productId,
+                $this->brain->sessionProductSelector($request),
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
                 shouldValidateProduct: true,
                 tag: $tag,
-            ));
+            ), shouldLoadContextDefaults: true);
         } catch (ContractException|JsonRpcException|McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {

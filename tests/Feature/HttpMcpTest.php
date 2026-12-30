@@ -255,6 +255,198 @@ it('offers child and recovery anchors only for readable MCP section requests', f
         ->assertJsonMissingPath('result.structuredContent.available_anchors');
 });
 
+it('keeps policy authority and citations consistent through a product session', function (): void {
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
+    $seed = seedOwnerKey();
+    $product = $seed['product'];
+    $otherProduct = Product::factory()->for($seed['company'])->create();
+    $source = Source::factory()->for($seed['org'])->create(['trust_level' => TrustLevelEnum::Authoritative]);
+    $query = 'renewal approval procedure';
+    $policies = [];
+    foreach (['fleet' => [], 'selected' => ['product' => $product->slug], 'other' => ['product' => $otherProduct->slug]] as $name => $frontmatter) {
+        $item = createExportRule($source, $name.'-renewal', [
+            'title' => $query,
+            'summary' => $query,
+            'resolution_key' => 'renewal.approval',
+            'frontmatter' => $frontmatter,
+        ]);
+        $item->sections()->delete();
+        $policies[$name] = ItemSection::factory()->for($item)->create(['heading' => $query, 'markdown' => "## Renewal approval procedure\n\nRecord the approval before renewal."]);
+    }
+
+    $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
+    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, array_values(array_map(
+        static fn (ItemSection $section): string => $section->item_id,
+        $policies,
+    )));
+    $call = fn (string $name, array $arguments): TestResponse => mcpHttpCall($seed['plain'], 'tools/call', compact('name', 'arguments'))
+        ->assertOk()->assertJsonPath('result.isError', false);
+
+    $selected = $policies['selected'];
+    $context = $call('instituta_context', ['q' => $query, 'product_id' => $product->id, 'activity_type' => 'coding'])
+        ->assertJsonPath('result.structuredContent.rules.0.item', $selected->item_id)
+        ->assertJsonPath('result.structuredContent.sections.0.authority', 'governing')
+        ->json('result.structuredContent');
+    $session = $context['session'];
+    $revision = $context['rules'][0]['citation']['revision_id'];
+    expect($context['sections'][0]['citation']['revision_id'])->toBe($revision)
+        ->and($context['resolved'][0]['citation']['revision_id'])->toBe($revision);
+
+    $search = $call('instituta_search', ['q' => $query, 'session' => $session])
+        ->assertJsonPath('result.structuredContent.product_id', $product->id)
+        ->json('result.structuredContent.results');
+    $searchByItem = array_column($search, null, 'id');
+    expect($searchByItem[$selected->item_id])->toMatchArray(['authority' => 'governing'])
+        ->and($searchByItem[$selected->item_id]['citation']['revision_id'])->toBe($revision)
+        ->and($searchByItem[$policies['fleet']->item_id])->toMatchArray(['authority' => 'evidence', 'overridden_for_product' => true])
+        ->and($searchByItem)->not->toHaveKey($policies['other']->item_id);
+
+    $call('instituta_check', ['action_description' => $query, 'session' => $session])
+        ->assertJsonPath('result.structuredContent.session', $session)
+        ->assertJsonPath('result.structuredContent.product_id', $product->id)
+        ->assertJsonPath('result.structuredContent.rules.0.citation.revision_id', $revision)
+        ->assertJsonPath('result.structuredContent.lessons_reason', fn (string $reason): bool => $reason !== 'product_required');
+
+    $call('instituta_read', ['id' => $selected->item_id, 'session' => $session])
+        ->assertJsonPath('result.structuredContent.item.sections.0.authority', 'governing');
+    $call('instituta_read', ['id' => $selected->item_id, 'anchor' => $selected->anchor, 'session' => $session])
+        ->assertJsonPath('result.structuredContent.section.authority', 'governing')
+        ->assertJsonPath('result.structuredContent.section.citation', $context['sections'][0]['citation']);
+    $call('instituta_read', ['id' => $selected->item_id, 'anchor' => $selected->anchor])
+        ->assertJsonPath('result.structuredContent.section.authority', 'evidence');
+
+    $batch = $call('instituta_read', ['session' => $session, 'sections' => array_values(array_map(
+        static fn (ItemSection $section): array => ['item' => $section->item_id, 'anchor' => $section->anchor],
+        $policies,
+    ))])->json('result.structuredContent.sections');
+    expect(array_column(array_column($batch, 'section'), 'authority'))->toBe(['evidence', 'governing', 'evidence'])
+        ->and($batch[0]['section']['overridden_for_product'])->toBeTrue();
+
+    $policies['other']->update(['markdown' => 'This change was made after the session opened.']);
+    $wide = ['session' => $session, 'all_products' => true];
+    $wideSearch = $call('instituta_search', [...$wide, 'q' => $query])
+        ->assertJsonPath('result.structuredContent.product_id', null)
+        ->json('result.structuredContent.results');
+    expect(array_column($wideSearch, null, 'id'))->toHaveKey($policies['other']->item_id)
+        ->and(array_column($wideSearch, 'authority', 'id')[$policies['fleet']->item_id])->toBe('governing');
+    $call('instituta_check', [...$wide, 'action_description' => $query])
+        ->assertJsonPath('result.structuredContent.session', $session)
+        ->assertJsonMissingPath('result.structuredContent.product_id')
+        ->assertJsonPath('result.structuredContent.rules.0.item', $policies['fleet']->item_id);
+    $call('instituta_read', [...$wide, 'sections' => [
+        ['item' => $selected->item_id, 'anchor' => $selected->anchor],
+        ['item' => $policies['other']->item_id, 'anchor' => $policies['other']->anchor],
+    ]])->assertJsonMissingPath('result.structuredContent.product_id')
+        ->assertJsonPath('result.structuredContent.sections.0.section.authority', 'evidence')
+        ->assertJsonPath('result.structuredContent.sections.1.section.markdown', "## Renewal approval procedure\n\nRecord the approval before renewal.");
+    $call('instituta_search', ['session' => $session, 'q' => $query, 'all_products' => false])
+        ->assertJsonPath('result.structuredContent.product_id', $product->id);
+
+    foreach ([
+        'instituta_search' => ['q' => $query],
+        'instituta_check' => ['action_description' => $query],
+        'instituta_read' => ['id' => $selected->item_id],
+    ] as $name => $arguments) {
+        mcpHttpCall($seed['plain'], 'tools/call', ['name' => $name, 'arguments' => [
+            ...$wide, ...$arguments, 'product_id' => $product->id,
+        ]])->assertOk()->assertJsonPath('result.isError', true)
+            ->assertJsonPath('result.content.0.text', '[validation_failed] Use all_products without product_id.');
+    }
+
+    $otherSession = $call('instituta_check', ['action_description' => $query, 'product_id' => $otherProduct->id])
+        ->json('result.structuredContent.session');
+    $call('instituta_read', ['id' => $policies['other']->item_id, 'session' => $otherSession])
+        ->assertJsonPath('result.structuredContent.item.sections.0.authority', 'governing');
+});
+
+it('uses the credential product for exact reads without a session', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $productId = $seed['product']->id;
+    $seed['source']->update(['trust_level' => TrustLevelEnum::Authoritative]);
+    $rule = createExportRule($seed['source'], 'shipment-approval');
+    $section = ItemSection::factory()->for($rule)->create();
+    $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
+    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, [$rule->id]);
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $seed['principal'],
+        name: 'product reader',
+        scopeType: ScopeTypeEnum::Product,
+        scopeId: $productId,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
+        expiresAt: now()->addDay(),
+    );
+    $call = fn (array $arguments): TestResponse => mcpHttpCall($key['plain'], 'tools/call', [
+        'name' => 'instituta_read',
+        'arguments' => $arguments,
+    ])->assertOk();
+
+    foreach ([[], ['as_of' => $vault->label]] as $pin) {
+        $call([...$pin, 'id' => $rule->id, 'anchor' => $section->anchor])
+            ->assertJsonPath('result.structuredContent.product_id', $productId)
+            ->assertJsonPath('result.structuredContent.section.authority', 'governing');
+    }
+
+    $missing = $call(['id' => (string) Str::uuid7()])->json('result.structuredContent');
+    expect($missing)->toBe(['item' => null]);
+
+    foreach ([
+        'instituta_read' => ['id' => $rule->id],
+        'instituta_search' => ['q' => 'shipment approval'],
+        'instituta_check' => ['action_description' => 'Approve a shipment'],
+    ] as $name => $arguments) {
+        mcpHttpCall($key['plain'], 'tools/call', ['name' => $name, 'arguments' => [...$arguments, 'all_products' => true]])
+            ->assertOk()->assertJsonPath('result.isError', true)
+            ->assertJsonPath('result.content.0.text', '[validation_failed] all_products requires an organisation or client credential.');
+    }
+});
+
+it('offers compact sections and resource views to tool-only clients', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $item = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id, 'product_id' => $seed['product']->id,
+    ]);
+    $section = ItemSection::factory()->for($item)->create(['anchor' => 'opening', 'markdown' => null, 'body' => 'Use the archived checklist.']);
+    $schemas = McpOutputSchemaAssertions::fromDiscovery(mcpHttpCall($seed['plain'], 'tools/list', []));
+    $call = function (string $name, array $arguments) use ($seed, $schemas): TestResponse {
+        $response = mcpHttpCall($seed['plain'], 'tools/call', compact('name', 'arguments'))->assertOk()
+            ->assertJsonPath('result.isError', false);
+        $schemas->assertOutput($name, $response);
+
+        return $response;
+    };
+    $resource = fn (string $uri): array => json_decode(mcpHttpCall($seed['plain'], 'resources/read', ['uri' => $uri])
+        ->assertOk()->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
+
+    expect($call('instituta_identity', [])->json('result.structuredContent'))->toBe($resource('instituta://me'));
+    expect(ContractCall::query()->where('api_key_id', $seed['key']->id)->pluck('tool_or_endpoint')->all())
+        ->toEqualCanonicalizing(['instituta_identity', 'instituta_scopes']);
+    $outline = $call('instituta_read', ['id' => $item->id, 'view' => 'outline'])->json('result.structuredContent.outline');
+    expect($outline)->toBe($resource('instituta://items/'.$item->id.'/outline'))
+        ->and($outline['sections'][0])->not->toHaveKeys(['body', 'markdown']);
+
+    $arguments = ['id' => $item->id, 'anchor' => $section->anchor];
+    $default = $call('instituta_read', $arguments)->json('result.structuredContent.section');
+    $compact = $call('instituta_read', [...$arguments, 'format' => 'markdown'])->json('result.structuredContent.section');
+    expect($default)->toHaveKeys(['body', 'blocks'])
+        ->and($compact)->not->toHaveKey('body')->not->toHaveKey('blocks')
+        ->and($compact)->toMatchArray([
+            'markdown' => $section->body,
+            'content_hash' => $default['content_hash'],
+            'section_hash' => $default['section_hash'],
+            'authority' => $default['authority'],
+            'citation' => [...$default['citation'], 'section' => $section->anchor],
+        ]);
+    $batch = $call('instituta_read', ['format' => 'markdown', 'sections' => [
+        ['item' => $item->id, 'anchor' => $section->anchor],
+        ['item' => $item->id, 'anchor' => 'missing'],
+    ]])->json('result.structuredContent.sections');
+    expect($batch[0]['section'])->toBe($compact)
+        ->and($batch[1])->toMatchArray(['error' => 'not_found', 'available_anchors' => [$section->anchor]]);
+});
+
 it('reads and retrieves both indexed sections under code-only headings', function (): void {
     config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
     $seed = seedOwnerKey();
@@ -1592,11 +1784,11 @@ it('advertises the brain tools with structured output and operation hints', func
             ...mcpHeaders(), 'Authorization' => 'Bearer '.$seed['plain']])->assertOk()->json('result.tools');
 
     expect(array_column($tools, 'name'))->toBe([
-        'instituta_context', 'instituta_check', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_changes',
+        'instituta_context', 'instituta_check', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_identity', 'instituta_changes',
         'instituta_propose', 'instituta_feedback', 'instituta_stats']);
 
     foreach ($tools as $tool) {
-        $isReadOnly = in_array($tool['name'], ['instituta_context', 'instituta_check', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_changes', 'instituta_stats'], true);
+        $isReadOnly = in_array($tool['name'], ['instituta_context', 'instituta_check', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_identity', 'instituta_changes', 'instituta_stats'], true);
         $isOpenWorld = in_array($tool['name'], ['instituta_context', 'instituta_search'], true);
         expect($tool['outputSchema']['type'])->toBe('object')
             ->and($tool['outputSchema']['properties'])->not->toBeEmpty()

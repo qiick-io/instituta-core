@@ -7,6 +7,7 @@ use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Http\Requests\Api\ReportGapRequest;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaFeedbackTool;
+use App\Mcp\Tools\Http\InstitutaIdentityTool;
 use App\Mcp\Tools\Http\InstitutaProposeTool;
 use Laravel\Mcp\Server\Tool;
 
@@ -35,9 +36,14 @@ it('publishes every argument that the tool accepts', function (string $class): v
             default => [],
         },
     ];
-    expect($accepted)->not->toBeEmpty();
-
     $schema = json_decode((string) json_encode($tool->toArray()['inputSchema']), true);
+    if ($class === InstitutaIdentityTool::class) {
+        expect($accepted)->toBeEmpty()->and($schema['properties'] ?? [])->toBeEmpty();
+
+        return;
+    }
+
+    expect($accepted)->not->toBeEmpty();
     $missing = array_filter(array_unique($accepted), static function (string $path) use ($schema): bool {
         foreach (explode('.', $path) as $step) {
             $schema = $step === '*' ? ($schema['items'] ?? null) : ($schema['properties'][$step] ?? null);

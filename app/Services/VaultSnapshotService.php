@@ -90,7 +90,7 @@ final readonly class VaultSnapshotService
             if ($productId === null && $activity === null) {
                 // Sessions written before these defaults were stored can reuse their opening audit row.
                 $opening = ContractCall::query()->useWritePdo()->where('agent_session_id', $session)->where('api_key_id', $apiKey->id)
-                    ->where('tool_or_endpoint', 'instituta_context')->where('is_task_start', true)->orderBy('called_at')->orderBy('id')
+                    ->whereIn('tool_or_endpoint', ['instituta_context', 'instituta_check'])->where('is_task_start', true)->orderBy('called_at')->orderBy('id')
                     ->first(['target_product_id', 'activity_type']);
                 $productId = $opening?->target_product_id;
                 $activity = $opening?->activity_type;
@@ -123,6 +123,22 @@ final readonly class VaultSnapshotService
     public function versionByLabel(PerimeterData $perimeter, string $label): ?VaultVersion
     {
         return $this->versions($perimeter)->where('label', $label)->first();
+    }
+
+    /**
+     * Cite the publication paired with the live read. The caller supplies only already authorised items.
+     *
+     * @param  list<string>  $itemIds
+     * @return array<string, string>
+     */
+    public function citationRevisions(VaultVersion $vault, array $itemIds): array
+    {
+        if ($itemIds === []) {
+            return [];
+        }
+
+        return $vault->getConnection()->table('vault_version_items')->useWritePdo()
+            ->where('vault_version_id', $vault->id)->whereIn('item_id', $itemIds)->pluck('item_revision_id', 'item_id')->all();
     }
 
     /** A context remains usable via its snapshot label if a session cannot be stored. */

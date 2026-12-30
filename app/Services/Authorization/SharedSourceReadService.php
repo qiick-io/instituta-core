@@ -7,6 +7,7 @@ namespace App\Services\Authorization;
 use App\Actions\ResetLegacySourceSharingAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Models\ItemRevision;
 use App\Models\Product;
 use App\Models\Source;
 use App\Services\PerimeterScopeColumnsService;
@@ -95,18 +96,34 @@ final readonly class SharedSourceReadService
      */
     public function productLayer(EloquentBuilder $items, PerimeterData $perimeter, bool $shouldIncludeParentPolicies = false): EloquentBuilder
     {
+        $this->applyProductLayer($items, $perimeter, $shouldIncludeParentPolicies);
+
+        return $items;
+    }
+
+    /**
+     * Restrict an already authorised query, reusing the selected product when it is the credential's product.
+     *
+     * @param  EloquentBuilder<covariant \App\Models\Item|ItemRevision>  $items
+     */
+    public function applyProductLayer(EloquentBuilder $items, PerimeterData $perimeter, bool $shouldIncludeParentPolicies = false, ?Product $knownProduct = null): void
+    {
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
-            return $items;
+            return;
         }
 
-        $product = Product::query()->useWritePdo()->find($perimeter->scopeId);
+        $product = $knownProduct?->id === $perimeter->scopeId
+            ? $knownProduct
+            : Product::query()->useWritePdo()->find($perimeter->scopeId);
         if ($product === null || ! $product->inherits_from_parent) {
-            return $items->where('product_id', $perimeter->scopeId);
+            $items->where('product_id', $perimeter->scopeId);
+
+            return;
         }
 
         [$organisationId, $companyId] = $this->columns->columnsFor($perimeter);
 
-        return $items->where(function (EloquentBuilder $layer) use ($organisationId, $companyId, $product, $shouldIncludeParentPolicies): void {
+        $items->where(function (EloquentBuilder $layer) use ($organisationId, $companyId, $product, $shouldIncludeParentPolicies): void {
             $layer->where('product_id', $product->id)
                 ->orWhereIn('source_id', $this->sourcesFor($organisationId, $companyId)->select('id'));
 
