@@ -15,7 +15,7 @@ use App\Services\Authorization\BrainResourceRegistryService;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 
 /** Opens a published lesson for one human decision, under the lock that publications take. */
 final readonly class PublishedLessonReviewService
@@ -36,9 +36,9 @@ final readonly class PublishedLessonReviewService
         }
 
         $connection = DB::connection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
         $connection->transaction(function () use ($connection, $perimeter, $proposalId, $decide): void {
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
             // The decision writes rows that reference the reviewer. Lock it before the organisation (CredentialLockService).
             $this->credentials->share($perimeter->principalId, null);
             $proposal = $this->proposals->forDecision($perimeter, [$proposalId])->findOrFail($proposalId);

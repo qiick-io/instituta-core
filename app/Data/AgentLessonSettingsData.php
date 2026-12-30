@@ -15,8 +15,6 @@ final readonly class AgentLessonSettingsData
         public bool $isCaptureEnabled,
         public bool $isRecallEnabled,
         public array $signals,
-        public int $dailyDraftLimit,
-        public int $openDraftLimit,
     ) {}
 
     /** @param array<string, bool|int> $values Values by setting key. */
@@ -31,8 +29,6 @@ final readonly class AgentLessonSettingsData
             isCaptureEnabled: $values[AgentLessonService::CAPTURE_ENABLED] === true,
             isRecallEnabled: $values[AgentLessonService::RECALL_ENABLED] === true,
             signals: $signals,
-            dailyDraftLimit: (int) ($values[AgentLessonService::DAILY_DRAFT_LIMIT] ?? AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT),
-            openDraftLimit: (int) ($values[AgentLessonService::OPEN_DRAFT_LIMIT] ?? AgentLessonService::DEFAULT_OPEN_DRAFT_LIMIT),
         );
     }
 
@@ -42,14 +38,13 @@ final readonly class AgentLessonSettingsData
         return array_keys(array_filter($this->signals));
     }
 
-    /** @return array{is_capture_enabled: bool, is_recall_enabled: bool, signals: array<string, bool>, daily_draft_limit: int} */
+    /** @return array{is_capture_enabled: bool, is_recall_enabled: bool, signals: array<string, bool>} */
     public function toArray(): array
     {
         return [
             'is_capture_enabled' => $this->isCaptureEnabled,
             'is_recall_enabled' => $this->isRecallEnabled,
             'signals' => $this->signals,
-            'daily_draft_limit' => $this->dailyDraftLimit,
         ];
     }
 }

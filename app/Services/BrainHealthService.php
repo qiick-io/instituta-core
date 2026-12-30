@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
+use App\Database\StablePaginationScope;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\Product;
@@ -41,7 +42,7 @@ final class BrainHealthService
      */
     public function check(PerimeterData $perimeter): array
     {
-        $items = Item::query()->withinPerimeter($perimeter)->get([
+        $items = Item::query()->withinPerimeter($perimeter)->tap(new StablePaginationScope)->get([
             'id', 'organisation_id', 'company_id', 'product_id', 'path', 'stable_key', 'status', 'superseded_by', 'resolution_key', 'review_date', 'frontmatter',
         ]);
         $canReadReports = app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope(
@@ -75,7 +76,8 @@ final class BrainHealthService
      */
     private function sourceReportIssues(PerimeterData $perimeter): array
     {
-        $sources = app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->get();
+        $sources = app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)
+            ->tap(new StablePaginationScope)->get();
 
         $issues = [];
         $skippedFileCount = 0;
@@ -137,7 +139,8 @@ final class BrainHealthService
         $itemsById = $items->keyBy('id');
 
         return array_values($itemsById->keys()->chunk(BrainMapService::ITEM_ID_BATCH_SIZE)
-            ->flatMap(static fn (Collection $ids): Collection => ItemLink::query()->whereIn('from_item_id', $ids)->get(['from_item_id', 'to_item_id', 'target'])
+            ->flatMap(static fn (Collection $ids): Collection => ItemLink::query()->whereIn('from_item_id', $ids)
+                ->tap(new StablePaginationScope)->get(['from_item_id', 'to_item_id', 'target'])
                 ->filter(static fn (ItemLink $link): bool => ! $itemsById->has($link->to_item_id ?? '') && self::isInternalTarget($link->target)))
             ->map(function (ItemLink $link) use ($itemsById): array {
                 /** @var Item $item */

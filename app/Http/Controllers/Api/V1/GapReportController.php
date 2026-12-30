@@ -8,6 +8,7 @@ use App\Actions\ReportGapAction;
 use App\Brain\Data\PerimeterData;
 use App\Data\IdempotencyKeyData;
 use App\Exceptions\ContractException;
+use App\Exceptions\ContractRateLimitedException;
 use App\Http\Controllers\Api\V1\Concerns\ResolvesInstitutaApiContextTrait;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\ReportGapRequest;
@@ -84,8 +85,16 @@ final class GapReportController extends Controller
 
     private function refused(ContractException $exception): JsonResponse
     {
-        return (new ApiMessageResource(['message' => $exception->getMessage(), 'error' => $exception->errorCode->value]))
-            ->response()
-            ->setStatusCode(422);
+        $response = (new ApiMessageResource(['message' => $exception->getMessage(), 'error' => $exception->errorCode->value]))->response();
+        if ($exception instanceof ContractRateLimitedException) {
+            return $response->setStatusCode(429)->withHeaders([
+                'Retry-After' => (string) $exception->retryAfter,
+                'X-RateLimit-Limit' => (string) $exception->limit,
+                'X-RateLimit-Remaining' => '0',
+                'X-RateLimit-Reset' => (string) (now()->getTimestamp() + $exception->retryAfter),
+            ]);
+        }
+
+        return $response->setStatusCode(422);
     }
 }

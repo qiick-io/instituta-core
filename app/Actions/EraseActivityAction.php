@@ -23,15 +23,15 @@ final readonly class EraseActivityAction
      * Call it in the transaction that erases the account: the job starts when that commits.
      *
      * @param  list<string>  $publicIds  principals and API keys of the person and their agents
-     * @param  list<string>  $identifiers  names and addresses to remove from free text
+     * @param  list<string>  $contactIdentifiers  verified email and system-recorded IP addresses
      */
-    public function execute(string $userId, string $userPublicId, array $publicIds, array $identifiers): void
+    public function execute(string $userId, string $userPublicId, array $publicIds, #[\SensitiveParameter] array $contactIdentifiers): void
     {
         $request = (new ErasureRequest)->forceFill([
             'mode' => AuditEraser::ANONYMISE,
             'status' => ErasureRequestStatusEnum::Pending,
             'steps' => [],
-            'subject' => ['user_id' => $userId, 'user_public_id' => $userPublicId, 'public_ids' => $publicIds, 'identifiers' => $identifiers],
+            'subject' => ['user_id' => $userId, 'user_public_id' => $userPublicId, 'public_ids' => $publicIds, 'contact_identifiers' => $contactIdentifiers],
             'requested_at' => now('UTC'),
         ]);
         $request->save();

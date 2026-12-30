@@ -41,10 +41,9 @@ final class UpdateAgentLessonSettingsRequest extends FormRequest
                 array_map(static fn (AgentLessonSignalEnum $signal): string => 'signals.'.$signal->value, AgentLessonSignalEnum::cases()),
                 ['required', 'boolean'],
             ),
-            'daily_draft_limit' => ['required', 'integer', 'between:1,'.AgentLessonService::MAX_DAILY_DRAFT_LIMIT],
             // Absent leaves them as they are.
-            'person_draft_limit' => $this->scope() instanceof Organisation ? ['sometimes', 'required', 'integer', 'between:1,'.AgentLessonService::MAX_PERSON_DRAFT_LIMIT] : ['prohibited'],
-            'organisation_draft_limit' => $this->scope() instanceof Organisation ? ['sometimes', 'required', 'integer', 'between:1,'.AgentLessonService::MAX_ORGANISATION_DRAFT_LIMIT] : ['prohibited'],
+            'draft_rate_per_hour' => $this->scope() instanceof Organisation ? ['sometimes', 'required', 'integer', 'between:1,'.AgentLessonService::MAX_DRAFT_RATE_PER_HOUR] : ['prohibited'],
+            'draft_burst' => $this->scope() instanceof Organisation ? ['sometimes', 'required', 'integer', 'between:1,'.AgentLessonService::MAX_DRAFT_BURST] : ['prohibited'],
             'open_draft_limit' => $this->scope() instanceof Organisation ? ['sometimes', 'required', 'integer', 'between:1,'.AgentLessonService::MAX_OPEN_DRAFT_LIMIT] : ['prohibited'],
         ];
     }
@@ -59,11 +58,10 @@ final class UpdateAgentLessonSettingsRequest extends FormRequest
         $settings = [
             AgentLessonService::CAPTURE_ENABLED => $this->boolean('is_capture_enabled'),
             AgentLessonService::RECALL_ENABLED => $this->boolean('is_recall_enabled'),
-            AgentLessonService::DAILY_DRAFT_LIMIT => $this->integer('daily_draft_limit'),
         ];
         foreach ([
-            'person_draft_limit' => AgentLessonService::PERSON_DRAFT_LIMIT,
-            'organisation_draft_limit' => AgentLessonService::ORGANISATION_DRAFT_LIMIT,
+            'draft_rate_per_hour' => AgentLessonService::DRAFT_RATE_PER_HOUR,
+            'draft_burst' => AgentLessonService::DRAFT_BURST,
             'open_draft_limit' => AgentLessonService::OPEN_DRAFT_LIMIT,
         ] as $field => $key) {
             if ($this->has($field)) {

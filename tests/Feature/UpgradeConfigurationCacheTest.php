@@ -7,12 +7,17 @@ use App\Models\Setting;
 use App\Models\Source;
 use App\Services\Upgrade\UpgradeCacheWorkflow;
 use Illuminate\Console\Command;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Testing\PendingCommand;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
+use Symfony\Component\Process\Exception\ProcessTimedOutException as SymfonyProcessTimedOutException;
+use Symfony\Component\Process\Process as SymfonyProcess;
 
 /**
  * F35: upgrade survives a build-time config cache without ever rebuilding it.
@@ -66,14 +71,144 @@ function ranConfigClear(): callable
     return fn (PendingProcess $process): bool => str_contains(implode(' ', (array) $process->command), 'config:clear');
 }
 
+/**
+ * @return callable(PendingProcess): bool
+ */
+function ranAuditVerify(): callable
+{
+    return fn (PendingProcess $process): bool => str_contains(implode(' ', (array) $process->command), 'audit:verify');
+}
+
+/** What `audit:verify --json` prints. */
+function verifyReport(array $breaks = [], array $reviews = []): string
+{
+    return json_encode(['verified' => 2, 'gaps' => 0, 'historical_gaps' => count($reviews), 'breaks' => (object) $breaks, 'reviews' => (object) $reviews, 'warnings' => []], JSON_THROW_ON_ERROR);
+}
+
+/**
+ * Runs the upgrade from a cached configuration; the fresh worker succeeds and audit:verify answers $verify.
+ *
+ * @param  Closure(): FakeProcessResult  $verify
+ */
+function upgradeFromCachedConfiguration(Closure $verify, ?Closure $worker = null): PendingCommand
+{
+    $cachedConfigurationPath = temporaryCachedConfigurationPath();
+    File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");
+    $previous = withUpgradeEnvironment(['APP_CONFIG_CACHE' => $cachedConfigurationPath]);
+    test()->beforeApplicationDestroyed(static function () use ($previous, $cachedConfigurationPath): void {
+        restoreUpgradeEnvironment($previous);
+        File::delete($cachedConfigurationPath);
+    });
+    app()->instance('config_loaded_from_cache', true);
+    Process::fake(fn (PendingProcess $process): FakeProcessResult => match (true) {
+        ranAuditVerify()($process) => $verify(),
+        str_contains(implode(' ', (array) $process->command), 'instituta:upgrade') => $worker === null ? Process::result('Internal worker output') : $worker(),
+        default => Process::result(),
+    });
+
+    return test()->artisan('instituta:upgrade', ['--no-migrate' => true]);
+}
+
+function timedOut(): ProcessTimedOutException
+{
+    return new ProcessTimedOutException(new SymfonyProcessTimedOutException(new SymfonyProcess(['php', 'artisan']), SymfonyProcessTimedOutException::TYPE_GENERAL), Process::result());
+}
+
+/** A real child that a signal ended, as an operator's SIGTERM would. */
+function signaled(): ProcessSignaledException
+{
+    try {
+        (new SymfonyProcess(['sh', '-c', 'kill -TERM $$']))->run();
+    } catch (ProcessSignaledException $exception) {
+        return $exception;
+    }
+
+    throw new LogicException('The child was not signaled.');
+}
+
 beforeEach(fn () => useSharedLockStore());
+
+it('boots the follow-up audit:verify from the files of the target environment, never from a configuration cache', function (): void {
+    $previous = withUpgradeEnvironment(['APP_ENV' => 'staging']);
+
+    try {
+        upgradeFromCachedConfiguration(fn () => Process::result(verifyReport()))->assertSuccessful();
+    } finally {
+        restoreUpgradeEnvironment($previous);
+    }
+
+    Process::assertRan(fn (PendingProcess $process): bool => ranAuditVerify()($process)
+        && ($process->environment['APP_ENV'] ?? null) === 'staging'
+        && in_array('--env=staging', (array) $process->command, true)
+        && is_string($process->environment['APP_CONFIG_CACHE'] ?? null)
+        && ! file_exists($process->environment['APP_CONFIG_CACHE']));
+});
+
+it('fails when audit:verify lists reviews but ends with an unexpected status', function (): void {
+    $reviews = ['instance' => [['organisation_id' => null, 'first_position' => 1, 'last_position' => 3, 'predates_retention_floors' => true]]];
+
+    upgradeFromCachedConfiguration(fn () => Process::result(verifyReport(reviews: $reviews), exitCode: 255))
+        ->expectsOutputToContain('Run php artisan audit:verify --json yourself')
+        ->doesntExpectOutputToContain('Upgrade complete, with one manual step')
+        ->assertFailed();
+});
+
+it('gives the recovery steps of the stage that a signal stopped', function (bool $isWorkerSignaled, string $message): void {
+    upgradeFromCachedConfiguration(
+        fn () => $isWorkerSignaled ? Process::result(verifyReport()) : throw signaled(),
+        $isWorkerSignaled ? fn () => throw signaled() : null,
+    )
+        ->expectsOutputToContain($message)
+        ->assertFailed();
+})->with([
+    'the fresh worker' => [true, 'The fresh upgrade process was stopped by a signal'],
+    'the follow-up audit:verify' => [false, 'audit:verify was stopped by a signal'],
+]);
+
+it('prints the review step of a fresh audit:verify after the fresh worker', function (): void {
+    $reviews = ['instance' => [['organisation_id' => null, 'first_position' => 1, 'last_position' => 3, 'predates_retention_floors' => true]]];
+
+    upgradeFromCachedConfiguration(fn () => Process::result(verifyReport(reviews: $reviews), exitCode: 1))
+        ->expectsOutputToContain('historical gaps awaiting attribution and review')
+        ->expectsOutputToContain('chain instance: seal positions 1-3')
+        ->expectsOutputToContain("Audit::acknowledgeHistoricalGaps(null, [1], '', \$reviewer);")
+        ->doesntExpectOutputToContain('Internal worker output')
+        ->assertSuccessful();
+
+    Process::assertRan(fn (PendingProcess $process): bool => ranAuditVerify()($process) && $process->timeout >= 600);
+});
+
+it('fails after the fresh worker when audit:verify reports a break', function (): void {
+    upgradeFromCachedConfiguration(fn () => Process::result(verifyReport(breaks: ['instance' => 'row 7 changed']), exitCode: 1))
+        ->expectsOutputToContain('chain instance: row 7 changed')
+        ->expectsOutputToContain('The audit log does not verify')
+        ->doesntExpectOutputToContain('Upgrade complete, with one manual step')
+        ->assertFailed();
+});
+
+it('fails with a diagnostic when audit:verify after the fresh worker gives no report', function (Closure $verify): void {
+    upgradeFromCachedConfiguration($verify)
+        ->expectsOutputToContain('Run php artisan audit:verify --json yourself')
+        ->assertFailed();
+})->with([
+    'unreadable output' => [fn () => Process::result('PHP Fatal error', exitCode: 255)],
+    'timeout' => [fn () => throw timedOut()],
+]);
+
+it('stops with an actionable message when the fresh worker times out', function (): void {
+    upgradeFromCachedConfiguration(fn () => Process::result(verifyReport()), fn () => throw timedOut())
+        ->expectsOutputToContain('did not finish in time')
+        ->assertFailed();
+
+    Process::assertNotRan(ranAuditVerify());
+});
 
 it('clears a stale config cache and re-runs upgrade in a fresh process before migrating', function (): void {
     $cachedConfigurationPath = temporaryCachedConfigurationPath();
     File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");
     $previous = withUpgradeEnvironment(['APP_CONFIG_CACHE' => $cachedConfigurationPath]);
     $this->app->instance('config_loaded_from_cache', true);
-    Process::fake();
+    Process::fake(fn (PendingProcess $process): FakeProcessResult => ranAuditVerify()($process) ? Process::result(verifyReport()) : Process::result());
 
     try {
         $this->artisan('instituta:upgrade', ['--no-migrate' => true])
@@ -212,7 +347,7 @@ it('warns when the process target disagrees with a cached environment', function
         'APP_ENV' => 'production',
     ]);
     $this->app->instance('config_loaded_from_cache', true);
-    Process::fake();
+    Process::fake(fn (PendingProcess $process): FakeProcessResult => ranAuditVerify()($process) ? Process::result(verifyReport()) : Process::result());
 
     try {
         $this->artisan('instituta:upgrade', ['--no-migrate' => true])

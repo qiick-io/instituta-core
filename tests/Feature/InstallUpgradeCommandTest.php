@@ -5,13 +5,19 @@ declare(strict_types=1);
 use App\Actions\ReindexNativeSectionAnchorsAction;
 use App\Actions\ResetLegacySourceSharingAction;
 use App\Console\Commands\InstallCommand;
+use App\Console\Commands\UpgradeCommand;
 use App\Models\User;
 use App\Services\InitialSuperAdminPasswordService;
 use App\Services\SettingsRepositoryService;
+use App\Services\Upgrade\UpgradeCacheWorkflow;
+use Illuminate\Console\OutputStyle;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Events\MigrationsStarted;
 use Illuminate\Database\Events\NoPendingMigrations;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Process\FakeProcessResult;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -21,6 +27,7 @@ use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
 use Qiick\Outbound\Models\WebhookEndpoint;
 use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 
 it('protects the runtime-configured environment under every installer command spelling', function (string $commandName): void {
@@ -190,6 +197,9 @@ function legacyOutboundHeaders(array $headers): string
 {
     $legacyKeyId = substr(hash_hmac('sha256', 'qiick-outbound-key-id', Crypt::getKey()), 0, 16);
 
+    // An rc.5 database still holds legacy values when Outbound's conversion migration runs, so it has no completion record.
+    DB::table('webhook_encryption_conversions')->delete();
+
     return implode(':', ['v1', config('app.cipher'), $legacyKeyId, Crypt::encryptString(json_encode($headers, JSON_THROW_ON_ERROR))]);
 }
 
@@ -240,7 +250,7 @@ it('rolls back outbound re-encryption and its marker when strict validation fail
 
     $this->artisan('instituta:upgrade', ['--no-migrate' => true])
         ->expectsOutputToContain('Re-encrypted 1 rows of webhook_endpoints.headers.')
-        ->expectsOutputToContain('Outbound validation failed')
+        ->expectsOutputToContain('The legacy conversion did not complete')
         ->assertFailed();
 
     expect(config('outbound.encryption.should_accept_legacy'))->toBeFalse()
@@ -346,4 +356,134 @@ it('lets an upgrade complete an activity log table that is not ready yet', funct
     $this->artisan('instituta:upgrade')->assertSuccessful();
 
     expect(Audit::readiness()->isReady)->toBeTrue();
+});
+
+/** A chain sealed before audit rc.14, whose oldest entry that release's purge may have removed: no receipt, no evidence yet. */
+function chainSealedByAnEarlierRelease(bool $isOldestPurged = true): void
+{
+    foreach (['purged', 'kept', 'newest'] as $description) {
+        activity('default')->log($description);
+    }
+    test()->travel(10)->minutes();
+    test()->artisan('audit:seal')->assertSuccessful();
+
+    if ($isOldestPurged) {
+        DB::table('activity_log')->where('description', 'purged')->delete();
+    }
+    DB::table('audit_chain_evidence')->delete();
+    DB::table('activity_log')->update(['retention_digest' => null]);
+}
+
+function migrateAuditEvidence(): void
+{
+    (require database_path('migrations/2026_12_27_220000_add_audit_chain_evidence.php'))->up();
+}
+
+it('finishes the upgrade with a review step for gaps of an earlier purge and verifies once they are reviewed', function (): void {
+    useSharedLockStore();
+    Process::fake();
+    chainSealedByAnEarlierRelease();
+    migrateAuditEvidence();
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+        ->expectsOutputToContain('historical gaps awaiting attribution and review')
+        ->expectsOutputToContain("Audit::acknowledgeHistoricalGaps(null, [1], '', \$reviewer);")
+        ->assertSuccessful();
+
+    // The printed call cannot be run as it stands: the reason has to be written first.
+    expect(fn () => Audit::acknowledgeHistoricalGaps(null, [1], '', User::factory()->create()))->toThrow(InvalidArgumentException::class);
+
+    $this->artisan('audit:verify', ['--json' => true])->assertFailed();
+    Artisan::call('audit:verify', ['--json' => true]);
+    $report = json_decode(trim(Artisan::output()), true, flags: JSON_THROW_ON_ERROR);
+    expect($report['breaks'])->toBe([])
+        ->and($report['reviews'])->toHaveCount(1);
+    $gaps = array_values($report['reviews'])[0];
+
+    Audit::acknowledgeHistoricalGaps(null, array_column($gaps, 'first_position'), 'Compared with the backup taken before the upgrade.', User::factory()->create());
+
+    $this->artisan('audit:verify')->assertSuccessful();
+});
+
+it('shows the audit reviews of the fresh worker when the upgrade started from a cached configuration', function (): void {
+    useSharedLockStore();
+    chainSealedByAnEarlierRelease();
+    migrateAuditEvidence();
+    $cachedConfigurationPath = sys_get_temp_dir().'/instituta-upgrade-'.bin2hex(random_bytes(6)).'-config.php';
+    File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");
+    putenv('APP_CONFIG_CACHE='.$cachedConfigurationPath);
+    $_ENV['APP_CONFIG_CACHE'] = $_SERVER['APP_CONFIG_CACHE'] = $cachedConfigurationPath;
+    $this->app->instance('config_loaded_from_cache', true);
+    // The fresh worker and the parent's audit:verify run in this process against the same database; the worker's output is never relayed.
+    Process::fake(function (PendingProcess $process): FakeProcessResult {
+        if (str_contains(implode(' ', (array) $process->command), 'audit:verify')) {
+            $report = new BufferedOutput;
+            $exitCode = Artisan::call('audit:verify', ['--json' => true], new OutputStyle(new ArrayInput([]), $report));
+
+            return Process::result($report->fetch(), exitCode: $exitCode);
+        }
+        if (! str_contains(implode(' ', (array) $process->command), 'instituta:upgrade')) {
+            return Process::result();
+        }
+        app()->instance('config_loaded_from_cache', false);
+        putenv(UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE.'=1');
+
+        try {
+            // Its own command instance: Artisan's shared one would take over the output of the parent.
+            $worker = app(UpgradeCommand::class);
+            $worker->setLaravel(app());
+            $worker->setApplication(Artisan::all()['audit:verify']->getApplication());
+            $exitCode = $worker->run(new ArrayInput(['--no-migrate' => true]), new OutputStyle(new ArrayInput([]), new BufferedOutput));
+        } finally {
+            putenv(UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE);
+        }
+
+        return Process::result(output: 'Internal worker output', exitCode: $exitCode);
+    });
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('continuing in a fresh process')
+            ->expectsOutputToContain('historical gaps awaiting attribution and review')
+            ->expectsOutputToContain('chain instance: seal positions 1-1')
+            ->expectsOutputToContain("Audit::acknowledgeHistoricalGaps(null, [1], '', \$reviewer);")
+            ->doesntExpectOutputToContain('Internal worker output')
+            ->assertSuccessful();
+    } finally {
+        putenv('APP_CONFIG_CACHE');
+        unset($_ENV['APP_CONFIG_CACHE'], $_SERVER['APP_CONFIG_CACHE']);
+        File::delete($cachedConfigurationPath);
+    }
+
+    $this->artisan('audit:verify', ['--json' => true])->assertFailed();
+});
+
+it('upgrades sealed entries from before the evidence table without losing or changing any', function (): void {
+    useSharedLockStore();
+    Process::fake();
+    chainSealedByAnEarlierRelease(isOldestPurged: false);
+    $before = DB::table('activity_log')->orderBy('id')->get(['public_id', 'description', 'chain_position', 'content_hash', 'previous_hash'])->all();
+    migrateAuditEvidence();
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+        ->doesntExpectOutputToContain('Upgrade complete, with one manual step')
+        ->assertSuccessful();
+
+    expect(DB::table('activity_log')->orderBy('id')->get(['public_id', 'description', 'chain_position', 'content_hash', 'previous_hash'])->all())->toEqual($before)
+        ->and(DB::table('activity_log')->whereNotNull('chain_position')->whereNull('retention_digest')->exists())->toBeFalse();
+    $this->artisan('audit:verify')->assertSuccessful();
+});
+
+it('aborts the upgrade when an audit chain is broken', function (): void {
+    useSharedLockStore();
+    Process::fake();
+    activity('default')->log('sealed');
+    $this->travel(10)->minutes();
+    $this->artisan('audit:seal')->assertSuccessful();
+    DB::table('activity_log')->where('description', 'sealed')->update(['description' => 'changed']);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+        ->expectsOutputToContain('The audit log does not verify')
+        ->doesntExpectOutputToContain('Upgrade complete, with one manual step')
+        ->assertFailed();
 });

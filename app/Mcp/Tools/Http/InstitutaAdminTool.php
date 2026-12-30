@@ -108,7 +108,7 @@ class InstitutaAdminTool extends Tool
                 'kind' => $schema->string()->nullable()->required(),
                 'entries' => $schema->array()->items($schema->object([
                     'index' => $schema->integer()->description('The position in the list you sent, from 0.')->required(),
-                    'result' => $schema->string()->nullable()->description('applied, failed or unticked. Null until the person confirms.')->required(),
+                    'result' => $schema->string()->nullable()->description('The entry outcome is applied, failed, or unticked. Null when no outcome was recorded.')->required(),
                     'reason' => $schema->string()->nullable()->required(),
                 ])->withoutAdditionalProperties())->required(),
             ])->withoutAdditionalProperties(),

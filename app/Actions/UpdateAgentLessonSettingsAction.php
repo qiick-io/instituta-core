@@ -10,6 +10,8 @@ use App\Models\Product;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AgentLessonDraftRateService;
+use App\Services\AgentLessonService;
 use App\Services\AgentLessonSettingsService;
 use App\Services\Mcp\McpAgentBriefingService;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +38,16 @@ final readonly class UpdateAgentLessonSettingsAction
             // One writer at a time in the organisation, so the audited old values are the ones this change replaced.
             $organisationId = AgentLessonSettingsService::organisationId($scope);
             Organisation::query()->lockForUpdate()->findOrFail($organisationId);
+            $rateSettings = array_intersect_key($values, array_flip([AgentLessonService::DRAFT_RATE_PER_HOUR, AgentLessonService::DRAFT_BURST]));
+            if ($scope instanceof Organisation && $rateSettings !== []) {
+                [$oldRate, $oldBurst] = $this->current->sharedDraftLimits($organisationId);
+                $newRate = $rateSettings[AgentLessonService::DRAFT_RATE_PER_HOUR] ?? $oldRate;
+                $newBurst = $rateSettings[AgentLessonService::DRAFT_BURST] ?? $oldBurst;
+                if ($newRate !== $oldRate || $newBurst !== $oldBurst) {
+                    app(AgentLessonDraftRateService::class)->settleSettingsChange($organisationId, $oldRate, $oldBurst, (int) $newBurst);
+                }
+            }
+
             $this->write($scope, $organisationId, $values, $actor);
             $removed = $shouldApplyBelow
                 ? array_values($this->current->overridesBelow($scope)->whereIn('key', array_keys($values))->all())

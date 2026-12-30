@@ -8,7 +8,7 @@ use App\Models\ApiKey;
 use App\Models\Principal;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 /**
@@ -34,7 +34,7 @@ final class CredentialLockService
      */
     public function mutex(): void
     {
-        SuperAdminMutex::acquire(DB::connection(), shouldAdvance: false);
+        AccessAuthorityLockService::acquire(DB::connection(), shouldAdvance: false);
     }
 
     /**

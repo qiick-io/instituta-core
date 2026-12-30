@@ -12,4 +12,6 @@ enum GapReportStatusEnum: string
     case Open = 'open';
     case Dismissed = 'dismissed';
     case Converted = 'converted';
+    case Answered = 'answered';
+    case Resolved = 'resolved';
 }

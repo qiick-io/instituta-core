@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Brain\Scanners;
 
 use App\Brain\Exceptions\DenylistHitException;
+use Normalizer;
 
 /**
  * Never-ingest guard: case-insensitive match on path, remote URL, or name.
@@ -34,26 +35,35 @@ final class DenylistScanner
      */
     public function firstMatch(array $denylist, array $haystacks): ?array
     {
+        if ($denylist === []) {
+            return null;
+        }
+
+        $foldedHaystacks = array_map($this->fold(...), $haystacks);
         foreach ($denylist as $token) {
-            $needle = strtolower(trim($token));
+            $needle = trim($this->fold($token));
             if ($needle === '') {
                 continue;
             }
 
-            foreach ($haystacks as $haystack) {
-                if ($haystack === '') {
-                    continue;
-                }
-
-                if (str_contains(strtolower($haystack), $needle)) {
+            foreach ($foldedHaystacks as $index => $haystack) {
+                if (str_contains($haystack, $needle)) {
                     return [
                         'token' => $token,
-                        'haystack' => $haystack,
+                        'haystack' => $haystacks[$index],
                     ];
                 }
             }
         }
 
         return null;
+    }
+
+    private function fold(string $text): string
+    {
+        $text = mb_scrub($text, 'UTF-8');
+        $normalised = Normalizer::normalize($text, Normalizer::FORM_KC);
+
+        return mb_strtolower($normalised === false ? $text : $normalised, 'UTF-8');
     }
 }

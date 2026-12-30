@@ -65,7 +65,8 @@ describe('CardTableScroll', () => {
 
         expect(html).toContain('data-slot="card-table-scroll"');
         expect(html).toContain('max-h-64');
-        expect(html).toContain('[&_thead]:sticky');
+        // React's static markup escapes `&` in class names as `&amp;`.
+        expect(html.replaceAll('&amp;', '&')).toContain('[&_thead]:sticky');
         expect(html).toContain('scroll-pt-10');
         expect(html).toContain('<thead');
         // `label` is a supported prop (TypeScript). SSR does not run the scroll

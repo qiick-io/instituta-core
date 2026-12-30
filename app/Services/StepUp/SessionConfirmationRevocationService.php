@@ -8,7 +8,6 @@ use Closure;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\StepUp\StepUpService;
-use Qiick\Access\StepUp\StepUpStoreService;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -25,7 +24,7 @@ final class SessionConfirmationRevocationService
     /** @var list<array{string, string}>|null */
     private ?array $deferred = null;
 
-    public function __construct(private readonly StepUpService $stepUp, private readonly StepUpStoreService $store) {}
+    public function __construct(private readonly StepUpService $stepUp) {}
 
     public function revoke(string $userId, string $sessionId): void
     {
@@ -47,7 +46,7 @@ final class SessionConfirmationRevocationService
      */
     public function lockAccount(string $userId): void
     {
-        $this->store->write($userId, static fn (): null => null);
+        $this->stepUp->lockAccountState($userId);
     }
 
     /**

@@ -490,3 +490,28 @@ it('reconnects MySQL after the running daemon drops the cache connection used fo
         ->and(Cache::store('array')->get('worker-mysql-reconnect-ran'))->toBeTrue()
         ->and(DB::table('jobs')->count())->toBe(0);
 });
+
+it('does not read the queue pause signal on every loop', function (): void {
+    Queue::pause('database', 'default');
+    Queue::connection('database')->push(CallQueuedClosure::create(static function (): void {
+        Cache::store('array')->put('worker-test-ran', true);
+    }));
+
+    try {
+        $this->artisan('queue:work', ['connection' => 'database', '--sleep' => 0, '--stop-when-empty' => true, '--memory' => 0])
+            ->assertSuccessful();
+    } finally {
+        Queue::resume('database', 'default');
+    }
+
+    // A worker that polled the pause signal would have stopped with the job still queued.
+    expect(Cache::store('array')->get('worker-test-ran'))->toBeTrue();
+});
+
+it('refuses queue:pause and queue:resume because the workers do not read the pause signal', function (string $command): void {
+    $this->artisan($command, ['queue' => 'database:default'])
+        ->expectsOutputToContain('Queue pausing is currently disabled')
+        ->assertFailed();
+
+    expect(Queue::isPaused('database', 'default'))->toBeFalse();
+})->with(['queue:pause', 'queue:resume']);

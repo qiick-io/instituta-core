@@ -108,9 +108,9 @@ it('returns the same review counts for different users, roles and organisations'
     $scopes = app(BrainRequestScopeService::class);
 
     foreach ([
-        [$alphaOwner, $alpha, ['open_proposals' => 3, 'open_gaps' => 1]],
-        [$alphaMember, $alpha, ['open_proposals' => 3, 'open_gaps' => 0]],
-        [$betaOwner, $beta, ['open_proposals' => 1, 'open_gaps' => 1]],
+        [$alphaOwner, $alpha, ['open_proposals' => 3, 'open_lessons' => 0, 'open_gaps' => 1]],
+        [$alphaMember, $alpha, ['open_proposals' => 3, 'open_lessons' => 0, 'open_gaps' => 0]],
+        [$betaOwner, $beta, ['open_proposals' => 1, 'open_lessons' => 0, 'open_gaps' => 1]],
     ] as [$user, $organisation, $expected]) {
         $principal = $user->principals()->where('organisation_id', $organisation->id)->firstOrFail();
         $grant = $grants->directScopeGrant($principal, ScopeTypeEnum::Organisation, $organisation->id);

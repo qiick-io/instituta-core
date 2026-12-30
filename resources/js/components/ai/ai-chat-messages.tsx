@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import {
     AiAnswerParts,
+    AiAnswerSources,
     describeToolCallGenerically,
 } from '@/components/ai/ai-answer-parts';
 import type { AiToolCallDescriber } from '@/components/ai/ai-answer-parts';
@@ -118,14 +119,19 @@ export function AiChatMessages({
                                             {t('assistant.thinking')}
                                         </span>
                                     ) : (
-                                        <AiAnswerParts
-                                            parts={message.parts}
-                                            content={message.content}
-                                            isStreaming={isLastStreaming}
-                                            describeToolCall={
-                                                describeBrainToolCall
-                                            }
-                                        />
+                                        <>
+                                            <AiAnswerParts
+                                                parts={message.parts}
+                                                content={message.content}
+                                                isStreaming={isLastStreaming}
+                                                describeToolCall={
+                                                    describeBrainToolCall
+                                                }
+                                            />
+                                            <AiAnswerSources
+                                                sources={message.sources}
+                                            />
+                                        </>
                                     )}
                                 </BubbleContent>
                             </Bubble>

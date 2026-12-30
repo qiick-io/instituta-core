@@ -98,7 +98,7 @@ final readonly class AgentLessonCaseService
         if ($lesson === null) {
             return null;
         }
-        foreach (['agent_lesson_occurrences', 'agent_lesson_outcomes'] as $table) {
+        foreach (['agent_lesson_occurrences', 'agent_lesson_outcomes', 'agent_lesson_session_outcomes'] as $table) {
             if (DB::table($table)->useWritePdo()->where('lesson_id', $lessonId)->where('agent_session_id', $session)->whereNotNull('counted_on')->sharedLock()->exists()) {
                 return null;
             }
@@ -112,8 +112,12 @@ final readonly class AgentLessonCaseService
     /** Adds one outcome. False when this task record already counts for the lesson. */
     public function record(string $lessonId, string $taskItemId, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId, ?string $session, ?string $day = null): bool
     {
+        if ($session !== null) {
+            $this->bindSession($lessonId, $session, $taskItemId);
+        }
         if ($outcome !== AgentLessonOutcomeEnum::NewMistake
-            && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId)->sharedLock()->exists()) {
+            && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId)
+                ->where('is_follow_up', false)->sharedLock()->exists()) {
             return false;
         }
         // One task cannot both repeat the mistake and avoid it. The mistake wins, whichever report comes first.
@@ -124,11 +128,74 @@ final readonly class AgentLessonCaseService
             return false;
         }
 
+        // A later report from the same session settles a delivery the first one could not tell. Only that session saw the order.
+        if ($outcome === AgentLessonOutcomeEnum::Repeated && $delivery !== AgentLessonDeliveryStateEnum::Unknown && $session !== null
+            && DB::table('agent_lesson_outcomes')->where('lesson_id', $lessonId)->where('task_item_id', $taskItemId)->where('agent_session_id', $session)
+                ->where('outcome', $outcome->value)->where('delivery', AgentLessonDeliveryStateEnum::Unknown->value)
+                ->update(['delivery' => $delivery->value]) > 0) {
+            return false;
+        }
+
         return DB::table('agent_lesson_outcomes')->insertOrIgnore([
             'lesson_id' => $lessonId, 'task_item_id' => $taskItemId, 'outcome' => $outcome->value, 'delivery' => $delivery->value,
             'operator_key' => $this->operatorKey($lessonId, $userId), 'recorded_on' => $day ?? now('UTC')->toDateString(),
             'counted_on' => $outcome === AgentLessonOutcomeEnum::Repeated ? $this->countedOn($lessonId, $session) : null, 'agent_session_id' => $session,
         ]) === 1;
+    }
+
+    /**
+     * Adds one outcome that stands on its context session, without a task record. False when this session
+     * already counts for the lesson: with the same outcome, with a record, or with a case of its own.
+     */
+    public function recordOnSession(string $lessonId, string $session, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId): bool
+    {
+        $keys = $this->sessionKeys($lessonId, $session);
+        $isCounted = DB::table('agent_lesson_session_records')->where('lesson_id', $lessonId)->whereIn('session_key', $keys)->sharedLock()->exists()
+            || DB::table('agent_lesson_outcomes')->where('lesson_id', $lessonId)->where('agent_session_id', $session)->sharedLock()->exists()
+            || ($outcome !== AgentLessonOutcomeEnum::NewMistake
+                && DB::table('agent_lesson_occurrences')->where('lesson_id', $lessonId)->where('agent_session_id', $session)
+                    ->where('is_follow_up', false)->sharedLock()->exists());
+        if ($isCounted) {
+            return false;
+        }
+        // One task cannot both repeat the mistake and avoid it. The mistake wins, whichever report comes first.
+        $sameTask = static fn () => DB::table('agent_lesson_session_outcomes')->where('lesson_id', $lessonId)->whereIn('session_key', $keys);
+        if ($outcome === AgentLessonOutcomeEnum::Repeated) {
+            $sameTask()->where('outcome', AgentLessonOutcomeEnum::Helped->value)->delete();
+        } elseif ($outcome === AgentLessonOutcomeEnum::Helped && $sameTask()->where('outcome', AgentLessonOutcomeEnum::Repeated->value)->sharedLock()->exists()) {
+            return false;
+        }
+        if ($sameTask()->where('outcome', $outcome->value)->sharedLock()->exists()) {
+            return false;
+        }
+
+        return DB::table('agent_lesson_session_outcomes')->insertOrIgnore([
+            'lesson_id' => $lessonId, 'session_key' => $keys[0], 'outcome' => $outcome->value, 'delivery' => $delivery->value,
+            'operator_key' => $this->operatorKey($lessonId, $userId), 'recorded_on' => now('UTC')->toDateString(),
+            'counted_on' => $outcome === AgentLessonOutcomeEnum::Repeated ? $this->countedOn($lessonId, $session) : null, 'agent_session_id' => $session,
+        ]) === 1;
+    }
+
+    /**
+     * Ties a session to the task record it reported, also when another session counted that record first,
+     * and drops its session reports: the record now stands for the task.
+     */
+    private function bindSession(string $lessonId, string $session, string $taskItemId): void
+    {
+        $keys = $this->sessionKeys($lessonId, $session);
+        DB::table('agent_lesson_session_records')->insertOrIgnore(['lesson_id' => $lessonId, 'session_key' => $keys[0], 'task_item_id' => $taskItemId]);
+        DB::table('agent_lesson_session_outcomes')->where('lesson_id', $lessonId)->whereIn('session_key', $keys)->delete();
+    }
+
+    /**
+     * A keyed hash of the session per lesson, current application key first. It outlives the session without
+     * naming it, and cannot be joined across lessons.
+     *
+     * @return non-empty-list<string>
+     */
+    public function sessionKeys(string $lessonId, string $session): array
+    {
+        return array_map(static fn (string $key): string => hash_hmac('sha256', 'lesson_session|'.$lessonId.'|'.strtolower($session), $key), $this->lessons->signingKeys());
     }
 
     /** Count the tasks of a draft as repeats of a published lesson, before the draft is rejected. */
@@ -178,8 +245,9 @@ final readonly class AgentLessonCaseService
      */
     public function history(AgentLesson $lesson): array
     {
-        $outcomes = DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)
-            ->groupBy('outcome')->selectRaw('outcome, count(*) as total')->pluck('total', 'outcome');
+        $outcomes = DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->groupBy('outcome')->selectRaw('outcome, count(*) as total')->pluck('total', 'outcome')
+            ->mergeRecursive(DB::table('agent_lesson_session_outcomes')->where('lesson_id', $lesson->id)->groupBy('outcome')->selectRaw('outcome, count(*) as total')->pluck('total', 'outcome'))
+            ->map(static fn (mixed $total): int => (int) array_sum((array) $total));
 
         return [
             'approved_at' => $lesson->approved_at?->toIso8601String(),
@@ -224,10 +292,11 @@ final readonly class AgentLessonCaseService
     {
         foreach (AgentLesson::query()->select(['id', 'organisation_id'])->where(fn ($query) => $query
             ->whereIn('id', DB::table('agent_lesson_occurrences')->whereNotNull('operator_key')->select('lesson_id'))
-            ->orWhereIn('id', DB::table('agent_lesson_outcomes')->whereNotNull('operator_key')->select('lesson_id')))->lazyById() as $lesson) {
+            ->orWhereIn('id', DB::table('agent_lesson_outcomes')->whereNotNull('operator_key')->select('lesson_id'))
+            ->orWhereIn('id', DB::table('agent_lesson_session_outcomes')->whereNotNull('operator_key')->select('lesson_id')))->lazyById() as $lesson) {
             $kept = $this->operators($lesson->organisation_id)->reject(fn (int $userId): bool => $userId === $erasedUserId)
                 ->flatMap(fn (int $userId): array => $this->operatorKeys($lesson->id, $userId))->all();
-            foreach (['agent_lesson_occurrences', 'agent_lesson_outcomes'] as $table) {
+            foreach (['agent_lesson_occurrences', 'agent_lesson_outcomes', 'agent_lesson_session_outcomes'] as $table) {
                 DB::table($table)->where('lesson_id', $lesson->id)->whereNotNull('operator_key')->whereNotIn('operator_key', $kept)->update(['operator_key' => null]);
             }
         }

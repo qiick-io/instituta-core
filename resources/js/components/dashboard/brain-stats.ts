@@ -41,6 +41,7 @@ export type GapMetrics = {
         open: number;
         found: number;
         dismissed: number;
+        answered: number;
         fixed: number;
         decision_hours: number | null;
         fix_hours: number | null;
@@ -69,6 +70,61 @@ export type LessonMetrics = {
     mistake_deliveries: number;
     success_deliveries: number;
 }[];
+
+export type LessonRepeatErrors = {
+    count: number;
+    counted: number;
+    tasks: number | null;
+    rate: number | null;
+    insufficient_data: boolean;
+    is_available: boolean;
+};
+
+export type LessonRecalls = {
+    deliveries: number;
+    helped: number;
+    applied: number;
+    not_helped: {
+        total: number;
+        not_helped: number;
+        repeated: number;
+        new_mistake: number;
+    };
+    tasks_with_outcome: number;
+    useful_tasks: number;
+    useful_share: number | null;
+    reported_share: number | null;
+    insufficient_data: boolean;
+};
+
+export type LessonImpactWindow = {
+    repeat_errors: LessonRepeatErrors;
+    recalls: LessonRecalls;
+    graduation: {
+        ready_to_end: number;
+        covered_by_rule: number;
+        fixed_at_source: number;
+        ended_within_days: number;
+        eligible: number;
+        ended_share: number | null;
+        insufficient_data: boolean;
+        median_days: number | null;
+    };
+};
+
+/** Do lessons work: the lessons view of instituta_stats, for this period and the previous one. */
+export type LessonImpact = {
+    current: LessonImpactWindow;
+    previous: LessonImpactWindow;
+    lessons: {
+        lesson_id: string;
+        activity_type: string;
+        outcome_kind: string;
+        repeat_errors: LessonRepeatErrors;
+        recalls: LessonRecalls;
+    }[];
+    next_cursor: string | null;
+};
 
 /** Counts by the position of their day; a position without a count is zero. */
 export type DayCounts = Record<number, number>;

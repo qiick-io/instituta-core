@@ -34,10 +34,10 @@ test('the resolver unites direct roles and group roles', function (): void {
         'name' => 'Editors',
         'organisation_id' => $organisation->id,
     ]);
-    writeGroupFixture($group, fn () => $group->roles()->attach($groupRole));
+    writeGroupFixture($group, fn ($write) => $write->syncRoles($group, [(int) $groupRole->getKey()], isProvisioning: true));
 
     $user = assignOrganisationRole(User::factory()->create(), $directRole, $organisation->id, withPerimeter: false);
-    writeGroupFixture($group, fn () => $group->members()->attach($user->id));
+    writeGroupFixture($group, fn ($write) => $write->addMember($group, $user, isProvisioning: true));
 
     expect($this->resolver->permissionsFor($user))->toBe([PermissionEnum::CanEditUsers->value, PermissionEnum::CanShowGroups->value])
         ->and($this->resolver->roleNamesFor($user))->toBe(['direct-editor', 'group-viewer'])
@@ -50,10 +50,10 @@ test('a permission inherited through a group passes the gate, the route middlewa
     $group = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
     $role = Role::query()->create(['name' => 'user-auditor', 'guard_name' => 'web', 'organisation_id' => $organisation->id]);
     $role->givePermissionTo(PermissionEnum::CanShowUsers->value);
-    writeGroupFixture($group, fn () => $group->roles()->attach($role));
+    writeGroupFixture($group, fn ($write) => $write->syncRoles($group, [(int) $role->getKey()], isProvisioning: true));
 
     $user = User::factory()->create();
-    writeGroupFixture($group, fn () => $group->members()->attach($user->id));
+    writeGroupFixture($group, fn ($write) => $write->addMember($group, $user, isProvisioning: true));
     app(GrantOrganisationAccessAction::class)->execute($user, $organisation, BrainRoleEnum::Member);
     app(PermissionsTeamContextService::class)->setOrganisation($organisation->id, $user);
 
@@ -75,14 +75,16 @@ test('a soft-deleted instance super-admin group grants nothing', function (): vo
     expect($this->resolver->isSuperAdmin($user))->toBeTrue()
         ->and($this->resolver->permissionsFor($user))->toBe(PermissionEnum::values());
 
-    writeGroupFixture($group, fn () => $group->delete());
+    // Load the historical state of a retired instance group. The public writer protects the last administrator.
+    $storedGroup = $group->getConnection()->table('user_groups')->where('id', $group->id);
+    $storedGroup->update(['deleted_at' => now()]);
     $this->resolver->forget($user);
 
     expect($this->resolver->isSuperAdmin($user))->toBeFalse()
         ->and($this->resolver->permissionsFor($user))->toBe([]);
 
-    writeGroupFixture($group, fn () => $group->restore());
-    writeGroupFixture($group, fn () => $group->members()->detach($user->id));
+    $storedGroup->update(['deleted_at' => null]);
+    $group->getConnection()->table('user_group_user')->where('user_group_id', $group->id)->where('user_id', $user->id)->delete();
     $this->resolver->forget($user);
 
     expect($this->resolver->roleNamesFor($user))->toBe([]);

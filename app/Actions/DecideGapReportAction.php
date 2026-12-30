@@ -32,11 +32,18 @@ final readonly class DecideGapReportAction
 
         $status = $proposal === null ? GapReportStatusEnum::Dismissed : GapReportStatusEnum::Converted;
 
+        // Visibility can redact related items in memory. Closing a report must keep the original references.
+        if ($gapReport->isDirty('related')) {
+            $gapReport->setAttribute('related', $gapReport->getOriginal('related'));
+        }
+
         $gapReport->forceFill([
             'status' => $status,
             'decided_by_user_id' => $owner->id,
             'decided_at' => now(),
             'proposal_id' => $proposal?->id,
+            'resolution' => null,
+            'resolution_source_id' => null,
         ])->save();
 
         $this->activity->gapReport($status->value, $gapReport, $owner, [

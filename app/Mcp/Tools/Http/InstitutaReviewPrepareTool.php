@@ -18,6 +18,7 @@ use App\Enums\ReviewDecisionSetStateEnum;
 use App\Exceptions\ContractException;
 use App\Mcp\Concerns\RunsReviewToolTrait;
 use App\Mcp\Servers\HttpBrainServer;
+use App\Mcp\Support\GapReviewArgumentsService;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\IdempotencyKeyService;
 use App\Services\Mcp\McpActingCredentialService;
@@ -69,12 +70,14 @@ class InstitutaReviewPrepareTool extends Tool
         return [
             'decisions' => $schema->array()->items($schema->object([
                 'proposal_id' => $schema->string()->format('uuid')->description('An open proposal or lesson draft from instituta_reviews. Send this or gap_id.'),
-                'gap_id' => $schema->string()->format('uuid')->description('An open gap from instituta_gaps, only to dismiss it.'),
-                'decision' => $schema->string()->enum(ReviewDecisionEnum::class)->description('approve or reject for a proposal, dismiss for a gap.')->required(),
+                'review_version' => $schema->string()->description('The opaque version returned by instituta_reviews for this lesson.'),
+                'gap_id' => $schema->string()->format('uuid')->description('An open gap from instituta_gaps.'),
+                'decision' => $schema->string()->enum(ReviewDecisionEnum::class)->description('Approve or reject a proposal, or archive, answer_only, linked_pr or dismiss a gap.')->required(),
+                'gap_details' => GapReviewArgumentsService::schema($schema)->description('Required for archive, answer_only and linked_pr.'),
                 'note' => $schema->string()->max(self::MAX_NOTE_CHARACTERS)->description('Optional reason. The person sees it as prepared by the agent, and it is stored with the decision. For an approved lesson it is not stored as the reason of the approval.'),
                 'removes_check' => $schema->boolean()->enum([true])->description('Only for a lesson to approve: true when it removes a check or step, or may do so. Omit it otherwise. The person must then answer for this lesson on its own.'),
-            ])->withoutAdditionalProperties())->min(1)->max(PrepareReviewDecisionsAction::MAX_ENTRIES)
-                ->description('What the person chose, in the order to apply it. A set can dismiss up to '.PrepareReviewDecisionsAction::MAX_ENTRIES.' gaps with one confirmation. Ordinary proposals can cover up to '.PrepareReviewDecisionsAction::MAX_DOCUMENTS.' documents. A high-risk proposal needs its own set.')->required(),
+            ])->withoutAdditionalProperties())->min(1)->max(PrepareReviewDecisionsAction::MAX_GAP_ENTRIES)
+                ->description('What the person chose, in the order to apply it. One confirmation can cover all gap decisions in the set. Proposal and lesson limits still apply.')->required(),
         ];
     }
 
@@ -190,8 +193,8 @@ class InstitutaReviewPrepareTool extends Tool
         }
 
         foreach ($decisions as $decision) {
-            if (($decision->gapId !== null) !== ($decision->decision === ReviewDecisionEnum::Dismiss)) {
-                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Approve or reject a proposal, and dismiss a gap.');
+            if (($decision->gapId !== null) !== $decision->decision->isForGap() || ($decision->gapId === null && $decision->gapDetails !== null)) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send a decision that matches its gap or proposal.');
             }
         }
     }
@@ -209,13 +212,15 @@ class InstitutaReviewPrepareTool extends Tool
     protected function argumentRules(): array
     {
         return [
-            'decisions' => ['required', 'array', 'list', 'min:1', 'max:'.PrepareReviewDecisionsAction::MAX_ENTRIES],
-            'decisions.*' => ['required', 'array:proposal_id,gap_id,decision,note,removes_check'],
+            'decisions' => ['required', 'array', 'list', 'min:1', 'max:'.PrepareReviewDecisionsAction::MAX_GAP_ENTRIES],
+            'decisions.*' => ['required', 'array:proposal_id,gap_id,decision,note,removes_check,review_version,gap_details'],
+            ...GapReviewArgumentsService::rules('decisions.*.'),
             'decisions.*.proposal_id' => ['required_without:decisions.*.gap_id', 'prohibits:decisions.*.gap_id', 'nullable', 'string', 'uuid'],
             'decisions.*.gap_id' => ['required_without:decisions.*.proposal_id', 'nullable', 'string', 'uuid'],
             'decisions.*.decision' => ['required', 'string', Rule::enum(ReviewDecisionEnum::class)],
             'decisions.*.note' => ['nullable', 'string', 'max:'.self::MAX_NOTE_CHARACTERS, self::VISIBLE_TEXT],
             // Only a warning can be sent. Whether a lesson keeps every check is for the person to say.
+            'decisions.*.review_version' => ['nullable', 'string', 'regex:/\A[0-9a-f]{64}\z/'],
             'decisions.*.removes_check' => ['nullable', 'boolean:strict', Rule::in([true])],
         ];
     }

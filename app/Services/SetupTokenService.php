@@ -29,14 +29,14 @@ class SetupTokenService
 
     public function isClosed(): bool
     {
-        return $this->state()->first()?->value === true || $this->hasUsers();
+        return $this->isStateClosed($this->state()->first()?->value) || $this->hasUsers();
     }
 
     /** Replaces any pending link, storing only its digest and expiration. */
     public function issue(): ?string
     {
         return $this->withLockedState(function (Setting $setting): ?string {
-            if ($setting->value === true || $this->hasUsers()) {
+            if ($this->isStateClosed($setting->value) || $this->hasUsers()) {
                 return null;
             }
 
@@ -60,7 +60,9 @@ class SetupTokenService
 
     public function isValid(mixed $token): bool
     {
-        return $this->matches($this->state()->first()?->value, $token) && ! $this->hasUsers();
+        $state = $this->state()->first()?->value;
+
+        return ! $this->isStateClosed($state) && $this->matches($state, $token) && ! $this->hasUsers();
     }
 
     /**
@@ -87,18 +89,24 @@ class SetupTokenService
     private function complete(Closure $provision, #[\SensitiveParameter] ?string $token): ?ProvisionedFirstOwnerData
     {
         return $this->withLockedState(function (Setting $setting) use ($provision, $token): ?ProvisionedFirstOwnerData {
-            if ($setting->value === true || $this->hasUsers() || ($token !== null && ! $this->matches($setting->value, $token))) {
+            if ($this->isStateClosed($setting->value) || $this->hasUsers() || ($token !== null && ! $this->matches($setting->value, $token))) {
                 return null;
             }
 
             $owner = $provision();
 
             if ($owner !== null) {
-                $setting->update(['value' => true]);
+                $setting->update(['value' => ['is_closed' => true]]);
             }
 
             return $owner;
         });
+    }
+
+    private function isStateClosed(mixed $state): bool
+    {
+        // The new code can start serving requests before the upgrade runs the data migration.
+        return $state === true || (is_array($state) && ($state['is_closed'] ?? null) === true);
     }
 
     private function matches(mixed $state, #[\SensitiveParameter] mixed $token): bool

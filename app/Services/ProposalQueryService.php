@@ -8,6 +8,8 @@ use App\Actions\PrepareReviewDecisionsAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Database\StablePaginationScope;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
@@ -18,6 +20,7 @@ use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\Proposal;
 use App\Models\ProposalCitation;
+use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
@@ -32,6 +35,8 @@ use Illuminate\Support\Str;
  * Single proposal query path for API, MCP and the human review UI.
  *
  * API/MCP summaries never include body; UI detail may include body for owners/members.
+ *
+ * @phpstan-import-type QueueEntry from AgentLessonQueueService
  */
 final class ProposalQueryService
 {
@@ -44,7 +49,7 @@ final class ProposalQueryService
     ];
 
     /** Everything on one page fits in one decision set. */
-    private const int UI_PAGE_SIZE = PrepareReviewDecisionsAction::MAX_DOCUMENTS;
+    public const int UI_PAGE_SIZE = PrepareReviewDecisionsAction::MAX_DOCUMENTS;
 
     /** Open proposals for one item that are named as competing. More would not change a decision. */
     private const int MAX_RIVALS = 50;
@@ -60,6 +65,7 @@ final class ProposalQueryService
     {
         return $this->baseQuery($perimeter, $status)
             ->orderByDesc('created_at')
+            ->tap(new StablePaginationScope('desc'))
             ->lazy($limit + 1)
             ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
             ->take($limit)
@@ -124,7 +130,7 @@ final class ProposalQueryService
      * @param  list<string>|null  $entryIds  Only these entries, for a filter the database cannot apply.
      * @return CursorPaginator<int, array<string, mixed>>
      */
-    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = '', ?array $entryIds = null, ?bool $isLesson = null): CursorPaginator
+    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = '', ?array $entryIds = null, ?bool $isLesson = null, ?GapReportStatusEnum $gapStatus = null): CursorPaginator
     {
         $filter = static fn (Builder $entries): Builder => $entries
             ->when($isLesson !== null, static fn (Builder $entries) => $entries->whereLike('path', AgentLessonService::PATH_PREFIX.'%', not: $isLesson === false))
@@ -138,11 +144,11 @@ final class ProposalQueryService
         }
 
         $cursor = $this->usableCursor(CursorPaginator::resolveCurrentCursor());
-        $rows = $this->rowsBeside($perimeter, $queries, $cursor);
+        $rows = $this->rowsBeside($perimeter, $queries, $cursor, $gapStatus, $search);
         if ($cursor !== null && $rows === []) {
             // Everything on this page has been decided since. The newest entries are more use than an empty list.
             $cursor = null;
-            $rows = $this->rowsBeside($perimeter, $queries, null);
+            $rows = $this->rowsBeside($perimeter, $queries, null, $gapStatus, $search);
         }
 
         return (new CursorPaginator($rows, self::UI_PAGE_SIZE, $cursor, [
@@ -151,15 +157,43 @@ final class ProposalQueryService
     }
 
     /**
+     * @param  list<string>|null  $ids
+     * @return array<string, QueueEntry>
+     */
+    public function lessonQueueEntries(PerimeterData $perimeter, User $person, ?array $ids = null): array
+    {
+        $query = $perimeter->scopeType === ScopeTypeEnum::Product
+            ? Proposal::query()->visibleIn($perimeter, $ids)
+            : Proposal::query()->lessonsBelow($perimeter);
+        $service = app(AgentLessonDecisionService::class);
+        $result = [];
+        $query->open()->reviewEntries()
+            ->whereLike('path', AgentLessonService::PATH_PREFIX.'%')
+            ->when($ids !== null, static fn (Builder $query): Builder => $query->whereKey($ids))
+            ->with(['source', 'apiKey.creator', 'proposedByPrincipal'])->chunkById(50, static function ($entries) use ($service, $perimeter, $person, &$result): void {
+                $drafts = $service->drafts($perimeter, $entries->toBase());
+                $blocks = $service->blocks($perimeter, $person, $entries->toBase(), $drafts);
+                foreach ($entries as $entry) {
+                    $result[$entry->id] = ['entry' => $entry, 'draft' => $drafts[$entry->id] ?? null, 'block' => $blocks[$entry->id] ?? null];
+                }
+            });
+
+        return $result;
+    }
+
+    /**
      * One page of entries and one more, read from the cursor on, so a deep page costs as much as the first.
      *
      * @param  list<Builder<Proposal>>  $queries  Each gives its own page, and the page of the list is the first part of both.
      * @return list<array<string, mixed>>
      */
-    private function rowsBeside(PerimeterData $perimeter, array $queries, ?Cursor $cursor): array
+    private function rowsBeside(PerimeterData $perimeter, array $queries, ?Cursor $cursor, ?GapReportStatusEnum $gapStatus, string $search): array
     {
         $isForward = $cursor === null || $cursor->pointsToNextItems();
         $rows = array_merge(...array_map(fn (Builder $query): array => $this->rowsOf($perimeter, clone $query, $cursor, $isForward), $queries));
+        if ($gapStatus !== null) {
+            $rows = array_merge($rows, app(GapReportQueryService::class)->rowsBesideForUi($perimeter, $gapStatus, $search, $cursor, $isForward, self::UI_PAGE_SIZE + 1));
+        }
         usort($rows, static fn (array $first, array $second): int => ($isForward ? -1 : 1) * ([$first['created_at'], $first['id']] <=> [$second['created_at'], $second['id']]));
 
         return array_slice($rows, 0, self::UI_PAGE_SIZE + 1);
@@ -468,12 +502,17 @@ final class ProposalQueryService
     /**
      * The evidence of a draft made from a gap (#753). The perimeter hides the proposal from anyone who cannot read all of it.
      *
-     * @return list<array{id: string, title: string, path: string, anchor: string, quote: string|null, has_changed: bool}>
+     * @return list<array{id: string, title: string, path: string, anchor: string, quote: string|null, trust: string, publication_method: string, has_changed: bool}>
      */
     private function citations(PerimeterData $perimeter, Proposal $proposal): array
     {
         $citations = ProposalCitation::query()->where('proposal_id', $proposal->id)->orderBy('id')->get();
-        $items = Item::query()->withinPerimeter($perimeter)->whereKey($citations->pluck('item_id')->unique()->all())->get()->keyBy('id');
+        $items = Item::query()->withinPerimeter($perimeter)->whereKey($citations->pluck('item_id')->unique()->all())->with('source')->get()->keyBy('id');
+        $revisionIds = $citations->filter(fn (ProposalCitation $citation): bool => $items->has($citation->item_id))
+            ->map(static fn (ProposalCitation $citation): ?string => $citation->item_revision_id)->all();
+        $revisionIds = array_values(array_unique(array_filter($revisionIds, is_string(...))));
+        $provenance = app(NativePublicationProvenanceService::class)->forRevisions($proposal->organisation_id, $revisionIds);
+        $scan = app(ProposalTextScanService::class);
         $rows = [];
 
         foreach ($citations as $citation) {
@@ -488,7 +527,9 @@ final class ProposalQueryService
                 'title' => $item->title,
                 'path' => $item->path,
                 'anchor' => $citation->anchor,
-                'quote' => $citation->quote,
+                'quote' => $citation->quote === null ? null : $scan->visible($citation->quote),
+                'trust' => $item->trust_level->cappedBy($item->source->trust_level ?? TrustLevelEnum::Untrusted)->value,
+                'publication_method' => $provenance[$citation->item_revision_id ?? ''] ?? ($item->source?->provider === SourceProviderEnum::Native ? 'unknown' : 'source_sync'),
                 'has_changed' => ItemSection::hashOf($section?->markdown) !== $citation->section_hash,
             ];
         }

@@ -520,7 +520,7 @@ it('accepts a valid Standard Webhook and rejects expired timestamps and replays'
     $source = Source::factory()->create();
     $secret = app(SourceWebhookService::class)->rotateSecret($source);
     $payload = json_encode(['ref' => 'refs/heads/main'], JSON_THROW_ON_ERROR);
-    $signer = new StandardWebhookSigner;
+    $signer = app(StandardWebhookSigner::class);
     $derivedKey = hash_hmac('sha256', $secret, 'instituta-standard-webhooks-v1', true);
     $webhookSecret = WebhookSecret::parse('whsec_'.base64_encode($derivedKey));
     $url = route('webhooks.sources', $source->id);
@@ -563,7 +563,7 @@ it('does not accept a captured Standard Webhook signature replayed through the G
     // Build the captured signature the way a real Standard Webhooks sender does: sign with the
     // documented derived whsec_ secret. Reverting B1 (using the raw source secret for Standard)
     // makes this replay accepted by the GitHub HMAC path, so this test goes red.
-    $signer = new StandardWebhookSigner;
+    $signer = app(StandardWebhookSigner::class);
     $derivedKey = hash_hmac('sha256', $secret, 'instituta-standard-webhooks-v1', true);
     $standardWebhookSecret = WebhookSecret::parse('whsec_'.base64_encode($derivedKey));
     $signed = $signer->sign($webhookId, (int) $timestamp, $body, [$standardWebhookSecret]);
@@ -611,7 +611,7 @@ it('prefers Standard Webhooks when both header sets are present', function (): v
     $source = Source::factory()->create();
     $secret = app(SourceWebhookService::class)->rotateSecret($source);
     $payload = json_encode(['ref' => 'refs/heads/main'], JSON_THROW_ON_ERROR);
-    $signer = new StandardWebhookSigner;
+    $signer = app(StandardWebhookSigner::class);
     $derivedKey = hash_hmac('sha256', $secret, 'instituta-standard-webhooks-v1', true);
     $webhookSecret = WebhookSecret::parse('whsec_'.base64_encode($derivedKey));
     $signed = $signer->sign('msg_prefer_1', now()->getTimestamp(), $payload, [$webhookSecret]);
@@ -633,7 +633,7 @@ it('does not burn a Standard Webhook id when the signature is invalid', function
     $source = Source::factory()->create();
     $secret = app(SourceWebhookService::class)->rotateSecret($source);
     $payload = json_encode(['ref' => 'refs/heads/main'], JSON_THROW_ON_ERROR);
-    $signer = new StandardWebhookSigner;
+    $signer = app(StandardWebhookSigner::class);
     $derivedKey = hash_hmac('sha256', $secret, 'instituta-standard-webhooks-v1', true);
     $validSecret = WebhookSecret::parse('whsec_'.base64_encode($derivedKey));
     $invalidSecret = WebhookSecret::parse('whsec_'.base64_encode(hash_hmac('sha256', 'wrong', $secret, true)));
@@ -663,7 +663,7 @@ it('fails closed with 503 when the Standard Webhook replay store cannot claim an
     $source = Source::factory()->create();
     $secret = app(SourceWebhookService::class)->rotateSecret($source);
     $payload = json_encode(['ref' => 'refs/heads/main'], JSON_THROW_ON_ERROR);
-    $signer = new StandardWebhookSigner;
+    $signer = app(StandardWebhookSigner::class);
     $derivedKey = hash_hmac('sha256', $secret, 'instituta-standard-webhooks-v1', true);
     $webhookSecret = WebhookSecret::parse('whsec_'.base64_encode($derivedKey));
     $signed = $signer->sign('msg_store_503', now()->getTimestamp(), $payload, [$webhookSecret]);
@@ -687,7 +687,7 @@ it('releases the Standard Webhook replay claim when dispatch fails', function ()
     $source = Source::factory()->create();
     $secret = app(SourceWebhookService::class)->rotateSecret($source);
     $payload = json_encode(['ref' => 'refs/heads/main'], JSON_THROW_ON_ERROR);
-    $signer = new StandardWebhookSigner;
+    $signer = app(StandardWebhookSigner::class);
     $derivedKey = hash_hmac('sha256', $secret, 'instituta-standard-webhooks-v1', true);
     $webhookSecret = WebhookSecret::parse('whsec_'.base64_encode($derivedKey));
     $signed = $signer->sign('msg_dispatch_fail', now()->getTimestamp(), $payload, [$webhookSecret]);
@@ -722,7 +722,7 @@ it('accepts Standard Webhooks signed with the derived source key', function (): 
     $source = Source::factory()->create();
     $secret = app(SourceWebhookService::class)->rotateSecret($source);
     $payload = json_encode(['ref' => 'refs/heads/main'], JSON_THROW_ON_ERROR);
-    $signer = new StandardWebhookSigner;
+    $signer = app(StandardWebhookSigner::class);
     $derivedKey = hash_hmac('sha256', $secret, 'instituta-standard-webhooks-v1', true);
     $webhookSecret = WebhookSecret::parse('whsec_'.base64_encode($derivedKey));
     $signed = $signer->sign('msg_legacy_off', now()->getTimestamp(), $payload, [$webhookSecret]);
@@ -742,7 +742,7 @@ it('claims Standard Webhook replay ids with the source scope, not default', func
     $source = Source::factory()->create();
     $secret = app(SourceWebhookService::class)->rotateSecret($source);
     $payload = json_encode(['ref' => 'refs/heads/main'], JSON_THROW_ON_ERROR);
-    $signer = new StandardWebhookSigner;
+    $signer = app(StandardWebhookSigner::class);
     $derivedKey = hash_hmac('sha256', $secret, 'instituta-standard-webhooks-v1', true);
     $webhookSecret = WebhookSecret::parse('whsec_'.base64_encode($derivedKey));
     $signed = $signer->sign('msg_scope_1', now()->getTimestamp(), $payload, [$webhookSecret]);

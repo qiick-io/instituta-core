@@ -2,6 +2,7 @@ import { getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import type {
     ColumnDef,
     ColumnPinningState,
+    ExpandedState,
     OnChangeFn,
     RowData,
     RowSelectionState,
@@ -65,18 +66,24 @@ export type DataTableProps<TData> = {
     };
     /** Details shown in a full-width row under an expanded row (see {@link dataTableExpandColumn}). */
     renderExpandedRow?: (row: TData) => ReactNode;
+    /** Use when a control outside the table needs to open a particular row. */
+    expanded?: ExpandedState;
+    onExpandedChange?: OnChangeFn<ExpandedState>;
+    canExpandRow?: (row: TData) => boolean;
     /** Shown in the table body when `data` is empty. */
     emptyState?: ReactNode;
     /** Show skeletons while rows are unavailable. Keep existing rows on a refresh. */
     isLoading?: boolean;
     /**
      * Columns that stay in view while a wide table scrolls sideways, by column id.
-     * Defaults to `name` on the left and `actions` on the right when present.
-     * (`{ left: ['select', 'name'], right: ['actions'] }`). Left offsets add up the `size` of
+     * Defaults to `select` and `name` on the left and `actions` on the right when present.
+     * Left offsets add up the `size` of
      * the pinned columns before each one, so every left-pinned column but the last needs a
      * fixed width equal to its `size` (the select and expand columns set both).
      */
     columnPinning?: ColumnPinningState;
+    /** When false, the row checkbox is disabled and select-all skips the row. */
+    canSelectRow?: (row: TData) => boolean;
     /**
      * When true, skip `TablePanel` and render the table for a parent scroll box
      * (`CardTableScroll`). Nested `TablePanel` overflow breaks sticky headers
@@ -86,7 +93,10 @@ export type DataTableProps<TData> = {
     className?: string;
 };
 
-const DEFAULT_COLUMN_PINNING = { left: ['name'], right: ['actions'] };
+const DEFAULT_COLUMN_PINNING = {
+    left: ['select', 'name'],
+    right: ['actions'],
+};
 
 /**
  * Server-driven data table: the shadcn data-table pattern on TanStack Table,
@@ -114,9 +124,13 @@ export function DataTable<TData>({
     onRowClick,
     getRowProps,
     renderExpandedRow,
+    expanded,
+    onExpandedChange,
+    canExpandRow,
     emptyState,
     isLoading = false,
     columnPinning,
+    canSelectRow,
     isEmbedded = false,
     className,
 }: DataTableProps<TData>) {
@@ -152,17 +166,24 @@ export function DataTable<TData>({
         manualPagination: true,
         manualFiltering: true,
         enableSortingRemoval: false,
-        enableRowSelection: rowSelection !== undefined,
-        getRowCanExpand: () => renderExpandedRow !== undefined,
+        enableRowSelection:
+            rowSelection === undefined
+                ? false
+                : (row) => canSelectRow?.(row.original) ?? true,
+        getRowCanExpand: (row) =>
+            renderExpandedRow !== undefined &&
+            (canExpandRow?.(row.original) ?? true),
         defaultColumn: { enableSorting: false },
         pageCount: pagination?.last_page ?? 1,
         state: {
             sorting,
             rowSelection: rowSelection ?? {},
             columnPinning: columnPinning ?? DEFAULT_COLUMN_PINNING,
+            ...(expanded === undefined ? {} : { expanded }),
         },
         onSortingChange: handleSortingChange,
         onRowSelectionChange,
+        ...(onExpandedChange ? { onExpandedChange } : {}),
     });
 
     const rightPinnedWidth = table
@@ -270,6 +291,7 @@ export function dataTableSelectColumn<TData>({
         cell: ({ row }) => (
             <Checkbox
                 checked={row.getIsSelected()}
+                disabled={!row.getCanSelect()}
                 onCheckedChange={(checked) =>
                     row.toggleSelected(checked === true)
                 }
@@ -300,6 +322,10 @@ export function dataTableExpandColumn<TData>({
         meta: { headerClassName: 'w-8', isRowClickIgnored: true },
         header: () => null,
         cell: ({ row }) => {
+            if (!row.getCanExpand()) {
+                return null;
+            }
+
             const isExpanded = row.getIsExpanded();
 
             return (

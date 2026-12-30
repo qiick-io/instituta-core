@@ -48,7 +48,7 @@
         "settings": "Settings"
     },
     "ai": {
-        "fabDescription": "Quick assistant drawer. Open the full page for history.",
+        "fabDescription": "Quick assistant drawer. Each question is answered on its own and nothing is kept after you leave the page.",
         "fabTitle": "New chat",
         "openFullPage": "Open full page",
         "reasoning": {
@@ -604,16 +604,14 @@
                     "hint": "A reviewer asks for a change."
                 }
             },
-            "dailyLimit": "Lesson drafts per day",
-            "dailyLimitHint": "For each key or connected app, in each product. From 1 to {{maximum}}.",
             "sharedLimits": {
-                "person_draft_limit": {
-                    "label": "Lesson drafts per day for one person",
-                    "hint": "For all keys and connected apps that one person created, across all products. From 1 to {{maximum}}."
+                "draft_rate_per_hour": {
+                    "label": "Lesson submissions per hour per connection",
+                    "hint": "Shared across the products this connection can write to. From 1 to {{maximum}}."
                 },
-                "organisation_draft_limit": {
-                    "label": "Lesson drafts per day in the organisation",
-                    "hint": "For everyone together. The limits above apply too. From 1 to {{maximum}}."
+                "draft_burst": {
+                    "label": "Lesson submission burst per connection",
+                    "hint": "How many submissions a full allowance accepts at once. From 1 to {{maximum}}."
                 },
                 "open_draft_limit": {
                     "label": "Open lesson drafts per person in a product",
@@ -662,6 +660,7 @@
             "enable": "Turn on the in-app assistant",
             "enableDescription": "When on, questions and the brain sections the assistant reads are sent to the configured provider (a local model by default). The change is recorded in the activity log.",
             "provider": "Provider",
+            "providerNotConfigured": "Not configured (set AI_ASSISTANT_PROVIDER)",
             "status": "Status",
             "online": "Online",
             "offline": "Offline",
@@ -825,6 +824,9 @@
                 "title_one": "{{count}} decision waits for you",
                 "title_other": "{{count}} decisions wait for you",
                 "body": "Your agent prepared a list. Reference {{reference}}."
+            },
+            "gapAnswered": {
+                "title": "Gap reply"
             }
         },
         "emptyTitle": "You’re all caught up",
@@ -951,7 +953,27 @@
             },
             "viewLabel": "View",
             "viewTable": "Table",
-            "emptyDescription": "Entries with a resolution_key in their frontmatter appear here, most specific scope first."
+            "emptyDescription": "Entries with a resolution_key in their frontmatter appear here, most specific scope first.",
+            "check": {
+                "title": "Check an action",
+                "hint": "Describe an action and see the rules and decisions that govern it.",
+                "label": "Action",
+                "help": "What will be done, to what, and who is affected. Leave out names, secrets and copied text.",
+                "submit": "Check",
+                "guidanceFound": "Guidance found",
+                "guidanceFoundNext": "These matched by words and permit nothing. Read them, and if none covers this action, ask a person.",
+                "needsPerson": "Needs a person",
+                "needsPersonNext": "No rule or decision you can read covers this action. Ask a person before acting.",
+                "failedTitle": "The check did not finish",
+                "failed": "Treat the action as needing a person, and try the check again.",
+                "rules": "Rules",
+                "decisions": "Decisions",
+                "severity": {
+                    "must": "Must",
+                    "should": "Should",
+                    "may": "May"
+                }
+            }
         },
         "tables": {
             "title": "Structured tables",
@@ -1182,6 +1204,14 @@
                     "local": {
                         "title": "Folder on this server",
                         "description": "A folder in an approved import location"
+                    },
+                    "upload": {
+                        "title": "Upload files",
+                        "description": "Markdown or text files, saved in this scope"
+                    },
+                    "note": {
+                        "title": "New note",
+                        "description": "Write Markdown, saved in this scope"
                     }
                 },
                 "repositoryLink": "Repository link",
@@ -1550,6 +1580,11 @@
                 "keepsChecks": "Keeps existing checks and steps",
                 "removesChecks": "Removes a check or step",
                 "reviewReason": "Reason for removing the check or step",
+                "queueSignal": "Signal",
+                "queueAge": "Age",
+                "queueWithinDays": "Last {{days}} days",
+                "queueDaysOpen_one": "Open for {{count}} day",
+                "queueDaysOpen_other": "Open for {{count}} days",
                 "taskRecords": "Pinned task records",
                 "taskRecordsUnavailable": "The pinned task records are unavailable. Submit a fresh draft with current evidence.",
                 "recallAvailable": "Lesson recall is available.",
@@ -1674,6 +1709,13 @@
             "citationsHeading": "Cited sources",
             "citationsDescription": "Each quote was found word for word in the cited section when the draft was saved. Check that it supports the change.",
             "citationChanged": "Changed since the draft was saved",
+            "citationPublication": {
+                "agent_unreviewed": "Published by an agent without review",
+                "direct": "Published directly",
+                "reviewed": "Published after review",
+                "source_sync": "Synced from a source",
+                "unknown": "Publication method unavailable"
+            },
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",
             "diffTooLarge": "The file is too large to compare here; open the branch or pull request.",
             "diffLine": {
@@ -1687,6 +1729,7 @@
                 "agent": "Agent",
                 "service": "Service"
             },
+            "statementForAgents": "Statement agents receive",
             "frontmatterHeading": "Metadata changes",
             "frontmatterRemoved": "removed",
             "risk": {
@@ -1714,6 +1757,7 @@
                 "governing": "Rule or decision to follow",
                 "trust": {
                     "authoritative": "Authoritative",
+                    "reference": "Reference",
                     "untrusted": "Evidence only"
                 },
                 "reasons": "Why this risk",
@@ -1732,6 +1776,7 @@
                 "deletes": "Deletes a document",
                 "restores": "Restores an earlier version",
                 "hidden_characters": "Contains hidden characters, written out in the changes",
+                "summary_not_in_body": "The statement agents receive differs from the document text",
                 "commands": "Adds commands",
                 "embedded_content": "Adds images or embedded content",
                 "citation_changed": "A cited source changed since the draft was saved",
@@ -1744,12 +1789,6 @@
                 "no_verified_source": "Has no verified source",
                 "other_type": "Is not an ordinary note",
                 "long_document": "Is a long document"
-            },
-            "explanation": {
-                "title": "AI explanation",
-                "hint": "Sends the summary and the changed lines to the AI provider of this instance. The answer can be wrong and does not change the risk or your decision.",
-                "action": "Explain with AI",
-                "loading": "Explaining…"
             },
             "type": {
                 "label": "Type",
@@ -1839,11 +1878,6 @@
             "fieldMarkdown": "Markdown",
             "markdownHint": "Keep the heading line. If the content changed since you opened it, the proposal is refused and you can re-read it.",
             "submit": "Open proposal",
-            "aiLabel": "Draft with AI",
-            "aiPlaceholder": "e.g. switch the primary colour to blue",
-            "aiDraft": "Draft",
-            "aiDrafting": "Drafting…",
-            "aiHint": "The draft replaces the markdown below. Review it before opening the proposal.",
             "fieldStatus": "Status",
             "statusUnchanged": "Unchanged",
             "fieldSupersededBy": "Superseded by",
@@ -1881,8 +1915,11 @@
             "status": {
                 "open": "Open",
                 "converted": "Proposed",
-                "dismissed": "Dismissed"
-            }
+                "dismissed": "Dismissed",
+                "answered": "Answered",
+                "resolved": "Resolved"
+            },
+            "waitingForMerge": "Waiting for the pull request to merge"
         },
         "sourceItems": {
             "path": "Path",
@@ -1932,9 +1969,63 @@
             "maxVisibilityLabel": "Visibility",
             "followsRole": "Follows the role",
             "followsRoleDescription": "Uses the role’s default ceiling (guest Public, member Internal, owner Restricted) unless you pick an explicit level."
+        },
+        "upload": {
+            "title": "Upload files",
+            "description": "Markdown and text files are saved in the native store of {{destination}}, through its publishing rule.",
+            "replaceTitle": "Replace document",
+            "replaceDescription": "The file becomes a new revision of “{{title}}”. The earlier one stays in the history.",
+            "dropZone": "Drop files here or choose them",
+            "limits_one": "Markdown or text, up to 64 KB of text, one file.",
+            "limits_other": "Markdown or text, up to 64 KB of text each, {{count}} files at a time. PDF and Word files go through your connected AI.",
+            "evidenceOnly": "Agents use uploaded text as Evidence only. Someone with trust permission can change this later. The file itself is not kept.",
+            "skipped_one": "1 file was left out: add it in a second drop.",
+            "skipped_other": "{{count}} files were left out: add them in a second drop.",
+            "statusList": "Uploaded files",
+            "done": "Done",
+            "open": "Open the document",
+            "openReview": "Open the proposal",
+            "extractWithAiLink": "How to do it",
+            "status": {
+                "queued": "Waiting",
+                "uploading": "Uploading",
+                "published": "Saved",
+                "in_review": "Waiting for review",
+                "rejected": "Not saved"
+            },
+            "reasons": {
+                "extract_with_ai": "Instituta does not read PDF or Office files yet. Ask your connected AI to read the file and save its text in Instituta.",
+                "unsupported_type": "Only Markdown (.md) and text (.txt) files can be uploaded.",
+                "too_large": "The file is too large: a document holds at most 64 KB of text.",
+                "text_too_long": "The text is longer than 64 KB. Split it into smaller files.",
+                "unreadable": "The file is empty or not UTF-8 text.",
+                "already_waiting": "A file with this name is already waiting for review. Decide that proposal first.",
+                "refused": "The file was refused.",
+                "failed": "The upload did not finish. Try again.",
+                "in_progress": "This file is still being saved. Wait a moment.",
+                "scope_changed": "You switched to another client or product in another tab. Reload the page and upload again."
+            },
+            "retry": "Try again",
+            "replace": "Replace with a file"
+        },
+        "editor": {
+            "modes": "Editor mode",
+            "write": "Write",
+            "preview": "Preview",
+            "previewLoading": "Loading preview",
+            "previewFailed": "The preview could not be loaded. Your text is unchanged.",
+            "previewEmpty": "Nothing to preview yet.",
+            "newNote": "New note",
+            "newNoteDescription": "The note is saved in the native store of {{destination}}, through its publishing rule.",
+            "evidenceOnly": "Markdown. Headings become sections agents can cite. Agents use the note as Evidence only until someone with trust permission changes it.",
+            "save": "Save note"
+        },
+        "lessons": {
+            "searchPlaceholder": "Search lessons…"
         }
     },
     "activity": {
+        "unknownEvent": "Unknown event",
         "title": "Activity",
         "description": "Audit log for this organisation. Entries older than {{days}} days are pruned, except the latest and protected ones.",
         "tabs": {
@@ -1994,10 +2085,12 @@
                 "lifted": "Freeze lifted"
             },
             "offboarding": {
-                "erased": "Client erased"
+                "erased": "Client erased",
+                "exported": "Client data exported"
             },
             "principal": {
-                "expired": "Principal expired"
+                "expired": "Principal expired",
+                "deactivated": "Access identity deactivated"
             },
             "product": {
                 "created": "Product created",
@@ -2010,10 +2103,19 @@
                 "promoted_to_rule": "Lesson replaced by a rule",
                 "fixed_at_source": "Lesson closed, fixed at the source"
             },
+            "document": {
+                "uploaded": "Document uploaded",
+                "upload_rejected": "Document upload refused"
+            },
             "proposal": {
                 "accepted": "Proposal accepted",
                 "opened": "Proposal opened",
-                "rejected": "Proposal rejected"
+                "rejected": "Proposal rejected",
+                "authority_refused": "Proposal denied by publishing authority",
+                "materialisation_failed": "Proposal could not be applied",
+                "materialisation_retried": "Proposal application retried",
+                "published_directly": "Proposal published directly",
+                "withdrawn": "Proposal withdrawn"
             },
             "settings": {
                 "updated": "Settings updated"
@@ -2021,7 +2123,20 @@
             "source": {
                 "added": "Source added",
                 "synced": "Source synced",
-                "scanner_skip": "Files skipped"
+                "scanner_skip": "Files skipped",
+                "disclosure_changed": "Source visibility changed",
+                "mcp_call": "Source tool called via MCP",
+                "moved": "Source moved",
+                "personal_data_changed": "Source personal data setting changed",
+                "policy_applied": "Source policy applied",
+                "policy_rejected": "Source policy change rejected",
+                "policy_requested": "Source policy change requested",
+                "reconnected": "Source reconnected",
+                "removed": "Source removed",
+                "skipped_folders_purged": "Items from skipped folders removed",
+                "sync_failed": "Source sync failed",
+                "trust_changed": "Source trust level changed",
+                "trust_lowered": "Source trust level lowered"
             },
             "two_factor": {
                 "disabled": "2FA disabled",
@@ -2030,8 +2145,107 @@
             "gap": {
                 "reported": "Gap reported",
                 "dismissed": "Gap dismissed",
-                "converted": "Gap proposed"
-            }
+                "converted": "Gap proposed",
+                "mcp_call": "Gap tool called via MCP",
+                "archive": "Gap archived",
+                "answer_only": "Gap answered",
+                "linked_pr": "Pull request linked to gap",
+                "linked_pr_merged": "Gap resolved by a merged pull request",
+                "linked_pr_closed": "Closed pull request unlinked"
+            },
+            "action_check": {
+                "mcp_call": "Action check tool called via MCP"
+            },
+            "activate-registry": "Access policy activated",
+            "activity_exported": "Activity log exported",
+            "activity_purged": "Activity log purged",
+            "admin": {
+                "changes_confirmed": "Administrative changes confirmed",
+                "mcp_call": "Administration tool called via MCP"
+            },
+            "ai_assistant_disabled": "In-app assistant disabled",
+            "ai_assistant_enabled": "In-app assistant enabled",
+            "ai_prompt": "AI prompt",
+            "ai_response": "AI response",
+            "anonymised": "Activity anonymised",
+            "area": {
+                "created": "Area created",
+                "updated": "Area updated"
+            },
+            "brain_access_synced": "Brain access updated",
+            "browser_sessions_revoked": "Browser sessions signed out",
+            "bypass": "Access check bypassed",
+            "create": "Access granted",
+            "erase": "Access records erased",
+            "erasure": {
+                "completed": "Account erasure completed"
+            },
+            "group-delete": "Group deleted",
+            "group-force-delete": "Group permanently deleted",
+            "group-grant-removal": "Group access removed",
+            "group-member-removal": "Group member removed",
+            "group-membership": "Group member added",
+            "group-restore": "Group restored",
+            "group-role-sync": "Group roles updated",
+            "groups_synced": "Groups updated",
+            "identity_confirmation": "Identity confirmation",
+            "mcp_cimd_disabled": "MCP client metadata documents disabled",
+            "mcp_cimd_enabled": "MCP client metadata documents enabled",
+            "mcp_oauth_disabled": "MCP OAuth connections disabled",
+            "mcp_oauth_enabled": "MCP OAuth connections enabled",
+            "members_synced": "Group members updated",
+            "native": {
+                "publishing_rule_updated": "Publishing rule updated"
+            },
+            "oauth_cimd_credentials_revoked": "MCP client metadata credentials revoked",
+            "oauth_client_blocked": "OAuth client blocked",
+            "oauth_client_organisation_reassigned": "OAuth client moved to another organisation",
+            "oauth_consent_approved": "OAuth consent granted",
+            "oauth_consent_denied": "OAuth consent denied",
+            "oauth_grant": {
+                "replacements_linked": "Replacement OAuth grants linked"
+            },
+            "oauth_grant_revoked": "OAuth grant revoked",
+            "oauth_redirect_host_blocked": "OAuth redirect host blocked",
+            "oauth_redirect_host_unblocked": "OAuth redirect host unblocked",
+            "oauth_refresh_token_reused": "OAuth refresh token reuse detected",
+            "organisation_invitation_accepted": "Organisation invitation accepted",
+            "organisation_invitation_created": "Organisation invitation sent",
+            "organisation_invitation_resent": "Organisation invitation resent",
+            "organisation_invitation_revoked": "Organisation invitation revoked",
+            "organisation_settings_deleted": "Organisation settings deleted",
+            "permissions_synced": "Permissions updated",
+            "personal_data": {
+                "exported": "Personal data exported"
+            },
+            "principal-activation": "Access identity activated",
+            "prune": "Expired access removed",
+            "review": {
+                "decisions_cancelled": "Review decisions cancelled",
+                "decisions_completed": "Review decision processing completed",
+                "decisions_confirmed": "Review decisions confirmed",
+                "decisions_notified": "Review decision notification sent",
+                "mcp_call": "Review tool called via MCP"
+            },
+            "revoke": "Access revoked",
+            "revoked": "API key revoked",
+            "role-sync": "Roles updated",
+            "roles_synced": "Roles updated",
+            "rotated": "API key rotated",
+            "rule_export": {
+                "mcp_call": "Rule export tool called via MCP"
+            },
+            "rule_import": {
+                "mcp_call": "Rule import tool called via MCP"
+            },
+            "settings_updated": "Settings updated",
+            "web_push": {
+                "ended": "Push notifications ended",
+                "keys_rotated": "Push notification keys replaced",
+                "moved": "Push notifications moved to another account",
+                "registered": "Device registered for push notifications"
+            },
+            "historical-gaps-acknowledged": "Historical audit gaps reviewed"
         },
         "logs": {
             "default": "Application",
@@ -2043,6 +2257,14 @@
             "source": {
                 "scanner_skip_one": "Skipped {{count}} file",
                 "scanner_skip_other": "Skipped {{count}} files"
+            },
+            "identity_confirmation": "An identity confirmation event was recorded.",
+            "review": {
+                "mcp_call": "A review tool was called through MCP.",
+                "decisions_completed": "The worker finished applying the confirmed review decisions.",
+                "decisions_confirmed": "The prepared review decisions were confirmed.",
+                "decisions_notified": "A notification was sent for the prepared review decisions.",
+                "decisions_cancelled": "The prepared review decisions were cancelled."
             }
         },
         "exportHint": "Exports at most {{limit}} matching rows.",
@@ -2116,13 +2338,6 @@
             "delete": "Delete",
             "newRole": "New role"
         },
-        "columns": {
-            "name": "Name",
-            "permissions": "Permissions",
-            "actions": "Actions"
-        },
-        "empty": "No roles yet.",
-        "systemBadge": "System",
         "deleteTitle": "Delete role “{{name}}”?",
         "deleteDescription": "This cannot be undone.",
         "deleteFallback": "This cannot be undone.",
@@ -2135,6 +2350,12 @@
             "save": "Save role",
             "create": "Create role"
         }
+    },
+    "rolesPage": {
+        "name": "Name",
+        "permissions": "Permissions",
+        "actions": "Actions",
+        "system": "System"
     },
     "permissions": {
         "description": "Permissions are defined in PermissionEnum and synced to the database. Assign them to roles on the role edit page.",
@@ -2176,8 +2397,8 @@
             "filteredDescription": "Try a different search or clear filters."
         },
         "gaps": {
-            "title": "No gaps reported",
-            "description": "Agents report here what is missing or contradictory in the brain."
+            "title": "No gaps to review",
+            "description": "Reported gaps in this scope will appear here."
         },
         "groups": {
             "title": "No groups yet",
@@ -2191,6 +2412,14 @@
             "title": "No users yet",
             "description": "Create a user to give them access to Instituta.",
             "cta": "Create user"
+        },
+        "review": {
+            "title": "No review items",
+            "description": "New items that need review will appear here."
+        },
+        "lessons": {
+            "title": "No lesson drafts",
+            "description": "Lesson drafts submitted for review will appear here."
         }
     },
     "errors": {
@@ -2378,8 +2607,6 @@
         },
         "value": {
             "title": "Brain value",
-            "repeatedMistakes": "Repeated mistakes after a lesson",
-            "repeatedMistakesHint": "Repeats are not recorded yet",
             "governingShare": "Context calls with governing guidance",
             "governingCounts": "{{governing}} of {{total}} calls · {{tasks}} tasks",
             "contextCalls": "Context calls",
@@ -2419,7 +2646,7 @@
             "colDecisionTime": "Time to decision",
             "colFixTime": "Time to fix",
             "lessonsTitle": "Lessons",
-            "lessonsHelp": "Expired and suspended count this period. A delivery is not proof that a lesson was used. Repeated mistakes, the moment of a delivery and reported use are not measured yet.",
+            "lessonsHelp": "Expired and suspended count this period. A delivery is not proof that a lesson was used.",
             "colActivity": "Activity",
             "colActive": "Active",
             "colExpired": "Expired",
@@ -2436,7 +2663,23 @@
             "colOldest": "Oldest",
             "colDecided": "Decided",
             "colRejected": "Rejected",
-            "colRejectionRate": "Rejection rate"
+            "colRejectionRate": "Rejection rate",
+            "impactTitle": "Do lessons work?",
+            "impactHelp": "Repeat errors: distinct tasks after approval that repeated the mistake of a lesson, per 100 tasks of its product and activity. They are reported cases, so they move with how often agents report. Useful recalls: tasks that received a lesson and reported helped or applied, out of those with any outcome. Graduation: lessons ready to end that ended within 30 days. Rates need 20 tasks. Ordered by repeat errors, the first 50.",
+            "repeatErrors": "Repeat errors after approval",
+            "perHundredTasks": "{{value}} per 100 tasks",
+            "repeatErrorsCounts": "{{repeats}} repeats in {{tasks}} tasks · {{previous}} before",
+            "usefulRecalls": "Useful recalls",
+            "usefulRecallsCounts": "{{useful}} of {{tasks}} tasks with an outcome · {{deliveries}} deliveries",
+            "graduation": "Lessons ended within 30 days",
+            "graduationCounts": "{{ended}} of {{eligible}} ready · {{rules}} by a rule, {{fixes}} by a fix",
+            "colLesson": "Lesson",
+            "colRepeats": "Repeats",
+            "colRepeatRate": "Per 100 tasks",
+            "colDeliveries": "Deliveries",
+            "colHelped": "Helped",
+            "colApplied": "Applied",
+            "colNotHelped": "Not helped"
         },
         "brainActivity": {
             "title": "Brain activity",
@@ -2489,21 +2732,15 @@
     "assistant": {
         "title": "Assistant",
         "newChat": "New chat",
-        "conversations": "Conversations",
-        "noConversations": "No conversations yet.",
-        "recent": "Recent",
-        "untitled": "Untitled conversation",
-        "deleteConversation": "Delete conversation",
         "composerLabel": "Ask the brain",
         "send": "Send",
         "placeholder": "Ask about your rules, brand, decisions…",
         "offTitle": "The assistant is off",
-        "offDescription": "An admin can turn it on in Settings → AI → Models and configure a provider: a local model (Ollama, LM Studio) by default, or Anthropic, OpenAI or Gemini.",
+        "offDescription": "The assistant needs an AI provider in the instance configuration (AI_ASSISTANT_PROVIDER: a local model with OPENAI_COMPATIBLE_URL, or Anthropic, OpenAI or Gemini with their key), and an admin must turn it on in Settings → AI → Models.",
         "emptyTitle": "Ask the brain",
         "emptyDescription": "Answers come from your brain, inside your perimeter, with the sources they cite.",
+        "notStoredHint": "Each question is answered on its own. Questions and answers stay on this page until you leave it and are not stored.",
         "offlineDescription": "The local model does not answer right now. Check that Ollama or LM Studio is running.",
-        "confirmDeleteTitle": "Delete this conversation?",
-        "confirmDeleteDescription": "Its messages are removed. This cannot be undone.",
         "thinking": "Thinking…",
         "responseStatus": "Response status",
         "answerReady": "Answer ready.",
@@ -2553,18 +2790,23 @@
         "title": "Review",
         "tabs": {
             "label": "Review views",
+            "all": "All",
             "proposals": "Proposals",
+            "lessons": "Lessons",
             "gaps": "Gaps"
         },
+        "allDescription": "Review proposals, lesson drafts, and reported gaps in this scope.",
         "proposalsDescription": "Changes submitted by agents and people. Native changes follow the scope’s publishing rule. Repository proposals require web review before a commit or pull request is created.",
-        "gapsDescription": "What agents found missing, contradictory, unclear or outdated in the brain. Turn a gap into a proposal, or dismiss it.",
+        "lessonsDescription": "Review lesson drafts before agents can recall them.",
+        "gapsDescription": "Review reported gaps and decide whether to turn them into proposals or dismiss them.",
+        "searchPlaceholder": "Search review items…",
+        "riskHidesGaps": "The risk filter hides gaps.",
         "decisions": {
             "title": "Confirm decisions",
             "description": "Your agent prepared these decisions from what you chose. Check each change as Instituta describes it, untick what you do not want, then confirm once with your passkey, or your password and an authenticator code.",
             "closedDescription": "Decisions prepared by your agent.",
             "preparedWith": "Prepared with the key {{key}}",
             "expiresAt": "Confirm before {{time}}",
-            "nothingSelected": "Nothing selected",
             "proposerKey": "Key: {{key}}.",
             "proposerKeySince": "Key: {{key}}, {{time}}.",
             "agentNote": "Note prepared by the agent",
@@ -2581,7 +2823,10 @@
             "decision": {
                 "approve": "Approve",
                 "reject": "Reject",
-                "dismiss": "Dismiss"
+                "dismiss": "Dismiss",
+                "archive": "Archive",
+                "answer_only": "Reply only",
+                "linked_pr": "Link pull request"
             },
             "effect": {
                 "approve_one": "Approve {{count}}",
@@ -2589,7 +2834,13 @@
                 "reject_one": "Reject {{count}}",
                 "reject_other": "Reject {{count}}",
                 "dismiss_one": "Dismiss {{count}}",
-                "dismiss_other": "Dismiss {{count}}"
+                "dismiss_other": "Dismiss {{count}}",
+                "archive_one": "Archive {{count}}",
+                "archive_other": "Archive {{count}}",
+                "answer_only_one": "Reply to {{count}}",
+                "answer_only_other": "Reply to {{count}}",
+                "linked_pr_one": "Link PRs for {{count}}",
+                "linked_pr_other": "Link PRs for {{count}}"
             },
             "result": {
                 "applied": "Done",
@@ -2598,6 +2849,8 @@
             },
             "state": {
                 "waiting": "Waiting for you",
+                "queued": "Queued",
+                "processing": "Applying decisions",
                 "confirmed": "Confirmed",
                 "expired": "Expired",
                 "stale": "Outdated",
@@ -2605,6 +2858,7 @@
             },
             "notice": {
                 "confirmed": "Your decisions were applied. Entries marked as not applied or left open still wait for review.",
+                "completed_with_failures": "Review processing finished with failures. See the affected entries for their results and reasons.",
                 "expired": "This link expired and nothing was applied. Ask your agent to prepare the decisions again.",
                 "stale": "Something changed after these decisions were prepared, so nothing was applied. Ask your agent to prepare them again.",
                 "changed": "A change below is no longer the one you chose. Check the marked entries, then ask your agent to prepare the decisions again.",
@@ -2614,6 +2868,9 @@
                 "cancelled": "You stopped this list and nothing was applied."
             },
             "reason": {
+                "processing_attempts_exhausted": "This entry could not be applied after three attempts.",
+                "processing_timed_out": "Processing stopped after a full day without progress.",
+                "reviewer_unavailable": "The reviewer is no longer available.",
                 "changed": "Changed, decided or removed since you chose it.",
                 "four_eyes": "Your own key proposed this. Another person must decide it.",
                 "permission": "You may not decide this proposal.",
@@ -2705,7 +2962,21 @@
                     "access_lost": "You can no longer decide proposals in this scope."
                 }
             },
-            "answerLessons": "Answer for each lesson",
+            "progress": "{{processed}} of {{total}} entries processed. You can leave this page and return for the results.",
+            "identityRequired": "Confirm your identity with a passkey or your password and authenticator code to submit these decisions.",
+            "confirmationFailed": "Could not confirm these decisions. Reload the page to check their status before trying again.",
+            "explainCheckHint": "Explain the removed check to approve this lesson, or untick it to leave it open.",
+            "setSummary": "Decision set",
+            "reviewer": "Reviewer {{name}}",
+            "hideDetails": "Hide details",
+            "entry": "Entry",
+            "entryReference": "Entry {{number}}",
+            "decisionColumn": "Decision",
+            "productColumn": "Product",
+            "riskColumn": "Risk",
+            "resultColumn": "Result",
+            "needsOwnAnswer": "Needs its own answer",
+            "search": "Search entries…",
             "lessonNote": "Which check or step does it remove, and why is that right?",
             "details": "Details",
             "selected": "{{selected}} of {{total}} selected",
@@ -2722,7 +2993,17 @@
                 "api_keysAction": "Open API keys",
                 "connected_apps": "If you do not know why it was prepared, disconnect the app that prepared it.",
                 "connected_appsAction": "Open connected apps"
-            }
+            },
+            "gapReason": {
+                "obsolete": "Obsolete",
+                "duplicate": "Duplicate of {{id}}",
+                "noise": "Noise"
+            },
+            "reporterReply": "Reply to the reporter",
+            "sourcePullRequest": "Pull request in the knowledge source",
+            "reporterAudience": "Reporter audience: {{scope}} ({{visibility}})",
+            "reporterAudienceUnavailable": "The reporter’s current access is unavailable.",
+            "reporterAudienceHint": "Check that the reply only includes information this reporter can read."
         },
         "bulk": {
             "approve": "Approve",

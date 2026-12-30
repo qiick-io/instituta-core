@@ -13,7 +13,7 @@
 - Git is the durable store; the graph is derived from the filesystem. MVP sync is **read-only**.
 - Not a Gantt: three separate dates on knowledge items; no tickets, assignees, or progress bars.
 
-**Repository decision (2026-11-12):** one private app repo `qiick-io/instituta-core` (Composer `qiick/instituta-core`, `"type": "project"`). There is no `instituta-app` and no separate core package. The brain format reader and resolver live in `app/Brain` as a self-contained module so they could be extracted later under a descriptive name — never a second "core".
+**Repository decision (2026-11-12):** one app repo `qiick-io/instituta-core` (Composer `qiick/instituta-core`, `"type": "project"`). There is no `instituta-app` and no separate core package. The brain format reader and resolver live in `app/Brain` as a self-contained module so they could be extracted later under a descriptive name — never a second "core".
 
 Working name: keep the string in few places (`app.name`, `instituta:` Artisan namespace, locales). No public publish (Packagist, GHCR, npm, domain) until the maintainer says so.
 
@@ -62,7 +62,7 @@ Out of MVP (schema must not block): teams inside a product, mergers, per-country
 
 **Out** (do not build; hooks only where the data model says so)
 
-Connected-systems registry / Externa plugin, per-vendor plugins, marketplace listings, unscoped chat, client Slack ingest, qiick Cloud, Signaculum SSO, uploading files through the app, OCR of scanned documents, and the remaining `[plan]` features of the design note (brain eval, contradiction detection beyond agent reports, temporal view, AGENTS.md generation, what-if, executable rules, voice lint, …).
+Connected-systems registry / Externa plugin, per-vendor plugins, marketplace listings, unscoped chat, client Slack ingest, qiick Cloud, Signaculum SSO, keeping uploaded originals, OCR of scanned documents, and the remaining `[plan]` features of the design note (brain eval, contradiction detection beyond agent reports, temporal view, AGENTS.md generation, what-if, executable rules, voice lint, …).
 
 ## 5. Security
 

@@ -6,6 +6,7 @@ namespace App\Http\Requests\Api;
 
 use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Data\ProposeBrainChangeData;
 use App\Enums\ProposalActionEnum;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -42,6 +43,7 @@ class ProposeBrainChangeRequest extends FormRequest
             'type' => ['nullable', 'string', 'prohibited_unless:action,create', Rule::in(['rule', 'decision', 'reference'])],
             'trust' => ['nullable', 'string', 'prohibited_unless:action,create', Rule::enum(TrustLevelEnum::class)],
             'severity' => ['nullable', 'string', 'prohibited_unless:type,rule', Rule::enum(RuleSeverityEnum::class)],
+            'summary' => ['sometimes', 'filled', 'string', 'prohibited_unless:action,create', 'prohibited_unless:type,rule,decision', 'max:'.ProposeBrainChangeData::MAX_SUMMARY_CHARACTERS],
             'frontmatter' => ['nullable', 'array'],
         ];
     }

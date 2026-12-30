@@ -121,7 +121,7 @@ it('reaches an owner through a group and gives every owner one notification howe
     $member = ownerPrincipal($organisation, RoleEnum::Member);
     $grouped = Principal::factory()->create(['organisation_id' => $organisation->id]);
     $group = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
-    writeGroupFixture($group, fn () => $group->users()->attach($grouped->user_id));
+    writeGroupFixture($group, fn ($write) => $write->addMember($group, User::query()->findOrFail($grouped->user_id), isProvisioning: true));
     app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteBrainGrantAction::class)->execute(
         GrantSubjectEnum::Group, $group->public_id, $organisation->id,
         new BrainGrantData($organisation->id, ScopeTypeEnum::Organisation, RoleEnum::Owner, VisibilityEnum::Restricted), isProvisioning: true,

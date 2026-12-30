@@ -1,16 +1,25 @@
-import type { ColumnDef, RowSelectionState } from '@tanstack/react-table';
+import type { RowSelectionState } from '@tanstack/react-table';
 import { Head, router, usePage } from '@inertiajs/react';
-import { Check, FilePenLine, X } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import {
-    DataTable,
-    dataTableSelectColumn,
-} from '@/components/admin/data-table';
+    BookOpen,
+    Check,
+    CircleHelp,
+    FilePenLine,
+    List,
+    X,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { DataTable } from '@/components/admin/data-table';
 import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import type { FilterBarBulkAction } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
-import { TruncatedText } from '@/components/admin/truncated-text';
+import { PageLoadState } from '@/components/admin/page-load-state';
+import { useGapReviewActions } from '@/components/brain/gap-review-actions';
+import type { GapRow } from '@/components/brain/gap-review-actions';
+import { reviewColumns } from '@/components/brain/review-columns';
+import type { ProposalRow, ReviewRow } from '@/components/brain/review-columns';
+import type { ReviewKind } from '@/hooks/use-review-views';
 import { AdjacentPageLinks } from '@/components/layout/adjacent-page-links';
 import type { AdjacentPages } from '@/components/layout/adjacent-page-links';
 import { PageLayout } from '@/components/layout/page-layout';
@@ -23,40 +32,65 @@ import type { NativePublishingSettingsData } from '@/components/brain/native-pub
 import { NativeSourcePolicyRequests } from '@/components/brain/native-source-policy-requests';
 import type { NativeSourcePolicyRequestData } from '@/components/brain/native-source-policy-requests';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
-import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
-import { formatRelativeTime } from '@/lib/format';
-import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
+import { filterValuesToParams } from '@/lib/filter-bar';
+import type { FilterValues } from '@/lib/filter-bar';
 import { store as prepareDecisions } from '@/routes/review/decisions';
-import proposalRoutes from '@/routes/review/proposals';
 import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
-import { ProposalRiskBadge } from '@/components/brain/proposal-summary';
 import type { ProposalRisk } from '@/components/brain/proposal-summary';
+import { proposalFilterDefinitions } from '@/components/brain/lesson-queue-filters';
+import type { LessonQueue } from '@/components/brain/lesson-queue-filters';
 import { ReviewTabs } from '@/components/brain/review-tabs';
 import { index as reviewIndex } from '@/routes/review';
 
-type ProposalRow = {
-    id: string;
-    status: string;
-    action: string;
-    stable_key: string;
-    title: string;
-    path: string;
-    /** Only for lessons. */
-    product_name: string | null;
-    /** A lesson without readable text cannot be decided in a list. */
-    is_text_hidden: boolean;
-    area: string | null;
-    materialisation_status: string | null;
-    created_at: string | null;
+const MAX_BULK_LESSONS = 100;
+const CLEAR_LESSON_FILTERS = {
+    product_id: null,
+    activity_type: null,
+    signal: null,
+    max_age_days: null,
 };
+
+const REVIEW_COPY = {
+    all: {
+        description: 'review.allDescription',
+        search: 'review.searchPlaceholder',
+        emptyTitle: 'emptyState.review.title',
+        emptyDescription: 'emptyState.review.description',
+        icon: List,
+    },
+    proposal: {
+        description: 'review.proposalsDescription',
+        search: 'brain.proposals.searchPlaceholder',
+        emptyTitle: 'emptyState.proposals.title',
+        emptyDescription: 'emptyState.proposals.description',
+        icon: FilePenLine,
+    },
+    lesson: {
+        description: 'review.lessonsDescription',
+        search: 'brain.lessons.searchPlaceholder',
+        emptyTitle: 'emptyState.lessons.title',
+        emptyDescription: 'emptyState.lessons.description',
+        icon: BookOpen,
+    },
+    gap: {
+        description: 'review.gapsDescription',
+        search: 'brain.gaps.searchPlaceholder',
+        emptyTitle: 'emptyState.gaps.title',
+        emptyDescription: 'emptyState.gaps.description',
+        icon: CircleHelp,
+    },
+} as const;
 
 type Props = {
     pagination: AdjacentPages;
     proposals: ProposalRow[];
+    gaps: GapRow[];
+    hasGapLoadError: boolean;
+    isOwner: boolean;
+    lessonQueue?: LessonQueue | null;
     similarLessonCounts: Record<string, number>;
     /** Published lessons with enough cases and a better result. */
     readyLessons: ReadyLesson[];
@@ -65,7 +99,7 @@ type Props = {
     /** By proposal ID, for open proposals. */
     risks: Record<string, ProposalRisk>;
     riskFilter: ProposalRisk | null;
-    typeFilter: 'all' | 'lesson' | 'change';
+    reviewKind: ReviewKind;
     isRiskPartial: boolean;
     hasPerimeter: boolean;
     statusFilter: string;
@@ -109,17 +143,102 @@ function useBulkDecisions(proposalIds: string[]): FilterBarBulkAction[] {
     ];
 }
 
+/** Keeps filter changes in the URL and discards a selection when the query changes. */
+function useProposalFilters({
+    lessonQueue,
+    statusFilter,
+    reviewKind,
+    riskFilter,
+    onResetSelection,
+    isOwner,
+}: Pick<
+    Props,
+    'lessonQueue' | 'statusFilter' | 'reviewKind' | 'riskFilter' | 'isOwner'
+> & {
+    onResetSelection: () => void;
+}) {
+    const { t } = useTranslation();
+    const searchFromUrl =
+        new URLSearchParams(usePage().url.split('?')[1]).get('search') ?? '';
+    const visit = useFilterBarVisit({ onSuccess: onResetSelection });
+    const { search, setSearch } = useDebouncedSearch(
+        (value, signal) =>
+            visit(
+                { search: value || null, lesson_cursor: null, cursor: null },
+                signal,
+            ),
+        { initialSearch: searchFromUrl },
+    );
+
+    const statusFilters = proposalFilterDefinitions(
+        lessonQueue,
+        statusFilter,
+        reviewKind,
+        isOwner,
+        t,
+    );
+
+    const applyFilterValues = (next: FilterValues): void => {
+        const params = filterValuesToParams(statusFilters, next);
+
+        visit({
+            ...CLEAR_LESSON_FILTERS,
+            risk: null,
+            ...params,
+            ...(reviewKind === 'lesson' && !params.status
+                ? {}
+                : CLEAR_LESSON_FILTERS),
+            lesson_cursor: null,
+            cursor: null,
+        });
+    };
+
+    const clearFilters = (): void => {
+        setSearch('');
+        visit({
+            ...CLEAR_LESSON_FILTERS,
+            search: null,
+            status: null,
+            risk: null,
+            lesson_cursor: null,
+            cursor: null,
+        });
+    };
+
+    // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
+    const hasActiveFilters =
+        search.trim() !== '' ||
+        statusFilter !== 'open' ||
+        riskFilter !== null ||
+        Object.values(lessonQueue?.filters ?? {}).some(
+            (value) => value !== null && value !== '',
+        );
+
+    return {
+        search,
+        setSearch,
+        statusFilters,
+        applyFilterValues,
+        clearFilters,
+        hasActiveFilters,
+    };
+}
+
 /**
  * Write proposals index: status filter, DataTable, row opens the detail page.
  */
 export default function BrainProposals({
     proposals,
+    gaps,
+    hasGapLoadError,
+    isOwner,
+    lessonQueue,
     similarLessonCounts,
     readyLessons,
     leftOut,
     risks,
     riskFilter,
-    typeFilter,
+    reviewKind,
     isRiskPartial,
     pagination,
     hasPerimeter,
@@ -131,236 +250,126 @@ export default function BrainProposals({
 }: Props) {
     const { t } = useTranslation();
     const { errors } = usePage().props;
-    const searchFromUrl =
-        typeof window === 'undefined'
-            ? ''
-            : (new URLSearchParams(window.location.search).get('search') ?? '');
-    const [search, setSearch] = useState(searchFromUrl);
     const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-    const visit = useFilterBarVisit({
-        onSuccess: () => setRowSelection({}),
+    const {
+        search,
+        setSearch,
+        statusFilters,
+        applyFilterValues,
+        clearFilters,
+        hasActiveFilters,
+    } = useProposalFilters({
+        lessonQueue,
+        statusFilter,
+        reviewKind,
+        riskFilter,
+        isOwner,
+        onResetSelection: () => setRowSelection({}),
     });
-    const canSelect = canDecide && statusFilter === 'open';
-    // Another page of the list replaces the rows, and a decision covers only what is on screen.
+    const isGaps = reviewKind === 'gap';
+    const copy = REVIEW_COPY[reviewKind];
+    const canSelect = canDecide && statusFilter === 'open' && !isGaps;
+    const { actions: gapActions, dialogs: gapDialogs } = useGapReviewActions();
+    const [isRetrying, setIsRetrying] = useState(false);
+    const isLessonQueue = !!lessonQueue;
     const selected = canSelect
-        ? proposals.filter(({ id }) => rowSelection[id])
+        ? Object.keys(rowSelection).filter(
+              (id) =>
+                  rowSelection[id] &&
+                  (isLessonQueue ||
+                      proposals.some((proposal) => proposal.id === id)),
+          )
         : [];
-    const bulkActions = useBulkDecisions(selected.map(({ id }) => id));
+    const bulkActions = useBulkDecisions(selected);
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
-        () => [
-            // The view (Proposals / Gaps) is the tab under the header, not a breadcrumb (#303).
-            { title: t('review.title'), href: reviewIndex.url() },
-        ],
+        () => [{ title: t('review.title'), href: reviewIndex.url() }],
         [t],
     );
 
     const layoutProps = { breadcrumbs };
 
-    const statusFilters: FilterDefinition[] = [
-        {
-            key: 'status',
-            label: t('brain.proposals.colStatus'),
-            type: 'select',
-            defaultValue: 'open',
-            options: ['open', 'accepted', 'rejected'].map((status) => ({
-                value: status,
-                label: t(`brain.proposals.status.${status}`),
-            })),
-        },
-        {
-            key: 'type',
-            label: t('brain.proposals.type.label'),
-            type: 'select',
-            defaultValue: 'all',
-            options: ['all', 'lesson', 'change'].map((type) => ({
-                value: type,
-                label: t(`brain.proposals.type.${type}`),
-            })),
-        },
-        ...(statusFilter === 'open'
-            ? [
-                  {
-                      key: 'risk',
-                      label: t('brain.proposals.risk.label'),
-                      type: 'select' as const,
-                      defaultValue: 'all',
-                      options: ['all', 'high', 'medium', 'low'].map((risk) => ({
-                          value: risk,
-                          label: t(`brain.proposals.risk.${risk}`),
-                      })),
-                  },
-              ]
-            : []),
-    ];
-
-    const applyFilterValues = (next: FilterValues): void => {
-        const params = filterValuesToParams(statusFilters, next);
-
-        visit({
-            status: params.status ?? null,
-            type: params.type ?? null,
-            risk: params.risk ?? null,
-        });
-    };
-
-    const onDebouncedSearch = useCallback(
-        (value: string): void => {
-            visit({ search: value || null });
-        },
-        [visit],
-    );
-
-    useDebouncedServerSearch(search, searchFromUrl, onDebouncedSearch);
-
-    const clearFilters = (): void => {
-        setSearch('');
-        visit({ search: null, status: null, type: null, risk: null });
-    };
-
-    // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
-    const hasActiveFilters =
-        search.trim() !== '' ||
-        statusFilter !== 'open' ||
-        typeFilter !== 'all' ||
-        riskFilter !== null;
-    const isListEmpty = proposals.length === 0;
+    // The mixed cursor uses the same newest-first order for both record types.
+    const rows: ReviewRow[] =
+        gaps.length && proposals.length
+            ? [...proposals, ...gaps].sort((first, second) => {
+                  const firstDate = first.created_at ?? '';
+                  const secondDate = second.created_at ?? '';
+                  return (
+                      secondDate.localeCompare(firstDate) ||
+                      second.id.localeCompare(first.id)
+                  );
+              })
+            : gaps.length
+              ? gaps
+              : proposals;
+    const isListEmpty = rows.length === 0;
     // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
-    const isFirstUse = proposals.length === 0 && !hasActiveFilters;
-
-    const columns: ColumnDef<ProposalRow>[] = [
-        ...(canSelect
-            ? [
-                  dataTableSelectColumn<ProposalRow>({
-                      selectAllLabel: t('a11y.selectAll'),
-                      getRowLabel: ({ title }) =>
-                          t('a11y.selectRow', { name: title }),
-                  }),
-              ]
-            : []),
-        {
-            id: 'title',
-            header: t('brain.proposals.colTitle'),
-            meta: { cellClassName: 'max-w-[16rem] font-medium' },
-            cell: ({ row }) => {
-                const similarCount = similarLessonCounts[row.original.id] ?? 0;
-
-                return (
-                    <div className="flex flex-wrap items-center gap-2">
-                        <div className="min-w-0">
-                            <TruncatedText text={row.original.title} />
-                            {row.original.product_name ? (
-                                <p className="truncate text-xs font-normal text-muted-foreground">
-                                    {row.original.product_name}
-                                </p>
-                            ) : null}
-                        </div>
-                        {row.original.is_text_hidden &&
-                        row.original.status === 'open' ? (
-                            <Badge variant="outline">
-                                {t('brain.proposals.lesson.hiddenBadge')}
-                            </Badge>
-                        ) : null}
-                        {similarCount > 0 ? (
-                            <Badge variant="outline">
-                                {t('brain.proposals.lesson.similarBadge', {
-                                    count: similarCount,
-                                })}
-                            </Badge>
-                        ) : null}
-                    </div>
-                );
-            },
-        },
-        {
-            id: 'action',
-            header: t('brain.proposals.colAction'),
-            cell: ({ row }) => (
-                <Badge variant="outline">
-                    {t(`brain.proposals.action.${row.original.action}`, {
-                        defaultValue: row.original.action,
-                    })}
-                </Badge>
-            ),
-        },
-        {
-            id: 'status',
-            header: t('brain.proposals.colStatus'),
-            cell: ({ row }) => (
-                <Badge variant="secondary">
-                    {t(`brain.proposals.status.${row.original.status}`, {
-                        defaultValue: row.original.status,
-                    })}
-                </Badge>
-            ),
-        },
-        {
-            id: 'risk',
-            header: t('brain.proposals.risk.label'),
-            cell: ({ row }) =>
-                risks[row.original.id] ? (
-                    <ProposalRiskBadge risk={risks[row.original.id]} />
-                ) : (
-                    '—'
-                ),
-        },
-        {
-            id: 'path',
-            header: t('brain.proposals.colPath'),
-            meta: { cellClassName: 'max-w-[14rem] font-mono text-xs' },
-            cell: ({ row }) => <TruncatedText text={row.original.path} />,
-        },
-        {
-            id: 'created',
-            header: t('brain.proposals.colCreated'),
-            meta: { cellClassName: 'text-sm text-muted-foreground' },
-            cell: ({ row }) =>
-                row.original.created_at ? (
-                    <time dateTime={row.original.created_at}>
-                        {formatRelativeTime(row.original.created_at)}
-                    </time>
-                ) : (
-                    '—'
-                ),
-        },
-    ];
+    const isFirstUse =
+        isListEmpty &&
+        !hasActiveFilters &&
+        !hasGapLoadError &&
+        (reviewKind === 'all' || isGaps);
+    const columns = reviewColumns({
+        canSelect,
+        gapActions,
+        reviewKind,
+        risks,
+        similarLessonCounts,
+        t,
+    });
+    const gapLoadState = hasGapLoadError && (
+        <PageLoadState
+            state={isRetrying ? 'retrying' : 'error'}
+            description={t('review.gapsLoadError')}
+            onRetry={() =>
+                router.reload({
+                    only: [
+                        'proposals',
+                        'gaps',
+                        'risks',
+                        'pagination',
+                        'hasGapLoadError',
+                    ],
+                    onStart: () => setIsRetrying(true),
+                    onFinish: () => setIsRetrying(false),
+                })
+            }
+        />
+    );
 
     return (
         <AppLayout {...layoutProps}>
-            <Head title={t('brain.proposals.title')} />
-            <ReviewTabs view="proposals" />
+            <Head title={t('review.title')} />
+            <ReviewTabs view={reviewKind} />
             <PageLayout
-                description={t('review.proposalsDescription')}
+                description={t(copy.description)}
                 filters={
-                    !hasPerimeter ? undefined : (
+                    !hasPerimeter || (isGaps && !isOwner) ? undefined : (
                         <FilterBar
                             isDisabled={isFirstUse}
                             search={search}
                             onSearchChange={setSearch}
-                            searchPlaceholder={t(
-                                'brain.proposals.searchPlaceholder',
-                            )}
+                            searchPlaceholder={t(copy.search)}
                             filters={statusFilters}
                             values={{
                                 status: statusFilter,
-                                type: typeFilter,
                                 risk: riskFilter ?? 'all',
+                                product_id:
+                                    lessonQueue?.filters.product_id ?? 'all',
+                                activity_type:
+                                    lessonQueue?.filters.activity_type ?? 'all',
+                                signal: lessonQueue?.filters.signal ?? 'all',
+                                max_age_days: String(
+                                    lessonQueue?.filters.max_age_days ?? 'all',
+                                ),
                             }}
                             onValuesChange={applyFilterValues}
                             selectedCount={selected.length}
                             onClearSelection={() => setRowSelection({})}
                             bulkActions={bulkActions}
                             // Clear all: every filter back to its default and the search emptied in ONE visit.
-                            onClearAll={() => {
-                                setSearch('');
-                                visit({
-                                    ...filterValuesToParams(
-                                        statusFilters,
-                                        defaultFilterValues(statusFilters),
-                                    ),
-                                    search: null,
-                                });
-                            }}
+                            onClearAll={clearFilters}
                         />
                     )
                 }
@@ -393,33 +402,75 @@ export default function BrainProposals({
                         {t('brain.proposals.risk.partial')}
                     </p>
                 ) : null}
+                {reviewKind === 'all' && isOwner && riskFilter !== null && (
+                    <p className="mb-3 text-sm text-muted-foreground">
+                        {t('review.riskHidesGaps')}
+                    </p>
+                )}
                 {!hasPerimeter ? (
                     <p className="text-sm text-muted-foreground">
                         {t('brain.scope.none')}
                     </p>
+                ) : isGaps && !isOwner ? (
+                    <p className="text-sm text-muted-foreground">
+                        {t('brain.gaps.ownersOnly')}
+                    </p>
+                ) : isListEmpty && hasGapLoadError ? (
+                    gapLoadState
                 ) : isListEmpty && hasActiveFilters ? (
                     <FilterBarNoResults onClearAll={clearFilters} />
                 ) : isListEmpty ? (
                     <PageEmptyState
-                        icon={FilePenLine}
-                        title={t('emptyState.proposals.title')}
-                        description={t('emptyState.proposals.description')}
+                        icon={copy.icon}
+                        title={t(copy.emptyTitle)}
+                        description={t(copy.emptyDescription)}
                     />
                 ) : (
-                    <DataTable
-                        columns={columns}
-                        data={proposals}
-                        getRowId={(proposal) => proposal.id}
-                        rowSelection={canSelect ? rowSelection : undefined}
-                        onRowSelectionChange={setRowSelection}
-                        onRowClick={(proposal) =>
-                            router.visit(proposalRoutes.show.url(proposal.id))
-                        }
-                        getRowProps={() => ({ className: 'cursor-pointer' })}
-                    />
+                    <>
+                        {gapLoadState}
+                        <DataTable
+                            columns={columns}
+                            data={rows}
+                            canSelectRow={(row) =>
+                                !('summary' in row) &&
+                                row.is_bulk_eligible !== false
+                            }
+                            getRowId={(proposal) => proposal.id}
+                            rowSelection={canSelect ? rowSelection : undefined}
+                            onRowSelectionChange={(update) =>
+                                setRowSelection((previous) => {
+                                    const next =
+                                        typeof update === 'function'
+                                            ? update(previous)
+                                            : update;
+                                    return isLessonQueue
+                                        ? Object.fromEntries(
+                                              Object.entries(next)
+                                                  .filter(
+                                                      ([id, checked]) =>
+                                                          checked &&
+                                                          !proposals.some(
+                                                              (proposal) =>
+                                                                  proposal.id ===
+                                                                      id &&
+                                                                  proposal.is_bulk_eligible ===
+                                                                      false,
+                                                          ),
+                                                  )
+                                                  .slice(0, MAX_BULK_LESSONS),
+                                          )
+                                        : next;
+                                })
+                            }
+                        />
+                    </>
                 )}
-                <AdjacentPageLinks pagination={pagination} />
+                <AdjacentPageLinks
+                    pagination={pagination}
+                    preserveState={isLessonQueue}
+                />
             </PageLayout>
+            {gapDialogs}
         </AppLayout>
     );
 }

@@ -1,14 +1,11 @@
 import { useTranslation } from 'react-i18next';
-import { ProposalExplanation } from '@/components/brain/proposal-explanation';
 import { ProposalSummary } from '@/components/brain/proposal-summary';
 import type { ProposalSummaryData } from '@/components/brain/proposal-summary';
 
-/** The computed summary at the top of an open proposal, with the optional AI explanation below it. */
+/** The computed summary at the top of an open proposal. */
 export function ProposalSummarySection({
-    proposalId,
     summary,
 }: {
-    proposalId: string;
     summary: ProposalSummaryData;
 }) {
     const { t } = useTranslation();
@@ -19,7 +16,6 @@ export function ProposalSummarySection({
                 {t('brain.proposals.summary.title')}
             </h2>
             <ProposalSummary summary={summary} />
-            <ProposalExplanation key={proposalId} proposalId={proposalId} />
         </section>
     );
 }

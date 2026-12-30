@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
+import { activityEventLabel } from '@/lib/activity-event-label';
 import {
     activityTimeRangePresets,
     dateRangePreset,
@@ -161,15 +162,27 @@ export default function ActivityIndex({
             : '—';
 
     /**
-     * Events logged with their key as description (`source.scanner_skip`) read as a sentence,
-     * with the count they carry; other descriptions show as logged.
+     * Translate event-key descriptions and fixed descriptions stored by older writers.
      */
     const descriptionLabel = (row: ActivityRow): string => {
         if (!row.description) {
             return '—';
         }
 
-        if (row.event === null || row.description !== row.event) {
+        const isIdentityConfirmation =
+            row.event === 'identity_confirmation' &&
+            row.description === 'Identity confirmation';
+        const isSourcePolicyDecision =
+            (row.event === 'source.policy_applied' ||
+                row.event === 'source.policy_rejected') &&
+            row.description === 'source.policy_decided';
+
+        if (
+            row.event === null ||
+            (row.description !== row.event &&
+                !isIdentityConfirmation &&
+                !isSourcePolicyDecision)
+        ) {
             return row.description;
         }
 
@@ -181,15 +194,8 @@ export default function ActivityIndex({
         });
     };
 
-    const eventLabel = (eventName: string | null | undefined): string => {
-        if (!eventName) {
-            return '—';
-        }
-
-        return t(`activity.events.${eventName}`, {
-            defaultValue: eventName,
-        });
-    };
+    const eventLabel = (eventName: string | null | undefined): string =>
+        activityEventLabel(t, eventName);
 
     const logNameLabel = (name: string): string =>
         t(`activity.logs.${name}`, { defaultValue: name });

@@ -104,7 +104,8 @@ it('gives up on a locked entry without limiting the release of the purge lock on
         $blocker->rollBack();
     }
 
-    expect((hrtime(true) - $startedAt) / 1e9)->toBeLessThan(12)
+    // laravel-audit rechecks the rows in a transaction it tries three times, each giving up after the 5 second row lock wait.
+    expect((hrtime(true) - $startedAt) / 1e9)->toBeLessThan(20)
         ->and($duringPurge)->toBe([$isPostgres ? ['statement_limit' => '10s', 'row_lock' => '5s'] : ['statement_limit' => 10000, 'row_lock' => 5, 'metadata_lock' => 5]])
         ->and($atLockRelease)->toBe([$before])
         ->and(databaseTimeLimits())->toBe($before)

@@ -26,6 +26,7 @@ use Qiick\McpOAuth\Contracts\AccountGrantStoreContract;
 use Qiick\McpOAuth\Contracts\GrantStoreContract;
 use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 use Qiick\McpOAuth\Events\McpRefreshTokenReusedEvent;
+use Tests\Support\PendingOAuthRevocationFixtureService;
 
 function lifecycleGrant(User $user, Organisation $organisation, ?string $client = null): ApiKey
 {
@@ -215,6 +216,22 @@ it('filters and counts grants in the selected organisation and gates administrat
     $this->deleteJson($revoke($active), headers: $confirmation)->assertNotFound();
     expect($active->fresh()->oauth_revocation_reason)->toBe('admin_grant');
     expect($protected->fresh()->revoked_at)->toBeNull();
+});
+
+it('marks pending grant revocations only on the requested oversight page', function (): void {
+    $member = User::factory()->create();
+    $owner = User::factory()->create();
+    $organisation = Organisation::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $pending = lifecycleGrant($member, $organisation);
+    $foreign = lifecycleGrant($member, Organisation::factory()->create());
+    PendingOAuthRevocationFixtureService::interrupt($member, $pending->id);
+    PendingOAuthRevocationFixtureService::interrupt($member, $foreign->id);
+
+    $this->actingAs($owner)->getJson(route('mcp-oauth.admin.grants.index', [$organisation->id]))
+        ->assertOk()->assertJsonCount(1, 'grants')
+        ->assertJsonPath('grants.0.id', $pending->id)
+        ->assertJsonPath('grants.0.isPending', true);
 });
 
 it('invalidates administrator-revoked sessions and their connected app tokens with an attributed reason', function (): void {

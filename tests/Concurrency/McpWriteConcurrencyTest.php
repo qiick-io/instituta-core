@@ -56,6 +56,11 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
         [AgentLessonService::CAPTURE_ENABLED => true, AgentLessonService::RECALL_ENABLED => true],
         ScopeRef::of('product', $product->id, $organisation->id),
     );
+    $burst = 3;
+    app(SettingsContract::class)->set(
+        [AgentLessonService::DRAFT_RATE_PER_HOUR => 1, AgentLessonService::DRAFT_BURST => $burst],
+        ScopeRef::of('organisation', $organisation->id, $organisation->id),
+    );
     $issued = app(CreateApiKeyAction::class)->execute(
         principal: $principal,
         name: 'Parallel MCP agent',
@@ -74,8 +79,8 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
     ], [
         'Accept' => 'application/json, text/event-stream',
         'Authorization' => 'Bearer '.$issued['plain'],
-    ])->assertOk();
-    $call = fn (string $tool, array $arguments, int $requestId = 1): TestResponse => $send($tool, $arguments, $requestId)->assertJsonPath('result.isError', false);
+    ]);
+    $call = fn (string $tool, array $arguments, int $requestId = 1): TestResponse => $send($tool, $arguments, $requestId)->assertOk()->assertJsonPath('result.isError', false);
     $lessonArguments = [
         'kind' => 'lesson',
         'evidence' => [$evidence],
@@ -151,11 +156,11 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
                         [$tool, $arguments, $field] = $calls[($worker + $request) % count($calls)];
                         $response = $send($tool, $arguments, $request);
                         if ($tool === 'instituta_propose' && $response->json('result.isError') === true) {
-                            $response->assertSee('[quota_exceeded]', false);
+                            $response->assertTooManyRequests()->assertHeader('Retry-After')->assertSee('[rate_limited]', false);
 
                             continue;
                         }
-                        $response->assertJsonPath('result.isError', false)->assertJsonStructure(['result' => ['structuredContent' => [$field]]]);
+                        $response->assertOk()->assertJsonPath('result.isError', false)->assertJsonStructure(['result' => ['structuredContent' => [$field]]]);
                         if ($tool === 'instituta_context') {
                             $response->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lessonId);
                         }
@@ -203,10 +208,10 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
         ->and(array_sum(array_column($results, 'deadlocks')))->toBe(0)
         ->and(array_sum(array_column($results, 'shared_deliveries')))->toBe(1)
         // One draft was open before the workers started. A refused draft uses no quota.
-        ->and(QuotaUsage::query()->sole()->used)->toBe($workerCount * ($requestsPerWorker + 1) - $callsPerTool + AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT - 1)
+        ->and(QuotaUsage::query()->sole()->used)->toBe($workerCount * ($requestsPerWorker + 1) - $callsPerTool + $burst - 1)
         ->and(AgentSession::query()->count())->toBe($callsPerTool + 1)
         ->and(DB::table('gap_reports')->count())->toBe($callsPerTool)
-        // Parallel drafts of one key stop exactly at its daily limit.
-        ->and(DB::table('agent_lessons')->count())->toBe(AgentLessonService::DEFAULT_DAILY_DRAFT_LIMIT)
+        // Parallel drafts of one key spend the burst exactly once.
+        ->and(DB::table('agent_lessons')->count())->toBe($burst)
         ->and(DB::table('agent_lesson_deliveries')->where('lesson_id', $lessonId)->count())->toBe($callsPerTool + 1);
 });

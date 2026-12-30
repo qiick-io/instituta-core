@@ -160,7 +160,7 @@ it('uses the operator level unless a valid repository declaration is lower', fun
     'lower declaration' => [['trust_level' => 'reference'], TrustLevelEnum::Authoritative, TrustLevelEnum::Reference, TrustLevelEnum::Reference],
     'higher declaration' => [['trust_level' => 'authoritative'], TrustLevelEnum::Untrusted, TrustLevelEnum::Authoritative, TrustLevelEnum::Untrusted],
     'explicit untrusted' => [['trust_level' => 'untrusted'], TrustLevelEnum::Authoritative, TrustLevelEnum::Untrusted, TrustLevelEnum::Untrusted],
-    'invalid declaration' => [['trust_level' => 'invalid'], TrustLevelEnum::Reference, null, TrustLevelEnum::Reference, true],
+    'invalid declaration' => [['trust_level' => 'invalid'], TrustLevelEnum::Authoritative, TrustLevelEnum::Reference, TrustLevelEnum::Reference, true],
 ]);
 
 it('audits both directions and applies promotions on sync and demotions immediately', function (): void {

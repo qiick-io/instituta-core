@@ -103,6 +103,12 @@ final class SourceTrustService
 
         $recordIds = (clone $records)->select($model->getQualifiedKeyName())->toBase()->cursor();
         $recordBodies = $this->withCurrentLevel($model->newQuery()->from(BrainPerimeterViewsService::sourceScopedTable($model->getTable())));
+        $projection = $records->getQuery();
+
+        // Keep computed search fields on the body lookup while the authorized cursor sorts only IDs.
+        if ($projection->columns !== null) {
+            $recordBodies->select($projection->columns)->getQuery()->setBindings($projection->getRawBindings()['select'], 'select');
+        }
 
         foreach ($recordIds->chunk(self::READ_BATCH_SIZE) as $batch) {
             $ids = $batch->pluck($model->getKeyName())->all();

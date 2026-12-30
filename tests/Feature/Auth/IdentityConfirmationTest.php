@@ -38,9 +38,7 @@ it('requires identity confirmation for client exports, erasure and source deleti
 
 /** Authenticated browser writes that deliberately run without identity confirmation. */
 const UNCONFIRMED_BROWSER_WRITES = [
-    'ai-settings.models.update', 'ai.chat', 'ai.conversations.destroy', 'ai.drafts',
-    // Explains an open proposal and stores nothing.
-    'ai.proposals.explanation', 'appearance.update',
+    'ai-settings.models.update', 'ai.chat', 'appearance.update',
     // Names of areas, like those of clients and products: no access or content changes.
     'areas.store', 'areas.update',
     'clients.products.store', 'clients.products.update',
@@ -59,6 +57,8 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'passport.authorizations.deny',
     'phones.current', 'phones.destroy', 'phones.test',
     'repositories.sync',
+    // Checks an action and stores nothing. POST keeps the description out of URLs.
+    'resolved.check',
     'review.gaps.destroy',
     // Only stops a waiting set: nothing is applied.
     'review.decisions.cancel',
@@ -66,6 +66,10 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'review.decisions.store',
     // Closing a lesson uses the same signed-in review as an ordinary proposal decision.
     'review.proposals.lesson.end', 'review.proposals.retry', 'review.proposals.store',
+    // An upload is an ordinary native proposal: the scope's publishing rule decides, like the editor.
+    'review.proposals.documents.store',
+    // Renders the editor's text and stores nothing.
+    'review.proposals.preview',
     'scope.update', 'verification.send',
 ];
 

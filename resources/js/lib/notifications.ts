@@ -205,6 +205,11 @@ export function toNotificationItem(
                 title: proposalTitle,
             }),
         },
+        gap_answered: {
+            icon: CircleHelp,
+            title: i18n.t('notifications.types.gapAnswered.title'),
+            body: proposalTitle,
+        },
         proposal_resolved: {
             icon: FilePenLine,
             title: i18n.t('notifications.types.proposalResolved.title', {

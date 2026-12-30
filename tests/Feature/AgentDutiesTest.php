@@ -32,6 +32,8 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
 use Tests\Support\McpOutputSchemaAssertions;
 
@@ -163,7 +165,7 @@ it('tells an agent in the server instructions what to do unasked and what only a
         ->toContain('pending_review', 'asking the person whether to go through open proposals, gaps and lesson drafts', 'instituta_reviews', 'instituta_review_prepare', 'if these tools are listed')
         ->toContain('The person decides and confirms every item, never you')
         ->and($tools['instituta_context']['description'])->toContain('agent_duties', 'pending_review')
-        ->and($tools['instituta_propose']['description'])->toContain('agent_duties', 'after a user correction')
+        ->and($tools['instituta_propose']['description'])->toContain('agent_duties', 'after a user correction', 'A lesson also requires expires_at')
         ->and($tools['instituta_propose']['inputSchema']['properties']['expires_at']['description'])->toContain('Required when kind is lesson');
 });
 
@@ -171,32 +173,33 @@ it('lets an agent propose a lesson from the duties it was given', function (): v
     $duties = dutyContext()['agent_duties'];
 
     expect($duties['propose_lesson_after'])->toBe(['user_correction'])
-        ->and($duties['limits'])->toBe(['drafts_per_day' => 3, 'open_drafts' => 5, 'drafts_remaining' => 3, 'open_drafts_remaining' => 5])
+        ->and($duties['limits'])->toBe(['rate_per_hour' => 30, 'burst' => 10, 'drafts_remaining' => 10, 'retry_after_seconds' => 0, 'open_drafts' => 5, 'open_drafts_remaining' => 5])
+        ->and($duties['how'])->toContain('expires_at')
         ->and(dutyLesson($duties['propose_lesson_after'][0])['structuredContent']['status'])->toBe('open')
         // A signal that is not listed is refused, so the block never promises too much.
         ->and(dutyLesson('failed_test')['isError'])->toBeTrue();
 });
 
 it('tells an agent at the draft limit to save no record and propose no lesson', function (): void {
-    dutySwitches([AgentLessonService::DAILY_DRAFT_LIMIT => 1]);
+    $this->freezeSecond();
+    app(SettingsContract::class)->set([AgentLessonService::DRAFT_BURST => 1], ScopeRef::of('organisation', $this->organisation->id, $this->organisation->id));
     $other = dutyKey();
     expect(dutyContext()['agent_duties']['propose_lesson_after'])->toBe(['user_correction']);
     dutyLesson('user_correction');
 
-    expect(dutyContext()['agent_duties'])->toMatchArray(['propose_lesson_after' => [], 'limits' => ['drafts_per_day' => 1, 'open_drafts' => 5, 'drafts_remaining' => 0, 'open_drafts_remaining' => 4]])
-        ->and(dutyContext()['agent_duties']['how'])->toContain('limit of 1 lesson drafts in 24 hours', 'save a task record')->not->toContain('action create')
-        // Every credential has its own day, although the switches are cached for the product.
+    expect(dutyContext()['agent_duties'])->toMatchArray(['propose_lesson_after' => [], 'limits' => ['rate_per_hour' => 30, 'burst' => 1, 'drafts_remaining' => 0, 'retry_after_seconds' => 120, 'open_drafts' => 5, 'open_drafts_remaining' => 4]])
+        ->and(dutyContext()['agent_duties']['how'])->toContain('lesson draft rate limit', 'save a task record')->not->toContain('action create')
+        // Every credential has its own allowance, although the switches are cached for the product.
         ->and(dutyContext(key: $other)['agent_duties']['propose_lesson_after'])->toBe(['user_correction']);
 });
 
-it('reports remaining drafts against the issuers shared quota even on another connection', function (): void {
-    dutySwitches([AgentLessonService::DAILY_DRAFT_LIMIT => 20]);
+it('shares only the open backlog between two connections of the issuer', function (): void {
     $other = dutyKey();
 
     expect(dutyContext(key: $other)['agent_duties']['limits']['drafts_remaining'])->toBe(10);
     expect(dutyLesson('user_correction')['structuredContent']['status'])->toBe('open');
     expect(dutyContext(key: $other)['agent_duties']['limits'])->toBe([
-        'drafts_per_day' => 20, 'open_drafts' => 5, 'drafts_remaining' => 9, 'open_drafts_remaining' => 4,
+        'rate_per_hour' => 30, 'burst' => 10, 'drafts_remaining' => 10, 'retry_after_seconds' => 0, 'open_drafts' => 5, 'open_drafts_remaining' => 4,
     ]);
 });
 
@@ -352,12 +355,12 @@ it('says nothing about saving a record when lessons are off', function (): void 
 });
 
 it('follows the switches at once and asks for a lesson only on request without a signal', function (): void {
-    expect(dutyContext()['agent_duties']['limits']['drafts_per_day'])->toBe(3);
+    expect(dutyContext()['agent_duties']['limits']['rate_per_hour'])->toBe(30);
 
-    dutySwitches([AgentLessonSignalEnum::UserCorrection->settingKey() => false, AgentLessonService::DAILY_DRAFT_LIMIT => 7]);
+    dutySwitches([AgentLessonSignalEnum::UserCorrection->settingKey() => false]);
     $duties = dutyContext()['agent_duties'];
     expect($duties['propose_lesson_after'])->toBe([])->and($duties['how'])->toContain('only when the person asks')
-        ->and($duties['limits']['drafts_per_day'])->toBe(7);
+        ->and($duties['limits']['rate_per_hour'])->toBe(30);
 
     dutySwitches([AgentLessonService::CAPTURE_ENABLED => false]);
     expect(dutyContext())->not->toHaveKey('agent_duties');

@@ -11,7 +11,9 @@ use Illuminate\Support\Facades\Http;
 use Throwable;
 
 /**
- * Is the assistant usable right now (#203)? Off unless an administrator turns it on in Settings → AI → Models. A cloud provider
+ * Is the assistant usable right now (#203)? Only when the environment configures a provider
+ * (`AI_ASSISTANT_PROVIDER` with its URL or key) and an administrator turned it on in
+ * Settings → AI → Models. Neither one alone is enough. A cloud provider
  * counts as online when its key is set; the local OpenAI-compatible endpoint is probed
  * (`GET /models`, 2 s), cached briefly as externa-core does so a busy model does not stick offline.
  */
@@ -22,26 +24,25 @@ final readonly class AiProviderStatusService
     public function __construct(private SettingsRepositoryService $settings) {}
 
     /**
-     * @return array{enabled: bool, provider: string, online: bool, model: string|null, context_window: int|null}
+     * @return array{enabled: bool, configured: bool, provider: string, online: bool, model: string|null, context_window: int|null}
      */
     public function status(): array
     {
-        $provider = (string) config('ai.assistant.provider', self::LOCAL_PROVIDER);
-        $window = config('ai.providers.'.$provider.'.context_window');
+        $provider = $this->configuredProvider();
+        $window = $provider === null ? null : config('ai.providers.'.$provider.'.context_window');
         $base = [
             'enabled' => $this->settings->isAiAssistantEnabled(),
-            'provider' => $provider,
+            'configured' => $provider !== null,
+            'provider' => $provider ?? '',
             'context_window' => is_numeric($window) && (int) $window > 0 ? (int) $window : null,
         ];
 
-        if (! $base['enabled']) {
+        if (! $base['enabled'] || $provider === null) {
             return [...$base, 'online' => false, 'model' => null];
         }
 
         if ($provider !== self::LOCAL_PROVIDER) {
-            $key = config('ai.providers.'.$provider.'.key');
-
-            return [...$base, 'online' => is_string($key) && $key !== '', 'model' => null];
+            return [...$base, 'online' => true, 'model' => null];
         }
 
         /** @var array{online: bool, model: string|null}|null $cached */
@@ -54,6 +55,32 @@ final readonly class AiProviderStatusService
         Cache::put('ai.assistant.status', $probe, $probe['online'] ? 15 : 3);
 
         return [...$base, ...$probe];
+    }
+
+    /** The switch is on and the environment configures a provider: the gate of every assistant call. */
+    public function isAvailable(): bool
+    {
+        return $this->settings->isAiAssistantEnabled() && $this->configuredProvider() !== null;
+    }
+
+    /**
+     * `AI_ASSISTANT_PROVIDER` when it names a provider of `config/ai.php` with its endpoint (the local
+     * OpenAI-compatible one) or its key (every other one), else null.
+     *
+     * shortcut: a provider that authenticates without a key (Bedrock with ambient AWS credentials)
+     * counts as not configured; add an explicit credential check if an install needs one.
+     */
+    public function configuredProvider(): ?string
+    {
+        $provider = config('ai.assistant.provider');
+        if (! is_string($provider) || $provider === '' || ! is_array(config('ai.providers.'.$provider))) {
+            return null;
+        }
+
+        // The local endpoint has a loopback default in config/ai.php; only an explicit URL counts.
+        $credential = $provider === self::LOCAL_PROVIDER ? config('ai.assistant.local_url') : config('ai.providers.'.$provider.'.key');
+
+        return is_string($credential) && trim($credential) !== '' ? $provider : null;
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Models\Organisation;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Passwords\PasswordPolicyService;
 
 /**
@@ -31,6 +32,7 @@ class CreateUserAction
     /**
      * @param  list<string>  $roles  Application (Spatie) roles.
      * @param  list<int>|null  $groupIds  User groups to join; null joins none.
+     * @param  bool  $shouldBootstrapSuperAdmin  Only the operator-controlled first-admin command opts in.
      */
     public function execute(
         string $firstName,
@@ -43,8 +45,18 @@ class CreateUserAction
         ?Organisation $organisation = null,
         BrainRoleEnum $brainRole = BrainRoleEnum::Member,
         ?array $groupIds = null,
+        bool $shouldBootstrapSuperAdmin = false,
     ): User {
-        return DB::transaction(function () use ($firstName, $lastName, $username, $email, $password, $roles, $isActive, $organisation, $brainRole, $groupIds): User {
+        $connection = DB::connection();
+        if ($shouldBootstrapSuperAdmin) {
+            AccessAuthorityLockService::assertCommittedIsolation($connection);
+        }
+
+        return $connection->transaction(function () use ($firstName, $lastName, $username, $email, $password, $roles, $isActive, $organisation, $brainRole, $groupIds, $shouldBootstrapSuperAdmin, $connection): User {
+            if ($shouldBootstrapSuperAdmin) {
+                AccessAuthorityLockService::acquire($connection, shouldAdvance: false);
+            }
+
             $user = (new User)->forceFill([
                 'first_name' => $firstName,
                 'last_name' => $lastName,
@@ -55,7 +67,7 @@ class CreateUserAction
                 'email_verified_at' => now(),
             ]);
             $user->save();
-            $this->syncRoles->execute($user, $roles, $organisation?->id);
+            $this->syncRoles->execute($user, $roles, $organisation?->id, $shouldBootstrapSuperAdmin);
 
             if ($groupIds !== null) {
                 $this->syncGroups->execute($user, $groupIds);

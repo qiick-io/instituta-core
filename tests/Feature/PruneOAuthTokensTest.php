@@ -12,14 +12,22 @@ use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
+const OAUTH_PRUNE_FIXTURE_ID_LENGTH = 80;
+
+/** Match Passport's full-width IDs so PostgreSQL returns them without CHAR padding. */
+function oauthPruneFixtureId(string $name): string
+{
+    return str_pad(bin2hex($name), OAUTH_PRUNE_FIXTURE_ID_LENGTH, '0');
+}
+
 function storeOAuthAccessToken(string $id, int $expiredDaysAgo, bool $isRevoked = false): void
 {
-    DB::table('oauth_access_tokens')->insert(['id' => $id, 'client_id' => (string) Str::uuid7(), 'revoked' => $isRevoked, 'expires_at' => now()->subDays($expiredDaysAgo)]);
+    DB::table('oauth_access_tokens')->insert(['id' => oauthPruneFixtureId($id), 'client_id' => (string) Str::uuid7(), 'revoked' => $isRevoked, 'expires_at' => now()->subDays($expiredDaysAgo)]);
 }
 
 function storeOAuthRefreshToken(string $id, string $accessTokenId, int $expiredDaysAgo, bool $isRevoked = false): void
 {
-    DB::table('oauth_refresh_tokens')->insert(['id' => $id, 'access_token_id' => $accessTokenId, 'revoked' => $isRevoked, 'expires_at' => now()->subDays($expiredDaysAgo)]);
+    DB::table('oauth_refresh_tokens')->insert(['id' => oauthPruneFixtureId($id), 'access_token_id' => oauthPruneFixtureId($accessTokenId), 'revoked' => $isRevoked, 'expires_at' => now()->subDays($expiredDaysAgo)]);
 }
 
 /** 1,100 expired access tokens: two full batches and a rest. */
@@ -29,32 +37,34 @@ function storeOAuthBacklog(): void
 
     foreach (array_chunk(range(1, 1100), 100) as $numbers) {
         DB::table('oauth_access_tokens')->insert(array_map(fn (int $number): array => [
-            'id' => "token-{$number}", 'client_id' => $clientId, 'revoked' => false, 'expires_at' => now()->subDays(31),
+            'id' => oauthPruneFixtureId("token-{$number}"), 'client_id' => $clientId, 'revoked' => false, 'expires_at' => now()->subDays(31),
         ], $numbers));
     }
 }
 
-it('deletes oauth rows 30 days after they expire and keeps what reuse detection needs', function (): void {
+it('deletes oauth rows more than 30 days after they expire and keeps live rows and what reuse detection needs', function (): void {
     storeOAuthAccessToken('old', 61);
     storeOAuthRefreshToken('old-refresh', 'old', 31);
     storeOAuthAccessToken('recent', 29);
+    storeOAuthAccessToken('live', -1);
+    storeOAuthRefreshToken('live-refresh', 'live', -30);
     // Rotated: the refresh token is revoked, but still valid by date.
     storeOAuthAccessToken('rotated', 40, isRevoked: true);
     storeOAuthRefreshToken('rotated-refresh', 'rotated', -5, isRevoked: true);
-    foreach (['old-code' => 31, 'recent-code' => 29] as $id => $days) {
-        DB::table('oauth_auth_codes')->insert(['id' => $id, 'user_id' => 1, 'client_id' => (string) Str::uuid7(), 'revoked' => false, 'expires_at' => now()->subDays($days)]);
+    foreach (['old-code' => 31, 'recent-code' => 29, 'live-code' => -1] as $id => $days) {
+        DB::table('oauth_auth_codes')->insert(['id' => oauthPruneFixtureId($id), 'user_id' => 1, 'client_id' => (string) Str::uuid7(), 'revoked' => false, 'expires_at' => now()->subDays($days)]);
     }
 
     $this->artisan('instituta:prune-oauth-tokens --dry-run')
         ->expectsOutput('Would prune 1 refresh tokens, 1 access tokens, 1 authorization codes.')->assertSuccessful();
-    expect(DB::table('oauth_access_tokens')->count())->toBe(3);
+    expect(DB::table('oauth_access_tokens')->count())->toBe(4);
 
     $this->artisan('instituta:prune-oauth-tokens')
         ->expectsOutput('Pruned 1 refresh tokens, 1 access tokens, 1 authorization codes.')->assertSuccessful();
 
-    expect(DB::table('oauth_access_tokens')->orderBy('id')->pluck('id')->all())->toBe(['recent', 'rotated'])
-        ->and(DB::table('oauth_refresh_tokens')->pluck('id')->all())->toBe(['rotated-refresh'])
-        ->and(DB::table('oauth_auth_codes')->pluck('id')->all())->toBe(['recent-code']);
+    expect(DB::table('oauth_access_tokens')->orderBy('id')->pluck('id')->all())->toBe(array_map(oauthPruneFixtureId(...), ['live', 'recent', 'rotated']))
+        ->and(DB::table('oauth_refresh_tokens')->orderBy('id')->pluck('id')->all())->toBe(array_map(oauthPruneFixtureId(...), ['live-refresh', 'rotated-refresh']))
+        ->and(DB::table('oauth_auth_codes')->orderBy('id')->pluck('id')->all())->toBe(array_map(oauthPruneFixtureId(...), ['live-code', 'recent-code']));
 });
 
 it('keeps the tokens issued with a longer lifetime after the lifetime is lowered', function (): void {
@@ -65,8 +75,8 @@ it('keeps the tokens issued with a longer lifetime after the lifetime is lowered
 
     $this->artisan('instituta:prune-oauth-tokens')->assertSuccessful();
 
-    $this->assertDatabaseHas('oauth_access_tokens', ['id' => 'long']);
-    $this->assertDatabaseHas('oauth_refresh_tokens', ['id' => 'long-refresh']);
+    $this->assertDatabaseHas('oauth_access_tokens', ['id' => oauthPruneFixtureId('long')]);
+    $this->assertDatabaseHas('oauth_refresh_tokens', ['id' => oauthPruneFixtureId('long-refresh')]);
 });
 
 it('deletes a large backlog in short transactions', function (): void {
@@ -106,7 +116,7 @@ it('deletes by primary key and lets another connection store a token before the 
     try {
         $second->statement('SET SESSION innodb_lock_wait_timeout = 1');
         $second->beginTransaction();
-        $isStored = $second->table('oauth_access_tokens')->insert(['id' => 'token-5000', 'client_id' => (string) Str::uuid7(), 'revoked' => false, 'expires_at' => now()->addHour()]);
+        $isStored = $second->table('oauth_access_tokens')->insert(['id' => oauthPruneFixtureId('token-5000'), 'client_id' => (string) Str::uuid7(), 'revoked' => false, 'expires_at' => now()->addHour()]);
         expect($isStored)->toBeTrue();
     } finally {
         $second->rollBack();

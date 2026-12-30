@@ -35,6 +35,7 @@ innodb_log_buffer_size  = 16M
 performance_schema      = OFF
 table_open_cache        = 400
 max_connections         = 60
+binlog_format           = ROW
 ```
 
 | Setting | Why it matters |
@@ -44,6 +45,7 @@ max_connections         = 60
 | `table_open_cache` | Authorization queries open many tables. At the default of 4,000 the cache grew to about 125 MB and stayed there. At 400, throughput was about the same. |
 | `innodb_log_buffer_size` | The 8.4 default is 64 MB. Instituta writes in small transactions. |
 | `max_connections` | A limit, not a reservation. Set it to the PHP workers plus the queue workers, the scheduler and a margin for administration. |
+| `binlog_format` | Usage rollups run under `READ COMMITTED`. When binary logging is enabled, `ROW` or `MIXED` is required. With binary logging on, `STATEMENT` makes the rollup `UPDATE` fail. |
 
 Leave `sort_buffer_size`, `join_buffer_size` and `tmp_table_size` at their defaults. Every connection can use them at the same time.
 
@@ -130,6 +132,7 @@ Memory per request depends mostly on the number of concurrent workers. The size 
 | --- | ---: | --- |
 | Sections, items, links and the keyword index | 350 MB for 64,000 sections | Content |
 | Item history and snapshots | 135 MB for 16,000 revisions | Edits. Snapshots expire after 90 days. |
+| Revision word index for pinned search | 83 MB for 7,500 revisions of 30,000 sections (about 11 KB each) | Edits. Rows go with their revision, not with snapshot expiry. |
 | Change feed | 95 MB for 48,000 changes | Edits |
 | Proposals | 91 MB for 12,000 proposals of 4 KB | Reviews |
 | Activity log | 109 MB for 60,000 entries | Use, up to its retention period |

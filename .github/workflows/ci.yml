@@ -54,6 +54,7 @@ jobs:
           php artisan instituta:evals v4 --output=build/evals/context-ranking --no-interaction
           php artisan instituta:evals v5 --output=build/evals/sentence-retrieval --no-interaction
           php artisan instituta:evals v6 --output=build/evals/governing-rules --no-interaction
+          php artisan instituta:evals v7 --output=build/evals/action-check --no-interaction
 
       - name: Publish job summary
         if: always() && hashFiles('build/evals/report.md') != ''
@@ -74,6 +75,9 @@ jobs:
           if [ -f build/evals/governing-rules/report.md ]; then
             cat build/evals/governing-rules/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ -f build/evals/action-check/report.md ]; then
+            cat build/evals/action-check/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload reports
         if: always() && hashFiles('build/evals/report.json') != ''
@@ -91,6 +95,8 @@ jobs:
             build/evals/context-ranking/report.md
             build/evals/sentence-retrieval/report.json
             build/evals/sentence-retrieval/report.md
+            build/evals/action-check/report.json
+            build/evals/action-check/report.md
 
   tests:
     name: PHP ${{ matrix.php }}
@@ -200,6 +206,8 @@ jobs:
           tests/Browser/GitCredentialTestConnectionBrowserTest.php
           tests/Browser/SourceTrustBrowserTest.php
           tests/Browser/SourceOnboardingBrowserTest.php
+          tests/Browser/DocumentUploadBrowserTest.php
+          tests/Browser/NoteEditorBrowserTest.php
           tests/Browser/SourcePersonalDataBrowserTest.php
           tests/Browser/ApiKeyCreateFormBrowserTest.php
           tests/Browser/ReviewDecisionsBrowserTest.php
@@ -359,6 +367,36 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/Settings/AgentLessonSettingsTest.php tests/Feature/AdminReadToolsTest.php tests/Feature/AdminWriteToolsTest.php
 
+      - name: First-owner settings data migration on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/Settings/FirstOwnerSettingMigrationTest.php
+
+      - name: Interrupted migrations on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/ReviewDecisionMigrationsTest.php
+
+      - name: OAuth token pruning on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/PruneOAuthTokensTest.php
+
   mariadb-schema:
     name: MariaDB 11.4 schema
     runs-on: ubuntu-latest
@@ -417,6 +455,12 @@ jobs:
 
       - name: Product policies and exact lesson reads on MariaDB
         run: php artisan test --compact tests/Feature/AgentLessonCaptureTest.php --filter='by exact read'
+
+      - name: Interrupted migrations on MariaDB
+        run: php artisan test --compact tests/Feature/ReviewDecisionMigrationsTest.php
+
+      - name: Contract audit and rollup contention on MariaDB
+        run: php artisan test --compact tests/Concurrency/ContractAuditRollupTest.php --filter='exact item read'
 
   mysql-search:
     name: MySQL 8.4 search
@@ -506,6 +550,16 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/ApiKeyBaselineTest.php --filter='passes both live package checks against the fresh product schema'
 
+      - name: First-owner settings data migration on MySQL
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/Settings/FirstOwnerSettingMigrationTest.php
+
       - name: Pest perimeter, search and conversation scope on MySQL
         env:
           DB_CONNECTION: mysql
@@ -514,7 +568,30 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Feature/GapReportTest.php tests/Feature/GapReviewToolsTest.php tests/Feature/AdminReadToolsTest.php tests/Feature/AdminWriteToolsTest.php tests/Feature/AdminPrepareToolTest.php tests/Feature/BrainUsageHistoryTest.php tests/Feature/BrainValueDashboardTest.php tests/Mysql
+        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Feature/GapReportTest.php tests/Feature/GapReviewToolsTest.php tests/Feature/AdminReadToolsTest.php tests/Feature/AdminWriteToolsTest.php tests/Feature/AdminPrepareToolTest.php tests/Feature/BrainUsageHistoryTest.php tests/Feature/BrainValueDashboardTest.php tests/Feature/RevisionSearchIndexTest.php tests/Feature/CanonicalLessonCasesMigrationTest.php tests/Feature/ReviewDecisionMigrationsTest.php tests/Mysql
+
+      # innodb_rollback_on_timeout is a startup option, so a second server checks that a lock wait
+      # timeout which rolled back the publication fails the sync instead of continuing it.
+      - name: Revision index lock timeouts with innodb_rollback_on_timeout on MySQL
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3307
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: |
+          docker run --detach --name mysql-rollback-on-timeout --publish 127.0.0.1:3307:3306 \
+            --env MYSQL_ROOT_PASSWORD=root-secret --env MYSQL_DATABASE=instituta_core \
+            --env MYSQL_USER=instituta --env MYSQL_PASSWORD=secret \
+            mirror.gcr.io/library/mysql:8.4 --innodb-rollback-on-timeout=ON --log-bin-trust-function-creators=ON
+          # The image's first-run server has no TCP listener, so a TCP answer comes from the final server.
+          for _ in $(seq 1 60); do
+            if MYSQL_PWD=secret mysql --protocol=TCP --host=127.0.0.1 --port=3307 --user=instituta --execute='SELECT 1' instituta_core >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          test "$(MYSQL_PWD=secret mysql --protocol=TCP --host=127.0.0.1 --port=3307 --user=instituta --skip-column-names --execute='SELECT @@GLOBAL.innodb_rollback_on_timeout' instituta_core)" = 1
+          php artisan test --compact tests/Feature/RevisionSearchIndexTest.php --filter='lock wait timeout'
 
       - name: Agent lesson trust eval on MySQL
         env:
