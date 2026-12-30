@@ -1092,6 +1092,32 @@ it('requires the exact opted-in product and a write grant for the reserved path'
     $this->assertDatabaseEmpty('agent_lessons');
 });
 
+it('accepts a calendar date or a relative day count as lesson expiry', function (string $expiresAt): void {
+    $response = lessonMcp(lessonArguments(['expires_at' => $expiresAt]))->assertOk();
+    expect($response->json('result.isError'))->toBeFalse();
+    $lesson = AgentLesson::query()->sole();
+    expect($lesson->expires_at->isFuture())->toBeTrue()
+        ->and($lesson->expires_at->lessThanOrEqualTo(now('UTC')->addDays(90)))->toBeTrue();
+})->with([
+    'relative days' => ['30d'],
+    'relative words' => ['30 days'],
+    'calendar date' => [now('UTC')->addDays(10)->toDateString()],
+]);
+
+it('replays a relative expiry without moving the stored deadline', function (): void {
+    $input = lessonArguments(['expires_at' => '30d']);
+    $headers = ['Idempotency-Key' => Str::uuid7()->toString()];
+    $first = lessonMcp($input, headers: $headers)
+        ->assertJsonPath('result.structuredContent.status', 'open')->json('result.structuredContent');
+    $deadline = AgentLesson::query()->sole()->expires_at;
+
+    $this->travel(30)->seconds();
+    lessonMcp($input, headers: $headers)->assertJsonPath('result.structuredContent', $first);
+    lessonMcp([...$input, 'expires_at' => '31d'], headers: $headers)
+        ->assertJsonPath('result.isError', true)->assertSee('[idempotency_payload_mismatch]');
+    expect(AgentLesson::query()->sole()->expires_at->equalTo($deadline))->toBeTrue();
+});
+
 it('refuses invalid, sensitive or overtly directive payloads before storage', function (array $invalid): void {
     app(SettingsRepositoryService::class)->setMany([SettingsRepositoryService::INGEST_DENYLIST => ['fictional-denylist-tag']]);
     lessonMcp(lessonArguments($invalid))->assertJsonPath('result.isError', true);
@@ -1107,6 +1133,7 @@ it('refuses invalid, sensitive or overtly directive payloads before storage', fu
     'no expiry' => [['expires_at' => null]],
     'outside expiry limit' => [['expires_at' => '2099-12-01T00:00:00Z']],
     'non-UTC expiry' => [['expires_at' => '2026-12-22T00:00:00+02:00']],
+    'relative expiry past the limit' => [['expires_at' => '91d']],
     'personal data' => [['what_happened' => 'The draft contained 202-555-0143.']],
     'personal data in situation' => [['situation' => 'The draft contained 202-555-0143.']],
     'legacy prose field' => [['what_went_wrong' => 'The reply omitted a condition.']],

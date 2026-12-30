@@ -122,6 +122,8 @@ final class IndexedContractService
     /** Internal pack key with the governing items that matched the task strictly. Removed before it leaves the server. */
     public const string ACTION_CHECK_MATCHES = '_strict_matches';
 
+    public const string ACTION_CHECK_RULE_TITLES = '_action_rule_titles';
+
     private const string RULE_CANDIDATE_SQL = 'trust_level = ? and severity is not null and (area = ? or type = ?)';
 
     private const array RULE_CANDIDATE_BINDINGS = [TrustLevelEnum::Authoritative->value, 'rules', 'rule'];
@@ -821,11 +823,15 @@ final class IndexedContractService
             }
         }
         $rules = [];
+        $actionRuleTitles = [];
         $candidateScores = $isStepContext ? $ruleScores : $ruleScores + array_fill_keys(array_column($governingRuleHits, 'id'), 0.0);
         foreach ($this->contextRules(clone $items, $policyRanking, $preferredProductItems, $candidateScores, $read) as $rule) {
             if (isset($previousGuidance[$rule['item']][BrainCallUsageData::WHOLE_ITEM])) {
                 continue;
             }
+
+            $title = $rule['title'];
+            unset($rule['title']);
 
             if (! isset($ruleScores[$rule['item']])) {
                 $deferRule($rule, 'relevance');
@@ -842,6 +848,9 @@ final class IndexedContractService
             }
 
             $rules[] = $rule;
+            if ($isActionCheck) {
+                $actionRuleTitles[$rule['item']] = $title;
+            }
             $tokensUsed += $cost;
         }
 
@@ -1060,7 +1069,11 @@ final class IndexedContractService
         $remainingOmissions = array_diff_key($allOmitted, $omitted);
         uasort($remainingOmissions, $orderOmissions);
 
-        return [$isActionCheck ? [...$response(), self::ACTION_CHECK_MATCHES => array_keys($ruleScores)] : $response(), $usage, array_values($remainingOmissions)];
+        return [$isActionCheck ? [
+            ...$response(),
+            self::ACTION_CHECK_MATCHES => array_keys($ruleScores),
+            self::ACTION_CHECK_RULE_TITLES => $actionRuleTitles,
+        ] : $response(), $usage, array_values($remainingOmissions)];
     }
 
     /**
@@ -1206,6 +1219,7 @@ final class IndexedContractService
 
             $rules[$position] = [
                 'item' => $item->id,
+                'title' => $item->title,
                 'severity' => $severity->value,
                 ...SectionRetrievalService::ruleStatement($item),
                 'trust' => $trust,
@@ -1355,12 +1369,17 @@ final class IndexedContractService
         ?string $area = null,
         ?string $cursor = null,
         int $limit = 50,
+        ?string $productId = null,
     ): array {
         $cursor = $this->decodeChangeCursor($cursor);
 
-        return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $apiKey, $since, $area, $cursor, $limit): array {
+        return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $apiKey, $since, $area, $cursor, $limit, $productId): array {
             $limit = max(1, min(200, $limit));
-            [$organisationId, $companyId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+            // Use the product feed's existing inheritance and sharing checks for a selected product.
+            $scoped = $productId === null ? $perimeter
+                : (app(PerimeterScopeColumnsService::class)->withinProduct($perimeter, $productId)
+                    ?? throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Select a product in your perimeter.'));
+            [$organisationId, $companyId] = app(PerimeterScopeColumnsService::class)->columnsFor($scoped);
             $query = ItemChange::query()->from('published_item_changes as item_changes')->useWritePdo()
                 ->where('organisation_id', $organisationId)
                 ->where(fn (Builder $ordinary) => $ordinary->where('path', 'not like', AgentLessonService::PATH_PREFIX.'%')
@@ -1376,10 +1395,16 @@ final class IndexedContractService
             }
 
             $freeze = $this->activeFreeze($perimeter);
+            $upper = $freeze === null
+                ? ($read->snapshot ?? $this->snapshots()->latest($perimeter))
+                : ($freeze->vaultVersion ?? $read->snapshot ?? $this->snapshots()->latest($perimeter));
 
-            if ($freeze?->vaultVersion?->sequence !== null) {
-                $query->whereIn('vault_version_id', VaultVersion::query()->where('organisation_id', $freeze->vaultVersion->organisation_id)
-                    ->where('sequence', '<=', $freeze->vaultVersion->sequence)->select('id'));
+            if ($upper?->sequence !== null) {
+                $includedVersions = VaultVersion::query()->where('organisation_id', $upper->organisation_id)
+                    ->where('sequence', '<=', $upper->sequence)->select('id');
+                // Legacy changes had no vault version. Live date-based reads used to include them.
+                $query->where(fn (Builder $bounded) => $bounded->whereIn('vault_version_id', $includedVersions)
+                    ->when($freeze === null && $sinceVersion?->sequence === null, fn (Builder $live) => $live->orWhereNull('vault_version_id')));
             } elseif ($freeze !== null) {
                 $query->where('changed_at', '<=', $freeze->vaultVersion->created_at ?? CarbonImmutable::createFromTimestamp(0));
             }
@@ -1392,7 +1417,7 @@ final class IndexedContractService
                 $query->where('id', '>', $cursor);
             }
 
-            [$page, $nextCursor] = $this->visibleChangePage($query, $perimeter, $read, $companyId, $limit);
+            [$page, $nextCursor] = $this->visibleChangePage($query, $scoped, $read, $companyId, $limit);
 
             $this->audit->recordRead('instituta_changes', $perimeter, $apiKey, array_values(array_unique(array_map(
                 static fn (ItemChange $change): string => $change->item_id,
@@ -1401,6 +1426,7 @@ final class IndexedContractService
 
             return [
                 'since' => $since,
+                'snapshot' => $upper?->label,
                 'changes' => $page->map(fn (ItemChange $change): array => [
                     'kind' => $change->kind->value,
                     'item' => $change->item_id,

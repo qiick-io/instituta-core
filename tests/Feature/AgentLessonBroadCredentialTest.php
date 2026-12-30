@@ -428,7 +428,7 @@ it('evaluates coding recall across products and audiences', function (string $fi
     $limited = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons', 'tasks/internal-classes.md']);
     $misses = [];
     $falsePositives = [];
-    $negativeFalsePositives = [];
+    $unexpectedExtras = [];
     $positiveCount = 0;
     $labels = array_flip(array_map(static fn (AgentLesson $lesson): string => $lesson->id, $approved));
     foreach ($dataset['calls'] as $label => $call) {
@@ -451,12 +451,14 @@ it('evaluates coding recall across products and audiences', function (string $fi
             if (! in_array($lesson->id, $actual, true)) {
                 $misses[] = $label;
             }
-        } elseif ($actual !== []) {
-            $negativeFalsePositives[] = $label;
         }
         $extra = array_diff($actual, $lesson === null ? [] : [$lesson->id]);
         if ($extra !== []) {
             $falsePositives[$label] = array_map(static fn (string $id): string => $labels[$id], array_values($extra));
+            $unexpected = array_diff($falsePositives[$label], $call['known_extras'] ?? []);
+            if ($unexpected !== []) {
+                $unexpectedExtras[$label] = array_values($unexpected);
+            }
         }
         foreach ($answer['lessons'] as $entry) {
             $delivered = $approved[$labels[$entry['lesson_id']]];
@@ -470,9 +472,9 @@ it('evaluates coding recall across products and audiences', function (string $fi
     $summary = "$recalled/$positiveCount recalled. Misses: ".implode(', ', $misses)
         .'. False positives: '.json_encode($falsePositives, JSON_THROW_ON_ERROR);
     expect($recalled >= $minimumRecall)->toBeTrue($summary);
-    expect($negativeFalsePositives)->toBe([], $summary);
+    expect($unexpectedExtras)->toBe([], $summary);
 })->with([
-    'original' => ['lesson-recall-coding.yaml', 26, 19],
+    'original' => ['lesson-recall-coding.yaml', 28, 20],
     'independent review' => ['lesson-recall-review.yaml', 40, 28],
 ]);
 

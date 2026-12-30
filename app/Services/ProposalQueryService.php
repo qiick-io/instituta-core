@@ -435,6 +435,10 @@ final class ProposalQueryService
         if ($proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied) {
             $summary['status'] = 'applied';
             $summary['revision_id'] = $proposal->item_revision_id;
+            $itemId = $this->publishedItemId($proposal);
+            if ($itemId !== null) {
+                $summary['item_id'] = $itemId;
+            }
             $summary['trust'] = $this->publishedTrust($proposal);
             if ($proposal->action !== ProposalActionEnum::Delete && ! AgentLessonService::isReservedPath($proposal->path)) {
                 $summary['keyword_indexing'] = 'ready';
@@ -475,9 +479,24 @@ final class ProposalQueryService
                 'path' => $document->path,
                 'status' => $document->materialisation_status === ProposalMaterialisationStatusEnum::Applied ? 'applied' : $document->status->value,
                 'trust' => $this->publishedTrust($document),
-                ...($document->item_revision_id === null ? [] : ['revision_id' => $document->item_revision_id]),
+                ...($document->item_revision_id === null ? [] : [
+                    'revision_id' => $document->item_revision_id,
+                    ...(($itemId = $this->publishedItemId($document)) === null ? [] : ['item_id' => $itemId]),
+                ]),
             ], $proposals),
         ];
+    }
+
+    /** The published item UUID, so a caller can cite evidence without a second read. */
+    private function publishedItemId(Proposal $proposal): ?string
+    {
+        if ($proposal->item_revision_id === null) {
+            return null;
+        }
+
+        $itemId = ItemRevision::query()->useWritePdo()->whereKey($proposal->item_revision_id)->value('item_id');
+
+        return is_string($itemId) ? $itemId : null;
     }
 
     /** Drafts have no published trust. A source demotion also caps the response on replay. */

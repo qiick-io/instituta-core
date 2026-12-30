@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Testing\TestResponse;
 use Laravel\Ai\Embeddings;
 use Laravel\Ai\Tools\Request;
+use Laravel\Mcp\Enums\ProtocolVersion;
 
 /**
  * One call returns the context for a task within a token budget (#224).
@@ -691,6 +692,31 @@ it('keeps incidental keyword matches out of governing rule statements', function
 
     $pack = contextPack(['q' => 'cabinet', 'area' => 'gauges']);
     expect(array_column(array_column($pack['rules'], 'citation'), 'path'))->toBe(['rules/label-storage.md']);
+});
+
+it('keeps governing rule order when a coding activity hint is added', function (): void {
+    skipUnlessKeywordSearchSupported();
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['trust_level' => TrustLevelEnum::Authoritative, 'maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    $rule = "---\ntitle: Tool descriptions\ntype: rule\nseverity: must\narea: %s\n---\n\n# Tool descriptions\n\nKeep MCP tool names and descriptions stable when updating tools.\n";
+    File::put($this->brainPath.'/rules/freeze-cut.md', sprintf($rule, 'product-operations'));
+    File::put($this->brainPath.'/rules/mcp-contract.md', sprintf($rule, 'api-contracts'));
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $rules = fn (array $hints): array => test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => [
+        'name' => 'instituta_context',
+        'arguments' => ['q' => 'MCP tool descriptions', 'budget' => 4000, ...$hints],
+    ]], [
+        ...$this->headers,
+        'Accept' => 'application/json, text/event-stream',
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0],
+    ])->assertOk()->json('result.structuredContent.rules');
+
+    $unhinted = $rules([]);
+    expect(array_column(array_column($unhinted, 'citation'), 'path'))->toBe(['rules/freeze-cut.md', 'rules/mcp-contract.md'])
+        ->and($rules(['activity_type' => 'coding']))->toBe($unhinted);
 });
 
 it('answers the assistant tool with the pack as JSON', function (): void {

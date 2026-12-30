@@ -21,7 +21,7 @@ use Laravel\Mcp\Server\Resource;
 #[Name('brain-map')]
 #[Uri('instituta://map')]
 #[MimeType('application/json')]
-#[Description('Areas of the brain in your perimeter with how many items each holds; empty areas are gaps.')]
+#[Description('Areas of the brain in your perimeter with how many items each holds. An empty reserved area such as rules or decisions is not a missing-rule gap: rules and decisions live under their subject areas.')]
 class InstitutaBrainMapResource extends Resource
 {
     public function __construct(
@@ -31,6 +31,13 @@ class InstitutaBrainMapResource extends Resource
 
     public function handle(Request $request): Response
     {
-        return $this->brain->resourceJson(['areas' => $this->map->areas($this->brain->perimeter())]);
+        $areas = $this->map->areas($this->brain->perimeter());
+        foreach ($areas as $index => $area) {
+            if (in_array($area['area'], ['rules', 'decisions'], true) && $area['empty']) {
+                $areas[$index]['note'] = 'Rules and decisions are stored under their subject areas. An empty reserved area is not a missing-rule gap.';
+            }
+        }
+
+        return $this->brain->resourceJson(['areas' => $areas]);
     }
 }

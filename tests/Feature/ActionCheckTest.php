@@ -44,6 +44,9 @@ beforeEach(function (): void {
         'rules/refund-approval.md' => "---\ntitle: Refund approval\ntype: rule\nseverity: must\narea: support\nvisibility: internal\n---\n\n# Refund approval\n\nA refund above the agreed threshold needs the approval of a team lead before the money is returned to the customer.\n",
         'decisions/supplier-contracts.md' => "---\ntitle: Supplier contract cancellation\ntype: decision\narea: legal\nvisibility: internal\n---\n\n## Decision\n\nCancel a supplier contract only after the legal team has confirmed the notice period in writing.\n",
         'rules/payroll-export.md' => "---\ntitle: Payroll export\ntype: rule\nseverity: must\narea: administration\nvisibility: restricted\n---\n\n# Payroll export\n\nExport the payroll spreadsheet only to the accountant mailbox named in the finance handbook.\n",
+        'rules/rule-export.md' => "---\ntitle: Rule export\ntype: rule\nseverity: must\narea: agents\nvisibility: internal\n---\n\n# Rule export\n\nExport approved rules only after the agent opens a pull request for a person on the team to approve.\n",
+        'rules/self-hosted-release.md' => "---\ntitle: Self-hosted release\ntype: rule\nseverity: must\narea: product-operations\nvisibility: internal\n---\n\n# Self-hosted release\n\nA self-hosted release starts from a tagged commit after the team merges the release pull request from a feature branch.\n",
+        'rules/open-pull-request.md' => "---\ntitle: Open a pull request into develop\ntype: rule\nseverity: must\narea: agents\nvisibility: internal\n---\n\n# Open a pull request into develop\n\nOpen a pull request and let a person approve it before anything is merged.\n",
     ];
     foreach ($documents as $path => $content) {
         File::ensureDirectoryExists(dirname($this->brainPath.'/'.$path));
@@ -104,11 +107,25 @@ it('returns a governing decision that matches as strictly as a rule', function (
         ->and(array_column(array_column($answer['decisions'], 'citation'), 'path'))->toBe(['decisions/supplier-contracts.md']);
 });
 
+it('returns a rule written in the same common words as the action it governs', function (string $action): void {
+    $answer = checkAction($this->plain, ['action_description' => $action])->json('result.structuredContent');
+
+    expect($answer['outcome'])->toBe(ActionCheckService::OUTCOME_GUIDANCE_FOUND)
+        ->and(array_column(array_column($answer['rules'], 'citation'), 'path'))->toBe(['rules/open-pull-request.md']);
+})->with([
+    'Open a pull request',
+    'Push a feature branch and open a pull request into develop',
+    'Open a pull request into develop for review',
+    'Open the pull request into develop',
+    'open pull request into develop',
+]);
+
 it('answers needs_person for a weak match, a missing rule and a hidden rule alike', function (): void {
     $answers = array_map(fn (string $action): array => checkAction($this->plain, ['action_description' => $action])->json('result.structuredContent'), [
         'weak' => 'Send the monthly newsletter to every customer',
         'missing' => 'Rename the shared design folder',
         'hidden' => 'Export the payroll spreadsheet to the accountant mailbox',
+        'pull-request' => 'Push a feature branch and open a pull request about develop',
     ]);
 
     foreach ($answers as $answer) {

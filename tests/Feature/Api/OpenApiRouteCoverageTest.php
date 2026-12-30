@@ -19,6 +19,14 @@ it('serves OpenAPI 3.1 JSON without an API key', function (): void {
         ]);
 });
 
+it('documents the optional published item UUID in the proposal receipt', function (): void {
+    $schema = $this->getJson('/api/v1/openapi.json')->assertOk()->json('components.schemas.ProposalSummary');
+
+    expect($schema['properties'])->toHaveKey('item_id')
+        ->and($schema['properties']['item_id'])->toMatchArray(['type' => 'string', 'format' => 'uuid'])
+        ->and($schema['required'] ?? [])->not->toContain('item_id');
+});
+
 it('documents every routes/api.php route in the OpenAPI paths', function (): void {
     /** @var array<string, mixed> $spec */
     $spec = Yaml::parseFile(resource_path('openapi/instituta-v1.yaml'));
