@@ -2146,7 +2146,8 @@
             },
             "two_factor": {
                 "disabled": "2FA disabled",
-                "enabled": "2FA enabled"
+                "enabled": "2FA enabled",
+                "replaced": "Authenticator app replaced"
             },
             "gap": {
                 "reported": "Gap reported",

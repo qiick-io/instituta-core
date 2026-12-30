@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Enums\WebPushEndReasonEnum;
+use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
+use App\Services\StepUp\SessionConfirmationRevocationService;
 use App\Services\StepUp\TwoFactorSetupConfirmationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -25,12 +27,18 @@ final class ConfirmTwoFactorAuthenticationAction extends ConfirmTwoFactorAuthent
 {
     /**
      * @param  mixed  $user
-     * @param  string  $code
+     * @param  int|float|string  $code
      */
-    public function __invoke($user, $code): void
+    public function __invoke($user, #[\SensitiveParameter] $code): void
     {
+        // Fortify accepts numeric JSON codes as well as strings from the settings form.
+        if (is_int($code) || is_float($code)) {
+            $code = (string) $code;
+        }
+
         DB::transaction(function () use ($user, $code): void {
             if ($user instanceof User) {
+                app(SessionConfirmationRevocationService::class)->lockAccount((string) $user->id);
                 // A locking read returns the committed row. A plain one may answer from the snapshot an earlier
                 // read of this transaction fixed, and that is where the proof's factor check runs.
                 $user->refreshForUpdate();
@@ -44,15 +52,23 @@ final class ConfirmTwoFactorAuthenticationAction extends ConfirmTwoFactorAuthent
 
             if ($user instanceof User) {
                 $userId = (string) $user->id;
-                // Step-up takes its state lock before the user row lock.
-                DB::afterCommit(static fn () => app(StepUpService::class)->resetAuthenticator($userId, StepUpMethodEnum::Totp));
+                $stepUp = app(StepUpService::class);
+                $request = request();
+                // Fortify's enrollment check uses a separate replay store. Claim this code in
+                // the shared sign-in and step-up store before making the new factor visible.
+                app(SessionConfirmationRevocationService::class)->afterProofWrite(
+                    static fn () => $stepUp->verifySignInTotp($request, $user, $code),
+                );
+                DB::afterCommit(static fn () => $stepUp->resetAuthenticator($userId, StepUpMethodEnum::Totp));
             }
         });
     }
 
     private function confirmReplacement(User $user, #[\SensitiveParameter] mixed $code): void
     {
-        $secret = app(TwoFactorSetupConfirmationService::class)->replacementSecret(request(), $user);
+        $request = request();
+        $setup = app(TwoFactorSetupConfirmationService::class);
+        $secret = $setup->replacementSecret($request, $user);
         if ($secret === null) {
             throw ValidationException::withMessages(['code' => __('Start authenticator replacement again.')])
                 ->errorBag('confirmTwoFactorAuthentication');
@@ -63,9 +79,15 @@ final class ConfirmTwoFactorAuthenticationAction extends ConfirmTwoFactorAuthent
         parent::__invoke($candidate, $code);
         app(GenerateNewRecoveryCodes::class)($candidate);
         app(EndWebPushSubscriptionsAction::class)->execute($candidate, WebPushEndReasonEnum::FactorReset);
-        app(ActivityEventLoggerService::class)->twoFactorEnabled($candidate);
+        app(RevokeBrowserSessionsAction::class)->afterCredentialsChange($candidate, $request->session()->getId());
+        app(ActivityEventLoggerService::class)->twoFactorReplaced($candidate);
         $user->setRawAttributes($candidate->getAttributes(), sync: true);
 
-        DB::afterCommit(fn () => app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::TwoFactorReset));
+        $version = $candidate->browser_session_version;
+        DB::afterCommit(static function () use ($request, $setup, $user, $version): void {
+            $request->session()->put(EnsureActiveBrowserSessionMiddleware::VERSION, $version);
+            app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::TwoFactorReset);
+            rescue(static fn () => $setup->forget($request, $user));
+        });
     }
 }

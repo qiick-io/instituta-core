@@ -12,16 +12,15 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
- * Ends the identity confirmations of revoked browsers.
+ * Serializes confirmation-state changes when credentials or browser sessions change.
  *
  * The package rewrites the account's confirmation state when a proof is consumed, from the copy
- * it read before the protected action ran. A revocation written during that action would be
- * overwritten, so it is applied after the proof, in the same transaction and under the same
- * account lock.
+ * it read before the protected action ran. A state change written during that action would
+ * be overwritten, so it is applied after the proof under the same transaction and account lock.
  */
 final class SessionConfirmationRevocationService
 {
-    /** @var list<array{string, string}>|null */
+    /** @var list<Closure(): mixed>|null */
     private ?array $deferred = null;
 
     public function __construct(private readonly StepUpService $stepUp) {}
@@ -29,14 +28,19 @@ final class SessionConfirmationRevocationService
     public function revoke(string $userId, string $sessionId): void
     {
         $this->lockAccount($userId);
+        $this->afterProofWrite(fn () => $this->stepUp->invalidateSession($userId, $sessionId));
+    }
 
+    /** Apply an account-state change once any enclosing proof has saved its copy of that state. */
+    public function afterProofWrite(Closure $write): void
+    {
         if ($this->deferred === null) {
-            $this->stepUp->invalidateSession($userId, $sessionId);
+            $write();
 
             return;
         }
 
-        $this->deferred[] = [$userId, $sessionId];
+        $this->deferred[] = $write;
     }
 
     /**
@@ -68,8 +72,7 @@ final class SessionConfirmationRevocationService
     }
 
     /**
-     * Only for the routes that revoke browsers. A refused proof changes nothing, so its audit
-     * entry is committed and the refusal is raised afterwards.
+     * A refused proof changes nothing, so its audit entry is committed and the refusal is raised afterwards.
      *
      * @template TResult
      *
@@ -89,8 +92,8 @@ final class SessionConfirmationRevocationService
             try {
                 $result = $consumeProof();
 
-                foreach ($this->deferred ?? [] as [$userId, $sessionId]) {
-                    $this->stepUp->invalidateSession($userId, $sessionId);
+                foreach ($this->deferred ?? [] as $write) {
+                    $write();
                 }
 
                 return ['result' => $result];

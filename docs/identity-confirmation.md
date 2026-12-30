@@ -8,7 +8,7 @@ Confirming the decisions or changes your agent prepared asks once for the whole 
 
 Adding a private repository asks once: confirming the first check of its token also covers the rest of that flow.
 
-Confirming **Enable** or **Replace authenticator app** covers the QR code, setup key and submitting the new app's code in the same browser session for five minutes. If a replacement expires, start it again. The current authenticator keeps working until you verify its replacement. Once verified, the old authenticator and recovery codes stop working, connected apps are disconnected, and Instituta sends a security notice. Save the new recovery codes from **Settings → Security**. Showing or regenerating recovery codes asks for confirmation.
+Confirming **Enable** or **Replace authenticator app** covers the QR code, setup key and submitting the new app's code in the same browser session for five minutes. If a replacement expires, start it again. The current authenticator keeps working until you verify its replacement. Once verified, the old authenticator and recovery codes stop working. Instituta signs out your other browsers, disconnects connected apps, ends existing phone push subscriptions, and sends a security notice. The browser where you verified the replacement stays signed in. Save the new recovery codes from **Settings → Security**. Showing or regenerating recovery codes asks for confirmation.
 
 A confirmation for the Security and Sessions pages can be reused for five minutes. For other sensitive actions, you confirm when you submit, and the confirmation applies to what you submitted. Your form stays open while you confirm.
 

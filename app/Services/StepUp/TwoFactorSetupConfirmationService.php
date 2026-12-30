@@ -45,6 +45,11 @@ final readonly class TwoFactorSetupConfirmationService
         return $this->coveredEnrollment($request, $user)['secret'] ?? null;
     }
 
+    public function forget(Request $request, User $user): void
+    {
+        Cache::forget($this->key($request, $user));
+    }
+
     /** @return array{secret: ?string}|null */
     private function cover(Request $request, User $user): ?array
     {

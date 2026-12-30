@@ -8,7 +8,10 @@ use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
+use App\Models\WebPushSubscription;
 use App\Notifications\AccountConfirmationChangedNotification;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -22,6 +25,8 @@ use PragmaRX\Google2FA\Google2FA;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
 use Tests\TestCase;
 use Webauthn\PublicKeyCredential;
+
+require_once __DIR__.'/../../Support/web-push-helpers.php';
 
 beforeEach(function (): void {
     $this->withoutAutomaticIdentityConfirmation();
@@ -187,8 +192,15 @@ it('revokes personal keys when a saved recovery code authorizes a replacement pa
 it('keeps the active authenticator until the replacement proves its code', function (): void {
     Notification::fake();
     $this->freezeSecond();
+    config(['session.driver' => 'database']);
     $user = User::factory()->withTwoFactor()->create();
     $this->signInForConfirmation($user);
+    $currentBrowser = session()->getId();
+    $previousVersion = $user->browser_session_version;
+    $phone = registeredPhone($user);
+    DB::table('sessions')->insert([
+        'id' => 'other-replacement-browser', 'user_id' => $user->id, 'payload' => '', 'last_activity' => time(),
+    ]);
 
     $url = route('two-factor.enable');
     $payload = ['force' => true];
@@ -201,6 +213,8 @@ it('keeps the active authenticator until the replacement proves its code', funct
 
     $this->post($url, $payload, [RequireIdentityConfirmationMiddleware::PROOF => $proof])->assertRedirect();
 
+    $cover = 'two_factor_setup_confirmation:'.hash_hmac('sha256', $user->id.'|'.$currentBrowser, Crypt::getKey());
+    expect(Cache::has($cover))->toBeTrue();
     $replacement = $this->getJson(route('two-factor.secret-key'))->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json('secretKey');
     $this->getJson(route('two-factor.qr-code'))->assertOk()->assertJsonStructure(['svg', 'url']);
     $confirm = route('two-factor.confirm');
@@ -208,18 +222,104 @@ it('keeps the active authenticator until the replacement proves its code', funct
     $this->postJson($confirm, ['code' => $previousCode === $replacementCode ? 'invalid' : $previousCode])->assertUnprocessable();
 
     expect($user->refresh()->two_factor_secret)->toBe($previousSecret)
-        ->and($user->recoveryCodes())->toBe($previousCodes);
+        ->and($user->recoveryCodes())->toBe($previousCodes)
+        ->and($user->browser_session_version)->toBe($previousVersion);
+    $this->assertModelExists($phone);
+    $this->assertDatabaseHas('sessions', ['id' => 'other-replacement-browser']);
+    $this->assertDatabaseMissing(Activity::class, ['event' => 'two_factor.replaced', 'subject_id' => $user->id]);
     Notification::assertNothingSent();
 
-    $this->postJson($confirm, ['code' => $replacementCode])->assertOk();
+    $confirmed = $this->postJson($confirm, ['code' => $replacementCode])->assertOk();
 
     expect(Fortify::currentEncrypter()->decrypt($user->refresh()->two_factor_secret))->toBe($replacement)
-        ->and($user->recoveryCodes())->not->toBe($previousCodes);
+        ->and($user->recoveryCodes())->not->toBe($previousCodes)
+        ->and($user->browser_session_version)->not->toBe($previousVersion)
+        ->and(Cache::has($cover))->toBeFalse();
+    $confirmed->assertSessionHas(EnsureActiveBrowserSessionMiddleware::VERSION, $user->browser_session_version);
+    $this->assertDatabaseHas('sessions', ['id' => $currentBrowser, 'user_id' => $user->id]);
+    $this->assertDatabaseMissing('sessions', ['id' => 'other-replacement-browser']);
+    $this->assertDatabaseMissing(WebPushSubscription::class, ['id' => $phone->id]);
+    $this->assertDatabaseHas(Activity::class, ['event' => 'two_factor.replaced', 'subject_id' => $user->id]);
+    $this->assertDatabaseMissing(Activity::class, ['event' => 'two_factor.enabled', 'subject_id' => $user->id]);
+    $this->get(route('profile.edit'))->assertOk();
     $this->getJson(route('two-factor.secret-key'))->assertStatus(423);
     Notification::assertSentOnDemandOnce(AccountConfirmationChangedNotification::class);
     Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
         static fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $user->email);
 });
+
+it('uses only the active authenticator at two-factor sign-in', function (bool $hasConfirmedReplacement): void {
+    $this->freezeSecond();
+    $user = User::factory()->withTwoFactor()->create();
+    $this->signInForConfirmation($user);
+
+    $enable = route('two-factor.enable');
+    $payload = ['force' => true];
+    $context = $this->postJson($enable, $payload)->assertStatus(423)->json('context');
+    $proof = $this->identityProofWithAuthenticator($context, $user)['proof'];
+    $oldSecret = Fortify::currentEncrypter()->decrypt($user->refresh()->two_factor_secret);
+    $this->post($enable, $payload, [RequireIdentityConfirmationMiddleware::PROOF => $proof])->assertRedirect();
+    $newSecret = $this->getJson(route('two-factor.secret-key'))->assertOk()->json('secretKey');
+
+    $engine = new Google2FA;
+    $step = intdiv(now()->getTimestamp(), $engine->getKeyRegeneration());
+    if ($hasConfirmedReplacement) {
+        $this->postJson(route('two-factor.confirm'), ['code' => $engine->oathTotp($newSecret, $step)])->assertOk();
+    }
+
+    auth()->guard('web')->forgetUser();
+    $this->flushSession();
+    session()->migrate();
+    $this->withCookie(config()->string('session.cookie'), session()->getId());
+    $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
+        ->assertRedirect(route('two-factor.login'));
+    $this->withCookie(config()->string('session.cookie'), session()->getId());
+
+    // Both sign-in codes come from the next step so neither was used to authorize or confirm setup.
+    $oldCode = $engine->oathTotp($oldSecret, $step + 1);
+    $newCode = $engine->oathTotp($newSecret, $step + 1);
+    $signIn = route('two-factor.login.store');
+    $this->postJson($signIn, ['code' => $hasConfirmedReplacement ? $oldCode : $newCode])->assertUnprocessable();
+    $this->assertGuest();
+    $this->post($signIn, ['code' => $hasConfirmedReplacement ? $newCode : $oldCode])->assertRedirect();
+    $this->assertAuthenticatedAs($user);
+})->with(['pending' => false, 'confirmed' => true]);
+
+it('consumes the authenticator verification code for password-and-authenticator confirmation', function (string $flow): void {
+    $this->freezeSecond();
+    $isReplacing = $flow === 'replacement';
+    $user = ($isReplacing ? User::factory()->withTwoFactor() : User::factory())->create();
+    $this->signInForConfirmation($user);
+
+    $enable = route('two-factor.enable');
+    $payload = ['force' => $isReplacing];
+    $context = $this->postJson($enable, $payload)->assertStatus(423)->json('context');
+    $proof = ($isReplacing ? $this->identityProofWithAuthenticator($context, $user) : $this->identityProof($context))['proof'];
+    $this->post($enable, $payload, [RequireIdentityConfirmationMiddleware::PROOF => $proof])->assertRedirect();
+    $secret = $this->getJson(route('two-factor.secret-key'))->assertOk()->json('secretKey');
+    $confirm = route('two-factor.confirm');
+    $engine = new Google2FA;
+    $step = intdiv(now()->getTimestamp(), $engine->getKeyRegeneration());
+    $code = $engine->oathTotp($secret, $step);
+    $headers = [];
+
+    if ($flow === 'fresh proof') {
+        Cache::forget('two_factor_setup_confirmation:'.hash_hmac('sha256', $user->id.'|'.session()->getId(), Crypt::getKey()));
+        $context = $this->postJson($confirm, ['code' => $code])->assertStatus(423)->json('context');
+        $headers[RequireIdentityConfirmationMiddleware::PROOF] = $this->identityProof($context)['proof'];
+    }
+    $this->postJson($confirm, ['code' => $code], $headers)->assertOk();
+
+    $context = $this->putJson(route('user-password.update'))->assertStatus(423)->json('context');
+    $attempt = $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password_and_totp'])
+        ->assertOk()->json('attempt');
+    $this->postJson(route('access.step-up.verify'), ['attempt' => $attempt, 'password' => 'password', 'code' => $code])
+        ->assertUnprocessable()->assertJsonPath('code', 'step_up_verification_failed');
+    $this->assertDatabaseHas(Activity::class, [
+        'event' => 'identity_confirmation', 'subject_id' => $user->id, 'properties->outcome' => 'verify.otp_replay',
+    ]);
+    $this->identityProof($context, 'password_and_totp', ['password' => 'password', 'code' => $engine->oathTotp($secret, $step + 1)]);
+})->with(['first enrollment' => 'first enrollment', 'fresh proof' => 'fresh proof', 'replacement' => 'replacement']);
 
 it('keeps the replacement bound to its starting browser and confirmation expiry', function (): void {
     Notification::fake();

@@ -2146,7 +2146,8 @@
             },
             "two_factor": {
                 "disabled": "2FA deaktiviert",
-                "enabled": "2FA aktiviert"
+                "enabled": "2FA aktiviert",
+                "replaced": "Authenticator-App ersetzt"
             },
             "gap": {
                 "reported": "Lücke gemeldet",

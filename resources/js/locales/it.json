@@ -2195,7 +2195,8 @@
             },
             "two_factor": {
                 "disabled": "2FA disattivata",
-                "enabled": "2FA attivata"
+                "enabled": "2FA attivata",
+                "replaced": "App di autenticazione sostituita"
             },
             "gap": {
                 "reported": "Lacuna segnalata",

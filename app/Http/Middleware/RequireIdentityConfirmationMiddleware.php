@@ -183,12 +183,12 @@ final readonly class RequireIdentityConfirmationMiddleware
                     return $response;
                 };
 
-                // Revoking a browser also ends its confirmations, which has to follow the proof in one transaction.
+                // Session revocations and TOTP replay claims must follow the proof write in the same transaction.
                 // Take both account locks before the access mutex, as recovery also takes the account lock first.
                 $target = $request->routeIs('users.update') ? $request->route('user') : null;
                 $accountIds = $target instanceof User && ($request->filled('password') || ($request->has('is_active') && ! $request->boolean('is_active')))
                     ? [(string) $user->id, (string) $target->id] : [];
-                $response = $isPasskeyRecovery || $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy', 'users.update', 'user-password.update')
+                $response = $isPasskeyRecovery || $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy', 'users.update', 'user-password.update', 'two-factor.confirm')
                     ? $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply), $accountIds)
                     : $this->consume($request, $proof, $apply);
                 // The proof is consumed and committed: only now may it cover the next step of its flow.
