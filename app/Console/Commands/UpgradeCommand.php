@@ -19,6 +19,8 @@ use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
 use Illuminate\Console\OutputStyle;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
@@ -54,6 +56,9 @@ class UpgradeCommand extends Command
     private const int SCHEMA_DRIFT_EXIT_CODE = 3;
 
     private const int INCOMPLETE_APP_REVOCATION_EXIT_CODE = 4;
+
+    /** One upgrade at a time per installation (fleet queue-and-scheduler-defaults). */
+    private const string UPGRADE_INSTALLATION_LOCK_NAME = 'instituta:upgrade';
 
     /** The fresh worker runs every upgrade step, including migrations that backfill large tables. */
     private const int UPGRADE_WORKER_TIMEOUT_SECONDS = 4 * 60 * 60;
@@ -93,6 +98,38 @@ class UpgradeCommand extends Command
     }
 
     public function handle(): int
+    {
+        $installationLock = $this->acquireUpgradeInstallationLock();
+
+        if ($installationLock === false) {
+            return self::FAILURE;
+        }
+
+        try {
+            return $this->runUpgrade();
+        } finally {
+            $installationLock?->release();
+        }
+    }
+
+    private function acquireUpgradeInstallationLock(): Lock|false|null
+    {
+        if (UpgradeCacheWorkflow::isCacheWorker()) {
+            return null;
+        }
+
+        $lock = Cache::lock(self::UPGRADE_INSTALLATION_LOCK_NAME, self::UPGRADE_WORKER_TIMEOUT_SECONDS);
+
+        if (! $lock->get()) {
+            $this->error('Another upgrade is already running on this installation. Wait for it to finish, then run instituta:upgrade again.');
+
+            return false;
+        }
+
+        return $lock;
+    }
+
+    private function runUpgrade(): int
     {
         if (($exitCode = $this->beginUpgradeWithFreshConfiguration()) !== null) {
             $this->reportUpgradeFailure($exitCode);

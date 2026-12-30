@@ -18,6 +18,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -155,6 +156,22 @@ it('uses the shared fleet password check for the owner', function (): void {
         } else {
             File::put(base_path('.env'), $envBackup);
         }
+    }
+});
+
+it('refuses a second concurrent upgrade on the same installation', function (): void {
+    useSharedLockStore();
+    Process::fake();
+
+    $lock = Cache::lock('instituta:upgrade', 3600);
+    expect($lock->get())->toBeTrue();
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('Another upgrade is already running')
+            ->assertFailed();
+    } finally {
+        $lock->release();
     }
 });
 
