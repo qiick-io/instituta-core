@@ -58,6 +58,11 @@ return new class extends Migration
             $columns = [$scopeColumn, 'day'];
             Schema::whenTableDoesntHaveIndex('brain_response_days', $columns, fn (Blueprint $table) => $table->index($columns));
         }
+
+        // Keep the marker query off the histogram rows, which have no release label.
+        Schema::whenTableDoesntHaveIndex('brain_response_days', 'brain_response_days_release_lookup', function (Blueprint $table): void {
+            $table->index(['organisation_id', 'release_label', 'day'], 'brain_response_days_release_lookup');
+        });
     }
 
     public function down(): void

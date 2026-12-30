@@ -67,7 +67,8 @@ it('can reapply the response statistics migration after a rollback', function ()
     expect((int) $retained->getAttribute('response_token_estimate'))->toBe(42)
         ->and($retained->getAttribute('response_repeated_items'))->toBeNull()
         ->and(Schema::hasIndex('contract_calls', 'contract_calls_response_pending'))->toBeTrue()
-        ->and(Schema::hasIndex('brain_response_days', ['product_id', 'day']))->toBeTrue();
+        ->and(Schema::hasIndex('brain_response_days', ['product_id', 'day']))->toBeTrue()
+        ->and(Schema::hasIndex('brain_response_days', ['organisation_id', 'release_label', 'day']))->toBeTrue();
 });
 
 it('creates folded columns on a fresh migrate', function (): void {
