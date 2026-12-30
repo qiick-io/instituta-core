@@ -100,20 +100,20 @@ class UpgradeCommand extends Command
 
     public function handle(): int
     {
-        if (! UpgradeCacheWorkflow::isCacheWorker() && ! $this->acquireUpgradeInstallationLock()) {
+        set_time_limit(self::upgradeInstallationLockMaximumSeconds());
+
+        if (($exitCode = $this->beginUpgradeWithFreshConfiguration()) !== null) {
+            $this->reportUpgradeFailure($exitCode);
+            $exitCode = $this->verifyAuditChainsAfterFreshWorker($exitCode);
+
+            return $exitCode;
+        }
+
+        if (! $this->acquireUpgradeInstallationLock()) {
             return self::FAILURE;
         }
 
-        set_time_limit(self::upgradeInstallationLockMaximumSeconds());
-
         try {
-            if (($exitCode = $this->beginUpgradeWithFreshConfiguration()) !== null) {
-                $this->reportUpgradeFailure($exitCode);
-                $exitCode = $this->verifyAuditChainsAfterFreshWorker($exitCode);
-
-                return $exitCode;
-            }
-
             $force = (bool) $this->option('force');
 
             if (app()->environment('production') && ! $force) {
