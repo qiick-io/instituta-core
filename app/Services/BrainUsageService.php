@@ -83,7 +83,7 @@ final readonly class BrainUsageService
      * The daily rows the caller may count, or null when a call could mix what they can and cannot see:
      * a limit on areas or folders does not apply to a whole call.
      */
-    public function visibleCalls(PerimeterData $perimeter, ?string $productId): ?Builder
+    public function visibleCalls(PerimeterData $perimeter, ?string $productId, bool $isResponseHistory = false): ?Builder
     {
         [$organisationId, $companyId, $scopeProductId] = $this->scopeColumns->columnsFor($perimeter);
         $levels = $this->visibleLevels($perimeter);
@@ -92,14 +92,18 @@ final readonly class BrainUsageService
             return null;
         }
 
-        $calls = DB::table('brain_call_days')->where('organisation_id', $organisationId)
-            ->when(! in_array(VisibilityEnum::Restricted, $levels, true), static fn (Builder $seen): Builder => $seen->where(
+        $calls = DB::table($isResponseHistory ? 'brain_response_days' : 'brain_call_days')->where('organisation_id', $organisationId);
+        if ($isResponseHistory) {
+            $calls->whereIn('top_visibility', array_column($levels, 'value'));
+        } elseif (! in_array(VisibilityEnum::Restricted, $levels, true)) {
+            $calls->where(
                 static fn (Builder $proven): Builder => $proven->whereIn('top_visibility', array_column($levels, 'value'))
                     // Without a level, only a measured call that returned nothing is safe to count. Calls from
                     // before the history have no client type, and what they returned is unknown.
                     ->orWhere(static fn (Builder $empty): Builder => $empty->whereNull('top_visibility')->whereNotNull('client_type')
                         ->where('governing_calls', 0)->where('evidence_calls', 0)),
-            ));
+            );
+        }
 
         if ($productId !== null || $scopeProductId !== null) {
             return $calls->where('product_id', $productId ?? $scopeProductId);

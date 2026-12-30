@@ -45,7 +45,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Submits a brain change for direct native publication or signed-in review.
  */
 #[Name('instituta_propose')]
-#[Description('Submit a brain change, a batch of native creates, or a typed lesson in this scope. Use it when the person asks for a change or agrees to one you suggest, and, when agent_duties from instituta_context lists the signal, once after a user correction, a reopened task or a failed check with kind lesson. Send product_id with a lesson and its task record when this connection covers more than one product. A lesson also requires expires_at. If that task has no record to cite, agent_duties says whether to save a short neutral one first. Lessons, changes to governing native content and increases in document trust always wait for a signed-in reviewer. Eligible ordinary native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
+#[Description('Propose a document change, a batch of native creates (documents only), or a lesson (kind lesson and the lesson fields). Single change: action, title and path. Updates and deletes also send stable_key, source_id and the version read (base_content_hash or section_anchor with base_section_hash, plus base_revision_id for native). Requires brain:write and owner or member access. Ask the person before proposing, or follow agent_duties for lessons. Lessons, governing native changes and trust increases always require signed-in review. Eligible native changes publish immediately in Direct modes.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -88,7 +88,7 @@ class InstitutaProposeTool extends Tool
             'takeaway' => $schema->string()->description('Lesson only. What worked or what to try next time, with conditions, in up to 280 plain-text characters and 150 estimated tokens.'),
             'product_id' => $schema->string()->format('uuid')->description('Lesson, or the native task record of a lesson. The product it is about, as a UUID from instituta://me. Required when this connection covers the organisation or a client. A connection for one product can leave it out. The product must have lesson proposals on.'),
             'scope' => $schema->object(['product_id' => $schema->string()->format('uuid')->required()])->description('Lesson only. Older form of product_id. Send product_id instead.'),
-            'expires_at' => $schema->string()->format('date-time')->description('Required when kind is lesson. Future UTC expiry with whole seconds and a trailing Z, at most 90 days from submission.'),
+            'expires_at' => $schema->string()->description('Required for lessons. YYYY-MM-DDTHH:MM:SSZ, YYYY-MM-DD, or a day count such as 30d, at most 90 days ahead.'),
             'evidence' => $schema->array()->min(1)->max(3)->items($schema->object([
                 'item_id' => $schema->string()->format('uuid')->required(),
                 'revision_id' => $schema->string()->format('uuid')->required(),
@@ -141,6 +141,7 @@ class InstitutaProposeTool extends Tool
             'keyword_indexing' => $schema->string()->enum(['ready']),
             'semantic_indexing' => $schema->string()->enum(['pending', 'disabled']),
             'revision_id' => $schema->string()->description('Published native revision.'),
+            'item_id' => $schema->string()->description('Published item UUID, present when the proposal applied.'),
             'documents' => $schema->array()->items($schema->object([
                 'id' => $schema->string()->required(),
                 'stable_key' => $schema->string()->required(),
@@ -148,6 +149,7 @@ class InstitutaProposeTool extends Tool
                 'status' => $schema->string()->enum(['open', 'applied', 'rejected'])->required(),
                 'trust' => $schema->string()->enum(['untrusted', 'reference', 'authoritative'])->required(),
                 'revision_id' => $schema->string(),
+                'item_id' => $schema->string(),
             ]))->description('Per-document results in submission order for a native batch.'),
         ];
     }
@@ -170,7 +172,7 @@ class InstitutaProposeTool extends Tool
         $validator = Validator::make($request->all(), (new ProposeBrainChangeRequest)->rules());
 
         if ($validator->fails()) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText($validator->errors()->first()));
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText($validator->errors()->keys()[0].': '.$validator->errors()->first()));
         }
 
         try {
@@ -223,7 +225,7 @@ class InstitutaProposeTool extends Tool
             }
             $idempotency = $key === null ? null : new IdempotencyKeyData($key, hash_hmac(
                 'sha256', json_encode([
-                    'lesson', $lesson->fields(), $rawText, ...($signal === null ? [] : [$signal->signal->value, $signal->taskReference, ...($signal->session === null ? [] : [$signal->session])]),
+                    'lesson', $lesson->fieldsForIdempotency(), $rawText, ...($signal === null ? [] : [$signal->signal->value, $signal->taskReference, ...($signal->session === null ? [] : [$signal->session])]),
                 ], JSON_THROW_ON_ERROR), (string) config('app.key'),
             ));
 

@@ -14,6 +14,10 @@ import {
     BrainStatsPage,
     StatsFallback,
 } from '@/components/dashboard/brain-stats-page';
+import {
+    type AgentResponses,
+    ValueAgentResponses,
+} from '@/components/dashboard/value-agent-responses';
 import { ValueLessonImpact } from '@/components/dashboard/value-lesson-impact';
 import {
     ValueGaps,
@@ -29,6 +33,7 @@ import proposalRoutes from '@/routes/review/proposals';
 
 type ValueMetrics = {
     usage: UsageMetrics | null;
+    agentResponses: AgentResponses | null;
     gaps: GapMetrics | null;
     reviews: ReviewMetrics | null;
     lessons: LessonMetrics;
@@ -48,17 +53,17 @@ export default function DashboardValue(props: ValueProps) {
             scope={props.hasPerimeter ? props : null}
         >
             {props.hasPerimeter ? (
-                <Deferred
-                    data={[
-                        'usage',
-                        'gaps',
-                        'reviews',
-                        'lessons',
-                        'lessonImpact',
-                    ]}
-                    fallback={<StatsFallback tileCount={4} />}
-                >
-                    <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-4">
+                    <Deferred
+                        data={[
+                            'usage',
+                            'gaps',
+                            'reviews',
+                            'lessons',
+                            'lessonImpact',
+                        ]}
+                        fallback={<StatsFallback tileCount={4} />}
+                    >
                         <KeyNumbers
                             usage={props.usage ?? null}
                             gaps={props.gaps ?? null}
@@ -73,8 +78,16 @@ export default function DashboardValue(props: ValueProps) {
                         {props.reviews ? (
                             <ValueReviews reviews={props.reviews} />
                         ) : null}
-                    </div>
-                </Deferred>
+                    </Deferred>
+                    <Deferred
+                        data="agentResponses"
+                        fallback={<StatsFallback tileCount={1} />}
+                    >
+                        <ValueAgentResponses
+                            responses={props.agentResponses ?? null}
+                        />
+                    </Deferred>
+                </div>
             ) : null}
         </BrainStatsPage>
     );

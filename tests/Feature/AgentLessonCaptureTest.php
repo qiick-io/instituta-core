@@ -16,6 +16,7 @@ use App\Brain\Support\MarkdownStructureParser;
 use App\Data\BrainCallUsageData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\QuotaMetricEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseTimeoutException;
@@ -36,6 +37,7 @@ use App\Models\VaultVersion;
 use App\Services\AgentLessonService;
 use App\Services\PersonalDataExportService;
 use App\Services\ProductPolicyScopeService;
+use App\Services\QuotaEnforcementService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
 use App\Services\SourceRegistryService;
@@ -736,6 +738,27 @@ it('keeps plausible approved advice in the evidence quote without changing gover
     $this->assertDatabaseCount('proposals', 1);
     $this->assertDatabaseCount('item_revisions', 2);
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
+    $audit = ContractCall::query()->where('agent_session_id', $pack['session'])->sole();
+    expect((int) $audit->getAttribute('response_token_estimate'))->toBe($pack['response_token_estimate']);
+});
+
+it('rolls back lesson delivery if the completed MCP answer exceeds call quota', function (): void {
+    approveLessonForRecall([]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    app(QuotaEnforcementService::class)->setLimit(ScopeTypeEnum::Organisation, $this->organisation->id, QuotaMetricEnum::ContractCalls, 1);
+    $session = lessonContext(['q' => 'Review the ticket'])->assertJsonPath('result.structuredContent.lessons', [])
+        ->json('result.structuredContent.session');
+
+    $hasAttemptedDelivery = false;
+    DB::listen(static function ($query) use (&$hasAttemptedDelivery): void {
+        $hasAttemptedDelivery = $hasAttemptedDelivery || (str_starts_with($query->sql, 'insert ') && str_contains($query->sql, 'agent_lesson_deliveries'));
+    });
+    lessonContext(['session' => $session, 'lesson_focus' => 'Drafting a return reply from the product help article'])
+        ->assertJsonPath('result.isError', true);
+
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+    expect($hasAttemptedDelivery)->toBeTrue()
+        ->and(ContractCall::query()->where('agent_session_id', $session)->count())->toBe(1);
 });
 
 it('keeps the context and existing session when a lesson delivery cannot be recorded', function (): void {
@@ -1092,6 +1115,32 @@ it('requires the exact opted-in product and a write grant for the reserved path'
     $this->assertDatabaseEmpty('agent_lessons');
 });
 
+it('accepts a calendar date or a relative day count as lesson expiry', function (string $expiresAt): void {
+    $response = lessonMcp(lessonArguments(['expires_at' => $expiresAt]))->assertOk();
+    expect($response->json('result.isError'))->toBeFalse();
+    $lesson = AgentLesson::query()->sole();
+    expect($lesson->expires_at->isFuture())->toBeTrue()
+        ->and($lesson->expires_at->lessThanOrEqualTo(now('UTC')->addDays(90)))->toBeTrue();
+})->with([
+    'relative days' => ['30d'],
+    'relative words' => ['30 days'],
+    'calendar date' => [now('UTC')->addDays(10)->toDateString()],
+]);
+
+it('replays a relative expiry without moving the stored deadline', function (): void {
+    $input = lessonArguments(['expires_at' => '30d']);
+    $headers = ['Idempotency-Key' => Str::uuid7()->toString()];
+    $first = lessonMcp($input, headers: $headers)
+        ->assertJsonPath('result.structuredContent.status', 'open')->json('result.structuredContent');
+    $deadline = AgentLesson::query()->sole()->expires_at;
+
+    $this->travel(30)->seconds();
+    lessonMcp($input, headers: $headers)->assertJsonPath('result.structuredContent', $first);
+    lessonMcp([...$input, 'expires_at' => '31d'], headers: $headers)
+        ->assertJsonPath('result.isError', true)->assertSee('[idempotency_payload_mismatch]');
+    expect(AgentLesson::query()->sole()->expires_at->equalTo($deadline))->toBeTrue();
+});
+
 it('refuses invalid, sensitive or overtly directive payloads before storage', function (array $invalid): void {
     app(SettingsRepositoryService::class)->setMany([SettingsRepositoryService::INGEST_DENYLIST => ['fictional-denylist-tag']]);
     lessonMcp(lessonArguments($invalid))->assertJsonPath('result.isError', true);
@@ -1107,6 +1156,7 @@ it('refuses invalid, sensitive or overtly directive payloads before storage', fu
     'no expiry' => [['expires_at' => null]],
     'outside expiry limit' => [['expires_at' => '2099-12-01T00:00:00Z']],
     'non-UTC expiry' => [['expires_at' => '2026-12-22T00:00:00+02:00']],
+    'relative expiry past the limit' => [['expires_at' => '91d']],
     'personal data' => [['what_happened' => 'The draft contained 202-555-0143.']],
     'personal data in situation' => [['situation' => 'The draft contained 202-555-0143.']],
     'legacy prose field' => [['what_went_wrong' => 'The reply omitted a condition.']],

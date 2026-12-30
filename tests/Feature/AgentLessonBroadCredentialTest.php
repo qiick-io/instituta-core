@@ -22,6 +22,7 @@ use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
@@ -298,8 +299,12 @@ it('gives a broader key the lessons of the product it selects or names, and of n
         ->and(broadTool($client, 'instituta_context', ['q' => 'Changing a shared query', 'product_id' => $this->gamma->id])['content'][0]['text'])->toContain('[validation_failed]');
 
     $read = fn (string $key, AgentLesson $lesson): array => broadTool($key, 'instituta_read', ['id' => $lesson->item_id, 'anchor' => AgentLessonService::ANCHOR]);
+    $hidden = $read($client, $gamma);
+    $missing = broadTool($client, 'instituta_read', ['id' => (string) Str::uuid(), 'anchor' => AgentLessonService::ANCHOR]);
     expect($read($this->wide, $alpha)['content'][0]['text'])->toContain($alpha->takeaway)
-        ->and($read($client, $gamma)['content'][0]['text'])->toBe('{"section":null}');
+        ->and($hidden['structuredContent'])->toMatchArray(['section' => null, 'response_token_estimate' => 4])
+        ->and($hidden['content'][0]['text'])->toBe($missing['content'][0]['text'])
+        ->and($hidden['structuredContent'])->toBe($missing['structuredContent']);
 
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => false], ScopeRef::of('product', $this->alpha->id, $this->organisation->id));
     expect($ids($this->wide, ['product_id' => $this->alpha->id]))->toBe([]);
@@ -428,7 +433,7 @@ it('evaluates coding recall across products and audiences', function (string $fi
     $limited = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons', 'tasks/internal-classes.md']);
     $misses = [];
     $falsePositives = [];
-    $negativeFalsePositives = [];
+    $unexpectedExtras = [];
     $positiveCount = 0;
     $labels = array_flip(array_map(static fn (AgentLesson $lesson): string => $lesson->id, $approved));
     foreach ($dataset['calls'] as $label => $call) {
@@ -451,12 +456,14 @@ it('evaluates coding recall across products and audiences', function (string $fi
             if (! in_array($lesson->id, $actual, true)) {
                 $misses[] = $label;
             }
-        } elseif ($actual !== []) {
-            $negativeFalsePositives[] = $label;
         }
         $extra = array_diff($actual, $lesson === null ? [] : [$lesson->id]);
         if ($extra !== []) {
             $falsePositives[$label] = array_map(static fn (string $id): string => $labels[$id], array_values($extra));
+            $unexpected = array_diff($falsePositives[$label], $call['known_extras'] ?? []);
+            if ($unexpected !== []) {
+                $unexpectedExtras[$label] = array_values($unexpected);
+            }
         }
         foreach ($answer['lessons'] as $entry) {
             $delivered = $approved[$labels[$entry['lesson_id']]];
@@ -470,9 +477,9 @@ it('evaluates coding recall across products and audiences', function (string $fi
     $summary = "$recalled/$positiveCount recalled. Misses: ".implode(', ', $misses)
         .'. False positives: '.json_encode($falsePositives, JSON_THROW_ON_ERROR);
     expect($recalled >= $minimumRecall)->toBeTrue($summary);
-    expect($negativeFalsePositives)->toBe([], $summary);
+    expect($unexpectedExtras)->toBe([], $summary);
 })->with([
-    'original' => ['lesson-recall-coding.yaml', 26, 19],
+    'original' => ['lesson-recall-coding.yaml', 28, 20],
     'independent review' => ['lesson-recall-review.yaml', 40, 28],
 ]);
 

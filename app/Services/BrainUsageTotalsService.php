@@ -18,6 +18,8 @@ final class BrainUsageTotalsService
 
     public const array NO_ITEM_HITS = ['context_hits' => 0, 'search_hits' => 0, 'read_hits' => 0, 'lesson_deliveries' => 0, 'omitted_hits' => 0];
 
+    public const array NO_RESPONSES = ['calls' => 0, 'session_delivered_items' => 0, 'repeated_items' => 0, 'omitted_items' => 0, 'omission_candidates' => 0];
+
     private const int RETENTION_MONTHS = 25;
 
     private const int BATCH_SIZE = 500;
@@ -44,6 +46,12 @@ final class BrainUsageTotalsService
     public function addItems(array $rows): void
     {
         $this->add('brain_item_days', $rows, ['item_id', 'day', 'section_key'], array_keys(self::NO_ITEM_HITS));
+    }
+
+    /** @param list<array<string, int|string|null>> $rows */
+    public function addResponses(array $rows): void
+    {
+        $this->add('brain_response_days', $rows, ['day', 'bucket'], array_keys(self::NO_RESPONSES));
     }
 
     /**

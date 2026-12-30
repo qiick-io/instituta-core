@@ -29,6 +29,7 @@ final class ListChangesRequest extends FormRequest
             'scope' => ['required', 'string'],
             'since' => ['required', 'string', 'max:64'],
             'area' => ['nullable', 'string'],
+            'product_id' => ['nullable', 'uuid'],
             'cursor' => ['nullable', 'string', 'max:'.IndexedContractService::MAX_CHANGE_CURSOR_LENGTH],
             'limit' => ['nullable', 'integer', 'min:1', 'max:200'],
         ];

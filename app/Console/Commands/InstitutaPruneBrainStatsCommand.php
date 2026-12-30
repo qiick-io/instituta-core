@@ -26,7 +26,11 @@ final class InstitutaPruneBrainStatsCommand extends Command
         $today = CarbonImmutable::now('UTC')->startOfDay();
         // A call waits for the rollup, however late. Calls without an organisation have no totals.
         $calls = ContractCall::query()->where('called_at', '<', $today->subMonthsNoOverflow(self::CALL_RETENTION_MONTHS))
-            ->where(fn ($counted) => $counted->whereNotNull('rolled_up_at')->orWhereNull('organisation_id'));
+            ->where(fn ($counted) => $counted->whereNull('organisation_id')->orWhere(
+                fn ($rolledUp) => $rolledUp->whereNotNull('rolled_up_at')->where(
+                    fn ($response) => $response->whereNull('response_token_estimate')->orWhereNotNull('response_repeated_items'),
+                ),
+            ));
         $firstKeptDay = BrainUsageTotalsService::firstKeptDay();
         $isDryRun = (bool) $this->option('dry-run');
 
@@ -36,7 +40,7 @@ final class InstitutaPruneBrainStatsCommand extends Command
         }
 
         $deletedTotals = 0;
-        foreach (['brain_call_days', 'brain_item_days'] as $table) {
+        foreach (['brain_call_days', 'brain_item_days', 'brain_response_days'] as $table) {
             $expired = DB::table($table)->where('day', '<', $firstKeptDay);
             if ($isDryRun) {
                 $deletedTotals += $expired->count();

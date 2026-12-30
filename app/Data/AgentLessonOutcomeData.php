@@ -32,10 +32,23 @@ final readonly class AgentLessonOutcomeData
         $hasReference = ($fields['occurrence_ref'] ?? null) !== null;
         $reference = $hasReference ? AgentLessonSignalData::taskReference($fields['occurrence_ref']) : null;
         $wasDeliveredFirst = $fields['was_delivered_first'] ?? null;
-        if (array_diff(array_keys($fields), self::FIELDS) !== [] || ! is_string($lessonId) || ! Str::isUuid($lessonId) || $outcome === null
-            || ! is_string($session) || ! Str::isUuid($session) || ($hasReference && $reference === null)
-            || ($wasDeliveredFirst !== null && ! is_bool($wasDeliveredFirst))) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'For kind lesson_outcome send only lesson: {lesson_id, outcome (repeated, new_mistake, helped, applied or not_helped), session, optional occurrence_ref, was_delivered_first}, and product_id when this connection covers more than one product.');
+        if (array_diff(array_keys($fields), self::FIELDS) !== []) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson: send only lesson_id, outcome, session, optional occurrence_ref and was_delivered_first.');
+        }
+        if (! is_string($lessonId) || ! Str::isUuid($lessonId)) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson.lesson_id: send the published lesson UUID.');
+        }
+        if ($outcome === null) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson.outcome: use repeated, new_mistake, helped, applied or not_helped.');
+        }
+        if (! is_string($session) || ! Str::isUuid($session)) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson.session: send the instituta_context session UUID of the task.');
+        }
+        if ($hasReference && $reference === null) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson.occurrence_ref: send an item ID, URI, stable key or path, or omit it.');
+        }
+        if ($wasDeliveredFirst !== null && ! is_bool($wasDeliveredFirst)) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson.was_delivered_first: send true or false.');
         }
 
         return new self(strtolower($lessonId), $outcome, strtolower($session), $reference, $wasDeliveredFirst);

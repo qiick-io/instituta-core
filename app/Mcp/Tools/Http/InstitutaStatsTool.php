@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Mcp\Tools\Http;
 
+use App\Data\BrainCallUsageData;
 use App\Data\StatsPeriodData;
 use App\Mcp\Concerns\ValidatesToolArgumentsTrait;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\User;
 use App\Services\AgentLessonMetricsService;
 use App\Services\BrainItemUsageService;
+use App\Services\BrainResponseMetricsService;
 use App\Services\BrainUsageService;
 use App\Services\ContractAuditService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -44,7 +46,7 @@ class InstitutaStatsTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'view' => $schema->string()->enum(self::VIEWS)->description('usage: calls and tasks per period. items: most read, never read and most omitted items. lessons: whether lessons work.')->required(),
+            'view' => $schema->string()->enum(self::VIEWS)->description('usage: calls, tasks and estimated tokens sent to agents. items: most read, never read and most omitted items. lessons: whether lessons work.')->required(),
             'period_days' => $schema->integer()->enum(BrainUsageService::PERIODS)->description('Days up to today, in UTC (default 14).'),
             'product_id' => $schema->string()->format('uuid')->description('Filter usage to calls about this product or item statistics to items stored in it. UUID from instituta://me.'),
             'cursor' => $schema->string()->description('lessons only: next_cursor of the previous page.'),
@@ -79,6 +81,21 @@ class InstitutaStatsTool extends Tool
                 'status' => $schema->string()->enum(['ok', 'insufficient_data', 'not_measured', 'not_available'])->required(),
                 'definition' => $schema->string()->required(),
             ])->withoutAdditionalProperties()),
+            'agent_responses' => $schema->object([
+                'days' => $schema->array()->items($schema->object([
+                    'day' => $schema->string()->required(),
+                    'tool' => $schema->string()->required(),
+                    'calls' => $schema->integer()->required(),
+                    'p50_estimated_tokens' => $schema->integer()->description('Median estimated tokens sent to agents per call.')->required(),
+                    'p95_estimated_tokens' => $schema->integer()->description('95th percentile of estimated tokens sent to agents per call.')->required(),
+                    'repeated_share' => $schema->number()->nullable()->required(),
+                    'omitted_share' => $schema->number()->nullable()->required(),
+                ])->withoutAdditionalProperties())->required(),
+                'release_markers' => $schema->array()->items($schema->object([
+                    'day' => $schema->string()->required(),
+                    'release' => $schema->string()->required(),
+                ])->withoutAdditionalProperties())->required(),
+            ])->withoutAdditionalProperties()->nullable(),
             'first_omission_on' => $schema->string()->nullable(),
             'most_read' => $schema->array()->items($rankedItem),
             'never_read' => $schema->array()->items($schema->object([
@@ -151,19 +168,23 @@ class InstitutaStatsTool extends Tool
         ])->withoutAdditionalProperties();
     }
 
-    public function handle(Request $request, HttpBrainContext $brain, ContractAuditService $contractCalls, BrainItemUsageService $items, AgentLessonMetricsService $lessons): Response|ResponseFactory
+    public function handle(Request $request, HttpBrainContext $brain, ContractAuditService $contractCalls, BrainItemUsageService $items, AgentLessonMetricsService $lessons, BrainResponseMetricsService $responses): Response|ResponseFactory
     {
         /** @var array{view: string, period_days?: int|string|null, product_id?: string|null, cursor?: string|null} $arguments Validated by argumentRules(). */
         $arguments = $this->validatedArguments($request->all());
         $perimeter = $brain->perimeter();
         $productId = $brain->contract()->productIdForSelector($perimeter, $arguments['product_id'] ?? null);
         $days = (int) ($arguments['period_days'] ?? BrainUsageService::DEFAULT_PERIOD_DAYS);
+        $period = new StatsPeriodData($days);
         $usage = match ($arguments['view']) {
             'items' => $items->items($perimeter, $days, $productId),
-            'lessons' => $lessons->metrics($perimeter, User::query()->find($brain->apiKey()->created_by), new StatsPeriodData($days), $productId, (int) ($arguments['cursor'] ?? 0)),
-            default => $this->usage->usage($perimeter, $days, $productId),
+            'lessons' => $lessons->metrics($perimeter, User::query()->find($brain->apiKey()->created_by), $period, $productId, (int) ($arguments['cursor'] ?? 0)),
+            default => [
+                ...$this->usage->usage($perimeter, $days, $productId),
+                'agent_responses' => $responses->metrics($perimeter, $period, $productId, $brain->apiKey()),
+            ],
         };
-        $contractCalls->recordRead($this->name(), $perimeter, $brain->apiKey(), []);
+        $contractCalls->recordRead($this->name(), $perimeter, $brain->apiKey(), [], usage: new BrainCallUsageData(null, targetProductId: $productId));
 
         return Response::structured(['view' => $arguments['view'], ...$usage]);
     }

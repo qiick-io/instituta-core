@@ -1480,7 +1480,7 @@ it('spends the limits of a list only on lessons the reader can see', function ()
     // Visible lessons that are not ready count towards the second limit: here a colleague asks for a second operator.
     Item::query()->whereKey($hidden)->update(['visibility' => VisibilityEnum::Internal->value]);
     endingOwner();
-    expect(endingReviews(['type' => 'ready_to_end'], $key))->toBe(['ready_lessons' => [], 'is_partial' => true]);
+    expect(endingReviews(['type' => 'ready_to_end'], $key))->toBe(['ready_lessons' => [], 'is_partial' => true, 'response_token_estimate' => 10]);
 });
 
 it('returns no lesson past the first hundred that the reader can see', function (): void {
@@ -1502,7 +1502,7 @@ it('returns no lesson past the first hundred that the reader can see', function 
 
     // One more visible lesson before it moves it to position 101.
     copyReadyLesson($lesson);
-    expect(endingReviews(['type' => 'ready_to_end'], $key))->toBe(['ready_lessons' => [], 'is_partial' => true])
+    expect(endingReviews(['type' => 'ready_to_end'], $key))->toBe(['ready_lessons' => [], 'is_partial' => true, 'response_token_estimate' => 10])
         ->and(endingReviews(['rule_brief_for' => $last->proposal_id], $key)['rule_brief']['lesson']['lesson_id'])->toBe($last->id);
 });
 

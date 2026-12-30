@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mcp\Tools\Http;
 
+use App\Data\BrainCallUsageData;
 use App\Data\RuleExportRequestData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
@@ -118,7 +119,7 @@ class InstitutaExportTool extends Tool
             $properties['product_id'] = $result['product_id'];
             $properties['digest'] = $export['digest'];
             $properties['rule_count'] = $export['rule_count'];
-            $calls->recordRead($this->name(), $perimeter, $key, []);
+            $calls->recordRead($this->name(), $perimeter, $key, [], usage: new BrainCallUsageData(null, targetProductId: $result['product_id']));
             $outcome = isset($export['reason']) ? 'over_budget' : 'rendered';
 
             return Response::structured($export);

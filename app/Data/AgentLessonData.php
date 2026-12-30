@@ -136,6 +136,7 @@ final readonly class AgentLessonData
         public string $productId,
         public Carbon $expiresAt,
         public array $evidence,
+        private ?int $relativeExpiryDays,
     ) {}
 
     /**
@@ -155,7 +156,7 @@ final readonly class AgentLessonData
             'takeaway' => ['required', 'string', 'max:'.self::MAX_CHARACTERS],
             'scope' => ['required', 'array:product_id'],
             'scope.product_id' => ['required', 'uuid'],
-            'expires_at' => ['required', 'string', 'date_format:Y-m-d\TH:i:s\Z'],
+            'expires_at' => ['required', 'string', 'max:32'],
             'evidence' => ['required', 'array', 'list', 'min:1', 'max:3'],
             'evidence.*' => ['required', 'array:item_id,revision_id,anchor'],
             'evidence.*.item_id' => ['required', 'uuid', 'distinct:ignore_case'],
@@ -180,7 +181,7 @@ final readonly class AgentLessonData
                 'evidence' => rtrim(' '.self::EVIDENCE_HELP.' '.$recordHelp),
                 'activity_type' => ' Use one of: '.implode(', ', self::ACTIVITIES).'.',
                 'outcome_kind' => ' Use one of: '.implode(', ', self::OUTCOMES).'.',
-                'expires_at' => ' Use UTC with whole seconds and a trailing Z, at most '.self::MAX_DAYS.' days ahead.',
+                'expires_at' => ' Use a future UTC timestamp with whole seconds and a trailing Z, a YYYY-MM-DD date, or a relative span such as 30d or 30 days, at most '.self::MAX_DAYS.' days ahead.',
                 'title' => ' Send a string or omit title for a lesson.',
                 default => '',
             });
@@ -194,8 +195,7 @@ final readonly class AgentLessonData
         if (TokenEstimator::forText($takeaway) > self::MAX_TOKENS) {
             throw self::invalidText();
         }
-        $expiry = Carbon::createFromFormat('!Y-m-d\TH:i:s\Z', $fields['expires_at'], 'UTC');
-        assert($expiry instanceof Carbon);
+        [$expiry, $relativeExpiryDays] = self::parseExpiry($fields['expires_at']);
 
         $evidence = array_map(static fn (array $ref): array => [
             'item_id' => strtolower($ref['item_id']),
@@ -203,7 +203,7 @@ final readonly class AgentLessonData
             ...array_intersect_key($ref, ['anchor' => true]),
         ], $fields['evidence']);
 
-        return new self($fields['activity_type'], $fields['outcome_kind'], $situation, $whatHappened, $takeaway, strtolower($fields['scope']['product_id']), $expiry, $evidence);
+        return new self($fields['activity_type'], $fields['outcome_kind'], $situation, $whatHappened, $takeaway, strtolower($fields['scope']['product_id']), $expiry, $evidence, $relativeExpiryDays);
     }
 
     public function assertLiveExpiry(): void
@@ -212,6 +212,55 @@ final readonly class AgentLessonData
         if ($this->expiresAt <= $now || $this->expiresAt > $now->copy()->addDays(self::MAX_DAYS)) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Lesson expiry must be in the next 90 days in UTC.');
         }
+    }
+
+    /**
+     * Accept the canonical UTC timestamp, a calendar date (end of that UTC day) or a relative day count.
+     *
+     * @return array{Carbon, ?int} The expiry to store and the original relative day count, if supplied.
+     *
+     * @throws ContractException When the spelling is not one of those forms.
+     */
+    private static function parseExpiry(string $value): array
+    {
+        $value = trim($value);
+        if (preg_match('/\A(\d{1,2})\s*(?:d|days?)\z/i', $value, $relative) === 1) {
+            $days = (int) $relative[1];
+            if ($days < 1 || $days > self::MAX_DAYS) {
+                throw self::invalidExpiry();
+            }
+
+            return [Carbon::now('UTC')->addDays($days)->startOfSecond(), $days];
+        }
+
+        if (preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $value) === 1) {
+            $date = Carbon::createFromFormat('!Y-m-d', $value, 'UTC');
+            if (! $date instanceof Carbon || $date->format('Y-m-d') !== $value) {
+                throw self::invalidExpiry();
+            }
+
+            return [$date->setTime(23, 59, 59), null];
+        }
+
+        try {
+            $expiry = Carbon::createFromFormat('!Y-m-d\TH:i:s\Z', $value, 'UTC');
+        } catch (\Throwable) {
+            throw self::invalidExpiry();
+        }
+
+        if (! $expiry instanceof Carbon || $expiry->format('Y-m-d\TH:i:s\Z') !== $value) {
+            throw self::invalidExpiry();
+        }
+
+        return [$expiry, null];
+    }
+
+    private static function invalidExpiry(): ContractException
+    {
+        return new ContractException(
+            ContractErrorCodeEnum::ValidationFailed,
+            'expires_at must be a future UTC timestamp with whole seconds and a trailing Z, a YYYY-MM-DD date, or a relative span such as 30d or 30 days, at most '.self::MAX_DAYS.' days ahead.',
+        );
     }
 
     /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string}>} */
@@ -227,6 +276,21 @@ final readonly class AgentLessonData
             'expires_at' => $this->expiresAt->format('Y-m-d\TH:i:s\Z'),
             'evidence' => $this->evidence,
         ];
+    }
+
+    /**
+     * Use the day count for relative expiry so retries hash the same request as the clock advances.
+     *
+     * @return array<string, mixed>
+     */
+    public function fieldsForIdempotency(): array
+    {
+        $fields = $this->fields();
+        if ($this->relativeExpiryDays !== null) {
+            $fields['expires_at'] = $this->relativeExpiryDays.'d';
+        }
+
+        return $fields;
     }
 
     public static function plainText(#[SensitiveParameter] string $text): string

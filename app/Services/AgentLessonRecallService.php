@@ -60,7 +60,7 @@ final readonly class AgentLessonRecallService
     /** Stems that fit almost any task. They need company from words that name the subject. */
     private const array GENERIC_STEMS = [
         'add', 'after', 'against', 'agent', 'already', 'another', 'apply', 'because', 'before', 'branch', 'change', 'check', 'code',
-        'confirm', 'cover', 'data', 'existing', 'fail', 'file', 'fix', 'head', 'instead',
+        'confirm', 'cover', 'data', 'error', 'existing', 'fail', 'file', 'fix', 'head', 'instead',
         'issue', 'local', 'locally', 'make', 'new', 'old', 'one', 'only', 'package', 'pass', 'product', 'pull', 'push', 'request', 'review',
         'production', 'red', 'report', 'repository', 'result', 'reviewer', 'run', 'still', 'such', 'task', 'test', 'update', 'while', 'work', 'write',
     ];

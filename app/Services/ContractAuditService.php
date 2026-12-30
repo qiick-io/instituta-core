@@ -13,6 +13,7 @@ use App\Exceptions\QuotaExceededException;
 use App\Jobs\RecordContractReadAuditJob;
 use App\Models\ApiKey;
 use App\Models\ContractCall;
+use App\Services\Mcp\McpReadResponseService;
 use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Queue\DatabaseQueue;
 use Illuminate\Support\Facades\Bus;
@@ -53,13 +54,12 @@ final class ContractAuditService
         ?int $tokenEstimate = null,
         ?BrainCallUsageData $usage = null,
     ): void {
-        $record = function () use ($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $usage): void {
-            $call = $this->newCall($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $usage);
-
+        $newCall = fn (): ContractCall => $this->newCall($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $usage);
+        $record = function (ContractCall $call, bool $shouldLockCredential): void {
             try {
                 retry(
                     self::READ_WRITE_ATTEMPTS,
-                    fn (): ContractCall => $this->persist($call, shouldLockCredential: true, attempts: 1),
+                    fn (): ContractCall => $this->persist($call, $shouldLockCredential, attempts: 1),
                     self::READ_RETRY_DELAY_MILLISECONDS,
                     $this->canRetryReadAudit(...),
                 );
@@ -68,13 +68,35 @@ final class ContractAuditService
             }
         };
 
-        if (DB::transactionLevel() > 0) {
-            DB::afterCommit($record);
+        $write = function (?array $measurement, bool $hasLessonTransaction) use ($perimeter, $newCall, $record): void {
+            $persist = function () use ($perimeter, $newCall, $record, $measurement, $hasLessonTransaction): void {
+                $call = $newCall();
+                if ($measurement !== null) {
+                    $call->forceFill([
+                        ...$measurement,
+                        'agent_session_id' => $call->agent_session_id ?? request()->attributes->get(self::SESSION_ATTRIBUTE),
+                        'response_visibility' => $perimeter->maxVisibility->value,
+                    ]);
+                    $call->forceFill(['response_has_session' => $call->agent_session_id !== null]);
+                }
 
-            return;
+                // In the lesson transaction, the credential is already locked and quota refusal rolls back the delivery.
+                $record($call, shouldLockCredential: ! $hasLessonTransaction);
+            };
+
+            if (! $hasLessonTransaction && DB::transactionLevel() > 0) {
+                DB::afterCommit($persist);
+            } else {
+                $persist();
+            }
+        };
+
+        $response = McpReadResponseService::active();
+        if ($response !== null) {
+            $response->add($write, fn () => app(CredentialLockService::class)->share($perimeter->principalId, $apiKey?->id));
+        } else {
+            $write(null, false);
         }
-
-        $record();
     }
 
     private function deferRead(ContractCall $call, PDOException|McpDatabaseTimeoutException $failure): void

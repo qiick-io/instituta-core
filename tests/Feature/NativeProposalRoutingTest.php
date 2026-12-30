@@ -164,7 +164,8 @@ it('publishes the sole owner’s native create directly with a live revision and
         ->assertJsonMissingPath('result.structuredContent.review_url');
     $item = Item::query()->sole();
     $revision = ItemRevision::query()->sole();
-    $reply->assertJsonPath('result.structuredContent.revision_id', $revision->id);
+    $reply->assertJsonPath('result.structuredContent.revision_id', $revision->id)
+        ->assertJsonPath('result.structuredContent.item_id', $item->id);
     expect($item->citation()['revision_id'])->toBe($revision->id)
         ->and($revision->getRawOriginal('native_markdown'))->toBe('# Agenda');
     $this->assertDatabaseHas('vault_version_items', ['item_id' => $item->id, 'item_revision_id' => $revision->id]);

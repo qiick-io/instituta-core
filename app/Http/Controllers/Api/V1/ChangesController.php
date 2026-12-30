@@ -33,6 +33,10 @@ final class ChangesController extends Controller
         }
 
         try {
+            $productId = isset($validated['product_id'])
+                ? $this->contract->productIdForSelector($perimeter, $validated['product_id'])
+                : null;
+
             return (new BrainContractResource($this->contract->changes(
                 $perimeter,
                 $this->apiKey($request),
@@ -40,6 +44,7 @@ final class ChangesController extends Controller
                 $validated['area'] ?? null,
                 $validated['cursor'] ?? null,
                 isset($validated['limit']) ? (int) $validated['limit'] : 50,
+                $productId,
             )))->response();
         } catch (ContractException $exception) {
             return (new ApiMessageResource(['message' => $exception->getMessage(), 'error' => $exception->errorCode->value]))
