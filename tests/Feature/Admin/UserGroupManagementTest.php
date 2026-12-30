@@ -16,6 +16,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Access\Testing\PerimeterConformanceService;
 
@@ -493,6 +494,36 @@ it('refuses a proof once the seats it would remove or the memberships it would r
     $request($proof)->assertStatus(423);
     expect($case === 'restored membership' ? $content->fresh()->trashed() : $target->groups()->count() === 2)->toBeTrue();
 })->with(['seat added since', 'restored membership']);
+
+it('binds submitted group UUIDs after the writers’ lock', function (): void {
+    $organisation = Organisation::factory()->create();
+    $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin, $organisation->id);
+    $target = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader, $organisation->id);
+    $groupPublicId = Str::uuid7()->toString();
+    $this->actingAs($admin);
+    $this->withoutAutomaticIdentityConfirmation();
+    $request = fn (array $headers = []) => $this->putJson(route('users.update', $target), [
+        'first_name' => $target->first_name,
+        'last_name' => $target->last_name,
+        'email' => $target->email,
+        'roles' => [RoleEnum::Reader->value],
+        'group_ids' => [$groupPublicId],
+    ], $headers);
+    $context = $request()->assertStatus(423)->json('context');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+
+    // Simulate a group committed while confirmation waits for the writers' lock.
+    $isGroupCreated = false;
+    DB::listen(function (QueryExecuted $query) use (&$isGroupCreated, $groupPublicId, $organisation): void {
+        if (! $isGroupCreated && str_contains($query->sql, 'access_locks')) {
+            $isGroupCreated = true;
+            UserGroup::factory()->create(['public_id' => $groupPublicId, 'organisation_id' => $organisation->id]);
+        }
+    });
+
+    $request($proof)->assertStatus(423);
+    expect($isGroupCreated)->toBeTrue()->and($target->groups()->exists())->toBeFalse();
+});
 
 it('removes only the seats it confirmed when a seat is added while the proof is being used', function (): void {
     $organisation = Organisation::factory()->create();
