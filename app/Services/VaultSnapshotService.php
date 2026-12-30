@@ -7,11 +7,13 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Support\MarkdownStructureParser;
+use App\Data\AgentLessonRecallData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Models\AgentSession;
 use App\Models\ApiKey;
+use App\Models\ContractCall;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemRevision;
@@ -32,10 +34,15 @@ use PDOException;
 /** Resolves snapshot selectors and projects historical rows through today's resource evaluator. */
 final readonly class VaultSnapshotService
 {
+    private const string CONTEXT_DEFAULTS_ATTRIBUTE = 'instituta.session_context_defaults';
+
     public function __construct(private PerimeterScopeColumnsService $scopeColumns) {}
 
-    public function select(PerimeterData $perimeter, ApiKey $apiKey, mixed $session, mixed $asOf): ?VaultVersion
+    public function select(PerimeterData $perimeter, ApiKey $apiKey, mixed $session, mixed $asOf, bool $shouldLoadContextDefaults = false): ?VaultVersion
     {
+        if ($shouldLoadContextDefaults) {
+            request()->attributes->remove(self::CONTEXT_DEFAULTS_ATTRIBUTE);
+        }
         if ($session === null && $asOf === null) {
             return null;
         }
@@ -51,9 +58,16 @@ final readonly class VaultSnapshotService
                 throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'session must be a server-issued UUID.');
             }
 
-            $versions->whereIn('id', AgentSession::query()->active()->whereKey($session)
+            $activeSession = AgentSession::query()->active()->whereKey($session)
                 ->where('api_key_id', $apiKey->id)->where('scope_type', $perimeter->scopeType->value)
-                ->where('scope_id', $perimeter->scopeId)->where('started_at', '>=', AgentSession::retentionCutoff())->select('vault_version_id'));
+                ->where('scope_id', $perimeter->scopeId)->where('started_at', '>=', AgentSession::retentionCutoff());
+            if ($shouldLoadContextDefaults) {
+                $versions->joinSub($activeSession->select(['vault_version_id', 'context_product_id', 'context_activity_type']),
+                    'selected_session', 'selected_session.vault_version_id', '=', 'vault_versions.id')
+                    ->select('vault_versions.*', 'selected_session.context_product_id as session_product_id', 'selected_session.context_activity_type as session_activity_type');
+            } else {
+                $versions->whereIn('id', $activeSession->select('vault_version_id'));
+            }
         } elseif (is_string($asOf) && preg_match('/^instituta@v\d+$/D', $asOf) === 1) {
             $versions->where('label', $asOf);
         } else {
@@ -70,8 +84,29 @@ final readonly class VaultSnapshotService
 
         // MCP and REST both select here, once the session is known to belong to this key and scope.
         request()->attributes->set(ContractAuditService::SESSION_ATTRIBUTE, $session);
+        if ($shouldLoadContextDefaults && is_string($session)) {
+            $productId = $snapshot->getAttribute('session_product_id');
+            $activity = $snapshot->getAttribute('session_activity_type');
+            if ($productId === null && $activity === null) {
+                // Sessions written before these defaults were stored can reuse their opening audit row.
+                $opening = ContractCall::query()->useWritePdo()->where('agent_session_id', $session)->where('api_key_id', $apiKey->id)
+                    ->where('tool_or_endpoint', 'instituta_context')->where('is_task_start', true)->orderBy('called_at')->orderBy('id')
+                    ->first(['target_product_id', 'activity_type']);
+                $productId = $opening?->target_product_id;
+                $activity = $opening?->activity_type;
+            }
+            request()->attributes->set(self::CONTEXT_DEFAULTS_ATTRIBUTE, new AgentLessonRecallData($activity, null, $productId));
+        }
 
         return $snapshot;
+    }
+
+    /** Defaults are available only after validating the session against this request's credential and scope. */
+    public static function contextDefaults(): ?AgentLessonRecallData
+    {
+        $defaults = request()->attributes->get(self::CONTEXT_DEFAULTS_ATTRIBUTE);
+
+        return $defaults instanceof AgentLessonRecallData ? $defaults : null;
     }
 
     public function latest(PerimeterData $perimeter): ?VaultVersion
@@ -91,7 +126,7 @@ final readonly class VaultSnapshotService
     }
 
     /** A context remains usable via its snapshot label if a session cannot be stored. */
-    public function mint(PerimeterData $perimeter, ApiKey $apiKey, VaultVersion $vault): ?string
+    public function mint(PerimeterData $perimeter, ApiKey $apiKey, VaultVersion $vault, ?string $contextProductId = null, ?string $contextActivity = null): ?string
     {
         try {
             return DB::transaction(fn (): string => AgentSession::query()->create([
@@ -100,6 +135,8 @@ final readonly class VaultSnapshotService
                 'scope_type' => $perimeter->scopeType,
                 'scope_id' => $perimeter->scopeId,
                 'vault_version_id' => $vault->id,
+                'context_product_id' => $contextProductId,
+                'context_activity_type' => $contextActivity,
                 'started_at' => now(),
             ])->getKey(), attempts: 3);
         } catch (PDOException|McpDatabaseTimeoutException $exception) {

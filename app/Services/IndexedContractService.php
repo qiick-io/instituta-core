@@ -378,7 +378,7 @@ final class IndexedContractService
         $reservedTokens += self::CONTEXT_ENVELOPE_TOKENS;
         if ($lessonRecall !== null) {
             // An empty list and its longest reason join the pack after it is fitted too.
-            $reservedTokens += self::responseTokens(['lessons' => [], 'lessons_reason' => AgentLessonRecallReasonEnum::ProductRequired->value]);
+            $reservedTokens += self::responseTokens(['lessons' => [], 'lessons_reason' => AgentLessonRecallReasonEnum::ActivityFiltered->value]);
         }
         $lessonTokens = $lessonRecall !== null && $lessonPerimeter?->scopeType === ScopeTypeEnum::Product ? AgentLessonRecallService::maximumTokens($budget) : 0;
         $lessonRoom = static fn (array $pack): int => min($lessonTokens, $budget - $reservedTokens - self::responseTokens($pack));
@@ -399,10 +399,19 @@ final class IndexedContractService
             return [$payload, $vault, $session, $lessons, $usage];
         }, $embeddingTimeoutSeconds);
 
+        if ($lessons === AgentLessonRecallReasonEnum::NonePublished && ($lessonPerimeter === null || ! $recall->canDiscloseEmptyPublication($lessonPerimeter))) {
+            $lessons = AgentLessonRecallReasonEnum::NoneMatched;
+        }
         $remainingLessonTokens = $lessonRoom($payload);
+        $activity = $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity;
         if ($vault !== null) {
             $payload['snapshot'] = $vault->label;
-            $session = $apiKey === null ? null : ($session ?? $this->snapshots()->mint($perimeter, $apiKey, $vault));
+            $shouldRememberContext = $lessonRecall !== null && ! $isActionCheck;
+            $session = $apiKey === null ? null : ($session ?? $this->snapshots()->mint(
+                $perimeter, $apiKey, $vault,
+                contextProductId: $shouldRememberContext ? $usage->targetProductId : null,
+                contextActivity: $shouldRememberContext ? $activity : null,
+            ));
             $payload['session'] = $session;
         }
 
@@ -410,7 +419,7 @@ final class IndexedContractService
         $this->audit->recordRead(
             $isActionCheck ? 'instituta_check' : 'instituta_context', $perimeter, $apiKey, array_keys($usage->sections ?? []), $payload['token_estimate'],
             $usage->forTask(
-                $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity,
+                $activity,
                 $session,
                 // A freeze or a newer snapshot can replace the supplied session.
                 isTaskStart: $suppliedSession === null || $session !== $suppliedSession,
@@ -488,9 +497,13 @@ final class IndexedContractService
         };
 
         $visibleProduct = $productId === null ? null : $this->visibleProduct($perimeter, $productId);
-        $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct);
+        // On the live MySQL path both queries start with the same unmaterialized perimeter.
+        // Share that SQL before applying their different search and policy filters.
+        $allowedLiveItems = $visibleProduct !== null && $read->usesLiveIndex() && app(MysqlKeywordIndexService::class)->canSearchLive()
+            ? Item::query()->withinPerimeter($perimeter) : null;
+        $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct, allowedLiveItems: $allowedLiveItems);
         $productEntries = $visibleProduct !== null
-            ? ($this->resolvedEntries($perimeter, $visibleProduct->id, $area, false, $read, visibleProduct: $visibleProduct) ?? [])
+            ? ($this->resolvedEntries($perimeter, $visibleProduct->id, $area, false, $read, visibleProduct: $visibleProduct, allowedLiveItems: $allowedLiveItems) ?? [])
             : [];
         $policyRanking = $productId === null
             // An action check matches filtered text, but a product name in the original text still selects its policy.
@@ -2058,6 +2071,7 @@ final class IndexedContractService
      * The resolved entries of a product without the audit row, so the context pack (#224) can
      * reuse them; null when the product is unknown or outside the perimeter.
      *
+     * @param  Builder<Item>|null  $allowedLiveItems  Unmaterialized perimeter for this context read.
      * @return list<array<string, mixed>>|null
      */
     private function resolvedEntries(
@@ -2070,6 +2084,7 @@ final class IndexedContractService
         ?Product $visibleProduct = null,
         bool $shouldMaterializeSnapshotKeys = false,
         bool $shouldDescribeExportWinners = false,
+        ?Builder $allowedLiveItems = null,
     ): ?array {
         $product = $visibleProduct ?? $this->visibleProduct($perimeter, $productId);
         $company = $product?->company;
@@ -2081,7 +2096,7 @@ final class IndexedContractService
         $shouldMaterializeKeys = $visibleProduct === null || ! app(MysqlKeywordIndexService::class)->canSearchLive();
         $query = ($read->usesLiveIndex()
             ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(
-                Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys)->select([
+                ($allowedLiveItems === null ? Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys) : clone $allowedLiveItems)->select([
                     'id', 'stable_key', 'source_id', 'path', 'commit', 'resolution_key', 'trust_level', 'severity',
                     'organisation_id', 'company_id', 'product_id', 'type', 'area', 'frontmatter',
                     'applies_to', 'title', 'summary', 'visibility', 'token_estimate', 'status', 'superseded_by',
@@ -2407,12 +2422,14 @@ final class IndexedContractService
 
     /**
      * @param  list<string>|null  $recordIds
+     * @param  Builder<Item>|null  $allowedLiveItems
      * @return Builder<Item>
      */
-    private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, ?array $recordIds = null): Builder
+    private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, ?array $recordIds = null, ?Builder $allowedLiveItems = null): Builder
     {
         $items = app(SharedSourceReadService::class)->productLayer(
-            app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, recordIds: $recordIds), $perimeter, $shouldIncludeParentPolicies,
+            $allowedLiveItems === null ? app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, recordIds: $recordIds) : clone $allowedLiveItems,
+            $perimeter, $shouldIncludeParentPolicies,
         );
 
         return $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter($items, $read->freeze));
@@ -2420,12 +2437,13 @@ final class IndexedContractService
 
     /**
      * @param  list<string>|null  $itemIds
+     * @param  Builder<Item>|null  $allowedLiveItems
      * @return Builder<Item>|Builder<ItemRevision>
      */
-    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, bool $shouldIncludeLessonShells = false, ?array $itemIds = null): Builder
+    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, bool $shouldIncludeLessonShells = false, ?array $itemIds = null, ?Builder $allowedLiveItems = null): Builder
     {
         $items = $read->usesLiveIndex()
-            ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys, $shouldIncludeParentPolicies, $itemIds)
+            ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys, $shouldIncludeParentPolicies, $itemIds, $allowedLiveItems)
             : app(SharedSourceReadService::class)->productLayer($this->readRevisions($perimeter, $read, $shouldMaterializeKeys, $itemIds), $perimeter, $shouldIncludeParentPolicies);
 
         if (! $shouldIncludeLessonShells) {
@@ -2537,6 +2555,7 @@ final class IndexedContractService
      * A selected product narrows the existing perimeter and freeze. Include its parent layers
      * only when it inherits them and the caller's perimeter already covers them.
      *
+     * @param  Builder<Item>|null  $allowedLiveItems
      * @return Builder<Item>|Builder<ItemRevision>
      */
     private function searchItemsQuery(
@@ -2546,12 +2565,13 @@ final class IndexedContractService
         VaultReadData $read,
         ?Product $visibleProduct = null,
         bool $shouldMaterializeSnapshotKeys = false,
+        ?Builder $allowedLiveItems = null,
     ): Builder {
         // The MySQL index probes a small candidate page. Materializing all authorized keys
         // would duplicate work for that page and for the context reads that reuse this query.
         $shouldMaterializeKeys = $shouldMaterializeSnapshotKeys || ($read->usesLiveIndex()
             && (DB::getDriverName() !== 'mysql' || ! app(MysqlKeywordIndexService::class)->canSearchLive()));
-        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeKeys, shouldIncludeParentPolicies: true)->where('type', '<>', 'archive');
+        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeKeys, shouldIncludeParentPolicies: true, allowedLiveItems: $allowedLiveItems)->where('type', '<>', 'archive');
 
         if ($area !== null && $area !== '') {
             $items->where('area', $area);

@@ -301,10 +301,12 @@ final class PersonalDataExportService
                     'lifted_at' => $this->instant($freeze->lifted_at),
                 ])->all()),
             'agent_sessions' => $this->store(self::OBSERVED, DB::table('agent_sessions')->whereIn('api_key_id', $apiKeyIds)
-                ->orderBy('started_at')->orderBy('id')->get(['scope_type', 'scope_id', 'started_at', 'invalidated_at'])
+                ->orderBy('started_at')->orderBy('id')->get(['scope_type', 'scope_id', 'context_product_id', 'context_activity_type', 'started_at', 'invalidated_at'])
                 ->map(fn (object $session): array => [
                     'scope_type' => $session->scope_type,
                     'scope_id' => $session->scope_id,
+                    'context_product_id' => $session->context_product_id,
+                    'context_activity_type' => $session->context_activity_type,
                     'started_at' => $this->instant($session->started_at),
                     'invalidated_at' => $this->instant($session->invalidated_at),
                 ])->all()),
