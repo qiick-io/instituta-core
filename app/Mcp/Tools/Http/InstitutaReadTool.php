@@ -7,6 +7,7 @@ namespace App\Mcp\Tools\Http;
 use App\Enums\ContractErrorCodeEnum;
 use App\Mcp\Concerns\ReadsRequestedSectionsTrait;
 use App\Mcp\Support\HttpBrainContext;
+use App\Services\VaultSnapshotService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -23,7 +24,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Exact item and section reads share the same snapshot and access checks.
  */
 #[Name('instituta_read')]
-#[Description('Read by exact item UUID, canonical URI, stable key, or path. Pass id for a whole item, id and anchor for one section, or sections for a batch of up to 20. Use session or as_of to pin reads. Parent sections list child anchors. A wrong anchor lists available anchors when the note can be read.')]
+#[Description('Read by exact item UUID, canonical URI, stable key, or path. For a long item, start with id and view: outline, or read the outline resource at instituta://items/{reference}/outline. Pass id and anchor for one section, or sections for a batch of up to 20. Use format: markdown for compact text and session or as_of to pin reads.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -43,7 +44,9 @@ class InstitutaReadTool extends Tool
             'id' => $schema->string()->description('Exact item UUID, canonical URI, stable key, or path'),
             'anchor' => $schema->string()->description('Section anchor when reading a single item'),
             'sections' => $sectionList['sections']->required(false),
-            'format' => $schema->string()->enum(['markdown'])->description('For a whole item, return Markdown as the only section text format.'),
+            'format' => $schema->string()->enum(['markdown'])->description('Return Markdown as the only section text format for a whole item, one section or a batch.'),
+            'view' => $schema->string()->enum(['outline'])->description('With id, list headings, anchors and reading cost without section text.'),
+            'product_id' => $schema->string()->format('uuid')->description('Product for policy authority in an exact read. Defaults to the product that opened the session.')->nullable(),
         ];
     }
 
@@ -61,6 +64,23 @@ class InstitutaReadTool extends Tool
             ])->nullable(),
             'section' => $schema->object($this->sectionOutputSchema($schema))->nullable(),
             'available_anchors' => $schema->array()->items($schema->string()),
+            'product_id' => $schema->string(),
+            'outline' => $schema->object([
+                'id' => $schema->string()->required(),
+                'stable_key' => $schema->string()->required(),
+                'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
+                'path' => $schema->string()->required(),
+                'token_estimate' => $schema->integer()->required(),
+                'sections' => $schema->array()->items($schema->object([
+                    'anchor' => $schema->string()->required(),
+                    'heading' => $schema->string()->required(),
+                    'level' => $schema->integer()->required(),
+                    'token_estimate' => $schema->integer()->required(),
+                    'block_types' => $schema->array()->items($schema->string())->required(),
+                ]))->required(),
+                'citation' => $schema->object()->required(),
+                ...$this->brain->freezeOutputSchema($schema),
+            ])->nullable(),
             'sections' => $schema->array()->items($schema->object([
                 'item' => $schema->string()->required(),
                 'anchor' => $schema->string()->required(),
@@ -82,10 +102,13 @@ class InstitutaReadTool extends Tool
             'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
             'status' => $schema->string()->required(),
             'superseded_by' => $schema->string()->nullable()->required(),
-            'body' => $schema->string()->required(),
+            'body' => $schema->string()->description('Plain-text copy, omitted with format: markdown.'),
             'markdown' => $schema->string()->nullable()->required(),
             'section_hash' => $schema->string()->nullable()->required(),
             'content_hash' => $schema->string()->nullable()->required(),
+            'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable(),
+            'overridden_for_product' => $schema->boolean(),
+            'resolution_conflict' => $schema->boolean(),
             'citation' => $schema->object()->required(),
         ];
     }
@@ -95,32 +118,80 @@ class InstitutaReadTool extends Tool
         $reference = $request->get('id');
         $anchor = $request->get('anchor');
         $format = $request->get('format');
-        if ($format !== null && ($format !== 'markdown' || $anchor !== null || array_key_exists('sections', $request->all()))) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Use format: markdown with a whole-item id.'));
+        $view = $request->get('view');
+        $productId = $request->get('product_id');
+        $hasBatch = array_key_exists('sections', $request->all());
+        if ($format !== null && $format !== 'markdown') {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('format must be markdown.'));
+        }
+        if ($productId !== null && ! is_string($productId)) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a string.'));
         }
 
-        if (array_key_exists('sections', $request->all())) {
-            $requestedSections = $this->requestedSections($request);
+        if ($view !== null) {
+            if ($view !== 'outline' || ! is_string($reference) || trim($reference) === '' || $anchor !== null || $hasBatch || $format !== null || $productId !== null) {
+                return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Use view: outline with an item id and optional session or as_of.'));
+            }
 
+            return $this->brain->readSnapshot($request, fn ($snapshot): array => [
+                'outline' => $this->brain->contract()->outline($this->brain->perimeter(), $this->brain->apiKey(), $reference, $snapshot),
+            ]);
+        }
+
+        $contract = $this->brain->contract();
+        $perimeter = $this->brain->perimeter();
+        $key = $this->brain->apiKey();
+        $isMarkdownOnly = $format === 'markdown';
+
+        if ($hasBatch) {
+            $requestedSections = $this->requestedSections($request);
             if ($requestedSections === null || $reference !== null || $anchor !== null) {
                 return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText(self::INVALID_SECTIONS_MESSAGE.' Omit id and anchor for a batch.'));
             }
 
-            return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->brain->contract()->getSections(
-                $this->brain->perimeter(),
-                $this->brain->apiKey(),
-                $requestedSections,
-                $snapshot,
-                shouldIncludeAnchors: true,
-            ));
-        }
+            $read = function ($snapshot, ?string $selectedId) use ($contract, $perimeter, $key, $requestedSections, $isMarkdownOnly): array {
+                $payload = $contract->getSections($perimeter, $key, $requestedSections, $snapshot, shouldIncludeAnchors: true, policyProductId: $selectedId);
+                if ($isMarkdownOnly) {
+                    $payload['sections'] = array_map($this->markdownSection(...), $payload['sections']);
+                }
 
-        if (! is_string($reference) || trim($reference) === '' || ($anchor !== null && (! is_string($anchor) || trim($anchor) === ''))) {
+                return $payload;
+            };
+        } elseif (! is_string($reference) || trim($reference) === '' || ($anchor !== null && (! is_string($anchor) || trim($anchor) === ''))) {
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send an item id and optional anchor, or a sections batch.'));
+        } elseif ($anchor !== null) {
+            $read = function ($snapshot, ?string $selectedId) use ($contract, $perimeter, $key, $reference, $anchor, $isMarkdownOnly): array {
+                $payload = $contract->getSectionResponse($perimeter, $key, $reference, $anchor, $snapshot, policyProductId: $selectedId);
+
+                return $isMarkdownOnly ? $this->markdownSection($payload) : $payload;
+            };
+        } else {
+            $read = fn ($snapshot, ?string $selectedId): array => [
+                'item' => $contract->get($perimeter, $key, $reference, $snapshot, isMarkdownOnly: $isMarkdownOnly, policyProductId: $selectedId),
+            ];
         }
 
-        return $this->brain->readSnapshot($request, fn ($snapshot): array => $anchor === null
-            ? ['item' => $this->brain->contract()->get($this->brain->perimeter(), $this->brain->apiKey(), $reference, $snapshot, isMarkdownOnly: $format === 'markdown')]
-            : $this->brain->contract()->getSectionResponse($this->brain->perimeter(), $this->brain->apiKey(), $reference, $anchor, $snapshot));
+        return $this->brain->readSnapshot($request, static function ($snapshot) use ($contract, $perimeter, $read, $productId): array {
+            $selectedId = $contract->productIdForSelector($perimeter, $productId ?? VaultSnapshotService::contextDefaults()?->productId);
+            $payload = $read($snapshot, $selectedId);
+
+            return $selectedId === null ? $payload : [...$payload, 'product_id' => $selectedId];
+        }, shouldLoadContextDefaults: true);
+    }
+
+    /**
+     * Keep hashes and recovery hints when removing duplicate text, including for lesson reads.
+     *
+     * @param  array<string, mixed>  $answer
+     * @return array<string, mixed>
+     */
+    private function markdownSection(array $answer): array
+    {
+        if (isset($answer['section'])) {
+            $answer['section']['markdown'] ??= $answer['section']['body'];
+            unset($answer['section']['body'], $answer['section']['blocks']);
+        }
+
+        return $answer;
     }
 }

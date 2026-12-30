@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Mcp\Resources;
 
 use App\Mcp\Support\HttpBrainContext;
-use App\Services\Mcp\McpCredentialGuidanceService;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\MimeType;
@@ -22,13 +21,10 @@ use Laravel\Mcp\Server\Resource;
 #[Description('The authenticated principal, the scope and products of this connection, and in limits what it cannot do and how to change that.')]
 class InstitutaIdentityResource extends Resource
 {
-    public function __construct(private readonly HttpBrainContext $brain, private readonly McpCredentialGuidanceService $guidance) {}
+    public function __construct(private readonly HttpBrainContext $brain) {}
 
     public function handle(): Response
     {
-        $perimeter = $this->brain->perimeter();
-        $key = $this->brain->apiKey();
-
-        return $this->brain->resourceJson([...$this->brain->contract()->scopes($perimeter, $key), 'limits' => $this->guidance->limits($perimeter, $key)]);
+        return $this->brain->resourceJson($this->brain->identity());
     }
 }

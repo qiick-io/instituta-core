@@ -11,6 +11,7 @@ use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\VaultVersion;
 use App\Services\IndexedContractService;
+use App\Services\Mcp\McpCredentialGuidanceService;
 use App\Services\VaultSnapshotService;
 use Closure;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -56,6 +57,18 @@ final class HttpBrainContext
         }
 
         return $key;
+    }
+
+    /** @return array<string, mixed> */
+    public function identity(): array
+    {
+        $perimeter = $this->perimeter();
+        $key = $this->apiKey();
+
+        return [
+            ...$this->contract->scopes($perimeter, $key),
+            'limits' => app(McpCredentialGuidanceService::class)->limits($perimeter, $key),
+        ];
     }
 
     /** @param array<string, mixed> $content */
@@ -111,7 +124,7 @@ final class HttpBrainContext
     public function snapshotSchema(JsonSchema $schema): array
     {
         return [
-            'session' => $schema->string()->description('Session handle returned by instituta_context')->nullable(),
+            'session' => $schema->string()->description('Session handle returned by instituta_context or instituta_check')->nullable(),
             'as_of' => $schema->string()->description('Vault label or ISO 8601 timestamp. Exclusive with session.')->nullable(),
         ];
     }

@@ -52,7 +52,7 @@ class InstitutaContextTool extends Tool
             ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('The task or question, in words. Required for a full pack when query is omitted.'),
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
-            'product_id' => $schema->string()->description('Product UUID from instituta://me. Send it when starting work with a connection that covers more than one product. A follow-up defaults to the product that opened its session.')->nullable(),
+            'product_id' => $schema->string()->description('Product UUID from instituta_identity or instituta://me. Send it when starting work with a connection that covers more than one product. A follow-up defaults to the product that opened its session.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'budget' => $schema->integer()->description('Whole-answer budget (default 4000, 500 to 16000). Retrieved section text is capped at 1500 tokens.')->nullable(),
             'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity. A follow-up defaults to the activity that opened its session.')->nullable(),

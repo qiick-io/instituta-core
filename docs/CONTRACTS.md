@@ -102,13 +102,13 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 
 | Operation | HTTP MCP | REST | Artisan (`instituta:read`) |
 |---|---|---|---|
-| Who am I / scope | `instituta://me` | `GET /scopes` | — |
+| Who am I / scope | `instituta_identity` or `instituta://me` | `GET /scopes` | — |
 | List | `instituta://catalog/page/{cursor}{?area,type,status,limit}` | `GET /items` | `list` |
 | Context pack | `instituta_context` | `GET /context` | — |
 | Check before acting | `instituta_check` | — | — |
 | Search | `instituta_search` | `GET /search` | `search` |
 | Changes since | `instituta_changes` | `GET /changes` | — |
-| Outline | `instituta://items/{reference}/outline` | `GET /items/{id}/outline` | `outline` |
+| Outline | `instituta_read` with `id` and `view: "outline"`, or `instituta://items/{reference}/outline` | `GET /items/{id}/outline` | `outline` |
 | Whole item | `instituta_read` with `id` | `GET /items/{id}` | `get` |
 | One section | `instituta_read` with `id` and `anchor` | `GET /items/{id}/sections/{anchor}` | `get` + section |
 | Several sections | `instituta_read` with `sections` | `POST /sections` | — |
@@ -149,7 +149,7 @@ The local stdio server (`instituta:mcp`) reads a single folder under the local p
 
 A credential scoped to a product always lists that product. A wider credential lists the products in its organisation or client. If folder or area limits apply, it lists a product only when content of that product, or content the product inherits or receives through sharing, is readable. Sharing a source never lets a credential select a product outside its own scope.
 
-The MCP resource adds `limits`, a list of `topic` (`products`, `propose` or `lessons`) and `message`. Each entry says what this credential cannot do and what to ask the person for. The list is empty when nothing is missing. A credential for the organisation or a client that may propose always has a `lessons` entry: it says that lessons, outcome reports and lesson recall need `product_id`, and gives up to 10 products as `ready`, `lesson proposals are off` or `limit for lesson drafts reached`. For a single-product credential the entry names the switch or the limit. REST does not return it.
+The `instituta_identity` tool takes no arguments and returns the same view as `instituta://me`. Both include `limits`, a list of `topic` (`products`, `propose` or `lessons`) and `message`. Each entry says what this credential cannot do and what to ask the person for. The list is empty when nothing is missing. A credential for the organisation or a client that may propose always has a `lessons` entry: it says that lessons, outcome reports and lesson recall need `product_id`, and gives up to 10 products as `ready`, `lesson proposals are off` or `limit for lesson drafts reached`. For a single-product credential the entry names the switch or the limit. REST does not return it.
 
 ### 3.2 Catalog resource / `GET /items`
 
@@ -179,13 +179,15 @@ A keyword-only result for a multiword task needs two distinct task words to admi
 
 Context returns at most 1,500 estimated tokens of retrieved sections. With no product selected, it also caps the ordinary pack budget at 1,500 estimated tokens and includes at most five sections. Relevant `must` statements can use the space reserved for the first section or exceed the entire budget. The remaining material uses the tokens left after those statements. If the serialized answer is still larger than `budget`, resolved one-liners give way first, then listed omissions, then the last sections, then `should` and `may` rules. Everything that gives way counts in `omitted_count`. The `must` statements, one section, one listed omission and the task briefing always stay, so a very small budget can still be exceeded. After at least 250 section tokens, context skips candidates scoring below half the first included compact section's score. Hybrid context uses scores normalized within each search leg for these relevance comparisons.
 
-Use `product_id` to select a product within the caller's perimeter. Read `instituta://me` to discover the UUID accepted by MCP. Unknown or inaccessible UUIDs and invalid MCP selectors return the same `validation_failed`, with up to 10 of the products the credential can select, or the connection to ask for when there are none. A product-scoped credential supplies its own product when the selector is omitted. Follow-up requests using a product-scoped session retain that scope. With a wider credential, repeat an explicit `product_id` on follow-up calls. Resolved entries follow §3.8. REST returns an empty pack for an unknown or inaccessible UUID.
+Use `product_id` to select a product within the caller's perimeter. Call `instituta_identity` or read `instituta://me` to discover the UUID accepted by MCP. Unknown or inaccessible UUIDs and invalid MCP selectors return the same `validation_failed`, with up to 10 of the products the credential can select, or the connection to ask for when there are none. A product-scoped credential supplies its own product when the selector is omitted. In MCP, context, search, check and exact read default to the product that opened their session. An explicit selector applies only to its call and is checked against current access. Resolved entries follow §3.8. REST returns an empty pack for an unknown or inaccessible UUID.
 
 When no product is selected and the task contains the name or slug of a visible product as whole words, that product's rules and decisions can govern. The answer still searches the whole perimeter, `product_id` stays null, and policies of products the task does not name stay evidence. For a selected or uniquely named product, context includes only the winning policy when an active product exception shares the fleet default's `resolution_key`. Search and the resolved product view can show the fleet default labelled `overridden_for_product`. Naming a product never widens access.
 
 Perimeter, freeze and audit rules as for every read (one audit row with the items included and the tokens returned). HTTP MCP, REST and the assistant (its first tool); not on the local stdio server, which has no hybrid search.
 
 Use the returned `session` to read the same snapshot, or supply `as_of` with a vault label (`instituta@vN`) or ISO 8601 timestamp with timezone. The selectors are mutually exclusive. HTTP MCP accepts them for context, search and read. REST also accepts them for list, outline, table, resolved product and graph reads. REST takes them in the query string, or in the JSON body for batch sections. An active freeze takes precedence. Historical search uses keyword matching over the pinned revisions. Access is checked on each call against both the revision and the current item. Content withdrawn from the live index or erased from its source is unavailable. Historical citations include `revision_id`.
+
+Initial context also includes `revision_id` for citations present in the returned snapshot, including rules, sections and resolved entries.
 
 A session that cannot be used with the current connection returns `not_found` with a recovery message and, over MCP, the structured code `session_unavailable`. Call `instituta_context` again without `session` to start a new one. Agent sessions expire after 30 days by default. Vault memberships are retained for 90 days by default. The daily `instituta:prune-vault-history` command also keeps the latest snapshot per organisation and any version held by an active freeze or live session. Pruned labels remain usable as change-feed boundaries.
 
@@ -237,11 +239,11 @@ The `instituta_product_context` and `instituta_propose_change` prompts return ta
 | Argument             | Contract                                                                                                                           |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `action_description` | Required text of up to 1,000 characters: what will be done, to what, and who is affected. No names, secrets or copied text.        |
-| `product_id`         | Optional visible product UUID, as in `instituta_context`. Without it, a product the description names alone selects its lessons.   |
-| `activity_type`      | Optional lesson filter, as in `instituta_context`.                                                                                 |
+| `product_id`         | Optional visible product UUID. Defaults to the product that opened the session. With neither, a product the description names alone selects its lessons. |
+| `activity_type`      | Optional lesson filter. Defaults to the session's opening activity.                                                                |
 | `session`, `as_of`   | Optional, as in `instituta_context`. The answer carries `snapshot` and `session` for the next call.                                |
 
-Unknown arguments are refused with `validation_failed`.
+Unknown arguments are refused with `validation_failed`. The answer includes `product_id` when a product is selected.
 
 The tool uses the retrieval of `instituta_context` with the description as the task, with two differences that make it stricter. It matches by keyword only, also when embeddings are on: a semantic hit has no absolute similarity floor, and the description never reaches an embedding provider. Italian and German function words such as "la", "per", "die" and "für" are left out of the text it matches, so they never count as one of the two words a rule needs. A word in capitals, such as AI or CI, stays. Shared search and context keep these words, so a check can answer `needs_person` where context would still list a rule. `rules` holds up to five whole rules in the context shape. `decisions` holds up to three governing decision sections with `item`, `title`, `heading` and `citation`. A decision counts only when it matches as strictly as a rule does under [ADR 0028](adr/0028-rank-rules-on-their-own-in-context.md). A weak match counts as none. `lessons` and `lessons_reason` follow the context contract, with the description as the lesson focus, so the agent needs no second call.
 
@@ -283,6 +285,8 @@ Backed by the sync, which records per item what it created, changed or removed (
 
 **Returns:** section anchors, headings, levels, block types. **No bodies.**
 
+For tool-only MCP clients, call `instituta_read` with `id` and `view: "outline"`. The result wraps the outline as `{outline: …}` and takes the optional `session` or `as_of` selector. A missing or unreadable item returns `outline: null`. Use the returned anchors to read only the sections you need from long items.
+
 ### 3.5 `instituta_read` / `GET /items/{id}`
 
 Use the item UUID, stable key, path, old-path alias, or canonical `instituta://items/<source-uuid>/<percent-encoded-stable-key>` URI. In REST, pass a reference containing slashes as `?reference=…` on an item endpoint with the item UUID in the path. For batch sections, pass the reference directly in `item`.
@@ -293,11 +297,13 @@ The current path wins over an alias. If several aliases share a path, the most r
 
 Each section also carries its source `markdown` (heading line included) and its `section_hash` (sha256 of that markdown). Writers edit from `markdown`, never from the plain-text `body`, and send `origin.content_hash` or `section_hash` back as the base of a proposal (§3.10).
 
-For a more compact whole-item MCP read, send `format: "markdown"` with the item `id`. Each section then carries a single text field, `markdown`, with plain text as the fallback for older content. This option keeps the same section identifiers and hashes, and the item includes a `response_token_estimate` for its serialized size.
+For a compact MCP read, send `format: "markdown"` with a whole-item, single-section or batch request. Each section then carries only `markdown` as its text field, with plain text as the fallback for older content. Identifiers, hashes, authority and citations are included in both formats. A compact whole-item read also includes a `response_token_estimate` for its serialized size.
+
+An exact MCP read uses the product that opened its `session`, or the explicit `product_id` for that call. The top-level `product_id` identifies the product used for authority. A product selection applies the same policy layers and overrides as search. A readable item outside those layers can still open as evidence. When a product is selected, section metadata includes `policy_scope`, `overridden_for_product` and, where applicable, `resolution_conflict`.
 
 ### 3.6 `instituta_read` with an anchor / `GET /items/{id}/sections/{anchor}`
 
-**Returns:** the section (blocks, `markdown`, `section_hash`, the item's `content_hash`, citation). Over MCP, a parent section includes up to 30 descendant `child_anchors`. A wrong anchor returns `section: null` and up to 30 `available_anchors` for a readable note. Missing or inaccessible notes and withheld lessons yield no anchor hints.
+**Returns:** the section (blocks, `markdown`, `section_hash`, the item's `content_hash`, citation). Its `citation.section` is the matched anchor. Over MCP, a parent section includes up to 30 descendant `child_anchors`. A wrong anchor returns `section: null` and up to 30 `available_anchors` for a readable note. Missing or inaccessible notes and withheld lessons yield no anchor hints.
 
 #### 3.6.1 `instituta_read` with a batch / `POST /sections`
 

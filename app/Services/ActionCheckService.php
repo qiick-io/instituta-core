@@ -100,6 +100,7 @@ final readonly class ActionCheckService
             ...(isset($pack['lessons_reason']) ? ['lessons_reason' => $pack['lessons_reason']] : []),
             'next_step' => $isCovered ? self::NEXT_STEP_GUIDANCE_FOUND : self::NEXT_STEP_NEEDS_PERSON,
             'omitted_count' => $pack['omitted_count'],
+            ...(isset($pack['product_id']) ? ['product_id' => $pack['product_id']] : []),
             ...(isset($pack['snapshot']) ? ['snapshot' => $pack['snapshot']] : []),
             ...(isset($pack['session']) ? ['session' => $pack['session']] : []),
         ];

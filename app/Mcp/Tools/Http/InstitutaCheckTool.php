@@ -45,8 +45,8 @@ class InstitutaCheckTool extends Tool
         return [
             'action_description' => $schema->string()->max(ActionCheckService::MAX_DESCRIPTION_LENGTH)
                 ->description('What will be done, to what, and who is affected. Leave out names, secrets and copied text.')->required(),
-            'product_id' => $schema->string()->format('uuid')->description('Product UUID from instituta://me. Send it when this connection covers more than one product.'),
-            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity.'),
+            'product_id' => $schema->string()->format('uuid')->description('Product UUID from instituta_identity or instituta://me. Defaults to the product that opened the session.'),
+            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity. Defaults to the session’s opening activity.'),
             'session' => $schema->string()->description('Session handle returned by instituta_context or instituta_check'),
             'as_of' => $schema->string()->description('Vault label or ISO 8601 timestamp. Exclusive with session.'),
         ];
@@ -85,6 +85,7 @@ class InstitutaCheckTool extends Tool
             'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class),
             'next_step' => $schema->string()->required(),
             'omitted_count' => $schema->integer()->required(),
+            'product_id' => $schema->string(),
             'snapshot' => $schema->string(),
             'session' => $schema->string(),
         ];
@@ -111,15 +112,16 @@ class InstitutaCheckTool extends Tool
             /** @var array{action_description: string, product_id?: string, activity_type?: string} $arguments */
             $arguments = $this->validatedArguments($request->all());
 
-            $snapshot = $snapshots->select($perimeter, $key, $request->get('session'), $request->get('as_of'));
-            $productId = $brain->contract()->productIdForSelector($perimeter, $arguments['product_id'] ?? null);
+            $snapshot = $snapshots->select($perimeter, $key, $request->get('session'), $request->get('as_of'), shouldLoadContextDefaults: true);
+            $defaults = VaultSnapshotService::contextDefaults();
+            $productId = $brain->contract()->productIdForSelector($perimeter, $arguments['product_id'] ?? $defaults?->productId);
             $result = $checks->check(
                 $perimeter,
                 $key,
                 $arguments['action_description'],
                 $productId,
                 $snapshot,
-                $arguments['activity_type'] ?? null,
+                $arguments['activity_type'] ?? $defaults?->activity,
                 HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
             );
             $properties['product_id'] = $productId;

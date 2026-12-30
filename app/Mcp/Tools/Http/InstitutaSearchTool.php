@@ -9,6 +9,7 @@ use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\HybridSearchService;
+use App\Services\VaultSnapshotService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Exceptions\JsonRpcException;
 use Laravel\Mcp\Request;
@@ -44,7 +45,7 @@ class InstitutaSearchTool extends Tool
             ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('Search text. Required if query is omitted.'),
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
-            'product_id' => $schema->string()->description('Optional product UUID from instituta://me.')->nullable(),
+            'product_id' => $schema->string()->description('Product UUID from instituta_identity or instituta://me. Defaults to the product that opened the session.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'tag' => $schema->string()->description('Optional tag filter, written as in the file, such as area/topic')->nullable(),
             'limit' => $schema->integer()->description('Max hits (default 20, max 50)')->nullable(),
@@ -111,12 +112,12 @@ class InstitutaSearchTool extends Tool
                 $area,
                 is_numeric($limit) ? (int) $limit : 20,
                 $mode,
-                $productId,
+                $productId ?? VaultSnapshotService::contextDefaults()?->productId,
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
                 shouldValidateProduct: true,
                 tag: $tag,
-            ));
+            ), shouldLoadContextDefaults: true);
         } catch (ContractException|JsonRpcException|McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {
