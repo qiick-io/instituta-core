@@ -30,7 +30,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Answers "is our brain used?" with recorded totals inside the caller's perimeter (#789). */
 #[Name('instituta_stats')]
-#[Description('Read how much this brain is used when the person asks about usage. View usage returns calls, tasks and context shares for 7, 14, 30 or 90 days and the preceding period. View items lists the most read, never read and most omitted readable items for the requested period. View lessons says whether lessons work: repeat errors after approval, useful recalls (helped, applied and not helped kept apart) and graduation into rules, for the period and the previous one, then the lessons ordered by repeat errors, 50 per page with cursor. It returns lesson IDs, never their text: open one with instituta_read. Repeat errors are reported cases, so they move with how often agents report. Null means missing or unavailable data. The hourly totals contain no person or credential identifiers.')]
+#[Description('Brain usage when asked. view usage: contract calls, tasks and context shares for 7–90 days versus the prior period. view items: most read, never read and most omitted items. view lessons: recall and graduation metrics, then lessons ranked by repeat errors (IDs only; read with instituta_read).')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]

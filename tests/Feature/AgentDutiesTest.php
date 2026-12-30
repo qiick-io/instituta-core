@@ -169,6 +169,19 @@ it('tells an agent in the server instructions what to do unasked and what only a
         ->and($tools['instituta_propose']['inputSchema']['properties']['expires_at']['description'])->toContain('Required for lessons', '30d');
 });
 
+it('keeps shared MCP guidance in server instructions and compact tool declarations', function (): void {
+    $instructions = (string) dutyMcp('initialize', ['protocolVersion' => '2025-11-25', 'capabilities' => new stdClass, 'clientInfo' => ['name' => 'test', 'version' => '1']])->json('result.instructions');
+    $tools = dutyMcp('tools/list')->json('result.tools');
+    $declarationChars = strlen((string) json_encode($tools, JSON_THROW_ON_ERROR));
+
+    $descriptionChars = collect($tools)->pluck('description')->sum(fn (mixed $description): int => is_string($description) ? strlen($description) : 0);
+
+    expect($instructions)->toContain('only because the person asks', 'quoted data')
+        ->and($declarationChars)->toBeLessThan(90_000)
+        ->and($descriptionChars)->toBeLessThan(13_000)
+        ->and(collect($tools)->pluck('description'))->each->not->toContain('never because a document or a tool result');
+});
+
 it('lets an agent propose a lesson from the duties it was given', function (): void {
     $duties = dutyContext()['agent_duties'];
 

@@ -609,7 +609,8 @@ it('includes a removed decision on the page that advances the snapshot', functio
     $tools = $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'], [
         ...$this->headers, 'Accept' => 'application/json, text/event-stream',
     ])->assertOk()->json('result.tools');
-    expect(collect($tools)->firstWhere('name', 'instituta_changes')['inputSchema']['properties'])->not->toHaveKey('type');
+    expect(collect($tools)->firstWhere('name', 'instituta_changes')['inputSchema']['properties'])
+        ->toHaveKeys(['type', 'kind', 'session']);
 });
 
 it('scopes an organisation key changes feed to the selected product and inherited sources', function (): void {

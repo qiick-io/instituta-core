@@ -45,6 +45,8 @@ final class ChangesController extends Controller
                 $validated['cursor'] ?? null,
                 isset($validated['limit']) ? (int) $validated['limit'] : 50,
                 $productId,
+                $validated['type'] ?? null,
+                $validated['kind'] ?? null,
             )))->response();
         } catch (ContractException $exception) {
             return (new ApiMessageResource(['message' => $exception->getMessage(), 'error' => $exception->errorCode->value]))

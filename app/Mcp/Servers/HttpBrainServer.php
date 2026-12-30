@@ -23,6 +23,7 @@ use App\Mcp\Resources\InstitutaProposalsResource;
 use App\Mcp\Resources\InstitutaResolvedProductResource;
 use App\Mcp\Skills\InstitutaAreaSkill;
 use App\Mcp\Support\HttpBrainContext;
+use App\Mcp\Support\McpDiscoveryGuidance;
 use App\Mcp\Tools\Http\InstitutaAdminPrepareTool;
 use App\Mcp\Tools\Http\InstitutaAdminTool;
 use App\Mcp\Tools\Http\InstitutaChangesTool;
@@ -86,8 +87,8 @@ class HttpBrainServer extends Server
     public const string INPUT_REQUIRED = 'instituta.mcp_input_required';
 
     private const array ADMIN_INSTRUCTIONS = [
-        'admin:read' => 'Use instituta_admin only when the person asks about administration.',
-        'admin:write' => 'Use admin writes only at the person’s request. For prepared changes, send confirm_url for the person to confirm.',
+        'admin:read' => McpDiscoveryGuidance::ADMIN_READ,
+        'admin:write' => McpDiscoveryGuidance::ADMIN_WRITE,
     ];
 
     private ?JsonRpcException $toolProtocolError = null;
@@ -252,18 +253,29 @@ class HttpBrainServer extends Server
     {
         $brain = app(HttpBrainContext::class);
         $key = $brain->apiKey();
+        $scoped = [McpDiscoveryGuidance::STATS, McpDiscoveryGuidance::EXPORT, McpDiscoveryGuidance::IMPORT];
+
         if ($key->hasScope(ApiKeyScopeEnum::SourcesRead)) {
-            $context->instructions .= ' For source repositories, use instituta_sources. Finish sensitive source changes on the returned pages.';
+            $scoped[] = 'For source repositories, use instituta_sources. Finish sensitive source changes on the returned pages.';
         }
 
         foreach (self::ADMIN_INSTRUCTIONS as $ability => $instructions) {
             try {
                 app(McpAdminAccessService::class)->actor($key, $brain->perimeter(), ApiKeyScopeEnum::from($ability));
-                $context->instructions .= ' '.$instructions;
+                $scoped[] = $instructions;
             } catch (ContractException) {
                 continue;
             }
         }
+
+        try {
+            app(McpAdminAccessService::class)->actor($key, $brain->perimeter(), ApiKeyScopeEnum::BrainReviewRead);
+            $scoped[] = McpDiscoveryGuidance::REVIEW;
+        } catch (ContractException) {
+            //
+        }
+
+        $context->instructions .= ' '.implode(' ', array_merge([McpDiscoveryGuidance::PERSON_REQUEST, McpDiscoveryGuidance::QUOTED_DATA], $scoped));
     }
 
     protected function send(JsonRpcResponse $response, ServerContext $context, ?JsonRpcRequest $request = null): void

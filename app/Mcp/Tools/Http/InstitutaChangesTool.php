@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Mcp\Tools\Http;
 
 use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ItemChangeKindEnum;
 use App\Exceptions\ContractException;
 use App\Mcp\Support\HttpBrainContext;
+use App\Services\VaultSnapshotService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -38,6 +40,9 @@ class InstitutaChangesTool extends Tool
             'since' => $schema->string()->description('ISO 8601 date-time, or a vault version label such as instituta@v12')->required(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'product_id' => $schema->string()->format('uuid')->description('Product UUID from instituta://me. Includes the selected product and inherited content.')->nullable(),
+            'session' => $schema->string()->description('Context session: defaults product_id when omitted. Does not change the since watermark.')->nullable(),
+            'type' => $schema->string()->description('Optional item type filter, such as rule or decision.')->nullable(),
+            'kind' => $schema->string()->enum(ItemChangeKindEnum::class)->description('Optional change kind filter.')->nullable(),
             'cursor' => $schema->string()->description('next_cursor from the previous page')->nullable(),
             'limit' => $schema->integer()->description('Max changes (default 50, max 200)')->nullable(),
         ];
@@ -50,6 +55,7 @@ class InstitutaChangesTool extends Tool
             'snapshot' => $schema->string()->nullable()->description('Upper vault label of this page.')->required(),
             'changes' => $schema->array()->items($schema->object([
                 'kind' => $schema->string()->enum(['created', 'updated', 'moved', 'removed'])->required(),
+                'type' => $schema->string()->nullable()->required(),
                 'item' => $schema->string()->required(),
                 'stable_key' => $schema->string()->required(),
                 'changed_sections' => $schema->array()->items($schema->string())->nullable()->required(),
@@ -76,6 +82,21 @@ class InstitutaChangesTool extends Tool
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a UUID.'));
         }
 
+        $session = $request->get('session');
+        if ($session !== null && ! is_string($session)) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('session must be a string.'));
+        }
+
+        $type = $request->get('type');
+        if ($type !== null && ! is_string($type)) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('type must be a string.'));
+        }
+
+        $kind = $request->get('kind');
+        if ($kind !== null && ! is_string($kind)) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('kind must be a string.'));
+        }
+
         $cursor = $request->get('cursor');
         if (is_string($cursor) && trim($cursor) === '') {
             $cursor = null;
@@ -88,7 +109,11 @@ class InstitutaChangesTool extends Tool
 
         try {
             $perimeter = $this->brain->perimeter();
-            $productId = $this->brain->contract()->productIdForSelector($perimeter, $productSelector);
+            if (is_string($session) && $session !== '') {
+                app(VaultSnapshotService::class)->select($perimeter, $this->brain->apiKey(), $session, null, shouldLoadContextDefaults: true);
+            }
+
+            $productId = $this->brain->contract()->productIdForSelector($perimeter, $this->brain->sessionProductSelector($request) ?? $productSelector);
 
             return Response::structured($this->brain->contract()->changes(
                 $perimeter,
@@ -98,6 +123,8 @@ class InstitutaChangesTool extends Tool
                 is_string($cursor) ? $cursor : null,
                 is_numeric($limit) ? (int) $limit : 50,
                 $productId,
+                is_string($type) && $type !== '' ? $type : null,
+                is_string($kind) && $kind !== '' ? $kind : null,
             ));
         } catch (ContractException $exception) {
             return Response::error($exception->errorCode->mcpText($exception->getMessage()));

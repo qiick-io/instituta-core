@@ -468,6 +468,17 @@ paths:
                   schema:
                       type: string
                 - $ref: '#/components/parameters/PolicyProduct'
+                - name: type
+                  in: query
+                  description: Optional item type filter (for example rule or decision)
+                  schema:
+                      type: string
+                - name: kind
+                  in: query
+                  description: Optional change kind filter
+                  schema:
+                      type: string
+                      enum: [created, updated, moved, removed]
                 - name: cursor
                   in: query
                   description: Opaque pagination cursor from a previous response. Continue on empty or short pages while next_cursor is present.
@@ -503,6 +514,8 @@ paths:
                                                             moved,
                                                             removed,
                                                         ]
+                                                type:
+                                                    type: ['string', 'null']
                                                 item:
                                                     type: string
                                                 stable_key:
