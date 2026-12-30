@@ -162,7 +162,7 @@ it('tells an agent in the server instructions what to do unasked and what only a
 
     expect($instructions)->toStartWith('Start a task with instituta_context')
         ->toContain('Report gaps unasked', 'agent_duties', 'review_requested', 'let the person confirm')
-        ->not->toContain('instituta_admin')
+        ->not->toContain('instituta_admin', 'instituta_sources')
         ->and(collect($tools)->pluck('description')->implode(' '))->not->toContain($instructions)
         ->and($tools['instituta_context']['description'])->toContain('agent_duties', 'pending_review')
         ->and($tools['instituta_propose']['description'])->toContain('agent_duties', 'after a user correction', 'A lesson also requires expires_at')
