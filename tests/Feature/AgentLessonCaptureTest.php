@@ -18,6 +18,7 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Models\AgentLesson;
 use App\Models\Company;
 use App\Models\ContextFreeze;
@@ -658,7 +659,8 @@ it('recalls exact quoted evidence on demand and records each session delivery on
 
     $initial = lessonContext(['q' => 'Review the ticket'])->assertJsonPath('result.structuredContent.lessons', [])
         ->json('result.structuredContent');
-    $focus = ['q' => 'Review the ticket', 'session' => $initial['session'], 'lesson_focus' => 'Check the return reply against the product help article.'];
+    $focus = ['session' => $initial['session'], 'lesson_focus' => 'Check the return reply against the product help article.'];
+    DB::enableQueryLog();
     lessonContext($focus)->assertJsonPath('result.structuredContent.session', $initial['session'])
         ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)
         ->assertJsonPath('result.structuredContent.lessons.0.markdown', '> '.$lesson->takeaway)
@@ -667,8 +669,15 @@ it('recalls exact quoted evidence on demand and records each session delivery on
         ->assertJsonPath('result.structuredContent.lessons.0.trust', 'untrusted')
         ->assertJsonPath('result.structuredContent.lessons.0.authority', 'evidence')
         ->assertJsonMissingPath('result.structuredContent.lessons_reason')
-        ->assertJsonCount(0, 'result.structuredContent.rules')
+        ->assertJsonPath('result.structuredContent.context_delta', 'lessons')
+        ->assertJsonPath('result.structuredContent.rules', [])
+        ->assertJsonPath('result.structuredContent.resolved', [])
+        ->assertJsonPath('result.structuredContent.sections', [])
+        ->assertJsonPath('result.structuredContent.omitted', [])
         ->assertDontSee($focus['lesson_focus']);
+    $queries = implode("\n", array_column(DB::getQueryLog(), 'query'));
+    DB::disableQueryLog();
+    expect($queries)->not->toContain('CASE WHEN product_id IS NOT NULL THEN 3');
     lessonContext($focus)->assertJsonPath('result.structuredContent.lessons', []);
     lessonContext($focus, lessonKey())->assertJsonPath('result.isError', true);
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
@@ -678,6 +687,34 @@ it('recalls exact quoted evidence on demand and records each session delivery on
     $this->artisan('instituta:lesson-recall', ['product' => $this->product->id, 'state' => 'off'])->assertSuccessful();
     lessonContext(['q' => $focus['lesson_focus']])->assertJsonPath('result.structuredContent.lessons', [])
         ->assertJsonPath('result.structuredContent.lessons_reason', 'recall_off');
+});
+
+it('preserves the context and session if optional lesson selection hits the database deadline', function (): void {
+    $lesson = approveLessonForRecall([]);
+    $this->artisan('instituta:lesson-recall', ['product' => $this->product->id, 'state' => 'on'])->assertSuccessful();
+
+    $shouldTimeout = true;
+    DB::beforeExecuting(static function (string $query) use (&$shouldTimeout): void {
+        if ($shouldTimeout && str_contains($query, 'has_published_lesson')) {
+            throw new McpDatabaseTimeoutException;
+        }
+    });
+    ItemSection::factory()->create([
+        'item_id' => $this->evidence['item_id'],
+        'heading' => 'Return reply eligibility',
+        'body' => 'The return reply explains eligibility for opened goods.',
+        'markdown' => 'The return reply explains eligibility for opened goods.',
+    ]);
+    $task = ['q' => 'Return reply eligibility'];
+    $context = lessonContext($task)->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.lessons_reason', 'unavailable')->json('result.structuredContent');
+    expect($context['sections'])->not->toBeEmpty();
+
+    $focus = ['session' => $context['session'], 'lesson_focus' => 'Drafting a return reply from the product help article'];
+    lessonContext($focus)->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.lessons_reason', 'unavailable');
+    $shouldTimeout = false;
+    lessonContext($focus)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
 });
 
 it('keeps plausible approved advice in the evidence quote without changing governing context', function (): void {
@@ -742,7 +779,7 @@ it('keeps the context and existing session when a lesson delivery cannot be reco
     $focus = ['q' => 'Review the ticket', 'session' => $initial['session'], 'lesson_focus' => 'Check the return reply against the product help article.'];
     lessonContext($focus)->assertJsonPath('result.isError', false)
         ->assertJsonPath('result.structuredContent.session', $initial['session'])
-        ->assertJsonPath('result.structuredContent.token_estimate', $initial['token_estimate'])
+        ->assertJsonPath('result.structuredContent.token_estimate', 0)
         ->assertJsonPath('result.structuredContent.lessons', [])
         ->assertDontSee('Lesson delivery write failed.');
     Exceptions::assertReported(fn (QueryException $exception): bool => str_contains($exception->getSql(), $table));

@@ -809,6 +809,9 @@ it('returns a retryable MCP tool error without database details when a select ti
         ->assertJsonPath('id', 1)
         ->assertJsonPath('result.isError', true)
         ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.')
+        ->assertJsonPath('result._meta.instituta/error.code', 'database_timeout')
+        ->assertJsonPath('result._meta.instituta/error.retryable', true)
+        ->assertJsonPath('result._meta.instituta/error.hint', 'Narrow the request, or retry a read later.')
         ->assertDontSee('Private database details.');
 
     Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === 3024);
@@ -835,6 +838,8 @@ it('returns a JSON-RPC 503 when the key lookup times out before tool dispatch', 
         ->assertJsonPath('id', 1)
         ->assertJsonPath('error.code', -32000)
         ->assertJsonPath('error.message', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.')
+        ->assertJsonPath('error.data.code', 'database_timeout')
+        ->assertJsonPath('error.data.retryable', true)
         ->assertDontSee('Private key lookup details.');
 });
 
@@ -1010,6 +1015,9 @@ it('returns a retryable transport response for a tool database disconnect', func
         ->assertHeader('Retry-After', '5')
         ->assertJsonPath('id', 1)
         ->assertJsonPath('error.code', -32000)
+        ->assertJsonPath('error.data.code', 'database_unavailable')
+        ->assertJsonPath('error.data.retryable', true)
+        ->assertJsonPath('error.data.retry_after_seconds', 5)
         ->assertDontSee('Private database details.');
 });
 
@@ -1811,6 +1819,8 @@ it('lets a read key report a gap within its request rate limit', function (): vo
     mcpHttpCall($seed['plain'], 'tools/call', $feedback)->assertTooManyRequests()
         ->assertJsonPath('error.code', -32029)
         ->assertJsonPath('error.data.error', 'rate_limited')
+        ->assertJsonPath('error.data.code', 'rate_limited')
+        ->assertJsonPath('error.data.retry_after_seconds', 60)
         ->assertHeader('Retry-After', '60')
         ->assertHeader('RateLimit-Policy', '"api-key";q=1;w=60')
         ->assertHeader('RateLimit', '"api-key";a=0;w=60');

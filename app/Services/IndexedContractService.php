@@ -26,10 +26,12 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Exceptions\VaultReadRetryException;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContextFreeze;
+use App\Models\ContractCall;
 use App\Models\Item;
 use App\Models\ItemAlias;
 use App\Models\ItemChange;
@@ -54,6 +56,7 @@ use Illuminate\Database\Eloquent\Collection as ModelCollection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Enumerable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -92,6 +95,14 @@ final class IndexedContractService
     private const int CONTEXT_CANDIDATE_HITS = 30;
 
     private const int CONTEXT_TRACKED_OMISSIONS = 100;
+
+    private const int CONTEXT_OMISSION_CACHE_SECONDS = 900;
+
+    private const int CONTEXT_OMISSION_CACHE_LIMIT = 16;
+
+    private const int CONTEXT_OMISSION_LOCK_SECONDS = 30;
+
+    private const int CONTEXT_CURSOR_TOKENS = 20;
 
     public const int CONTEXT_RETRIEVAL_MAX_TOKENS = 1500;
 
@@ -371,6 +382,7 @@ final class IndexedContractService
         int $reservedTokens = 0,
         bool $isActionCheck = false,
         ?string $productInferenceText = null,
+        bool $canContinueOmissions = false,
     ): array {
         $budget = max(self::CONTEXT_MIN_BUDGET, min(self::CONTEXT_MAX_BUDGET, $budget));
         $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
@@ -380,41 +392,54 @@ final class IndexedContractService
         // A lesson belongs to one product. A broader credential reads it with its access narrowed to that product.
         $lessonPerimeter = $lessonRecall?->productId === null ? $perimeter
             : app(PerimeterScopeColumnsService::class)->withinProduct($perimeter, $lessonRecall->productId);
-        $reservedTokens += self::CONTEXT_ENVELOPE_TOKENS;
+        $reservedTokens += self::CONTEXT_ENVELOPE_TOKENS + ($canContinueOmissions ? self::CONTEXT_CURSOR_TOKENS : 0);
         if ($lessonRecall !== null) {
-            // An empty list and its longest reason join the pack after it is fitted too.
             $reservedTokens += self::responseTokens(['lessons' => [], 'lessons_reason' => AgentLessonRecallReasonEnum::ActivityFiltered->value]);
         }
         $lessonTokens = $lessonRecall !== null && $lessonPerimeter?->scopeType === ScopeTypeEnum::Product ? AgentLessonRecallService::maximumTokens($budget) : 0;
-        $lessonRoom = static fn (array $pack): int => min($lessonTokens, $budget - $reservedTokens - self::responseTokens($pack));
-        [$payload, $vault, $session, $lessons, $usage] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $lessonPerimeter, $snapshot, $recall, $suppliedSession, $reservedTokens, $lessonTokens, $lessonRoom, $isActionCheck, $productInferenceText): array {
-            $vault = $read->snapshot;
-            if ($read->usesLiveIndex() && $read->freeze === null) {
-                $vault = $this->snapshots()->latest($perimeter);
+        $isLessonFollowUp = $snapshot !== null && is_string($suppliedSession) && $lessonRecall?->focus !== null && ! $isActionCheck;
+        $buildPack = function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $snapshot, $suppliedSession, $reservedTokens, $lessonTokens, $isActionCheck, $productInferenceText, $isLessonFollowUp): array {
+            $vault = $read->usesLiveIndex() && $read->freeze === null ? $this->snapshots()->latest($perimeter) : $read->snapshot;
+            if ($isLessonFollowUp) {
+                if ($vault?->id !== $snapshot->id) {
+                    throw new ContractException(ContractErrorCodeEnum::SessionUnavailable, 'The governing snapshot changed. Open context again without session.');
+                }
+
+                if ($q !== '' && $apiKey !== null) {
+                    $previousGuidance = $this->deliveredContextGuidance($apiKey, $suppliedSession);
+
+                    [$payload, $usage, $omissions] = $this->contextPack(
+                        $perimeter, $q, $productId, $area, $budget, $read, null, $reservedTokens + $lessonTokens,
+                        previousGuidance: $previousGuidance,
+                    );
+
+                    return [$payload, $vault, $usage, $omissions];
+                }
+
+                return [
+                    $this->contextEnvelope($productId, $area, $budget) + ['context_delta' => 'lessons', ...$this->freezeMeta($read->freeze)],
+                    $vault,
+                    new BrainCallUsageData(null, targetProductId: $productId, resultKind: BrainResultKindEnum::Empty),
+                    [],
+                ];
             }
 
-            [$payload, $usage] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens, $isActionCheck, $productInferenceText);
-            $session = $vault !== null && $snapshot?->id === $vault->id ? $suppliedSession : null;
-            $lessons = match (true) {
-                $lessonRecall === null => [],
-                $apiKey === null, $lessonPerimeter === null => AgentLessonRecallReasonEnum::NotPermitted,
-                default => $recall->select($payload, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $lessonRoom($payload)),
-            };
+            [$payload, $usage, $omissions] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens, $isActionCheck, $productInferenceText);
 
-            return [$payload, $vault, $session, $lessons, $usage];
-        }, $embeddingTimeoutSeconds);
+            return [$payload, $vault, $usage, $omissions];
+        };
+        [$payload, $vault, $usage, $omissions] = $isLessonFollowUp
+            ? $this->readConsistently($perimeter, $snapshot, fn (VaultReadData $read): array => $buildPack($read, null))
+            : $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, $buildPack, $embeddingTimeoutSeconds);
 
-        if ($lessons === AgentLessonRecallReasonEnum::NonePublished && ($lessonPerimeter === null || ! $recall->canDiscloseEmptyPublication($lessonPerimeter))) {
-            $lessons = AgentLessonRecallReasonEnum::NoneMatched;
-        }
-        $remainingLessonTokens = $lessonRoom($payload);
+        $session = $vault !== null && $snapshot?->id === $vault->id ? $suppliedSession : null;
         $activity = $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity;
         if ($vault !== null) {
             $payload['snapshot'] = $vault->label;
             $shouldRememberContext = $lessonRecall !== null && ! $isActionCheck;
             $session = $apiKey === null ? null : ($session ?? $this->snapshots()->mint(
                 $perimeter, $apiKey, $vault,
-                contextProductId: $shouldRememberContext ? $usage->targetProductId : null,
+                contextProductId: $shouldRememberContext ? ($lessonRecall->productId ?? $usage->targetProductId) : null,
                 contextActivity: $shouldRememberContext ? $activity : null,
             ));
             $payload['session'] = $session;
@@ -431,14 +456,176 @@ final class IndexedContractService
             ),
         );
 
-        if ($lessonRecall !== null) {
-            $payload['lessons'] = [];
-            $payload['lessons_reason'] = ($lessons instanceof AgentLessonRecallReasonEnum ? $lessons : AgentLessonRecallReasonEnum::NoneMatched)->value;
-        }
-        if ($session !== null && is_array($lessons) && $lessons !== [] && $lessonPerimeter !== null) {
-            $recall->append($payload, $session, $lessons, $lessonPerimeter, $remainingLessonTokens);
+        if ($canContinueOmissions && $apiKey !== null && is_string($session) && $omissions !== []) {
+            $cursor = $this->cacheOmissionPage($apiKey, $session, $vault, $productId, $area, $omissions);
+            if ($cursor !== null) {
+                $payload['omitted_next_cursor'] = $cursor;
+            }
         }
 
+        if ($lessonRecall !== null) {
+            $payload['lessons'] = [];
+            $remainingLessonTokens = min($lessonTokens, $budget - $reservedTokens - self::responseTokens($payload));
+            try {
+                $lessons = $apiKey === null || $lessonPerimeter === null
+                    ? AgentLessonRecallReasonEnum::NotPermitted
+                    : $this->readConsistently($perimeter, $vault, function (VaultReadData $read) use ($payload, $q, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $recall): array|AgentLessonRecallReasonEnum {
+                        if ($read->freeze !== null && $read->snapshot?->id !== $vault?->id) {
+                            return AgentLessonRecallReasonEnum::Unavailable;
+                        }
+
+                        $matches = $recall->select([...$payload, 'q' => $q], $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens);
+
+                        return $matches === AgentLessonRecallReasonEnum::NonePublished && ! $recall->canDiscloseEmptyPublication($lessonPerimeter)
+                            ? AgentLessonRecallReasonEnum::NoneMatched : $matches;
+                    });
+                $payload['lessons_reason'] = ($lessons instanceof AgentLessonRecallReasonEnum ? $lessons : AgentLessonRecallReasonEnum::NoneMatched)->value;
+                if (is_string($session) && is_array($lessons)) {
+                    $recall->append($payload, $session, $lessons, $lessonPerimeter, $remainingLessonTokens);
+                }
+            } catch (McpDatabaseTimeoutException|PDOException $exception) {
+                // Rule retrieval and its audit are already complete. Optional recall can fail independently.
+                report($exception);
+                if ($payload['lessons'] === []) {
+                    $payload['lessons_reason'] = AgentLessonRecallReasonEnum::Unavailable->value;
+                }
+            }
+        }
+
+        $payload['response_token_estimate'] = self::responseTokens($payload);
+
+        return $payload;
+    }
+
+    /**
+     * The context audit already follows the session across requests and workers. Only content
+     * delivered in a context response counts. A listed omission or a retrieved passage does not.
+     *
+     * @return array<string, array<string, true>>
+     */
+    private function deliveredContextGuidance(ApiKey $key, string $session): array
+    {
+        $delivered = [];
+        $calls = ContractCall::query()->useWritePdo()->where('agent_session_id', $session)
+            ->where('api_key_id', $key->id)->where('tool_or_endpoint', 'instituta_context')
+            ->whereNotNull('sections')->select('sections')->cursor();
+
+        foreach ($calls as $call) {
+            foreach ($call->sections ?? [] as $itemId => $sectionKeys) {
+                foreach (array_intersect($sectionKeys, [BrainCallUsageData::WHOLE_ITEM, BrainCallUsageData::RESOLVED_SUMMARY]) as $sectionKey) {
+                    $delivered[$itemId][$sectionKey] = true;
+                }
+            }
+        }
+
+        return $delivered;
+    }
+
+    /** @return array<string, mixed> */
+    private function contextEnvelope(?string $productId, ?string $area, int $budget): array
+    {
+        return [
+            'q' => '', 'product_id' => $productId, 'area' => $area, 'budget' => $budget,
+            'mode' => 'keyword', 'token_estimate' => 0, 'rules' => [], 'resolved' => [],
+            'sections' => [], 'omitted' => [], 'omitted_count' => 0, 'lessons' => [],
+        ];
+    }
+
+    /**
+     * Cache the ranked omission references so continuation does not have to search again.
+     *
+     * @param  list<array<string, mixed>>  $omissions
+     */
+    private function cacheOmissionPage(ApiKey $key, string $session, VaultVersion $vault, ?string $productId, ?string $area, array $omissions): ?string
+    {
+        $pageId = (string) Str::uuid();
+        $cacheKey = 'instituta:omissions:'.$key->id;
+
+        // A bounded window keeps lazy-expiring cache stores from accumulating abandoned pages.
+        $stored = rescue(fn (): bool => Cache::lock($cacheKey, self::CONTEXT_OMISSION_LOCK_SECONDS)->get(function () use ($cacheKey, $pageId, $session, $vault, $productId, $area, $omissions): bool {
+            $timestamp = now()->getTimestamp();
+            $recent = Cache::get($cacheKey, []);
+            $recent = array_filter($recent, static fn (array $page): bool => $page['expires_at'] > $timestamp);
+            $recent[$pageId] = [
+                'session' => $session, 'vault' => $vault->id, 'product' => $productId,
+                'area' => $area, 'omissions' => $omissions, 'expires_at' => $timestamp + self::CONTEXT_OMISSION_CACHE_SECONDS,
+            ];
+
+            return Cache::put(
+                $cacheKey,
+                array_slice($recent, -self::CONTEXT_OMISSION_CACHE_LIMIT, preserve_keys: true),
+                self::CONTEXT_OMISSION_CACHE_SECONDS,
+            );
+        }));
+
+        return $stored ? "$pageId:0" : null;
+    }
+
+    /**
+     * The caller must pass a snapshot selected through the current credential's session.
+     *
+     * @return array<string, mixed>
+     */
+    public function contextOmissions(PerimeterData $perimeter, ApiKey $apiKey, VaultVersion $vault, string $session, string $cursor): array
+    {
+        if (preg_match('/^([a-f0-9-]{36}):(0|[1-9][0-9]{0,8})$/D', $cursor, $parts) !== 1 || ! Str::isUuid($parts[1])) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Use an omitted_next_cursor from this context session.');
+        }
+        [, $pageId, $offset] = $parts;
+        $page = Cache::get('instituta:omissions:'.$apiKey->id, [])[$pageId] ?? null;
+        if ($page === null || $page['session'] !== $session || $page['vault'] !== $vault->id
+            || $page['expires_at'] <= now()->getTimestamp() || ! isset($page['omissions'][(int) $offset])) {
+            throw new ContractException(ContractErrorCodeEnum::SessionUnavailable, 'This omission cursor is no longer available. Open context again to get a new cursor.');
+        }
+
+        $candidates = array_slice($page['omissions'], (int) $offset, self::CONTEXT_OMITTED_PER_KIND_LIMIT);
+        $productId = $this->productIdForSelector($perimeter, $page['product']);
+        $area = $page['area'];
+        $omissions = $this->readConsistently($perimeter, $vault, function (VaultReadData $read) use ($perimeter, $vault, $productId, $area, $candidates): array {
+            if ($read->snapshot?->id !== $vault->id) {
+                throw new ContractException(ContractErrorCodeEnum::SessionUnavailable, 'The governing snapshot changed. Open context again without session.');
+            }
+
+            $itemIds = array_values(array_unique(array_column($candidates, 'item')));
+            $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, itemIds: $itemIds)
+                ->whereIn('item_id', $itemIds)->get()->map($this->snapshots()->itemMetadata(...))->keyBy('id');
+
+            return array_values(array_filter($candidates, function (array $entry) use ($items): bool {
+                $item = $items->get($entry['item']);
+
+                return $item !== null && $entry['trust'] === $this->trust($item);
+            }));
+        });
+
+        $this->audit->recordRead('instituta_context', $perimeter, $apiKey, usage: new BrainCallUsageData(null, targetProductId: $productId, sessionId: $session));
+        $payload = $this->contextEnvelope($productId, $area, self::CONTEXT_DEFAULT_BUDGET);
+        $nextOffset = (int) $offset + count($candidates);
+        if (isset($page['omissions'][$nextOffset])) {
+            $payload['omitted_next_cursor'] = "$pageId:$nextOffset";
+        }
+        $payload['omitted'] = $omissions;
+        $payload['omitted_count'] = count($omissions);
+        $payload['context_delta'] = 'omissions';
+        $payload['snapshot'] = $vault->label;
+        $payload['session'] = $session;
+        $payload['lessons_reason'] = AgentLessonRecallReasonEnum::NoneMatched->value;
+        $payload['response_token_estimate'] = self::responseTokens($payload);
+
+        return $payload;
+    }
+
+    /**
+     * A guide uses the session without rerunning its search.
+     *
+     * @return array<string, mixed>
+     */
+    public function contextGuide(PerimeterData $perimeter, ApiKey $apiKey, VaultVersion $vault, string $session, ?string $productId): array
+    {
+        $this->audit->recordRead('instituta_context', $perimeter, $apiKey, usage: new BrainCallUsageData(null, targetProductId: $productId, sessionId: $session));
+        $payload = $this->contextEnvelope($productId, null, self::CONTEXT_DEFAULT_BUDGET) + [
+            'context_delta' => 'guide', 'session' => $session, 'snapshot' => $vault->label,
+            'lessons_reason' => AgentLessonRecallReasonEnum::NoneMatched->value,
+        ];
         $payload['response_token_estimate'] = self::responseTokens($payload);
 
         return $payload;
@@ -450,7 +637,10 @@ final class IndexedContractService
         return TokenEstimator::forText((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
-    /** @return array{0: array<string, mixed>, 1: BrainCallUsageData} */
+    /**
+     * @param  array<string, array<string, true>>|null  $previousGuidance  Sent guidance for a step follow-up. Null requests a full context pack.
+     * @return array{array<string, mixed>, BrainCallUsageData, list<array<string, mixed>>}
+     */
     private function contextPack(
         PerimeterData $perimeter,
         string $q,
@@ -462,36 +652,54 @@ final class IndexedContractService
         int $reservedTokens,
         bool $isActionCheck = false,
         ?string $productInferenceText = null,
+        ?array $previousGuidance = null,
     ): array {
+        $isStepContext = $previousGuidance !== null;
         $tokensUsed = 0;
         $resolvedVisibilities = [];
         $resolvedItemIds = [];
         $resolvedEntries = [];
         $sections = [];
         $omitted = [];
-        $omittedCounts = [];
+        $allOmitted = [];
         $omittedItemIds = [];
-        $defer = static function (array $entry, ?string $itemId = null) use (&$omitted, &$omittedCounts, &$omittedItemIds): void {
-            $kind = $entry['kind'];
-            $omittedCounts[$kind] = ($omittedCounts[$kind] ?? 0) + 1;
-            $isRelevance = static fn (array $row): bool => ($row['reason'] ?? null) === 'relevance';
-            $sameKind = array_filter($omitted, static fn (array $row): bool => $row['kind'] === $kind);
-            if (count($sameKind) < self::CONTEXT_OMITTED_PER_KIND_LIMIT) {
-                $omitted[] = $entry;
-            } elseif (! $isRelevance($entry) && ($position = array_find_key(array_reverse($sameKind, true), $isRelevance)) !== null) {
-                unset($omitted[$position]);
-                $omitted[] = $entry;
+        $omittedRuleCounts = [];
+        $omissionPreviewLimit = self::CONTEXT_OMITTED_PER_KIND_LIMIT * 3;
+        $priority = static fn (array $entry): array => [
+            $entry['kind'] === 'rule' ? 0 : 1,
+            ($entry['reason'] ?? null) === 'relevance' ? 1 : 0,
+            match ($entry['severity'] ?? null) {
+                RuleSeverityEnum::Must->value => 0,
+                RuleSeverityEnum::Should->value => 1,
+                default => 2,
+            },
+        ];
+        $orderOmissions = static fn (array $left, array $right): int => $priority($left) <=> $priority($right);
+        $defer = static function (array $entry) use (&$allOmitted, &$omitted, &$omittedItemIds, &$omittedRuleCounts, &$omissionPreviewLimit, $orderOmissions): void {
+            $index = count($allOmitted);
+            $allOmitted[$index] = $entry;
+            if ($entry['kind'] === 'rule') {
+                $omittedRuleCounts['by_severity'][$entry['severity']] = ($omittedRuleCounts['by_severity'][$entry['severity']] ?? 0) + 1;
+                $omittedRuleCounts['by_reason'][$entry['reason']] = ($omittedRuleCounts['by_reason'][$entry['reason']] ?? 0) + 1;
             }
-            usort($omitted, static fn (array $left, array $right): int => (int) $isRelevance($left) <=> (int) $isRelevance($right));
-            $itemId ??= $entry['item'] ?? null;
-            if ($itemId !== null && count($omittedItemIds) < self::CONTEXT_TRACKED_OMISSIONS) {
-                $omittedItemIds[$itemId] = true;
+            if (count($omittedItemIds) < self::CONTEXT_TRACKED_OMISSIONS) {
+                $omittedItemIds[$entry['item']] = true;
+            }
+
+            $omitted[$index] = $entry;
+            uasort($omitted, $orderOmissions);
+            $sameKind = array_filter($omitted, static fn (array $row): bool => $row['kind'] === $entry['kind']);
+            if (count($sameKind) > self::CONTEXT_OMITTED_PER_KIND_LIMIT) {
+                unset($omitted[array_key_last($sameKind)]);
+            }
+            if (count($omitted) > $omissionPreviewLimit) {
+                unset($omitted[array_key_last($omitted)]);
             }
         };
 
         $deferResolved = static function (array $entry, string $itemId) use ($defer): void {
-            $defer(['kind' => 'resolved_entry', ...Arr::only($entry, ['trust', 'resolution_key', 'policy_scope', 'overridden_for_product']),
-                'path' => $entry['citation']['path'], 'token_estimate' => TokenEstimator::forText((string) json_encode($entry))], $itemId);
+            $defer(['kind' => 'resolved_entry', 'item' => $itemId, ...Arr::only($entry, ['trust', 'resolution_key', 'policy_scope', 'overridden_for_product']),
+                'path' => $entry['citation']['path'], 'reason' => 'budget', 'token_estimate' => TokenEstimator::forText((string) json_encode($entry))]);
         };
         $deferRule = static function (array $rule, string $reason) use ($defer): void {
             $defer([
@@ -592,7 +800,7 @@ final class IndexedContractService
         // Only the text of the best match has to fit. Its citation may exceed a small budget, because a weaker match helps less.
         $largestSection = min(self::CONTEXT_RETRIEVAL_MAX_TOKENS, max(self::CONTEXT_MIN_SECTION_TOKENS, $budget - $reservedTokens));
         $summaryBudget = $retrievalBudget;
-        foreach ($hits as $hit) {
+        foreach ($isStepContext ? [] : $hits as $hit) {
             if ($hit['token_estimate'] <= $largestSection) {
                 $summaryBudget -= $hit['token_estimate'];
 
@@ -607,8 +815,12 @@ final class IndexedContractService
             }
         }
         $rules = [];
-        $candidateScores = $ruleScores + array_fill_keys(array_column($governingRuleHits, 'id'), 0.0);
+        $candidateScores = $isStepContext ? $ruleScores : $ruleScores + array_fill_keys(array_column($governingRuleHits, 'id'), 0.0);
         foreach ($this->contextRules(clone $items, $policyRanking, $preferredProductItems, $candidateScores, $read) as $rule) {
+            if (isset($previousGuidance[$rule['item']][BrainCallUsageData::WHOLE_ITEM])) {
+                continue;
+            }
+
             if (! isset($ruleScores[$rule['item']])) {
                 $deferRule($rule, 'relevance');
 
@@ -627,8 +839,13 @@ final class IndexedContractService
             $tokensUsed += $cost;
         }
 
+        $stepMatches = $isStepContext
+            ? $ruleScores + array_fill_keys(array_column(array_filter($governing, fn (array $hit): bool => $hasRuleCoverage($hit) && $isStrong($hit)), 'id'), true)
+            : [];
         foreach ($productEntries as $productEntry) {
-            if ($productEntry['overridden_for_product']) {
+            if ($productEntry['overridden_for_product'] || ($isStepContext
+                && ($productEntry['authority'] !== 'governing' || ! isset($stepMatches[$productEntry['id']])
+                    || isset($previousGuidance[$productEntry['id']][BrainCallUsageData::RESOLVED_SUMMARY])))) {
                 continue;
             }
 
@@ -662,7 +879,7 @@ final class IndexedContractService
         $estimatedTokens = $tokensUsed;
         $firstIncludedScore = null;
         $firstIncludedTokens = null;
-        foreach ($hits as $index => $hit) {
+        foreach ($isStepContext ? [] : $hits as $index => $hit) {
             $anchor = $hit['anchor'];
             if (! $hitItems->has($hit['id']) || ! is_string($anchor)) {
                 continue;
@@ -751,7 +968,7 @@ final class IndexedContractService
         }
 
         $freeze = $this->freezeMeta($read->freeze);
-        $response = static function () use ($q, $area, $productId, $modeUsed, $budget, &$rules, &$resolvedEntries, &$sections, &$omitted, &$omittedCounts, $searchMessage, $freeze): array {
+        $response = static function () use ($q, $area, $productId, $modeUsed, $budget, $isStepContext, &$rules, &$resolvedEntries, &$sections, &$omitted, &$allOmitted, &$omittedRuleCounts, $searchMessage, $freeze): array {
             $entryTokens = static fn (array $entry): int => TokenEstimator::forText((string) json_encode($entry));
 
             return [
@@ -764,8 +981,10 @@ final class IndexedContractService
                 'rules' => $rules,
                 'resolved' => $resolvedEntries,
                 'sections' => $sections,
-                'omitted' => $omitted,
-                'omitted_count' => array_sum($omittedCounts),
+                'omitted' => array_values($omitted),
+                'omitted_count' => count($allOmitted),
+                ...($isStepContext ? ['context_delta' => 'step'] : []),
+                ...($omittedRuleCounts === [] ? [] : ['omitted_rule_counts' => $omittedRuleCounts]),
                 ...$searchMessage,
                 ...$freeze,
             ];
@@ -777,7 +996,8 @@ final class IndexedContractService
                 array_pop($resolvedVisibilities);
                 $deferResolved(array_pop($resolvedEntries), array_pop($resolvedItemIds));
             } elseif (count($omitted) > 1) {
-                array_pop($omitted);
+                unset($omitted[array_key_last($omitted)]);
+                $omissionPreviewLimit = count($omitted);
             } elseif (count($sections) > 1) {
                 $section = array_pop($sections);
                 $defer(['kind' => 'section', ...Arr::only($section, ['trust', 'item', 'anchor', 'title', 'token_estimate', 'policy_scope', 'overridden_for_product']), 'reason' => 'budget']);
@@ -797,8 +1017,14 @@ final class IndexedContractService
         foreach (array_keys($usedSections) as $itemId) {
             $visibilities[] = $hitItems->get($itemId)?->visibility;
         }
+        if (! $isActionCheck) {
+            foreach ($resolvedItemIds as $itemId) {
+                $usedSections[$itemId][] = BrainCallUsageData::RESOLVED_SUMMARY;
+            }
+        }
         $resultKind = match (true) {
-            $rules !== [] || in_array('governing', array_column($sections, 'authority'), true) => BrainResultKindEnum::Governing,
+            $rules !== [] || in_array('governing', array_column($sections, 'authority'), true)
+                || ($isStepContext && $resolvedEntries !== []) => BrainResultKindEnum::Governing,
             $sections !== [] => BrainResultKindEnum::Evidence,
             default => BrainResultKindEnum::Empty,
         };
@@ -809,7 +1035,10 @@ final class IndexedContractService
         );
 
         // An action check counts a governing decision only when it matches as strictly as a rule (ADR 0028).
-        return [$isActionCheck ? [...$response(), self::ACTION_CHECK_MATCHES => array_keys($ruleScores)] : $response(), $usage];
+        $remainingOmissions = array_diff_key($allOmitted, $omitted);
+        uasort($remainingOmissions, $orderOmissions);
+
+        return [$isActionCheck ? [...$response(), self::ACTION_CHECK_MATCHES => array_keys($ruleScores)] : $response(), $usage, array_values($remainingOmissions)];
     }
 
     /**
@@ -2601,6 +2830,7 @@ final class IndexedContractService
      * only when it inherits them and the caller's perimeter already covers them.
      *
      * @param  Builder<Item>|null  $allowedLiveItems
+     * @param  list<string>|null  $itemIds  Restricts the read to known candidates.
      * @return Builder<Item>|Builder<ItemRevision>
      */
     private function searchItemsQuery(
@@ -2611,12 +2841,13 @@ final class IndexedContractService
         ?Product $visibleProduct = null,
         bool $shouldMaterializeSnapshotKeys = false,
         ?Builder $allowedLiveItems = null,
+        ?array $itemIds = null,
     ): Builder {
         // The MySQL index probes a small candidate page. Materializing all authorized keys
         // would duplicate work for that page and for the context reads that reuse this query.
         $shouldMaterializeKeys = $shouldMaterializeSnapshotKeys || ($read->usesLiveIndex()
             && (DB::getDriverName() !== 'mysql' || ! app(MysqlKeywordIndexService::class)->canSearchLive()));
-        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeKeys, shouldIncludeParentPolicies: true, allowedLiveItems: $allowedLiveItems)->where('type', '<>', 'archive');
+        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeKeys, shouldIncludeParentPolicies: true, itemIds: $itemIds, allowedLiveItems: $allowedLiveItems)->where('type', '<>', 'archive');
 
         if ($area !== null && $area !== '') {
             $items->where('area', $area);

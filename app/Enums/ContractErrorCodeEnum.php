@@ -34,6 +34,9 @@ enum ContractErrorCodeEnum: string
     case RateLimited = 'rate_limited';
     case EmbeddingsDisabled = 'embeddings_disabled';
     case SearchUnsupported = 'search_unsupported';
+    case DatabaseTimeout = 'database_timeout';
+    case DatabaseUnavailable = 'database_unavailable';
+    case SessionUnavailable = 'session_unavailable';
     case RequestFailed = 'request_failed';
     case IdempotencyKeyInvalid = 'idempotency_key_invalid';
     case IdempotencyUnsupportedMedia = 'idempotency_unsupported_media';

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Responses;
 
+use App\Data\McpErrorData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\VaultReadRetryException;
 use Illuminate\Http\Request;
@@ -58,6 +59,7 @@ final class DatabaseUnavailableResponse
                 is_int($id) || is_string($id) ? $id : null,
                 self::JSON_RPC_ERROR,
                 ContractErrorCodeEnum::RequestFailed->mcpText(self::MESSAGE),
+                (new McpErrorData(ContractErrorCodeEnum::DatabaseUnavailable, retryAfterSeconds: self::RETRY_AFTER_SECONDS))->toArray(),
             )->toArray(), 503, $headers);
         }
 

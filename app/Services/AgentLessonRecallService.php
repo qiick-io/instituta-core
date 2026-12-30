@@ -303,15 +303,13 @@ final readonly class AgentLessonRecallService
             $minimumStrength ??= $candidate->score[0] * self::MIN_RELATIVE_STRENGTH;
             $remaining -= $estimate;
             $tokensUsed += $estimate;
-            if ($submitter !== null) {
-                $submitters[$submitter] = true;
-            }
-        }
-
-        if ($delivered !== []) {
+            // Keep each successful claim in the response even if a later candidate times out.
             $pack['token_estimate'] = $tokensUsed;
             $pack['lessons'] = $delivered;
             unset($pack['lessons_reason']);
+            if ($submitter !== null) {
+                $submitters[$submitter] = true;
+            }
         }
     }
 

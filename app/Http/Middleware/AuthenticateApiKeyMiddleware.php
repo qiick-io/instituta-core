@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Data\ApiKeyRecordData;
+use App\Data\McpErrorData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Services\ApiKeyAuthorizerService;
@@ -122,7 +123,7 @@ final class AuthenticateApiKeyMiddleware
     {
         $headers = $rejection->getHeaders();
         $isKeyLimit = isset($headers['X-RateLimit-Reset']);
-        $retryAfterSeconds = (string) max(1, (int) $headers['Retry-After']);
+        $retryAfterSeconds = max(1, (int) $headers['Retry-After']);
 
         $response = $this->refuse(
             $request,
@@ -131,8 +132,9 @@ final class AuthenticateApiKeyMiddleware
             -32029,
             ContractErrorCodeEnum::RateLimited,
             null,
+            retryAfterSeconds: $retryAfterSeconds,
         );
-        $response->headers->set('Retry-After', $retryAfterSeconds);
+        $response->headers->set('Retry-After', (string) $retryAfterSeconds);
 
         if ($isKeyLimit) {
             // Same fields as the instituta-api throttle (draft §2, §3, §5): exhausted, w equals Retry-After.
@@ -163,6 +165,7 @@ final class AuthenticateApiKeyMiddleware
         ContractErrorCodeEnum $code,
         ?string $rfcError,
         ?string $scope = null,
+        ?int $retryAfterSeconds = null,
     ): Response {
         if ($this->isRestApi($request)) {
             // Fleet machine field is `error` (contract enum). RFC 6750 stays in WWW-Authenticate.
@@ -181,7 +184,7 @@ final class AuthenticateApiKeyMiddleware
             return $response;
         }
 
-        $data = ['error' => $code->value];
+        $data = ['error' => $code->value] + (new McpErrorData($code, retryAfterSeconds: $retryAfterSeconds))->toArray();
 
         if ($rfcError !== null) {
             $data['oauth_error'] = $rfcError;

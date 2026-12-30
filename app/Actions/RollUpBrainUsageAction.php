@@ -162,6 +162,10 @@ final class RollUpBrainUsageAction
 
             foreach ($sections ?? [] as $itemId => $sectionKeys) {
                 foreach ($sectionKeys as $sectionKey) {
+                    // The marker is for context replay. It is not a section read.
+                    if ($sectionKey === BrainCallUsageData::RESOLVED_SUMMARY) {
+                        continue;
+                    }
                     $items[$itemId][$day][$sectionKey] ??= BrainUsageTotalsService::NO_ITEM_HITS;
                     $items[$itemId][$day][$sectionKey][$operation.'_hits']++;
                 }
