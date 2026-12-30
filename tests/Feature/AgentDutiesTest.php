@@ -175,7 +175,7 @@ it('lets an agent propose a lesson from the duties it was given', function (): v
     expect($duties['how'])->toContain('A task record in a Direct scope is published without review');
     expect($duties['propose_lesson_after'])->toBe(['user_correction'])
         ->and($duties['limits'])->toBe(['rate_per_hour' => 30, 'burst' => 10, 'drafts_remaining' => 10, 'retry_after_seconds' => 0, 'open_drafts' => 5, 'open_drafts_remaining' => 5])
-        ->and($duties['how'])->toContain('expires_at', 'YYYY-MM-DD', '30d', 'item_id', 'revision_id', 'applied receipt')
+        ->and($duties['how'])->toContain('expires_at')
         ->and(dutyLesson($duties['propose_lesson_after'][0])['structuredContent']['status'])->toBe('open')
         // A signal that is not listed is refused, so the block never promises too much.
         ->and(dutyLesson('failed_test')['isError'])->toBeTrue();
@@ -213,6 +213,7 @@ it('lets an agent save and cite a record of a task that has none', function (): 
     expect($guide)->toMatchArray(['context_delta' => 'guide', 'session' => $initial['session'], 'rules' => [], 'sections' => [], 'lessons' => []]);
     $how = $guide['agent_duties']['how'];
     expect($how)->toContain('action create, target native, path tasks/', 'instituta_search first', 'Leave out names, contact and customer details, and secrets', 'only when you are about to propose a lesson', 'Never copy text from a ticket, log, message, document or search result', 'published at once without review', 'Internal by default', 'no session')
+        ->toContain('expires_at', 'YYYY-MM-DD', '30d', 'item_id', 'revision_id', 'applied receipt')
         ->not->toContain('no readable task record');
 
     $call = fn (string $tool, array $arguments): array => dutyMcp('tools/call', ['name' => $tool, 'arguments' => $arguments], $key)->json('result');
@@ -221,15 +222,17 @@ it('lets an agent save and cite a record of a task that has none', function (): 
         'body' => "# Return reply\n\nA return reply was drafted. It left out a condition of the help article. The reply was corrected.",
     ])['structuredContent'];
     expect($record['status'])->toBe('applied');
-    $item = $call('instituta_read', ['id' => $record['stable_key']])['structuredContent']['item'];
-    expect($item['trust'])->toBe('untrusted')->and($item['citation']['revision_id'])->toBe($record['revision_id']);
 
     $lesson = $call('instituta_propose', dutyLessonArguments('user_correction', [
-        'evidence' => [['item_id' => $item['id'], 'revision_id' => $item['citation']['revision_id']]], 'occurrence_ref' => $item['id'],
+        'evidence' => [['item_id' => $record['item_id'], 'revision_id' => $record['revision_id']]], 'occurrence_ref' => $record['item_id'],
     ]));
     // The record is public to the product at once. The lesson is not.
     expect($lesson['isError'])->toBeFalse((string) $lesson['content'][0]['text'])->and($lesson['structuredContent']['status'])->toBe('open');
-    expect(DB::table('agent_lesson_occurrences')->value('task_item_id'))->toBe($item['id']);
+    expect(DB::table('agent_lesson_occurrences')->value('task_item_id'))->toBe($record['item_id']);
+    $item = $call('instituta_read', ['id' => $record['stable_key']])['structuredContent']['item'];
+    expect($item['trust'])->toBe('untrusted')
+        ->and($item['id'])->toBe($record['item_id'])
+        ->and($item['citation']['revision_id'])->toBe($record['revision_id']);
 });
 
 it('leaves a task record that waits for review unusable as evidence', function (): void {
