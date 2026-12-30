@@ -132,7 +132,7 @@ export function ValueAgentResponses({
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {[...rows].reverse().map((entry) => (
+                            {rows.toReversed().map((entry) => (
                                 <TableRow key={entry.day}>
                                     <TableCell>
                                         {formatDay(entry.day)}
