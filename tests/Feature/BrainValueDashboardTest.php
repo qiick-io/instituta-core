@@ -488,6 +488,9 @@ it('bounds each deferred lesson read while checking live origins and approval ca
     $evidence = LessonEvidenceFixture::create($source, 'tasks/evidence.md');
     $caseEvidence = LessonEvidenceFixture::create($source, 'tasks/case-evidence.md');
     $origin = LessonEvidenceFixture::create($source, 'tasks/origin.md');
+    $callScope = ['company_id' => $this->company->id, 'product_id' => $this->product->id, 'activity_type' => 'coding'];
+    valueCalls([...$callScope, 'calls' => 33, 'tasks' => 33]);
+    valueCalls([...$callScope, 'day' => '2026-12-15', 'calls' => 24, 'tasks' => 24]);
     foreach (range(1, 18) as $position) {
         $isSealed = $position <= 6;
         $hasOrigin = $position > 6 && $position <= 12;
@@ -527,7 +530,9 @@ it('bounds each deferred lesson read while checking live origins and approval ca
         expect($lessonQueries)->toBeLessThanOrEqual(30);
 
         $lessonQueries = 0;
-        $page->reloadOnly('lessonImpact', fn (Assert $partial) => $partial->has('lessonImpact.lessons', $count));
+        $page->reloadOnly('lessonImpact', fn (Assert $partial) => $partial->has('lessonImpact.lessons', $count)
+            ->where('lessonImpact.current.repeat_errors.tasks', 33)
+            ->where('lessonImpact.previous.repeat_errors.tasks', 24));
         expect($lessonQueries)->toBeLessThanOrEqual(30);
     };
 
