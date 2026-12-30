@@ -49,6 +49,6 @@ class InstitutaIdentityTool extends Tool
 
     public function handle(): ResponseFactory
     {
-        return Response::structured($this->brain->identity());
+        return Response::structured($this->brain->identity($this->name()));
     }
 }

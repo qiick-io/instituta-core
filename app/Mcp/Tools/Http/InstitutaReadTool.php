@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Mcp\Tools\Http;
 
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Mcp\Concerns\ReadsRequestedSectionsTrait;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\Product;
-use App\Services\VaultSnapshotService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -47,7 +47,8 @@ class InstitutaReadTool extends Tool
             'sections' => $sectionList['sections']->required(false),
             'format' => $schema->string()->enum(['markdown'])->description('Return Markdown as the only section text format for a whole item, one section or a batch.'),
             'view' => $schema->string()->enum(['outline'])->description('With id, list headings, anchors and reading cost without section text.'),
-            'product_id' => $schema->string()->format('uuid')->description('Product for policy authority in an exact read. Defaults to the product that opened the session.')->nullable(),
+            'product_id' => $schema->string()->format('uuid')->description('Product for policy authority in an exact read. Defaults to the session product or the credential’s product.')->nullable(),
+            'all_products' => $schema->boolean()->description(HttpBrainContext::ALL_PRODUCTS_DESCRIPTION),
         ];
     }
 
@@ -120,17 +121,14 @@ class InstitutaReadTool extends Tool
         $anchor = $request->get('anchor');
         $format = $request->get('format');
         $view = $request->get('view');
-        $productId = $request->get('product_id');
         $hasBatch = array_key_exists('sections', $request->all());
         if ($format !== null && $format !== 'markdown') {
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('format must be markdown.'));
         }
-        if ($productId !== null && ! is_string($productId)) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a string.'));
-        }
 
         if ($view !== null) {
-            if ($view !== 'outline' || ! is_string($reference) || trim($reference) === '' || $anchor !== null || $hasBatch || $format !== null || $productId !== null) {
+            if ($view !== 'outline' || ! is_string($reference) || trim($reference) === '' || $anchor !== null || $hasBatch || $format !== null
+                || $request->get('product_id') !== null || array_key_exists('all_products', $request->all())) {
                 return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Use view: outline with an item id and optional session or as_of.'));
             }
 
@@ -172,8 +170,10 @@ class InstitutaReadTool extends Tool
             ];
         }
 
-        return $this->brain->readSnapshot($request, static function ($snapshot) use ($contract, $perimeter, $read, $productId): array {
-            $selectedProduct = $contract->productForSelector($perimeter, $productId ?? VaultSnapshotService::contextDefaults()?->productId);
+        return $this->brain->readSnapshot($request, function ($snapshot) use ($contract, $perimeter, $read, $request): array {
+            $productId = $this->brain->sessionProductSelector($request)
+                ?? ($perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null);
+            $selectedProduct = $contract->productForSelector($perimeter, $productId);
             $payload = $read($snapshot, $selectedProduct);
 
             return $selectedProduct === null ? $payload : [...$payload, 'product_id' => $selectedProduct->id];
