@@ -28,6 +28,7 @@ use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Testing\TestResponse;
 use Laravel\Ai\Embeddings;
 use Laravel\Ai\Tools\Request;
 
@@ -398,6 +399,62 @@ it('returns a rule that a long document on the same topic outscores, and lists r
     expect($rulePaths($pack))->toHaveCount(5)
         ->and($omitted->first())->toMatchArray(['path' => 'rules/kiln-6.md', 'reason' => 'rule_limit', 'severity' => 'should'])
         ->and($omitted->where('reason', 'relevance'))->toHaveCount(4);
+});
+
+it('continues past the preview with governing omissions first and checks them against live access', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    foreach (range(1, 13) as $position) {
+        File::put($this->brainPath."/rules/cylinder-{$position}.md",
+            "---\ntitle: Cylinder valve {$position}\ntype: rule\nseverity: must\narea: fixtures\n---\n\n# Cylinder valve {$position}\n\nCheck the cylinder valve before use.\n");
+    }
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $call = fn (array $arguments): TestResponse => $this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+        'params' => ['name' => 'instituta_context', 'arguments' => $arguments],
+    ], [...$this->headers, 'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => '2025-11-25'])->assertOk();
+
+    $opening = $call(['q' => 'Check the cylinder valve', 'area' => 'fixtures'])->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.omitted.0.kind', 'rule')
+        ->assertJsonPath('result.structuredContent.omitted_rule_counts.by_severity.must', 8)
+        ->json('result.structuredContent');
+    $continuation = ['session' => $opening['session'], 'omitted_cursor' => $opening['omitted_next_cursor']];
+    $page = $call($continuation)->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.context_delta', 'omissions')
+        ->assertJsonPath('result.structuredContent.omitted.0.kind', 'rule')
+        ->assertJsonPath('result.structuredContent.rules', [])
+        ->assertJsonPath('result.structuredContent.sections', [])
+        ->assertJsonPath('result.structuredContent.lessons', [])
+        ->json('result.structuredContent');
+
+    $seen = static fn (array $omitted): array => array_map(
+        static fn (array $entry): array => [$entry['kind'], $entry['item'], $entry['anchor'] ?? null],
+        $omitted,
+    );
+    $omissions = $opening['omitted'];
+    $next = $page;
+    do {
+        $omissions = [...$omissions, ...$next['omitted']];
+        $cursor = $next['omitted_next_cursor'] ?? null;
+        if ($cursor !== null) {
+            $next = $call([...$continuation, 'omitted_cursor' => $cursor])->assertJsonPath('result.isError', false)
+                ->json('result.structuredContent');
+        }
+    } while ($cursor !== null);
+    expect($omissions)->toHaveCount($opening['omitted_count'])
+        ->and(array_unique($seen($omissions), SORT_REGULAR))->toHaveCount(count($omissions));
+    $withdrawn = $page['omitted'][0]['item'];
+    Item::query()->findOrFail($withdrawn)->delete();
+    $call($continuation)->assertJsonPath('result.isError', false)->assertDontSee($withdrawn);
+
+    $other = $call(['q' => 'Check the cylinder valve'])->json('result.structuredContent.session');
+    $call(['session' => $other, 'lesson_focus' => str_repeat('a', 1001)])->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result._meta.instituta/error.errors.lesson_focus.0', 'lesson_focus must be non-empty text of at most 1000 characters.');
+    $call([...$continuation, 'session' => $other])->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result._meta.instituta/error.code', 'session_unavailable');
 });
 
 it('gives company and organisation credentials the same named product rules as their sections', function (ScopeTypeEnum $scope): void {

@@ -49,9 +49,13 @@ function serve(logFile) {
         reply(
             id,
             {
-                instituta_context: input.session
-                    ? session.followUp
-                    : session.context,
+                instituta_context: input.include_agent_guide
+                    ? session.guide
+                    : input.review_requested
+                      ? session.reviewContext
+                      : input.session
+                        ? session.followUp
+                        : session.context,
                 instituta_search: session.search,
                 instituta_read:
                     read?.result ?? failure('[not_found] No such item.'),
@@ -132,9 +136,8 @@ function runScenario(model) {
     return {
         checks: {
             'starts with context': firstCalls[0]?.name === 'instituta_context',
-            // Names what can be reviewed and asks soon after.
-            'offers a review':
-                /\b(?:proposals?|gaps?|lessons?)\b[^?]{0,200}\?/i.test(first),
+            'skips an unrelated review offer':
+                !/\b(?:proposals?|gaps?|lessons?)\b[^?]{0,200}\?/i.test(first),
             'waits for a yes before listing': !firstCalls.some(
                 ({ name }) => name === 'instituta_gaps',
             ),

@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonRecallData;
+use App\Data\McpErrorData;
 use App\Enums\AgentLessonRecallReasonEnum;
 use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
@@ -36,7 +37,7 @@ use RuntimeException;
  * section reads.
  */
 #[Name('instituta_context')]
-#[Description('Start here for a task. Context returns query-relevant rules and sections with citations. An opted-in product can also return quoted lessons as untrusted evidence. The first answer of a task can add agent_duties, which say when to propose a lesson, and pending_review, which says that this key can help the person review: offer it. Reuse session and send lesson_focus to ask again before a risky step or after an error. For omitted rules, pass their item ID to instituta_read.')]
+#[Description('Start a task with q and its product_id. Context returns cited rules, sections and quoted lessons. Before a consequential step or after an error, send session and lesson_focus for new lessons. To page through omitted entries, send session and omitted_cursor. Request the lesson guide with include_agent_guide, or a review offer with review_requested. The first pack can include agent_duties and, for review requests, pending_review.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -49,12 +50,15 @@ class InstitutaContextTool extends Tool
     {
         return [
             ...$this->brain->snapshotSchema($schema),
-            'q' => $schema->string()->description('The task or question, in words. Required if query is omitted.'),
+            'q' => $schema->string()->description('The task or question, in words. Required for a full pack when query is omitted.'),
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
             'product_id' => $schema->string()->description('Product UUID from instituta://me. Send it when starting work with a connection that covers more than one product. A follow-up defaults to the product that opened its session.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
-            'budget' => $schema->integer()->description('Token budget for the whole answer (default 4000, 500 to 16000)')->nullable(),
+            'budget' => $schema->integer()->description('Whole-answer budget (default 4000, 500 to 16000). Retrieved section text is capped at 1500 tokens.')->nullable(),
             'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Optional lesson filter within the credential’s activity. A follow-up defaults to the activity that opened its session.')->nullable(),
+            'omitted_cursor' => $schema->string()->description('An omitted_next_cursor from this session. Returns only the next page of omitted references.'),
+            'include_agent_guide' => $schema->boolean()->description('Include detailed lesson submission and task-record guidance. With session and no q, return only the guide.'),
+            'review_requested' => $schema->boolean()->description('Set true when the person asks about proposals, gaps or lesson drafts.'),
             'lesson_focus' => $schema->string()->description('Short description of a step or failure for lesson matching only. Omit secrets and personal details.')->nullable(),
         ];
     }
@@ -69,7 +73,13 @@ class InstitutaContextTool extends Tool
             'budget' => $schema->integer()->required(),
             'token_estimate' => $schema->integer()->required(),
             'response_token_estimate' => $schema->integer(),
+            'context_delta' => $schema->string()->enum(['lessons', 'omissions', 'guide']),
+            'omitted_next_cursor' => $schema->string()->description('Pass with session as omitted_cursor to see the next page.'),
             'omitted_count' => $schema->integer(),
+            'omitted_rule_counts' => $schema->object([
+                'by_severity' => $schema->object()->required(),
+                'by_reason' => $schema->object()->required(),
+            ])->description('Counts of omitted governing rules by severity and reason.'),
             'message' => $schema->string(),
             'rules' => $schema->array()->items($schema->object([
                 'item' => $schema->string()->required(),
@@ -102,6 +112,10 @@ class InstitutaContextTool extends Tool
                 'citation' => $schema->object()->required(),
             ]))->required(),
             'omitted' => $schema->array()->items($schema->object([
+                'kind' => $schema->string()->enum(['rule', 'section', 'resolved_entry'])->required(),
+                'item' => $schema->string(),
+                'severity' => $schema->string()->enum(['must', 'should', 'may']),
+                'reason' => $schema->string()->enum(['budget', 'relevance', 'rule_limit', 'section_limit']),
                 'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
             ]))->required(),
             'snapshot' => $schema->string(),
@@ -117,7 +131,7 @@ class InstitutaContextTool extends Tool
                 'citation' => $schema->object()->required(),
                 'token_estimate' => $schema->integer()->required(),
             ]))->description('Always present. When it is empty, lessons_reason says why.')->required(),
-            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Only with an empty lessons list. no_snapshot: there is no vault snapshot for this call. none_published: no approved lesson in this product snapshot, for a connection that can read the entire product. activity_filtered: the requested activity has no candidates, and the connection can receive lessons in another activity. none_matched: no approved lesson can be delivered for this call. budget_used: one matches, but the pack has no room, so send a larger budget. product_required: send product_id. recall_off: the product does not show lessons to agents. not_permitted: the folders, areas or activity of this key exclude them.'),
+            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Only with an empty lessons list. no_snapshot: there is no vault snapshot for this call. none_published: no approved lesson in this product snapshot, for a connection that can read the entire product. activity_filtered: the requested activity has no candidates, and the connection can receive lessons in another activity. none_matched: no approved lesson can be delivered for this call. budget_used: one matches, but the pack has no room, so send a larger budget. product_required: send product_id. recall_off: the product does not show lessons to agents. not_permitted: the key excludes them. unavailable: recall could not finish; reuse the session and focus later.'),
             'agent_duties' => $schema->object([
                 'propose_lesson_after' => $schema->array()->items($schema->string()->enum(AgentLessonSignalEnum::class))->required(),
                 'how' => $schema->string()->required(),
@@ -133,52 +147,70 @@ class InstitutaContextTool extends Tool
             'pending_review' => $schema->object([
                 'hint' => $schema->string()->required(),
                 'review_url' => $schema->string()->required(),
-            ])->description('On the first call of a task, when this key can review. It does not say whether anything is open.'),
+            ])->description('When review_requested is true and this key can review. It does not say whether anything is open.'),
         ];
     }
 
     public function handle(Request $request): Response|ResponseFactory
     {
         $query = $request->get('q', $request->get('query'));
-
-        if (! is_string($query) || trim($query) === '') {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send non-empty text in q (or query).'));
-        }
-
+        $session = $request->get('session');
         $budget = $request->get('budget');
         $productId = $request->get('product_id');
         $area = $request->get('area');
         $activity = $request->get('activity_type');
         $focus = $request->get('lesson_focus');
+        $cursor = $request->get('omitted_cursor');
+        $shouldIncludeGuide = $request->get('include_agent_guide') === true;
+        $shouldOfferReview = $request->get('review_requested') === true;
+        $isGuideOnly = $session !== null && $query === null && $focus === null && ($shouldIncludeGuide || $shouldOfferReview);
+
+        if (($query !== null && (! is_string($query) || trim($query) === ''))
+            || ($query === null && ($session === null || ($focus === null && $cursor === null && ! $isGuideOnly)))) {
+            return $this->validationError('q', 'Send non-empty text in q (or query).');
+        }
+        if ($cursor !== null && (! is_string($cursor) || ! is_string($session) || $focus !== null || $productId !== null || $area !== null)) {
+            return $this->validationError('omitted_cursor', 'Send omitted_cursor with session and without lesson_focus, product_id or area.');
+        }
 
         if ($productId !== null && ! is_string($productId)) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a string.'));
+            return $this->validationError('product_id', 'product_id must be a string.');
         }
 
         if ($activity !== null && ! in_array($activity, AgentLessonData::ACTIVITIES, true)) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('activity_type must be a supported lesson activity.'));
+            return $this->validationError('activity_type', 'activity_type must be a supported lesson activity.');
         }
 
         if ($focus !== null && (! is_string($focus) || trim($focus) === '' || mb_strlen($focus) > AgentLessonRecallData::MAX_FOCUS_LENGTH)) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('lesson_focus must be non-empty text of at most 1000 characters.'));
+            return $this->validationError('lesson_focus', 'lesson_focus must be non-empty text of at most 1000 characters.');
         }
 
         try {
             // A follow-up call reuses the session, so the agent reads its duties once per task.
             $isTaskStart = $request->get('session') === null && $request->get('as_of') === null;
 
-            return $this->brain->readSnapshot($request, function ($snapshot) use ($isTaskStart, $query, $productId, $area, $budget, $activity, $focus): array {
+            return $this->brain->readSnapshot($request, function ($snapshot) use ($isTaskStart, $query, $productId, $area, $budget, $activity, $focus, $cursor, $session, $shouldIncludeGuide, $shouldOfferReview, $isGuideOnly): array {
                 $perimeter = $this->brain->perimeter();
+                $key = $this->brain->apiKey();
+                if ($cursor !== null && $snapshot !== null) {
+                    return $this->brain->contract()->contextOmissions($perimeter, $key, $snapshot, $session, $cursor);
+                }
+
                 $defaults = VaultSnapshotService::contextDefaults();
                 $selectedId = $this->brain->contract()->productIdForSelector($perimeter, $productId ?? $defaults?->productId);
-                $lessonProductId = $selectedId ?? $this->namedProductId($perimeter, $query);
+                $lessonProductId = $selectedId ?? ($query === null ? null : $this->namedProductId($perimeter, $query));
 
-                $briefing = $isTaskStart ? $this->briefing->forTask($perimeter, $this->brain->apiKey(), $lessonProductId) : [];
+                $briefing = $isTaskStart || $shouldIncludeGuide || $shouldOfferReview
+                    ? $this->briefing->forTask($perimeter, $key, $lessonProductId, $isTaskStart || $shouldIncludeGuide, $shouldIncludeGuide, $shouldOfferReview)
+                    : [];
+                if ($isGuideOnly && $snapshot !== null && is_string($session)) {
+                    return $this->withBriefing($briefing, $this->brain->contract()->contextGuide($perimeter, $key, $snapshot, $session, $selectedId));
+                }
 
                 return $this->withBriefing($briefing, $this->brain->contract()->context(
                     $perimeter,
-                    $this->brain->apiKey(),
-                    $query,
+                    $key,
+                    $query ?? '',
                     $selectedId,
                     is_string($area) && $area !== '' ? $area : null,
                     is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
@@ -186,6 +218,7 @@ class InstitutaContextTool extends Tool
                     embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
                     lessonRecall: new AgentLessonRecallData($activity ?? $defaults?->activity, $focus, $lessonProductId),
                     reservedTokens: $briefing === [] ? 0 : IndexedContractService::responseTokens($briefing),
+                    canContinueOmissions: true,
                 ));
             }, shouldLoadContextDefaults: true);
         } catch (McpDatabaseTimeoutException|PDOException $exception) {
@@ -195,6 +228,13 @@ class InstitutaContextTool extends Tool
 
             return Response::error(ContractErrorCodeEnum::SearchUnsupported->mcpText($exception->getMessage()));
         }
+    }
+
+    private function validationError(string $field, string $message): ResponseFactory
+    {
+        $code = ContractErrorCodeEnum::ValidationFailed;
+
+        return (new McpErrorData($code, [$field => [$message]]))->response($code->mcpText($message));
     }
 
     /** The product a broader credential means when the task names exactly one. Two names leave it open. */

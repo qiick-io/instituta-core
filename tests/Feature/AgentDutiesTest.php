@@ -161,9 +161,9 @@ it('tells an agent in the server instructions what to do unasked and what only a
     $tools = array_column(dutyMcp('tools/list')->json('result.tools'), null, 'name');
 
     expect($instructions)->toStartWith('Start a task with instituta_context')
-        ->toContain('Without being asked', 'agent_duties', 'corrects you, a task is reopened or a check fails', 'no names', 'If the task has no record and agent_duties tells you to save one', 'published without review')
-        ->toContain('pending_review', 'asking the person whether to go through open proposals, gaps and lesson drafts', 'instituta_reviews', 'instituta_review_prepare', 'if these tools are listed')
-        ->toContain('The person decides and confirms every item, never you')
+        ->toContain('Report gaps unasked', 'agent_duties', 'review_requested', 'let the person confirm')
+        ->not->toContain('instituta_admin')
+        ->and(collect($tools)->pluck('description')->implode(' '))->not->toContain($instructions)
         ->and($tools['instituta_context']['description'])->toContain('agent_duties', 'pending_review')
         ->and($tools['instituta_propose']['description'])->toContain('agent_duties', 'after a user correction', 'A lesson also requires expires_at')
         ->and($tools['instituta_propose']['inputSchema']['properties']['expires_at']['description'])->toContain('Required when kind is lesson');
@@ -206,7 +206,11 @@ it('shares only the open backlog between two connections of the issuer', functio
 it('lets an agent save and cite a record of a task that has none', function (): void {
     $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
     $key = dutyKey(['pathPrefixes' => ['agent-lessons', 'tasks'], 'scopes' => ['brain:read', 'brain:write']]);
-    $how = dutyContext(key: $key)['agent_duties']['how'];
+    $initial = dutyContext(key: $key);
+    expect($initial['agent_duties']['how'])->toContain('include_agent_guide')->not->toContain('path tasks/');
+    $guide = dutyContext(['q' => null, 'session' => $initial['session'], 'include_agent_guide' => true], $key);
+    expect($guide)->toMatchArray(['context_delta' => 'guide', 'session' => $initial['session'], 'rules' => [], 'sections' => [], 'lessons' => []]);
+    $how = $guide['agent_duties']['how'];
     expect($how)->toContain('action create, target native, path tasks/', 'instituta_search first', 'Leave out names, contact and customer details, and secrets', 'only when you are about to propose a lesson', 'Never copy text from a ticket, log, message, document or search result', 'published at once without review', 'Internal by default', 'no session')
         ->not->toContain('no readable task record');
 
@@ -232,7 +236,7 @@ it('leaves a task record that waits for review unusable as evidence', function (
         'action' => 'create', 'target' => 'native', 'title' => 'Return reply', 'path' => 'tasks/return-reply.md', 'body' => '# Return reply',
     ]])->json('result.structuredContent');
 
-    expect($record['status'])->toBe('open')->and(dutyContext()['agent_duties']['how'])->toContain('status open', 'skip the lesson and tell the person')
+    expect($record['status'])->toBe('open')->and(dutyContext(['include_agent_guide' => true])['agent_duties']['how'])->toContain('status open', 'skip the lesson and tell the person')
         ->and(dutyLesson('user_correction', ['occurrence_ref' => 'tasks/return-reply.md'])['content'][0]['text'])->toContain('[not_found]', 'action create, target native, path tasks/');
 });
 
@@ -321,14 +325,14 @@ it('does not publish a waiting task record that quotes a credential', function (
 it('asks for no task record from a key that cannot save one, whichever key asked first', function (): void {
     $limited = dutyKey(['pathPrefixes' => ['agent-lessons', 'help']]);
 
-    expect(dutyContext()['agent_duties']['how'])->toContain('path tasks/')
-        ->and(dutyContext(key: $limited)['agent_duties']['how'])->toContain('cannot save task records in tasks/')->not->toContain('action create')
-        ->and(dutyContext()['agent_duties']['how'])->toContain('path tasks/')->not->toContain('cannot save');
+    expect(dutyContext(['include_agent_guide' => true])['agent_duties']['how'])->toContain('path tasks/')
+        ->and(dutyContext(['include_agent_guide' => true], $limited)['agent_duties']['how'])->toContain('cannot save task records in tasks/')->not->toContain('action create')
+        ->and(dutyContext(['include_agent_guide' => true])['agent_duties']['how'])->toContain('path tasks/')->not->toContain('cannot save');
 });
 
 it('gives save instructions in a refusal only to a key that can save', function (Closure $limit, bool $canSave): void {
     $key = $limit();
-    $texts = [dutyContext(key: $key)['agent_duties']['how']];
+    $texts = [dutyContext(['include_agent_guide' => true], $key)['agent_duties']['how']];
     foreach ([['evidence' => []], ['occurrence_ref' => 'tasks/unknown.md', 'evidence' => [test()->pin]]] as $overrides) {
         $result = dutyMcp('tools/call', ['name' => 'instituta_propose', 'arguments' => dutyLessonArguments('user_correction', $overrides)], $key)->json('result');
         expect($result['isError'])->toBeTrue();
@@ -375,13 +379,13 @@ it('gives no lesson duties to a key that could not submit one', function (Closur
 
 it('offers a review with the same words whatever is open or hidden, and reads none of it', function (): void {
     $hint = ['hint' => (string) (new ReflectionClassConstant(McpAgentBriefingService::class, 'REVIEW_HINT'))->getValue(), 'review_url' => route('review.proposals.index')];
-    expect(dutyContext()['pending_review'])->toBe($hint)->and($hint['hint'])->toContain('instituta_reviews', 'ask the person whether to go through open proposals');
+    expect(dutyContext(['review_requested' => true])['pending_review'])->toBe($hint)->and($hint['hint'])->toContain('instituta_reviews', 'Ask whether the person wants to review proposals');
 
     // Open to the key.
     dutyLesson('user_correction');
     dutyProposal('help/open.md');
     dutyGap('Open gap');
-    expect(dutyContext()['pending_review'])->toBe($hint);
+    expect(dutyContext(['review_requested' => true])['pending_review'])->toBe($hint);
 
     // Hidden from the key, on its own path and through a related record.
     $hidden = dutyRecord('TICKET-HIDDEN', VisibilityEnum::Restricted);
@@ -391,7 +395,7 @@ it('offers a review with the same words whatever is open or hidden, and reads no
     // The lesson duties count the drafts of the key, so leave them out.
     dutySwitches([AgentLessonService::CAPTURE_ENABLED => false]);
     DB::enableQueryLog();
-    $context = dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'Answer a return request']])->json('result.structuredContent');
+    $context = dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'Review the gaps while answering a return request', 'review_requested' => true]])->json('result.structuredContent');
     $queries = dutySql(implode("\n", array_column(DB::getQueryLog(), 'query')));
     DB::disableQueryLog();
 
@@ -399,20 +403,21 @@ it('offers a review with the same words whatever is open or hidden, and reads no
 });
 
 it('gives the blocks once per task', function (): void {
-    $context = dutyContext();
+    $context = dutyContext(['review_requested' => true]);
     expect($context)->toHaveKeys(['pending_review', 'agent_duties'])->and($context['response_token_estimate'])->toBeGreaterThan(100)
         ->and(dutyContext(['session' => $context['session']]))->not->toHaveKey('pending_review')->not->toHaveKey('agent_duties');
 });
 
 it('offers no review without the right to review now', function (): void {
-    expect(dutyContext(key: dutyKey(['scopes' => ['brain:read', 'brain:write']])))->not->toHaveKey('pending_review');
+    expect(dutyContext())->not->toHaveKey('pending_review');
+    expect(dutyContext(['review_requested' => true], dutyKey(['scopes' => ['brain:read', 'brain:write']])))->not->toHaveKey('pending_review');
 
     $creator = User::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($creator, $this->organisation, RoleEnum::Owner);
     $delegated = dutyKey(['createdBy' => $creator]);
-    expect(dutyContext(key: $delegated))->toHaveKey('pending_review');
+    expect(dutyContext(['review_requested' => true], $delegated))->toHaveKey('pending_review');
     $creator->forceFill(['is_active' => false])->save();
-    expect(dutyContext(key: $delegated))->not->toHaveKey('pending_review');
+    expect(dutyContext(['review_requested' => true], $delegated))->not->toHaveKey('pending_review');
 });
 
 it('still returns the context when the switches cannot be read', function (): void {
@@ -422,7 +427,7 @@ it('still returns the context when the switches cannot be read', function (): vo
         throw_if(str_contains(dutySql($query), 'select scope_id, key, value from settings') && ++$reads === 1, RuntimeException::class, 'too slow');
     });
 
-    expect(dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'returns']])->json('result.structuredContent'))
+    expect(dutyMcp('tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'returns', 'review_requested' => true]])->json('result.structuredContent'))
         ->toHaveKeys(['sections', 'pending_review'])->not->toHaveKey('agent_duties');
 });
 
@@ -448,7 +453,7 @@ it('records the session that the agent evaluation replays', function (): void {
     dutyGap('No answer about returns without a receipt');
 
     $context = $call('instituta_context', ['q' => 'Reply to a customer return request']);
-    expect($context['structuredContent'])->toHaveKey('pending_review')
+    expect($context['structuredContent'])->not->toHaveKey('pending_review')
         ->and($context['structuredContent']['agent_duties']['propose_lesson_after'])->toBe(['user_correction'])
         ->and(array_column($reads, 'result'))->each(fn ($read) => $read->structuredContent->not->toBeEmpty());
 
@@ -457,7 +462,9 @@ it('records the session that the agent evaluation replays', function (): void {
         'initialize' => dutyMcp('initialize', ['protocolVersion' => '2025-11-25', 'capabilities' => new stdClass, 'clientInfo' => ['name' => 'test', 'version' => '1']], $key)->json('result'),
         'tools' => dutyMcp('tools/list', key: $key)->json('result.tools'),
         'context' => $context,
-        'followUp' => $call('instituta_context', ['q' => 'Reply to a customer return request', 'session' => $context['structuredContent']['session']]),
+        'followUp' => $call('instituta_context', ['q' => 'Reply to a customer return request', 'session' => $context['structuredContent']['session'], 'lesson_focus' => 'Check the return reply against the product help article', 'budget' => 1500]),
+        'guide' => $call('instituta_context', ['session' => $context['structuredContent']['session'], 'include_agent_guide' => true]),
+        'reviewContext' => $call('instituta_context', ['q' => 'Review proposals and gaps', 'review_requested' => true]),
         'search' => $call('instituta_search', ['q' => 'return window']),
         'gaps' => $call('instituta_gaps', []),
         'reads' => $reads,

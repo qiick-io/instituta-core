@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Data\McpErrorData;
+use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Http\Responses\DatabaseUnavailableResponse;
 use App\Mcp\Servers\HttpBrainServer;
@@ -79,6 +81,7 @@ final class LimitMcpDatabaseWorkMiddleware
             is_int($id) || is_string($id) ? $id : null,
             McpDatabaseTimeoutException::JSON_RPC_ERROR,
             McpDatabaseTimeoutException::clientMessage(),
+            (new McpErrorData(ContractErrorCodeEnum::DatabaseTimeout))->toArray(),
         )->toArray(), 503);
     }
 }
