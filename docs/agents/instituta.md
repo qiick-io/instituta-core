@@ -22,11 +22,11 @@ These checks live in the owning repo. Agents should read this section before add
 
 ### Browser write routes
 
-Every authenticated `POST`, `PUT`, `PATCH` or `DELETE` on the `web` stack must either use identity confirmation (or recent proof) middleware or be listed explicitly in `tests/Feature/Auth/IdentityConfirmationTest.php`. Protected route names belong in `StepUpActionService::PROTECTED`; deliberate exceptions belong in the `UNCONFIRMED_BROWSER_WRITES` constant in the same file. The classification test compares the live route table to those lists and fails CI when a new write route is missing.
+`tests/Feature/Auth/IdentityConfirmationTest.php` runs two CI checks. The classification test collects every named, authenticated `POST`, `PUT`, `PATCH` or `DELETE` on the `web` stack except redirect handlers. Each name must appear in `StepUpActionService::PROTECTED` or in the `UNCONFIRMED_BROWSER_WRITES` constant for deliberate exceptions. A second test asserts middleware separately: routes in `PROTECTED` carry identity confirmation; routes in `StepUpActionService::RECENT` carry recent proof. Add new write routes to `PROTECTED`, `RECENT`, or `UNCONFIRMED_BROWSER_WRITES` in the same pull request that registers the route.
 
 ### Additive migration timestamps
 
-Before committing a new file under `database/migrations/`, list filenames on `origin/develop` and choose a timestamp prefix that nobody else has used that day. Duplicate prefixes make merges ambiguous and can break migration order.
+Before naming a new file under `database/migrations/`, list filenames on `origin/develop` and pick an ordering prefix that sorts where you intend. Duplicate prefixes already exist on `develop`; CI does not reject the prefix by itself. This is a manual merge-order precaution, not an automated gate.
 
 ### Retired Settings keys
 
@@ -38,7 +38,7 @@ Passport token tables use `CHAR(80)` primary keys. In PostgreSQL CI, fixture IDs
 
 ### MySQL revision search index
 
-`RevisionSearchIndexService` assumes a MySQL lock wait timeout (error 1205) rolls back the whole transaction when `@@GLOBAL.innodb_rollback_on_timeout` is `1` (the MySQL default). CI runs a second MySQL instance with that option enabled (`.github/workflows/ci.yml`). Self-hosted and production MySQL should keep it on so concurrent vault indexing does not autocommit after a timeout.
+`RevisionSearchIndexService` reads `@@GLOBAL.innodb_rollback_on_timeout` at runtime and treats a lock wait timeout (error 1205) differently when the flag is on (whole transaction rolled back) versus off (statement rolled back only). MySQL 8.4 defaults the variable to `OFF`. CI starts a second MySQL instance with it enabled to exercise whole-transaction rollback (`.github/workflows/ci.yml`). Do not document a required production value; behaviour follows whatever the server exposes.
 
 ### Source sync failure reports
 
