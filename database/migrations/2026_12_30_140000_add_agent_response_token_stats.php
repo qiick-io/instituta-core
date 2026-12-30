@@ -63,6 +63,14 @@ return new class extends Migration
 
     public function down(): void
     {
-        // Earlier releases ignore the added measurements. Retain the history on rollback.
+        // A full schema rollback removes the table before its parent tables. Retained
+        // call measurements can rebuild the daily totals when the migration runs again.
+        Schema::dropIfExists('brain_response_days');
+        Schema::whenTableHasIndex('contract_calls', 'contract_calls_response_pending', function (Blueprint $table): void {
+            $table->dropIndex('contract_calls_response_pending');
+        });
+        Schema::whenTableHasColumn('contract_calls', 'response_repeated_items', function (Blueprint $table): void {
+            $table->dropColumn('response_repeated_items');
+        });
     }
 };

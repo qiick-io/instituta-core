@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\ContractCall;
 use App\Models\Source;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -57,11 +58,14 @@ it('keeps the migration history folded apart from in-place upgrades', function (
 });
 
 it('can reapply the response statistics migration after a rollback', function (): void {
+    $call = ContractCall::factory()->create(['response_token_estimate' => 42, 'response_repeated_items' => 0]);
     $migration = require database_path('migrations/2026_12_30_140000_add_agent_response_token_stats.php');
     $migration->down();
     $migration->up();
 
-    expect(Schema::hasColumn('contract_calls', 'response_token_estimate'))->toBeTrue()
+    $retained = $call->fresh();
+    expect((int) $retained->getAttribute('response_token_estimate'))->toBe(42)
+        ->and($retained->getAttribute('response_repeated_items'))->toBeNull()
         ->and(Schema::hasIndex('contract_calls', 'contract_calls_response_pending'))->toBeTrue()
         ->and(Schema::hasIndex('brain_response_days', ['product_id', 'day']))->toBeTrue();
 });
