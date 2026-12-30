@@ -11,6 +11,7 @@ use App\Exceptions\McpDatabaseTimeoutException;
 use App\Models\AgentLesson;
 use App\Services\AgentLessonService;
 use App\Services\BrainUsageTotalsService;
+use App\Services\Mcp\McpReadResponseService;
 use Illuminate\Support\Facades\DB;
 use PDOException;
 
@@ -22,6 +23,8 @@ final class RecordAgentLessonDeliveryAction
     public function execute(AgentLesson $lesson, string $session, ?PerimeterData $reader = null): bool
     {
         try {
+            McpReadResponseService::active()?->beginLessonDelivery();
+
             return DB::transaction(function () use ($lesson, $session, $reader): bool {
                 $this->totals->shareOrganisation($lesson->organisation_id);
                 // An ending holds this lock exclusively. Check it here, or a waiting request delivers a closed lesson.

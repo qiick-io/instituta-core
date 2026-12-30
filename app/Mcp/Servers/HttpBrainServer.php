@@ -46,6 +46,7 @@ use App\Mcp\Tools\Http\InstitutaSourceUpdateTool;
 use App\Mcp\Tools\Http\InstitutaStatsTool;
 use App\Mcp\Tools\Http\InstitutaStructureUpdateTool;
 use App\Services\Mcp\McpAdminAccessService;
+use App\Services\Mcp\McpReadResponseService;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
@@ -151,7 +152,11 @@ class HttpBrainServer extends Server
                 }
 
                 try {
-                    return app()->call(Closure::fromCallable($handle));
+                    $call = fn (): mixed => app()->call(Closure::fromCallable($handle));
+
+                    return $handler instanceof Tool && ($handler->annotations()['readOnlyHint'] ?? false)
+                        ? (new McpReadResponseService)->measure($call)
+                        : $call();
                 } catch (Throwable $exception) {
                     $message = self::databaseErrorMessage($exception);
 
@@ -264,6 +269,17 @@ class HttpBrainServer extends Server
     protected function send(JsonRpcResponse $response, ServerContext $context, ?JsonRpcRequest $request = null): void
     {
         $result = $response->content['result'] ?? null;
+        if (is_array($result) && in_array($request?->method, ['tools/list', 'server/discover'], true)) {
+            foreach ($result['tools'] ?? [] as $index => $tool) {
+                if (($tool['annotations']['readOnlyHint'] ?? false) === true && isset($tool['outputSchema'])) {
+                    $result['tools'][$index]['outputSchema']['properties'][McpReadResponseService::ESTIMATE] = [
+                        'type' => 'integer',
+                        'description' => 'Estimated tokens sent to the agent in the structured answer.',
+                    ];
+                }
+            }
+            $response->content['result'] = $result;
+        }
         if (is_array($result) && ($result['isError'] ?? false) === true && ! isset($result['_meta'][McpErrorData::META_KEY])) {
             $message = $result['content'][0]['text'] ?? '';
             $code = is_string($message) && preg_match('/^\[([a-z_]+)\]/', $message, $matches) === 1

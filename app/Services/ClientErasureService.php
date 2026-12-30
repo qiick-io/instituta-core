@@ -236,8 +236,18 @@ final class ClientErasureService
      */
     private function eraseUsage(string $organisationId, string $companyId, array $productIds): void
     {
-        ContractCall::query()->whereIn('target_product_id', $productIds)->update(['target_product_id' => null, 'client_type' => null]);
+        ContractCall::query()->whereIn('target_product_id', $productIds)->update([
+            'target_product_id' => null,
+            'client_type' => null,
+            'response_token_estimate' => null,
+            'response_omitted_count' => null,
+            'response_has_session' => null,
+            'response_repeated_items' => null,
+            'response_release' => null,
+            'response_visibility' => null,
+        ]);
         DB::table('brain_call_days')->where('company_id', $companyId)->orWhereIn('product_id', $productIds)->delete();
+        DB::table('brain_response_days')->where('company_id', $companyId)->orWhereIn('product_id', $productIds)->delete();
         // The next rollup decides again without the erased calls.
         DB::table('brain_client_type_groups')->where('organisation_id', $organisationId)->delete();
     }

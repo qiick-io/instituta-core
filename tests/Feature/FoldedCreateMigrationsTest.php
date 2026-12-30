@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\ContractCall;
 use App\Models\Source;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -50,9 +51,24 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_30_080000_add_context_defaults_to_agent_sessions.php',
         '2026_12_30_090000_add_missing_gap_resolution_source_index.php',
         '2026_12_30_100000_add_preparation_to_review_decision_sets.php',
+        '2026_12_30_140000_add_agent_response_token_stats.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
+});
+
+it('can reapply the response statistics migration after a rollback', function (): void {
+    $call = ContractCall::factory()->create(['response_token_estimate' => 42, 'response_repeated_items' => 0]);
+    $migration = require database_path('migrations/2026_12_30_140000_add_agent_response_token_stats.php');
+    $migration->down();
+    $migration->up();
+
+    $retained = $call->fresh();
+    expect((int) $retained->getAttribute('response_token_estimate'))->toBe(42)
+        ->and($retained->getAttribute('response_repeated_items'))->toBeNull()
+        ->and(Schema::hasIndex('contract_calls', 'contract_calls_response_pending'))->toBeTrue()
+        ->and(Schema::hasIndex('brain_response_days', ['product_id', 'day']))->toBeTrue()
+        ->and(Schema::hasIndex('brain_response_days', ['organisation_id', 'release_label', 'day']))->toBeTrue();
 });
 
 it('creates folded columns on a fresh migrate', function (): void {

@@ -309,6 +309,11 @@ final class EvalAssessmentService
     /** @param array<string, mixed> $payload */
     private function refused(string $tool, array $payload): bool
     {
+        // A size estimate is response metadata. Unexpected fields still fail the empty-read contract.
+        if (is_int($payload['response_token_estimate'] ?? null)) {
+            unset($payload['response_token_estimate']);
+        }
+
         return match ($tool) {
             'search' => $payload['results'] === [],
             'context' => ($payload['sections'] ?? null) === [] && ($payload['omitted'] ?? null) === []

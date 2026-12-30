@@ -56,7 +56,15 @@ final class RecordContractReadAuditJob implements ShouldBeEncrypted, ShouldQueue
             $targetCompany = $call->target_product_id === null ? null
                 : DB::table('products')->where('id', $call->target_product_id)->value('company_id');
             if ($call->target_product_id !== null && ($targetCompany === null || $erasedClients->where('company_id', $targetCompany)->exists())) {
-                $call->forceFill(['target_product_id' => null, 'client_type' => null]);
+                $call->forceFill([
+                    'target_product_id' => null,
+                    'client_type' => null,
+                    'response_token_estimate' => null,
+                    'response_omitted_count' => null,
+                    'response_has_session' => null,
+                    'response_release' => null,
+                    'response_visibility' => null,
+                ]);
             }
 
             // Quota was committed alongside the job. A repeated delivery must not

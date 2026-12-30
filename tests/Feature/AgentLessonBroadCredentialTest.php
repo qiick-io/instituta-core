@@ -22,6 +22,7 @@ use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
@@ -298,8 +299,12 @@ it('gives a broader key the lessons of the product it selects or names, and of n
         ->and(broadTool($client, 'instituta_context', ['q' => 'Changing a shared query', 'product_id' => $this->gamma->id])['content'][0]['text'])->toContain('[validation_failed]');
 
     $read = fn (string $key, AgentLesson $lesson): array => broadTool($key, 'instituta_read', ['id' => $lesson->item_id, 'anchor' => AgentLessonService::ANCHOR]);
+    $hidden = $read($client, $gamma);
+    $missing = broadTool($client, 'instituta_read', ['id' => (string) Str::uuid(), 'anchor' => AgentLessonService::ANCHOR]);
     expect($read($this->wide, $alpha)['content'][0]['text'])->toContain($alpha->takeaway)
-        ->and($read($client, $gamma)['content'][0]['text'])->toBe('{"section":null}');
+        ->and($hidden['structuredContent'])->toMatchArray(['section' => null, 'response_token_estimate' => 4])
+        ->and($hidden['content'][0]['text'])->toBe($missing['content'][0]['text'])
+        ->and($hidden['structuredContent'])->toBe($missing['structuredContent']);
 
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => false], ScopeRef::of('product', $this->alpha->id, $this->organisation->id));
     expect($ids($this->wide, ['product_id' => $this->alpha->id]))->toBe([]);

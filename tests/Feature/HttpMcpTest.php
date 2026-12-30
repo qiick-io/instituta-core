@@ -53,6 +53,7 @@ use App\Services\QuotaEnforcementService;
 use App\Services\SourceSyncService;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
@@ -389,7 +390,8 @@ it('uses the credential product for exact reads without a session', function ():
     }
 
     $missing = $call(['id' => (string) Str::uuid7()])->json('result.structuredContent');
-    expect($missing)->toBe(['item' => null]);
+    expect(Arr::pull($missing, 'response_token_estimate'))->toBeInt()->toBeGreaterThan(0)
+        ->and($missing)->toBe(['item' => null]);
 
     foreach ([
         'instituta_read' => ['id' => $rule->id],
@@ -420,7 +422,9 @@ it('offers compact sections and resource views to tool-only clients', function (
     $resource = fn (string $uri): array => json_decode(mcpHttpCall($seed['plain'], 'resources/read', ['uri' => $uri])
         ->assertOk()->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
 
-    expect($call('instituta_identity', [])->json('result.structuredContent'))->toBe($resource('instituta://me'));
+    $identity = $call('instituta_identity', [])->json('result.structuredContent');
+    expect(Arr::pull($identity, 'response_token_estimate'))->toBeInt()->toBeGreaterThan(0)
+        ->and($identity)->toBe($resource('instituta://me'));
     expect(ContractCall::query()->where('api_key_id', $seed['key']->id)->pluck('tool_or_endpoint')->all())
         ->toEqualCanonicalizing(['instituta_identity', 'instituta_scopes']);
     $outline = $call('instituta_read', ['id' => $item->id, 'view' => 'outline'])->json('result.structuredContent.outline');

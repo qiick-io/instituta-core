@@ -32,6 +32,7 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainRequestScopeService;
+use App\Services\BrainResponseRollupService;
 use App\Services\BrainUsageTotalsService;
 use App\Services\Dashboard\BrainActivityMetricsService;
 use App\Services\Dashboard\BrainReviewMetricsService;
@@ -549,6 +550,7 @@ it('serves both tabs from the daily totals without reading a call or naming a pe
     ContractCall::factory()->create([
         'principal_id' => $principal->id, 'organisation_id' => $this->organisation->id, 'scope_id' => $this->organisation->id,
         'tool_or_endpoint' => 'instituta_context', 'client_type' => 'claude', 'sections' => [valueItem()->id => ['']],
+        'response_token_estimate' => 42, 'response_has_session' => false, 'response_visibility' => 'internal',
     ]);
     $this->artisan('instituta:roll-up-brain-stats')->assertSuccessful();
     $queries = [];
@@ -560,15 +562,58 @@ it('serves both tabs from the daily totals without reading a call or naming a pe
         ->assertInertia(fn (Assert $page) => $page->where('period', 30)->where('products.0.id', $this->product->id)
             ->loadDeferredProps(function (Assert $deferred) use ($props, $principal): void {
                 $deferred->hasAll($props);
+                if (in_array('agentResponses', $props, true)) {
+                    $deferred->where('agentResponses.days.0.p50_estimated_tokens', 48);
+                }
                 $payload = json_encode(array_intersect_key($deferred->toArray()['props'], array_flip($props)));
                 expect($payload)->not->toContain('Zebrafish', $principal->id);
             }));
 
     expect(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'contract_calls')))->toBe([]);
 })->with([
-    'value' => ['dashboard.value', ['usage', 'gaps', 'reviews', 'lessons', 'lessonImpact']],
+    'value' => ['dashboard.value', ['usage', 'agentResponses', 'gaps', 'reviews', 'lessons', 'lessonImpact']],
     'activity' => ['dashboard.activity', ['activity', 'unused']],
 ]);
+
+it('loads bounded percentiles for one million measured calls in their own dashboard group', function (): void {
+    $owner = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, $this->organisation, RoleEnum::Owner);
+    $rows = [];
+    foreach (range(0, 98) as $daysAgo) {
+        $day = now('UTC')->subDays($daysAgo)->toDateString();
+        foreach (BrainResponseRollupService::TOKEN_BIN_UPPERS as $upper) {
+            $rows[] = [
+                'day' => $day, 'bucket' => md5($day.'/'.$upper), 'organisation_id' => $this->organisation->id,
+                'company_id' => null, 'product_id' => null, 'tool' => 'instituta_context',
+                'top_visibility' => 'internal', 'release_label' => null, 'token_bin_upper' => $upper,
+                ...BrainUsageTotalsService::NO_RESPONSES, 'calls' => 300,
+            ];
+        }
+    }
+    app(BrainUsageTotalsService::class)->addResponses($rows);
+
+    DB::enableQueryLog();
+    $this->actingAs($owner)->get(route('dashboard.value', ['period' => 90]))->assertOk()
+        ->assertInertia(function (Assert $page): void {
+            $page->missing('agentResponses')->loadDeferredProps('usage', fn (Assert $usage) => $usage->has('usage')->missing('agentResponses'));
+            expect(collect(DB::getQueryLog())->pluck('query')->implode(' '))->not->toContain('brain_response_days', 'contract_calls');
+
+            DB::flushQueryLog();
+            $page->loadDeferredProps('agent-responses', fn (Assert $responses) => $responses
+                ->missing('usage')->missing('reviews')
+                ->has('agentResponses.days', 97)
+                ->where('agentResponses.days.0.day', '2026-09-17')
+                ->where('agentResponses.days.0.calls', 10800)
+                ->where('agentResponses.days.0.p50_estimated_tokens', 2048)
+                ->where('agentResponses.days.0.p95_estimated_tokens', 786432));
+
+            $queries = collect(DB::getQueryLog())->pluck('query');
+            expect($queries->implode(' '))->not->toContain('contract_calls')
+                ->and($queries->filter(fn (string $sql): bool => str_contains($sql, 'brain_response_days')))->toHaveCount(2)
+                ->and($queries->count())->toBeLessThanOrEqual(75);
+        });
+    DB::disableQueryLog();
+});
 
 it('answers an unknown and an invisible product alike and falls back on unknown filters', function (): void {
     $owner = User::factory()->create();

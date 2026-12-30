@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Http\Requests\BrainStatsRequest;
 use App\Services\AgentLessonMetricsService;
 use App\Services\BrainAreaService;
+use App\Services\BrainResponseMetricsService;
 use App\Services\Dashboard\BrainActivityMetricsService;
 use App\Services\Dashboard\BrainReviewMetricsService;
 use App\Services\Dashboard\BrainUsageMetricsService;
@@ -28,6 +29,7 @@ final class BrainValueController extends Controller
         private readonly BrainReviewMetricsService $reviews,
         private readonly BrainAreaService $areaNames,
         private readonly AgentLessonMetricsService $lessonMetrics,
+        private readonly BrainResponseMetricsService $responseMetrics,
     ) {}
 
     public function value(BrainStatsRequest $request): Response
@@ -43,6 +45,7 @@ final class BrainValueController extends Controller
         return Inertia::render('dashboard/value', [
             ...$this->filters($request, $perimeter),
             'usage' => Inertia::defer(fn (): ?array => $this->usage->usage($perimeter, $period, $productId), 'usage'),
+            'agentResponses' => Inertia::defer(fn (): ?array => $this->responseMetrics->metrics($perimeter, $period, $productId), 'agent-responses'),
             'gaps' => Inertia::defer(fn (): ?array => $this->reviews->gaps($perimeter, $period, $productId), 'reviews'),
             'reviews' => Inertia::defer(fn (): ?array => $this->reviews->reviews($perimeter, $period, $productId), 'reviews'),
             'lessons' => Inertia::defer(fn (): array => $this->reviews->lessons($perimeter, $period, $productId), 'reviews'),
