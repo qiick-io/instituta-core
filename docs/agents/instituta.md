@@ -15,3 +15,31 @@ Instituta is the operating company brain. Agents and humans query brand, rules, 
 ## Vulnerability fixes before the first public release
 
 While Instituta has no public release and all instances are operated by the maintainer, fix vulnerabilities in a pull request to `develop`. Describe the change without reproduction instructions. The maintainer merges and deploys the fix promptly. Keep vulnerability reports private. After a public release or adoption by another operator, follow the private advisory and temporary fork process in [Operations](operations.md#f41-cve-for-every-security-advisory).
+
+## CI-backed implementation checks
+
+These checks live in the owning repo. Agents should read this section before adding routes, migrations or engine-specific behaviour.
+
+### Browser write routes
+
+Every authenticated `POST`, `PUT`, `PATCH` or `DELETE` on the `web` stack must either use identity confirmation (or recent proof) middleware or be listed explicitly in `tests/Feature/Auth/IdentityConfirmationTest.php`. Protected route names belong in `StepUpActionService::PROTECTED`; deliberate exceptions belong in the `UNCONFIRMED_BROWSER_WRITES` constant in the same file. The classification test compares the live route table to those lists and fails CI when a new write route is missing.
+
+### Additive migration timestamps
+
+Before committing a new file under `database/migrations/`, list filenames on `origin/develop` and choose a timestamp prefix that nobody else has used that day. Duplicate prefixes make merges ambiguous and can break migration order.
+
+### Retired Settings keys
+
+When a `qiick/laravel-settings` definition is removed, either keep the retired keys declared (with stored values left in place) so `settings:verify` still passes and a rollback keeps data, or add an additive migration that deletes the orphaned rows before the definition disappears. See `docs/upgrade.md` (hourly lesson draft limits) and `tests/Feature/Settings/AgentLessonSettingsTest.php` for the retired-key pattern.
+
+### PostgreSQL OAuth prune fixtures
+
+Passport token tables use `CHAR(80)` primary keys. In PostgreSQL CI, fixture IDs must be full-width hex (see `oauthPruneFixtureId()` in `tests/Feature/PruneOAuthTokensTest.php`) so comparisons do not fail on padding. Fleet review guidance also lives in knowledge `conventions/verification-traps.md`.
+
+### MySQL revision search index
+
+`RevisionSearchIndexService` assumes a MySQL lock wait timeout (error 1205) rolls back the whole transaction when `@@GLOBAL.innodb_rollback_on_timeout` is `1` (the MySQL default). CI runs a second MySQL instance with that option enabled (`.github/workflows/ci.yml`). Self-hosted and production MySQL should keep it on so concurrent vault indexing does not autocommit after a timeout.
+
+### Source sync failure reports
+
+When sync fails with a database error, persisted `last_sync_report` messages stay generic (`The database could not publish this source.`) rather than echoing SQL or bindings from wrapped `PDOException` or `QueryException` values. See `SourceSyncService` and `tests/Feature/RevisionSearchIndexTest.php`.
