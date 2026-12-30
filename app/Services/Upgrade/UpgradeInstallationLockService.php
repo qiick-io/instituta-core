@@ -7,13 +7,18 @@ namespace App\Services\Upgrade;
 use Illuminate\Support\Facades\File;
 
 /**
- * Serializes `instituta:upgrade` with one flock on disk so every process agrees,
- * independent of CACHE_PREFIX or whether `cache_locks` exists yet.
+ * Serializes `instituta:upgrade` with one flock on disk for processes that share
+ * this installation's `storage/` tree, independent of CACHE_PREFIX or whether
+ * `cache_locks` exists yet. Hosts with another storage root against the same
+ * database need an operational guard (one deploy at a time).
  */
 final class UpgradeInstallationLockService
 {
     private mixed $handle = null;
 
+    /**
+     * @param  int  $maximumSeconds  Recorded in the lock file for operators; not a wall-clock flock expiry.
+     */
     public function acquire(int $maximumSeconds): bool
     {
         if ($this->handle !== null) {

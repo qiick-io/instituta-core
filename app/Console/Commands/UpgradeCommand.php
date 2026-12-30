@@ -56,10 +56,10 @@ class UpgradeCommand extends Command
 
     private const int INCOMPLETE_APP_REVOCATION_EXIT_CODE = 4;
 
-    /** Headroom so a lock outlives the longest upgrade step, including the fresh worker. */
+    /** Added to {@see UPGRADE_WORKER_TIMEOUT_SECONDS} for `set_time_limit` and lock-file metadata only. */
     private const int UPGRADE_INSTALLATION_LOCK_SECONDS_BUFFER = 300;
 
-    /** The fresh worker runs every upgrade step, including migrations that backfill large tables. */
+    /** Fresh-worker subprocess wall-clock cap; also the base of the PHP process time budget. */
     private const int UPGRADE_WORKER_TIMEOUT_SECONDS = 4 * 60 * 60;
 
     /** The follow-up `audit:verify` reads the whole activity log. */

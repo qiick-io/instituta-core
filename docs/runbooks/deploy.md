@@ -38,6 +38,10 @@ For the package RC upgrade, save existing OAuth and CIMD opt-outs, then [remove 
 
 For an existing instance, use `php artisan instituta:upgrade --force --no-interaction` as the deploy command in step 3. It includes the MySQL keyword backfill.
 
+The upgrade command takes an exclusive flock on `storage/framework/upgrade/installation.lock` under **that release's** storage root. It does not stop a second upgrade from another host, Cloud Command, or environment that uses a different `storage/` tree against the same database. On Laravel Cloud, run the deploy command once per environment while the previous scheduler and workers are stopped (steps 1–2 above). Do not run `instituta:upgrade` manually against a live database while a deploy upgrade is already in progress.
+
+The four-hours-and-five-minutes value written to the lock file and passed to `set_time_limit` is the PHP process time budget and lock-file metadata. It is not a wall-clock flock expiry; the lock is held until the upgrade process releases it or exits.
+
 For a new instance, run migrations in the deploy pipeline and use `php artisan instituta:setup-link` in Cloud Commands. Open the link and follow [First run](../installation.md#first-run). Manage the database connection and `APP_URL` in the Cloud environment. The installer refuses to modify the serving replica's `.env` unless explicitly passed `--write-env`.
 
 For a disposable beta database reset, stop the existing queue workers and scheduler before resetting the database. Start them again after the deploy command has finished and `php artisan instituta:check` succeeds. The existing release may keep running while the deploy command prepares the next one. [Laravel Cloud deployment lifecycle](https://laravel.com/cloud/docs/deployments#introduction)
