@@ -31,7 +31,7 @@ use RuntimeException;
 
 /** Check before acting: advice on a described action, never a permission. It stores no text. */
 #[Name('instituta_check')]
-#[Description('Check before you act. Before an action that is hard to undo, reaches people outside, spends money, changes access or rights, publishes, deletes or makes a promise in someone\'s name, describe it: what will be done, to what, and who is affected, without names, secrets or copied text. outcome guidance_found returns the rules and decisions that matched by words: read them and judge whether they cover the action. needs_person means no readable rule or decision covers it: ask the person before you act. Neither outcome is a permission. If this call fails, treat it as needs_person. Reading and drafting need no check.')]
+#[Description('Check before you act. Before an action that is hard to undo, reaches people outside, spends money, changes access or rights, publishes, deletes or makes a promise in someone\'s name, describe it: what will be done, to what, and who is affected, without names, secrets or copied text. guidance_found returns matching rules and decisions to read. needs_person means no readable guidance covers an action that needs a check: ask the person. no_guidance means a local scratch-file archive matched no policy: use the workspace instructions. Outcomes give advice only. If this call fails, treat it as needs_person. Reading and drafting need no check.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -56,7 +56,7 @@ class InstitutaCheckTool extends Tool
     public function outputSchema(JsonSchema $schema): array
     {
         return [
-            'outcome' => $schema->string()->enum(ActionCheckService::OUTCOMES)->description('guidance_found: rules or decisions matched. needs_person: none covers the action. Neither permits it.')->required(),
+            'outcome' => $schema->string()->enum(ActionCheckService::OUTCOMES)->description('guidance_found: rules or decisions matched. needs_person: ask the person. no_guidance: a local scratch-file archive matched no policy.')->required(),
             'rules' => $schema->array()->items($schema->object([
                 'item' => $schema->string()->required(),
                 'severity' => $schema->string()->enum(['must', 'should', 'may'])->required(),

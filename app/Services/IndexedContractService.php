@@ -123,8 +123,6 @@ final class IndexedContractService
     /** Internal pack key with the governing items that matched the task strictly. Removed before it leaves the server. */
     public const string ACTION_CHECK_MATCHES = '_strict_matches';
 
-    public const string ACTION_CHECK_RULE_TITLES = '_action_rule_titles';
-
     private const string RULE_CANDIDATE_SQL = 'trust_level = ? and severity is not null and (area = ? or type = ?)';
 
     private const array RULE_CANDIDATE_BINDINGS = [TrustLevelEnum::Authoritative->value, 'rules', 'rule'];
@@ -400,8 +398,10 @@ final class IndexedContractService
             $reservedTokens += self::responseTokens(['lessons' => [], 'lessons_reason' => AgentLessonRecallReasonEnum::ActivityFiltered->value]);
         }
         $lessonTokens = $lessonRecall !== null && $lessonPerimeter?->scopeType === ScopeTypeEnum::Product ? AgentLessonRecallService::maximumTokens($budget) : 0;
+        $isMcpCodingTask = ! $isActionCheck && ($apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity) === 'coding'
+            && preg_match('/\b(?:MCP\s+(?:tool|server|contract)\w*|instituta_[a-z_]+)\b/i', $q) === 1;
         $isLessonFollowUp = $snapshot !== null && is_string($suppliedSession) && $lessonRecall?->focus !== null && ! $isActionCheck;
-        $buildPack = function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $snapshot, $suppliedSession, $reservedTokens, $lessonTokens, $isActionCheck, $productInferenceText, $isLessonFollowUp): array {
+        $buildPack = function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $snapshot, $suppliedSession, $reservedTokens, $lessonTokens, $isActionCheck, $productInferenceText, $isLessonFollowUp, $isMcpCodingTask): array {
             $vault = $read->usesLiveIndex() && $read->freeze === null ? $this->snapshots()->latest($perimeter) : $read->snapshot;
             if ($isLessonFollowUp) {
                 if ($vault?->id !== $snapshot->id) {
@@ -427,7 +427,7 @@ final class IndexedContractService
                 ];
             }
 
-            [$payload, $usage, $omissions] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens, $isActionCheck, $productInferenceText, citationVault: $vault);
+            [$payload, $usage, $omissions] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens, $isActionCheck, $productInferenceText, citationVault: $vault, isMcpCodingTask: $isMcpCodingTask);
 
             return [$payload, $vault, $usage, $omissions];
         };
@@ -463,6 +463,20 @@ final class IndexedContractService
             $cursor = $this->cacheOmissionPage($apiKey, $session, $vault, $productId, $area, $omissions);
             if ($cursor !== null) {
                 $payload['omitted_next_cursor'] = $cursor;
+            }
+        }
+
+        if ($lessonRecall !== null && ! $isActionCheck) {
+            // The path and revision carry the citation. An item UUID also replaces the source and URI for exact reads.
+            foreach (['rules', 'resolved', 'sections'] as $group) {
+                foreach ($payload[$group] as $index => $entry) {
+                    if (isset($entry['citation']['revision_id'])) {
+                        unset($payload[$group][$index]['citation']['uri']);
+                        if (isset($entry['item'])) {
+                            unset($payload[$group][$index]['citation']['source']);
+                        }
+                    }
+                }
             }
         }
 
@@ -662,6 +676,7 @@ final class IndexedContractService
         ?string $productInferenceText = null,
         ?array $previousGuidance = null,
         ?VaultVersion $citationVault = null,
+        bool $isMcpCodingTask = false,
     ): array {
         $isStepContext = $previousGuidance !== null;
         $tokensUsed = 0;
@@ -824,17 +839,16 @@ final class IndexedContractService
             }
         }
         $rules = [];
-        $actionRuleTitles = [];
         $candidateScores = $isStepContext ? $ruleScores : $ruleScores + array_fill_keys(array_column($governingRuleHits, 'id'), 0.0);
-        foreach ($this->contextRules(clone $items, $policyRanking, $preferredProductItems, $candidateScores, $read) as $rule) {
+        foreach ($this->contextRules(clone $items, $policyRanking, $preferredProductItems, $candidateScores, $read, $q, $isActionCheck, $isMcpCodingTask) as $rule) {
             if (isset($previousGuidance[$rule['item']][BrainCallUsageData::WHOLE_ITEM])) {
                 continue;
             }
 
-            $title = $rule['title'];
-            unset($rule['title']);
+            $score = $rule['_score'];
+            unset($rule['_score']);
 
-            if (! isset($ruleScores[$rule['item']])) {
+            if ($score <= 0.0) {
                 $deferRule($rule, 'relevance');
 
                 continue;
@@ -849,15 +863,14 @@ final class IndexedContractService
             }
 
             $rules[] = $rule;
-            if ($isActionCheck) {
-                $actionRuleTitles[$rule['item']] = $title;
-            }
             $tokensUsed += $cost;
         }
 
         $stepMatches = $isStepContext
             ? $ruleScores + array_fill_keys(array_column(array_filter($governing, fn (array $hit): bool => $hasRuleCoverage($hit) && $isStrong($hit)), 'id'), true)
             : [];
+        $hasOmittedGoverningDecision = $isStepContext && array_any($governing, static fn (array $hit): bool => $hit['type'] === 'decision'
+            && isset($stepMatches[$hit['id']]));
         foreach ($productEntries as $productEntry) {
             if ($productEntry['overridden_for_product'] || ($isStepContext
                 && ($productEntry['authority'] !== 'governing' || ! isset($stepMatches[$productEntry['id']])
@@ -1000,7 +1013,7 @@ final class IndexedContractService
         }
 
         $freeze = $this->freezeMeta($read->freeze);
-        $response = static function () use ($q, $area, $productId, $modeUsed, $budget, $isStepContext, &$rules, &$resolvedEntries, &$sections, &$omitted, &$allOmitted, &$omittedRuleCounts, $searchMessage, $freeze): array {
+        $response = static function () use ($q, $area, $productId, $modeUsed, $budget, $isStepContext, $hasOmittedGoverningDecision, &$rules, &$resolvedEntries, &$sections, &$omitted, &$allOmitted, &$omittedRuleCounts, $searchMessage, $freeze): array {
             $entryTokens = static fn (array $entry): int => TokenEstimator::forText((string) json_encode($entry));
 
             return [
@@ -1016,6 +1029,7 @@ final class IndexedContractService
                 'omitted' => array_values($omitted),
                 'omitted_count' => count($allOmitted),
                 ...($isStepContext ? ['context_delta' => 'step'] : []),
+                ...($hasOmittedGoverningDecision ? ['governing_decisions_omitted' => true] : []),
                 ...($omittedRuleCounts === [] ? [] : ['omitted_rule_counts' => $omittedRuleCounts]),
                 ...$searchMessage,
                 ...$freeze,
@@ -1073,7 +1087,6 @@ final class IndexedContractService
         return [$isActionCheck ? [
             ...$response(),
             self::ACTION_CHECK_MATCHES => array_keys($ruleScores),
-            self::ACTION_CHECK_RULE_TITLES => $actionRuleTitles,
         ] : $response(), $usage, array_values($remainingOmissions)];
     }
 
@@ -1166,14 +1179,17 @@ final class IndexedContractService
      * @param  array<string, float>  $ruleScores  Each item's best eligible governing search score.
      * @return list<array<string, mixed>>
      */
-    private function contextRules(Builder $items, ?ProductPolicyRankingData $policyRanking, array $preferredProductItems, array $ruleScores, VaultReadData $read): array
+    private function contextRules(Builder $items, ?ProductPolicyRankingData $policyRanking, array $preferredProductItems, array $ruleScores, VaultReadData $read, string $query, bool $isActionCheck, bool $isMcpCodingTask): array
     {
-        if ($ruleScores === []) {
+        $action = $isActionCheck ? ActionCheckService::repositoryAction($query) : null;
+        $topicAreas = $action !== null ? ActionCheckService::REPOSITORY_AREAS : ($isMcpCodingTask ? ['api-contracts'] : []);
+        if ($ruleScores === [] && $topicAreas === []) {
             return [];
         }
 
         $this->onlyRules($items);
-        $items->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', array_keys($ruleScores))
+        $items->where(fn (Builder $candidates) => $candidates
+            ->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', array_keys($ruleScores))->orWhereIn('area', $topicAreas))
             ->orderByRaw('CASE WHEN product_id IS NOT NULL THEN 0 WHEN company_id IS NOT NULL THEN 1 ELSE 2 END')
             ->orderBy('path')->orderBy('id');
 
@@ -1189,27 +1205,49 @@ final class IndexedContractService
         $rules = [];
         $claimedKeys = [];
         $snapshots = $this->snapshots();
+        $taskTerms = $isMcpCodingTask ? SearchQueryData::terms($query, additionalStopWords: ['coding', 'docs', 'instituta', 'mcp', 'rule', 'test', 'tool']) : [];
 
-        // The ranked hit lists already bound these IDs. One statement can authorize and load
-        // the candidates without walking the revision cursor and fetching its bodies separately.
+        // Load ranked and topical candidates together, then check policy applicability at the pinned revision.
         foreach ($items->get() as $record) {
             $item = $snapshots->itemMetadata($record);
             $trust = $this->trust($item);
             $severity = $item->severity;
             $resolutionKey = $item->resolution_key;
             $policyProduct = $policyRanking?->productFor($item);
+            if ($severity === null || ! SectionRetrievalService::canProjectWholeRule($item)
+                || ! SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $policyProduct)
+                || HiddenMarkupScanner::hasHiddenMarkup($item->summary ?? $item->title)
+                || isset($policyRanking?->overriddenItems[$item->id])
+                || ($policyRanking?->hasConflict($item) ?? false)) {
+                continue;
+            }
+
+            $score = $ruleScores[$item->id] ?? 0.0;
+            $statement = SectionRetrievalService::ruleStatement($item);
+            if ($isActionCheck) {
+                if (! ActionCheckService::coversAction($query, $statement['statement'], $item->title, $item->area)
+                    || ($score <= 0.0 && ! in_array($item->area, $topicAreas, true))) {
+                    continue;
+                }
+
+                if ($action !== null && in_array($item->area, $topicAreas, true)) {
+                    $score = 1.0;
+                }
+            } elseif ($isMcpCodingTask) {
+                if ($item->area === 'api-contracts' && preg_match('/\bmcp\b.*\b(?:tool|server)\b.*\bcontracts?\b/i', $item->title) === 1) {
+                    $score = 1.0 + $score;
+                } elseif (SearchQueryData::matches($taskTerms, $item->title, '', '') === []) {
+                    $score = 0.0;
+                }
+            }
+
             $claimKey = $resolutionKey === null || $productId !== null
                 ? $resolutionKey
                 : implode('/', [$item->company_id, SectionRetrievalService::policyScope($item) === 'product' ? $policyProduct : '', $resolutionKey]);
             $position = $claimKey === null ? null : ($claimedKeys[$claimKey] ?? null);
 
-            if ($severity === null || ! SectionRetrievalService::canProjectWholeRule($item)
-                || ! SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $policyProduct)
-                || HiddenMarkupScanner::hasHiddenMarkup($item->summary ?? $item->title)
-                || isset($policyRanking?->overriddenItems[$item->id])
-                || ($policyRanking?->hasConflict($item) ?? false)
-                || ($position !== null && ($preferredProductItems[$resolutionKey] ?? null) !== $item->id
-                    && ($ruleScores[$item->id] === 0.0 || $ruleScores[$rules[$position]['item']] > 0.0))) {
+            if ($position !== null && ($preferredProductItems[$resolutionKey] ?? null) !== $item->id
+                && ($score === 0.0 || $rules[$position]['_score'] > 0.0)) {
                 continue;
             }
 
@@ -1220,9 +1258,9 @@ final class IndexedContractService
 
             $rules[$position] = [
                 'item' => $item->id,
-                'title' => $item->title,
+                '_score' => $score,
                 'severity' => $severity->value,
-                ...SectionRetrievalService::ruleStatement($item),
+                ...$statement,
                 'trust' => $trust,
                 'policy_scope' => SectionRetrievalService::policyScope($item),
                 'effective_date' => $item->effective_date?->toDateString(),
@@ -1233,7 +1271,7 @@ final class IndexedContractService
         $severityRanks = ['must' => 0, 'should' => 1, 'may' => 2];
         usort($rules, static fn (array $leftRule, array $rightRule): int => $severityRanks[$leftRule['severity']]
             <=> $severityRanks[$rightRule['severity']]
-            ?: $ruleScores[$rightRule['item']] <=> $ruleScores[$leftRule['item']]
+            ?: $rightRule['_score'] <=> $leftRule['_score']
             ?: (int) ($rightRule['policy_scope'] === 'product') <=> (int) ($leftRule['policy_scope'] === 'product'));
 
         return $rules;

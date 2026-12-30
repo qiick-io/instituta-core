@@ -963,6 +963,8 @@
                 "submit": "Prüfen",
                 "guidanceFound": "Vorgaben gefunden",
                 "guidanceFoundNext": "Diese passen nach Wörtern und erlauben nichts. Lesen Sie sie, und wenn keine diese Aktion abdeckt, fragen Sie eine Person.",
+                "noGuidance": "Keine Vorgaben gefunden",
+                "noGuidanceNext": "Für diese lokale Archivierung temporärer Dateien wurde keine lesbare Regel oder Entscheidung gefunden. Befolgen Sie die Anweisungen des Arbeitsbereichs.",
                 "needsPerson": "Braucht eine Person",
                 "needsPersonNext": "Keine Regel oder Entscheidung, die Sie lesen können, deckt diese Aktion ab. Fragen Sie eine Person, bevor Sie handeln.",
                 "failedTitle": "Die Prüfung wurde nicht abgeschlossen",

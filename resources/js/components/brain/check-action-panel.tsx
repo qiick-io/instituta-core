@@ -17,7 +17,7 @@ const MAX_DESCRIPTION_LENGTH = 1000;
 type Citation = { path: string };
 
 type CheckResult = {
-    outcome: 'guidance_found' | 'needs_person';
+    outcome: 'guidance_found' | 'needs_person' | 'no_guidance';
     rules: {
         item: string;
         severity: 'must' | 'should' | 'may';
@@ -135,25 +135,29 @@ export function CheckActionPanel({ productId }: { productId: string | null }) {
 
 function CheckAnswer({ result }: { result: CheckResult }) {
     const { t } = useTranslation();
-    const isCovered = result.outcome === 'guidance_found';
+    const outcomeLabels = {
+        guidance_found: [
+            'brain.resolved.check.guidanceFound',
+            'brain.resolved.check.guidanceFoundNext',
+        ],
+        needs_person: [
+            'brain.resolved.check.needsPerson',
+            'brain.resolved.check.needsPersonNext',
+        ],
+        no_guidance: [
+            'brain.resolved.check.noGuidance',
+            'brain.resolved.check.noGuidanceNext',
+        ],
+    } as const;
+    const [title, description] = outcomeLabels[result.outcome];
 
     return (
         <div className="grid gap-3">
-            <Alert variant={isCovered ? 'info' : 'warning'}>
-                <AlertTitle>
-                    {t(
-                        isCovered
-                            ? 'brain.resolved.check.guidanceFound'
-                            : 'brain.resolved.check.needsPerson',
-                    )}
-                </AlertTitle>
-                <AlertDescription>
-                    {t(
-                        isCovered
-                            ? 'brain.resolved.check.guidanceFoundNext'
-                            : 'brain.resolved.check.needsPersonNext',
-                    )}
-                </AlertDescription>
+            <Alert
+                variant={result.outcome === 'needs_person' ? 'warning' : 'info'}
+            >
+                <AlertTitle>{t(title)}</AlertTitle>
+                <AlertDescription>{t(description)}</AlertDescription>
             </Alert>
             {result.rules.length > 0 ? (
                 <section className="grid gap-2">

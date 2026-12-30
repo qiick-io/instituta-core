@@ -464,6 +464,49 @@ it('returns only new governing guidance for a focused step query in a session', 
         ->assertJsonPath('result.structuredContent.resolved', []);
 });
 
+it('surfaces the MCP tool rule for a coding task and signals decision guidance in a later step', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    File::put($this->brainPath.'/rules/mcp-tool-contract.md', <<<'MARKDOWN'
+        ---
+        title: Keep MCP tool and server contracts consistent
+        type: rule
+        severity: must
+        area: api-contracts
+        ---
+
+        # Keep MCP tool and server contracts consistent
+
+        Use stable names and structured outputs for MCP tools.
+        MARKDOWN);
+    File::put($this->brainPath.'/rules/fleet-contracts.md', <<<'MARKDOWN'
+        ---
+        title: Fleet contracts
+        type: decision
+        area: api-contracts
+        ---
+
+        ## MCP tool and server contract
+
+        Keep the MCP tool and server contract consistent across products.
+        MARKDOWN);
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $opening = mcpContextPack(['q' => 'Fix duplicate hits in instituta_search, add a Pest test', 'activity_type' => 'coding'])
+        ->assertJsonPath('result.structuredContent.rules.0.citation.path', 'rules/mcp-tool-contract.md')
+        ->json('result.structuredContent');
+    $step = ['session' => $opening['session'], 'q' => 'MCP tool and server contract'];
+
+    mcpContextPack($step + ['lesson_focus' => 'Update the output schema'])
+        ->assertJsonPath('result.structuredContent.context_delta', 'step')
+        ->assertJsonPath('result.structuredContent.governing_decisions_omitted', true)
+        ->assertJsonPath('result.structuredContent.rules', [])
+        ->assertJsonPath('result.structuredContent.sections', []);
+    mcpContextPack($step)->assertJsonFragment(['authority' => 'governing', 'type' => 'decision']);
+});
+
 it('continues past the preview with governing omissions first and checks them against live access', function (): void {
     skipUnlessKeywordSearchSupported();
 

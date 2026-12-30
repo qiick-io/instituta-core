@@ -73,6 +73,7 @@ class InstitutaContextTool extends Tool
             'token_estimate' => $schema->integer()->required(),
             'response_token_estimate' => $schema->integer(),
             'context_delta' => $schema->string()->enum(['lessons', 'step', 'omissions', 'guide']),
+            'governing_decisions_omitted' => $schema->boolean()->description('A step matched a governing decision. Repeat q and session without lesson_focus for the full guidance.'),
             'omitted_next_cursor' => $schema->string()->description('Pass with session as omitted_cursor to see the next page.'),
             'omitted_count' => $schema->integer(),
             'omitted_rule_counts' => $schema->object([

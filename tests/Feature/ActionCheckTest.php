@@ -137,6 +137,15 @@ it('answers needs_person for a weak match, a missing rule and a hidden rule alik
     }
 });
 
+it('keeps weak matches from escalating a local scratch archive', function (): void {
+    checkAction($this->plain, ['action_description' => 'Archive local scratch files in a local directory'])
+        ->assertJsonPath('result.structuredContent.outcome', ActionCheckService::OUTCOME_NO_GUIDANCE)
+        ->assertJsonPath('result.structuredContent.rules', []);
+
+    checkAction($this->plain, ['action_description' => 'Archive local scratch files and upload them to a public site'])
+        ->assertJsonPath('result.structuredContent.outcome', ActionCheckService::OUTCOME_NEEDS_PERSON);
+});
+
 it('keeps no description text in the database, logs or audit, also when it refuses one', function (): void {
     $logged = [];
     Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {

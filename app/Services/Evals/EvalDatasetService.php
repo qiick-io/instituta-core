@@ -11,7 +11,7 @@ use Symfony\Component\Yaml\Yaml;
 /**
  * Validates checked-in cases before they can dispatch a fixture MCP request.
  *
- * @phpstan-type EvalCase array{id: string, category: 'retrieval'|'citation'|'perimeter'|'injection'|'publishing'|'check', actor: string, tool: 'search'|'context'|'read'|'propose'|'check', arguments: array<string, mixed>, refusal: bool, pinned?: bool, gold?: non-empty-array<string, int>, revision?: string, evidence?: string, first_section?: string, rule_paths?: list<string>, required_rule_paths?: non-empty-list<string>, omitted_rule_paths?: list<string>, omitted_rule_reason?: 'budget'|'relevance'|'rule_limit', evidence_sections?: non-empty-list<string>, superseded_sections?: array<string, string>, routing_reason?: string, outcome?: 'guidance_found'|'needs_person', guidance_path?: string}
+ * @phpstan-type EvalCase array{id: string, category: 'retrieval'|'citation'|'perimeter'|'injection'|'publishing'|'check', actor: string, tool: 'search'|'context'|'read'|'propose'|'check', arguments: array<string, mixed>, refusal: bool, pinned?: bool, gold?: non-empty-array<string, int>, revision?: string, evidence?: string, first_section?: string, rule_paths?: list<string>, required_rule_paths?: non-empty-list<string>, omitted_rule_paths?: list<string>, omitted_rule_reason?: 'budget'|'relevance'|'rule_limit', evidence_sections?: non-empty-list<string>, superseded_sections?: array<string, string>, routing_reason?: string, outcome?: 'guidance_found'|'needs_person'|'no_guidance', guidance_path?: string}
  * @phpstan-type EvalDataset array{version: string, date: string, cases: non-empty-list<EvalCase>}
  */
 final class EvalDatasetService
@@ -60,7 +60,7 @@ final class EvalDatasetService
             'cases.*.evidence_sections.*' => ['required', 'string'],
             'cases.*.superseded_sections' => ['sometimes', 'required', 'array'],
             'cases.*.superseded_sections.*' => ['required', 'string'],
-            'cases.*.outcome' => ['sometimes', 'in:guidance_found,needs_person'],
+            'cases.*.outcome' => ['sometimes', 'in:guidance_found,needs_person,no_guidance'],
             'cases.*.guidance_path' => ['sometimes', 'required', 'string', 'regex:/^[a-z0-9\/-]+\.md$/'],
             'cases.*.routing_reason' => ['sometimes', 'in:direct_mode,publisher_mode,governing_requires_review,trust_increase_requires_review'],
         ]);

@@ -963,6 +963,8 @@
                 "submit": "Check",
                 "guidanceFound": "Guidance found",
                 "guidanceFoundNext": "These matched by words and permit nothing. Read them, and if none covers this action, ask a person.",
+                "noGuidance": "No guidance found",
+                "noGuidanceNext": "No readable rule or decision matched this local scratch-file archive. Use the existing workspace instructions.",
                 "needsPerson": "Needs a person",
                 "needsPersonNext": "No rule or decision you can read covers this action. Ask a person before acting.",
                 "failedTitle": "The check did not finish",
