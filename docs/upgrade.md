@@ -289,7 +289,9 @@ Browser-bound consent requires a public HTTPS `APP_URL`. The Docker example's HT
 
 To approve an app or revoke one as an organisation administrator, confirm with a user-verified passkey or your password and a confirmed authenticator code. Enroll one of these methods under **Settings → Security** if needed. Deny stays available on the consent page. If an approval fails validation, correct the selection and confirm your identity again to submit it.
 
-An organisation owner can manage grants for the organisation they own. Instance super-administrators can select any organisation. Changing or resetting a password expires unused confirmation proofs. Existing app grants remain active until revocation or an account-wide security action such as signing out other browsers, revoking sessions, or disabling or resetting two-factor authentication.
+An organisation owner can manage grants for the organisation they own. Instance super-administrators can select any organisation. Changing or resetting a password expires unused confirmation proofs. Existing app grants remain active until revocation or an account-wide security action such as signing out other browsers, revoking sessions, disabling or resetting two-factor authentication, completing factor recovery, resetting a password by email, or an administrator setting a password.
+
+Completing factor recovery, resetting a password by email, or having an administrator set a password also revokes API keys owned directly by the affected user. This prevents a personal key issued during a compromise from retaining access after recovery. Keys owned by separate organisation or agent principals stay active, including keys the person created for an agent.
 
 Instituta currently has no staff impersonation interface. Any integration that impersonates a user must set the browser session's `impersonated_by` key to the original actor for the entire impersonation session. The confirmation flow and protected actions refuse such sessions.
 

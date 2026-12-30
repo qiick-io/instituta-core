@@ -343,8 +343,8 @@ it('lets one confirmation cover authenticator setup reads and confirm', function
     $proof = [IDENTITY_PROOF => $this->identityProof($context)['proof']];
     $this->from(route('security.edit'))->post(route('two-factor.enable'), [], $proof)->assertRedirect(route('security.edit'));
 
-    $this->getJson(route('two-factor.qr-code'))->assertOk()->assertJsonStructure(['svg']);
-    $secret = $this->getJson(route('two-factor.secret-key'))->assertOk()->json('secretKey');
+    $this->getJson(route('two-factor.qr-code'))->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertJsonStructure(['svg']);
+    $secret = $this->getJson(route('two-factor.secret-key'))->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json('secretKey');
     $this->from(route('security.edit'))->post(route('two-factor.confirm'), ['code' => (new Google2FA)->getCurrentOtp($secret)])
         ->assertRedirect(route('security.edit'));
     expect($user->refresh()->two_factor_confirmed_at)->not->toBeNull();
