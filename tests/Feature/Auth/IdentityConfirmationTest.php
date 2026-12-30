@@ -156,20 +156,25 @@ it('confirms although a request that started earlier writes its old session back
     expect($this->identityProof($context))->toHaveKey('proof');
 });
 
-it('gives a pending confirmation to no other account or browser', function (bool $isSameAccount): void {
+it('lets only the same account confirm a pending action in another browser', function (): void {
     $user = User::factory()->create();
     $this->signInForConfirmation($user);
-    $context = $this->patchJson(route('profile.update'), profileDraft('new@example.test'))->assertStatus(423)->json('context');
+    $url = route('profile.update');
+    $draft = profileDraft('new@example.test');
+    $context = $this->patchJson($url, $draft)->assertStatus(423)->json('context');
 
-    if ($isSameAccount) {
-        session()->migrate();
-        $this->withCookie(config('session.cookie'), session()->getId());
-    } else {
-        $this->signInForConfirmation(User::factory()->create());
-    }
-
+    session()->migrate();
+    $this->withCookie(config('session.cookie'), session()->getId());
+    $this->signInForConfirmation(User::factory()->create());
     $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password'])->assertForbidden();
-})->with(['another account' => false, 'another browser of the account' => true]);
+
+    $this->signInForConfirmation($user);
+    // A different serving process does not share the default in-memory cache.
+    Cache::forgetDriver('array');
+    $proof = $this->identityProof($context)['proof'];
+    $this->patch($url, $draft, [IDENTITY_PROOF => $proof])->assertRedirect(route('profile.edit'));
+    expect($user->fresh()->email)->toBe($draft['email']);
+});
 
 it('requires the typed account name and a matching proof to delete a password-only account', function (): void {
     $user = User::factory()->create();

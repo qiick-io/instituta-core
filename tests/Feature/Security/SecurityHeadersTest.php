@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SetSecurityHeadersMiddleware;
 use App\Models\User;
 use Illuminate\Foundation\Vite as ViteRenderer;
@@ -43,6 +44,26 @@ test('defense headers are set on web HTML responses', function (): void {
         ->and($response->headers->get('Permissions-Policy'))->toContain('microphone=(self)')
         ->and($response->headers->get('Content-Security-Policy'))->toContain("default-src 'self'")
         ->and($response->headers->get('Content-Security-Policy'))->toContain("frame-ancestors 'none'");
+});
+
+test('private Inertia pages are not cached and sign-out rotates their history key', function (): void {
+    $this->actingAs(User::factory()->create())
+        ->withSession(['private_session_marker' => true]);
+    $inertiaHeaders = [
+        'X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+    ];
+
+    $this->get(route('profile.edit'))->assertOk()->assertHeaderContains('Cache-Control', 'no-store');
+    $this->get(route('profile.edit'), $inertiaHeaders)->assertOk()
+        ->assertHeaderContains('Cache-Control', 'private')
+        ->assertHeaderContains('Cache-Control', 'no-store')
+        ->assertJsonPath('encryptHistory', true)
+        ->assertJsonMissingPath('clearHistory');
+
+    $this->post(route('logout'))->assertRedirect()->assertSessionMissing('private_session_marker');
+    $this->assertGuest();
+    $this->get(route('login'), $inertiaHeaders)->assertOk()->assertJsonPath('clearHistory', true);
+    $this->get(route('login'), $inertiaHeaders)->assertOk()->assertJsonMissingPath('clearHistory');
 });
 
 test('one fresh response nonce covers every rendered script and the page cannot be cached', function (): void {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
+use App\Http\Responses\ClearHistoryLogoutResponse;
 use App\Models\User;
 use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\StepUpFactorsService;
@@ -20,6 +21,7 @@ use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse as FailedPasswordResetLinkRequestResponseContract;
 use Laravel\Fortify\Contracts\FailedPasswordResetResponse as FailedPasswordResetResponseContract;
+use Laravel\Fortify\Contracts\LogoutResponse;
 use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse as SuccessfulPasswordResetLinkRequestResponseContract;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
@@ -37,6 +39,8 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->bind(LogoutResponse::class, ClearHistoryLogoutResponse::class);
+
         // One answer for a known, an unknown and a repeated email, so the forms do not reveal accounts.
         foreach ([SuccessfulPasswordResetLinkRequestResponseContract::class, FailedPasswordResetLinkRequestResponseContract::class] as $contract) {
             $this->app->bind($contract, fn (): SuccessfulPasswordResetLinkRequestResponse => new SuccessfulPasswordResetLinkRequestResponse(
