@@ -17,10 +17,10 @@ use App\Models\User;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainRequestScopeService;
 use InvalidArgumentException;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
-use Qiick\Access\SuperAdminMutex;
 
 /**
  * Issues an API key from the Keys page (#201), in the owner's chosen scope.
@@ -54,11 +54,11 @@ final class CreateBrainApiKeyAction
         }
 
         $connection = $owner->getConnection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
 
         return $connection->transaction(function () use ($connection, $owner, $perimeter, $data, $createdBy, $organisationId): array {
             // Recheck the grant under the same mutex used by credential and grant writers.
-            SuperAdminMutex::acquire($connection, shouldAdvance: false);
+            AccessAuthorityLockService::acquire($connection, shouldAdvance: false);
             $perimeter = $this->perimeters->forScope($owner, $perimeter->scopeType, $perimeter->scopeId);
 
             if ($perimeter?->role !== RoleEnum::Owner) {

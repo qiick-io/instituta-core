@@ -66,7 +66,7 @@ export function UserFormDrawer({
     onSuccess,
 }: UserFormDrawerProps) {
     const { t } = useTranslation();
-    const { can } = useCan();
+    const { can, auth } = useCan();
     // The group picker searches `groups.index`, which needs `can-show-groups`.
     const canPickGroups = can(PermissionEnum.CanShowGroups);
     const form = useForm({ ...EMPTY_USER_FORM });
@@ -365,7 +365,9 @@ export function UserFormDrawer({
                             }
                         >
                             <FieldLabel>
-                                {t('users.form.rolesRequired')}
+                                {isCreate || !auth.isSuperAdmin
+                                    ? t('users.form.rolesRequired')
+                                    : t('users.columns.roles')}
                             </FieldLabel>
                             <RoleMultiSelect
                                 value={form.data.roles}

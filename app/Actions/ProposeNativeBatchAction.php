@@ -22,7 +22,7 @@ use App\Services\ProposalQueryService;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 
 /** Groups checked native creates under one review and publishes all of them in one transaction. */
 final readonly class ProposeNativeBatchAction
@@ -76,10 +76,10 @@ final readonly class ProposeNativeBatchAction
         $digest = $requestId === null ? null
             : hash_hmac('sha256', json_encode($documents, JSON_THROW_ON_ERROR), (string) config('app.key'));
         $connection = DB::connection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
         $store = function () use ($connection, $perimeter, $key, $documents, $requestId, $digest): array {
             // Acquire the fence before any consistent read establishes an older snapshot.
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
             $this->policy->lockCredential($key);
             if ($requestId !== null && $digest !== null) {
                 $replay = $this->replay($perimeter, $key, $requestId, $digest);

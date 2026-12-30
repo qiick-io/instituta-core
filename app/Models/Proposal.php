@@ -35,6 +35,8 @@ use Illuminate\Support\Carbon;
  * @property ProposalStatusEnum $status
  * @property ProposalActionEnum $action
  * @property string|null $batch_id A native import uses its first proposal ID as the batch review entry.
+ * @property string|null $canonical_proposal_id An alias kept for historical links and retries.
+ * @property string|null $lesson_case_result The original result for idempotent lesson submissions.
  * @property string $stable_key
  * @property string $title
  * @property string $path
@@ -45,6 +47,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $idempotency_fingerprint
  * @property string|null $replay_hash Keyed hash of an open native create's content, to find its retry.
  * @property array<string, mixed>|null $frontmatter_changes Frontmatter keys to set (null removes) (#219).
+ * @property array<string, int|string>|null $ingest_metadata How an uploaded document's text was extracted; copied to its revision.
  * @property string|null $base_revision_id The native revision the author read.
  * @property string|null $restore_revision_id
  * @property string|null $base_content_hash
@@ -57,6 +60,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $remote_branch
  * @property string|null $remote_pr_url
  * @property string|null $materialised_commit
+ * @property string|null $materialised_content_hash Exact synced-file comparison for a materialised whole-file edit with managed blocks.
  * @property string|null $item_revision_id The revision that first incorporated the submitted change.
  * @property Carbon|null $materialised_at
  * @property string|null $decision_note Why the person accepted or rejected it (#200).
@@ -82,9 +86,11 @@ use Illuminate\Support\Carbon;
     'api_key_id',
     'idempotency_key',
     'idempotency_fingerprint',
+    'lesson_case_result',
     'replay_hash',
     'body',
     'frontmatter_changes',
+    'ingest_metadata',
     'base_revision_id',
     'restore_revision_id',
     'client_kind',
@@ -102,7 +108,7 @@ use Illuminate\Support\Carbon;
     'decision_note',
     'materialisation_error',
 ])]
-#[Hidden(['body', 'replay_hash', 'materialisation_attempt'])]
+#[Hidden(['body', 'replay_hash', 'materialisation_attempt', 'materialised_content_hash'])]
 class Proposal extends Model
 {
     /** @use HasFactory<ProposalFactory> */
@@ -122,6 +128,7 @@ class Proposal extends Model
             'materialised_at' => 'datetime',
             'merged_at' => 'datetime',
             'frontmatter_changes' => 'array',
+            'ingest_metadata' => 'array',
         ];
     }
 
@@ -172,7 +179,8 @@ class Proposal extends Model
      */
     public function scopeReviewEntries(Builder $query): Builder
     {
-        return $query->where(fn ($entries) => $entries->whereNull('batch_id')->orWhereColumn('id', 'batch_id'));
+        return $query->whereNull('canonical_proposal_id')
+            ->where(fn ($entries) => $entries->whereNull('batch_id')->orWhereColumn('id', 'batch_id'));
     }
 
     /**

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\DocumentUploadRejectionEnum;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\BrainArea;
@@ -18,6 +20,7 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Qiick\Audit\Actions\LogActivityAction;
 
 /**
@@ -401,9 +404,9 @@ final class ActivityEventLoggerService
     }
 
     /**
-     * A gap report was filed, dismissed or turned into a proposal (#229).
+     * A gap report was filed or a reviewer or a source sync moved it towards resolution.
      *
-     * @param  'reported'|'dismissed'|'converted'  $event
+     * @param  'reported'|'dismissed'|'converted'|'archive'|'answer_only'|'linked_pr'|'linked_pr_merged'|'linked_pr_closed'  $event
      * @param  array<string, mixed>  $properties
      */
     public function gapReport(string $event, Model $subject, ?User $causer, array $properties): void
@@ -417,6 +420,29 @@ final class ActivityEventLoggerService
     public function proposalAccepted(Model $subject, ?User $causer, array $properties): void
     {
         $this->log('brain', 'proposal.accepted', 'proposal.accepted', $subject, $causer, $properties);
+    }
+
+    /** A file became a native proposal. The file name and text stay out of the log. */
+    public function documentUploaded(Proposal $proposal, User $causer, string $format, int $bytes): void
+    {
+        $this->log('brain', 'document.uploaded', 'document.uploaded', $proposal, $causer, [
+            'organisation_id' => $proposal->organisation_id,
+            'proposal_id' => $proposal->id,
+            'format' => $format,
+            'bytes' => $bytes,
+        ]);
+    }
+
+    /** A file was refused before anything was stored, with the reason shown to the person. */
+    public function documentUploadRejected(PerimeterData $perimeter, User $causer, string $format, int $bytes, DocumentUploadRejectionEnum $reason): void
+    {
+        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+        $this->log('brain', 'document.upload_rejected', 'document.upload_rejected', null, $causer, [
+            'organisation_id' => $organisationId,
+            'format' => Str::limit($format, 16, ''),
+            'bytes' => $bytes,
+            'reason' => $reason->value,
+        ]);
     }
 
     public function proposalPublishedDirectly(Proposal $proposal, ItemRevision $revision, ApiKey|User $actor): void

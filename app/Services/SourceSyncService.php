@@ -16,11 +16,13 @@ use App\Brain\Data\SkippedFileData;
 use App\Brain\Data\StructuredTableData;
 use App\Brain\Data\ValidationIssueData;
 use App\Brain\Enums\ItemStatusEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Readers\BrainReader;
 use App\Brain\Support\IndexStringService;
 use App\Data\GitSourceSyncPlanData;
+use App\Enums\GapReportStatusEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\QuotaMetricEnum;
 use App\Enums\SourceProviderEnum;
@@ -32,6 +34,8 @@ use App\Exceptions\SourceDatabaseBusyException;
 use App\Exceptions\SourceSyncChunkException;
 use App\Exceptions\SourceSyncSettingsChangedException;
 use App\Jobs\EmbedItemSectionJob;
+use App\Jobs\ReconcileGapPullRequestsJob;
+use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemAlias;
 use App\Models\ItemChange;
@@ -60,6 +64,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use JsonException;
+use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -157,7 +162,6 @@ final class SourceSyncService
                     rescue(static fn () => app(EndCoveredLessonsAction::class)->execute($current->id));
                 }
 
-                return $report;
             } finally {
                 try {
                     $lock->release();
@@ -167,6 +171,16 @@ final class SourceSyncService
                     }
                 }
             }
+
+            if (! isset($report['reason']) && in_array($current->provider, [SourceProviderEnum::Github, SourceProviderEnum::Git], true)) {
+                rescue(static function () use ($current): void {
+                    if (GapReport::query()->useWritePdo()->where('resolution_source_id', $current->id)->where('status', GapReportStatusEnum::Open)->exists()) {
+                        ReconcileGapPullRequestsJob::dispatch($current->id)->afterCommit();
+                    }
+                });
+            }
+
+            return $report;
         } catch (Throwable $exception) {
             if (! $this->chunks->isConnectionLost($exception)) {
                 throw $exception;
@@ -250,10 +264,12 @@ final class SourceSyncService
             $workspace = $this->prepareWorkspace($source);
             [$readRoot, $commit, $versions] = $workspace;
             $git = $workspace['git'] ?? null;
+            $hasReplacedHistory = $git !== null && $this->capTrustForReplacedHistory($source, $git['mirror'], $commit);
+
             $denylist = $this->denylist->tokens();
             $fingerprintKey = $git === null ? 'local_index_fingerprint' : 'git_index_fingerprint';
             $fingerprint = $git === null
-                ? hash('sha256', app(IngestFingerprintService::class)->fingerprint().'|'.$source->default_visibility->value)
+                ? hash('sha256', serialize([app(IngestFingerprintService::class)->fingerprint(), $source->default_visibility->value, $denylist]))
                 : $this->gitPlans->fingerprint($source, $git['blobs'], $denylist);
             $canReuse = ! $shouldRebuild
                 && ($source->last_sync_report[$fingerprintKey] ?? null) === $fingerprint
@@ -326,6 +342,20 @@ final class SourceSyncService
             $skipped = [...($plan->preservedSkips ?? []), ...array_map(static fn (SkippedFileData $skip): array => $skip->toArray(), $repo->skipped)];
             $issues = array_map(static fn (ValidationIssueData $issue): array => $issue->toArray(),
                 [...$counts['issues'], ...$repo->issues, ...$this->unregisteredProductWarnings($source)]);
+            if ($hasReplacedHistory) {
+                $issues[] = (new ValidationIssueData('', 'git_history_changed',
+                    'Repository history changed. Review the source before restoring authoritative trust.', severity: 'warning'))->toArray();
+            }
+
+            if ($plan?->isIncremental) {
+                foreach ((array) ($source->last_sync_report['issues'] ?? []) as $issue) {
+                    if (is_array($issue) && ($issue['code'] ?? null) === 'hidden_markup' && is_string($issue['path'] ?? null)
+                        && isset($plan->blobs[$issue['path']]) && ! in_array($issue['path'], $plan->paths, true)) {
+                        $issues[] = $issue;
+                    }
+                }
+            }
+
             $report = [
                 'items_upserted' => $counts['items'],
                 'sections_upserted' => $counts['sections'],
@@ -399,7 +429,8 @@ final class SourceSyncService
                 'message' => match (true) {
                     $exception instanceof SourceSyncChunkException => $exception->getMessage(),
                     $isConnectionLost => 'The database connection was lost during source sync. Retry the sync to finish publishing.',
-                    $exception instanceof QueryException => 'The database could not publish this source.',
+                    // Laravel wraps some database errors in a PDOException whose message holds the SQL and its bindings.
+                    $exception instanceof QueryException, $exception instanceof PDOException => 'The database could not publish this source.',
                     default => $exception->getMessage(),
                 },
                 'items_upserted' => $counts['items'],
@@ -717,6 +748,32 @@ final class SourceSyncService
         }
 
         return [$readRoot, $commit, $versions, 'git' => ['mirror' => $mirror, 'blobs' => $blobs]];
+    }
+
+    /** Demote before indexing replaced history, using the existing source trust confirmation to restore it. */
+    private function capTrustForReplacedHistory(Source $source, string $mirror, string $commit): bool
+    {
+        $previousCommit = $source->last_synced_commit;
+        if ($source->maximum_trust_level !== TrustLevelEnum::Authoritative || $previousCommit === null || $previousCommit === $commit
+            || app(GitSourceSyncService::class)->hasAncestor($mirror, $previousCommit, $commit)) {
+            return false;
+        }
+
+        DB::transaction(function () use ($source): void {
+            $current = $this->chunks->lockSource($source)->refresh();
+            if ($source->last_synced_commit !== $current->last_synced_commit) {
+                throw new SourceSyncSettingsChangedException('Source history changed while preparing the sync.');
+            }
+
+            $current->forceFill([
+                'maximum_trust_level' => TrustLevelEnum::Reference,
+                'trust_level' => $current->trust_level->cappedBy(TrustLevelEnum::Reference),
+            ])->save();
+            app(SourceTrustService::class)->recordCeilingChange($current, TrustLevelEnum::Authoritative, null);
+            $source->setRawAttributes($current->getAttributes(), sync: true);
+        }, attempts: 3);
+
+        return true;
     }
 
     private function resolveLocalCommit(string $root): string
@@ -1352,12 +1409,12 @@ final class SourceSyncService
                 : $source->default_visibility->effectiveFor($itemData->declaredVisibility),
             'declared_visibility' => $itemData->declaredVisibility?->value,
             'personal_data_consent_id' => $itemData->hasPersonalData ? $source->personal_data_consent_id : null,
-            'trust_level' => $source->trust_level,
+            'trust_level' => $itemData->hasHiddenMarkup ? $source->trust_level->cappedBy(TrustLevelEnum::Reference) : $source->trust_level,
             'severity' => $itemData->applicability?->severity,
             'applies_to' => $itemData->applicability?->conditions,
             'commit' => IndexStringService::fit($itemData->citation->commit ?? $commit),
             // An asset changes with its bytes, not with its description (#311).
-            'content_hash' => hash('sha256', $itemData->path."\n".($itemData->adapter === 'asset' ? $this->assetHash($itemData) : $itemData->body)),
+            'content_hash' => $itemData->sourceContentHash ?? hash('sha256', $itemData->path."\n".($itemData->adapter === 'asset' ? $this->assetHash($itemData) : $itemData->body)),
             'identity_hash' => $identityHash,
             'git_path' => $plan !== null ? $itemData->citation->path : null,
             'git_blob_sha' => $plan?->blobs[$itemData->citation->path] ?? null,

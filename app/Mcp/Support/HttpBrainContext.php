@@ -116,10 +116,10 @@ final class HttpBrainContext
     }
 
     /** @param Closure(?VaultVersion): array<string, mixed> $read */
-    public function readSnapshot(Request $request, Closure $read): Response|ResponseFactory
+    public function readSnapshot(Request $request, Closure $read, bool $shouldLoadContextDefaults = false): Response|ResponseFactory
     {
         try {
-            $snapshot = app(VaultSnapshotService::class)->select($this->perimeter(), $this->apiKey(), $request->get('session'), $request->get('as_of'));
+            $snapshot = app(VaultSnapshotService::class)->select($this->perimeter(), $this->apiKey(), $request->get('session'), $request->get('as_of'), $shouldLoadContextDefaults);
 
             return Response::structured($read($snapshot));
         } catch (ContractException $exception) {

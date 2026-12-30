@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Actions\PrepareReviewDecisionsAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\McpReviewActorData;
 use App\Data\ReviewDecisionData;
 use App\Enums\AdminChangeKindEnum;
@@ -22,6 +23,7 @@ use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\GapReport;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\ReviewDecisionEntry;
 use App\Models\ReviewDecisionSet;
@@ -39,8 +41,8 @@ use Illuminate\Database\Eloquent\Builder;
  * @phpstan-import-type LessonDraft from AgentLessonDecisionService
  *
  * @phpstan-type Candidate array{id: string, digest: string, block: ReviewBlockEnum|null, risk: string|null, documents: int, paths: list<string>}
- * @phpstan-type Described array{summary: Summary|null, files: list<array{path: string, is_comparable: bool, lines: list<array{type: 'same'|'added'|'removed', text: string}>}>, lesson: LessonDraft|null, candidate: Candidate}
- * @phpstan-type LiveEntry array{entry: ReviewDecisionEntry, lesson: LessonDraft|null, summary: Summary|null, files: list<array{path: string, is_comparable: bool, lines: list<array{type: 'same'|'added'|'removed', text: string}>}>, gap: GapReport|null, change: array<string, mixed>|null, block: ReviewBlockEnum|null}
+ * @phpstan-type Described array{summary: Summary|null, files: list<array{path: string, is_comparable: bool, lines: list<array{type: 'same'|'added'|'removed', text: string}>}>, lesson: LessonDraft|null, candidate: Candidate, product_name: string|null}
+ * @phpstan-type LiveEntry array{entry: ReviewDecisionEntry, lesson: LessonDraft|null, summary: Summary|null, files: list<array{path: string, is_comparable: bool, lines: list<array{type: 'same'|'added'|'removed', text: string}>}>, gap: GapReport|null, change: array<string, mixed>|null, block: ReviewBlockEnum|null, product_name: string|null}
  */
 final readonly class ReviewDecisionSetService
 {
@@ -87,23 +89,30 @@ final readonly class ReviewDecisionSetService
     /** The stored report, not the part of it that one reader sees. */
     public static function gapDigest(GapReport $gapReport): string
     {
-        return hash('sha256', serialize([self::GAP_DIGEST_VERSION, ...array_map(
+        $parts = [self::GAP_DIGEST_VERSION, ...array_map(
             static fn (string $column): string => (string) $gapReport->getRawOriginal($column), ['id', 'kind', 'summary', 'question', 'related'],
-        )]));
+        )];
+        if ($gapReport->resolution_source_id !== null) {
+            $parts[] = $gapReport->resolution_source_id;
+            $parts[] = $gapReport->resolution['pr_url'] ?? null;
+        }
+
+        return hash('sha256', serialize($parts));
     }
 
     /**
      * Call it as the person. An entry without a block can be confirmed as prepared.
      *
+     * @param  list<string>|null  $entryIds
      * @return list<LiveEntry>
      */
-    public function live(ReviewDecisionSet $set, PerimeterData $perimeter, User $person): array
+    public function live(ReviewDecisionSet $set, PerimeterData $perimeter, User $person, ?array $entryIds = null): array
     {
         if ($set->purpose === ReviewDecisionPurposeEnum::Admin) {
             return $this->liveChanges($set, $person);
         }
 
-        $entries = $set->entries()->get();
+        $entries = $set->entries()->when($entryIds !== null, static fn (Builder $entries) => $entries->whereKey($entryIds))->get();
         $described = $this->describe($perimeter, $person, array_values($entries->pluck('proposal_id')->filter()->all()));
         $gapIds = array_values($entries->pluck('gap_report_id')->filter()->all());
         $gaps = $gapIds === [] || $perimeter->role !== RoleEnum::Owner ? collect()
@@ -122,6 +131,7 @@ final readonly class ReviewDecisionSetService
                 'lesson' => $proposal['lesson'] ?? null,
                 'gap' => $gap,
                 'change' => null,
+                'product_name' => $proposal['product_name'] ?? null,
                 'block' => match (true) {
                     $digest === null || ! hash_equals($entry->digest, $digest) => ReviewBlockEnum::Changed,
                     $block !== null && ! self::isRejectableDespite($block, $entry->decision) => $block,
@@ -147,6 +157,7 @@ final readonly class ReviewDecisionSetService
                 'lesson' => null,
                 'gap' => null,
                 'change' => $described['change'] ?? null,
+                'product_name' => null,
                 'block' => match (true) {
                     $described === null || ! hash_equals($entry->digest, $described['digest']) => ReviewBlockEnum::Changed,
                     $described['block'] === null && $described['is_high_impact'] && $set->entries_count > 1 => ReviewBlockEnum::HighRiskAlone,
@@ -171,26 +182,30 @@ final readonly class ReviewDecisionSetService
      */
     private function describe(PerimeterData $perimeter, User $person, array $proposalIds): array
     {
-        [$lessons, $proposals] = Proposal::query()->reviewableIn($perimeter, $proposalIds)->open()->reviewEntries()->get()->toBase()
+        [$lessons, $proposals] = Proposal::query()->reviewableIn($perimeter, $proposalIds)->open()->reviewEntries()
+            ->with(['source', 'apiKey', 'proposedByPrincipal'])->get()->toBase()
             ->partition(static fn (Proposal $proposal): bool => AgentLessonService::isReservedPath($proposal->path))
             ->map->values()->all();
         $summaries = $this->summaries->withLines($perimeter, $proposals);
         $blocks = $this->eligibility->blocks($perimeter, $person, $proposals);
         $drafts = $this->lessons->drafts($perimeter, $lessons);
         $lessonBlocks = $this->lessons->blocks($perimeter, $person, $lessons, $drafts);
+        $productIds = $proposals->pluck('product_id')->filter()->unique()->all();
+        $productNames = $productIds === [] ? collect() : Product::query()->whereKey($productIds)->pluck('name', 'id');
 
         $described = [];
         foreach ($proposals as $proposal) {
             $summary = $summaries[$proposal->id] ?? null;
             if ($summary !== null) {
-                $described[$proposal->id] = [...$summary, 'lesson' => null,
+                $product = $productNames->get($proposal->product_id ?? '');
+                $described[$proposal->id] = [...$summary, 'lesson' => null, 'product_name' => is_string($product) ? $this->scan->visible($product) : null,
                     'candidate' => self::candidate($proposal, $summary['summary'], ProposalSummaryService::blockIncomplete($blocks[$proposal->id] ?? null, $summary['files']))];
             }
         }
         foreach ($lessons as $proposal) {
             $draft = $drafts[$proposal->id] ?? null;
             if ($draft !== null) {
-                $described[$proposal->id] = ['summary' => null, 'files' => [], 'lesson' => $draft, 'candidate' => self::lessonCandidate($proposal, $draft, $lessonBlocks[$proposal->id] ?? null)];
+                $described[$proposal->id] = ['summary' => null, 'files' => [], 'lesson' => $draft, 'product_name' => $draft['text']['product_name'], 'candidate' => self::lessonCandidate($proposal, $draft, $lessonBlocks[$proposal->id] ?? null)];
             }
         }
 
@@ -282,7 +297,7 @@ final readonly class ReviewDecisionSetService
      */
     public static function lessonCandidate(Proposal $entry, array $draft, ?ReviewBlockEnum $block): array
     {
-        return ['id' => $entry->id, 'digest' => $draft['digest'], 'block' => $block, 'risk' => null, 'documents' => 0, 'paths' => []];
+        return ['id' => $entry->id, 'digest' => hash('sha256', $draft['digest'].'|'.($block->value ?? 'eligible')), 'block' => $block, 'risk' => null, 'documents' => 0, 'paths' => []];
     }
 
     /**
@@ -364,16 +379,20 @@ final readonly class ReviewDecisionSetService
         $isWaiting = $set->isWaiting();
         $hasAccess = $perimeter !== null && self::canDecideIn($set, $perimeter);
         $live = $isWaiting && $hasAccess ? $this->live($set, $perimeter, $person) : [];
-        $key = $set->apiKey()->first();
+        $key = $set->api_key_id === null ? null : $set->apiKey()->first();
+        $isKeyActive = $this->isKeyActive($key);
+        $wholeSetChecks = array_filter($live, static fn (array $candidate): bool => $candidate['entry']->gap_report_id === null);
         $problem = match (true) {
             ! $isWaiting => null,
             ! $hasAccess => 'access_lost',
-            ! $set->is_prepared_in_browser && ! $this->isKeyActive($key) => 'key_inactive',
-            count($live) !== $set->entries_count || in_array(ReviewBlockEnum::Changed, array_column($live, 'block'), true) => 'changed',
+            ! $set->is_prepared_in_browser && ! $isKeyActive => 'key_inactive',
+            count($live) !== $set->entries_count || in_array(ReviewBlockEnum::Changed, array_column($wholeSetChecks, 'block'), true) => 'changed',
             // An entry whose proposer lost access fails alone, so the others can still be confirmed.
-            array_any($live, static fn (array $entry): bool => $entry['block'] !== null && ! $entry['block']->isProposerGone()) => 'blocked',
+            array_any($wholeSetChecks, static fn (array $entry): bool => $entry['block'] !== null && ! $entry['block']->isProposerGone()) => 'blocked',
             default => null,
         };
+
+        $rows = $live !== [] ? array_map($this->liveRow(...), $live) : $this->storedRows($set, $hasAccess ? $perimeter : null);
 
         return [
             'id' => $set->id,
@@ -382,16 +401,19 @@ final readonly class ReviewDecisionSetService
             'is_prepared_in_browser' => $set->is_prepared_in_browser,
             'state' => $set->currentState()->value,
             'scope' => $this->sessions->labelForScope($set->scope_type, $set->scope_id),
+            'reviewer_name' => $this->scan->visible($person->name),
             'key_name' => $key === null ? null : $this->scan->visible($key->name),
             // Where the person can revoke what prepared the list, while it still works.
             'revoke_in' => match (true) {
-                $set->is_prepared_in_browser || ! $this->isKeyActive($key) => null,
+                $set->is_prepared_in_browser || ! $isKeyActive => null,
                 $key?->oauth_client_id !== null => 'connected_apps',
                 default => 'api_keys',
             },
             'expires_at' => $set->expires_at->toIso8601String(),
             'problem' => $problem,
-            'entries' => $this->withProposerRefusals($set, $hasAccess ? $perimeter : null, $live !== [] ? array_map($this->liveRow(...), $live) : $this->storedRows($set, $perimeter)),
+            'processed_count' => count(array_filter($rows, static fn (array $row): bool => $row['result'] !== null)),
+            'entries_count' => $set->entries_count,
+            'entries' => $this->withProposerRefusals($set, $hasAccess ? $perimeter : null, $rows),
         ];
     }
 
@@ -403,7 +425,10 @@ final readonly class ReviewDecisionSetService
      */
     private function withProposerRefusals(ReviewDecisionSet $set, ?PerimeterData $perimeter, array $rows): array
     {
-        $proposalIds = $set->entries()->whereNotNull('proposal_id')->pluck('proposal_id', 'id');
+        $blockedIds = array_column(array_filter($rows, static fn (array $row): bool => in_array($row['kind'], ['proposal', 'lesson'], true)
+            && ((ReviewBlockEnum::tryFrom((string) ($row['block'] ?? $row['reason']))?->isProposerGone() ?? false)
+                || $row['reason'] === ContractErrorCodeEnum::Forbidden->value)), 'id');
+        $proposalIds = $blockedIds === [] ? collect() : $set->entries()->whereKey($blockedIds)->whereNotNull('proposal_id')->pluck('proposal_id', 'id');
         $refusals = $perimeter === null || $proposalIds->isEmpty() ? []
             : $this->proposers->refusals(Proposal::query()->reviewableIn($perimeter, array_values($proposalIds->all()))->open()
                 ->whereHas('source', static fn (Builder $source) => $source->where('provider', SourceProviderEnum::Native))->get()->toBase());
@@ -426,21 +451,32 @@ final readonly class ReviewDecisionSetService
     private function liveRow(array $live): array
     {
         ['entry' => $entry, 'summary' => $summary, 'gap' => $gap, 'lesson' => $lesson] = $live;
+        $recipient = $gap !== null && $entry->decision === ReviewDecisionEnum::AnswerOnly
+            ? app(GapReplyAudienceService::class)->recipient($gap) : null;
 
         return [
             ...$this->row($entry),
             ...($lesson === null ? [] : ['kind' => 'lesson']),
-            'lesson' => $lesson === null ? null : [...$lesson['text'], 'evidence' => array_map(static fn (array $record): array => [
-                'title' => $record['title'],
-                'href' => route('explorer.show', ['item' => $record['item_id']], absolute: false),
-            ], $lesson['text']['evidence'])],
+            'lesson' => $lesson === null ? null : [
+                ...$lesson['text'],
+                'cases' => app(AgentLessonReviewCaseService::class)->forBrowser($lesson['cases']),
+                'evidence' => array_map(static fn (array $record): array => [
+                    'title' => $record['title'],
+                    'href' => route('explorer.show', ['item' => $record['item_id']], absolute: false),
+                ], $lesson['text']['evidence'])],
             'block' => $live['block']?->value,
+            'product_name' => $live['product_name'],
             'summary' => $summary,
             'files' => $live['files'],
             'gap' => $gap === null ? null : [
                 'kind' => $gap->kind->value,
                 'summary' => $this->scan->visible($gap->summary),
                 'question' => $gap->question === null ? null : $this->scan->visible($gap->question),
+                'details' => $entry->payload,
+                'recipient' => $recipient === null ? null : [
+                    ...$recipient,
+                    'scope_label' => $this->sessions->labelForScope(ScopeTypeEnum::from($recipient['scope_type']), $recipient['scope_id']) ?? $recipient['scope_type'],
+                ],
             ],
             'label' => $summary['path'] ?? null,
             'change' => $live['change'],
@@ -457,19 +493,25 @@ final readonly class ReviewDecisionSetService
     private function storedRows(ReviewDecisionSet $set, ?PerimeterData $perimeter): array
     {
         $entries = $set->entries()->get();
-        $paths = $perimeter === null ? collect() : Proposal::query()->reviewableIn($perimeter, array_values($entries->pluck('proposal_id')->filter()->all()))->pluck('path', 'id');
+        $proposals = $perimeter === null ? collect() : Proposal::query()->reviewableIn($perimeter, array_values($entries->pluck('proposal_id')->filter()->all()))
+            ->get(['id', 'path', 'product_id'])->keyBy('id');
+        $productIds = $proposals->pluck('product_id')->filter()->unique()->all();
+        $productNames = $productIds === [] ? collect() : Product::query()->whereKey($productIds)->pluck('name', 'id');
         $gapIds = array_values($entries->pluck('gap_report_id')->filter()->all());
         // A closed gap keeps its text, so the person can tell the dismissed reports from the ones left open.
         $gaps = $gapIds === [] || $perimeter?->role !== RoleEnum::Owner ? collect()
             : $this->gapReports->findManyInPerimeter($perimeter, $gapIds)->keyBy('id');
 
-        return array_values($entries->map(function (ReviewDecisionEntry $entry) use ($paths, $gaps): array {
-            $path = $paths->get($entry->proposal_id ?? '');
+        return array_values($entries->map(function (ReviewDecisionEntry $entry) use ($proposals, $productNames, $gaps): array {
+            $proposal = $proposals->get($entry->proposal_id ?? '');
+            $path = $proposal?->path;
+            $product = $productNames->get($proposal->product_id ?? '');
             $isLesson = is_string($path) && AgentLessonService::isReservedPath($path);
             $gap = $gaps->get($entry->gap_report_id ?? '');
 
             return [
                 ...$this->row($entry), 'block' => null, 'lesson' => null, 'summary' => null, 'files' => [], 'gap' => null, 'change' => null, 'purge' => null,
+                'product_name' => is_string($product) ? $this->scan->visible($product) : null,
                 ...($isLesson ? ['kind' => 'lesson'] : []),
                 'label' => match (true) {
                     $gap !== null => $this->scan->visible($gap->summary),
@@ -485,6 +527,7 @@ final readonly class ReviewDecisionSetService
     {
         return [
             'id' => $entry->id,
+            'position' => $entry->position + 1,
             'kind' => $entry->kind->value ?? ($entry->gap_report_id === null ? 'proposal' : 'gap'),
             'decision' => $entry->decision->value,
             'note' => $entry->note === null ? null : $this->scan->visible($entry->note),
@@ -535,11 +578,11 @@ final readonly class ReviewDecisionSetService
     public function result(ReviewDecisionSet $set, McpReviewActorData $actor): ?array
     {
         $entries = $set->entries()->get();
-        $readable = [
+        $readable = array_fill_keys([
             ...$this->access->visibleEntryIds($actor, array_values($entries->pluck('proposal_id')->filter()->all())),
             ...$this->gaps->visibleIds($actor, array_values($entries->pluck('gap_report_id')->filter()->all()), isOpenOnly: false),
-        ];
-        $entries = $entries->filter(static fn (ReviewDecisionEntry $entry): bool => in_array($entry->proposal_id ?? $entry->gap_report_id, $readable, true));
+        ], true);
+        $entries = $entries->filter(static fn (ReviewDecisionEntry $entry): bool => isset($readable[$entry->proposal_id ?? $entry->gap_report_id]));
 
         return $entries->isEmpty() ? null : [
             ...$this->resultHead($set),

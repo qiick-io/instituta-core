@@ -315,10 +315,8 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             $frequencies[$position]++;
         }
 
-        $scores = array_map(
-            static fn (array $matches): float => SearchQueryData::scopedScore($matches, $frequencies, count($sectionMatches), 0),
-            $sectionMatches,
-        );
+        $score = SearchQueryData::scopedScorer($frequencies, count($sectionMatches));
+        $scores = array_map(static fn (array $matches): float => $score($matches, 0), $sectionMatches);
         ksort($scores, SORT_STRING);
         arsort($scores);
 

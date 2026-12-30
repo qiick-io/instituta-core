@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Support\FrontmatterParser;
+use App\Brain\Support\ManagedRuleBlocksService;
 use App\Brain\Support\MarkdownStructureParser;
 use App\Data\ResolvedGitAuthData;
 use App\Enums\ProposalActionEnum;
@@ -47,6 +48,8 @@ final class MaterialiseProposalService
     private const string NO_WRITABLE_SOURCE = 'No writable source is configured for this proposal. Reopen it with an explicit source_id.';
 
     private const string NEEDS_WRITABLE_CREDENTIAL = 'This proposal needs a writable source credential. Link a Git credential with write access under Settings → Sources, then retry.';
+
+    private const string MANAGED_RULE_CONFLICT = 'The proposal would change a managed Instituta rule export. Edit an ordinary section or update the export through its own pull request.';
 
     public function __construct(
         private readonly DenylistGuardService $denylist = new DenylistGuardService,
@@ -95,7 +98,7 @@ final class MaterialiseProposalService
             [$repoRoot, $contentRoot] = $this->prepareWorkspace($proposal, $source);
             $this->ensureGitRepository($repoRoot);
             $this->checkoutBranch($repoRoot, $branch, $source->ref ?? 'main');
-            $this->applyChange($contentRoot, $proposal);
+            $materialisedContentHash = $this->applyChange($contentRoot, $proposal);
             $commit = $this->commitChange($repoRoot, $proposal, $source->path);
             $result = $target === null
                 ? ['status' => ProposalMaterialisationStatusEnum::LocalReview, 'pr_url' => null]
@@ -106,6 +109,7 @@ final class MaterialiseProposalService
                 'remote_branch' => $branch,
                 'remote_pr_url' => $result['pr_url'],
                 'materialised_commit' => $commit,
+                'materialised_content_hash' => $materialisedContentHash,
                 'materialised_at' => now(),
                 'materialisation_error' => null,
             ])->save();
@@ -255,7 +259,8 @@ final class MaterialiseProposalService
         }
     }
 
-    private function applyChange(string $workspace, Proposal $proposal): void
+    /** Return the exact file hash for a whole-file edit that preserves a managed export. */
+    private function applyChange(string $workspace, Proposal $proposal): ?string
     {
         $absolutePath = $workspace.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $proposal->path);
         $realWorkspace = realpath($workspace);
@@ -265,10 +270,15 @@ final class MaterialiseProposalService
         }
 
         $contents = $proposal->body ?? '';
+        $currentContents = is_file($absolutePath) ? file_get_contents($absolutePath) : null;
+        if ($currentContents === false) {
+            throw new ProposalConflictException('The source file could not be read; re-read and propose again.');
+        }
+
+        $currentBlocks = ManagedRuleBlocksService::blocks($currentContents ?? '');
+        $currentMarkers = ManagedRuleBlocksService::markerLines($currentContents ?? '');
 
         if ($proposal->action !== ProposalActionEnum::Create) {
-            $currentContents = is_file($absolutePath) ? (string) file_get_contents($absolutePath) : null;
-
             if ($currentContents === null) {
                 throw new ProposalConflictException('The file no longer exists in the source; re-read and propose again.');
             }
@@ -290,15 +300,24 @@ final class MaterialiseProposalService
             }
         }
 
+        if ($currentMarkers !== [] && in_array($proposal->action, [ProposalActionEnum::Create, ProposalActionEnum::Delete], true)) {
+            throw new ProposalConflictException(self::MANAGED_RULE_CONFLICT);
+        }
+
         if ($proposal->action === ProposalActionEnum::Delete) {
             unlink($absolutePath);
 
-            return;
+            return null;
         }
 
         // Request bodies arrive trimmed; a text file ends with exactly one newline.
-        if ($contents !== '') {
+        if ($contents !== '' && $currentBlocks === []) {
             $contents = rtrim($contents, "\r\n")."\n";
+        }
+
+        if (ManagedRuleBlocksService::markerLines($contents) !== $currentMarkers
+            || ManagedRuleBlocksService::blocks($contents) !== $currentBlocks) {
+            throw new ProposalConflictException(self::MANAGED_RULE_CONFLICT);
         }
 
         // A section or frontmatter edit can preserve text that was not in the proposal.
@@ -314,6 +333,10 @@ final class MaterialiseProposalService
             @unlink($absolutePath);
             throw new InvalidArgumentException('Proposal path escaped the review workspace.');
         }
+
+        return $currentBlocks !== [] && $proposal->section_anchor === null && $proposal->body !== null && $proposal->body !== ''
+            ? hash('sha256', $proposal->path."\n".$contents)
+            : null;
     }
 
     /**
@@ -321,7 +344,8 @@ final class MaterialiseProposalService
      */
     private function assertFileUnchanged(string $currentContents, Proposal $proposal): void
     {
-        $currentHash = hash('sha256', $proposal->path."\n".$this->frontmatter->parse($currentContents)['body']);
+        $currentHash = ManagedRuleBlocksService::wholeFileHash($proposal->path, $currentContents)
+            ?? hash('sha256', $proposal->path."\n".$this->frontmatter->parse($currentContents)['body']);
 
         if ($proposal->base_content_hash === null || ! hash_equals($proposal->base_content_hash, $currentHash)) {
             throw new ProposalConflictException('The file changed after the proposal was written; re-read and propose again.');
@@ -352,8 +376,9 @@ final class MaterialiseProposalService
      */
     private function replaceSection(string $currentContents, Proposal $proposal): string
     {
-        $body = $this->frontmatter->parse($currentContents)['body'];
-        $frontmatterPrefix = substr($currentContents, 0, strlen($currentContents) - strlen($body));
+        $visibleContents = ManagedRuleBlocksService::strip($currentContents);
+        $body = $this->frontmatter->parse($visibleContents)['body'];
+        $prefixLength = strlen($visibleContents) - strlen($body);
 
         $section = null;
         foreach ($this->structure->parse($body, $proposal->path)['sections'] as $candidate) {
@@ -373,18 +398,15 @@ final class MaterialiseProposalService
             throw new ProposalConflictException('The section changed after the proposal was written; re-read and propose again.');
         }
 
-        $bodyLines = preg_split('/\r\n|\n|\r/', $body) ?: [];
-        $linesBefore = array_slice($bodyLines, 0, $section->startLine - 1);
-        $linesAfter = array_slice($bodyLines, $section->endLine);
-        $hasFollowingSection = trim(implode('', $linesAfter)) !== '';
+        $bodyLines = preg_split('/\r\n|\n|\r/', $body, flags: PREG_SPLIT_OFFSET_CAPTURE) ?: [];
+        $start = $bodyLines[$section->startLine - 1][1] ?? strlen($body);
+        $end = $bodyLines[$section->endLine][1] ?? strlen($body);
+        // The separator can span a managed block. Keep those original line endings and blank lines.
+        $end = $start + strlen(rtrim(substr($body, $start, $end - $start), "\r\n"));
 
-        $newLines = [
-            ...$linesBefore,
-            rtrim($proposal->body ?? ''),
-            ...($hasFollowingSection ? ['', ...$linesAfter] : []),
-        ];
-
-        return $frontmatterPrefix.rtrim(implode("\n", $newLines))."\n";
+        return ManagedRuleBlocksService::replaceVisibleRange(
+            $currentContents, $prefixLength + $start, $prefixLength + $end, rtrim($proposal->body ?? ''),
+        );
     }
 
     private function commitChange(string $repoRoot, Proposal $proposal, ?string $sourceSubdir): string

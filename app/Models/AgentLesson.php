@@ -34,12 +34,13 @@ use Illuminate\Support\Carbon;
  * @property string|null $approved_by_principal_id
  * @property Carbon|null $approved_at
  * @property string|null $approval_reason
+ * @property string|null $approval_case_digest
  * @property string|null $approval_fingerprint
  * @property AgentLessonSignalEnum|null $draft_signal Null for a lesson submitted by hand.
  * @property string|null $content_signature
  * @property bool $was_grouped A similar draft was decided while this one was open.
  */
-#[Hidden(['situation', 'what_happened', 'takeaway', 'evidence', 'approval_fingerprint', 'approval_reason', 'content_signature'])]
+#[Hidden(['situation', 'what_happened', 'takeaway', 'evidence', 'approval_case_digest', 'approval_fingerprint', 'approval_reason', 'content_signature'])]
 final class AgentLesson extends Model
 {
     public $incrementing = false;

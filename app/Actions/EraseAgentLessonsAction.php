@@ -41,6 +41,7 @@ final readonly class EraseAgentLessonsAction
             ->update(['status' => ProposalStatusEnum::Rejected->value, 'body' => null]);
 
         DB::table('agent_lesson_submissions')->whereIn('proposal_id', $proposalIds)->orWhereIn('api_key_id', $keys)->delete();
+        DB::table('agent_lesson_draft_buckets')->whereIn('api_key_id', $keys)->delete();
 
         foreach ($userIds as $userId) {
             $this->cases->forgetOperator((int) $userId);

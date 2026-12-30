@@ -20,7 +20,9 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Exceptions\UnsupportedManifestVersionException;
 use App\Brain\Scanners\DenylistScanner;
+use App\Brain\Scanners\HiddenMarkupScanner;
 use App\Brain\Scanners\SecretPiiScanner;
+use App\Brain\Support\ManagedRuleBlocksService;
 use App\Brain\Support\PathHelper;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -102,12 +104,27 @@ final class BrainReader
         $filesRead = 0;
         $manifest = $cachedManifest;
         if ($paths === null || in_array('instituta.json', $paths, true)) {
-            $manifest = $this->readManifest($root, $issues, $skipped, $filesRead);
+            if ($this->denylistScanner->firstMatch($request->denylist, ['instituta.json']) !== null && is_file($root.'/instituta.json')) {
+                $skipped[] = new SkippedFileData('[blocked path]', 'denylist');
+                $manifest = new ManifestData('instituta', self::SUPPORTED_MANIFEST_VERSION, trustLevel: TrustLevelEnum::Reference);
+            } else {
+                $manifest = $this->readManifest($root, $issues, $skipped, $filesRead);
+            }
         }
 
         $paths ??= array_map(fn (SplFileInfo $file): string => PathHelper::posixRelative($root, $file->getPathname()), $this->files($root));
         foreach ($paths as $relative) {
             $absolute = $root.'/'.$relative;
+            if ($relative === 'instituta.json' || AssetReader::isSidecar($relative)) {
+                continue;
+            }
+
+            if ($this->denylistScanner->firstMatch($request->denylist, [$relative]) !== null) {
+                $skipped[] = new SkippedFileData('[blocked path]', 'denylist');
+
+                continue;
+            }
+
             $pathHits = $this->secretPiiScanner->classify(rawurldecode($relative));
             $reportPath = $pathHits->skipReason() === null ? $relative : '[sensitive path]';
 
@@ -134,13 +151,9 @@ final class BrainReader
                     $items[] = $pathHits->hasPersonalData() ? $asset['item']->withPersonalData() : $asset['item'];
                     $this->reportVisibilityCap($request, $asset['item']->declaredVisibility, $asset['item']->hasPersonalData ? '[sensitive path]' : $reportPath, $issues);
                 } else {
-                    $skipped[] = new SkippedFileData($reportPath, $asset['skip_reason'] ?? 'unreadable');
+                    $skipped[] = new SkippedFileData($asset['skip_reason'] === 'denylist' ? '[blocked path]' : $reportPath, $asset['skip_reason'] ?? 'unreadable');
                 }
 
-                continue;
-            }
-
-            if (AssetReader::isSidecar($relative) || $relative === 'instituta.json') {
                 continue;
             }
 
@@ -181,12 +194,18 @@ final class BrainReader
                 continue;
             }
 
-            $adapter = $this->adapterFor($relative, $contents, $manifest);
+            $visibleContents = ManagedRuleBlocksService::strip($contents);
+            if ($visibleContents !== $contents && trim($visibleContents) === '') {
+                continue;
+            }
+
+            $adapter = $this->adapterFor($relative, $visibleContents, $manifest);
             if ($adapter === null) {
                 continue;
             }
 
-            $result = $adapter->readFile($absolute, $relative, $contents, $request, $manifest);
+            $result = $adapter->readFile($absolute, $relative, $visibleContents, $request, $manifest);
+            $sourceContentHash = $visibleContents === $contents ? null : hash('sha256', $relative."\n".$contents);
             $hasPersonalData = $pathHits->hasPersonalData() || $contentHits->hasPersonalData();
             // Adapters decode YAML and JSON. Check decoded values before publishing any item
             // from the file so escapes cannot hide otherwise detectable material.
@@ -210,6 +229,16 @@ final class BrainReader
             }
 
             foreach ($result['items'] as $item) {
+                if ($sourceContentHash !== null) {
+                    $item = $item->withSourceContentHash($sourceContentHash);
+                }
+
+                if (HiddenMarkupScanner::hasHiddenMarkup(implode("\n", [$item->title, $item->summary, $item->body]))) {
+                    $item = $item->withHiddenMarkup();
+                    $issues[] = new ValidationIssueData($hasPersonalData ? '[sensitive path]' : $reportPath, 'hidden_markup',
+                        'Remove comments or characters hidden in rendered Markdown to restore the document’s configured trust.', severity: 'warning');
+                }
+
                 $items[] = $hasPersonalData ? $item->withPersonalData() : $item;
                 $this->reportVisibilityCap($request, $item->declaredVisibility, $hasPersonalData ? '[sensitive path]' : $reportPath, $issues);
                 foreach ($item->edges as $edge) {
@@ -325,6 +354,7 @@ final class BrainReader
 
         if (array_key_exists('trust_level', $decoded) && $trust === null) {
             $issues[] = new ValidationIssueData('instituta.json', 'invalid_trust_level', 'trust_level must be untrusted, reference, or authoritative.');
+            $trust = TrustLevelEnum::Reference;
         }
 
         return new ManifestData(

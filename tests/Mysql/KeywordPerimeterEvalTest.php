@@ -24,8 +24,8 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Resources\WriteResourceGrantAction;
-use Qiick\Access\SuperAdminMutex;
 
 beforeEach(function (): void {
     if (DB::getDriverName() !== 'mysql') {
@@ -168,8 +168,14 @@ it('keeps a longer full-coverage section ahead of a full shortlist of short part
 
 it('finds the SSO step-up answer in live and pinned context with over 2048 candidate postings', function (): void {
     [$source, $key] = mysqlKeywordEvalScope();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative]);
     $notes = Item::factory()->for($source)->create(['title' => 'MFA rollout notes']);
-    $policy = Item::factory()->for($source)->create(['title' => 'Identity assurance']);
+    $policy = Item::factory()->for($source)->create([
+        'title' => 'Identity assurance',
+        'trust_level' => TrustLevelEnum::Authoritative,
+        'type' => 'rule',
+        'severity' => 'must',
+    ]);
     $sections = app(SearchIndexWriterService::class);
     // Four common words each hit the per-term cap before the distinctive probes are read.
     $sections->batchSections($notes->id, fn () => ItemSection::factory()->for($notes)->count(600)
@@ -206,8 +212,33 @@ it('finds the SSO step-up answer in live and pinned context with over 2048 candi
     ])->assertOk()->assertJsonPath('result.isError', false);
 
     $live = $context($arguments)->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
+
+    $snapshotSearches = 0;
+    $ruleReads = [];
+    $hydratedSections = 0;
+    ItemSection::retrieved(static function () use (&$hydratedSections): void {
+        $hydratedSections++;
+    });
+    DB::listen(static function (QueryExecuted $query) use (&$snapshotSearches, &$ruleReads): void {
+        if (! str_contains($query->sql, 'brain_scoped_item_revisions')) {
+            return;
+        }
+
+        if (str_contains($query->sql, 'order by CASE WHEN product_id IS NOT NULL THEN 0')) {
+            $ruleReads[] = $query->sql;
+        } elseif (! str_contains($query->sql, 'current_source_trust_level')) {
+            $snapshotSearches++;
+        }
+    });
+
     $context([...$arguments, 'session' => $live->json('result.structuredContent.session')])
-        ->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
+        ->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up')
+        ->assertJsonPath('result.structuredContent.rules.0.item', $policy->id);
+    expect($snapshotSearches)->toBe(1)
+        ->and($ruleReads)->toHaveCount(1)
+        ->and($ruleReads[0])->toContain('current_source_trust_level')
+        // Only the shortlisted items need their sections hydrated for the response.
+        ->and($hydratedSections)->toBeLessThanOrEqual(601);
 });
 
 it('keeps the same member results when restricted postings overflow the term limit', function (): void {
@@ -393,7 +424,7 @@ it('finishes an in-flight repeatable read from the earlier view when the publica
     $writer = DB::connection('publication_writer');
     $writer->beginTransaction();
     try {
-        SuperAdminMutex::acquire($writer);
+        AccessAuthorityLockService::acquire($writer);
         $writer->table('organisations')->where('id', $source->organisation_id)->lockForUpdate()->first();
         $writer->table('vault_versions')->insert([
             'id' => Str::uuid7()->toString(),

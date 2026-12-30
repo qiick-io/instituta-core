@@ -69,6 +69,6 @@ final readonly class UpdateAgentLessonSuspensionAction
             throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Approving this lesson requires access to its task record.');
         }
         $policy = $this->lessons->assertReviewedContent($lesson, $reviewHash, $perimeter, $isRemovingCheck, $note);
-        $this->lessons->recordApproval($lesson, $perimeter->principalId, $policy, $note);
+        $this->lessons->recordApproval($lesson, $perimeter->principalId, $policy, $note, $perimeter);
     }
 }

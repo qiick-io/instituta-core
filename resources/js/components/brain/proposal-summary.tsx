@@ -78,26 +78,48 @@ function ChangedFields({
     fields: ChangedField[];
 }) {
     const { t } = useTranslation();
+    const statements = fields.filter(({ field }) =>
+        ['summary', 'summary_kept', 'summary_restored'].includes(field),
+    );
+    const metadata = fields.filter((field) => !statements.includes(field));
 
     if (fields.length === 0) {
         return null;
     }
 
     return (
-        <div className="sm:col-span-2">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="font-mono text-xs break-all">
-                <ul>
-                    {fields.map((field) => (
-                        <li key={field.field}>
-                            {field.field}:{' '}
-                            {field.value ??
-                                t('brain.proposals.frontmatterRemoved')}
-                        </li>
-                    ))}
-                </ul>
-            </dd>
-        </div>
+        <>
+            {statements.map((statement) => (
+                <div
+                    key={statement.field}
+                    className="rounded-md border p-3 sm:col-span-2"
+                >
+                    <dt className="font-medium">
+                        {t('brain.proposals.statementForAgents')}
+                    </dt>
+                    <dd className="mt-1 break-words whitespace-pre-wrap">
+                        {statement.value ??
+                            t('brain.proposals.frontmatterRemoved')}
+                    </dd>
+                </div>
+            ))}
+            {metadata.length > 0 ? (
+                <div className="sm:col-span-2">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="font-mono text-xs break-all">
+                        <ul>
+                            {metadata.map((field) => (
+                                <li key={field.field}>
+                                    {field.field}:{' '}
+                                    {field.value ??
+                                        t('brain.proposals.frontmatterRemoved')}
+                                </li>
+                            ))}
+                        </ul>
+                    </dd>
+                </div>
+            ) : null}
+        </>
     );
 }
 

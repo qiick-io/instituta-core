@@ -35,14 +35,6 @@ function confirmBrowserIdentity(mixed $page, bool $isDialog = true, string $valu
     return $page;
 }
 
-function confirmBrowserTwoFactorSetup(mixed $page): mixed
-{
-    confirmBrowserIdentity($page); // Enable the pending enrollment.
-    confirmBrowserIdentity($page); // Read its QR code.
-
-    return confirmBrowserIdentity($page); // Read its manual setup key.
-}
-
 function chooseBrowserPassword(mixed $page): mixed
 {
     $passwordInput = 'input[autocomplete="current-password"]';

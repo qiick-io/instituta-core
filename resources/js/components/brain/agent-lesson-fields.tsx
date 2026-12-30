@@ -20,8 +20,8 @@ const SIGNALS = [
 
 /** Limits that all products share. Only an organisation has them. */
 const SHARED_LIMITS = [
-    'person_draft_limit',
-    'organisation_draft_limit',
+    'draft_rate_per_hour',
+    'draft_burst',
     'open_draft_limit',
 ] as const;
 
@@ -31,7 +31,6 @@ type LessonSwitches = {
     is_capture_enabled: boolean;
     is_recall_enabled: boolean;
     signals: Record<(typeof SIGNALS)[number], boolean>;
-    daily_draft_limit: number;
 };
 
 /** The settings form of one scope, as `AgentLessonSettingsService::form()` sends it. */
@@ -48,17 +47,14 @@ export type AgentLessonSettings = {
     isInheriting: boolean;
     /** Clients and products below that have their own settings. */
     overrideCount: number;
-    maximumDailyDrafts: number;
     sharedLimits: Record<
         SharedLimit,
         { value: number; maximum: number }
     > | null;
 };
 
-type LessonFormValues = Omit<LessonSwitches, 'daily_draft_limit'> & {
+type LessonFormValues = LessonSwitches & {
     is_inheriting: boolean;
-    // Text, so the field can be empty while typing.
-    daily_draft_limit: string;
 } & Partial<Record<SharedLimit, string>>;
 
 function formValues(
@@ -68,7 +64,6 @@ function formValues(
     return {
         ...switches,
         is_inheriting: isInheriting,
-        daily_draft_limit: String(switches.daily_draft_limit),
     };
 }
 
@@ -78,12 +73,10 @@ export function useAgentLessonForm(lessons: AgentLessonSettings) {
         () => ({
             ...formValues(lessons.settings, lessons.isInheriting),
             ...(lessons.sharedLimits !== null && {
-                person_draft_limit: String(
-                    lessons.sharedLimits.person_draft_limit.value,
+                draft_rate_per_hour: String(
+                    lessons.sharedLimits.draft_rate_per_hour.value,
                 ),
-                organisation_draft_limit: String(
-                    lessons.sharedLimits.organisation_draft_limit.value,
-                ),
+                draft_burst: String(lessons.sharedLimits.draft_burst.value),
                 open_draft_limit: String(
                     lessons.sharedLimits.open_draft_limit.value,
                 ),
@@ -205,8 +198,7 @@ export function AgentLessonFields({
     clearErrors: (...fields: string[]) => void;
 }) {
     const { t } = useTranslation();
-    const { defaults, parentName, scope, maximumDailyDrafts, sharedLimits } =
-        lessons;
+    const { defaults, parentName, scope, sharedLimits } = lessons;
     const isDisabled = values.is_inheriting;
     const change = (changed: Partial<LessonFormValues>) => {
         setValues((current) => ({ ...current, ...changed }));
@@ -296,20 +288,6 @@ export function AgentLessonFields({
                             error={errors[`signals.${signal}`]}
                         />
                     ))}
-                    <LimitField
-                        id="daily_draft_limit"
-                        label={t('settings.agentLessons.dailyLimit')}
-                        description={t('settings.agentLessons.dailyLimitHint', {
-                            maximum: maximumDailyDrafts,
-                        })}
-                        maximum={maximumDailyDrafts}
-                        value={values.daily_draft_limit}
-                        disabled={isDisabled}
-                        onChange={(value) =>
-                            change({ daily_draft_limit: value })
-                        }
-                        error={errors.daily_draft_limit}
-                    />
                     {sharedLimits !== null &&
                         SHARED_LIMITS.map((limit) => (
                             <LimitField

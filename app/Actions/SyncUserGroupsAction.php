@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\UserGroup;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\Authorization\SuperAdminGuardService;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Groups\WriteResourceGroupAction;
 
@@ -24,6 +25,7 @@ class SyncUserGroupsAction
         private EffectivePermissionResolverService $permissionResolver,
         private BrainGrantGovernanceService $governance,
         private WriteResourceGroupAction $groups,
+        private SuperAdminGuardService $roleGuard,
     ) {}
 
     /**
@@ -46,7 +48,12 @@ class SyncUserGroupsAction
         foreach (UserGroup::query()->whereKey(array_values(array_diff(array_intersect($groupIds, $managedGroupIds), $seats)))->get() as $group) {
             if (! $group->is_instance) {
                 $this->governance->changeGroupAccess($group, false, function (bool $isProvisioning) use ($group, $user): void {
-                    $this->groups->addMember($group, $user, isProvisioning: $isProvisioning);
+                    $this->roleGuard->validateRoleWrite(
+                        $user,
+                        fn () => $this->groups->addMember($group, $user, isProvisioning: $isProvisioning),
+                        'group_ids',
+                        __('Deselect groups that grant organisation roles before assigning super-admin.'),
+                    );
                     $this->syncBrainGrants->execute($group, null);
                 });
             }

@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StepUpDialog } from '@/components/step-up-dialog';
@@ -7,10 +8,12 @@ import {
 } from '@/lib/identity-confirmation';
 import type { IdentityPrompt } from '@/lib/identity-confirmation';
 import { recoverPasskey } from '@/routes/identity-confirmation';
+import { edit as security } from '@/routes/security';
 
 /** Presents server challenges in a single shared dialog without replacing the draft. */
 export function IdentityConfirmation() {
     const { t } = useTranslation();
+    const hasLocalPassword = usePage().props.auth?.hasLocalPassword === true;
     const [prompt, setPrompt] = useState<IdentityPrompt | null>(null);
     const [promptSequence, setPromptSequence] = useState(0);
     const context = prompt?.challenge.context;
@@ -85,8 +88,24 @@ export function IdentityConfirmation() {
                     ? '[data-test="mcp-oauth-consent"] button[type="submit"]'
                     : undefined
             }
-            recoveryHref={recoverPasskey.url()}
-            recoveryLabel={t('stepUp.recovery.title')}
+            recoveryHref={
+                hasLocalPassword ? security.url() : recoverPasskey.url()
+            }
+            recoveryLabel={t(
+                hasLocalPassword
+                    ? 'stepUp.setUpMethod'
+                    : 'stepUp.recovery.title',
+            )}
+            blockedMessage={
+                hasLocalPassword ? t('stepUp.strongMethodNeeded') : undefined
+            }
+            blockedHelp={
+                hasLocalPassword ? (
+                    <a className="underline" href={recoverPasskey.url()}>
+                        {t('stepUp.recovery.title')}
+                    </a>
+                ) : null
+            }
             onCancel={() => {
                 prompt?.finish();
                 setPrompt(null);

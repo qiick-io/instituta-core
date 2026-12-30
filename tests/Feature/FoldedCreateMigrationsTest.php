@@ -8,7 +8,9 @@ use Illuminate\Support\Str;
 
 /**
  * Before the first stable release, fold changes into create migrations unless an
- * in-place upgrade must preserve data already on an installed database.
+ * in-place upgrade must preserve data already on an installed database. Instituta's
+ * production holds real data and is never reset, so migrations stay additive and are
+ * never edited in place (docs/convention-exceptions.md, C34 in qiick-standards.json).
  */
 it('keeps the migration history folded apart from in-place upgrades', function (): void {
     $migrationDirectory = database_path('migrations');
@@ -37,6 +39,16 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_25_180000_add_removes_check_to_review_decision_entries.php',
         '2026_12_25_190000_add_replaced_by_to_api_keys.php',
         '2026_12_26_120000_add_brain_item_omission_counts.php',
+        '2026_12_27_100000_add_canonical_lesson_cases.php',
+        '2026_12_27_120000_add_materialised_content_hash_to_proposals.php',
+        '2026_12_27_130000_add_upload_intake_columns.php',
+        '2026_12_27_220000_add_audit_chain_evidence.php',
+        '2026_12_29_120000_add_agent_lesson_follow_up_cases.php',
+        '2026_12_29_120000_add_confirmation_to_review_decision_sets.php',
+        '2026_12_29_130000_add_processing_attempts_to_review_decision_entries.php',
+        '2026_12_29_210000_add_bulk_gap_resolutions.php',
+        '2026_12_30_080000_add_context_defaults_to_agent_sessions.php',
+        '2026_12_30_090000_add_missing_gap_resolution_source_index.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -54,6 +66,8 @@ it('creates folded columns on a fresh migrate', function (): void {
     ]))->toBeTrue();
 
     expect(Schema::hasColumn('agent_conversation_contexts', 'metadata'))->toBeTrue();
+    expect(Schema::hasColumn('agent_lesson_occurrences', 'is_follow_up'))->toBeTrue();
+    expect(Schema::hasColumns('agent_sessions', ['context_product_id', 'context_activity_type']))->toBeTrue();
     foreach (['sources', 'items', 'item_revisions', 'item_changes', 'item_aliases'] as $table) {
         expect(Schema::hasColumn($table, 'personal_data_consent_id'))->toBeTrue();
     }
@@ -91,10 +105,14 @@ it('creates folded columns on a fresh migrate', function (): void {
         'base_content_hash',
         'materialisation_status',
         'materialisation_attempt',
+        'materialised_content_hash',
         'merged_at',
     ]))->toBeTrue();
     expect(Schema::hasTable('grants'))->toBeFalse();
     expect(Schema::hasTable('user_group_brain_access'))->toBeFalse();
+    expect(Schema::hasColumn('review_decision_sets', 'confirmation'))->toBeTrue()
+        ->and(Schema::hasIndex('review_decision_sets', ['state', 'updated_at']))->toBeTrue();
+    expect(Schema::hasColumns('review_decision_entries', ['processing_attempts', 'processing_started_at']))->toBeTrue();
 });
 
 it('keeps the move perimeter guard during migration rollback while a rewrite is pending', function (): void {

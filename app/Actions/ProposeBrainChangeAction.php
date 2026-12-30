@@ -6,6 +6,8 @@ namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\TrustLevelEnum;
+use App\Brain\Support\ManagedRuleBlocksService;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonSignalData;
 use App\Data\IdempotencyKeyData;
@@ -29,6 +31,7 @@ use App\Models\User;
 use App\Notifications\ProposalOpenedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AgentLessonDraftIntakeService;
+use App\Services\AgentLessonDraftRateService;
 use App\Services\AgentLessonEvidenceService;
 use App\Services\AgentLessonService;
 use App\Services\AgentLessonTaskRecordService;
@@ -50,7 +53,7 @@ use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
-use Qiick\Access\SuperAdminMutex;
+use Qiick\Access\AccessAuthorityLockService;
 
 /**
  * Opens a scoped brain write proposal (never mutates the durable git store).
@@ -120,7 +123,7 @@ final class ProposeBrainChangeAction
         }
 
         $this->screening->assertSafe([
-            $payload->stableKey, $payload->title, $payload->path, $payload->area, $payload->body, $payload->sectionAnchor,
+            $payload->stableKey, $payload->title, $payload->path, $payload->area, $payload->body, $payload->sectionAnchor, $payload->summary,
         ], $payload->frontmatterChanges);
 
         // Draft intake can check evidence before the publication mutex. Review checks it again under the write lock.
@@ -128,11 +131,11 @@ final class ProposeBrainChangeAction
             || app(AgentLessonEvidenceService::class)->readable($lesson->evidence, $organisationId, $perimeter) !== null;
 
         $connection = DB::connection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
         $store = function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication, $lesson, $lessons, $hasReadableEvidence, $signal): Proposal {
             // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
             if (! $shouldDeferNativePublication) {
-                SuperAdminMutex::acquire($connection);
+                AccessAuthorityLockService::acquire($connection);
             }
             $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
             $publishing = app(NativePublishingPolicyService::class);
@@ -168,6 +171,7 @@ final class ProposeBrainChangeAction
                     return $replay;
                 }
                 $lesson->assertLiveExpiry();
+                app(AgentLessonDraftRateService::class)->debit($organisationId, $lockedKey);
                 $lessons->screen($lesson);
                 if (! $hasReadableEvidence) {
                     throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A pinned record is missing, outdated or not readable with this connection. '.AgentLessonData::EVIDENCE_HELP);
@@ -178,7 +182,7 @@ final class ProposeBrainChangeAction
                         app(VaultSnapshotService::class)->select(app(BrainRequestScopeService::class)->fromApiKey($lockedKey), $lockedKey, $signal->session, null);
                     }
                     $taskItemId = $intake->taskItemId($perimeter, $signal->taskReference, isProposing: true);
-                    $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $taskItemId, $signal->session, $binding);
+                    $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $taskItemId, $signal, $binding);
                     if ($duplicate !== null) {
                         $this->audit->record('instituta_propose', $perimeter, $apiKey, [$duplicate->id]);
 
@@ -191,8 +195,8 @@ final class ProposeBrainChangeAction
             $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;
             $path = $payload->pathFor($isNative);
             if ($isNative && $payload->action !== ProposalActionEnum::Delete && AgentLessonTaskRecordService::isTaskRecordPath($item->path ?? $path)) {
-                // Agents save these unasked and a Direct scope publishes them at once, so they get the screen of a lesson.
-                $this->screening->assertNoInlineCredentials([$payload->title, $path, (string) $payload->area, (string) $payload->body]);
+                // Task records can be recalled with lessons, so screen their plain-text fields before routing.
+                $this->screening->assertTaskRecord([$payload->title, $path, (string) $payload->area, (string) $payload->body], $lockedKey !== null);
             }
             if ($isNative && $lesson === null && AgentLessonService::isReservedPath($path)
                 && ($payload->action !== ProposalActionEnum::Delete || $surface !== 'web' || $apiKey !== null
@@ -206,18 +210,29 @@ final class ProposeBrainChangeAction
                 $this->screening->assertSafe([$path]);
             }
 
+            if ($payload->ingestMetadata !== null && (! $isNative || ($item !== null && $item->trust_level !== TrustLevelEnum::Untrusted))) {
+                // A replacement would keep the item's trust, so uploaded text could otherwise become governing.
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'An uploaded file can only replace an Evidence only native document.');
+            }
             if ($payload->nativeMetadata() !== null && (! $isNative || ! $isCreate)) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Type, trust and severity are allowed on native creates only.');
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Type, trust, severity and summary are allowed on native creates only.');
+            }
+            if ($payload->summary !== null && (! in_array($payload->type, ['rule', 'decision'], true) || trim($payload->summary) === ''
+                || mb_strlen($payload->summary) > ProposeBrainChangeData::MAX_SUMMARY_CHARACTERS)) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A summary needs a new rule or decision and at most '.ProposeBrainChangeData::MAX_SUMMARY_CHARACTERS.' characters of text.');
             }
 
             if (! $isNative) {
                 $this->assertFrontmatterChanges($payload);
+                if ($isCreate) {
+                    $this->assertSameManagedMarkers('', $payload->body ?? '');
+                }
             }
 
             if ($item === null) {
                 $this->assertCreateBase($perimeter, $payload, $source);
             }
-            $base = $item === null ? null : $this->resolveBase($payload, $item);
+            $base = $item === null ? null : $this->resolveBase($payload, $item, $isNative);
             $this->assertHasContent($payload);
 
             $hasHiddenOccupant = false;
@@ -261,6 +276,7 @@ final class ProposeBrainChangeAction
                 'oauth_client_id' => $apiKey?->oauth_client_id,
                 'body' => $payload->body,
                 'frontmatter_changes' => $isNative ? $payload->nativeMetadata() : $payload->frontmatterChanges,
+                'ingest_metadata' => $payload->ingestMetadata,
                 'base_revision_id' => $isNative && ! $isCreate ? $payload->baseRevisionId : null,
                 'restore_revision_id' => $payload->restoreRevisionId,
                 'base_content_hash' => $base['base_content_hash'] ?? null,
@@ -269,6 +285,7 @@ final class ProposeBrainChangeAction
                 'base_section_hash' => $base['base_section_hash'] ?? null,
                 'idempotency_key' => $binding?->key,
                 'idempotency_fingerprint' => $binding?->fingerprint,
+                'lesson_case_result' => $lesson === null ? null : ($taskItemId === null ? 'unattributed' : 'added'),
                 'replay_hash' => $isNative && $isCreate && $lesson === null && $apiKey !== null ? $payload->replayHash() : null,
             ]);
 
@@ -284,7 +301,7 @@ final class ProposeBrainChangeAction
                     'content_signature' => AgentLessonDraftIntakeService::contentSignature($lesson),
                 ])->save();
                 if ($taskItemId !== null) {
-                    app(AgentLessonDraftIntakeService::class)->recordDraft($proposal->id, $proposal->stable_key, $taskItemId, $lockedKey, $signal->session);
+                    app(AgentLessonDraftIntakeService::class)->recordDraft($proposal->id, $proposal->stable_key, $taskItemId, $lockedKey, $signal, $lesson->evidence);
                 }
             }
 
@@ -363,7 +380,15 @@ final class ProposeBrainChangeAction
         $this->audit->record('instituta_propose', $perimeter, $key, [$proposal->id]);
 
         // A counted report carries the caller's attribution for the check above. Return the stored draft.
-        return $proposal->exists ? $proposal : Proposal::query()->useWritePdo()->findOrFail($proposal->id);
+        $canonical = app(AgentLessonDraftIntakeService::class)->canonical($perimeter, $proposal);
+        if ($canonical->status === ProposalStatusEnum::Open) {
+            $draft = $lessons->forProposal($canonical);
+            if ($draft === null || ! $lessons->isReadable($perimeter, $draft) || ! $lessons->hasReadableEvidence($draft, $perimeter)) {
+                throw new ContractException(ContractErrorCodeEnum::NotFound, 'The proposal is no longer available.');
+            }
+        }
+
+        return $canonical->forceFill(['lesson_case_result' => $proposal->lesson_case_result]);
     }
 
     /** Recheck a same-credential draft or the live create revision under the destination lock. */
@@ -580,7 +605,7 @@ final class ProposeBrainChangeAction
      *
      * @return array{base_content_hash: string, base_commit: string|null, base_section_hash: string|null}
      */
-    private function resolveBase(ProposeBrainChangeData $payload, Item $existingItem): array
+    private function resolveBase(ProposeBrainChangeData $payload, Item $existingItem, bool $isNative): array
     {
         if ($payload->path !== $existingItem->path) {
             throw new ContractException(ContractErrorCodeEnum::PathMismatch, 'path must be the item\'s current path ('.$existingItem->path.').');
@@ -621,7 +646,19 @@ final class ProposeBrainChangeAction
             $this->assertCurrent($payload->baseContentHash, $existingItem->content_hash, 'base_content_hash');
         }
 
+        if (! $isNative && $payload->body !== null && $payload->body !== '') {
+            $this->assertSameManagedMarkers($section->markdown ?? '', $payload->body);
+        }
+
         return [...$base, 'base_section_hash' => $currentSectionHash];
+    }
+
+    /** Submission can compare an indexed section or a new document before reading the source file. */
+    private function assertSameManagedMarkers(string $current, string $proposed): void
+    {
+        if (ManagedRuleBlocksService::markerLines($proposed) !== ManagedRuleBlocksService::markerLines($current)) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Update managed Instituta rule export markers through a repository pull request.');
+        }
     }
 
     /**

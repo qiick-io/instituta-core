@@ -248,8 +248,8 @@ it('shows instance settings to a super-admin only and product settings to the ow
     $product = collect(adminTool(['view' => 'settings', 'product_id' => $this->product->id])['settings'])->keyBy('key');
     expect($product[AgentLessonService::RECALL_ENABLED])->toMatchArray(['value' => false, 'is_inherited' => false, 'scope' => 'product', 'change_via' => 'mcp', 'page_url' => route('agent-lessons.edit', $this->product)])
         ->and($product[AgentLessonService::CAPTURE_ENABLED])->toMatchArray(['value' => true, 'is_inherited' => true])
-        ->and($product[AgentLessonService::DAILY_DRAFT_LIMIT]['value'])->toBe(3)
-        ->and($product)->toHaveCount(3 + count(AgentLessonSignalEnum::cases()))
+        ->and($product->has(AgentLessonService::DRAFT_RATE_PER_HOUR))->toBeFalse()
+        ->and($product)->toHaveCount(2 + count(AgentLessonSignalEnum::cases()))
         ->and(adminError(['view' => 'settings', 'product_id' => $foreign->id]))->toStartWith('[not_found]')
         ->toBe(adminError(['view' => 'settings', 'product_id' => (string) Str::uuid7()]))
         // An ID counts only in its own field, and another organisation looks like an unknown one.
@@ -279,6 +279,8 @@ it('fails when a setting is added without deciding whether an agent may read it'
         // Internal values. The first one holds the pending setup link, and the last one the private push key.
         'first_owner', 'legacy_source_sharing_reset', 'native_section_anchors_reindexed',
         SettingsRepositoryService::OUTBOUND_ENCRYPTION_UPGRADED, VapidKeyService::SETTING_KEY,
+        // Retired limits that no longer apply, declared only for verification and rollback.
+        ...array_keys(SettingsRepositoryService::DEPRECATED_LESSON_DRAFT_LIMITS),
     ];
 
     expect($returned)->toEqualCanonicalizing(array_map(static fn (Definition $definition): string => $definition->key, app(SettingsRepositoryService::class)->definitions()));
@@ -374,12 +376,14 @@ it('applies the visibility limit of the key to activity, whatever its creator ma
 })->with(['internal', 'public']);
 
 it('never shows a proposal, gap, lesson or source event to a key with a visibility limit, whatever record it names', function (): void {
+    $this->allowSyntheticActivityEvents('an.event_added_later');
     Activity::query()->delete();
     // The production entry that names an API key instead of the proposal.
     app(ActivityEventLoggerService::class)->proposalAuthorityRefused($this->organisation->id, $this->principal->id, ApiKey::query()->sole());
     $contentEvents = [
-        ...array_filter(FilterableActivityEventsService::all(), static fn (string $event): bool => preg_match('/\A(proposal|lesson|source|freeze)\./', $event) === 1),
-        'gap.reported', 'gap.dismissed', 'gap.converted', 'gap.mcp_call', 'source.mcp_call', 'admin.mcp_call', 'ai_prompt', 'an.event_added_later',
+        ...array_filter(FilterableActivityEventsService::all(), static fn (string $event): bool => $event !== 'proposal.authority_refused'
+            && preg_match('/\A(proposal|lesson|source|freeze|gap|review)\./', $event) === 1),
+        'admin.mcp_call', 'ai_prompt', 'an.event_added_later',
     ];
     $properties = ['organisation_id' => $this->organisation->id];
     foreach ($contentEvents as $event) {
@@ -530,7 +534,7 @@ it('reads every view with a fixed number of queries', function (): void {
         $source = Source::factory()->create(['organisation_id' => $this->organisation->id]);
         foreach (range(1, 8) as $number) {
             $person = adminPerson(['role' => RoleEnum::Member]);
-            writeGroupFixture($group, fn () => $group->users()->attach($person));
+            writeGroupFixture($group, fn ($write) => $write->addMember($group, $person, isProvisioning: true));
             Product::factory()->for(Company::factory()->for($this->organisation)->client())->create();
             Item::factory()->for($source)->create(['organisation_id' => $this->organisation->id]);
         }

@@ -25,8 +25,24 @@ export default function SettingsLayout({
     const { t } = useTranslation();
     const mobileScrollRef = useScrollRegion<HTMLDivElement>();
     const desktopScrollRef = useScrollRegion<HTMLDivElement>();
-    const links = useSettingsNavLinks();
-    void settingsNavigationIcons;
+    const resolvedLinks = useSettingsNavLinks();
+    const links = { ...resolvedLinks };
+
+    // The shared settings composition takes fleet glyphs from this map so
+    // every product renders the same Lucide icons. Product-only pages keep
+    // the icons the hook already assigned.
+    for (const itemId of Object.keys(settingsNavigationIcons) as Array<
+        keyof typeof settingsNavigationIcons
+    >) {
+        const link = links[itemId];
+
+        if (link) {
+            links[itemId] = {
+                ...link,
+                icon: settingsNavigationIcons[itemId],
+            };
+        }
+    }
 
     return (
         <div

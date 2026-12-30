@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Http\OutboundHttpStackData;
 use Qiick\Outbound\Http\PinnedHttpClient;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Qiick\Outbound\Testing\FakeOutboundHttpFactory;
@@ -47,10 +48,10 @@ function fakeBrowserSourceProbe(bool $isPrivate = false, string $declaredTrust =
     $resolver->shouldReceive('resolve')->withArgs(fn (string $host): bool => in_array($host, ['github.com', 'api.github.com'], true))->andReturn(['8.8.8.8']);
     app()->instance(HostResolverContract::class, $resolver);
     app()->forgetInstance(RemoteUrlGuard::class);
-    app()->instance(PinnedHttpClient::class, new PinnedHttpClient(
-        FakeOutboundHttpFactory::fake(['api.github.com/repos/example/team-handbook' => []]),
-        app(RemoteUrlGuard::class),
-    ));
+    app()->instance(PinnedHttpClient::class, OutboundHttpStackData::make(
+        $resolver,
+        httpFactory: FakeOutboundHttpFactory::fake(['api.github.com/repos/example/team-handbook' => []]),
+    )->client);
     Process::fake(fn (PendingProcess $process) => match (true) {
         in_array('help', (array) $process->command, true) => Process::result(output: "http.curloptResolve\n"),
         in_array('ls-remote', (array) $process->command, true) => $isPrivate && empty($process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'])

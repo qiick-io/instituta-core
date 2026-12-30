@@ -31,10 +31,10 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Passkeys\Passkey;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Data\StepUpActionData;
 use Qiick\Access\Enums\StepUpRequirementEnum as Requirement;
 use Qiick\Access\StepUp\StepUpService;
-use Qiick\Access\SuperAdminMutex;
 
 /** Resolves assurance from named routes and binds each proof to the original action and draft. */
 final class StepUpActionService
@@ -386,7 +386,7 @@ final class StepUpActionService
         // taking it after the role rows would cross a group change that holds it and wants those rows.
         // The challenge is issued outside a transaction, where a lock would be released at once.
         if (DB::transactionLevel() > 0) {
-            SuperAdminMutex::acquire(DB::connection(), shouldAdvance: false);
+            AccessAuthorityLockService::acquire(DB::connection(), shouldAdvance: false);
         }
 
         if ($seatsOf !== null) {

@@ -40,6 +40,8 @@ final readonly class ItemData
         public ?RuleApplicabilityData $applicability = null,
         public bool $hasPersonalData = false,
         public ?VisibilityEnum $declaredVisibility = null,
+        public ?string $sourceContentHash = null,
+        public bool $hasHiddenMarkup = false,
     ) {}
 
     /** A file's requested visibility cannot lower the personal data restriction. */
@@ -50,6 +52,18 @@ final readonly class ItemData
             'visibility' => VisibilityEnum::Restricted,
             'hasPersonalData' => true,
         ]);
+    }
+
+    /** Keep the item available as evidence when its text needs additional review. */
+    public function withHiddenMarkup(): self
+    {
+        return new self(...[...get_object_vars($this), 'hasHiddenMarkup' => true]);
+    }
+
+    /** Keep an opaque version of the original file when part of its text is excluded from indexing. */
+    public function withSourceContentHash(string $hash): self
+    {
+        return new self(...[...get_object_vars($this), 'sourceContentHash' => $hash]);
     }
 
     /**

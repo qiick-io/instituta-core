@@ -1,6 +1,6 @@
 # Is Instituta right for me?
 
-> **Working name.** "Instituta" is a working name pending legal clearance. This repository stays private; do not publish Packagist, GHCR, npm or a public domain until the maintainer says so.
+> **Working name.** "Instituta" is a working name and may still change until legal clearance. Do not publish Packagist, GHCR, npm or a public domain until the maintainer says so.
 
 Short guide for people (and their agents) deciding whether Instituta fits. Product scope matches [`SPEC.md`](SPEC.md) cases 1–8 and 10; case 9 is schema only. How to structure a brain after you install: [`organising-your-brain.md`](organising-your-brain.md).
 
@@ -31,7 +31,7 @@ Do not pick Instituta if you mainly need:
 - A **project tracker** (tickets, assignees, progress bars, Gantt charts). Knowledge items can carry dates; that is not project management.
 - A **proxy or key store** for other products. Instituta never proxies writes to other qiick apps and never holds their keys.
 - **Unscoped chat** or a general assistant over every tenant at once. Keys and sessions stay inside one scope.
-- **Uploading files through the app**, OCR of scanned documents, or a marketplace of connectors. Ingest is from registered sources; images, PDFs and Office files enter as assets (text extracted locally where supported).
+- **A file store**, OCR of scanned documents, or a marketplace of connectors. Uploaded Markdown and text files keep only their text as native documents, and a connected AI saves the text of PDF and Office files ([ADR 0030](adr/0030-document-uploads-in-the-native-store.md)); images, PDFs and Office files in registered sources enter as assets (text extracted locally where supported).
 - **qiick Cloud multi-tenant hosting** as a product feature today. The schema must not block it later; each paying customer is planned as an isolated installation (case 9), not one shared brain.
 
 ## Setup in brief

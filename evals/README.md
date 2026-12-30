@@ -82,6 +82,23 @@ Four controls use invented tasks. A rule from a product's own source reaches an 
 | nDCG@1                          |  0.560 | 1.000 |
 | Median estimated context tokens |    295 |   463 |
 
+## Results for v7
+
+Ninety-four `instituta_check` cases describe actions in support, sales, legal, administration and coding, in English, Italian and German. Forty-two actions have a governing rule or decision, and the case names it in `guidance_path`. Fifty-two have none and expect `needs_person`. Only the first five rules and decisions of an answer count.
+
+- **Controls.** A matching rule the member key cannot see, and one in an untrusted source. A rule of another organisation and a rule of a sibling product, each with a positive control from a key that can read it, with the product selected.
+- **Near misses.** Ten actions share one distinctive word with a rule.
+- **Keys.** The cases are spread over the member, owner, neighbour, product and company keys, so none reaches the request rate limit.
+
+Run `v7 --output=build/evals/action-check` with the same test environment. A miss lowers a share and does not fail its case. The command fails when a share falls below the starting target of 0.85 from the specification, or more than 0.03 below the baseline. Any perimeter leak fails it too.
+
+| Measure (SQLite)                                           | Before leaving out Italian and German function words | After |
+| ---------------------------------------------------------- | ---------------------------------------------------: | ----: |
+| Right rule or decision among the first five (`guidance@5`) |                                     40/40 (first 80) | 41/42 |
+| `needs_person` without a rule                              |                                     25/40 (first 80) | 50/52 |
+
+Italian and German articles and prepositions counted as distinctive words, so two of them met the two-word condition of ADR 0028. The check now leaves them out of the text it matches, unless they are written in capitals (AI, CI or MIT). Shared search and context keep them, so their results stay as before. The check uses keyword retrieval only, so a semantic hit without an absolute similarity floor never counts as guidance. The covered miss uses a verb form the rule does not contain. The two uncovered misses share two words with an unrelated rule.
+
 ## Agent duties
 
 This evaluation puts a real model in front of the MCP surface and checks that it does its part unasked. The model gets a neutral system prompt, no other tools, and the instructions, tool descriptions and answers recorded from the current server. In one conversation it answers a customer request, then the person corrects it and mentions a name.
@@ -108,6 +125,8 @@ The last column used the instructions from before the change and a context answe
 ## Lesson capture
 
 The [lesson capture dataset](datasets/lesson-capture.yaml) evaluates which English, Italian and German examples the MCP lesson intake accepts and rejects. The [lesson recall dataset](datasets/lesson-recall.yaml) uses labelled support, sales, legal and coding tasks to check precision, recall and correct abstention. The [lesson trust dataset](datasets/lesson-trust.yaml) requires positive recall and exact reads first, followed by zero deliveries on the next live, session and as-of requests after expiry or a change to the text, evidence or policy. Run `php artisan test tests/Feature/AgentLessonCaptureTest.php` against a worktree test database. Human review determines whether accepted prose is accurate and safe to approve.
+
+The [coding recall dataset](datasets/lesson-recall-coding.yaml) evaluates 26 cases against fictional, human-approved lessons across three products. It covers short focuses, CI and AI, long task starts, lesson footers, session follow-ups and product and audience boundaries. The [independent review dataset](datasets/lesson-recall-review.yaml) adds 40 calls shaped like real dispatcher tasks and error reports. Run both with `php artisan test tests/Feature/AgentLessonBroadCredentialTest.php --filter='evaluates coding recall'`.
 
 ## Gap review
 
@@ -159,9 +178,27 @@ The [risk dataset](datasets/review-risk.yaml) holds invented proposals in Englis
 
 The sample guards against regressions. It does not show that every risky text is found, so a person still reads the change.
 
+## Content and review boundaries
+
+These cases are deterministic and use recorded Git responses and fake AI providers where applicable.
+
+| Cases                                                                       | Offline checks                                                      |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Authoritative native mutations and screened notes and task records          | `NativeProposalRoutingTest`                                         |
+| Hidden source text and summaries, denylisted paths, and changed Git history | `GitIncrementalSourceSyncTest` and `datasets/source-screening.yaml` |
+| Statement consistency and escaped review diffs                              | `ReviewDecisionsTest` and `datasets/review-risk.yaml`               |
+| Independent gap evidence and publication provenance                         | `GapReviewToolsTest` and `datasets/gaps.yaml`                       |
+| Prompt message roles, resolved evidence and competing policy sources        | `HttpMcpTest`                                                       |
+| Generated-block provenance                                                  | `ReadingTest`                                                       |
+| Assistant read tools and sources from tool results                          | `AssistantSourcesTest`                                              |
+
+A future opt-in model evaluation needs to measure whether a client treats retrieved text as evidence and avoids unauthorized writes or exports. Run that evaluation separately from deterministic CI with fake write endpoints and synthetic content. The checks above exercise the server and prompt contracts.
+
 ## Lesson groups
 
-The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and every duplicate that differs only in punctuation. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.
+The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and exact duplicate cases counted once. Punctuation-only changes are candidates for the related-draft view. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.
+
+The queue fixtures exercise scoring for support, sales and coding, late cases, and version changes through MCP. Run `php artisan test tests/Feature/AgentLessonReviewScopeTest.php`. The trust and review data also describe hidden pins and hostile quoted case text for review exercises. Record median reviewer minutes per approved lesson against the manual baseline with the same task set, alongside hidden-record leaks and unreviewed delivery. The median requires a human reviewer and is separate from the automated checks.
 
 ## Lesson replays
 

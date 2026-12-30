@@ -8,7 +8,9 @@ Confirming the decisions or changes your agent prepared asks once for the whole 
 
 Adding a private repository asks once: confirming the first check of its token also covers the rest of that flow.
 
-A confirmation for the Security and Sessions pages can be reused for five minutes. Every sensitive action asks again when you submit it, and the confirmation only applies to what you submitted. Your form stays open while you confirm.
+Confirming **Enable** for an authenticator app covers the QR code, the setup key and submitting the app's code. You can reopen the setup key in the same browser session without a prompt while the same setup is pending and fewer than five minutes have passed since you confirmed **Enable**. Once five minutes have passed or setup is complete, reading an existing setup key asks you to confirm again. Starting a new setup and showing or replacing recovery codes each ask for confirmation.
+
+A confirmation for the Security and Sessions pages can be reused for five minutes. For other sensitive actions, you confirm when you submit, and the confirmation applies to what you submitted. Your form stays open while you confirm.
 
 Bulk group actions validate the selection format before requesting confirmation. The selection sends each group's public UUID. The instance super-admin group cannot be selected.
 
@@ -24,7 +26,7 @@ Some actions accept fewer methods:
 | Raise a source to **Background**, move it, allow personal data, apply such a request from an agent | Password | Passkey, or password and authenticator code together |
 | Raise a source to **Rules to follow**, or apply an agent's request for it | Not available: set up a passkey or an authenticator app first | Passkey, or password and authenticator code together |
 | Remove a passkey, turn off the authenticator app, show or replace recovery codes | Not applicable | Passkey, or password and authenticator code together |
-| Approve an app, revoke another person's app or browser sessions, confirm decisions or changes prepared by your agent | Not available: set up a passkey or an authenticator app first | Passkey, or password and authenticator code together |
+| Approve an app, revoke another person's app or browser sessions, confirm decisions or changes prepared by your agent | Not available: set up a passkey or an authenticator app first. The confirmation dialog says so and links to **Settings → Security**. | Passkey, or password and authenticator code together |
 | Everything else in the list above | Password | Passkey, authenticator code or password |
 
 You cannot remove your only passkey while the account has no password. Add another passkey or set a password first.

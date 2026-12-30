@@ -46,7 +46,8 @@ class SendAiChatMessageRequest extends FormRequest
     {
         return [
             'message' => ['required', 'string', 'max:20000'],
-            'conversation_id' => ['nullable', 'string', 'uuid'],
+            // Each question stands alone: the browser cannot continue a stored conversation.
+            'conversation_id' => ['missing'],
         ];
     }
 }

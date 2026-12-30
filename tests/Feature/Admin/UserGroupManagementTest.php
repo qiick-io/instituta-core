@@ -91,7 +91,7 @@ it('lists groups with search, members and the trash filter', function (): void {
     [$manager, $organisationId] = groupManager([PermissionEnum::CanShowGroups]);
     $member = User::factory()->create();
     $editors = UserGroup::factory()->create(['name' => 'Editors', 'organisation_id' => $organisationId]);
-    writeGroupFixture($editors, fn () => $editors->users()->sync([$member->id]));
+    writeGroupFixture($editors, fn ($write) => $write->addMember($editors, $member, isProvisioning: true));
     UserGroup::factory()->create(['name' => 'Support team', 'organisation_id' => $organisationId]);
 
     $this->actingAs($manager)
@@ -184,8 +184,8 @@ it('keeps members and roles when the update omits them', function (): void {
         'description' => 'Before',
         'organisation_id' => $organisation->id,
     ]);
-    writeGroupFixture($group, fn () => $group->users()->sync([$member->id]));
-    writeGroupFixture($group, fn () => $group->roles()->sync([$reader->id]));
+    writeGroupFixture($group, fn ($write) => $write->addMember($group, $member, isProvisioning: true));
+    writeGroupFixture($group, fn ($write) => $write->syncRoles($group, [$reader->id], isProvisioning: true));
 
     $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value, $organisation->id))
         ->put(route('groups.update', $group), ['name' => 'Stable', 'description' => 'After'])
@@ -215,7 +215,7 @@ it('soft deletes, restores, force deletes and bulk manages groups', function ():
     $this->post(route('groups.restore', $victim))->assertRedirect(route('groups.index', ['trashed' => 1]));
     expect($victim->fresh()?->trashed())->toBeFalse();
 
-    writeGroupFixture($victim, fn () => $victim->delete());
+    writeGroupFixture($victim, fn ($write) => $write->delete($victim, isProvisioning: true));
     $this->delete(route('groups.force-delete', $victim))->assertRedirect(route('groups.index', ['trashed' => 1]));
     expect(UserGroup::withTrashed()->find($victim->id))->toBeNull();
 
@@ -230,7 +230,7 @@ it('soft deletes, restores, force deletes and bulk manages groups', function ():
     expect(UserGroup::query()->whereIn('public_id', $bulkIds)->count())->toBe(2);
 
     foreach (UserGroup::query()->whereIn('public_id', $bulkIds)->get() as $group) {
-        writeGroupFixture($group, fn () => $group->delete());
+        writeGroupFixture($group, fn ($write) => $write->delete($group, isProvisioning: true));
     }
     $this->post(route('groups.bulk-actions'), ['action' => 'force_delete', 'ids' => $bulkIds])->assertRedirect();
     expect(UserGroup::withTrashed()->whereIn('public_id', $bulkIds)->count())->toBe(0);
@@ -240,7 +240,7 @@ it('rejects roles the group manager could not grant', function (): void {
     $member = User::factory()->create();
     [$manager, $organisationId] = groupManager(allGroupPermissions());
     $superAdminGroup = UserGroup::factory()->create(['organisation_id' => $organisationId]);
-    writeGroupFixture($superAdminGroup, fn () => $superAdminGroup->roles()->sync([Role::findByName(RoleEnum::SuperAdmin->value)->id]));
+    writeGroupFixture($superAdminGroup, fn ($write) => $write->syncRoles($superAdminGroup, [Role::findByName(RoleEnum::SuperAdmin->value)->id], isProvisioning: true));
 
     $this->actingAs($manager)
         ->post(route('groups.store'), [
@@ -265,11 +265,12 @@ it('rejects roles the group manager could not grant', function (): void {
 
 it('accepts only public UUIDs in bulk group actions, and checks and changes the same groups', function (string $action, mixed $id, string $errorField): void {
     [$manager, $organisationId] = groupManager(allGroupPermissions());
-    $group = UserGroup::factory()->create(['organisation_id' => $organisationId]);
-    writeGroupFixture($group, fn () => $group->roles()->sync([Role::findByName(RoleEnum::SuperAdmin->value)->id]));
+    // ID 1 is what a lenient cast makes of true or a nested array.
+    $group = UserGroup::factory()->create(['id' => 1, 'organisation_id' => $organisationId]);
+    writeGroupFixture($group, fn ($write) => $write->syncRoles($group, [Role::findByName(RoleEnum::SuperAdmin->value)->id], isProvisioning: true));
 
     if ($action !== 'delete') {
-        writeGroupFixture($group, fn () => $group->delete());
+        writeGroupFixture($group, fn ($write) => $write->delete($group, isProvisioning: true));
     }
 
     $this->actingAs($manager)
@@ -326,7 +327,7 @@ it('refuses a whole bulk group action that names a group of another organisation
 
     if ($action !== 'delete') {
         foreach ([$local, $foreign] as $group) {
-            writeGroupFixture($group, fn () => $group->delete());
+            writeGroupFixture($group, fn ($write) => $write->delete($group, isProvisioning: true));
         }
     }
 
@@ -371,7 +372,7 @@ it('refuses a bulk proof once a named group grants other roles', function (): vo
 it('assigns user groups from the user form', function (): void {
     $organisation = Organisation::factory()->create();
     $group = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
-    writeGroupFixture($group, fn () => $group->roles()->sync([Role::findByName(RoleEnum::Reader->value)->id]));
+    writeGroupFixture($group, fn ($write) => $write->syncRoles($group, [Role::findByName(RoleEnum::Reader->value)->id], isProvisioning: true));
     $user = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value, $organisation->id);
 
     $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value, $organisation->id))
@@ -390,7 +391,7 @@ it('assigns user groups from the user form', function (): void {
 it('keeps the user form from joining groups with roles the actor cannot grant', function (): void {
     $organisation = Organisation::factory()->create();
     $superAdminGroup = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
-    writeGroupFixture($superAdminGroup, fn () => $superAdminGroup->roles()->sync([Role::findByName(RoleEnum::SuperAdmin->value)->id]));
+    writeGroupFixture($superAdminGroup, fn ($write) => $write->syncRoles($superAdminGroup, [Role::findByName(RoleEnum::SuperAdmin->value)->id], isProvisioning: true));
     $user = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value, $organisation->id);
 
     $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value, $organisation->id))

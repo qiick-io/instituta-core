@@ -26,6 +26,7 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\PerimeterScopeColumnsService;
 use DateTimeImmutable;
 use InvalidArgumentException;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Data\ResourceGrantData;
 use Qiick\Access\Data\ResourceScopeData;
@@ -34,7 +35,6 @@ use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
 use Qiick\Access\Resources\ResourceRegistryService;
 use Qiick\Access\Resources\WriteResourceGrantAction;
-use Qiick\Access\SuperAdminMutex;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 /**
@@ -133,10 +133,10 @@ final class CreateApiKeyAction
             $expiresAt === null ? null : DateTimeImmutable::createFromInterface($expiresAt));
 
         $connection = $principal->getConnection();
-        SuperAdminMutex::assertCommittedIsolation($connection);
+        AccessAuthorityLockService::assertCommittedIsolation($connection);
 
         return $this->governance->provision(fn (): array => $connection->transaction(function () use ($connection, $principal, $name, $scopeType, $scopeId, $role, $maxVisibility, $scopes, $ipAllowlist, $rateLimitPerMinute, $expiresAt, $createdBy, $requested, $isOwnerEquivalent, $credentialKind, $isOwnerGrantRequired, $lessonActivity): array {
-            SuperAdminMutex::acquire($connection);
+            AccessAuthorityLockService::acquire($connection);
             // The owner chain after the mutex, in the global order (CredentialLockService): a deactivation
             // up the chain either committed before (refused below) or waits until this key exists and revokes it.
             $locked = $this->locks->lock($this->locks->ownerChain($principal->id), []);

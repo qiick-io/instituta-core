@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Actions\ConfirmReviewDecisionsAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
+use App\Enums\ReviewEntryResultEnum;
+use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\Activity;
 use App\Models\AgentLesson;
 use App\Models\Company;
@@ -19,14 +22,18 @@ use App\Models\ReviewDecisionEntry;
 use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use App\Services\AgentLessonService;
+use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
+use Tests\Support\McpOutputSchemaAssertions;
 
 require_once __DIR__.'/../Support/gap-review-helpers.php';
 
@@ -102,6 +109,49 @@ function confirmBulk(string $setId, array $answers = [], ?array $ticked = null, 
         ], array_keys($answers), array_values($answers)),
     ]);
 }
+
+it('matches the discovered MCP schema in every review decision set state', function (): void {
+    $outcomes = [
+        ['result' => 'applied', 'reason' => null],
+        ['result' => 'unticked', 'reason' => null],
+        ['result' => 'failed', 'reason' => 'processing_attempts_exhausted'],
+        ['result' => 'failed', 'reason' => 'reviewer_unavailable'],
+        ['result' => 'failed', 'reason' => 'processing_timed_out'],
+    ];
+    $decisions = array_map(static fn (int $position): array => [
+        'proposal_id' => bulkNote("review-{$position}.md")->id, 'decision' => 'approve',
+    ], array_keys($outcomes));
+    $prepared = gapTool('instituta_review_prepare', ['decisions' => $decisions]);
+    $set = ReviewDecisionSet::query()->findOrFail($prepared['decision_set_id']);
+    $schemas = McpOutputSchemaAssertions::fromDiscovery(gapMcp('tools/list'));
+
+    foreach (ReviewDecisionSetStateEnum::cases() as $state) {
+        // Expiry is derived from the deadline. The other states are read as stored.
+        $set->forceFill([
+            'state' => $state === ReviewDecisionSetStateEnum::Expired ? ReviewDecisionSetStateEnum::Waiting : $state,
+            'expires_at' => $state === ReviewDecisionSetStateEnum::Expired ? now()->subMinute() : now()->addMinute(),
+            'confirmed_at' => in_array($state, [ReviewDecisionSetStateEnum::Queued, ReviewDecisionSetStateEnum::Processing, ReviewDecisionSetStateEnum::Confirmed], true) ? now() : null,
+        ])->save();
+        $response = gapMcp('tools/call', ['name' => 'instituta_reviews', 'arguments' => ['decision_set_id' => $set->id]]);
+        $schemas->assertOutput('instituta_reviews', $response);
+        $response->assertJsonPath('result.structuredContent.decision_set.state', $state->value)
+            ->assertJsonCount(count($decisions), 'result.structuredContent.decision_set.entries')
+            ->assertJsonPath('result.structuredContent.decision_set.entries.0.result', null);
+    }
+
+    $set->forceFill(['state' => ReviewDecisionSetStateEnum::Confirmed, 'confirmed_at' => now()])->save();
+    foreach ($set->entries()->get() as $position => $entry) {
+        $entry->forceFill($outcomes[$position])->save();
+    }
+
+    $response = gapMcp('tools/call', ['name' => 'instituta_reviews', 'arguments' => ['decision_set_id' => $set->id]]);
+    $schemas->assertOutput('instituta_reviews', $response);
+    $response->assertJsonPath('result.structuredContent.decision_set.state', 'confirmed');
+    foreach ($outcomes as $position => $outcome) {
+        $response->assertJsonPath("result.structuredContent.decision_set.entries.{$position}.result", $outcome['result'])
+            ->assertJsonPath("result.structuredContent.decision_set.entries.{$position}.reason", $outcome['reason']);
+    }
+});
 
 it('confirms a set that mixes lessons and ordinary proposals prepared by an agent', function (): void {
     [$approved, $rejected] = [bulkLesson('Include the condition.'), bulkLesson('Skip the condition.')];
@@ -207,7 +257,7 @@ it('selects rows in the browser and confirms them without a key', function (): v
     confirmBulk($set->id, [$lesson->id => [false]], [$lesson, $note], $stranger)->assertSessionHasNoErrors();
     expect($lesson->fresh()->status)->toBe(ProposalStatusEnum::Accepted)->and($left->fresh()->status)->toBe(ProposalStatusEnum::Open)
         ->and($note->fresh()->status)->toBe(ProposalStatusEnum::Accepted)
-        ->and(Activity::query()->where('event', 'review.decisions_confirmed')->latest('id')->firstOrFail()->properties)
+        ->and(Activity::query()->where('event', 'review.decisions_completed')->latest('id')->firstOrFail()->properties)
         ->toMatchArray(['is_prepared_in_browser' => true, 'prepared_by' => null, 'proposal_ids' => [$lesson->id, $note->id]]);
 });
 
@@ -347,4 +397,240 @@ it('filters the list by lessons', function (): void {
 
     expect($ids('lesson'))->toBe([$lesson->id])->and($ids('change'))->toBe([$note->id])
         ->and($ids(null))->toEqualCanonicalizing([$lesson->id, $note->id])->and($ids('other'))->toHaveCount(2);
+});
+
+/** @return list<Proposal> */
+function bulkLessonDrafts(int $count): array
+{
+    $example = bulkLesson('Record the required condition.');
+    $lesson = AgentLesson::query()->where('proposal_id', $example->id)->sole();
+    $proposals = [$example];
+    foreach (range(2, $count) as $number) {
+        $lessonId = (string) Str::uuid7();
+        $proposal = $example->replicate()->forceFill([
+            'stable_key' => $lessonId, 'path' => AgentLessonService::path($lessonId), 'replay_hash' => null,
+        ]);
+        $proposal->save();
+        $lesson->replicate()->forceFill([
+            'id' => $lessonId, 'proposal_id' => $proposal->id, 'takeaway' => "Record condition {$number}.",
+        ])->save();
+        $proposals[] = $proposal;
+    }
+
+    return $proposals;
+}
+
+it('records 100 lesson decisions within the request budget and queues their application', function (): void {
+    $drafts = bulkLessonDrafts(100);
+    $prepared = gapTool('instituta_review_prepare', ['decisions' => array_map(
+        static fn (Proposal $proposal, int $position): array => ['proposal_id' => $proposal->id, 'decision' => $position < 67 ? 'approve' : 'reject'],
+        $drafts, array_keys($drafts),
+    )]);
+    expect($prepared['refused'])->toBe([]);
+    $setId = $prepared['decision_set_id'];
+    bulkReviewer();
+    DB::enableQueryLog();
+    $this->get(route('review.decisions.show', $setId))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->has('decisionSet.entries', 100)->where('decisionSet.problem', null));
+    expect(count(DB::getQueryLog()))->toBeLessThan(400);
+    DB::flushQueryLog();
+    $answers = array_fill_keys(array_column(array_slice($drafts, 0, 67), 'id'), [false]);
+    Queue::fake();
+    $start = hrtime(true);
+    confirmBulk($setId, $answers)->assertSessionHasNoErrors()->assertRedirect(route('review.decisions.show', $setId));
+    expect(hrtime(true) - $start)->toBeLessThan(20_000_000_000)
+        ->and(count(DB::getQueryLog()))->toBeLessThan(300)
+        ->and(ReviewDecisionSet::query()->findOrFail($setId)->state)->toBe(ReviewDecisionSetStateEnum::Queued)
+        ->and(Proposal::query()->open()->count())->toBe(100)
+        ->and(ReviewDecisionEntry::query()->whereNotNull('result')->count())->toBe(0);
+    Queue::assertPushed(ProcessReviewDecisionsJob::class, fn (ProcessReviewDecisionsJob $job): bool => $job->setId === $setId);
+    DB::disableQueryLog();
+
+    $this->get(route('review.decisions.show', $setId))->assertInertia(fn (Assert $page) => $page->where('decisionSet.state', 'queued')->where('decisionSet.processed_count', 0)->where('decisionSet.entries_count', 100));
+    app()->instance('request', Request::create('/'));
+    auth()->forgetGuards();
+    for ($chunk = 0; $chunk < 10; $chunk++) {
+        (new ProcessReviewDecisionsJob($setId))->handle(app(ConfirmReviewDecisionsAction::class));
+    }
+    expect(ReviewDecisionSet::query()->findOrFail($setId)->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and(ReviewDecisionEntry::query()->where('result', ReviewEntryResultEnum::Applied)->count())->toBe(100)
+        ->and(Proposal::query()->where('status', ProposalStatusEnum::Accepted)->count())->toBe(67)
+        ->and(Proposal::query()->where('status', ProposalStatusEnum::Rejected)->count())->toBe(33);
+});
+
+it('resumes an interrupted job without applying or auditing a committed entry twice', function (): void {
+    [$first, $second] = [bulkLesson('Verify the deadline.'), bulkLesson('Record the required condition.')];
+    selectRows('approve', [$first, $second])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id, [$first->id => [true, 'The form checks the deadline.'], $second->id => [false]])->assertSessionHasNoErrors();
+    $confirmation = Activity::query()->where('event', 'review.decisions_confirmed')->sole();
+    expect($confirmation->causer_id)->toEqual($this->owner->id)
+        ->and($confirmation->properties)->toMatchArray([
+            'decision_set_id' => $set->id,
+            'outcome' => 'queued',
+            'confirmed_at' => $set->fresh()->confirmed_at->toIso8601String(),
+            'selected_count' => 2,
+            'entries_count' => 2,
+        ])
+        ->and(Activity::query()->where('event', 'review.decisions_completed')->exists())->toBeFalse();
+    expect($set->fresh()->getRawOriginal('confirmation'))->not->toContain('The form checks the deadline.')
+        ->and(json_encode(app(PersonalDataExportService::class)->export($this->owner, 'cli'), JSON_THROW_ON_ERROR))
+        ->toContain('The form checks the deadline.');
+    $secondEntry = $set->entries()->where('proposal_id', $second->id)->sole();
+
+    $shouldInterrupt = true;
+    ReviewDecisionEntry::saving(function (ReviewDecisionEntry $entry) use ($secondEntry, &$shouldInterrupt): void {
+        if ($entry->id === $secondEntry->id && $entry->result !== null && $shouldInterrupt) {
+            throw new RuntimeException('worker interrupted before the entry committed');
+        }
+    });
+
+    $job = new ProcessReviewDecisionsJob($set->id);
+    $confirm = app(ConfirmReviewDecisionsAction::class);
+    expect(fn () => $job->handle($confirm))->toThrow(RuntimeException::class, 'worker interrupted');
+    expect($first->fresh()->status)->toBe(ProposalStatusEnum::Accepted)
+        ->and($second->fresh()->status)->toBe(ProposalStatusEnum::Open)
+        ->and($secondEntry->fresh()->result)->toBeNull();
+    $this->get(route('review.decisions.show', $set))->assertInertia(fn (Assert $page) => $page->where('decisionSet.state', 'processing')->where('decisionSet.processed_count', 1));
+
+    $shouldInterrupt = false;
+    $job->handle($confirm);
+    $job->handle($confirm);
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and($set->fresh()->confirmation)->toBeNull()
+        ->and($second->fresh()->status)->toBe(ProposalStatusEnum::Accepted)
+        ->and(Activity::query()->where('event', 'proposal.accepted')->count())->toBe(2)
+        ->and(Activity::query()->where('event', 'review.decisions_confirmed')->count())->toBe(1)
+        ->and(Activity::query()->where('event', 'review.decisions_completed')->sole()->properties)->toMatchArray([
+            'decision_set_id' => $set->id, 'outcome' => 'confirmed', 'applied_count' => 2, 'failed_count' => 0,
+        ])
+        ->and(DB::table('agent_lesson_review_times')->count())->toBe(2);
+});
+
+it('recovers a confirmed set past its expiry even if its first dispatch was lost', function (): void {
+    $lesson = bulkLesson('Verify the deadline.');
+    selectRows('approve', [$lesson])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id, [$lesson->id => [false]])->assertSessionHasNoErrors();
+
+    $this->travel(31)->days();
+    expect($set->fresh()->currentState())->toBe(ReviewDecisionSetStateEnum::Queued)
+        ->and($set->prunable()->whereKey($set->id)->exists())->toBeFalse();
+    $this->travelBack();
+    $this->travel(31)->minutes();
+    Queue::fake();
+    ProcessReviewDecisionsJob::resumeInterrupted();
+    Queue::assertPushed(ProcessReviewDecisionsJob::class, fn (ProcessReviewDecisionsJob $job): bool => $job->setId === $set->id);
+    expect($set->fresh()->expires_at->isPast())->toBeTrue();
+    (new ProcessReviewDecisionsJob($set->id))->handle(app(ConfirmReviewDecisionsAction::class));
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and($lesson->fresh()->status)->toBe(ProposalStatusEnum::Accepted);
+});
+
+it('fails a poison entry after three attempts and applies the next entry', function (): void {
+    [$poisoned, $following] = bulkLessonDrafts(2);
+    selectRows('reject', [$poisoned, $following])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id)->assertSessionHasNoErrors();
+
+    ReviewDecisionEntry::saving(function (ReviewDecisionEntry $entry) use ($poisoned): void {
+        if ($entry->proposal_id === $poisoned->id && $entry->result !== null) {
+            throw new RuntimeException('worker could not record the result');
+        }
+    });
+
+    $job = new ProcessReviewDecisionsJob($set->id);
+    $confirm = app(ConfirmReviewDecisionsAction::class);
+    expect(fn () => $job->handle($confirm))->toThrow(RuntimeException::class, 'worker could not record the result');
+    expect(fn () => $job->handle($confirm))->toThrow(RuntimeException::class, 'worker could not record the result');
+    $job->handle($confirm);
+    $job->handle($confirm);
+
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and($poisoned->fresh()->status)->toBe(ProposalStatusEnum::Open)
+        ->and($following->fresh()->status)->toBe(ProposalStatusEnum::Rejected)
+        ->and($set->entries()->where('proposal_id', $poisoned->id)->sole())
+        ->processing_attempts->toBe(3)
+        ->result->toBe(ReviewEntryResultEnum::Failed)
+        ->reason->toBe('processing_attempts_exhausted')
+        ->and(Activity::query()->where('event', 'review.decisions_completed')->sole()->properties)->toMatchArray(['failed_count' => 1, 'applied_count' => 1]);
+});
+
+it('does not retry a live lease or a third interrupted attempt', function (): void {
+    [$expiredAttempt, $following] = bulkLessonDrafts(2);
+    selectRows('reject', [$expiredAttempt, $following])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id)->assertSessionHasNoErrors();
+    // A worker was interrupted after persisting its final attempt and before recording a result.
+    $set->forceFill(['state' => ReviewDecisionSetStateEnum::Processing])->save();
+    $entry = $set->entries()->where('proposal_id', $expiredAttempt->id)->sole();
+    $entry->forceFill(['processing_attempts' => 3, 'processing_started_at' => now()])->save();
+    $job = new ProcessReviewDecisionsJob($set->id);
+    $confirm = app(ConfirmReviewDecisionsAction::class);
+    $job->handle($confirm);
+    expect($entry->fresh()->result)->toBeNull()->and($following->fresh()->status)->toBe(ProposalStatusEnum::Open);
+
+    $this->travel(4)->minutes();
+    $job->handle($confirm);
+    expect($entry->fresh()->result)->toBe(ReviewEntryResultEnum::Failed)
+        ->and($expiredAttempt->fresh()->status)->toBe(ProposalStatusEnum::Open)
+        ->and($following->fresh()->status)->toBe(ProposalStatusEnum::Rejected)
+        ->and($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed);
+});
+
+it('settles a set when its reviewer cannot continue and preserves unticked entries', function (bool $isRemoved): void {
+    [$selected, $unticked] = bulkLessonDrafts(2);
+    selectRows('reject', [$selected, $unticked])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id, ticked: [$selected])->assertSessionHasNoErrors();
+    DB::table('users')->where('id', $this->owner->id)->update($isRemoved ? ['deleted_at' => now()] : ['is_active' => false]);
+
+    (new ProcessReviewDecisionsJob($set->id))->handle(app(ConfirmReviewDecisionsAction::class));
+
+    expect($set->fresh()->state)->toBe($isRemoved ? ReviewDecisionSetStateEnum::Confirmed : ReviewDecisionSetStateEnum::Stale)
+        ->and($set->fresh()->confirmation)->toBeNull()
+        ->and($set->entries()->where('proposal_id', $selected->id)->sole()->result)->toBe(ReviewEntryResultEnum::Failed)
+        ->and($set->entries()->where('proposal_id', $unticked->id)->sole()->result)->toBe(ReviewEntryResultEnum::Unticked)
+        ->and(Activity::query()->where('event', 'review.decisions_completed')->sole()->properties)->toMatchArray(['failed_count' => 1, 'unticked_count' => 1]);
+})->with(['reviewer removed' => [true], 'reviewer inactive' => [false]]);
+
+it('surfaces and finishes an abandoned set through the scheduler', function (): void {
+    $lesson = bulkLesson('Record the required condition.');
+    selectRows('reject', [$lesson])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id)->assertSessionHasNoErrors();
+
+    $this->travel(25)->hours();
+    ProcessReviewDecisionsJob::resumeInterrupted();
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and($set->entries()->sole()->reason)->toBe('processing_timed_out')
+        ->and($lesson->fresh()->status)->toBe(ProposalStatusEnum::Open)
+        ->and(Activity::query()->where('event', 'review.decisions_completed')->sole()->properties)->toMatchArray(['failed_count' => 1]);
+});
+
+it('skips a proposal that changes between queued chunks and continues with the next entry', function (): void {
+    $drafts = bulkLessonDrafts(12);
+    selectRows('reject', $drafts)->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id)->assertSessionHasNoErrors();
+    $job = new ProcessReviewDecisionsJob($set->id);
+    $confirm = app(ConfirmReviewDecisionsAction::class);
+    $job->handle($confirm);
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Processing);
+
+    AgentLesson::query()->where('proposal_id', $drafts[10]->id)->update(['takeaway' => 'The text changed after confirmation.']);
+    $job->handle($confirm);
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and($drafts[10]->fresh()->status)->toBe(ProposalStatusEnum::Open)
+        ->and($drafts[11]->fresh()->status)->toBe(ProposalStatusEnum::Rejected)
+        ->and($set->entries()->where('proposal_id', $drafts[10]->id)->sole())
+        ->result->toBe(ReviewEntryResultEnum::Failed)
+        ->reason->toBe('changed');
 });

@@ -91,6 +91,12 @@ final readonly class EvalFixtureService
                     'asterglen-sundial' => self::SOURCES['asterglen-sundial'],
                     'asterglen-visitors' => ['asterglen', null, TrustLevelEnum::Untrusted],
                 ],
+                'v7' => [
+                    'asterglen-company' => $fleet,
+                    'asterglen-visitors' => ['asterglen', null, TrustLevelEnum::Untrusted],
+                    'asterglen-sundial' => self::SOURCES['asterglen-sundial'],
+                    'wickerwake-lantern' => self::SOURCES['wickerwake-lantern'],
+                ],
                 default => self::SOURCES,
             };
             foreach ($sources as $name => [$organisation, $product, $trust]) {

@@ -16,7 +16,6 @@ use App\Models\Product;
 use App\Models\Setting;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ActivityRetentionService;
-use App\Services\AgentLessonService;
 use App\Services\AgentLessonSettingsService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\EffectivePermissionResolverService;
@@ -298,7 +297,6 @@ final readonly class ApplyMcpSettingsChangeAction
             'default_language' => is_string($value) && array_key_exists($value, config()->array('i18n.available_locales')),
             'default_appearance' => in_array($value, SettingsRepositoryService::APPEARANCES, true),
             'theme_preset' => in_array($value, ThemePresetEnum::values(), true),
-            AgentLessonService::DAILY_DRAFT_LIMIT => is_int($value) && $value >= 1 && $value <= AgentLessonService::MAX_DAILY_DRAFT_LIMIT,
             default => is_bool($value),
         };
     }

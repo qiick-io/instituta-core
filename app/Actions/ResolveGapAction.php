@@ -155,11 +155,12 @@ final readonly class ResolveGapAction
             ])->save();
         }
 
-        $this->gaps->visible($actor, $payload->gapIds);
+        $this->gaps->visible($actor, $payload->gapIds, isOpenRequired: true);
         $openGaps = GapReport::query()->useWritePdo()->where('organisation_id', $organisationId)->whereKey($payload->gapIds)
             ->orderBy('id')->lockForUpdate()->get()->where('status', GapReportStatusEnum::Open);
-        if ($openGaps->count() !== count($payload->gapIds)) {
-            throw new ContractException(ContractErrorCodeEnum::NotFound, 'A gap is not open in your perimeter. List them with instituta_gaps.');
+        $closed = array_values(array_diff($payload->gapIds, $openGaps->map(static fn (GapReport $gapReport): string => $gapReport->id)->all()));
+        if ($closed !== []) {
+            throw $this->gaps->notOpen($closed);
         }
 
         $hiddenDraftIds = $this->hiddenOpenDrafts($actor, $payload->gapIds);

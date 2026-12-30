@@ -6,8 +6,6 @@ namespace App\Http\Controllers\Ai;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use App\Policies\InstitutaConversationPolicy;
-use App\Services\Ai\AiConversationService;
 use App\Services\Ai\AiDailyBudgetService;
 use App\Services\Ai\AiProviderStatusService;
 use Illuminate\Http\Request;
@@ -24,19 +22,14 @@ final class AiPageController extends Controller
         Request $request,
         AiProviderStatusService $providers,
         AiDailyBudgetService $dailyBudget,
-        AiConversationService $conversations,
-        InstitutaConversationPolicy $conversationScope,
     ): Response {
         $user = $request->user();
         abort_unless($user instanceof User, 401);
-
-        $conversationScope->enterFromRequest($request);
 
         $status = $providers->status();
 
         return Inertia::render('ai/index', [
             'status' => [...$status, 'daily_usage' => $dailyBudget->usage($user)],
-            'conversations' => $status['enabled'] ? $conversations->listFor($user) : [],
         ]);
     }
 }

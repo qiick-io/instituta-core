@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CancelReviewDecisionsAction;
 use App\Actions\ClearAbandonedAuthenticatorEnrollmentAction;
+use App\Actions\ConfirmReviewDecisionsAction;
 use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
 use App\Actions\ForgetIdempotencyKeysAction;
@@ -32,6 +33,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Enums\SourceProviderEnum;
+use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContractCall;
@@ -61,11 +63,13 @@ use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\StepUpActionService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
@@ -76,10 +80,11 @@ use Laravel\Passkeys\Events\PasskeyRegistered;
 use Laravel\Passport\Client;
 use Laravel\Passport\Database\Factories\ClientFactory;
 use PragmaRX\Google2FA\Google2FA;
-use Qiick\Access\SuperAdminMutex;
-use Qiick\McpOAuth\Actions\BlockClientAction;
+use Qiick\Access\AccessAuthorityLockService;
 use Qiick\McpOAuth\Actions\RevokeConnectedAppAction;
 use Qiick\McpOAuth\Erasure\McpOAuthEraser;
+use Qiick\McpOAuth\McpOAuthAdminRoutes;
+use Qiick\McpOAuth\Services\ConnectedAppsService;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
@@ -492,6 +497,32 @@ function concurrencyOAuthConnection(): array
     return ['user' => $user, 'client' => $client, 'credential' => $credential, 'token_id' => $tokenId];
 }
 
+/** Mount the package's client administration routes on an authenticated test boundary. */
+function concurrencyClientBlock(Client $client): Closure
+{
+    test()->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+    $clientId = (string) $client->getKey();
+    DB::table('oauth_client_metadata')->insert([
+        'id' => Str::uuid()->toString(),
+        'client_id' => $clientId,
+        'registration_source' => 'dcr',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    Route::middleware(['web', 'auth'])->group(
+        static fn () => McpOAuthAdminRoutes::register('can:'.PermissionEnum::CanManageSettings->value),
+    );
+    Route::getRoutes()->refreshNameLookups();
+
+    return static function () use ($admin, $clientId): string {
+        test()->actingAs($admin)->postJson(route('mcp-oauth.admin.block', $clientId))->assertNoContent();
+
+        return $clientId;
+    };
+}
+
 /**
  * Whether the connection is closed for good: the client blocked, the credential revoked, the
  * person gone and their access token no longer usable.
@@ -508,6 +539,7 @@ function isOAuthConnectionClosed(array $connection): bool
 
 it('lets a client block that waited on an account erasure finish without a deadlock', function (): void {
     $connection = concurrencyOAuthConnection();
+    $blockClient = concurrencyClientBlock($connection['client']);
     $user = $connection['user'];
     $principalIds = $user->principals()->pluck('id')->all();
 
@@ -516,11 +548,7 @@ it('lets a client block that waited on an account erasure finish without a deadl
     // before the product grant, the erasure would wait on it in turn and InnoDB would abort one.
     $result = raceSessions(
         fn () => app(ForgetIdempotencyKeysAction::class)->forPrincipals($principalIds),
-        function () use ($connection): string {
-            app(BlockClientAction::class)->execute($connection['client'], null);
-
-            return (string) $connection['client']->getKey();
-        },
+        $blockClient,
         fn () => app(McpOAuthEraser::class)->erase((string) $user->getKey(), $user->public_id, McpOAuthEraser::ANONYMISE),
     );
 
@@ -535,7 +563,7 @@ it('lets an account erasure that waited on a client block finish without a deadl
     $connection = concurrencyOAuthConnection();
 
     $result = raceSessions(
-        fn () => app(BlockClientAction::class)->execute($connection['client'], null),
+        concurrencyClientBlock($connection['client']),
         function () use ($connection): string {
             app(DeleteUserAction::class)->execute($connection['user']);
 
@@ -576,7 +604,7 @@ it('lets a Connected apps revoke of a client without metadata that waited on an 
         ->and(ApiKey::query()->whereKey($connection['credential']->id)->value('revoked_at'))->not->toBeNull()
         ->and(DB::table('oauth_access_tokens')->where('id', $connection['token_id'])->exists())->toBeFalse()
         // The erasure deleted the revoke's operation, and the revoke, finding the grant revoked by it, recorded nothing.
-        ->and(DB::table('oauth_pending_revocations')->whereNotNull('grant_id')->exists())->toBeFalse();
+        ->and(app(ConnectedAppsService::class)->pendingRevocationsOf([$grant->id]))->toBe([]);
 });
 
 it('makes a role change wait for the role assignment that is being confirmed', function (): void {
@@ -719,7 +747,7 @@ it('lets a role-only change and a group change that names the same role wait for
         fn (): int => DB::transaction(fn (): int => count(app(StepUpActionService::class)->accessBinding([$groupId], [$roleId]))),
         // The role-only write then takes the writers' lock. Had its confirmation locked the role first,
         // the group change would now hold that lock and wait for the role: a deadlock.
-        fn () => SuperAdminMutex::acquire(DB::connection()),
+        fn () => AccessAuthorityLockService::acquire(DB::connection()),
     );
 
     expect($result['outcome'])->toStartWith('ok:')
@@ -735,7 +763,8 @@ function concurrencyGapDraft(): array
     $owner = User::factory()->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
     $native = app(ProvisionNativeSourceAction::class)->execute($organisation, $owner);
-    $item = Item::factory()->for($native)->create(['organisation_id' => $organisation->id]);
+    $native->forceFill(['trust_level' => TrustLevelEnum::Reference, 'maximum_trust_level' => TrustLevelEnum::Reference])->save();
+    $item = Item::factory()->for($native)->create(['organisation_id' => $organisation->id, 'trust_level' => TrustLevelEnum::Reference]);
     $section = ItemSection::factory()->for($item)->create(['markdown' => 'Refunds take 30 days.']);
     $gapReport = GapReport::query()->create([
         'organisation_id' => $organisation->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id,
@@ -882,6 +911,14 @@ function concurrencyConfirm(User $owner): string
     return (string) test()->actingAs($owner)->post(route('review.decisions.confirm', $set), ['entry_ids' => $set->entries()->pluck('id')->all()])->getStatusCode();
 }
 
+/** Run one worker delivery after both HTTP and database sessions have committed. */
+function runConcurrencyReviewWorker(ReviewDecisionSet $set): void
+{
+    app()->instance('request', Request::create('/'));
+    auth()->forgetGuards();
+    (new ProcessReviewDecisionsJob($set->id))->handle(app(ConfirmReviewDecisionsAction::class));
+}
+
 it('keeps the limit of waiting decision sets when two keys prepare at once', function (): void {
     [$organisation, , [$one, $two], $prepare] = concurrencyReview();
     $prepare(0, $one);
@@ -914,32 +951,48 @@ it('lets only one of a cancellation and a confirmation win', function (bool $isC
         ? raceSessions($cancel, fn (): string => concurrencyConfirm($owner))
         : raceSessions(fn () => concurrencyConfirm($owner), $cancel);
 
-    expect($result['outcome'])->toBe($isCancelledFirst ? 'ok:302' : 'ok:confirmed')
-        ->and($set->fresh()?->state)->toBe($isCancelledFirst ? ReviewDecisionSetStateEnum::Cancelled : ReviewDecisionSetStateEnum::Confirmed)
+    expect($result['outcome'])->toBe($isCancelledFirst ? 'ok:302' : 'ok:queued')
+        ->and($set->fresh()?->state)->toBe($isCancelledFirst ? ReviewDecisionSetStateEnum::Cancelled : ReviewDecisionSetStateEnum::Queued)
+        ->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Open);
+
+    runConcurrencyReviewWorker($set);
+
+    expect($set->fresh()?->state)->toBe($isCancelledFirst ? ReviewDecisionSetStateEnum::Cancelled : ReviewDecisionSetStateEnum::Confirmed)
         ->and($one->fresh()?->status)->toBe($isCancelledFirst ? ProposalStatusEnum::Open : ProposalStatusEnum::Accepted);
 })->with(['cancelled first' => true, 'confirmed first' => false]);
 
-it('confirms after another publication that commits while it waits', function (): void {
-    [, $owner, [$one], $prepare] = concurrencyReview();
+it('queues confirmation after the preceding authority transaction commits', function (): void {
+    [$organisation, $owner, [$one], $prepare] = concurrencyReview();
     $prepare(0, $one);
+    $set = ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole();
 
-    $result = raceSessions(fn () => SuperAdminMutex::acquire(DB::connection()), fn (): string => concurrencyConfirm($owner));
+    $result = raceSessions(fn () => AccessAuthorityLockService::acquire(DB::connection()), fn (): string => concurrencyConfirm($owner));
 
-    expect($result['outcome'])->toBe('ok:302')->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Accepted);
+    expect($result['outcome'])->toBe('ok:302')->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and($set->fresh()?->state)->toBe(ReviewDecisionSetStateEnum::Queued)->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Open);
+
+    runConcurrencyReviewWorker($set);
+
+    expect($set->fresh()?->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Accepted);
 });
 
 it('applies a decision once when it is made on its own page while the set waits', function (): void {
     [$organisation, $owner, [$one], $prepare] = concurrencyReview();
     $prepare(0, $one);
+    $set = ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole();
 
     $result = raceSessions(function () use ($organisation, $one): void {
-        SuperAdminMutex::acquire(DB::connection());
+        AccessAuthorityLockService::acquire(DB::connection());
         Organisation::query()->lockForUpdate()->findOrFail($organisation->id);
         $one->forceFill(['status' => ProposalStatusEnum::Rejected, 'body' => null])->save();
     }, fn (): string => concurrencyConfirm($owner));
 
     expect($result['outcome'])->toBe('ok:302')->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Rejected)
-        ->and(ReviewDecisionSet::query()->where('organisation_id', $organisation->id)->sole()->state)->toBe(ReviewDecisionSetStateEnum::Stale);
+        ->and($set->fresh()?->state)->toBe(ReviewDecisionSetStateEnum::Queued);
+
+    runConcurrencyReviewWorker($set);
+
+    expect($set->fresh()?->state)->toBe(ReviewDecisionSetStateEnum::Stale)->and($one->fresh()?->status)->toBe(ProposalStatusEnum::Rejected);
 });
 
 /**
@@ -978,7 +1031,7 @@ it('applies no access change that means something else after the confirmation wa
 
     // The role gains a permission, or the person another role, while the confirmation already has its snapshot.
     $result = raceSessions(fn () => $case === 'other role'
-        ? assignOrganisationRole($member, 'admin', $organisation->id) && SuperAdminMutex::acquire(DB::connection(), shouldAdvance: false)
+        ? assignOrganisationRole($member, 'admin', $organisation->id) && AccessAuthorityLockService::acquire(DB::connection(), shouldAdvance: false)
         : app(SaveRoleAction::class)->execute($role, $role->name, ['can-show-users', 'can-edit-users']), fn (): string => concurrencyConfirm($owner));
 
     expect($result['outcome'])->toBe('ok:302')

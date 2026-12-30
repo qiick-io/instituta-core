@@ -125,10 +125,10 @@ it('keeps permanent bulk delete confirmation interactive through phrase, pending
         'name' => 'Locked vault',
         'organisation_id' => $organisation->id,
     ]);
-    writeGroupFixture($group, fn () => $group->roles()->sync([
+    writeGroupFixture($group, fn ($write) => $write->syncRoles($group, [
         Role::findByName(RoleEnum::SuperAdmin->value)->id,
-    ]));
-    writeGroupFixture($group, fn () => $group->delete());
+    ], isProvisioning: true));
+    writeGroupFixture($group, fn ($write) => $write->delete($group, isProvisioning: true));
 
     $this->actingAs($manager);
 

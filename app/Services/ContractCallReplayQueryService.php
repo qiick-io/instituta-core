@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Database\StablePaginationScope;
 use App\Models\ContractCall;
 use App\Models\Principal;
 use App\Models\User;
@@ -66,7 +67,8 @@ final class ContractCallReplayQueryService
         $query = ContractCall::query()
             ->where('organisation_id', $organisationId)
             ->with(['principal:id,name', 'apiKey:id,name,key_prefix', 'agentSession:id'])
-            ->orderByDesc('called_at');
+            ->orderByDesc('called_at')
+            ->tap(new StablePaginationScope('desc'));
 
         $this->applyFilters($query, $filters);
 

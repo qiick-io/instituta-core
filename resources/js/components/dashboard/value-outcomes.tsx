@@ -63,6 +63,10 @@ export function ValueGaps({ gaps }: { gaps: GapMetrics }) {
                         cell: (row) => formatNumber(row.dismissed),
                     },
                     {
+                        label: t('brain.gaps.status.answered'),
+                        cell: (row) => formatNumber(row.answered),
+                    },
+                    {
                         label: t('dashboard.value.colFixed'),
                         cell: (row) => formatNumber(row.fixed),
                     },

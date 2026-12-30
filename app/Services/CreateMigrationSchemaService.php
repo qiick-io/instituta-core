@@ -24,6 +24,12 @@ use LogicException;
 /** Compares app-owned create migrations with the active write schema, independent of migration history. */
 final class CreateMigrationSchemaService
 {
+    /** A later migration widens these counters while preserving their values. */
+    private const array EXPANDED_TYPES = [
+        'review_decision_entries.position' => 'bigInteger',
+        'review_decision_sets.entries_count' => 'bigInteger',
+    ];
+
     public function __construct(private readonly Migrator $migrator) {}
 
     /** @return list<string> */
@@ -70,7 +76,7 @@ final class CreateMigrationSchemaService
                         continue;
                     }
 
-                    $expectedTypes = $this->typeNames($connection, $column);
+                    $expectedTypes = $this->typeNames($connection, $column, $qualifiedName);
                     $liveType = $liveColumn['type_name'];
 
                     // A later migration widens it on MySQL and MariaDB, and audit:check fails while it is narrow.
@@ -216,6 +222,9 @@ final class CreateMigrationSchemaService
             DB::swap($database);
         }
 
+        $definitions[$defaultConnection]['gap_reports'][] = new ColumnDefinition(['name' => 'resolution', 'type' => 'text', 'nullable' => true]);
+        $definitions[$defaultConnection]['gap_reports'][] = new ColumnDefinition(['name' => 'resolution_source_id', 'type' => 'uuid', 'nullable' => true]);
+
         // The tenancy migration declares these search columns in raw SQL for their respective engines.
         if ($driver === 'pgsql') {
             $definitions[$defaultConnection]['item_sections'][] = new ColumnDefinition(['name' => 'search_vector', 'type' => 'tsvector', 'nullable' => true]);
@@ -233,9 +242,9 @@ final class CreateMigrationSchemaService
      *
      * @return list<string>
      */
-    private function typeNames(Connection $connection, ColumnDefinition $column): array
+    private function typeNames(Connection $connection, ColumnDefinition $column, string $qualifiedName): array
     {
-        $type = (string) $column->string('type');
+        $type = self::EXPANDED_TYPES[$qualifiedName] ?? (string) $column->string('type');
 
         return match ($connection->getDriverName()) {
             'sqlite' => match ($type) {

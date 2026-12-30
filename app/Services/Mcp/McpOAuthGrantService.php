@@ -30,7 +30,7 @@ use Qiick\McpOAuth\Data\AdminGrantOverviewData;
 use Qiick\McpOAuth\Data\ConsentDecisionData;
 use Qiick\McpOAuth\Data\GrantRecordData;
 use Qiick\McpOAuth\Enums\RevocationReasonEnum;
-use Qiick\McpOAuth\Services\PendingRevocationsService;
+use Qiick\McpOAuth\Services\ConnectedAppsService;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use WeakMap;
 
@@ -262,7 +262,8 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
         };
         $page = $query->with('creator')->latest('created_at')->orderByDesc('id')
             ->forPage($filters->page, AdminGrantFiltersData::pageSize())->get();
-        $pending = PendingRevocationsService::query()->whereIn('grant_id', $page->modelKeys())->pluck('grant_id')->all();
+        $grantIds = array_values($page->map(static fn (ApiKey $credential): string => $credential->id)->all());
+        $pending = app(ConnectedAppsService::class)->pendingRevocationsOf($grantIds);
         $permissions = app(EffectivePermissionResolverService::class);
         $grants = [];
         foreach ($page as $credential) {

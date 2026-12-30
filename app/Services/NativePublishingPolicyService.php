@@ -37,6 +37,10 @@ final readonly class NativePublishingPolicyService
 {
     public const string GOVERNING_REQUIRES_REVIEW = 'governing_requires_review';
 
+    public const string AUTHORITATIVE_REQUIRES_REVIEW = 'authoritative_requires_review';
+
+    public const string CONTENT_REQUIRES_REVIEW = 'content_requires_review';
+
     public function __construct(
         private BrainPerimeterQueryService $perimeters,
         private BrainRequestScopeService $scopes,
@@ -44,6 +48,7 @@ final readonly class NativePublishingPolicyService
         private CredentialLockService $credentials,
         private BrainAreaService $areaNames,
         private ProposerKeyService $proposers,
+        private ProposalTextScanService $scan,
     ) {}
 
     public function canDelegate(?User $creator, ScopeTypeEnum $scopeType, string $scopeId, ApiKeyScopeEnum $ability): bool
@@ -290,6 +295,10 @@ final readonly class NativePublishingPolicyService
             if ($sensitiveChange !== null) {
                 return $sensitiveChange;
             }
+
+            if ($this->hasContentRisk($proposal, $source, $current)) {
+                return self::CONTENT_REQUIRES_REVIEW;
+            }
         }
 
         return match (true) {
@@ -320,6 +329,10 @@ final readonly class NativePublishingPolicyService
             return self::GOVERNING_REQUIRES_REVIEW;
         }
 
+        if ($currentTrust === TrustLevelEnum::Authoritative) {
+            return self::AUTHORITATIVE_REQUIRES_REVIEW;
+        }
+
         if (! in_array($proposal->action, [ProposalActionEnum::Create, ProposalActionEnum::Restore], true)) {
             return null;
         }
@@ -339,7 +352,39 @@ final readonly class NativePublishingPolicyService
             return self::GOVERNING_REQUIRES_REVIEW;
         }
 
+        if ($trust === TrustLevelEnum::Authoritative) {
+            return self::AUTHORITATIVE_REQUIRES_REVIEW;
+        }
+
         return $trust->cappedBy($currentTrust) !== $trust ? 'trust_increase_requires_review' : null;
+    }
+
+    /** Review credential-written content before granting either direct publication route. */
+    private function hasContentRisk(Proposal $proposal, Source $source, ?Item $current): bool
+    {
+        if ($proposal->action === ProposalActionEnum::Delete) {
+            return false;
+        }
+
+        $target = $proposal->action === ProposalActionEnum::Restore ? $this->restoreTarget($proposal, $source, $current)['target'] : null;
+        $body = $target?->getRawOriginal('native_markdown') ?? $proposal->body ?? '';
+        $statement = $proposal->frontmatter_changes['summary'] ?? '';
+        $text = implode("\n", [$target?->metadata['item']['title'] ?? $proposal->title, $proposal->path, $proposal->area, $statement, $body]);
+
+        if ($this->scan->hasHiddenMarkup($text) || $this->scan->hasEmbeddedContent([$text]) || $this->scan->hasInstructionOverride($text)) {
+            return true;
+        }
+
+        $lines = array_map(static fn (string $line): array => ['type' => 'added', 'text' => $line], explode("\n", $text));
+        if ($this->scan->newCommands($lines) !== []) {
+            return true;
+        }
+
+        $currentText = $proposal->base_revision_id === null ? '' : (string) ItemRevision::query()->useWritePdo()
+            ->where('organisation_id', $source->organisation_id)->where('source_id', $source->id)
+            ->where('stable_key', $proposal->stable_key)->whereKey($proposal->base_revision_id)->value('native_markdown');
+
+        return $this->scan->newLinks($currentText, $text) !== [];
     }
 
     public function isDirectReason(string $reason): bool

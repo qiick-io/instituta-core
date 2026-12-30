@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Enums\RoleEnum;
+use App\Enums\GapReportStatusEnum;
 use App\Jobs\NotifyOrganisationUsersJob;
 use App\Models\ApiKey;
 use App\Models\ContextFreeze;
@@ -23,6 +24,7 @@ use App\Notifications\SyncFinishedNotification;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Mcp\McpActingCredentialService;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -213,6 +215,10 @@ final class NotifyOrganisationUsersService
     public function visiblePayload(User $user, array $data): array
     {
         $type = $data['type'] ?? null;
+        if ($type === 'gap_answered') {
+            return $this->visibleGapAnswer($user, $data);
+        }
+
         $canRead = match ($type) {
             'gap_reported' => is_string($data['gap_report_id'] ?? null)
                 && ($gap = GapReport::query()->find($data['gap_report_id'])) instanceof GapReport
@@ -233,6 +239,32 @@ final class NotifyOrganisationUsersService
         }
 
         return $canRead ? $data : ['type' => $type];
+    }
+
+    /**
+     * The answer stays on the gap and is read through the reporter's current grants.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function visibleGapAnswer(User $user, array $data): array
+    {
+        $gap = is_string($data['gap_report_id'] ?? null) ? GapReport::query()->find($data['gap_report_id']) : null;
+        if ($gap === null || $gap->status !== GapReportStatusEnum::Answered || ! $user->is_active
+            || ! $user->principals()->active()->whereKey($gap->reported_by_principal_id)->exists()) {
+            return [];
+        }
+
+        $perimeter = app(McpActingCredentialService::class)
+            ->perimeterOf($user, $gap->organisation_id, $gap->scope_type, $gap->scope_id);
+        if ($perimeter === null) {
+            return [];
+        }
+
+        $answer = app(BrainPerimeterActorResolverService::class)->forRecipient($user, fn (): ?string => app(GapReportQueryService::class)
+            ->findInPerimeter($perimeter, $gap->id) === null ? null : app(GapReplyAudienceService::class)->answerFor($gap, $perimeter));
+
+        return $answer === null ? [] : [...$data, 'title' => $answer];
     }
 
     /**
