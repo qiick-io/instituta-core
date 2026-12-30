@@ -32,7 +32,9 @@ use App\Models\Source;
 use App\Models\User;
 use App\Models\VaultVersion;
 use App\Services\BrainRequestScopeService;
+use App\Services\ContractAuditService;
 use App\Services\IndexedContractService;
+use App\Services\Mcp\McpReadResponseService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -228,10 +230,63 @@ it('retains per-tool response percentiles, repeated references and release marke
 
     $stats->assertJsonPath('result.structuredContent.agent_responses.days.1', [
         'day' => '2026-12-22', 'tool' => 'instituta_read', 'calls' => 2,
-        'p50_estimated_tokens' => 20, 'p95_estimated_tokens' => 70, 'repeated_share' => 100, 'omitted_share' => 33.3,
+        'p50_estimated_tokens' => 24, 'p95_estimated_tokens' => 96, 'repeated_share' => 100, 'omitted_share' => 33.3,
     ])->assertJsonPath('result.structuredContent.agent_responses.release_markers', [
         ['day' => '2026-12-21', 'release' => '1.0.0'], ['day' => '2026-12-22', 'release' => '1.0.1'],
     ]);
+});
+
+it('bounds histogram bins independently of exact estimates and release markers', function (): void {
+    foreach (range(1, 200) as $estimate) {
+        usageCall([
+            'response_token_estimate' => $estimate * 10000,
+            'response_visibility' => 'internal',
+            'response_has_session' => $estimate % 2 === 0,
+            'response_release' => $estimate % 2 === 0 ? 'first' : 'second',
+        ]);
+    }
+
+    expect(rollUpUsage())->toBe(200);
+    $history = DB::table('brain_response_days');
+    $bins = $history->clone()->whereNotNull('token_bin_upper');
+    expect($bins->count())->toBeLessThanOrEqual(36)
+        ->and((int) $bins->sum('calls'))->toBe(200)
+        ->and((int) $bins->max('token_bin_upper'))->toBe(1048576)
+        ->and($history->whereNull('token_bin_upper')->pluck('release_label')->sort()->values()->all())->toBe(['first', 'second']);
+});
+
+it('persists a queued MCP read audit once when the handler throws', function (bool $hasLessonTransaction): void {
+    $perimeter = ownerPerimeterForUsage();
+    $measurement = new McpReadResponseService;
+    $failure = new RuntimeException('Failure after the read');
+
+    expect(fn () => $measurement->measure(function () use ($perimeter, $measurement, $hasLessonTransaction, $failure): never {
+        app(ContractAuditService::class)->recordRead('instituta_read', $perimeter);
+        if ($hasLessonTransaction) {
+            $measurement->beginLessonDelivery();
+            Company::factory()->for($this->organisation)->create(['name' => 'Rolled back company']);
+        }
+
+        throw $failure;
+    }))->toThrow($failure);
+
+    $stored = ContractCall::query()->sole();
+    expect($stored->tool_or_endpoint)->toBe('instituta_read')
+        ->and($stored->getAttribute('response_token_estimate'))->toBeNull()
+        ->and(Company::query()->where('name', 'Rolled back company')->exists())->toBeFalse()
+        ->and(McpReadResponseService::active())->toBeNull();
+})->with([false, true]);
+
+it('leaves the read unaudited when its enclosing snapshot rolls back', function (): void {
+    $perimeter = ownerPerimeterForUsage();
+    $failure = new RuntimeException('Snapshot failed');
+    expect(fn () => (new McpReadResponseService)->measure(fn () => DB::transaction(function () use ($perimeter, $failure): never {
+        app(ContractAuditService::class)->recordRead('instituta_read', $perimeter);
+
+        throw $failure;
+    })))->toThrow($failure);
+
+    $this->assertDatabaseEmpty('contract_calls');
 });
 
 it('marks a context call as empty and keeps relevance unmeasured when nothing matches', function (): void {

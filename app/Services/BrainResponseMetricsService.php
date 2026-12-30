@@ -9,12 +9,15 @@ use App\Brain\Enums\RoleEnum;
 use App\Data\StatsPeriodData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
-use Illuminate\Support\Collection;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use stdClass;
 
 /** Aggregates deployment markers and weighted per-tool percentiles inside the reader's perimeter. */
 final readonly class BrainResponseMetricsService
 {
+    private const int COMPARISON_DAYS = 7;
+
     private const array OWNER_TOOLS = [
         'instituta_admin' => ApiKeyScopeEnum::AdminRead,
         'instituta_gaps' => ApiKeyScopeEnum::BrainReviewRead,
@@ -40,68 +43,43 @@ final readonly class BrainResponseMetricsService
             }
         }
 
-        $rows = $history->whereBetween('day', [$period->previousFrom, $period->to])
-            ->selectRaw('day, tool, release_label, token_estimate, sum(calls) as calls, sum(omission_candidates) as omission_candidates,
+        $from = CarbonImmutable::parse($period->from, 'UTC')->subDays(self::COMPARISON_DAYS)->toDateString();
+        $history->whereBetween('day', [$from, $period->to]);
+        $bins = $history->clone()->whereNotNull('token_bin_upper')
+            ->selectRaw('day, tool, token_bin_upper, sum(calls) as calls, sum(omission_candidates) as omission_candidates,
                 sum(session_delivered_items) as session_delivered_items, sum(repeated_items) as repeated_items, sum(omitted_items) as omitted_items')
-            ->groupBy('day', 'tool', 'release_label', 'token_estimate')->orderBy('day')->orderBy('tool')->orderBy('token_estimate')->get();
-        $days = [];
-        foreach ($rows->groupBy('day') as $day => $dailyRows) {
-            foreach ($dailyRows->groupBy('tool') as $tool => $toolRows) {
-                $days[] = ['day' => (string) $day, 'tool' => (string) $tool, ...$this->summarise($toolRows)];
-            }
-        }
+            ->groupBy('day', 'tool', 'token_bin_upper');
+        // The first bin whose cumulative count reaches the rank gives the percentile's upper estimate.
+        $ranked = DB::query()->fromSub($bins, 'bins')
+            ->selectRaw('bins.*, sum(calls) over (partition by day, tool) as total_calls,
+                sum(calls) over (partition by day, tool order by token_bin_upper rows unbounded preceding) as cumulative_calls');
+        $days = DB::query()->fromSub($ranked, 'ranked_bins')
+            ->selectRaw('day, tool, max(total_calls) as calls,
+                min(case when cumulative_calls * 100 >= total_calls * 50 then token_bin_upper end) as p50,
+                min(case when cumulative_calls * 100 >= total_calls * 95 then token_bin_upper end) as p95,
+                sum(repeated_items) as repeated_items, sum(session_delivered_items) as session_delivered_items,
+                sum(omitted_items) as omitted_items, sum(omission_candidates) as omission_candidates')
+            ->groupBy('day', 'tool')->orderBy('day')->orderBy('tool')->get()
+            ->map(static fn (stdClass $row): array => [
+                'day' => (string) $row->day,
+                'tool' => (string) $row->tool,
+                'calls' => (int) $row->calls,
+                'p50_estimated_tokens' => (int) $row->p50,
+                'p95_estimated_tokens' => (int) $row->p95,
+                'repeated_share' => self::share((int) $row->repeated_items, (int) $row->session_delivered_items),
+                'omitted_share' => self::share((int) $row->omitted_items, (int) $row->omission_candidates),
+            ])->all();
 
-        return ['days' => $days, 'release_markers' => $this->releaseMarkers($rows)];
+        $markers = $history->whereNotNull('release_label')
+            ->selectRaw('min(day) as first_day, release_label')
+            ->groupBy('release_label')->orderBy('first_day')->orderBy('release_label')->get()
+            ->map(static fn (stdClass $row): array => ['day' => (string) $row->first_day, 'release' => (string) $row->release_label])->all();
+
+        return ['days' => array_values($days), 'release_markers' => array_values($markers)];
     }
 
-    /**
-     * @param  Collection<int, stdClass>  $rows  Estimates in ascending order.
-     * @return array{calls: int, p50_estimated_tokens: int, p95_estimated_tokens: int, repeated_share: ?float, omitted_share: ?float}
-     */
-    private function summarise(Collection $rows): array
+    private static function share(int $numerator, int $denominator): ?float
     {
-        $calls = (int) $rows->sum('calls');
-        $medianRank = (int) ceil($calls * 0.50);
-        $tailRank = (int) ceil($calls * 0.95);
-        $rank = 0;
-        $median = null;
-        $tail = 0;
-        foreach ($rows as $row) {
-            $rank += (int) $row->calls;
-            if ($rank >= $medianRank) {
-                $median ??= (int) $row->token_estimate;
-            }
-            if ($rank >= $tailRank) {
-                $tail = (int) $row->token_estimate;
-                break;
-            }
-        }
-        $sessionDelivered = (int) $rows->sum('session_delivered_items');
-        $omitted = (int) $rows->sum('omitted_items');
-        $candidates = (int) $rows->sum('omission_candidates');
-
-        return [
-            'calls' => $calls,
-            'p50_estimated_tokens' => $median ?? 0,
-            'p95_estimated_tokens' => $tail,
-            'repeated_share' => $sessionDelivered === 0 ? null : round(100 * $rows->sum('repeated_items') / $sessionDelivered, 1),
-            'omitted_share' => $candidates === 0 ? null : round(100 * $omitted / $candidates, 1),
-        ];
-    }
-
-    /**
-     * @param  Collection<int, stdClass>  $rows
-     * @return list<array{day: string, release: string}>
-     */
-    private function releaseMarkers(Collection $rows): array
-    {
-        $markers = [];
-        foreach ($rows->whereNotNull('release_label')->groupBy('day') as $day => $dailyRows) {
-            foreach ($dailyRows->pluck('release_label')->unique()->sort() as $release) {
-                $markers[$release] ??= ['day' => (string) $day, 'release' => $release];
-            }
-        }
-
-        return array_values($markers);
+        return $denominator === 0 ? null : round(100 * $numerator / $denominator, 1);
     }
 }

@@ -14,6 +14,13 @@ final readonly class BrainResponseRollupService
 {
     private const array READ_OPERATIONS = ['instituta_get', 'instituta_get_section', 'instituta_get_sections'];
 
+    /** Logarithmic bins with finer steps for short answers and a finite overflow bin. */
+    public const array TOKEN_BIN_UPPERS = [
+        4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048,
+        3072, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072,
+        196608, 262144, 393216, 524288, 786432, 1048576,
+    ];
+
     public function __construct(private BrainUsageTotalsService $totals) {}
 
     /**
@@ -27,6 +34,7 @@ final readonly class BrainResponseRollupService
         $measured = $calls->whereNotNull('response_token_estimate')->whereNull('response_repeated_items')->keyBy('id');
         $repeatedByCall = $this->repeatedItems($measured);
         $rows = [];
+        $markers = [];
         $callIdsByRepeatCount = [];
         foreach ($measured as $call) {
             $repeatedItems = $repeatedByCall[$call->id] ?? 0;
@@ -44,13 +52,22 @@ final readonly class BrainResponseRollupService
                 'company_id' => $companyId ?? $call->company_id,
                 'product_id' => $companyId === null ? null : $productId,
                 'tool' => in_array($call->tool_or_endpoint, self::READ_OPERATIONS, true) ? 'instituta_read' : $call->tool_or_endpoint,
-                'has_session' => (int) $call->response_has_session,
-                'release_label' => $call->response_release,
                 'top_visibility' => $call->response_visibility,
-                'token_estimate' => (int) $call->response_token_estimate,
             ];
-            $bucket = hash('xxh128', json_encode($dimensions, JSON_THROW_ON_ERROR));
-            $rows[$bucket] ??= [...$dimensions, 'bucket' => $bucket, ...BrainUsageTotalsService::NO_RESPONSES];
+            $bin = self::tokenBin((int) $call->response_token_estimate);
+            $bucket = hash('xxh128', json_encode([$dimensions, $bin], JSON_THROW_ON_ERROR));
+            $rows[$bucket] ??= [
+                ...$dimensions, 'bucket' => $bucket, 'token_bin_upper' => $bin,
+                'release_label' => null, ...BrainUsageTotalsService::NO_RESPONSES,
+            ];
+            // Count a release once per day and scope without multiplying the bins by deployment.
+            if ($call->response_release !== null) {
+                $marker = hash('xxh128', json_encode([$dimensions, $call->response_release], JSON_THROW_ON_ERROR));
+                $markers[$marker] ??= [
+                    ...$dimensions, 'bucket' => $marker, 'token_bin_upper' => null,
+                    'release_label' => $call->response_release, ...BrainUsageTotalsService::NO_RESPONSES,
+                ];
+            }
             $deliveredItems = count(self::itemIds($call));
             $rows[$bucket]['calls']++;
             $rows[$bucket]['session_delivered_items'] += $call->agent_session_id === null ? 0 : $deliveredItems;
@@ -60,9 +77,20 @@ final readonly class BrainResponseRollupService
                 $rows[$bucket]['omission_candidates'] += $deliveredItems + (int) $call->response_omitted_count;
             }
         }
-        $this->totals->addResponses(array_values($rows));
+        $this->totals->addResponses([...array_values($rows), ...array_values($markers)]);
 
         return $callIdsByRepeatCount;
+    }
+
+    private static function tokenBin(int $estimate): int
+    {
+        foreach (self::TOKEN_BIN_UPPERS as $upper) {
+            if ($estimate <= $upper) {
+                return $upper;
+            }
+        }
+
+        return self::TOKEN_BIN_UPPERS[array_key_last(self::TOKEN_BIN_UPPERS)];
     }
 
     /**

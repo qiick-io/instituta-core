@@ -41,11 +41,10 @@ return new class extends Migration
                 $table->foreignUuid('company_id')->nullable()->constrained()->cascadeOnDelete();
                 $table->foreignUuid('product_id')->nullable()->constrained()->cascadeOnDelete();
                 $table->string('tool', 48);
-                $table->boolean('has_session');
                 $table->string('top_visibility', 16);
                 $table->string('release_label', 80)->nullable();
-                // Weight each estimate by its frequency so percentiles compose across scope and release.
-                $table->unsignedInteger('token_estimate');
+                // Release markers have no bin. Histogram rows carry frequencies that compose across scopes.
+                $table->unsignedInteger('token_bin_upper')->nullable();
                 $table->unsignedInteger('calls');
                 $table->unsignedBigInteger('session_delivered_items');
                 $table->unsignedBigInteger('repeated_items');

@@ -45,7 +45,7 @@ final class BrainValueController extends Controller
         return Inertia::render('dashboard/value', [
             ...$this->filters($request, $perimeter),
             'usage' => Inertia::defer(fn (): ?array => $this->usage->usage($perimeter, $period, $productId), 'usage'),
-            'agentResponses' => Inertia::defer(fn (): ?array => $this->responseMetrics->metrics($perimeter, $period, $productId), 'usage'),
+            'agentResponses' => Inertia::defer(fn (): ?array => $this->responseMetrics->metrics($perimeter, $period, $productId), 'agent-responses'),
             'gaps' => Inertia::defer(fn (): ?array => $this->reviews->gaps($perimeter, $period, $productId), 'reviews'),
             'reviews' => Inertia::defer(fn (): ?array => $this->reviews->reviews($perimeter, $period, $productId), 'reviews'),
             'lessons' => Inertia::defer(fn (): array => $this->reviews->lessons($perimeter, $period, $productId), 'reviews'),

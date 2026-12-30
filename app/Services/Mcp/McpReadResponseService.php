@@ -15,15 +15,22 @@ use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Content\StructuredContentText;
 use Throwable;
 
-/** Pairs the final structured payload with the handler's existing read audit. */
+/**
+ * Pairs the final structured payload with the handler's existing read audit.
+ *
+ * @phpstan-type ResponseMeasurement array{response_token_estimate: int, response_omitted_count: ?int, response_release: ?string}
+ */
 final class McpReadResponseService
 {
     private const string ATTRIBUTE = 'instituta.read_response_measurement';
 
     public const string ESTIMATE = 'response_token_estimate';
 
-    /** @var list<array{Closure(?array{response_token_estimate: int, response_omitted_count: ?int, response_release: ?string}, bool): void, Closure(): void}> */
+    /** @var list<array{Closure(?ResponseMeasurement, bool): void, Closure(): void}> */
     private array $audits = [];
+
+    /** @var ResponseMeasurement|null */
+    private ?array $measurement = null;
 
     private ?int $lessonTransactionLevel = null;
 
@@ -34,10 +41,23 @@ final class McpReadResponseService
         return $service instanceof self ? $service : null;
     }
 
-    /** @param Closure(?array{response_token_estimate: int, response_omitted_count: ?int, response_release: ?string}, bool): void $write */
+    /** @param Closure(?ResponseMeasurement, bool): void $write */
     public function add(Closure $write, Closure $lockCredential): void
     {
-        $this->audits[] = [$write, $lockCredential];
+        $queue = function () use ($write, $lockCredential): void {
+            if (self::active() === $this) {
+                $this->audits[] = [$write, $lockCredential];
+            } else {
+                $write($this->measurement, false);
+            }
+        };
+
+        // A rolled back snapshot must not turn into a read audit when the handler unwinds.
+        if (DB::transactionLevel() > 0) {
+            DB::afterCommit($queue);
+        } else {
+            $queue();
+        }
     }
 
     /** A claimed lesson must roll back if the completed response cannot pass audit and quota admission. */
@@ -68,16 +88,17 @@ final class McpReadResponseService
         $attributes->set(self::ATTRIBUTE, $this);
 
         try {
-            $response = $handle();
+            try {
+                $response = $handle();
+            } catch (Throwable $failure) {
+                // A failed answer can still have an admitted read to audit.
+                $this->writeWithoutMeasurement();
+
+                throw $failure;
+            }
             if (! $response instanceof ResponseFactory || ($payload = $response->getStructuredContent()) === null
                 || $response->responses()->contains(static fn (Response $part): bool => $part->isError())) {
-                if ($this->lessonTransactionLevel === null) {
-                    foreach ($this->audits as [$write]) {
-                        $write(null, false);
-                    }
-                } else {
-                    DB::rollBack($this->lessonTransactionLevel);
-                }
+                $this->writeWithoutMeasurement();
 
                 return $response;
             }
@@ -95,13 +116,14 @@ final class McpReadResponseService
                 $response = $measured;
             }
 
+            $this->measurement = [
+                self::ESTIMATE => $estimate,
+                'response_omitted_count' => ($payload['context_delta'] ?? null) !== 'omissions' && is_int($payload['omitted_count'] ?? null)
+                    ? $payload['omitted_count'] : null,
+                'response_release' => $this->release(),
+            ];
             foreach ($this->audits as [$write]) {
-                $write([
-                    self::ESTIMATE => $estimate,
-                    'response_omitted_count' => ($payload['context_delta'] ?? null) !== 'omissions' && is_int($payload['omitted_count'] ?? null)
-                        ? $payload['omitted_count'] : null,
-                    'response_release' => $this->release(),
-                ], $this->lessonTransactionLevel !== null);
+                $write($this->measurement, $this->lessonTransactionLevel !== null);
             }
             if ($this->lessonTransactionLevel !== null) {
                 DB::commit();
@@ -116,6 +138,17 @@ final class McpReadResponseService
             throw $failure;
         } finally {
             $attributes->remove(self::ATTRIBUTE);
+        }
+    }
+
+    private function writeWithoutMeasurement(): void
+    {
+        if ($this->lessonTransactionLevel !== null && DB::transactionLevel() > $this->lessonTransactionLevel) {
+            DB::rollBack($this->lessonTransactionLevel);
+        }
+
+        foreach ($this->audits as [$write]) {
+            $write(null, false);
         }
     }
 

@@ -2671,7 +2671,7 @@
             "openReviews": "Revisioni aperte",
             "agentResponses": {
                 "title": "Stima dei token inviati agli agenti",
-                "help": "Stime giornaliere per chiamata per questo periodo e quello precedente. La quota ripetuta conta i riferimenti già inviati nella stessa sessione. La quota omessa conta i risultati rimandati.",
+                "help": "Stime giornaliere per chiamata per questo periodo e i sette giorni precedenti. La quota ripetuta conta i riferimenti già inviati nella stessa sessione. La quota omessa conta i risultati rimandati.",
                 "tool": "Strumento MCP",
                 "calls": "Chiamate",
                 "p50": "P50 per chiamata",
