@@ -23,7 +23,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Changes the settings an agent may change for an owner (#796). */
 #[Name('instituta_settings_update')]
-#[Description('Change MCP-listed settings from instituta_admin view settings (admin:write). Send product_id, client_id or organisation_id to pick scope. Send 1–10 changes with expected_value. Lesson value null reverts to inherited; apply_below needs override_count first. Retention shortens on the web only. Other settings return page_url. Optional HTTP Idempotency-Key UUID for retries.')]
+#[Description('Change MCP-listed settings from instituta_admin view settings (admin:write). Send 1–10 changes with expected_value; all apply together or none. Tell the person previous and new values. apply_below: say override_count first; removed_overrides undoes it. Retention shortens on the web only. Optional HTTP Idempotency-Key UUID for retries.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent]

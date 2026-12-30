@@ -253,7 +253,8 @@ class HttpBrainServer extends Server
     {
         $brain = app(HttpBrainContext::class);
         $key = $brain->apiKey();
-        $scoped = [McpDiscoveryGuidance::STATS, McpDiscoveryGuidance::EXPORT, McpDiscoveryGuidance::IMPORT];
+        $scoped = [];
+        $personGatedTools = ['instituta_stats', 'instituta_export'];
 
         if ($key->hasScope(ApiKeyScopeEnum::SourcesRead)) {
             $scoped[] = 'For source repositories, use instituta_sources. Finish sensitive source changes on the returned pages.';
@@ -263,6 +264,12 @@ class HttpBrainServer extends Server
             try {
                 app(McpAdminAccessService::class)->actor($key, $brain->perimeter(), ApiKeyScopeEnum::from($ability));
                 $scoped[] = $instructions;
+                if ($ability === 'admin:read') {
+                    $personGatedTools[] = 'instituta_admin';
+                }
+                if ($ability === 'admin:write') {
+                    array_push($personGatedTools, 'instituta_structure_update', 'instituta_settings_update', 'instituta_admin_prepare');
+                }
             } catch (ContractException) {
                 continue;
             }
@@ -271,11 +278,18 @@ class HttpBrainServer extends Server
         try {
             app(McpAdminAccessService::class)->actor($key, $brain->perimeter(), ApiKeyScopeEnum::BrainReviewRead);
             $scoped[] = McpDiscoveryGuidance::REVIEW;
+            $personGatedTools[] = 'instituta_import';
+            $personGatedTools[] = 'instituta_gaps';
         } catch (ContractException) {
             //
         }
 
-        $context->instructions .= ' '.implode(' ', array_merge([McpDiscoveryGuidance::PERSON_REQUEST, McpDiscoveryGuidance::QUOTED_DATA], $scoped));
+        $append = implode(' ', $scoped);
+        if ($personGatedTools !== []) {
+            $append = trim($append.' '.McpDiscoveryGuidance::personRequestFor($personGatedTools));
+        }
+
+        $context->instructions .= ' '.$append.' '.McpDiscoveryGuidance::QUOTED_DATA;
     }
 
     protected function send(JsonRpcResponse $response, ServerContext $context, ?JsonRpcRequest $request = null): void

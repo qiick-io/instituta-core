@@ -32,6 +32,7 @@ final class ListChangesRequest extends FormRequest
             'since' => ['required', 'string', 'max:64'],
             'area' => ['nullable', 'string'],
             'product_id' => ['nullable', 'uuid'],
+            'session' => ['nullable', 'uuid'],
             'type' => ['nullable', 'string', 'max:32'],
             'kind' => ['nullable', 'string', Rule::enum(ItemChangeKindEnum::class)],
             'cursor' => ['nullable', 'string', 'max:'.IndexedContractService::MAX_CHANGE_CURSOR_LENGTH],

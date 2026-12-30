@@ -30,7 +30,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Answers "is our brain used?" with recorded totals inside the caller's perimeter (#789). */
 #[Name('instituta_stats')]
-#[Description('Brain usage when asked. view usage: contract calls, tasks and context shares for 7–90 days versus the prior period. view items: most read, never read and most omitted items. view lessons: recall and graduation metrics, then lessons ranked by repeat errors (IDs only; read with instituta_read).')]
+#[Description('Brain usage when asked. view usage, items or lessons for 7–90 days. view lessons: repeat errors are reported cases; null means missing data. Lesson IDs only; read with instituta_read.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]

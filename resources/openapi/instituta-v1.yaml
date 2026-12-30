@@ -468,6 +468,12 @@ paths:
                   schema:
                       type: string
                 - $ref: '#/components/parameters/PolicyProduct'
+                - name: session
+                  in: query
+                  description: Context session UUID; defaults product_id when omitted. Does not change the since watermark.
+                  schema:
+                      type: string
+                      format: uuid
                 - name: type
                   in: query
                   description: Optional item type filter (for example rule or decision)

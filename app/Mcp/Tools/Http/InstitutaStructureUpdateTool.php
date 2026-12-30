@@ -29,7 +29,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Creates or renames a client, a product or an area for an owner (#796). */
 #[Name('instituta_structure_update')]
-#[Description('Create or rename a client, product or area (admin:write). Read instituta_admin view structure first. create: name, optional slug, client_id for a product. rename: name, expected_name, id or area slug. Renames change display names only. Deletion and slug changes go through page_url. Optional HTTP Idempotency-Key UUID for retries.')]
+#[Description('Create or rename a client, product or area (admin:write). Read instituta_admin view structure first. Renames change display names only; cannot delete, move or merge. Tell the person what changed, with previous_name. Deletion and slug changes go through page_url. Optional HTTP Idempotency-Key UUID for retries.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]

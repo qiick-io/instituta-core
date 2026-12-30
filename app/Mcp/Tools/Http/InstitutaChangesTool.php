@@ -41,7 +41,7 @@ class InstitutaChangesTool extends Tool
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'product_id' => $schema->string()->format('uuid')->description('Product UUID from instituta://me. Includes the selected product and inherited content.')->nullable(),
             'session' => $schema->string()->description('Context session: defaults product_id when omitted. Does not change the since watermark.')->nullable(),
-            'type' => $schema->string()->description('Optional item type filter, such as rule or decision.')->nullable(),
+            'type' => $schema->string()->max(32)->description('Optional item type filter, such as rule or decision.')->nullable(),
             'kind' => $schema->string()->enum(ItemChangeKindEnum::class)->description('Optional change kind filter.')->nullable(),
             'cursor' => $schema->string()->description('next_cursor from the previous page')->nullable(),
             'limit' => $schema->integer()->description('Max changes (default 50, max 200)')->nullable(),
@@ -95,6 +95,12 @@ class InstitutaChangesTool extends Tool
         $kind = $request->get('kind');
         if ($kind !== null && ! is_string($kind)) {
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('kind must be a string.'));
+        }
+        if (is_string($kind) && $kind !== '' && ItemChangeKindEnum::tryFrom($kind) === null) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('kind must be created, updated, moved or removed.'));
+        }
+        if (is_string($type) && strlen($type) > 32) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('type is too long.'));
         }
 
         $cursor = $request->get('cursor');

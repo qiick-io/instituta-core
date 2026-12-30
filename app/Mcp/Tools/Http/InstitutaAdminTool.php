@@ -32,7 +32,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Lets an owner's agent look at how their Instituta is set up and whether it runs well (#789). */
 #[Name('instituta_admin')]
-#[Description('Administration read (admin:read). view structure, members, settings, health, activity or decision_set by decision_set_id. Write tools or links handle changes. Secrets and emails are never returned.')]
+#[Description('Administration read (admin:read). view structure, members, settings, health, activity or decision_set. When is_partial is true on activity, say the list is incomplete. Secrets and emails are never returned.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
