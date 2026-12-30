@@ -23,7 +23,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * The change feed (#228) for agents that keep a memory of the brain.
  */
 #[Name('instituta_changes')]
-#[Description('What changed in the brain since a date-time (ISO 8601) or a vault version label (instituta@vN): items created, updated (with changed_sections, the anchors whose content changed) and removed, oldest first, each with status, superseded_by and citation. Use it to refresh what you remember instead of re-reading everything. Follow next_cursor until it is null, even when changes is empty.')]
+#[Description('Refresh cached brain items from a paginated feed of creations, edits, moves and removals, oldest first. Follow next_cursor until null, even on an empty page.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -37,6 +37,7 @@ class InstitutaChangesTool extends Tool
         return [
             'since' => $schema->string()->description('ISO 8601 date-time, or a vault version label such as instituta@v12')->required(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
+            'product_id' => $schema->string()->format('uuid')->description('Product UUID from instituta://me. Includes the selected product and inherited content.')->nullable(),
             'cursor' => $schema->string()->description('next_cursor from the previous page')->nullable(),
             'limit' => $schema->integer()->description('Max changes (default 50, max 200)')->nullable(),
         ];
@@ -46,6 +47,7 @@ class InstitutaChangesTool extends Tool
     {
         return [
             'since' => $schema->string()->required(),
+            'snapshot' => $schema->string()->nullable()->description('Upper vault label of this page.')->required(),
             'changes' => $schema->array()->items($schema->object([
                 'kind' => $schema->string()->enum(['created', 'updated', 'moved', 'removed'])->required(),
                 'item' => $schema->string()->required(),
@@ -69,6 +71,11 @@ class InstitutaChangesTool extends Tool
         }
 
         $area = $request->get('area');
+        $productSelector = $request->get('product_id');
+        if ($productSelector !== null && ! is_string($productSelector)) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a UUID.'));
+        }
+
         $cursor = $request->get('cursor');
         if (is_string($cursor) && trim($cursor) === '') {
             $cursor = null;
@@ -80,13 +87,17 @@ class InstitutaChangesTool extends Tool
         $limit = $request->get('limit');
 
         try {
+            $perimeter = $this->brain->perimeter();
+            $productId = $this->brain->contract()->productIdForSelector($perimeter, $productSelector);
+
             return Response::structured($this->brain->contract()->changes(
-                $this->brain->perimeter(),
+                $perimeter,
                 $this->brain->apiKey(),
                 $since,
                 is_string($area) && $area !== '' ? $area : null,
                 is_string($cursor) ? $cursor : null,
                 is_numeric($limit) ? (int) $limit : 50,
+                $productId,
             ));
         } catch (ContractException $exception) {
             return Response::error($exception->errorCode->mcpText($exception->getMessage()));

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\ResetLegacySourceSharingAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -21,6 +22,7 @@ use App\Models\ItemRevision;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Setting;
 use App\Models\Source;
 use App\Models\VaultVersion;
 use App\Services\BrainRequestScopeService;
@@ -536,6 +538,27 @@ it('resumes a product changes feed across ten thousand invisible changes', funct
         ->assertUnprocessable()->assertJsonPath('error', 'validation_failed');
 });
 
+it('notes an empty reserved area on the brain map', function (): void {
+    $organisation = Organisation::factory()->create();
+    $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Internal]);
+    $plain = app(CreateApiKeyAction::class)->execute(
+        principal: $principal, name: 'map', scopeType: ScopeTypeEnum::Organisation, scopeId: $organisation->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, expiresAt: now()->addDay(),
+    )['plain'];
+
+    $map = $this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'resources/read', 'params' => ['uri' => 'instituta://map'],
+    ], ['Authorization' => 'Bearer '.$plain, 'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0]])
+        ->assertOk()->json('result.contents.0.text');
+    $areas = collect(json_decode($map, true, flags: JSON_THROW_ON_ERROR)['areas'])->keyBy('area');
+
+    expect($areas['rules']['empty'])->toBeTrue()
+        ->and($areas['rules']['note'])->toContain('subject areas')
+        ->and($areas['notes']['empty'])->toBeTrue()
+        ->and($areas['notes'])->not->toHaveKey('note');
+});
+
 it('serves the change feed over MCP', function (): void {
     changeTheBrain();
     request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
@@ -547,6 +570,70 @@ it('serves the change feed over MCP', function (): void {
 
     HttpBrainServer::tool(InstitutaChangesTool::class, ['since' => 'not a date'])->assertHasErrors(['[validation_failed]']);
     HttpBrainServer::tool(InstitutaChangesTool::class, [])->assertHasErrors(['[validation_failed]']);
+    HttpBrainServer::tool(InstitutaChangesTool::class, ['since' => '2026-11-16T10:30:00Z', 'product_id' => 42])
+        ->assertHasErrors(['[validation_failed]']);
+});
+
+it('includes a removed decision on the page that advances the snapshot', function (): void {
+    $previousVersion = VaultVersion::query()->where('organisation_id', $this->organisation->id)->sole()->label;
+    changeTheBrain();
+    $latest = VaultVersion::query()->where('organisation_id', $this->organisation->id)->orderByDesc('sequence')->first();
+
+    $page = $this->getJson('/api/v1/changes?'.http_build_query([
+        'scope' => $this->organisation->id, 'since' => $previousVersion, 'type' => 'decision',
+    ]), $this->headers)->assertOk()->json();
+
+    expect($page['snapshot'])->toBe($latest?->label)
+        ->and(collect($page['changes'])->keyBy('stable_key')['decisions/one-repo']['kind'])->toBe('removed');
+
+    $tools = $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'], [
+        ...$this->headers, 'Accept' => 'application/json, text/event-stream',
+    ])->assertOk()->json('result.tools');
+    expect(collect($tools)->firstWhere('name', 'instituta_changes')['inputSchema']['properties'])->not->toHaveKey('type');
+});
+
+it('scopes an organisation key changes feed to the selected product and inherited sources', function (): void {
+    $company = Company::factory()->for($this->organisation)->create();
+    $otherCompany = Company::factory()->for($this->organisation)->create();
+    $product = Product::factory()->for($company)->create(['inherits_from_parent' => true]);
+    $sibling = Product::factory()->for($company)->create();
+    Setting::query()->firstOrCreate(ResetLegacySourceSharingAction::marker(), ['value' => true]);
+    $previousVersion = VaultVersion::query()->where('organisation_id', $this->organisation->id)->sole()->label;
+
+    $sources = app(SourceRegistryService::class);
+    foreach ([
+        'selected' => [ScopeTypeEnum::Product, $company->id, $product->id, false],
+        'sibling' => [ScopeTypeEnum::Product, $company->id, $sibling->id, false],
+        'parent' => [ScopeTypeEnum::Company, $company->id, null, false],
+        'unrelated' => [ScopeTypeEnum::Company, $otherCompany->id, null, false],
+        'shared' => [ScopeTypeEnum::Company, $otherCompany->id, null, true],
+    ] as $name => [$scope, $companyId, $productId, $isShared]) {
+        $directory = $this->brainPath.'/'.$name;
+        File::ensureDirectoryExists($directory);
+        File::put($directory.'/'.$name.'.md', "# Changes in {$name}\n\nA sync fixture.\n");
+        $source = $sources->add($this->organisation, $name, SourceProviderEnum::Local, localPath: $directory, ref: null,
+            isShared: $isShared, scopeType: $scope, companyId: $companyId, productId: $productId);
+        app(SourceSyncService::class)->sync($source->fresh());
+    }
+
+    $arguments = ['since' => $previousVersion, 'product_id' => $product->id];
+    $rest = fn (array $filters): array => $this->getJson('/api/v1/changes?'.http_build_query([
+        'scope' => $this->organisation->id, ...$filters,
+    ]), $this->headers)->assertOk()->json('changes');
+    $mcp = fn (): array => $this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+        'params' => ['name' => 'instituta_changes', 'arguments' => $arguments],
+    ], [...$this->headers, 'Accept' => 'application/json, text/event-stream'])->assertOk()->json('result.structuredContent.changes');
+
+    expect(array_column($rest(['since' => $previousVersion]), 'stable_key'))->toContain('unrelated');
+    foreach ([$rest($arguments), $mcp()] as $changes) {
+        expect(array_column($changes, 'stable_key'))->toEqualCanonicalizing(['selected', 'parent', 'shared']);
+    }
+
+    $product->update(['inherits_from_parent' => false]);
+    foreach ([$rest($arguments), $mcp()] as $changes) {
+        expect(array_column($changes, 'stable_key'))->toBe(['selected']);
+    }
 });
 
 it('requires both operator approval and a source declaration to put content in rules', function (): void {

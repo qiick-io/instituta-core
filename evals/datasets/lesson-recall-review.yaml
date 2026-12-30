@@ -118,6 +118,7 @@ calls:
         task: *review-brief-1
         focus: 'failed CI'
         expected: ci-phpstan
+        known_extras: [i18n-ci, pint-ci]
     o10-ci-failed-after-push:
         product: instituta
         key: organisation
@@ -125,6 +126,7 @@ calls:
         task: *review-brief-1
         focus: 'CI failed after push'
         expected: ci-phpstan
+        known_extras: [i18n-ci, pint-ci]
     o11-phpstan-failed-in-ci:
         product: instituta
         key: organisation
@@ -229,6 +231,7 @@ calls:
         task: &review-brief-2 'Implement the gaps export endpoint in Instituta: add a GET route returning open gaps as JSON for keys with brain-review:read, write the controller, service and resource, document it in the OpenAPI file, and add Pest tests. After pushing, the required php-quality check went red on PHPStan; find and fix the cause and push again.'
         focus: 'CI lint failed'
         expected: pint-ci
+        known_extras: [i18n-ci]
     h05-phpstan-red-in-ci:
         product: instituta
         key: organisation

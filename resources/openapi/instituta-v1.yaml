@@ -467,6 +467,7 @@ paths:
                   in: query
                   schema:
                       type: string
+                - $ref: '#/components/parameters/PolicyProduct'
                 - name: cursor
                   in: query
                   description: Opaque pagination cursor from a previous response. Continue on empty or short pages while next_cursor is present.
@@ -523,6 +524,9 @@ paths:
                                                     $ref: '#/components/schemas/Citation'
                                     next_cursor:
                                         type: ['string', 'null']
+                                    snapshot:
+                                        type: ['string', 'null']
+                                        description: Upper vault label of this page
                 '401':
                     $ref: '#/components/responses/Unauthorized'
                 '404':

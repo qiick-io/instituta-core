@@ -26,7 +26,7 @@ final readonly class McpAgentBriefingService
 {
     private const int DUTIES_CACHE_SECONDS = 300;
 
-    private const string LESSON_DUTY = 'After one of these events, finish the correction, then send instituta_propose once with kind "lesson", that signal, the task record as occurrence_ref, expires_at as a future UTC timestamp with whole seconds and a trailing Z, and one to three records you read as evidence, each with item.id and item.citation.revision_id from instituta_read with your session. Describe the process in neutral words, without names, customer details or secrets. Skip the lesson if a limit is reached. A person reviews every lesson.';
+    private const string LESSON_DUTY = 'After one of these events, finish the correction, then send instituta_propose once with kind "lesson", that signal, the task record as occurrence_ref, expires_at as a UTC timestamp with whole seconds and a trailing Z, a YYYY-MM-DD date or a day count such as 30d, and one to three records as evidence, each with the item_id and revision_id of an applied receipt or the item.id and item.citation.revision_id of an instituta_read with your session. Describe the process in neutral words, without names, customer details or secrets. Skip the lesson if a limit is reached. A person reviews every lesson.';
 
     private const string LESSON_OUTCOME = 'When a lesson from this session applied to the task, report it once with instituta_feedback kind lesson_outcome and this session: helped, applied, not_helped, repeated or new_mistake. occurrence_ref is optional.';
 

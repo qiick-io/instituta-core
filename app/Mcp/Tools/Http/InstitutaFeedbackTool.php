@@ -38,7 +38,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Lets an agent say what is missing or wrong in the brain (#229) without writing a proposal.
  */
 #[Name('instituta_feedback')]
-#[Description('Report a gap in the brain when you cannot write the fix yourself: kind missing (no entry answers the question), contradiction (two entries disagree), unclear or outdated. Give a one-line summary, the question that led you here, and the related items (id, stable_key or path, optional anchor). It changes nothing in the brain: the owners see it and turn it into a proposal or dismiss it. Any key that can read may report. A lesson that contradicts a rule is a contradiction: name both in related and follow the rule. With kind lesson_outcome and only the lesson object, report that a mistake covered by a published lesson came back, that a delivered lesson caused a new one, that following it helped or was applied, or that it did not fit. The task record is optional: the session alone counts once. This needs brain:write in the opted-in product. Add product_id when this connection covers more than one product.')]
+#[Description('Report a gap in the brain when you cannot write the fix yourself: kind missing (no entry answers the question), contradiction (two entries disagree), unclear or outdated. A gap needs kind and summary, plus the question that led you here and related items when you have them. It changes nothing in the brain: the owners see it and turn it into a proposal or dismiss it. Any key that can read may report. A lesson that contradicts a rule is a contradiction: name both in related and follow the rule. kind lesson_outcome needs lesson.lesson_id, lesson.outcome and lesson.session, and was_delivered_first when this session received the lesson. The task record is optional: the session alone counts once. This needs brain:write in the opted-in product. Add product_id when this connection covers more than one product. kind gap_reply needs gap_id.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -130,7 +130,7 @@ class InstitutaFeedbackTool extends Tool
         $validator = Validator::make($request->all(), (new ReportGapRequest)->rules());
 
         if ($validator->fails()) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('kind must be missing, contradiction, unclear, outdated or lesson_outcome; summary is required; summary and question have at most 2000 characters; related is a list of at most 10 {item, anchor}.'));
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText($validator->errors()->keys()[0].': '.$validator->errors()->first()));
         }
 
         /** @var array{kind: string, summary: string, question?: string|null, related?: list<array{item: string, anchor?: string|null}>|null} $report */

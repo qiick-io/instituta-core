@@ -165,8 +165,8 @@ it('tells an agent in the server instructions what to do unasked and what only a
         ->not->toContain('instituta_admin', 'instituta_sources')
         ->and(collect($tools)->pluck('description')->implode(' '))->not->toContain($instructions)
         ->and($tools['instituta_context']['description'])->toContain('agent_duties', 'pending_review')
-        ->and($tools['instituta_propose']['description'])->toContain('agent_duties', 'after a user correction', 'A lesson also requires expires_at')
-        ->and($tools['instituta_propose']['inputSchema']['properties']['expires_at']['description'])->toContain('Required when kind is lesson');
+        ->and($tools['instituta_propose']['description'])->toContain('agent_duties', 'stable_key')->not->toContain('expires_at')
+        ->and($tools['instituta_propose']['inputSchema']['properties']['expires_at']['description'])->toContain('Required for lessons', '30d');
 });
 
 it('lets an agent propose a lesson from the duties it was given', function (): void {
@@ -175,7 +175,7 @@ it('lets an agent propose a lesson from the duties it was given', function (): v
     expect($duties['how'])->toContain('A task record in a Direct scope is published without review');
     expect($duties['propose_lesson_after'])->toBe(['user_correction'])
         ->and($duties['limits'])->toBe(['rate_per_hour' => 30, 'burst' => 10, 'drafts_remaining' => 10, 'retry_after_seconds' => 0, 'open_drafts' => 5, 'open_drafts_remaining' => 5])
-        ->and($duties['how'])->toContain('expires_at')
+        ->and($duties['how'])->toContain('expires_at', 'YYYY-MM-DD', '30d', 'item_id', 'revision_id', 'applied receipt')
         ->and(dutyLesson($duties['propose_lesson_after'][0])['structuredContent']['status'])->toBe('open')
         // A signal that is not listed is refused, so the block never promises too much.
         ->and(dutyLesson('failed_test')['isError'])->toBeTrue();

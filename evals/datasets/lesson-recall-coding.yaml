@@ -51,11 +51,13 @@ calls:
         task: Refresh the browser screenshots for the documentation gallery.
         focus: failed CI
         expected: registry-ci
+        known_extras: [routine-ci]
     ci-after-push:
         product: app-ui
         task: Check the remaining work before handing it back to the reviewer.
         focus: CI failed after push
         expected: registry-ci
+        known_extras: [routine-ci]
     phpstan-in-ci:
         product: qiick-packages
         task: Resolve the outstanding check on this branch.
@@ -66,6 +68,15 @@ calls:
         task: Fix CI
         focus: PHPStan
         expected: phpstan-ci
+    phpstan-error:
+        product: qiick-packages
+        task: Fix CI
+        focus: PHPStan error
+        expected: phpstan-ci
+    favicon-database:
+        product: instituta
+        task: Fix the favicon on the settings page.
+        focus: favicon database
     migrations-only:
         product: instituta
         task: Continue the approved changes and send the results for review.

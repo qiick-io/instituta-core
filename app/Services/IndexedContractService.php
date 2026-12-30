@@ -1355,12 +1355,17 @@ final class IndexedContractService
         ?string $area = null,
         ?string $cursor = null,
         int $limit = 50,
+        ?string $productId = null,
     ): array {
         $cursor = $this->decodeChangeCursor($cursor);
 
-        return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $apiKey, $since, $area, $cursor, $limit): array {
+        return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $apiKey, $since, $area, $cursor, $limit, $productId): array {
             $limit = max(1, min(200, $limit));
-            [$organisationId, $companyId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+            // Use the product feed's existing inheritance and sharing checks for a selected product.
+            $scoped = $productId === null ? $perimeter
+                : (app(PerimeterScopeColumnsService::class)->withinProduct($perimeter, $productId)
+                    ?? throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Select a product in your perimeter.'));
+            [$organisationId, $companyId] = app(PerimeterScopeColumnsService::class)->columnsFor($scoped);
             $query = ItemChange::query()->from('published_item_changes as item_changes')->useWritePdo()
                 ->where('organisation_id', $organisationId)
                 ->where(fn (Builder $ordinary) => $ordinary->where('path', 'not like', AgentLessonService::PATH_PREFIX.'%')
@@ -1376,10 +1381,13 @@ final class IndexedContractService
             }
 
             $freeze = $this->activeFreeze($perimeter);
+            $upper = $freeze === null
+                ? ($read->snapshot ?? $this->snapshots()->latest($perimeter))
+                : ($freeze->vaultVersion ?? $read->snapshot ?? $this->snapshots()->latest($perimeter));
 
-            if ($freeze?->vaultVersion?->sequence !== null) {
-                $query->whereIn('vault_version_id', VaultVersion::query()->where('organisation_id', $freeze->vaultVersion->organisation_id)
-                    ->where('sequence', '<=', $freeze->vaultVersion->sequence)->select('id'));
+            if ($upper?->sequence !== null) {
+                $query->whereIn('vault_version_id', VaultVersion::query()->where('organisation_id', $upper->organisation_id)
+                    ->where('sequence', '<=', $upper->sequence)->select('id'));
             } elseif ($freeze !== null) {
                 $query->where('changed_at', '<=', $freeze->vaultVersion->created_at ?? CarbonImmutable::createFromTimestamp(0));
             }
@@ -1392,7 +1400,7 @@ final class IndexedContractService
                 $query->where('id', '>', $cursor);
             }
 
-            [$page, $nextCursor] = $this->visibleChangePage($query, $perimeter, $read, $companyId, $limit);
+            [$page, $nextCursor] = $this->visibleChangePage($query, $scoped, $read, $companyId, $limit);
 
             $this->audit->recordRead('instituta_changes', $perimeter, $apiKey, array_values(array_unique(array_map(
                 static fn (ItemChange $change): string => $change->item_id,
@@ -1401,6 +1409,7 @@ final class IndexedContractService
 
             return [
                 'since' => $since,
+                'snapshot' => $upper?->label,
                 'changes' => $page->map(fn (ItemChange $change): array => [
                     'kind' => $change->kind->value,
                     'item' => $change->item_id,
