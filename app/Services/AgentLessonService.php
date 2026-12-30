@@ -408,13 +408,27 @@ final readonly class AgentLessonService
 
     public function hasReadableEvidence(AgentLesson $lesson, PerimeterData $perimeter): bool
     {
-        if ($this->evidence->readable($lesson->evidence ?? [], $lesson->organisation_id, $perimeter) === null) {
-            return false;
-        }
+        return $this->withReadableEvidence($perimeter, new Collection([$lesson]))->isNotEmpty();
+    }
 
-        $approvedCases = $lesson->getRawOriginal('approval_case_digest');
+    /**
+     * Both the lesson's own pins and its sealed approval cases must still match live evidence.
+     *
+     * @param  Collection<int, AgentLesson>  $lessons  Lessons of one organisation.
+     * @return Collection<int, AgentLesson>
+     */
+    public function withReadableEvidence(PerimeterData $perimeter, Collection $lessons): Collection
+    {
+        $evidence = $this->readableEvidence($perimeter, $lessons);
+        $readable = $lessons->filter(static fn (AgentLesson $lesson): bool => isset($evidence[$lesson->id]));
+        $sealed = $readable->filter(static fn (AgentLesson $lesson): bool => $lesson->getRawOriginal('approval_case_digest') !== null);
+        $validCases = app(AgentLessonReviewCaseService::class)->validApprovalCases($sealed);
 
-        return $approvedCases === null || $approvedCases === $this->caseEvidenceDigest(app(AgentLessonReviewCaseService::class)->validApprovalCases($lesson));
+        return $readable->filter(function (AgentLesson $lesson) use ($validCases): bool {
+            $approvedCases = $lesson->getRawOriginal('approval_case_digest');
+
+            return $approvedCases === null || $approvedCases === $this->caseEvidenceDigest($validCases[$lesson->id] ?? []);
+        });
     }
 
     /** @return list<ScoredCase> */

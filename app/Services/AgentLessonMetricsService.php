@@ -13,7 +13,6 @@ use App\Enums\AgentLessonOutcomeEnum;
 use App\Enums\BrainResultKindEnum;
 use App\Models\AgentLesson;
 use App\Models\AgentSession;
-use App\Models\Item;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -166,10 +165,9 @@ final readonly class AgentLessonMetricsService
             ->when($productId ?? $scopeProductId, static fn ($query, string $id) => $query->where('product_id', $id))
             ->orderBy('id')->get(['id', 'item_id', 'product_id', 'activity_type', 'outcome_kind', 'approved_at']);
         $itemIds = array_values($lessons->pluck('item_id')->map(static fn (mixed $id): string => (string) $id)->all());
-        $visible = $itemIds === [] ? collect() : Item::query()->withinPerimeter($perimeter)->whereIn('items.id', $itemIds)->pluck('items.id')->flip();
-        $hidden = array_flip($this->cases->hiddenItemIds($perimeter, $itemIds));
+        $visible = array_flip($this->cases->visibleItemIds($perimeter, $itemIds));
 
-        return $lessons->filter(static fn (AgentLesson $lesson): bool => $visible->has((string) $lesson->item_id) && ! isset($hidden[(string) $lesson->item_id]))->values();
+        return $lessons->filter(static fn (AgentLesson $lesson): bool => isset($visible[$lesson->item_id]))->values();
     }
 
     /**
