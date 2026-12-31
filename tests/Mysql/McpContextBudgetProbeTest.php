@@ -123,6 +123,10 @@ it('answers a context call with its session while the review worker applies a lo
     });
 
     $pid = pcntl_fork();
+    if ($pid === -1) {
+        unlink($resultFile);
+        $this->markTestSkipped('The review worker could not be forked.');
+    }
     if ($pid === 0) {
         // Its own connection: the inherited one stays referenced, so it is never closed under the parent.
         $inherited = DB::connection()->getPdo();
@@ -149,8 +153,13 @@ it('answers a context call with its session while the review worker applies a lo
     // Call while the worker is inside its first chunk.
     $deadline = time() + 20;
     while (! file_exists($chunkFile)) {
-        if (time() > $deadline || pcntl_waitpid($pid, $status, WNOHANG) !== 0) {
+        // Only a child that waitpid reports as still running is ours to signal: a reaped PID can be reused.
+        $reaped = pcntl_waitpid($pid, $status, WNOHANG);
+        if ($reaped === 0 && time() > $deadline) {
             posix_kill($pid, SIGKILL);
+            pcntl_waitpid($pid, $status);
+        }
+        if ($reaped !== 0 || time() > $deadline) {
             throw new RuntimeException('The review worker never opened a chunk: '.file_get_contents($resultFile));
         }
         usleep(10_000);
