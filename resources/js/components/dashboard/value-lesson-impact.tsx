@@ -64,8 +64,7 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
     const visibleLessons = useMemo(
         () =>
             impact.lessons.filter(
-                (row) =>
-                    showUnusedLessons || row.recalls.deliveries > 0,
+                (row) => showUnusedLessons || row.recalls.deliveries > 0,
             ),
         [impact.lessons, showUnusedLessons],
     );
@@ -217,20 +216,15 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
                                         t(
                                             `brain.proposals.lesson.activities.${row.activity_type}`,
                                             {
-                                                defaultValue:
-                                                    row.activity_type,
+                                                defaultValue: row.activity_type,
                                             },
                                         ),
                                 },
                                 {
                                     label: t('dashboard.value.colRepeats'),
-                                    help: t(
-                                        'dashboard.value.colRepeatsHelp',
-                                    ),
+                                    help: t('dashboard.value.colRepeatsHelp'),
                                     cell: (row) =>
-                                        formatNumber(
-                                            row.repeat_errors.count,
-                                        ),
+                                        formatNumber(row.repeat_errors.count),
                                 },
                                 {
                                     label: t('dashboard.value.colRepeatRate'),
@@ -238,7 +232,9 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
                                         !row.repeat_errors.is_available
                                             ? '—'
                                             : row.repeat_errors.rate === null
-                                              ? t('dashboard.stats.insufficient')
+                                              ? t(
+                                                    'dashboard.stats.insufficient',
+                                                )
                                               : formatNumber(
                                                     row.repeat_errors.rate,
                                                     {
@@ -247,9 +243,7 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
                                                 ),
                                 },
                                 {
-                                    label: t(
-                                        'dashboard.value.colDeliveries',
-                                    ),
+                                    label: t('dashboard.value.colDeliveries'),
                                     help: t(
                                         'dashboard.value.colDeliveriesHelp',
                                     ),
@@ -263,39 +257,31 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
                                         <LessonImpactOutcomeCell
                                             count={row.recalls.helped}
                                             reports={
-                                                row.outcome_reports
-                                                    ?.helped ?? []
+                                                row.outcome_reports?.helped ??
+                                                []
                                             }
                                         />
                                     ),
                                 },
                                 {
                                     label: t('dashboard.value.colApplied'),
-                                    help: t(
-                                        'dashboard.value.colAppliedHelp',
-                                    ),
+                                    help: t('dashboard.value.colAppliedHelp'),
                                     cell: (row) => (
                                         <LessonImpactOutcomeCell
                                             count={row.recalls.applied}
                                             reports={
-                                                row.outcome_reports
-                                                    ?.applied ?? []
+                                                row.outcome_reports?.applied ??
+                                                []
                                             }
                                         />
                                     ),
                                 },
                                 {
-                                    label: t(
-                                        'dashboard.value.colNotHelped',
-                                    ),
-                                    help: t(
-                                        'dashboard.value.colNotHelpedHelp',
-                                    ),
+                                    label: t('dashboard.value.colNotHelped'),
+                                    help: t('dashboard.value.colNotHelpedHelp'),
                                     cell: (row) => (
                                         <LessonImpactOutcomeCell
-                                            count={
-                                                row.recalls.not_helped.total
-                                            }
+                                            count={row.recalls.not_helped.total}
                                             reports={
                                                 row.outcome_reports
                                                     ?.not_helped ?? []

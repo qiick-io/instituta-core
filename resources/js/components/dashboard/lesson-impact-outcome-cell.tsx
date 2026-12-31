@@ -35,10 +35,7 @@ export function LessonImpactOutcomeCell({
                     {count}
                 </Button>
             </PopoverTrigger>
-            <PopoverContent
-                align="end"
-                className="w-sm max-w-md space-y-3 p-3"
-            >
+            <PopoverContent align="end" className="w-sm max-w-md space-y-3 p-3">
                 <p className="text-sm font-medium">
                     {t('dashboard.value.outcomeReportsTitle')}
                 </p>
@@ -74,9 +71,7 @@ export function LessonImpactOutcomeCell({
                                 </p>
                                 <p className="text-muted-foreground">
                                     {report.reason ??
-                                        t(
-                                            'dashboard.value.outcomeNoReason',
-                                        )}
+                                        t('dashboard.value.outcomeNoReason')}
                                 </p>
                                 {report.task_stable_key ? (
                                     <Link
