@@ -19,6 +19,7 @@ use App\Services\AgentLessonService;
 use App\Services\ContractAuditService;
 use App\Services\CredentialLockService;
 use App\Services\PerimeterScopeColumnsService;
+use App\Services\ProposalContentScreeningService;
 use App\Services\VaultSnapshotService;
 use Illuminate\Support\Facades\DB;
 
@@ -35,6 +36,7 @@ final readonly class ReportAgentLessonOutcomeAction
         private VaultSnapshotService $snapshots,
         private ContractAuditService $audit,
         private PerimeterScopeColumnsService $scopes,
+        private ProposalContentScreeningService $screening,
     ) {}
 
     /**
@@ -89,6 +91,10 @@ final readonly class ReportAgentLessonOutcomeAction
             if ($problem !== null) {
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, $problem);
             }
+            if ($report->reason !== null) {
+                $this->screening->assertSafe([$report->reason]);
+                $this->screening->assertNoInlineCredentials([$report->reason]);
+            }
             $taskItemId = $report->taskReference === null ? null : $this->intake->taskItemId($perimeter, $report->taskReference);
             $reports = DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->count() + DB::table('agent_lesson_session_outcomes')->where('lesson_id', $lesson->id)->count();
             if ($reports >= AgentLessonCaseService::MAX_OUTCOMES) {
@@ -96,8 +102,8 @@ final readonly class ReportAgentLessonOutcomeAction
             }
 
             $isNew = $taskItemId === null
-                ? $this->cases->recordOnSession($lesson->id, $report->session, $report->outcome, $delivery, $key->created_by)
-                : $this->cases->record($lesson->id, $taskItemId, $report->outcome, $delivery, $key->created_by, $report->session);
+                ? $this->cases->recordOnSession($lesson->id, $report->session, $report->outcome, $delivery, $key->created_by, $report->reason)
+                : $this->cases->record($lesson->id, $taskItemId, $report->outcome, $delivery, $key->created_by, $report->session, null, $report->reason);
             $this->audit->record('instituta_feedback', $perimeter, $key, [(string) $lesson->item_id]);
 
             return $isNew;

@@ -31,6 +31,7 @@ use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\AgentLessonMetricsService;
 use App\Services\BrainRequestScopeService;
 use App\Services\BrainResponseRollupService;
 use App\Services\BrainUsageTotalsService;
@@ -481,7 +482,7 @@ it('gives each lesson one state and counts deliveries from the daily totals', fu
 });
 
 it('bounds each deferred lesson read while checking live origins and approval cases', function (): void {
-    valuePerimeter();
+    $perimeter = valuePerimeter();
     $source = Source::factory()->create([
         'organisation_id' => $this->organisation->id, 'company_id' => $this->company->id, 'product_id' => $this->product->id,
         'provider' => SourceProviderEnum::Native,
@@ -517,6 +518,13 @@ it('bounds each deferred lesson read while checking live origins and approval ca
         }
     }
 
+    $sampleLesson = AgentLesson::query()->where('organisation_id', $this->organisation->id)->orderBy('id')->firstOrFail();
+    DB::table('agent_lesson_outcomes')->insert([
+        'lesson_id' => $sampleLesson->id, 'task_item_id' => $caseEvidence['item_id'], 'outcome' => 'helped', 'delivery' => 'delivered_before',
+        'recorded_on' => '2026-12-22', 'reason' => 'Shown on the dashboard',
+    ]);
+    valueHits(Item::query()->findOrFail($sampleLesson->item_id), '2026-12-22', '', ['lesson_deliveries' => 100]);
+
     $page = Assert::fromTestResponse($this->get(route('dashboard.value', ['period' => 7]))->assertOk());
     $lessonQueries = 0;
     DB::listen(static function (QueryExecuted $query) use (&$lessonQueries): void {
@@ -525,10 +533,18 @@ it('bounds each deferred lesson read while checking live origins and approval ca
         }
     });
 
-    $assertLessonReads = static function (int $count) use ($page, &$lessonQueries): void {
+    $viewer = auth()->user();
+    $metricsService = app(AgentLessonMetricsService::class);
+    $assertLessonReads = function (int $count) use ($page, &$lessonQueries, $sampleLesson, $perimeter, $viewer, $metricsService): void {
         $lessonQueries = 0;
         $page->reloadOnly('lessons', fn (Assert $partial) => $partial->where('lessons.0.active', $count));
         expect($lessonQueries)->toBeLessThanOrEqual(30);
+
+        $impactLessons = $metricsService->metrics($perimeter, $viewer, new StatsPeriodData(7), test()->product->id, includeOutcomes: true)['lessons'];
+        $row = collect($impactLessons)->firstWhere('lesson_id', $sampleLesson->id);
+        expect($row)->not->toBeNull()
+            ->and($row['outcome_reports']['helped'] ?? [])->not->toBeEmpty()
+            ->and($row['outcome_reports']['helped'][0]['task_stable_key'] ?? null)->not->toBeNull();
 
         $lessonQueries = 0;
         $page->reloadOnly('lessonImpact', fn (Assert $partial) => $partial->has('lessonImpact.lessons', $count)

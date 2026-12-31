@@ -113,12 +113,18 @@ export type LessonImpactWindow = {
 };
 
 export type LessonOutcomeReport = {
+    id: string;
     recorded_on: string;
-    activity_type: string;
     outcome: string;
     reason: string | null;
     task_stable_key: string | null;
     task_title: string | null;
+};
+
+export type LessonOutcomeReports = {
+    helped: LessonOutcomeReport[];
+    applied: LessonOutcomeReport[];
+    not_helped: LessonOutcomeReport[];
 };
 
 export type LessonImpactRow = {
@@ -129,7 +135,7 @@ export type LessonImpactRow = {
     outcome_kind: string;
     repeat_errors: LessonRepeatErrors;
     recalls: LessonRecalls;
-    outcome_reports: LessonOutcomeReport[];
+    outcome_reports: LessonOutcomeReports;
 };
 
 /** Do lessons work: the lessons view of instituta_stats, for this period and the previous one. */

@@ -12,6 +12,7 @@ use App\Http\Requests\Api\ListChangesRequest;
 use App\Http\Resources\Api\ApiMessageResource;
 use App\Http\Resources\Api\BrainContractResource;
 use App\Services\IndexedContractService;
+use App\Services\VaultSnapshotService;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -33,8 +34,19 @@ final class ChangesController extends Controller
         }
 
         try {
-            $productId = isset($validated['product_id'])
-                ? $this->contract->productIdForSelector($perimeter, $validated['product_id'])
+            if (isset($validated['session'])) {
+                app(VaultSnapshotService::class)->select(
+                    $perimeter,
+                    $this->apiKey($request),
+                    $validated['session'],
+                    null,
+                    shouldLoadContextDefaults: true,
+                );
+            }
+
+            $productSelector = $validated['product_id'] ?? VaultSnapshotService::contextDefaults()?->productId;
+            $productId = $productSelector !== null
+                ? $this->contract->productIdForSelector($perimeter, $productSelector)
                 : null;
 
             return (new BrainContractResource($this->contract->changes(
@@ -45,6 +57,8 @@ final class ChangesController extends Controller
                 $validated['cursor'] ?? null,
                 isset($validated['limit']) ? (int) $validated['limit'] : 50,
                 $productId,
+                $validated['type'] ?? null,
+                $validated['kind'] ?? null,
             )))->response();
         } catch (ContractException $exception) {
             return (new ApiMessageResource(['message' => $exception->getMessage(), 'error' => $exception->errorCode->value]))

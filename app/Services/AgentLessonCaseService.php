@@ -141,7 +141,7 @@ final readonly class AgentLessonCaseService
     }
 
     /** Adds one outcome. False when this task record already counts for the lesson. */
-    public function record(string $lessonId, string $taskItemId, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId, ?string $session, ?string $day = null): bool
+    public function record(string $lessonId, string $taskItemId, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId, ?string $session, ?string $day = null, ?string $reason = null): bool
     {
         if ($session !== null) {
             $this->bindSession($lessonId, $session, $taskItemId);
@@ -171,6 +171,7 @@ final readonly class AgentLessonCaseService
             'lesson_id' => $lessonId, 'task_item_id' => $taskItemId, 'outcome' => $outcome->value, 'delivery' => $delivery->value,
             'operator_key' => $this->operatorKey($lessonId, $userId), 'recorded_on' => $day ?? now('UTC')->toDateString(),
             'counted_on' => $outcome === AgentLessonOutcomeEnum::Repeated ? $this->countedOn($lessonId, $session) : null, 'agent_session_id' => $session,
+            'reason' => $reason,
         ]) === 1;
     }
 
@@ -178,7 +179,7 @@ final readonly class AgentLessonCaseService
      * Adds one outcome that stands on its context session, without a task record. False when this session
      * already counts for the lesson: with the same outcome, with a record, or with a case of its own.
      */
-    public function recordOnSession(string $lessonId, string $session, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId): bool
+    public function recordOnSession(string $lessonId, string $session, AgentLessonOutcomeEnum $outcome, AgentLessonDeliveryStateEnum $delivery, ?int $userId, ?string $reason = null): bool
     {
         $keys = $this->sessionKeys($lessonId, $session);
         $isCounted = DB::table('agent_lesson_session_records')->where('lesson_id', $lessonId)->whereIn('session_key', $keys)->sharedLock()->exists()
@@ -204,6 +205,7 @@ final readonly class AgentLessonCaseService
             'lesson_id' => $lessonId, 'session_key' => $keys[0], 'outcome' => $outcome->value, 'delivery' => $delivery->value,
             'operator_key' => $this->operatorKey($lessonId, $userId), 'recorded_on' => now('UTC')->toDateString(),
             'counted_on' => $outcome === AgentLessonOutcomeEnum::Repeated ? $this->countedOn($lessonId, $session) : null, 'agent_session_id' => $session,
+            'reason' => $reason,
         ]) === 1;
     }
 

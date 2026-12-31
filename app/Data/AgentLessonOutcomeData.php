@@ -9,10 +9,12 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use Illuminate\Support\Str;
 
-/** An agent's report about a published lesson. It has no free text, so nothing needs screening. */
+/** An agent's report about a published lesson, with an optional screened short reason. */
 final readonly class AgentLessonOutcomeData
 {
-    private const array FIELDS = ['lesson_id', 'outcome', 'session', 'occurrence_ref', 'was_delivered_first'];
+    public const int MAX_REASON_LENGTH = 200;
+
+    private const array FIELDS = ['lesson_id', 'outcome', 'session', 'occurrence_ref', 'was_delivered_first', 'reason'];
 
     private function __construct(
         public string $lessonId,
@@ -21,6 +23,7 @@ final readonly class AgentLessonOutcomeData
         /** Null when the outcome stands on the session alone. */
         public ?string $taskReference,
         public ?bool $wasDeliveredFirst,
+        public ?string $reason,
     ) {}
 
     public static function fromInput(mixed $input): self
@@ -33,7 +36,7 @@ final readonly class AgentLessonOutcomeData
         $reference = $hasReference ? AgentLessonSignalData::taskReference($fields['occurrence_ref']) : null;
         $wasDeliveredFirst = $fields['was_delivered_first'] ?? null;
         if (array_diff(array_keys($fields), self::FIELDS) !== []) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson: send only lesson_id, outcome, session, optional occurrence_ref and was_delivered_first.');
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson: send only lesson_id, outcome, session, optional occurrence_ref, was_delivered_first and reason.');
         }
         if (! is_string($lessonId) || ! Str::isUuid($lessonId)) {
             throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson.lesson_id: send the published lesson UUID.');
@@ -50,7 +53,30 @@ final readonly class AgentLessonOutcomeData
         if ($wasDeliveredFirst !== null && ! is_bool($wasDeliveredFirst)) {
             throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson.was_delivered_first: send true or false.');
         }
+        $reason = self::parseReason($fields['reason'] ?? null);
 
-        return new self(strtolower($lessonId), $outcome, strtolower($session), $reference, $wasDeliveredFirst);
+        return new self(strtolower($lessonId), $outcome, strtolower($session), $reference, $wasDeliveredFirst, $reason);
+    }
+
+    private static function parseReason(mixed $reason): ?string
+    {
+        if ($reason === null) {
+            return null;
+        }
+
+        if (! is_string($reason)) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson.reason: send a string of at most 200 characters, or omit it.');
+        }
+
+        $trimmed = trim($reason);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (mb_strlen($trimmed) > self::MAX_REASON_LENGTH) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'lesson.reason: use at most 200 characters.');
+        }
+
+        return $trimmed;
     }
 }

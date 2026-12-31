@@ -30,6 +30,7 @@ use Illuminate\Support\Carbon;
  * @property string $path
  * @property string|null $previous_path
  * @property string $title
+ * @property string|null $type
  * @property string $area
  * @property TrustLevelEnum $trust_level
  * @property VisibilityEnum $visibility
@@ -53,6 +54,7 @@ use Illuminate\Support\Carbon;
     'from_revision_id',
     'to_revision_id',
     'title',
+    'type',
     'area',
     'visibility',
     'personal_data_consent_id',

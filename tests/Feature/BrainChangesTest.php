@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\ResetLegacySourceSharingAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\ItemChangeKindEnum;
 use App\Enums\SourceProviderEnum;
 use App\Jobs\SyncSourceJob;
 use App\Mcp\Servers\HttpBrainServer;
@@ -110,6 +112,8 @@ it('lists the items created, updated and removed since the previous sync', funct
         ->and($byKey['rules/brand']['citation']['path'])->toBe('rules/brand.md')
         ->and($byKey['rules/voice']['kind'])->toBe('created')
         ->and($byKey['decisions/one-repo']['kind'])->toBe('removed')
+        ->and($byKey['decisions/one-repo']['type'])->toBe('decision')
+        ->and($byKey['rules/brand']['type'])->toBe('note')
         ->and($byKey['decisions/one-repo']['status'])->toBe('active');
 
     $sinceDate = $this->getJson('/api/v1/changes?'.http_build_query(['scope' => $this->organisation->id, 'since' => '2026-11-16T10:30:00Z']), $this->headers)
@@ -609,7 +613,142 @@ it('includes a removed decision on the page that advances the snapshot', functio
     $tools = $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'], [
         ...$this->headers, 'Accept' => 'application/json, text/event-stream',
     ])->assertOk()->json('result.tools');
-    expect(collect($tools)->firstWhere('name', 'instituta_changes')['inputSchema']['properties'])->not->toHaveKey('type');
+    expect(collect($tools)->firstWhere('name', 'instituta_changes')['inputSchema']['properties'])
+        ->toHaveKeys(['type', 'kind', 'session']);
+    expect(collect($page['changes'])->firstWhere('stable_key', 'decisions/one-repo')['type'])->toBe('decision');
+});
+
+it('filters the feed by type and kind and rejects an invalid kind', function (): void {
+    $previousVersion = VaultVersion::query()->where('organisation_id', $this->organisation->id)->sole()->label;
+    changeTheBrain();
+    $since = '2026-11-16T10:30:00Z';
+
+    $notes = $this->getJson('/api/v1/changes?'.http_build_query([
+        'scope' => $this->organisation->id, 'since' => $since, 'type' => 'note',
+    ]), $this->headers)->assertOk()->json('changes');
+
+    expect(array_column($notes, 'stable_key'))->toEqualCanonicalizing(['rules/brand', 'rules/voice']);
+
+    $removed = $this->getJson('/api/v1/changes?'.http_build_query([
+        'scope' => $this->organisation->id, 'since' => $since, 'kind' => 'removed',
+    ]), $this->headers)->assertOk()->json('changes');
+
+    expect($removed)->toHaveCount(1)
+        ->and($removed[0]['stable_key'])->toBe('decisions/one-repo')
+        ->and($removed[0]['type'])->toBe('decision');
+
+    $this->getJson('/api/v1/changes?'.http_build_query([
+        'scope' => $this->organisation->id, 'since' => $since, 'kind' => 'bogus',
+    ]), $this->headers)->assertUnprocessable()->assertJsonPath('error', 'validation_failed');
+
+    request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
+    HttpBrainServer::tool(InstitutaChangesTool::class, ['since' => $since, 'kind' => 'bogus'])->assertHasErrors(['[validation_failed]']);
+});
+
+it('backfills type on a removed tombstone when the item row is gone', function (): void {
+    $previousVersion = VaultVersion::query()->where('organisation_id', $this->organisation->id)->sole()->label;
+    changeTheBrain();
+    $tombstone = ItemChange::query()->where('stable_key', 'decisions/one-repo')->where('kind', ItemChangeKindEnum::Removed)->orderByDesc('changed_at')->firstOrFail();
+    ItemChange::query()->whereKey($tombstone->id)->update(['type' => null]);
+
+    $migration = require database_path('migrations/2026_12_30_221800_add_type_to_item_changes_table.php');
+    $backfill = new ReflectionMethod($migration, 'backfillTypes');
+    $backfill->setAccessible(true);
+    $backfill->invoke($migration);
+
+    expect($tombstone->fresh()->type)->toBe('decision');
+
+    $filtered = $this->getJson('/api/v1/changes?'.http_build_query([
+        'scope' => $this->organisation->id, 'since' => $previousVersion, 'type' => 'decision',
+    ]), $this->headers)->assertOk()->json('changes');
+
+    expect(collect($filtered)->pluck('stable_key'))->toContain('decisions/one-repo');
+});
+
+it('omits native task records but keeps git tasks paths', function (): void {
+    $vault = VaultVersion::query()->where('organisation_id', $this->organisation->id)->orderByDesc('sequence')->firstOrFail();
+    $native = app(ProvisionNativeSourceAction::class)->execute($this->organisation);
+    $templateRow = ItemChange::query()->where('organisation_id', $this->organisation->id)->orderBy('id')->firstOrFail()->getRawOriginal();
+
+    foreach ([
+        ['tasks/native-wip.md', $native->id, 'tasks/native-wip'],
+        ['tasks/from-git.md', $this->source->id, 'tasks/from-git'],
+    ] as [$path, $sourceId, $stableKey]) {
+        ItemChange::query()->insert([
+            ...$templateRow,
+            'id' => Str::uuid7()->toString(),
+            'source_id' => $sourceId,
+            'path' => $path,
+            'stable_key' => $stableKey,
+            'kind' => ItemChangeKindEnum::Created->value,
+            'vault_version_id' => $vault->id,
+            'changed_at' => '2026-11-16 12:00:00',
+        ]);
+    }
+
+    $keys = array_column($this->getJson('/api/v1/changes?'.http_build_query([
+        'scope' => $this->organisation->id, 'since' => '2026-11-16T11:30:00Z',
+    ]), $this->headers)->assertOk()->json('changes'), 'stable_key');
+
+    expect($keys)->toContain('tasks/from-git')->not->toContain('tasks/native-wip');
+});
+
+it('defaults product_id from a session context and refuses another key session', function (): void {
+    $company = Company::factory()->for($this->organisation)->create();
+    $selected = Product::factory()->for($company)->create();
+    $otherProduct = Product::factory()->for($company)->create();
+    Setting::query()->firstOrCreate(ResetLegacySourceSharingAction::marker(), ['value' => true]);
+    $previousVersion = VaultVersion::query()->where('organisation_id', $this->organisation->id)->sole()->label;
+    $sources = app(SourceRegistryService::class);
+
+    foreach ([
+        'session-selected' => $selected->id,
+        'session-other' => $otherProduct->id,
+    ] as $name => $productId) {
+        $directory = $this->brainPath.'/'.$name;
+        File::ensureDirectoryExists($directory);
+        File::put($directory.'/'.$name.'.md', "# {$name}\n\nFixture.\n");
+        $source = $sources->add($this->organisation, $name, SourceProviderEnum::Local, localPath: $directory, ref: null,
+            isShared: false, scopeType: ScopeTypeEnum::Product, companyId: $company->id, productId: $productId);
+        app(SourceSyncService::class)->sync($source->fresh());
+    }
+
+    $vault = VaultVersion::query()->where('organisation_id', $this->organisation->id)->orderByDesc('sequence')->firstOrFail();
+    $session = AgentSession::factory()->create([
+        'api_key_id' => $this->key->id,
+        'vault_version_id' => $vault->id,
+        'context_product_id' => $selected->id,
+    ]);
+
+    $sessionScoped = $this->getJson('/api/v1/changes?'.http_build_query([
+        'scope' => $this->organisation->id, 'since' => $previousVersion, 'session' => $session->id,
+    ]), $this->headers)->assertOk()->json('changes');
+
+    expect(array_column($sessionScoped, 'stable_key'))->toBe(['session-selected']);
+
+    $explicit = $this->getJson('/api/v1/changes?'.http_build_query([
+        'scope' => $this->organisation->id, 'since' => $previousVersion,
+        'session' => $session->id, 'product_id' => $otherProduct->id,
+    ]), $this->headers)->assertOk()->json('changes');
+
+    expect(array_column($explicit, 'stable_key'))->toBe(['session-other']);
+
+    $foreignPrincipal = Principal::factory()->create(['organisation_id' => $this->organisation->id]);
+    createBrainGrant(['principal_id' => $foreignPrincipal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Internal]);
+    $foreignKey = app(CreateApiKeyAction::class)->execute(
+        principal: $foreignPrincipal,
+        name: 'other agent',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $this->organisation->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Internal,
+        expiresAt: now()->addDay(),
+    )['plain'];
+
+    $this->getJson('/api/v1/changes?'.http_build_query([
+        'scope' => $this->organisation->id, 'since' => $previousVersion, 'session' => $session->id,
+    ]), ['Authorization' => 'Bearer '.$foreignKey])->assertNotFound();
 });
 
 it('scopes an organisation key changes feed to the selected product and inherited sources', function (): void {

@@ -262,9 +262,9 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
                                     cell: (row) => (
                                         <LessonImpactOutcomeCell
                                             count={row.recalls.helped}
-                                            filter="helped"
                                             reports={
-                                                row.outcome_reports ?? []
+                                                row.outcome_reports
+                                                    ?.helped ?? []
                                             }
                                         />
                                     ),
@@ -277,9 +277,9 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
                                     cell: (row) => (
                                         <LessonImpactOutcomeCell
                                             count={row.recalls.applied}
-                                            filter="applied"
                                             reports={
-                                                row.outcome_reports ?? []
+                                                row.outcome_reports
+                                                    ?.applied ?? []
                                             }
                                         />
                                     ),
@@ -296,9 +296,9 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
                                             count={
                                                 row.recalls.not_helped.total
                                             }
-                                            filter="not_helped"
                                             reports={
-                                                row.outcome_reports ?? []
+                                                row.outcome_reports
+                                                    ?.not_helped ?? []
                                             }
                                         />
                                     ),

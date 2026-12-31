@@ -42,6 +42,7 @@ use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainAuthorizationMemoService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
+use App\Services\BrainUsageTotalsService;
 use App\Services\Dashboard\BrainReviewMetricsService;
 use App\Services\Evals\LessonReplayService;
 use App\Services\GapReportQueryService;
@@ -1540,6 +1541,65 @@ it('does not let covered lessons use up the recall limit of a reader', function 
         DB::table('agent_lesson_endings')->insert(['lesson_id' => $copy->id, 'ending' => 'promoted_to_rule', 'reference_item_id' => $rule->id, 'is_sole_reviewer' => false, 'ended_at' => now()]);
     }
     endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+});
+
+it('returns outcome reports per kind with screened reason and readable task links', function (): void {
+    $lesson = endingLesson();
+    $task = endingTask('outcome-visible');
+    $session = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');
+    endingMcp('instituta_feedback', ['kind' => 'lesson_outcome', 'lesson' => [
+        'lesson_id' => $lesson->id, 'outcome' => 'helped', 'session' => $session,
+        'occurrence_ref' => $task, 'was_delivered_first' => true,
+        'reason' => 'The reply matched the current policy.',
+    ]])->assertJsonPath('result.structuredContent.status', 'recorded');
+
+    $helped = endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14, 'include_outcomes' => true])
+        ->json('result.structuredContent.lessons.0.outcome_reports.helped.0');
+    expect($helped['reason'])->toBe('The reply matched the current policy.')
+        ->and($helped['task_stable_key'])->not->toBeNull()
+        ->and($helped['id'])->not->toBeEmpty();
+});
+
+it('orders lessons by deliveries in the stats view', function (): void {
+    $fewer = endingLesson();
+    $more = endingLesson();
+    $day = now('UTC')->toDateString();
+    app(BrainUsageTotalsService::class)->addItems([
+        ['item_id' => $fewer->item_id, 'day' => $day, 'section_key' => '', 'organisation_id' => test()->organisation->id, ...BrainUsageTotalsService::NO_ITEM_HITS, 'lesson_deliveries' => 1],
+        ['item_id' => $more->item_id, 'day' => $day, 'section_key' => '', 'organisation_id' => test()->organisation->id, ...BrainUsageTotalsService::NO_ITEM_HITS, 'lesson_deliveries' => 9],
+    ]);
+    $ids = array_column(endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14])->json('result.structuredContent.lessons'), 'lesson_id');
+    expect(array_search($more->id, $ids, true))->toBeLessThan(array_search($fewer->id, $ids, true));
+});
+
+it('hides unreadable task records from outcome_reports', function (): void {
+    $lesson = endingLesson();
+    $hidden = endingTask('outcome-hidden');
+    $session = endingMcp('instituta_context', RETURN_TASK)
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)
+        ->json('result.structuredContent.session');
+    endingMcp('instituta_feedback', ['kind' => 'lesson_outcome', 'lesson' => [
+        'lesson_id' => $lesson->id, 'outcome' => 'helped', 'session' => $session,
+        'occurrence_ref' => $hidden, 'was_delivered_first' => true,
+    ]])->assertJsonPath('result.structuredContent.status', 'recorded');
+    $this->assertDatabaseHas('agent_lesson_outcomes', ['lesson_id' => $lesson->id, 'task_item_id' => $hidden]);
+    $ownerRow = collect(endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14, 'include_outcomes' => true])
+        ->json('result.structuredContent.lessons'))->firstWhere('lesson_id', $lesson->id);
+    expect($ownerRow['outcome_reports']['helped'][0]['task_stable_key'])->not->toBeNull();
+    Item::query()->findOrFail($hidden)->update(['visibility' => VisibilityEnum::Restricted]);
+    $limited = endingKey($this->principal, ['maxVisibility' => VisibilityEnum::Internal]);
+    $report = collect(endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14, 'include_outcomes' => true], $limited)
+        ->json('result.structuredContent.lessons'))->firstWhere('lesson_id', $lesson->id)['outcome_reports']['helped'][0];
+    expect($report['task_stable_key'])->toBeNull()->and($report['task_title'])->toBeNull();
+});
+
+it('refuses an inline credential in a lesson outcome reason', function (): void {
+    $lesson = endingLesson();
+    $session = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');
+    endingMcp('instituta_feedback', ['kind' => 'lesson_outcome', 'lesson' => [
+        'lesson_id' => $lesson->id, 'outcome' => 'helped', 'session' => $session, 'was_delivered_first' => true,
+        'reason' => 'Found password=secret in the log.',
+    ]])->assertSee('[invalid_change]', false);
 });
 
 it('keeps the native step for a readable lesson when the key has no Git source and an area limit', function (): void {

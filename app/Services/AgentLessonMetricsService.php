@@ -15,7 +15,6 @@ use App\Models\AgentLesson;
 use App\Models\AgentSession;
 use App\Models\Item;
 use App\Models\User;
-use App\Services\ProposalTextScanService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -29,15 +28,16 @@ use Illuminate\Support\Facades\DB;
  * @phpstan-type Recalls array{deliveries: int, helped: int, applied: int, not_helped: array{total: int, not_helped: int, repeated: int, new_mistake: int}, tasks_with_outcome: int, useful_tasks: int, useful_share: float|null, reported_share: float|null, insufficient_data: bool}
  * @phpstan-type Graduation array{ready_to_end: int, covered_by_rule: int, fixed_at_source: int, ended_within_days: int, eligible: int, ended_share: float|null, insufficient_data: bool, median_days: float|null}
  * @phpstan-type Window array{repeat_errors: RepeatErrors, recalls: Recalls, graduation: Graduation}
- * @phpstan-type OutcomeReport array{recorded_on: string, activity_type: string, outcome: string, reason: null, task_stable_key: string|null, task_title: string|null}
- * @phpstan-type LessonRow array{lesson_id: string, proposal_id: string, title: string, activity_type: string, outcome_kind: string, repeat_errors: RepeatErrors, recalls: Recalls, outcome_reports?: list<OutcomeReport>}
+ * @phpstan-type OutcomeReport array{id: string, recorded_on: string, outcome: string, reason: string|null, task_stable_key: string|null, task_title: string|null}
+ * @phpstan-type OutcomeReportsByKind array{helped: list<OutcomeReport>, applied: list<OutcomeReport>, not_helped: list<OutcomeReport>}
+ * @phpstan-type LessonRow array{lesson_id: string, proposal_id: string, title: string, activity_type: string, outcome_kind: string, repeat_errors: RepeatErrors, recalls: Recalls, outcome_reports?: OutcomeReportsByKind}
  */
 final readonly class AgentLessonMetricsService
 {
     public const int PAGE_SIZE = 50;
 
-    /** Recent outcome rows per lesson on the dashboard and when instituta_stats asks for detail. */
-    private const int RECENT_OUTCOME_REPORTS = 15;
+    /** Recent outcome rows per outcome kind on each lesson row. */
+    private const int RECENT_OUTCOME_REPORTS_PER_KIND = 10;
 
     /** The page size the readiness check accepts. */
     private const int READINESS_PAGE = 25;
@@ -80,11 +80,12 @@ final readonly class AgentLessonMetricsService
     {
         $lessons = $this->lessons($perimeter, $productId);
         $ids = $lessons->pluck('id')->all();
-        $columns = ['lesson_id', 'outcome', 'delivery', 'recorded_on', 'counted_on', 'agent_session_id'];
+        $columns = ['lesson_id', 'outcome', 'delivery', 'recorded_on', 'counted_on', 'agent_session_id', 'reason'];
         $range = [$period->previousFrom, $period->to];
         $outcomes = DB::table('agent_lesson_outcomes')->whereIn('lesson_id', $ids)->whereBetween('recorded_on', $range)->get([...$columns, 'task_item_id'])
             ->each(static function (\stdClass $row): void {
                 $row->task = (string) $row->task_item_id;
+                $row->session_key = null;
             })
             ->concat(DB::table('agent_lesson_session_outcomes')->whereIn('lesson_id', $ids)->whereBetween('recorded_on', $range)->get([...$columns, 'session_key'])
                 ->each(static function (\stdClass $row): void {
@@ -111,18 +112,21 @@ final readonly class AgentLessonMetricsService
         [$current, $rows] = $this->window($lessons, $data, $tasks?->map(static fn (\stdClass $row): int => (int) $row->current_tasks)->all(), $period->from, $period->to);
         [$previous] = $this->window($lessons, $data, $tasks?->map(static fn (\stdClass $row): int => (int) $row->previous_tasks)->all(), $period->previousFrom, $period->previousTo);
         usort($rows, static fn (array $first, array $second): int => [$second['recalls']['deliveries'], $first['lesson_id']] <=> [$first['recalls']['deliveries'], $second['lesson_id']]);
-        if ($includeOutcomes) {
-            $taskLabels = $this->taskLabels($perimeter, $outcomes->flatten(1));
-            $rows = array_map(fn (array $row): array => [
+        $pageRows = array_slice($rows, $offset, self::PAGE_SIZE);
+        if ($includeOutcomes && $pageRows !== []) {
+            $pageLessonIds = array_column($pageRows, 'lesson_id');
+            $pageOutcomes = $outcomes->only($pageLessonIds)->flatten(1);
+            $taskLabels = $this->taskLabels($perimeter, $pageOutcomes, $period->from, $period->to);
+            $pageRows = array_map(fn (array $row): array => [
                 ...$row,
-                'outcome_reports' => $this->outcomeReports(
+                'outcome_reports' => $this->outcomeReportsByKind(
                     $outcomes->get($row['lesson_id']) ?? new Collection,
-                    $row['activity_type'],
                     $period->from,
                     $period->to,
                     $taskLabels,
+                    $row['lesson_id'],
                 ),
-            ], $rows);
+            ], $pageRows);
         }
 
         return [
@@ -131,7 +135,7 @@ final readonly class AgentLessonMetricsService
             'measured_since' => $lessons->min(static fn (AgentLesson $lesson): ?string => $lesson->approved_at?->toDateString()),
             'current' => $current,
             'previous' => $previous,
-            'lessons' => array_slice($rows, $offset, self::PAGE_SIZE),
+            'lessons' => $pageRows,
             'next_cursor' => count($rows) > $offset + self::PAGE_SIZE ? (string) ($offset + self::PAGE_SIZE) : null,
         ];
     }
@@ -401,40 +405,67 @@ final readonly class AgentLessonMetricsService
     /**
      * @param  Collection<int, \stdClass>  $outcomes
      * @param  array<string, array{stable_key: string, title: string|null}>  $taskLabels
-     * @return list<OutcomeReport>
+     * @return OutcomeReportsByKind
      */
-    private function outcomeReports(Collection $outcomes, string $activityType, string $from, string $to, array $taskLabels): array
+    private function outcomeReportsByKind(Collection $outcomes, string $from, string $to, array $taskLabels, string $lessonId): array
     {
         $isInside = static fn (mixed $day): bool => (string) $day >= $from && (string) $day <= $to;
-
-        return $outcomes
+        $delivered = $outcomes
             ->filter(static fn (\stdClass $row): bool => $isInside($row->recorded_on) && in_array($row->delivery, self::DELIVERED, true))
-            ->sortByDesc(static fn (\stdClass $row): string => (string) $row->recorded_on)
-            ->take(self::RECENT_OUTCOME_REPORTS)
-            ->map(function (\stdClass $row) use ($activityType, $taskLabels): array {
-                $taskId = $row->task_item_id ?? null;
-                $task = $taskId !== null ? ($taskLabels[(string) $taskId] ?? null) : null;
+            ->sortByDesc(static fn (\stdClass $row): string => (string) $row->recorded_on);
+        $map = function (\stdClass $row) use ($taskLabels, $lessonId): array {
+            $taskId = $row->task_item_id ?? null;
+            $task = $taskId !== null ? ($taskLabels[(string) $taskId] ?? null) : null;
+            $reason = $row->reason ?? null;
 
-                return [
-                    'recorded_on' => (string) $row->recorded_on,
-                    'activity_type' => $activityType,
-                    'outcome' => (string) $row->outcome,
-                    'reason' => null,
-                    'task_stable_key' => $task['stable_key'] ?? null,
-                    'task_title' => $task['title'] ?? null,
-                ];
-            })
+            return [
+                'id' => self::outcomeReportId($lessonId, $row),
+                'recorded_on' => (string) $row->recorded_on,
+                'outcome' => (string) $row->outcome,
+                'reason' => is_string($reason) && $reason !== '' ? $reason : null,
+                'task_stable_key' => $task['stable_key'] ?? null,
+                'task_title' => $task['title'] ?? null,
+            ];
+        };
+        $take = static fn (string ...$kinds): array => $delivered
+            ->filter(static fn (\stdClass $row): bool => in_array((string) $row->outcome, $kinds, true))
+            ->take(self::RECENT_OUTCOME_REPORTS_PER_KIND)
+            ->map($map)
             ->values()
             ->all();
+
+        return [
+            'helped' => $take(AgentLessonOutcomeEnum::Helped->value),
+            'applied' => $take(AgentLessonOutcomeEnum::Applied->value),
+            'not_helped' => $take(
+                AgentLessonOutcomeEnum::NotHelped->value,
+                AgentLessonOutcomeEnum::Repeated->value,
+                AgentLessonOutcomeEnum::NewMistake->value,
+            ),
+        ];
+    }
+
+    private static function outcomeReportId(string $lessonId, \stdClass $row): string
+    {
+        return hash('sha256', implode('|', [
+            $lessonId,
+            (string) $row->outcome,
+            (string) $row->recorded_on,
+            (string) ($row->task_item_id ?? ''),
+            (string) ($row->session_key ?? ''),
+        ]));
     }
 
     /**
      * @param  Collection<int, \stdClass>  $outcomes
      * @return array<string, array{stable_key: string, title: string|null}>
      */
-    private function taskLabels(PerimeterData $perimeter, Collection $outcomes): array
+    private function taskLabels(PerimeterData $perimeter, Collection $outcomes, string $from, string $to): array
     {
-        $itemIds = $outcomes->pluck('task_item_id')->filter()->map(static fn (mixed $id): string => (string) $id)->unique()->values()->all();
+        $isInside = static fn (mixed $day): bool => (string) $day >= $from && (string) $day <= $to;
+        $itemIds = $outcomes
+            ->filter(static fn (\stdClass $row): bool => $isInside($row->recorded_on) && in_array($row->delivery, self::DELIVERED, true))
+            ->pluck('task_item_id')->filter()->map(static fn (mixed $id): string => (string) $id)->unique()->values()->all();
         if ($itemIds === []) {
             return [];
         }
