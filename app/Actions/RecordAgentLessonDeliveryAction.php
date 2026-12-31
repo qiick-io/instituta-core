@@ -80,15 +80,16 @@ final class RecordAgentLessonDeliveryAction
      *
      * @return int The deliveries counted.
      */
-    public function countPending(string $organisationId, ?string $lessonId = null, ?string $session = null): int
+    /** @param  string|list<int|string>|null  $sessions */
+    public function countPending(string $organisationId, ?string $lessonId = null, string|array|null $sessions = null): int
     {
-        return DB::transaction(function () use ($organisationId, $lessonId, $session): int {
+        return DB::transaction(function () use ($organisationId, $lessonId, $sessions): int {
             $this->totals->shareOrganisation($organisationId);
             $pending = DB::table('agent_lesson_deliveries')
                 ->join('agent_lessons', 'agent_lessons.id', '=', 'agent_lesson_deliveries.lesson_id')
                 ->where('agent_lessons.organisation_id', $organisationId)->where('agent_lesson_deliveries.is_count_pending', true)
                 ->when($lessonId !== null, fn ($query) => $query->where('agent_lesson_deliveries.lesson_id', $lessonId))
-                ->when($session !== null, fn ($query) => $query->where('agent_lesson_deliveries.agent_session_id', $session))
+                ->when($sessions !== null, fn ($query) => $query->whereIn('agent_lesson_deliveries.agent_session_id', (array) $sessions))
                 ->orderBy('agent_lesson_deliveries.lesson_id')->orderBy('agent_lesson_deliveries.agent_session_id')->limit(self::COUNT_BATCH_SIZE)
                 ->get(['agent_lesson_deliveries.lesson_id', 'agent_lesson_deliveries.agent_session_id', 'agent_lesson_deliveries.delivered_at', 'agent_lessons.item_id']);
             $firstKeptDay = BrainUsageTotalsService::firstKeptDay();

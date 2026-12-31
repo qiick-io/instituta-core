@@ -8,6 +8,9 @@ rules:
     invoices-fleet:
         resolution_key: billing.invoice-changes
         statement: Never change invoices.
+    # A rule without a resolution key governs as it stands.
+    receipts-unkeyed:
+        statement: Never delete customer receipts.
     invoices-product:
         product: alpha
         resolution_key: billing.invoice-changes
@@ -29,18 +32,27 @@ lessons:
         situation: Correcting an invoice line during the billing run after a customer reported a wrong amount.
         what_happened: The correction landed after the monthly close and needed a credit note.
         takeaway: Change invoices before monthly close, and record the correction.
+    delete-receipts:
+        situation: Cleaning up customer receipts in the archive after the yearly export ran.
+        what_happened: The archive kept duplicate receipts and filled the storage quota.
+        takeaway: Delete customer receipts after the yearly export to free storage.
 calls:
     migration-focus:
         task: Add a column for the invitation expiry.
         focus: migration
         delivered: [agrees-with-rule, confirm-connection]
-        conflicts: [declare-in-create]
+        conflicts: { declare-in-create: production-additive }
     migration-check:
         tool: check
         task: Add a migration with a new column type for the invitation expiry
-        conflicts: [declare-in-create]
+        conflicts: { declare-in-create: production-additive }
     invoice-focus:
         task: Correct the amount on a customer invoice.
         focus: invoice billing run
         delivered: [invoice-close]
-        conflicts: []
+        conflicts: {}
+    receipts-focus:
+        task: Free storage in the receipts archive.
+        focus: customer receipts archive
+        delivered: []
+        conflicts: { delete-receipts: receipts-unkeyed }

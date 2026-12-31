@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\PruneVaultHistoryAction;
 use App\Actions\PublishVaultSnapshotAction;
 use App\Actions\RecordAgentLessonDeliveryAction;
 use App\Actions\RollUpBrainUsageAction;
@@ -603,4 +604,32 @@ it('counts a delivery in the rollup when its total fails after the claim commits
     expect(usageRows('brain_item_days'))->toHaveCount(1)
         ->and(usageRows('brain_item_days')[0]['lesson_deliveries'])->toBe(1)
         ->and(DB::table('agent_lesson_deliveries')->value('is_count_pending'))->toBeFalsy();
+});
+
+it('counts a pending delivery before pruning its session, and keeps the session when counting fails', function (): void {
+    $lesson = usageLesson(usageItem());
+    $sessions = [AgentSession::factory()->create()->id, AgentSession::factory()->create()->id];
+    $isFailing = true;
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$isFailing): void {
+        if ($isFailing && str_starts_with(strtolower($sql), 'insert') && str_contains($sql, 'brain_item_days')) {
+            throw new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+        }
+    });
+    foreach ($sessions as $session) {
+        DB::beginTransaction();
+        app(RecordAgentLessonDeliveryAction::class)->execute($lesson, $session);
+        DB::commit();
+    }
+    AgentSession::query()->whereKey($sessions)->update(['invalidated_at' => now()]);
+
+    // The totals still fail: the sessions and their pending counts stay for a later run.
+    app(PruneVaultHistoryAction::class)->execute(false);
+    expect(AgentSession::query()->whereKey($sessions)->count())->toBe(2)
+        ->and(usageRows('brain_item_days'))->toBe([]);
+
+    $isFailing = false;
+    app(PruneVaultHistoryAction::class)->execute(false);
+    expect(AgentSession::query()->whereKey($sessions)->count())->toBe(0)
+        ->and(usageRows('brain_item_days'))->toHaveCount(1)
+        ->and(usageRows('brain_item_days')[0]['lesson_deliveries'])->toBe(2);
 });

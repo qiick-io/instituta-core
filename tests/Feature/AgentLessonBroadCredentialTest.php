@@ -573,7 +573,7 @@ it('withholds a recalled lesson that contradicts a governing rule and names the 
         $rules[$label] = Item::factory()->for($source)->create([
             'company_id' => $source->company_id, 'product_id' => $source->product_id, 'type' => 'rule', 'trust_level' => TrustLevelEnum::Authoritative,
             'severity' => RuleSeverityEnum::Must, 'status' => ItemStatusEnum::Active, 'stable_key' => $label, 'path' => 'rules/'.$label.'.md',
-            'area' => 'policies', 'visibility' => VisibilityEnum::Internal, 'resolution_key' => $rule['resolution_key'], 'summary' => $rule['statement'],
+            'area' => 'policies', 'visibility' => VisibilityEnum::Internal, 'resolution_key' => $rule['resolution_key'] ?? null, 'summary' => $rule['statement'],
         ]);
         ItemSection::factory()->for($rules[$label])->create(['markdown' => '# '.$label."\n\n".$rule['statement']]);
     }
@@ -586,11 +586,14 @@ it('withholds a recalled lesson that contradicts a governing rule and names the 
             ? broadTool($this->wide, 'instituta_check', ['action_description' => $call['task'], 'product_id' => $this->alpha->id, 'activity_type' => 'coding'])['structuredContent']
             : broadContext($this->wide, ['q' => $call['task'], 'product_id' => $this->alpha->id, 'activity_type' => 'coding', 'lesson_focus' => $call['focus'], 'budget' => 8000]);
         $delivered = array_map(static fn (string $id): string => $labels[$id], array_column($answer['lessons'], 'lesson_id'));
-        $conflicts = array_map(static fn (array $conflict): string => $labels[$conflict['lesson_id']], $answer['lesson_conflicts'] ?? []);
+        $ruleLabels = array_flip(array_map(static fn (Item $rule): string => $rule->id, $rules));
+        $conflicts = [];
+        foreach ($answer['lesson_conflicts'] ?? [] as $conflict) {
+            $conflicts[$labels[$conflict['lesson_id']]] = $ruleLabels[$conflict['rule']['item']];
+        }
 
         expect($conflicts)->toBe($call['conflicts'], $label)
-            ->and(array_intersect($delivered, $conflicts))->toBe([], $label)
-            ->and(array_column(array_column($answer['lesson_conflicts'] ?? [], 'rule'), 'item'))->each->toBe($rules['production-additive']->id);
+            ->and(array_intersect($delivered, array_keys($conflicts)))->toBe([], $label);
         if ($conflicts !== []) {
             expect($answer['lesson_conflicts'][0]['next_step'])->toContain('instituta_feedback kind contradiction');
         }

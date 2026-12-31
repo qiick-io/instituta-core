@@ -550,7 +550,8 @@ final class IndexedContractService
 
     /**
      * The governing rules this pack delivered and the product's resolved governing policies that forbid
-     * something, which a recalled lesson must not contradict. It runs only when a lesson matched.
+     * something, and its governing rules without a resolution key, which a recalled lesson must not
+     * contradict. It runs only when a lesson matched.
      *
      * @param  array<string, mixed>  $payload
      * @return list<array{item: string, statement: string, citation: array<string, mixed>}>
@@ -567,6 +568,18 @@ final class IndexedContractService
             if ($entry['authority'] === 'governing' && ! $entry['overridden_for_product'] && ! isset($statements[$entry['id']])
                 && is_string($entry['summary']) && LessonRuleConflictService::hasProhibition($entry['summary'])) {
                 $statements[$entry['id']] = ['item' => $entry['id'], 'statement' => $entry['summary'], 'citation' => $entry['citation']];
+            }
+        }
+        // A rule without a resolution key has nothing to resolve against, so it governs as it stands. Filter in PHP, no limit.
+        $unkeyed = $this->searchItemsQuery($perimeter, null, $productId, $read);
+        $this->onlyRules($unkeyed);
+        $unkeyed->where(static fn (Builder $rules) => $rules->whereNull('resolution_key')->orWhere('resolution_key', ''));
+        $effectiveAt = $read->snapshot->created_at ?? now();
+        foreach ($unkeyed->get() as $record) {
+            $item = $this->snapshots()->itemMetadata($record);
+            if (! isset($statements[$item->id]) && $item->summary !== null && LessonRuleConflictService::hasProhibition($item->summary)
+                && SectionRetrievalService::canGovern($item, $this->trust($item), $effectiveAt, $productId)) {
+                $statements[$item->id] = ['item' => $item->id, 'statement' => $item->summary, 'citation' => $item->citation()];
             }
         }
 

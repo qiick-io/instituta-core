@@ -28,5 +28,10 @@ it('matches the forbidden action and the thing it acts on', function (string $ta
     ],
     'a narrower thing still needs every qualifier' => ['Reset the local database before the tests.', 'Never reset the production database.', false],
     'the same verb outside the known verbs' => ['Reset the production database after the import.', 'Never reset the production database.', true],
+    'a coordinated verb shares the object' => ['Delete invoices that were sent twice.', 'Do not edit or delete invoices.', true],
+    'the first coordinated verb too' => ['Edit invoices before sending them.', 'Do not edit or delete invoices.', true],
+    'another time of the same event' => ['Change invoices before monthly close.', 'Never change invoices after the monthly close.', false],
+    'the same time of the same event' => ['Once the monthly close is done, change invoices with a credit note.', 'Never change invoices after the monthly close.', true],
+    'an unqualified recommendation breaks a qualified ban' => ['Change invoices to fix wrong amounts.', 'Never change invoices after the monthly close.', true],
     'sharing words without the action' => ['Confirm the connection and worktree database before applying a migration.', 'Never reset the production database.', false],
 ]);

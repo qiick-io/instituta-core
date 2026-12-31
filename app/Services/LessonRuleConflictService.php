@@ -35,12 +35,24 @@ final class LessonRuleConflictService
 
     private const array INTO = ['in', 'into', 'to'];
 
+    private const array COORDINATORS = [',', 'and', 'or'];
+
+    private const array SENTENCE_ENDS = ['.', ';', ':', '!', '?'];
+
+    /** Time and condition words, by the side of the event they put the action on. */
+    private const array QUALIFIERS = [
+        'after' => 'after', 'once' => 'after', 'since' => 'after', 'following' => 'after',
+        'before' => 'before', 'until' => 'before', 'prior' => 'before',
+        'if' => 'if', 'when' => 'if', 'unless' => 'unless',
+    ];
+
     private const array DETERMINERS = ['a', 'an', 'any', 'each', 'every', 'its', 'my', 'our', 'the', 'their', 'these', 'this', 'those', 'your'];
 
     /** Words that end the noun phrase of an object. */
     private const array BOUNDARIES = [
-        'after', 'and', 'as', 'at', 'because', 'before', 'but', 'by', 'for', 'from', 'if', 'in', 'instead', 'into', 'of', 'on', 'once',
-        'or', 'so', 'than', 'that', 'then', 'to', 'too', 'unless', 'until', 'when', 'where', 'which', 'while', 'who', 'with', 'without',
+        'after', 'and', 'are', 'as', 'at', 'because', 'before', 'but', 'by', 'for', 'from', 'had', 'has', 'have', 'if', 'in', 'instead', 'into',
+        'is', 'of', 'on', 'once', 'or', 'so', 'than', 'that', 'then', 'to', 'too', 'unless', 'until', 'was', 'were', 'when', 'where', 'which',
+        'while', 'who', 'with', 'without',
     ];
 
     public static function hasProhibition(string $statement): bool
@@ -66,7 +78,8 @@ final class LessonRuleConflictService
                 // The verb right after "do not" is the forbidden action, whatever it is.
                 foreach (self::actions($clause, 0) as $action) {
                     foreach (self::actions($recommendation, null, $action['verb']) as $candidate) {
-                        if ($candidate['class'] === $action['class'] && self::isSameThing($action['target'], $candidate['target'])) {
+                        if ($candidate['class'] === $action['class'] && self::isSameThing($action['target'], $candidate['target'])
+                            && self::isSameOccasion($action['when'], $candidate['when'])) {
                             return $rule;
                         }
                     }
@@ -78,41 +91,101 @@ final class LessonRuleConflictService
     }
 
     /**
-     * @param  int|null  $verbPosition  Read only the verb at this token, or every known verb and $otherVerb.
-     * @return list<array{class: string, verb: string, target: list<string>}>
+     * @param  int|null  $verbPosition  Read only the verbs that start at this token, or every known verb and $otherVerb.
+     * @return list<array{class: string, verb: string, target: list<string>, when: list<array{string, string}>}>
      */
     private static function actions(string $text, ?int $verbPosition, ?string $otherVerb = null): array
     {
-        preg_match_all('/[\p{L}\p{N}]+|[,.;:!?()]/u', mb_strtolower($text), $matches);
+        // Keep version numbers such as 1.0 in one token, so their dot does not end a sentence.
+        preg_match_all('/\d+(?:\.\d+)+|[\p{L}\p{N}]+|[,.;:!?()]/u', mb_strtolower($text), $matches);
         $tokens = $matches[0];
+        $known = self::stems([...self::MODIFY_VERBS, ...self::PLACE_VERBS, ...self::TAKE_VERBS]);
         $actions = [];
         foreach ($tokens as $position => $token) {
             if ($verbPosition !== null && $position !== $verbPosition) {
                 continue;
             }
             $verb = self::stem($token);
-            $isKnown = in_array($verb, self::stems([...self::MODIFY_VERBS, ...self::PLACE_VERBS, ...self::TAKE_VERBS]), true);
-            if (! $isKnown && $verbPosition === null && $verb !== $otherVerb) {
+            if (! in_array($verb, $known, true) && $verbPosition === null && $verb !== $otherVerb) {
                 continue;
             }
 
-            [$object, $next] = self::phrase($tokens, $position + 1);
+            // "Edit or delete invoices": each coordinated verb acts on the object after the last one.
+            $verbs = [$verb];
+            $last = $position;
+            while (in_array($tokens[$last + 1] ?? null, self::COORDINATORS, true)
+                && in_array(self::stem($tokens[$last + 2] ?? ''), [...$known, $otherVerb], true)) {
+                $last += 2;
+                $verbs[] = self::stem($tokens[$last]);
+            }
+
+            [$object, $next] = self::phrase($tokens, $last + 1);
             $preposition = $tokens[$next] ?? null;
             [$place] = $preposition === null ? [[]] : self::phrase($tokens, $next + 1);
-            $action = match (true) {
-                in_array($verb, self::stems(self::MODIFY_VERBS), true) => ['class' => self::MODIFY, 'target' => $object],
-                in_array($verb, self::stems(self::PLACE_VERBS), true) => in_array($preposition, self::INTO, true) && $place !== []
-                    ? ['class' => self::MODIFY, 'target' => $place] : ['class' => self::CREATE, 'target' => $object],
-                in_array($verb, self::stems(self::TAKE_VERBS), true) => $preposition === 'from' && $place !== []
-                    ? ['class' => self::MODIFY, 'target' => $place] : ['class' => $verb, 'target' => $object],
-                default => ['class' => $verb, 'target' => $object],
-            };
-            if ($action['target'] !== []) {
-                $actions[] = [...$action, 'verb' => $verb];
+            $when = self::qualifiers($tokens, $position);
+            foreach ($verbs as $chained) {
+                $action = match (true) {
+                    in_array($chained, self::stems(self::MODIFY_VERBS), true) => ['class' => self::MODIFY, 'target' => $object],
+                    in_array($chained, self::stems(self::PLACE_VERBS), true) => in_array($preposition, self::INTO, true) && $place !== []
+                        ? ['class' => self::MODIFY, 'target' => $place] : ['class' => self::CREATE, 'target' => $object],
+                    in_array($chained, self::stems(self::TAKE_VERBS), true) => $preposition === 'from' && $place !== []
+                        ? ['class' => self::MODIFY, 'target' => $place] : ['class' => $chained, 'target' => $object],
+                    default => ['class' => $chained, 'target' => $object],
+                };
+                if ($action['target'] !== []) {
+                    $actions[] = [...$action, 'verb' => $chained, 'when' => $when];
+                }
             }
         }
 
         return $actions;
+    }
+
+    /**
+     * The time and condition qualifiers of the sentence around the token, as a class and the head of
+     * the event: "after the monthly close" is [after, clos].
+     *
+     * @param  list<string>  $tokens
+     * @return list<array{string, string}>
+     */
+    private static function qualifiers(array $tokens, int $position): array
+    {
+        $start = $position;
+        while ($start > 0 && ! in_array($tokens[$start - 1], self::SENTENCE_ENDS, true)) {
+            $start--;
+        }
+        $qualifiers = [];
+        for ($index = $start; $index < count($tokens) && ! in_array($tokens[$index], self::SENTENCE_ENDS, true); $index++) {
+            $class = self::QUALIFIERS[$tokens[$index]] ?? null;
+            if ($class !== null) {
+                [$event] = self::phrase($tokens, $index + 1);
+                if ($event !== []) {
+                    $qualifiers[] = [$class, (string) end($event)];
+                }
+            }
+        }
+
+        return $qualifiers;
+    }
+
+    /**
+     * A recommendation breaks a qualified ban unless it names the same event with another qualifier:
+     * changing invoices before the close does not break a ban on changing them after it.
+     *
+     * @param  list<array{string, string}>  $forbidden
+     * @param  list<array{string, string}>  $recommended
+     */
+    private static function isSameOccasion(array $forbidden, array $recommended): bool
+    {
+        foreach ($forbidden as [$class, $event]) {
+            foreach ($recommended as [$otherClass, $otherEvent]) {
+                if ($event === $otherEvent && $class !== $otherClass) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /**
