@@ -20,6 +20,27 @@ final readonly class McpErrorData
         private ?int $retryAfterSeconds = null,
     ) {}
 
+    /**
+     * Tool error text for clients that only surface `content[].text`: `[code]` plus optional
+     * `field …:` prefixes and `Retry after N s.` when {@see $retryAfterSeconds} is set.
+     */
+    public function text(string $message): string
+    {
+        $detail = $message;
+        if ($this->errors !== []) {
+            $fields = implode(', ', array_keys($this->errors));
+            $detail = 'field '.$fields.': '.$message;
+        }
+
+        $text = '['.$this->code->value.'] '.$detail;
+
+        if ($this->retryAfterSeconds !== null && $this->retryAfterSeconds > 0) {
+            $text .= ' Retry after '.$this->retryAfterSeconds.' s.';
+        }
+
+        return $text;
+    }
+
     /** @return array{code: string, retryable: bool, hint: string, errors?: array<string, list<string>>, retry_after_seconds?: int} */
     public function toArray(): array
     {
@@ -48,6 +69,6 @@ final readonly class McpErrorData
     /** Preserve isError and the text response for clients that ignore metadata. */
     public function response(string $message): ResponseFactory
     {
-        return Response::make(Response::error($message))->withMeta(self::META_KEY, $this->toArray());
+        return Response::make(Response::error($this->text($message)))->withMeta(self::META_KEY, $this->toArray());
     }
 }

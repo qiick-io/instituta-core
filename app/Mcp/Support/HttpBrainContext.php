@@ -166,13 +166,13 @@ final class HttpBrainContext
             $code = $session !== null && $exception->errorCode === ContractErrorCodeEnum::NotFound
                 ? ContractErrorCodeEnum::SessionUnavailable : $exception->errorCode;
 
-            return (new McpErrorData($code))->response($exception->errorCode->mcpText($exception->getMessage()));
+            return (new McpErrorData($code))->response($exception->getMessage());
         }
 
         try {
             return Response::structured($read($snapshot));
         } catch (ContractException $exception) {
-            return (new McpErrorData($exception->errorCode))->response($exception->errorCode->mcpText($exception->getMessage()));
+            return (new McpErrorData($exception->errorCode))->response($exception->getMessage());
         }
     }
 }

@@ -85,7 +85,7 @@ final class LimitMcpDatabaseWorkMiddleware
             is_int($id) || is_string($id) ? $id : null,
             McpDatabaseTimeoutException::JSON_RPC_ERROR,
             McpDatabaseTimeoutException::clientMessage(),
-            (new McpErrorData(ContractErrorCodeEnum::DatabaseTimeout))->toArray(),
+            (new McpErrorData(ContractErrorCodeEnum::DatabaseTimeout, retryAfterSeconds: McpDatabaseTimeoutException::RETRY_AFTER_SECONDS))->toArray(),
         )->toArray(), 503);
     }
 }

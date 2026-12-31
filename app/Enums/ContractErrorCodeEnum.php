@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use App\Data\McpErrorData;
+
 /**
  * Stable machine codes of contract errors (#227): agents branch on the code, never on the
  * message, which may be reworded or translated. Documented with the action to take in
@@ -65,6 +67,6 @@ enum ContractErrorCodeEnum: string
      */
     public function mcpText(string $message): string
     {
-        return '['.$this->value.'] '.$message;
+        return (new McpErrorData($this))->text($message);
     }
 }

@@ -20,6 +20,11 @@ final class DatabaseUnavailableResponse
 
     private const int RETRY_AFTER_SECONDS = 5;
 
+    public static function retryAfterSeconds(): int
+    {
+        return self::RETRY_AFTER_SECONDS;
+    }
+
     private const int JSON_RPC_ERROR = -32000;
 
     private const string MESSAGE = 'The database is temporarily unavailable. Try again later.';
@@ -58,7 +63,7 @@ final class DatabaseUnavailableResponse
             return response()->json(JsonRpcResponse::error(
                 is_int($id) || is_string($id) ? $id : null,
                 self::JSON_RPC_ERROR,
-                ContractErrorCodeEnum::RequestFailed->mcpText(self::MESSAGE),
+                (new McpErrorData(ContractErrorCodeEnum::DatabaseUnavailable, retryAfterSeconds: self::RETRY_AFTER_SECONDS))->text(self::MESSAGE),
                 (new McpErrorData(ContractErrorCodeEnum::DatabaseUnavailable, retryAfterSeconds: self::RETRY_AFTER_SECONDS))->toArray(),
             )->toArray(), 503, $headers);
         }

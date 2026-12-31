@@ -572,9 +572,11 @@ it('continues past the preview with governing omissions first and checks them ag
 
     $other = mcpContextPack(['q' => 'Check the cylinder valve'])->json('result.structuredContent.session');
     mcpContextPack(['session' => $other, 'lesson_focus' => str_repeat('a', 1001)])->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result._meta.instituta/error.errors.lesson_focus.0', 'lesson_focus must be non-empty text of at most 1000 characters.');
-    mcpContextPack([...$continuation, 'session' => $other])->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result._meta.instituta/error.errors.lesson_focus.0', 'lesson_focus must be non-empty text of at most 1000 characters.')
+        ->assertJsonPath('result.content.0.text', '[validation_failed] field lesson_focus: lesson_focus must be non-empty text of at most 1000 characters.');
+    $wrongSession = mcpContextPack([...$continuation, 'session' => $other])->assertJsonPath('result.isError', true)
         ->assertJsonPath('result._meta.instituta/error.code', 'session_unavailable');
+    expect($wrongSession->json('result.content.0.text'))->toStartWith('[session_unavailable] ');
 });
 
 it('gives company and organisation credentials the same named product rules as their sections', function (ScopeTypeEnum $scope): void {

@@ -64,7 +64,6 @@ use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Attributes\Version;
 use Laravel\Mcp\Server\ServerContext;
 use Laravel\Mcp\Server\Tool;
-use Laravel\Mcp\Support\ValidationMessages;
 use Laravel\Mcp\Transport\JsonRpcRequest;
 use Laravel\Mcp\Transport\JsonRpcResponse;
 use LogicException;
@@ -171,8 +170,12 @@ class HttpBrainServer extends Server
                         throw $exception;
                     }
                     if ($exception instanceof ValidationException) {
-                        return (new McpErrorData(ContractErrorCodeEnum::ValidationFailed, $exception->errors()))
-                            ->response(ValidationMessages::from($exception));
+                        $errors = $exception->errors();
+                        $field = array_key_first($errors);
+                        $message = is_string($field) ? ($errors[$field][0] ?? 'Validation failed.') : 'Validation failed.';
+
+                        return (new McpErrorData(ContractErrorCodeEnum::ValidationFailed, $errors))
+                            ->response($message);
                     }
                     if ($exception instanceof AuthenticationException || $exception instanceof AuthorizationException) {
                         $code = $exception instanceof AuthenticationException ? ContractErrorCodeEnum::Unauthenticated : ContractErrorCodeEnum::Forbidden;
@@ -351,13 +354,15 @@ class HttpBrainServer extends Server
                 throw $exception;
             }
 
+            $errorData = self::databaseErrorData($exception);
+
             throw new JsonRpcException(
-                $message,
+                $errorData->text($message),
                 McpDatabaseTimeoutException::isDatabaseTimeout($exception)
                     ? McpDatabaseTimeoutException::JSON_RPC_ERROR
                     : ErrorCode::INTERNAL_ERROR->value,
                 $request->id,
-                self::databaseErrorData($exception)->toArray(),
+                $errorData->toArray(),
             );
         } finally {
             $this->toolProtocolError = null;
@@ -371,6 +376,10 @@ class HttpBrainServer extends Server
             DatabaseUnavailableResponse::isDisconnect($exception) => ContractErrorCodeEnum::DatabaseUnavailable,
             McpDatabaseTimeoutException::isDatabaseTimeout($exception) => ContractErrorCodeEnum::DatabaseTimeout,
             default => ContractErrorCodeEnum::RequestFailed,
+        }, retryAfterSeconds: match (true) {
+            DatabaseUnavailableResponse::isDisconnect($exception) => DatabaseUnavailableResponse::retryAfterSeconds(),
+            McpDatabaseTimeoutException::isDatabaseTimeout($exception) => McpDatabaseTimeoutException::RETRY_AFTER_SECONDS,
+            default => null,
         });
     }
 
@@ -380,13 +389,13 @@ class HttpBrainServer extends Server
             request()->attributes->set(DatabaseUnavailableResponse::MCP_ATTRIBUTE, true);
             report($exception);
 
-            return ContractErrorCodeEnum::RequestFailed->mcpText('The MCP database request failed.');
+            return 'The database is temporarily unavailable. Try again later.';
         }
 
         if (McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
             report($exception);
 
-            return McpDatabaseTimeoutException::clientMessage();
+            return 'The MCP database time limit was reached. Narrow the request or try again later.';
         }
 
         if (! $exception instanceof PDOException) {
@@ -395,6 +404,6 @@ class HttpBrainServer extends Server
 
         report($exception);
 
-        return ContractErrorCodeEnum::RequestFailed->mcpText('The MCP database request failed.');
+        return 'The MCP database request failed.';
     }
 }

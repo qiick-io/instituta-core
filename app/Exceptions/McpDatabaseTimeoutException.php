@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions;
 
+use App\Data\McpErrorData;
 use App\Enums\ContractErrorCodeEnum;
 use PDOException;
 use RuntimeException;
@@ -13,6 +14,9 @@ use Throwable;
 final class McpDatabaseTimeoutException extends RuntimeException
 {
     public const int JSON_RPC_ERROR = -32000;
+
+    /** Same hint as database-unavailable disconnect responses: retry a read after a short wait. */
+    public const int RETRY_AFTER_SECONDS = 5;
 
     private const string POSTGRES_QUERY_CANCELED = '57014';
 
@@ -33,6 +37,9 @@ final class McpDatabaseTimeoutException extends RuntimeException
 
     public static function clientMessage(): string
     {
-        return ContractErrorCodeEnum::RequestFailed->mcpText('The MCP database time limit was reached. Narrow the request or try again later.');
+        return (new McpErrorData(
+            ContractErrorCodeEnum::DatabaseTimeout,
+            retryAfterSeconds: self::RETRY_AFTER_SECONDS,
+        ))->text('The MCP database time limit was reached. Narrow the request or try again later.');
     }
 }
