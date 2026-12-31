@@ -132,7 +132,6 @@ class InstitutaContextTool extends Tool
                 'token_estimate' => $schema->integer()->required(),
             ]))->description('Always present. When it is empty, lessons_reason says why.')->required(),
             'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Only with an empty lessons list. no_snapshot: there is no vault snapshot for this call. none_published: no approved lesson in this product snapshot, for a connection that can read the entire product. activity_filtered: the requested activity has no candidates, and the connection can receive lessons in another activity. none_matched: no approved lesson can be delivered for this call. budget_used: one matches, but the pack has no room, so send a larger budget. product_required: send product_id. recall_off: the product does not show lessons to agents. not_permitted: the key excludes them. unavailable: recall could not finish; reuse the session and focus later.'),
-            ...HttpBrainContext::lessonConflictsOutputSchema($schema),
             'agent_duties' => $schema->object([
                 'propose_lesson_after' => $schema->array()->items($schema->string()->enum(AgentLessonSignalEnum::class))->required(),
                 'how' => $schema->string()->required(),

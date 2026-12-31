@@ -124,22 +124,6 @@ final class HttpBrainContext
     }
 
     /** @return array<string, mixed> */
-    public static function lessonConflictsOutputSchema(JsonSchema $schema): array
-    {
-        return [
-            'lesson_conflicts' => $schema->array()->items($schema->object([
-                'lesson_id' => $schema->string()->required(),
-                'citation' => $schema->object()->required(),
-                'rule' => $schema->object([
-                    'item' => $schema->string()->required(),
-                    'citation' => $schema->object()->required(),
-                ])->required(),
-                'next_step' => $schema->string()->required(),
-            ]))->description('Matching lessons withheld because they contradict a governing rule or decision. Follow the rule.'),
-        ];
-    }
-
-    /** @return array<string, mixed> */
     public function snapshotSchema(JsonSchema $schema): array
     {
         return [

@@ -527,6 +527,7 @@ final class IndexedContractService
 
                 $payload['lessons_reason'] = ($lessons instanceof AgentLessonRecallReasonEnum ? $lessons : AgentLessonRecallReasonEnum::NoneMatched)->value;
                 if ($lessonConflicts !== []) {
+                    // Documented in CONTRACTS.md and left out of the output schemas, which keep the tool declarations within their budget.
                     $payload['lesson_conflicts'] = $lessonConflicts;
                 }
                 if (is_string($session) && is_array($lessons)) {
