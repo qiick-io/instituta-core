@@ -9,11 +9,13 @@ use App\Models\ApiKey;
 use App\Models\GapReport;
 use App\Models\GapResolution;
 use App\Models\McpAdminChange;
+use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\CredentialLockService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Qiick\ApiKeys\Enums\ApiKeyRevocationReasonEnum;
@@ -104,30 +106,11 @@ final class ForgetIdempotencyKeysAction
         // The mutex before enumerating: issuance takes it too, so the set below is complete.
         $locks->mutex();
         $ownerIds = $locks->withOwnedAgents($principalIds);
-        $apiKeyIds = $locks->keysOf($ownerIds, $isAccountDeactivation ? CredentialKindEnum::ApiKey : null);
-        $lockedKeys = $locks->lock($ownerIds, $apiKeyIds)['keys'];
-
-        if ($apiKeyIds !== [] || ! $isAccountDeactivation) {
-            ApiKey::query()->whereIn('id', $apiKeyIds)->whereNull('revoked_at')->update([
-                'revoked_at' => now(),
-                // laravel-api-keys freezes the stored reasons. A product must not invent one.
-                ...($isAccountDeactivation ? ['revocation_reason' => ApiKeyRevocationReasonEnum::Admin->value] : []),
-            ]);
-            $this->execute($apiKeyIds);
-        }
+        $revoked = $this->revokeKeys($locks, $ownerIds, $isAccountDeactivation ? ApiKeyRevocationReasonEnum::Admin : null);
 
         if ($isAccountDeactivation) {
             $actor = Auth::user();
-            $activity = app(ActivityEventLoggerService::class);
-            foreach ($lockedKeys->whereNull('revoked_at') as $key) {
-                $activity->logDurably('api-keys', 'revoked', 'API key revoked on account deactivation', $actor instanceof User ? $actor : null, [
-                    'name' => $key->name,
-                    'key_prefix' => $key->key_prefix,
-                    'organisation_id' => $key->organisation_id,
-                    'owner_principal_id' => $key->owner_principal_id,
-                    'reason' => 'account_deactivated',
-                ], $key);
-            }
+            $this->auditRevocations($revoked, $actor instanceof User ? $actor : null, 'account_deactivated', 'API key revoked on account deactivation');
         } else {
             DB::table('proposal_batches')->whereIn('status', ['draft', 'open'])
                 ->whereIn('proposed_by_principal_id', $ownerIds)
@@ -135,6 +118,57 @@ final class ForgetIdempotencyKeysAction
         }
 
         return $ownerIds;
+    }
+
+    /** Revoke only the person's own keys in the transaction recovering their account. */
+    public function forAccountRecovery(User $user, User $actor): void
+    {
+        $locks = app(CredentialLockService::class);
+        $locks->mutex();
+        $ownerIds = array_values($user->principals()->useWritePdo()->where('type', Principal::HUMAN_TYPE)->pluck('id')->all());
+        $revoked = $this->revokeKeys($locks, $ownerIds, ApiKeyRevocationReasonEnum::Security);
+
+        $this->auditRevocations($revoked, $actor, 'account_recovered', 'API key revoked on account recovery');
+    }
+
+    /**
+     * @param  list<string>  $ownerIds
+     * @return Collection<string, ApiKey>
+     */
+    private function revokeKeys(CredentialLockService $locks, array $ownerIds, ?ApiKeyRevocationReasonEnum $reason): Collection
+    {
+        $apiKeyIds = $locks->keysOf($ownerIds, $reason === null ? null : CredentialKindEnum::ApiKey);
+        $active = $locks->lock($ownerIds, $apiKeyIds)['keys']->whereNull('revoked_at');
+
+        if ($apiKeyIds !== [] || $reason === null) {
+            ApiKey::query()->whereKey($active->modelKeys())->update([
+                'revoked_at' => now(),
+                ...($reason === null ? [] : ['revocation_reason' => $reason->value]),
+                ...($reason === ApiKeyRevocationReasonEnum::Security ? [
+                    'previous_key_prefix' => null,
+                    'previous_key_hash' => null,
+                    'previous_key_valid_until' => null,
+                ] : []),
+            ]);
+            $this->execute($apiKeyIds);
+        }
+
+        return $active;
+    }
+
+    /** @param Collection<string, ApiKey> $keys */
+    private function auditRevocations(Collection $keys, ?User $actor, string $reason, string $description): void
+    {
+        $activity = app(ActivityEventLoggerService::class);
+        foreach ($keys as $key) {
+            $activity->logDurably('api-keys', 'revoked', $description, $actor, [
+                'name' => $key->name,
+                'key_prefix' => $key->key_prefix,
+                'organisation_id' => $key->organisation_id,
+                'owner_principal_id' => $key->owner_principal_id,
+                'reason' => $reason,
+            ], $key);
+        }
     }
 
     /**

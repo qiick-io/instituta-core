@@ -269,6 +269,7 @@ What changes for people:
 - Source trust, source moves, personal-data approval and requests from agents no longer have a password field. The typed source name for **Rules to follow** stays.
 - A sign-in with a recovery code opens **Account recovery**. The person must set up an authenticator app again or add a passkey before sensitive pages and actions work. Finishing replaces the recovery codes and disconnects connected apps.
 - Passkey-only accounts get recovery codes when they add their next passkey, and can replace a lost passkey with one of them.
+- **Replace authenticator app** keeps the current authenticator active until the new app's code has been verified. A forced Fortify enable for an already confirmed account now starts a five-minute replacement in that browser. Complete it through the existing confirmation endpoint before using the replacement to sign in. Successful replacement signs out the account's other browsers and keeps the browser that verified the new app signed in.
 - Instituta emails the account after an email or confirmation-method change, and after signing a browser out for five failed confirmations. Check that outgoing mail works.
 
 - Adding, editing or removing a Git connection asks for confirmation, and so does attaching, changing or detaching the connection of a source. Adding a private repository asks once, when the token is first checked: that confirmation also covers the expiry step and adding the source with the new connection, in the same browser for five minutes.
@@ -289,7 +290,9 @@ Browser-bound consent requires a public HTTPS `APP_URL`. The Docker example's HT
 
 To approve an app or revoke one as an organisation administrator, confirm with a user-verified passkey or your password and a confirmed authenticator code. Enroll one of these methods under **Settings → Security** if needed. Deny stays available on the consent page. If an approval fails validation, correct the selection and confirm your identity again to submit it.
 
-An organisation owner can manage grants for the organisation they own. Instance super-administrators can select any organisation. Changing or resetting a password expires unused confirmation proofs. Existing app grants remain active until revocation or an account-wide security action such as signing out other browsers, revoking sessions, or disabling or resetting two-factor authentication.
+An organisation owner can manage grants for the organisation they own. Instance super-administrators can select any organisation. Changing or resetting a password expires unused confirmation proofs. Existing app grants remain active until revocation or an account-wide security action such as signing out other browsers, revoking sessions, disabling or resetting two-factor authentication, completing factor recovery, resetting a password by email, or an administrator setting a password.
+
+Completing factor recovery, resetting a password by email, or having an administrator set a password also revokes API keys owned directly by the affected user. This prevents a personal key issued during a compromise from retaining access after recovery. Keys owned by separate organisation or agent principals stay active, including keys the person created for an agent.
 
 Instituta currently has no staff impersonation interface. Any integration that impersonates a user must set the browser session's `impersonated_by` key to the original actor for the entire impersonation session. The confirmation flow and protected actions refuse such sessions.
 
