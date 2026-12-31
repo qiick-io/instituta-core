@@ -509,6 +509,10 @@ it('bounds each deferred lesson read while checking live origins and approval ca
             'approval_case_digest' => $isSealed ? hash('sha256', json_encode([$origin['item_id'] => [$caseEvidence]], JSON_THROW_ON_ERROR)) : null,
         ]);
         $lesson->save();
+        // Lessons 13 to 18 stay visible after the withdrawal and origin removal below.
+        if ($position === 18) {
+            $sampleLesson = $lesson;
+        }
 
         if ($isSealed || $hasOrigin) {
             DB::table('agent_lesson_occurrences')->insert([
@@ -518,7 +522,6 @@ it('bounds each deferred lesson read while checking live origins and approval ca
         }
     }
 
-    $sampleLesson = AgentLesson::query()->where('organisation_id', $this->organisation->id)->orderBy('id')->firstOrFail();
     DB::table('agent_lesson_outcomes')->insert([
         'lesson_id' => $sampleLesson->id, 'task_item_id' => $caseEvidence['item_id'], 'outcome' => 'helped', 'delivery' => 'delivered_before',
         'recorded_on' => '2026-12-22', 'reason' => 'Shown on the dashboard',

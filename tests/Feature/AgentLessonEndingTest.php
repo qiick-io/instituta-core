@@ -309,6 +309,7 @@ it('completes session outcome tables an interrupted run left and keeps reports o
         $table->date('recorded_on');
         $table->date('counted_on')->nullable();
         $table->uuid('agent_session_id')->nullable();
+        $table->string('reason', 200)->nullable(); // Added by a later migration that already ran.
         $table->primary(['lesson_id', 'session_key', 'outcome']);
     });
     Schema::create('agent_lesson_session_records', function (Blueprint $table): void {
