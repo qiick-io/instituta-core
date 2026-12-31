@@ -9,8 +9,10 @@ use App\Models\User;
 use App\Services\Authorization\SuperAdminGuardService;
 use App\Services\Mcp\McpOAuthGrantService;
 use App\Services\PrincipalLifecycleService;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Qiick\Access\Passwords\PasswordPolicyService;
+use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 
 /**
  * Updates a dashboard user. A null password keeps the current one.
@@ -64,6 +66,11 @@ class UpdateUserAction
                 'is_active' => $isActive,
             ]);
 
+            $isEmailChanged = $user->isDirty('email');
+            if ($isEmailChanged || $password !== null) {
+                app(NotifyAccountConfirmationChangedAction::class)->execute($user, $isEmailChanged);
+            }
+
             if ($password !== null) {
                 $user->password = $this->passwords->validatedHash($password, User::passwordOwner($firstName, $lastName, $email, $username));
             }
@@ -78,6 +85,9 @@ class UpdateUserAction
 
                 // Reactivation also catches keys left by accounts deactivated before revocation was added.
                 $this->principals->revokeApiKeysForUser($user);
+            } elseif ($password !== null) {
+                $actor = Auth::user();
+                app(ForgetIdempotencyKeysAction::class)->forAccountRecovery($user, $actor instanceof User ? $actor : $user);
             }
 
             if ($password !== null || (! $isActive && $isActivationChanged)) {
@@ -102,6 +112,8 @@ class UpdateUserAction
 
             if ($isActivationTransition && ! $isActive) {
                 $user->getConnection()->afterCommit(fn () => $this->revokeOAuth->executeForInactiveAccount($user));
+            } elseif ($password !== null) {
+                $user->getConnection()->afterCommit(fn () => $this->revokeOAuth->execute($user, RevocationReasonEnum::SessionsRevoked));
             }
 
             return $user;

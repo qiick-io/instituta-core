@@ -13,6 +13,7 @@ use App\Exceptions\QuotaExceededException;
 use App\Jobs\RecordContractReadAuditJob;
 use App\Models\ApiKey;
 use App\Models\ContractCall;
+use App\Services\Mcp\McpDatabaseBudgetService;
 use App\Services\Mcp\McpReadResponseService;
 use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Queue\DatabaseQueue;
@@ -59,7 +60,19 @@ final class ContractAuditService
             try {
                 retry(
                     self::READ_WRITE_ATTEMPTS,
-                    fn (): ContractCall => $this->persist($call, $shouldLockCredential, attempts: 1),
+                    function () use ($call, $shouldLockCredential): ContractCall {
+                        try {
+                            return $this->persist($call, $shouldLockCredential, attempts: 1);
+                        } catch (PDOException $failure) {
+                            // Retrying or deferring can absorb a lock timeout before the exception handler sees it.
+                            $budget = request()->attributes->get(McpDatabaseBudgetService::REQUEST_ATTRIBUTE);
+                            if ($budget instanceof McpDatabaseBudgetService && McpDatabaseTimeoutException::isDatabaseTimeout($failure)) {
+                                $budget->recordStatementTimeout($failure);
+                            }
+
+                            throw $failure;
+                        }
+                    },
                     self::READ_RETRY_DELAY_MILLISECONDS,
                     $this->canRetryReadAudit(...),
                 );

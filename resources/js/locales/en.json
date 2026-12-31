@@ -280,6 +280,8 @@
             "verifyCode": "Verify authentication code",
             "verifyCodeDescription": "Enter the 6-digit code from your authenticator app.",
             "setupTitle": "Enable two-factor authentication",
+            "replaceAuthenticator": "Replace authenticator app",
+            "replaceAuthenticatorDescription": "Scan the QR code or enter the setup key in your new app. Your current authenticator works until you verify the new one.",
             "setupDescription": "Scan the QR code or enter the setup key in your authenticator app to finish setting up two-factor authentication.",
             "setupLoadFailed": "Could not load two-factor setup",
             "setupQrFetchFailed": "The QR code could not be loaded.",
@@ -2144,7 +2146,8 @@
             },
             "two_factor": {
                 "disabled": "2FA disabled",
-                "enabled": "2FA enabled"
+                "enabled": "2FA enabled",
+                "replaced": "Authenticator app replaced"
             },
             "gap": {
                 "reported": "Gap reported",
@@ -2681,7 +2684,25 @@
             "colRejected": "Rejected",
             "colRejectionRate": "Rejection rate",
             "impactTitle": "Do lessons work?",
-            "impactHelp": "Repeat errors: distinct tasks after approval that repeated the mistake of a lesson, per 100 tasks of its product and activity. They are reported cases, so they move with how often agents report. Useful recalls: tasks that received a lesson and reported helped or applied, out of those with any outcome. Graduation: lessons ready to end that ended within 30 days. Rates need 20 tasks. Ordered by repeat errors, the first 50.",
+            "impactHelp": "Repeat errors: distinct tasks after approval that repeated the mistake of a lesson, per 100 tasks of its product and activity. They are reported cases, so they move with how often agents report. Useful recalls: tasks that received a lesson and reported helped or applied, out of those with any outcome. Graduation: lessons ready to end that ended within 30 days. Rates need 20 tasks. Lessons with deliveries in the period are listed first, sorted by deliveries, up to 50.",
+            "showUnusedLessons": "Show unused lessons",
+            "noDeliveredLessons": "No lessons were delivered in this period. Turn on show unused lessons to see approved lessons with zero deliveries.",
+            "outcomeReportsTitle": "Recent outcome reports",
+            "outcomeReportsEmpty": "No detailed reports for this outcome in the period.",
+            "outcomeNoReason": "No reason recorded",
+            "outcomeNoTaskRecord": "No task record link",
+            "colRepeatsHelp": "The same mistake reported again after the lesson was approved.",
+            "colDeliveriesHelp": "Times the lesson was sent to an agent through instituta_context.",
+            "colHelpedHelp": "Tasks where the agent reported that the lesson helped. Click a number for recent reports.",
+            "colAppliedHelp": "Tasks where the agent reported that it followed the lesson. Click a number for recent reports.",
+            "colNotHelpedHelp": "Tasks where the agent reported not helped, a repeat or a new mistake. Click a number for recent reports.",
+            "outcomeKind": {
+                "helped": "Helped",
+                "applied": "Applied",
+                "not_helped": "Not helped",
+                "repeated": "Repeat",
+                "new_mistake": "New mistake"
+            },
             "repeatErrors": "Repeat errors after approval",
             "perHundredTasks": "{{value}} per 100 tasks",
             "repeatErrorsCounts": "{{repeats}} repeats in {{tasks}} tasks · {{previous}} before",

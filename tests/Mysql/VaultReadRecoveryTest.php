@@ -83,7 +83,7 @@ it('restarts an interrupted vault read on a new MySQL connection', function (boo
             expect($retryLimits)->toBe([8000, 2, 2]);
             if ($shouldTimeoutOnRetry) {
                 $response->assertJsonPath('result.isError', true)
-                    ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
+                    ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
                 Exceptions::assertReported(static function (VaultReadRetryException $exception): bool {
                     $original = $exception->getPrevious();
 

@@ -77,7 +77,7 @@ final readonly class McpAdminReadService
         'organisation_invitation_created', 'organisation_invitation_resent', 'organisation_invitation_revoked', 'organisation_invitation_accepted',
         'groups_synced', 'members_synced', 'roles_synced', 'permissions_synced', 'brain_access_synced',
         'principal.deactivated', 'principal.expired', 'admin.changes_confirmed',
-        'settings.updated', 'settings_updated', 'two_factor.enabled', 'two_factor.disabled', 'login', 'logout',
+        'settings.updated', 'settings_updated', 'two_factor.enabled', 'two_factor.disabled', 'two_factor.replaced', 'login', 'logout',
     ];
 
     /** Names that every model can log. They are structural only on the records below. */

@@ -18,6 +18,7 @@ use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\ReviewEntryResultEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\ProposerRefusedException;
+use App\Exceptions\ReviewEntryInterruptedException;
 use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\ApiKey;
 use App\Models\Organisation;
@@ -44,6 +45,7 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalContentScreeningService;
 use App\Services\ReviewDecisionSetService;
 use App\Services\StepUp\InstitutaStepUpService;
+use Illuminate\Contracts\Database\LostConnectionDetector;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -62,7 +64,8 @@ use Throwable;
  */
 final readonly class ConfirmReviewDecisionsAction
 {
-    public const int CHUNK_SIZE = 10;
+    // A 76-lesson set publishes four vault versions, each with one membership copy.
+    public const int CHUNK_SIZE = 20;
 
     private const int MAX_ENTRY_ATTEMPTS = 3;
 
@@ -249,26 +252,24 @@ final readonly class ConfirmReviewDecisionsAction
         }
 
         $entries = $set->entries()->useWritePdo()->whereNull('result')->limit(self::CHUNK_SIZE)->get();
+        $reserved = [];
         foreach ($entries as $entry) {
             $attempt = $this->reserveEntryAttempt($set, $entry);
             if ($attempt === null) {
                 // A different delivery owns the next entry and will continue the list.
-                return false;
-            }
-            if ($attempt === false) {
-                continue;
-            }
+                if ($reserved === []) {
+                    return false;
+                }
 
-            try {
-                $this->withReviewLocks($set, $entry, function (ReviewDecisionSet $locked, User $person, array $keys, ?ReviewDecisionEntry $currentEntry) use ($attempt): void {
-                    if ($currentEntry?->processing_attempts === $attempt) {
-                        $this->processEntry($locked, $person, $keys, $currentEntry);
-                        $locked->touch();
-                    }
-                });
-            } catch (Throwable $exception) {
-                $this->releaseEntryAttempt($entry, $attempt, $exception);
+                break;
             }
+            if ($attempt !== false) {
+                $reserved[$entry->id] = [$entry, $attempt];
+            }
+        }
+
+        if ($reserved !== []) {
+            $this->applyReserved($set, $reserved);
         }
 
         return $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person): bool {
@@ -283,6 +284,86 @@ final readonly class ConfirmReviewDecisionsAction
 
             return false;
         }, shouldLockProposers: false) ?? false;
+    }
+
+    /**
+     * The reserved entries apply in one transaction, so their publications share one new vault version. A failure
+     * other than a refusal rolls them all back. They then apply one at a time, so only the entry that fails uses
+     * up its attempts.
+     *
+     * @param  array<string, array{ReviewDecisionEntry, int}>  $reserved
+     */
+    private function applyReserved(ReviewDecisionSet $set, array $reserved): void
+    {
+        try {
+            // Only the proposers of the reserved entries are locked, not those of the whole set.
+            $proposalIds = array_values(array_filter(array_map(static fn (array $reservation): ?string => $reservation[0]->proposal_id, $reserved)));
+            $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person, array $keys) use ($reserved): void {
+                PublishVaultSnapshotAction::batch(function () use ($locked, $person, $keys, $reserved): void {
+                    foreach ($reserved as [$entry, $attempt]) {
+                        $current = $locked->entries()->whereNull('result')->lockForUpdate()->find($entry->id);
+                        if ($current?->processing_attempts === $attempt) {
+                            $this->processEntry($locked, $person, $keys, $current);
+                            // A decision can change what the next entry may read, as a separate transaction would.
+                            BrainAuthorizationMemoService::advance(request());
+                        }
+                    }
+                });
+                $locked->touch();
+            }, proposalIds: $proposalIds);
+
+            return;
+        } catch (Throwable $exception) {
+            if ($this->isLostConnection($exception)) {
+                $this->interrupted(array_map(static fn (array $reservation): int => $reservation[1], $reserved), $exception);
+            }
+        }
+
+        while ($reserved !== []) {
+            [$entry, $attempt] = array_shift($reserved);
+            try {
+                $this->withReviewLocks($set, $entry, function (ReviewDecisionSet $locked, User $person, array $keys, ?ReviewDecisionEntry $currentEntry) use ($attempt): void {
+                    if ($currentEntry?->processing_attempts === $attempt) {
+                        $this->processEntry($locked, $person, $keys, $currentEntry);
+                        $locked->touch();
+                    }
+                });
+            } catch (Throwable $exception) {
+                // The entries this delivery did not reach go back untouched.
+                $untouched = array_map(static fn (array $reservation): int => $reservation[1], $reserved);
+                if ($this->isLostConnection($exception)) {
+                    $this->interrupted([$entry->id => $attempt, ...$untouched], $exception);
+                }
+
+                $this->releaseEntryAttempt($entry, $attempt, $exception, $untouched);
+            }
+        }
+    }
+
+    private function isLostConnection(Throwable $exception): bool
+    {
+        return app(LostConnectionDetector::class)->causedByLostConnection($exception->getPrevious() ?? $exception);
+    }
+
+    /**
+     * A lost connection says nothing about the entries, so they get their attempts back.
+     *
+     * @param  array<string, int>  $attempts  By entry ID.
+     */
+    private function interrupted(array $attempts, Throwable $exception): never
+    {
+        $unreturned = [];
+        foreach ($attempts as $entryId => $attempt) {
+            if (! rescue(function () use ($entryId, $attempt): bool {
+                $this->returnInterruptedAttempt($entryId, $attempt);
+
+                return true;
+            }, false, report: false)) {
+                $unreturned[$entryId] = $attempt;
+            }
+        }
+
+        throw new ReviewEntryInterruptedException($unreturned, $exception);
     }
 
     /** A non-moving set gets a final result even when the queue cannot run it. */
@@ -337,8 +418,20 @@ final readonly class ConfirmReviewDecisionsAction
         });
     }
 
-    private function releaseEntryAttempt(ReviewDecisionEntry $entry, int $attempt, Throwable $exception): void
+    /** The worker retries this when the database was still unreachable after a lost connection. */
+    public function returnInterruptedAttempt(string $entryId, int $attempt): void
     {
+        ReviewDecisionEntry::query()->whereKey($entryId)->whereNull('result')->where('processing_attempts', $attempt)
+            ->update(['processing_attempts' => $attempt - 1, 'processing_started_at' => null]);
+    }
+
+    /** @param array<string, int> $untouched Later reserved entries that this delivery did not reach, by entry ID. */
+    private function releaseEntryAttempt(ReviewDecisionEntry $entry, int $attempt, Throwable $exception, array $untouched = []): void
+    {
+        foreach ($untouched as $entryId => $untouchedAttempt) {
+            $this->returnInterruptedAttempt($entryId, $untouchedAttempt);
+        }
+
         $isExhausted = $attempt >= self::MAX_ENTRY_ATTEMPTS;
         $remaining = ReviewDecisionEntry::query()->whereKey($entry->id)->whereNull('result')->where('processing_attempts', $attempt);
         $released = $remaining->update($isExhausted ? $this->exhaustedEntry() : ['processing_started_at' => null]);
@@ -379,19 +472,21 @@ final readonly class ConfirmReviewDecisionsAction
      * @template TResult
      *
      * @param  \Closure(ReviewDecisionSet, User, array<string, ApiKey>, ?ReviewDecisionEntry): TResult  $write
+     * @param  list<string>|null  $proposalIds  The proposals whose credentials to lock, instead of the entry's or the whole set's.
      * @return TResult|null
      */
-    private function withReviewLocks(ReviewDecisionSet $set, ?ReviewDecisionEntry $entry, \Closure $write, bool $shouldLockProposers = true): mixed
+    private function withReviewLocks(ReviewDecisionSet $set, ?ReviewDecisionEntry $entry, \Closure $write, bool $shouldLockProposers = true, ?array $proposalIds = null): mixed
     {
         $connection = DB::connection();
         AccessAuthorityLockService::assertCommittedIsolation($connection);
 
-        return $connection->transaction(function () use ($set, $entry, $write, $shouldLockProposers, $connection): mixed {
+        return $connection->transaction(function () use ($set, $entry, $write, $shouldLockProposers, $proposalIds, $connection): mixed {
             AccessAuthorityLockService::acquire($connection);
             $person = User::query()->useWritePdo()->find($set->user_id);
 
             $proposalIds = match (true) {
                 ! $shouldLockProposers => [],
+                $proposalIds !== null => $proposalIds,
                 $entry === null => null,
                 $entry->proposal_id === null => [],
                 default => [$entry->proposal_id],

@@ -14,6 +14,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Transport\JsonRpcResponse;
+use PDOException;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -50,6 +51,9 @@ final class LimitMcpDatabaseWorkMiddleware
             if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
                 throw $exception;
             }
+            if ($exception instanceof PDOException) {
+                $budget->recordStatementTimeout($exception);
+            }
 
             return $this->timeoutResponse($request);
         } finally {
@@ -76,12 +80,17 @@ final class LimitMcpDatabaseWorkMiddleware
     private function timeoutResponse(Request $request): Response
     {
         $id = $request->input('id');
+        $errorData = new McpErrorData(ContractErrorCodeEnum::DatabaseTimeout, retryAfterSeconds: McpDatabaseTimeoutException::RETRY_AFTER_SECONDS);
+        $message = 'The MCP database time limit was reached. Narrow the request or try again later.';
 
         return response()->json(JsonRpcResponse::error(
             is_int($id) || is_string($id) ? $id : null,
             McpDatabaseTimeoutException::JSON_RPC_ERROR,
-            McpDatabaseTimeoutException::clientMessage(),
-            (new McpErrorData(ContractErrorCodeEnum::DatabaseTimeout))->toArray(),
-        )->toArray(), 503);
+            $errorData->text($message),
+            $errorData->toArray(),
+        )->toArray(), 503, [
+            'Retry-After' => (string) McpDatabaseTimeoutException::RETRY_AFTER_SECONDS,
+            'Cache-Control' => 'no-store',
+        ]);
     }
 }

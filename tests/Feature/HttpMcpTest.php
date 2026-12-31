@@ -291,7 +291,9 @@ it('keeps policy authority and citations consistent through a product session', 
     $session = $context['session'];
     $revision = $context['rules'][0]['citation']['revision_id'];
     expect($context['sections'][0]['citation']['revision_id'])->toBe($revision)
-        ->and($context['resolved'][0]['citation']['revision_id'])->toBe($revision);
+        ->and($context['resolved'][0]['citation']['revision_id'])->toBe($revision)
+        ->and($context['rules'][0]['citation'])->not->toHaveKeys(['source', 'uri'])
+        ->and($context['resolved'][0]['citation'])->not->toHaveKey('uri');
 
     $search = $call('instituta_search', ['q' => $query, 'session' => $session])
         ->assertJsonPath('result.structuredContent.product_id', $product->id)
@@ -312,7 +314,7 @@ it('keeps policy authority and citations consistent through a product session', 
         ->assertJsonPath('result.structuredContent.item.sections.0.authority', 'governing');
     $call('instituta_read', ['id' => $selected->item_id, 'anchor' => $selected->anchor, 'session' => $session])
         ->assertJsonPath('result.structuredContent.section.authority', 'governing')
-        ->assertJsonPath('result.structuredContent.section.citation', $context['sections'][0]['citation']);
+        ->assertJsonPath('result.structuredContent.section.citation', fn (array $citation): bool => array_diff_key($citation, array_flip(['source', 'uri'])) === $context['sections'][0]['citation']);
     $call('instituta_read', ['id' => $selected->item_id, 'anchor' => $selected->anchor])
         ->assertJsonPath('result.structuredContent.section.authority', 'evidence');
 
@@ -402,6 +404,46 @@ it('uses the credential product for exact reads without a session', function ():
             ->assertOk()->assertJsonPath('result.isError', true)
             ->assertJsonPath('result.content.0.text', '[validation_failed] all_products requires an organisation or client credential.');
     }
+});
+
+it('keeps the item lookup plan for a pinned product read of one UUID', function (): void {
+    if (DB::getDriverName() !== 'mysql') {
+        $this->markTestSkipped('The snapshot-first hint is MySQL only.');
+    }
+
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $rule = createExportRule($seed['source'], 'pinned-uuid-read');
+    $section = ItemSection::factory()->for($rule)->create();
+    $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
+    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, [$rule->id]);
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $seed['principal'],
+        name: 'product reader',
+        scopeType: ScopeTypeEnum::Product,
+        scopeId: $seed['product']->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
+        expiresAt: now()->addDay(),
+    );
+    $connection = DB::connection();
+    $connection->enableQueryLog();
+
+    try {
+        mcpHttpCall($key['plain'], 'tools/call', [
+            'name' => 'instituta_read',
+            'arguments' => ['as_of' => $vault->label, 'id' => $rule->id, 'anchor' => $section->anchor],
+        ])->assertOk()->assertJsonPath('result.structuredContent.section.anchor', $section->anchor);
+        $revisionReads = array_values(array_filter(array_column($connection->getQueryLog(), 'query'),
+            static fn (string $sql): bool => str_contains($sql, 'vault_version_items') && str_contains($sql, 'brain_scoped_item_revisions')));
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    // The item_id equality bounds the read, so MySQL starts from the item index and not from every snapshot membership.
+    expect($revisionReads)->not->toBeEmpty()
+        ->and(array_filter($revisionReads, static fn (string $sql): bool => str_contains($sql, 'JOIN_PREFIX(vault_version_items')))->toBe([]);
 });
 
 it('bounds MySQL row reads for product-key references in a published vault', function (): void {
@@ -1033,7 +1075,12 @@ it('returns an OAuth challenge for a non-browser client without a bearer key', f
 it('returns a retryable MCP tool error without database details when a select times out', function (): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => false]);
     $seed = seedOwnerKey();
-    Exceptions::fake();
+    $reported = [];
+    app(ExceptionHandler::class)->reportable(static function (Throwable $exception) use (&$reported): bool {
+        $reported[] = $exception;
+
+        return false;
+    });
     $connection = DB::connection();
     $grammar = $connection->getQueryGrammar();
     $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
@@ -1055,14 +1102,25 @@ it('returns a retryable MCP tool error without database details when a select ti
     $call()->assertOk()
         ->assertJsonPath('id', 1)
         ->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.')
+        ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.')
         ->assertJsonPath('result._meta.instituta/error.code', 'database_timeout')
         ->assertJsonPath('result._meta.instituta/error.retryable', true)
+        ->assertJsonPath('result._meta.instituta/error.retry_after_seconds', McpDatabaseTimeoutException::RETRY_AFTER_SECONDS)
         ->assertJsonPath('result._meta.instituta/error.hint', 'Narrow the request, or retry a read later.')
         ->assertDontSee('Private database details.');
 
-    Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === 3024);
     $call()->assertOk()->assertJsonPath('result.isError', false);
+
+    expect($reported)->toHaveCount(1);
+    expect($reported[0])->toBeInstanceOf(McpDatabaseBudgetExhaustedException::class);
+    expect($reported[0]->getPrevious())->toBeNull();
+    expect($reported[0]->context())->toMatchArray([
+        'mcp_method' => 'tools/call',
+        'mcp_tool' => 'instituta_search',
+        'refused_statements' => 0,
+        'statement_timeouts' => 1,
+        'statement_driver_code' => 3024,
+    ]);
 });
 
 it('returns a JSON-RPC 503 when the key lookup times out before tool dispatch', function (): void {
@@ -1084,9 +1142,10 @@ it('returns a JSON-RPC 503 when the key lookup times out before tool dispatch', 
         ->assertJsonPath('jsonrpc', '2.0')
         ->assertJsonPath('id', 1)
         ->assertJsonPath('error.code', -32000)
-        ->assertJsonPath('error.message', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.')
+        ->assertJsonPath('error.message', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.')
         ->assertJsonPath('error.data.code', 'database_timeout')
         ->assertJsonPath('error.data.retryable', true)
+        ->assertJsonPath('error.data.retry_after_seconds', McpDatabaseTimeoutException::RETRY_AFTER_SECONDS)
         ->assertDontSee('Private key lookup details.');
 });
 
@@ -1169,6 +1228,7 @@ function failMcpAuditInsert(string $table, Closure $shouldFail): void
 it('retries a transient contract audit lock before returning context', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
+    Exceptions::fake();
     $attempts = 0;
     failMcpAuditInsert('contract_calls', function () use (&$attempts): bool {
         return ++$attempts === 1;
@@ -1180,6 +1240,13 @@ it('retries a transient contract audit lock before returning context', function 
     expect($attempts)->toBe(2)
         ->and(ContractCall::query()->where('organisation_id', $seed['org']->id)->where('tool_or_endpoint', 'instituta_context')->count())->toBe(1)
         ->and(DB::table('jobs')->count())->toBe(0);
+
+    Exceptions::assertReportedCount(1);
+    Exceptions::assertReported(fn (McpDatabaseBudgetExhaustedException $timeout): bool => $timeout->getMessage() === 'Database timeout during an MCP request.'
+        && $timeout->context()['mcp_tool'] === 'instituta_context'
+        && $timeout->context()['refused_statements'] === 0
+        && $timeout->context()['statement_timeouts'] === 1
+        && $timeout->context()['statement_driver_code'] === 1205);
 });
 
 it('durably queues a contended contract audit and replays it once with the original metadata', function (): void {
@@ -1240,7 +1307,40 @@ it('returns an MCP error when a contract audit cannot be saved or queued durably
         ->and(DB::table('jobs')->count())->toBe(0)
         ->and(QuotaUsage::query()->where('quota_id', $quota->id)->exists())->toBeFalse();
     Log::shouldHaveReceived('error')->with('brain.contract_read_audit_unavailable', ['tool_or_endpoint' => 'instituta_context'])->once();
+    Log::shouldHaveReceived('error')->withArgs(static fn (string $message, array $context): bool => $message === 'Database timeout during an MCP request.'
+        && ($context['statement_timeouts'] ?? null) === ($queue === 'database' ? 3 : 2))->once();
 })->with(['database', 'sync']);
+
+it('reports a lock timeout during audit fallback quota admission as retryable', function (): void {
+    config(['instituta.mcp.enabled' => true, 'queue.default' => 'database']);
+    $seed = seedOwnerKey();
+    $quota = app(QuotaEnforcementService::class)->setLimit(ScopeTypeEnum::Organisation, $seed['org']->id, QuotaMetricEnum::ContractCalls, 1);
+    failMcpAuditInsert('contract_calls', static fn (): bool => true);
+    $connection = DB::connection();
+    $quotaRead = 'select * from '.$connection->getQueryGrammar()->wrapTable('quotas').' where ';
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($quotaRead): void {
+        if (str_starts_with($query, $quotaRead)) {
+            // Laravel wraps concurrency failures from this nested quota transaction.
+            $failure = new PDOException('Lock wait timeout exceeded; try restarting transaction.');
+            $failure->errorInfo = ['HY000', 1205, $failure->getMessage()];
+
+            throw new QueryException('mysql', $query, $bindings, $failure);
+        }
+    });
+    Log::spy();
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'return policy']])
+        ->assertOk()->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result._meta.instituta/error.code', 'database_timeout')
+        ->assertJsonPath('result._meta.instituta/error.retryable', true)
+        ->assertDontSee('Lock wait timeout exceeded');
+
+    expect(ContractCall::query()->where('organisation_id', $seed['org']->id)->exists())->toBeFalse()
+        ->and(DB::table('jobs')->count())->toBe(0)
+        ->and(QuotaUsage::query()->where('quota_id', $quota->id)->exists())->toBeFalse();
+    Log::shouldHaveReceived('error')->withArgs(static fn (string $message, array $context): bool => $message === 'Database timeout during an MCP request.'
+        && ($context['statement_timeouts'] ?? null) === 3)->once();
+});
 
 it('returns a retryable transport response for a tool database disconnect', function (): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => true]);
@@ -1265,6 +1365,7 @@ it('returns a retryable transport response for a tool database disconnect', func
         ->assertJsonPath('error.data.code', 'database_unavailable')
         ->assertJsonPath('error.data.retryable', true)
         ->assertJsonPath('error.data.retry_after_seconds', 5)
+        ->assertJsonPath('error.message', '[database_unavailable] The database is temporarily unavailable. Try again later. Retry after 5 s.')
         ->assertDontSee('Private database details.');
 });
 
@@ -1342,7 +1443,7 @@ it('stops starting database statements at the ten-second MCP window', function (
 
     Exceptions::fake();
     $call()->assertOk()->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
+        ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
     expect($hasQueriedInWindow)->toBeTrue();
     // Later statements of the request are refused too, but the monitor receives one summary from one place.
     Exceptions::assertNotReported(McpDatabaseTimeoutException::class);
@@ -1387,7 +1488,7 @@ it('reports several refused statements of one request once, at the first refused
     Exceptions::fake();
 
     mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword']])
-        ->assertJsonPath('result.content.0.text', McpDatabaseTimeoutException::clientMessage());
+        ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
 
     Exceptions::assertNotReported(McpDatabaseTimeoutException::class);
     Exceptions::assertReportedCount(1);
@@ -1423,7 +1524,7 @@ it('keeps the MCP response when the budget summary cannot be reported', function
     });
 
     mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword']])
-        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
+        ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
 });
 
 it('limits native MCP statements and restores the session for later queries', function (): void {
@@ -1455,7 +1556,7 @@ it('limits native MCP statements and restores the session for later queries', fu
     mcpHttpCall($seed['plain'], 'tools/call', [
         'name' => 'instituta_context', 'arguments' => ['q' => 'brand'],
     ])->assertOk()->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
+        ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
 
     expect($observedLimit)->toBeGreaterThan(0)->toBeLessThanOrEqual(8000)
         ->and($pdo->query($readLimit)->fetchColumn())->toBe($previousLimit);
@@ -2068,6 +2169,7 @@ it('lets a read key report a gap within its request rate limit', function (): vo
         ->assertJsonPath('error.data.error', 'rate_limited')
         ->assertJsonPath('error.data.code', 'rate_limited')
         ->assertJsonPath('error.data.retry_after_seconds', 60)
+        ->assertJsonPath('error.message', '[rate_limited] API key rate limit exceeded. Retry after 60 s.')
         ->assertHeader('Retry-After', '60')
         ->assertHeader('RateLimit-Policy', '"api-key";q=1;w=60')
         ->assertHeader('RateLimit', '"api-key";a=0;w=60');

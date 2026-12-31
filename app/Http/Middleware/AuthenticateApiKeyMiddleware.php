@@ -184,7 +184,8 @@ final class AuthenticateApiKeyMiddleware
             return $response;
         }
 
-        $data = ['error' => $code->value] + (new McpErrorData($code, retryAfterSeconds: $retryAfterSeconds))->toArray();
+        $errorData = new McpErrorData($code, retryAfterSeconds: $retryAfterSeconds);
+        $data = ['error' => $code->value] + $errorData->toArray();
 
         if ($rfcError !== null) {
             $data['oauth_error'] = $rfcError;
@@ -198,7 +199,7 @@ final class AuthenticateApiKeyMiddleware
             'jsonrpc' => '2.0',
             'error' => [
                 'code' => $jsonRpcCode,
-                'message' => $message,
+                'message' => $errorData->text($message),
                 'data' => $data,
             ],
         ], $status);

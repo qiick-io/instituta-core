@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Actions\ClearAbandonedAuthenticatorEnrollmentAction;
+use App\Actions\NotifyAccountConfirmationChangedAction;
 use App\Actions\RevokeBrowserSessionsAction;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
@@ -112,6 +113,7 @@ class SecurityController extends Controller
         $request->session()->put(EnsureActiveBrowserSessionMiddleware::VERSION, $user->browser_session_version);
 
         app(ActivityEventLoggerService::class)->settingsUpdated($user, ['password']);
+        app(NotifyAccountConfirmationChangedAction::class)->execute($user);
 
         return back();
     }

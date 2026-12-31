@@ -64,10 +64,10 @@ Route::middleware(['auth'])->group(function () {
     })->name('identity-confirmation.finish');
     // A sign-in with a saved recovery code lands here to restore an authenticator or a passkey.
     Route::get('settings/passkeys/recover', [IdentityRecoveryController::class, 'show'])
-        ->name('identity-confirmation.recover-passkey');
+        ->middleware('verified')->name('identity-confirmation.recover-passkey');
     Route::get('settings/passkeys/recover/options', PasskeyRecoveryOptionsController::class)
-        ->middleware('throttle:passkeys')->name('identity-confirmation.recovery-options');
-    Route::prefix('settings/passkeys/recover')->name('identity-confirmation.')->middleware('throttle:10,1,factor-recovery')->group(function () {
+        ->middleware(['verified', 'throttle:passkeys'])->name('identity-confirmation.recovery-options');
+    Route::prefix('settings/passkeys/recover')->name('identity-confirmation.')->middleware(['verified', 'throttle:10,1,factor-recovery'])->group(function () {
         Route::post('totp', [IdentityRecoveryController::class, 'beginTotp'])->name('begin-recovered-totp');
         Route::post('totp/verify', [IdentityRecoveryController::class, 'completeTotp'])->name('complete-recovered-totp');
         Route::get('passkey', [IdentityRecoveryController::class, 'beginPasskey'])->name('begin-recovered-passkey');

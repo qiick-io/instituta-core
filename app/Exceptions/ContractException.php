@@ -14,9 +14,11 @@ use InvalidArgumentException;
  */
 class ContractException extends InvalidArgumentException
 {
+    /** @param array<string, list<string>> $errors */
     public function __construct(
         public readonly ContractErrorCodeEnum $errorCode,
         string $message,
+        public readonly array $errors = [],
     ) {
         parent::__construct($message);
     }

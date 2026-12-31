@@ -154,7 +154,9 @@ it('counts duplicate MCP feedback and limits each credential independently with 
     $refusal = $feedback($this->headers)->assertTooManyRequests()->assertHeader('Retry-After');
     $retryAfter = (int) $refusal->headers->get('Retry-After');
     expect($retryAfter)->toBeGreaterThan(0)->toBeLessThanOrEqual(300);
-    $refusal->assertSee("[rate_limited] This credential has reached the feedback limit. Retry in {$retryAfter} seconds.", false);
+    $refusal->assertSee("[rate_limited] This credential has reached the feedback limit. Retry after {$retryAfter} s.", false)
+        ->assertJsonPath('result._meta.instituta/error.code', 'rate_limited')
+        ->assertJsonPath('result._meta.instituta/error.retry_after_seconds', $retryAfter);
     $reports = app(GapGroupingService::class)->group(GapReport::query()->oldest()->limit(3)->get());
     expect($reports)->toHaveCount(1)->and($reports[0]['reports'])->toHaveCount(3)->and($reports[0]['duplicate_ids'])->toHaveCount(2);
     $this->assertDatabaseCount('gap_reports', 30);
@@ -178,7 +180,8 @@ it('counts duplicate MCP feedback and limits each credential independently with 
     $feedback($this->headers)->assertOk()->assertJsonPath('result.structuredContent.status', 'open');
     $principalRetry = 3600 - $retryAfter;
     $feedback(['Authorization' => 'Bearer '.$second])->assertTooManyRequests()->assertHeader('Retry-After', (string) $principalRetry)
-        ->assertSee("[rate_limited] This principal has reached the hourly feedback limit across credentials. Retry in {$principalRetry} seconds.", false);
+        ->assertSee("[rate_limited] This principal has reached the hourly feedback limit across credentials. Retry after {$principalRetry} s.", false)
+        ->assertJsonPath('result._meta.instituta/error.retry_after_seconds', $principalRetry);
     $this->assertDatabaseCount('gap_reports', 33);
     $this->travel($principalRetry)->seconds();
     $feedback(['Authorization' => 'Bearer '.$second])->assertOk()->assertJsonPath('result.structuredContent.status', 'open');

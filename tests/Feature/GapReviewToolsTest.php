@@ -599,7 +599,7 @@ it('counts calls per creator across rotated keys and caps open drafts', function
     foreach (range(1, 10) as $call) {
         gapTool('instituta_gap_resolve', $arguments, $call % 2 === 0 ? $rotated : null);
     }
-    expect(gapError('instituta_gap_resolve', $arguments, $rotated))->toStartWith('[rate_limited]')->toMatch('/Retry in \d+ seconds/');
+    expect(gapError('instituta_gap_resolve', $arguments, $rotated))->toStartWith('[rate_limited]')->toMatch('/Retry after \d+ s\./');
 
     $this->travel(2)->minutes();
     foreach (range(1, ResolveGapAction::MAX_OPEN_DRAFTS_PER_CREATOR) as $number) {

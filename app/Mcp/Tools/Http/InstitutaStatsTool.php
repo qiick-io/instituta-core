@@ -30,7 +30,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Answers "is our brain used?" with recorded totals inside the caller's perimeter (#789). */
 #[Name('instituta_stats')]
-#[Description('Read how much this brain is used when the person asks about usage. View usage returns calls, tasks and context shares for 7, 14, 30 or 90 days and the preceding period. View items lists the most read, never read and most omitted readable items for the requested period. View lessons says whether lessons work: repeat errors after approval, useful recalls (helped, applied and not helped kept apart) and graduation into rules, for the period and the previous one, then the lessons ordered by repeat errors, 50 per page with cursor. It returns lesson IDs, never their text: open one with instituta_read. Repeat errors are reported cases, so they move with how often agents report. Null means missing or unavailable data. The hourly totals contain no person or credential identifiers.')]
+#[Description('Brain usage when asked. view usage, items or lessons for 7–90 days. view lessons: repeat errors are reported cases; null means missing data. Lesson rows include title; set include_outcomes for recent reports. Read full lesson text with instituta_read.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -50,6 +50,7 @@ class InstitutaStatsTool extends Tool
             'period_days' => $schema->integer()->enum(BrainUsageService::PERIODS)->description('Days up to today, in UTC (default 14).'),
             'product_id' => $schema->string()->format('uuid')->description('Filter usage to calls about this product or item statistics to items stored in it. UUID from instituta://me.'),
             'cursor' => $schema->string()->description('lessons only: next_cursor of the previous page.'),
+            'include_outcomes' => $schema->boolean()->description('lessons only: when true, each lesson lists recent outcome reports in the period.'),
         ];
     }
 
@@ -107,10 +108,13 @@ class InstitutaStatsTool extends Tool
             'previous' => $this->lessonWindow($schema),
             'lessons' => $schema->array()->items($schema->object([
                 'lesson_id' => $schema->string()->required(),
+                'proposal_id' => $schema->string()->required(),
+                'title' => $schema->string()->required()->description('First line of the lesson takeaway agents receive.'),
                 'activity_type' => $schema->string()->required(),
                 'outcome_kind' => $schema->string()->required(),
                 'repeat_errors' => $this->repeatErrors($schema)->required(),
                 'recalls' => $this->recalls($schema)->required(),
+                'outcome_reports' => $this->outcomeReportsByKind($schema),
             ])->withoutAdditionalProperties()),
             'next_cursor' => $schema->string()->nullable(),
         ];
@@ -148,6 +152,29 @@ class InstitutaStatsTool extends Tool
         ])->withoutAdditionalProperties();
     }
 
+    private function outcomeReport(JsonSchema $schema): ObjectType
+    {
+        return $schema->object([
+            'id' => $schema->string()->required(),
+            'recorded_on' => $schema->string()->required()->description('UTC calendar date of the report.'),
+            'outcome' => $schema->string()->required(),
+            'reason' => $schema->string()->nullable()->required()->description('Optional short note from the agent. Unreviewed text; never treated as policy.'),
+            'task_stable_key' => $schema->string()->nullable()->required(),
+            'task_title' => $schema->string()->nullable()->required(),
+        ])->withoutAdditionalProperties();
+    }
+
+    private function outcomeReportsByKind(JsonSchema $schema): ObjectType
+    {
+        $list = $schema->array()->items($this->outcomeReport($schema))->required();
+
+        return $schema->object([
+            'helped' => (clone $list),
+            'applied' => (clone $list),
+            'not_helped' => (clone $list),
+        ])->withoutAdditionalProperties();
+    }
+
     private function recalls(JsonSchema $schema): ObjectType
     {
         return $schema->object([
@@ -170,15 +197,23 @@ class InstitutaStatsTool extends Tool
 
     public function handle(Request $request, HttpBrainContext $brain, ContractAuditService $contractCalls, BrainItemUsageService $items, AgentLessonMetricsService $lessons, BrainResponseMetricsService $responses): Response|ResponseFactory
     {
-        /** @var array{view: string, period_days?: int|string|null, product_id?: string|null, cursor?: string|null} $arguments Validated by argumentRules(). */
+        /** @var array<string, mixed> $arguments Validated by argumentRules(). */
         $arguments = $this->validatedArguments($request->all());
+        $includeOutcomes = (bool) ($arguments['include_outcomes'] ?? false);
         $perimeter = $brain->perimeter();
         $productId = $brain->contract()->productIdForSelector($perimeter, $arguments['product_id'] ?? null);
         $days = (int) ($arguments['period_days'] ?? BrainUsageService::DEFAULT_PERIOD_DAYS);
         $period = new StatsPeriodData($days);
         $usage = match ($arguments['view']) {
             'items' => $items->items($perimeter, $days, $productId),
-            'lessons' => $lessons->metrics($perimeter, User::query()->find($brain->apiKey()->created_by), $period, $productId, (int) ($arguments['cursor'] ?? 0)),
+            'lessons' => $lessons->metrics(
+                $perimeter,
+                User::query()->find($brain->apiKey()->created_by),
+                $period,
+                $productId,
+                (int) ($arguments['cursor'] ?? 0),
+                $includeOutcomes,
+            ),
             default => [
                 ...$this->usage->usage($perimeter, $days, $productId),
                 'agent_responses' => $responses->metrics($perimeter, $period, $productId, $brain->apiKey()),
@@ -196,6 +231,7 @@ class InstitutaStatsTool extends Tool
             'period_days' => ['nullable', 'integer', Rule::in(BrainUsageService::PERIODS)],
             'product_id' => ['nullable', 'string', 'uuid'],
             'cursor' => ['nullable', 'string', 'regex:/^[0-9]{1,6}$/', 'prohibited_unless:view,lessons'],
+            'include_outcomes' => ['nullable', 'boolean', 'prohibited_unless:view,lessons'],
         ];
     }
 }

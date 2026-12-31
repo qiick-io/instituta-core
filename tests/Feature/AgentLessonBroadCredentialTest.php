@@ -231,7 +231,7 @@ it('shares a credential burst across products and counts open drafts per issuer'
 
     expect($propose($this->wide, $this->alpha, $alpha, 1))->toContain('queued_for_review')
         ->and($propose($this->wide, $this->beta, $beta, 2))->toContain('queued_for_review')
-        ->and($propose($this->wide, $this->alpha, $alpha, 3, 429))->toContain('[rate_limited]', 'Retry in 120 seconds')
+        ->and($propose($this->wide, $this->alpha, $alpha, 3, 429))->toContain('[rate_limited]', 'Retry after 120 s.')
         ->and(broadLimits($this->wide)['lessons'])->toContain('alpha '.$this->alpha->id.' (limit for lesson drafts reached)', 'beta '.$this->beta->id.' (limit for lesson drafts reached)')
         ->and($propose($second, $this->alpha, $alpha, 3))->toContain('queued_for_review');
 });

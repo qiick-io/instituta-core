@@ -290,6 +290,8 @@
             "verifyCode": "Verifica il codice di autenticazione",
             "verifyCodeDescription": "Inserisci il codice a 6 cifre dell’app di autenticazione.",
             "setupTitle": "Attiva l’autenticazione a due fattori",
+            "replaceAuthenticator": "Sostituisci l’app di autenticazione",
+            "replaceAuthenticatorDescription": "Scansiona il codice QR o inserisci la chiave nella nuova app. L’app attuale continua a funzionare finché non verifichi quella nuova.",
             "setupDescription": "Per completare la configurazione, scansiona il codice QR o inserisci la chiave nell’app di autenticazione.",
             "setupLoadFailed": "Impossibile caricare la configurazione a due fattori",
             "setupQrFetchFailed": "Impossibile caricare il codice QR.",
@@ -2193,7 +2195,8 @@
             },
             "two_factor": {
                 "disabled": "2FA disattivata",
-                "enabled": "2FA attivata"
+                "enabled": "2FA attivata",
+                "replaced": "App di autenticazione sostituita"
             },
             "gap": {
                 "reported": "Lacuna segnalata",
@@ -2734,7 +2737,25 @@
             "colRejected": "Rifiutate",
             "colRejectionRate": "Tasso di rifiuto",
             "impactTitle": "Le lezioni funzionano?",
-            "impactHelp": "Errori ripetuti: attività distinte dopo l’approvazione che hanno ripetuto l’errore di una lezione, ogni 100 attività del suo prodotto e della sua attività. Sono casi segnalati, quindi cambiano con la frequenza delle segnalazioni degli agenti. Richiami utili: attività che hanno ricevuto una lezione e hanno segnalato aiutato o applicato, su quelle con un esito. Chiusura: lezioni pronte a chiudersi che si sono chiuse entro 30 giorni. I tassi richiedono 20 attività. Ordinate per errori ripetuti, le prime 50.",
+            "impactHelp": "Errori ripetuti: attività distinte dopo l’approvazione che hanno ripetuto l’errore di una lezione, ogni 100 attività del suo prodotto e della sua attività. Sono casi segnalati, quindi cambiano con la frequenza delle segnalazioni degli agenti. Richiami utili: attività che hanno ricevuto una lezione e hanno segnalato aiutato o applicato, su quelle con un esito. Chiusura: lezioni pronte a chiudersi che si sono chiuse entro 30 giorni. I tassi richiedono 20 attività. Le lezioni con consegne nel periodo sono elencate per consegne, fino a 50.",
+            "showUnusedLessons": "Mostra lezioni non usate",
+            "noDeliveredLessons": "Nessuna lezione è stata consegnata in questo periodo. Attiva mostra lezioni non usate per vedere le lezioni approvate senza consegne.",
+            "outcomeReportsTitle": "Segnalazioni di esito recenti",
+            "outcomeReportsEmpty": "Nessun dettaglio per questo esito nel periodo.",
+            "outcomeNoReason": "Nessun motivo registrato",
+            "outcomeNoTaskRecord": "Nessun link al record dell’attività",
+            "colRepeatsHelp": "Lo stesso errore segnalato di nuovo dopo l’approvazione della lezione.",
+            "colDeliveriesHelp": "Volte in cui la lezione è stata inviata a un agente tramite instituta_context.",
+            "colHelpedHelp": "Attività in cui l’agente ha segnalato che la lezione ha aiutato. Clicca un numero per i dettagli recenti.",
+            "colAppliedHelp": "Attività in cui l’agente ha segnalato di aver seguito la lezione. Clicca un numero per i dettagli recenti.",
+            "colNotHelpedHelp": "Attività in cui l’agente ha segnalato non aiutato, ripetizione o nuovo errore. Clicca un numero per i dettagli recenti.",
+            "outcomeKind": {
+                "helped": "Aiutato",
+                "applied": "Applicato",
+                "not_helped": "Non aiutato",
+                "repeated": "Ripetizione",
+                "new_mistake": "Nuovo errore"
+            },
             "repeatErrors": "Errori ripetuti dopo l’approvazione",
             "perHundredTasks": "{{value}} ogni 100 attività",
             "repeatErrorsCounts": "{{repeats}} ripetizioni in {{tasks}} attività · {{previous}} prima",

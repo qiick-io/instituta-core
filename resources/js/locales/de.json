@@ -280,6 +280,8 @@
             "verifyCode": "Authentifizierungscode prüfen",
             "verifyCodeDescription": "Gib den sechsstelligen Code aus deiner Authenticator-App ein.",
             "setupTitle": "Zwei-Faktor-Authentifizierung aktivieren",
+            "replaceAuthenticator": "Authenticator-App ersetzen",
+            "replaceAuthenticatorDescription": "Scanne den QR-Code oder gib den Einrichtungsschlüssel in der neuen App ein. Die bisherige App funktioniert weiter, bis du die neue bestätigst.",
             "setupDescription": "Scanne den QR-Code oder gib den Schlüssel in deiner Authenticator-App ein, um die Einrichtung abzuschließen.",
             "setupLoadFailed": "Zwei-Faktor-Einrichtung konnte nicht geladen werden",
             "setupQrFetchFailed": "Der QR-Code konnte nicht geladen werden.",
@@ -2144,7 +2146,8 @@
             },
             "two_factor": {
                 "disabled": "2FA deaktiviert",
-                "enabled": "2FA aktiviert"
+                "enabled": "2FA aktiviert",
+                "replaced": "Authenticator-App ersetzt"
             },
             "gap": {
                 "reported": "Lücke gemeldet",
@@ -2681,7 +2684,25 @@
             "colRejected": "Abgelehnt",
             "colRejectionRate": "Ablehnungsquote",
             "impactTitle": "Wirken die Lektionen?",
-            "impactHelp": "Wiederholte Fehler: verschiedene Aufgaben nach der Freigabe, die den Fehler einer Lektion wiederholten, je 100 Aufgaben ihres Produkts und ihrer Tätigkeit. Es sind gemeldete Fälle, sie ändern sich also damit, wie oft Agenten melden. Nützliche Abrufe: Aufgaben, die eine Lektion erhielten und „geholfen“ oder „angewendet“ meldeten, von allen mit einem Ergebnis. Abschluss: abschlussreife Lektionen, die innerhalb von 30 Tagen endeten. Quoten brauchen 20 Aufgaben. Nach wiederholten Fehlern geordnet, die ersten 50.",
+            "impactHelp": "Wiederholte Fehler: verschiedene Aufgaben nach der Freigabe, die den Fehler einer Lektion wiederholten, je 100 Aufgaben ihres Produkts und ihrer Tätigkeit. Es sind gemeldete Fälle, sie ändern sich also damit, wie oft Agenten melden. Nützliche Abrufe: Aufgaben, die eine Lektion erhielten und „geholfen“ oder „angewendet“ meldeten, von allen mit einem Ergebnis. Abschluss: abschlussreife Lektionen, die innerhalb von 30 Tagen endeten. Quoten brauchen 20 Aufgaben. Lektionen mit Zustellungen im Zeitraum zuerst, nach Zustellungen geordnet, bis zu 50.",
+            "showUnusedLessons": "Ungenutzte Lektionen anzeigen",
+            "noDeliveredLessons": "In diesem Zeitraum wurde keine Lektion zugestellt. Schalten Sie ungenutzte Lektionen ein, um freigegebene Lektionen ohne Zustellungen zu sehen.",
+            "outcomeReportsTitle": "Aktuelle Ergebnismeldungen",
+            "outcomeReportsEmpty": "Keine Details zu diesem Ergebnis im Zeitraum.",
+            "outcomeNoReason": "Kein Grund erfasst",
+            "outcomeNoTaskRecord": "Kein Aufgabenprotokoll-Link",
+            "colRepeatsHelp": "Derselbe Fehler, der nach der Freigabe der Lektion erneut gemeldet wurde.",
+            "colDeliveriesHelp": "Wie oft die Lektion über instituta_context an einen Agenten gesendet wurde.",
+            "colHelpedHelp": "Aufgaben, bei denen der Agent meldete, dass die Lektion geholfen hat. Klicken Sie auf eine Zahl für aktuelle Meldungen.",
+            "colAppliedHelp": "Aufgaben, bei denen der Agent meldete, die Lektion befolgt zu haben. Klicken Sie auf eine Zahl für aktuelle Meldungen.",
+            "colNotHelpedHelp": "Aufgaben mit nicht geholfen, Wiederholung oder neuem Fehler. Klicken Sie auf eine Zahl für aktuelle Meldungen.",
+            "outcomeKind": {
+                "helped": "Geholfen",
+                "applied": "Angewendet",
+                "not_helped": "Nicht geholfen",
+                "repeated": "Wiederholung",
+                "new_mistake": "Neuer Fehler"
+            },
             "repeatErrors": "Wiederholte Fehler nach der Freigabe",
             "perHundredTasks": "{{value}} je 100 Aufgaben",
             "repeatErrorsCounts": "{{repeats}} Wiederholungen in {{tasks}} Aufgaben · {{previous}} davor",

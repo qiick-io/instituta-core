@@ -9,12 +9,12 @@ use App\Actions\ProposeNativeBatchAction;
 use App\Data\AgentLessonData;
 use App\Data\AgentLessonSignalData;
 use App\Data\IdempotencyKeyData;
+use App\Data\McpErrorData;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Exceptions\ContractException;
-use App\Exceptions\ContractRateLimitedException;
 use App\Exceptions\LessonDraftRateLimitedException;
 use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
@@ -194,7 +194,7 @@ class InstitutaProposeTool extends Tool
         }
     }
 
-    private function lesson(Request $request): Response|ResponseFactory
+    private function lesson(Request $request): ResponseFactory
     {
         try {
             $input = $request->all();
@@ -213,10 +213,14 @@ class InstitutaProposeTool extends Tool
             $signal = isset($input['signal']) || isset($input['occurrence_ref']) || isset($input['session'])
                 ? AgentLessonSignalData::fromInput($input['signal'] ?? null, $input['occurrence_ref'] ?? null, $input['session'] ?? null)
                 : null;
-            $rawText = [$input['situation'], $input['what_happened'], $input['takeaway']];
-            assert(is_string($rawText[0]) && is_string($rawText[1]) && is_string($rawText[2]));
-            app(ProposalContentScreeningService::class)->assertSafe($rawText);
-            app(ProposalContentScreeningService::class)->assertNoInlineCredentials($rawText);
+            $rawText = ['situation' => $input['situation'], 'what_happened' => $input['what_happened'], 'takeaway' => $input['takeaway']];
+            assert(is_string($rawText['situation']) && is_string($rawText['what_happened']) && is_string($rawText['takeaway']));
+            $screening = app(ProposalContentScreeningService::class);
+            foreach ($screening->shortTextRefusals(array_map(static fn (string $text): array => [$text], $rawText)) as $field => $refusal) {
+                $message = $refusal->getMessage();
+
+                throw new ContractException($refusal->errorCode, $message, [$field => [$message]]);
+            }
 
             $header = trim((string) request()->header(IdempotencyKeyService::HEADER));
             $key = $header === '' ? null : app(IdempotencyKeyService::class)->canonicalKey($header);
@@ -225,7 +229,7 @@ class InstitutaProposeTool extends Tool
             }
             $idempotency = $key === null ? null : new IdempotencyKeyData($key, hash_hmac(
                 'sha256', json_encode([
-                    'lesson', $lesson->fieldsForIdempotency(), $rawText, ...($signal === null ? [] : [$signal->signal->value, $signal->taskReference, ...($signal->session === null ? [] : [$signal->session])]),
+                    'lesson', $lesson->fieldsForIdempotency(), array_values($rawText), ...($signal === null ? [] : [$signal->signal->value, $signal->taskReference, ...($signal->session === null ? [] : [$signal->session])]),
                 ], JSON_THROW_ON_ERROR), (string) config('app.key'),
             ));
 
@@ -254,11 +258,10 @@ class InstitutaProposeTool extends Tool
                 signal: $signal,
             );
         } catch (LessonDraftRateLimitedException $exception) {
-            request()->attributes->set(ContractRateLimitedException::REQUEST_ATTRIBUTE, $exception->retryAfter);
-
-            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+            return McpErrorData::rateLimitedToolResponse(LessonDraftRateLimitedException::REFUSAL, $exception->retryAfter);
         } catch (ContractException $exception) {
-            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+            return (new McpErrorData($exception->errorCode, $exception->errors))
+                ->response($exception->getMessage());
         }
     }
 
