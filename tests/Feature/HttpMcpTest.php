@@ -406,6 +406,46 @@ it('uses the credential product for exact reads without a session', function ():
     }
 });
 
+it('keeps the item lookup plan for a pinned product read of one UUID', function (): void {
+    if (DB::getDriverName() !== 'mysql') {
+        $this->markTestSkipped('The snapshot-first hint is MySQL only.');
+    }
+
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $rule = createExportRule($seed['source'], 'pinned-uuid-read');
+    $section = ItemSection::factory()->for($rule)->create();
+    $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
+    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, [$rule->id]);
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $seed['principal'],
+        name: 'product reader',
+        scopeType: ScopeTypeEnum::Product,
+        scopeId: $seed['product']->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
+        expiresAt: now()->addDay(),
+    );
+    $connection = DB::connection();
+    $connection->enableQueryLog();
+
+    try {
+        mcpHttpCall($key['plain'], 'tools/call', [
+            'name' => 'instituta_read',
+            'arguments' => ['as_of' => $vault->label, 'id' => $rule->id, 'anchor' => $section->anchor],
+        ])->assertOk()->assertJsonPath('result.structuredContent.section.anchor', $section->anchor);
+        $revisionReads = array_values(array_filter(array_column($connection->getQueryLog(), 'query'),
+            static fn (string $sql): bool => str_contains($sql, 'vault_version_items') && str_contains($sql, 'brain_scoped_item_revisions')));
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    // The item_id equality bounds the read, so MySQL starts from the item index and not from every snapshot membership.
+    expect($revisionReads)->not->toBeEmpty()
+        ->and(array_filter($revisionReads, static fn (string $sql): bool => str_contains($sql, 'JOIN_PREFIX(vault_version_items')))->toBe([]);
+});
+
 it('bounds MySQL row reads for product-key references in a published vault', function (): void {
     if (DB::getDriverName() !== 'mysql') {
         $this->markTestSkipped('The row-read budget measures the MySQL plan.');
