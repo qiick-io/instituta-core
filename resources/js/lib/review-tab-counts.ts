@@ -73,6 +73,6 @@ export function resolveReviewTabCount(
     return {
         count: 0,
         isCountPlaceholder: false,
-        isCountSuppressed: false,
+        isCountSuppressed: true,
     };
 }

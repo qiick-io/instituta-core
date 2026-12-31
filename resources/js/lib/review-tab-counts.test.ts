@@ -86,6 +86,16 @@ describe('review tab counts', () => {
         });
     });
 
+    it('suppresses the tab badge when counts are absent and defer is not loading', () => {
+        expect(
+            resolveReviewTabCount('all', undefined, undefined, false, false),
+        ).toEqual({
+            count: 0,
+            isCountPlaceholder: false,
+            isCountSuppressed: true,
+        });
+    });
+
     it('drops placeholders when the deferred prop was rescued', () => {
         expect(
             resolveReviewTabCount('all', undefined, undefined, true, true),
