@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\BackfillItemChangeTypesAction;
 use App\Services\Authorization\BrainPerimeterViewsService;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
@@ -13,6 +14,8 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
+    private const string TYPE_INDEX = 'item_changes_organisation_id_type_id_index';
+
     private const string PUBLISHED_ITEM_CHANGES_VIEW = <<<'SQL'
 CREATE VIEW published_item_changes AS
 SELECT item_changes.* FROM item_changes
@@ -22,41 +25,38 @@ SQL;
 
     public function up(): void
     {
-        Schema::table('item_changes', function (Blueprint $table): void {
-            $table->string('type', 32)->nullable()->after('area');
-            $table->index(['organisation_id', 'type', 'id']);
-        });
+        if (! Schema::hasColumn('item_changes', 'type')) {
+            Schema::table('item_changes', function (Blueprint $table): void {
+                $table->string('type', 32)->nullable()->after('area');
+            });
+        }
 
-        $this->backfillTypes();
+        if (! Schema::hasIndex('item_changes', self::TYPE_INDEX)) {
+            Schema::table('item_changes', function (Blueprint $table): void {
+                $table->index(['organisation_id', 'type', 'id'], self::TYPE_INDEX);
+            });
+        }
+
+        (new BackfillItemChangeTypesAction)->execute();
         $this->refreshPublishedItemChangesView();
     }
 
     public function down(): void
     {
+        if (! Schema::hasColumn('item_changes', 'type')) {
+            return;
+        }
+
         $this->refreshPublishedItemChangesViewBeforeColumnDrop();
 
         Schema::table('item_changes', function (Blueprint $table): void {
-            $table->dropIndex(['organisation_id', 'type', 'id']);
+            if (Schema::hasIndex('item_changes', self::TYPE_INDEX)) {
+                $table->dropIndex(self::TYPE_INDEX);
+            }
             $table->dropColumn('type');
         });
 
         $this->refreshPublishedItemChangesView();
-    }
-
-    private function backfillTypes(): void
-    {
-        DB::statement('UPDATE item_changes SET type = (SELECT type FROM items WHERE items.id = item_changes.item_id) WHERE type IS NULL');
-
-        DB::statement('UPDATE item_changes SET type = (
-            SELECT item_revisions.type FROM item_revisions
-            WHERE item_revisions.id = COALESCE(item_changes.to_revision_id, item_changes.from_revision_id)
-        ) WHERE type IS NULL AND COALESCE(item_changes.to_revision_id, item_changes.from_revision_id) IS NOT NULL');
-
-        DB::statement('UPDATE item_changes SET type = (
-            SELECT item_revisions.type FROM item_revisions
-            WHERE item_revisions.item_id = item_changes.item_id
-            ORDER BY item_revisions.created_at DESC LIMIT 1
-        ) WHERE type IS NULL');
     }
 
     private function refreshPublishedItemChangesView(): void

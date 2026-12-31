@@ -138,7 +138,7 @@ final readonly class PublishNativeProposalAction
 
         $vault = $this->snapshots->publishNativeRevision($source, $revision, $isDelete);
         ItemChange::query()->create([
-            ...Arr::only($item->getAttributes(), ['organisation_id', 'source_id', 'company_id', 'product_id', 'stable_key', 'path', 'title', 'area', 'visibility', 'trust_level', 'status']),
+            ...Arr::only($item->getAttributes(), ['organisation_id', 'source_id', 'company_id', 'product_id', 'stable_key', 'path', 'title', 'type', 'area', 'visibility', 'trust_level', 'status']),
             'item_id' => $item->id,
             'vault_version_id' => $vault->id,
             'from_revision_id' => $base?->id,

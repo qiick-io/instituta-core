@@ -11,13 +11,17 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('agent_lesson_outcomes', function (Blueprint $table): void {
-            $table->string('reason', 200)->nullable();
-        });
+        if (! Schema::hasColumn('agent_lesson_outcomes', 'reason')) {
+            Schema::table('agent_lesson_outcomes', function (Blueprint $table): void {
+                $table->string('reason', 200)->nullable();
+            });
+        }
 
-        Schema::table('agent_lesson_session_outcomes', function (Blueprint $table): void {
-            $table->string('reason', 200)->nullable();
-        });
+        if (! Schema::hasColumn('agent_lesson_session_outcomes', 'reason')) {
+            Schema::table('agent_lesson_session_outcomes', function (Blueprint $table): void {
+                $table->string('reason', 200)->nullable();
+            });
+        }
     }
 
     public function down(): void

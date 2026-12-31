@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\BackfillItemChangeTypesAction;
 use App\Actions\CreateApiKeyAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\ResetLegacySourceSharingAction;
@@ -653,10 +654,7 @@ it('backfills type on a removed tombstone when the item row is gone', function (
     $tombstone = ItemChange::query()->where('stable_key', 'decisions/one-repo')->where('kind', ItemChangeKindEnum::Removed)->orderByDesc('changed_at')->firstOrFail();
     ItemChange::query()->whereKey($tombstone->id)->update(['type' => null]);
 
-    $migration = require database_path('migrations/2026_12_30_221800_add_type_to_item_changes_table.php');
-    $backfill = new ReflectionMethod($migration, 'backfillTypes');
-    $backfill->setAccessible(true);
-    $backfill->invoke($migration);
+    app(BackfillItemChangeTypesAction::class)->execute();
 
     expect($tombstone->fresh()->type)->toBe('decision');
 

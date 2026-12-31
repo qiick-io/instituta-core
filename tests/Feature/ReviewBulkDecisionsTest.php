@@ -209,6 +209,10 @@ it('confirms a set that mixes lessons and ordinary proposals prepared by an agen
     $lesson = AgentLesson::query()->sole();
     expect($lesson->proposal_id)->toBe($approved->id)->and($lesson->approved_by_principal_id)->toBe($this->principal->id)
         ->and($lesson->approval_fingerprint)->not->toBeNull()->and($lesson->approval_reason)->toBe('The check moved to the form.');
+
+    $item = Item::query()->findOrFail($lesson->item_id);
+    $change = ItemChange::query()->where('item_id', $item->id)->orderByDesc('changed_at')->firstOrFail();
+    expect($change->type)->toBe($item->type);
 });
 
 it('leaves an unticked lesson of an agent open instead of rejecting it', function (): void {
