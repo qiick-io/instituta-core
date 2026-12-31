@@ -92,7 +92,7 @@ it('falls back to keyword search on semantic mode while embeddings are off', fun
 it('keeps no-results diagnostics with the semantic fallback notice', function (): void {
     config(['ai.embeddings.enabled' => false]);
 
-    HttpBrainServer::tool(InstitutaSearchTool::class, ['q' => 'zzz-no-match-phrase', 'mode' => 'semantic'])
+    HttpBrainServer::tool(InstitutaSearchTool::class, ['q' => 'zzzqxv', 'mode' => 'semantic'])
         ->assertOk()
         ->assertStructuredContent(function (AssertableJson $json): void {
             $json->where('mode', 'keyword')
