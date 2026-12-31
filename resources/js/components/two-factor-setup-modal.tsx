@@ -250,6 +250,7 @@ type Props = {
     onClose: () => void;
     requiresConfirmation: boolean;
     twoFactorEnabled: boolean;
+    isReplacing: boolean;
     qrCodeSvg: string | null;
     manualSetupKey: string | null;
     clearSetupData: () => void;
@@ -263,6 +264,7 @@ export default function TwoFactorSetupModal({
     onClose,
     requiresConfirmation,
     twoFactorEnabled,
+    isReplacing,
     qrCodeSvg,
     manualSetupKey,
     clearSetupData,
@@ -296,11 +298,19 @@ export default function TwoFactorSetupModal({
         }
 
         return {
-            title: t('settings.security.setupTitle'),
-            description: t('settings.security.setupDescription'),
+            title: t(
+                isReplacing
+                    ? 'settings.security.replaceAuthenticator'
+                    : 'settings.security.setupTitle',
+            ),
+            description: t(
+                isReplacing
+                    ? 'settings.security.replaceAuthenticatorDescription'
+                    : 'settings.security.setupDescription',
+            ),
             buttonText: t('common.continue'),
         };
-    }, [t, twoFactorEnabled, showVerificationStep]);
+    }, [t, twoFactorEnabled, showVerificationStep, isReplacing]);
 
     const handleClose = useCallback(() => {
         setShowVerificationStep(false);

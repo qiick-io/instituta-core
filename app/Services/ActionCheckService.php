@@ -27,7 +27,7 @@ final readonly class ActionCheckService
 
     public const array OUTCOMES = [self::OUTCOME_GUIDANCE_FOUND, self::OUTCOME_NEEDS_PERSON];
 
-    public const string NEXT_STEP_GUIDANCE_FOUND = 'Read these rules and decisions before you act, because they matched by words and permit nothing, and if none of them covers this action, ask a person and report it with instituta_feedback.';
+    public const string NEXT_STEP_GUIDANCE_FOUND = 'Read these rules and decisions before you act. If none covers an action that requires a check, ask a person and report it with instituta_feedback.';
 
     public const string NEXT_STEP_NEEDS_PERSON = 'No readable rule or decision covers this action, so ask a person before you act and report it with instituta_feedback.';
 
@@ -52,8 +52,8 @@ final readonly class ActionCheckService
      * @var list<string>
      */
     private const array GENERIC_ACTION_WORDS = [
-        'branch', 'change', 'code', 'commit', 'describe', 'develop', 'feature', 'file', 'into', 'merge',
-        'open', 'pull', 'push', 'repository', 'request', 'team', 'tool', 'update',
+        'archive', 'branch', 'branches', 'change', 'code', 'commit', 'current', 'describe', 'develop', 'feature', 'file', 'git', 'github',
+        'into', 'merge', 'open', 'pr', 'pull', 'push', 'repository', 'request', 'review', 'team', 'tool', 'update',
     ];
 
     public function __construct(private IndexedContractService $contract, private BrainResolvedService $resolved) {}
@@ -90,17 +90,11 @@ final readonly class ActionCheckService
         );
 
         $strictMatches = array_fill_keys($pack[IndexedContractService::ACTION_CHECK_MATCHES] ?? [], true);
-        $ruleTitles = $pack[IndexedContractService::ACTION_CHECK_RULE_TITLES] ?? [];
-        $distinctiveTerms = SearchQueryData::terms($actionText, additionalStopWords: self::GENERIC_ACTION_WORDS);
-        $actionPhrase = self::normalisePhrase($actionText);
-        $rules = array_values(array_filter(
-            $pack['rules'],
-            fn (array $rule): bool => $this->coversAction($actionPhrase, $distinctiveTerms, (string) $rule['statement'], $ruleTitles[$rule['item']] ?? ''),
-        ));
+        $rules = $pack['rules'];
         $decisions = [];
         foreach ($pack['sections'] as $section) {
             if ($section['authority'] === 'governing' && $section['type'] === 'decision' && isset($strictMatches[$section['item']])
-                && $this->coversAction($actionPhrase, $distinctiveTerms, $section['title'].' '.$section['heading'])
+                && self::coversAction($actionText, $section['title'].' '.$section['heading'], $section['title'])
                 && count($decisions) < self::DECISION_LIMIT) {
                 $decisions[] = [
                     'item' => $section['item'],
@@ -128,17 +122,52 @@ final readonly class ActionCheckService
     }
 
     /**
-     * Generic words need an entire action phrase in the statement or a multi-word rule
-     * title in the action. The latter covers a named action within a longer description.
-     *
-     * @param  list<string>  $distinctiveTerms
+     * Recognize repository policies by subject before comparing the operation in the task
+     * and statement. A workflow mentioned in a policy about another subject is incidental.
      */
-    private function coversAction(string $actionPhrase, array $distinctiveTerms, string $text, string $title = ''): bool
+    public static function hasRepositoryCoverage(string $action, string $text, string $title): bool
     {
-        $titlePhrase = self::normalisePhrase($title);
+        $action = self::normalisePhrase($action);
+        $title = self::normalisePhrase($title);
+        $policy = $title.' '.self::normalisePhrase($text);
 
-        return SearchQueryData::matches($distinctiveTerms, $text, '', '') !== []
-            || ($actionPhrase !== '' && str_contains(' '.self::normalisePhrase($text).' ', ' '.$actionPhrase.' '))
+        if (preg_match('/\barchiv\w*\b/u', $title) === 1 && preg_match('/\barchiv\w*\b/u', $action) === 1) {
+            $archiveTerms = SearchQueryData::terms($action, additionalStopWords: ['archive', 'archiving', 'directory', 'file', 'files', 'folder', 'local']);
+
+            return SearchQueryData::matches($archiveTerms, $title, '', $text) !== [];
+        }
+
+        if (preg_match('/\b(?:git|branch(?:es)?|merg(?:e|ing))\b/u', $title) !== 1) {
+            return false;
+        }
+
+        $isBranchAction = preg_match('/\b(?:creat\w*|cut|start|push\w*|archiv\w*|renam\w*|delet\w*|rewrit\w*)\b(?: \w+){0,6} branch(?:es)?\b/u', $action) === 1;
+        if (preg_match('/\b(?:destruct\w*|force push\w*|rewrit\w*|delet\w*)\b/u', $title) === 1) {
+            return $isBranchAction && preg_match('/\b(?:force push\w*|delet\w*|rewrit\w*|renam\w*)\b/u', $action) === 1;
+        }
+
+        return ($isBranchAction && preg_match('/\b(?:branch protections?|(?:creat\w*|push\w*|archiv\w*|renam\w*|delet\w*) (?:\w+ ){0,3}branch(?:es)?)\b/u', $policy) === 1)
+            || (preg_match('/\b(?:open|create|file|submit|merge|close|update)\b(?: \w+){0,5} (?:pr|pull request)\b/u', $action) === 1
+                && preg_match('/\b(?:pr|pull request)\b/u', $policy) === 1);
+    }
+
+    /**
+     * A compound action can name another governed subject in the statement or title.
+     */
+    public static function coversAction(string $action, string $text, string $title): bool
+    {
+        $actionPhrase = self::normalisePhrase($action);
+        $titlePhrase = self::normalisePhrase($title);
+        $textPhrase = self::normalisePhrase($text);
+        $stopWords = self::GENERIC_ACTION_WORDS;
+        if (preg_match('/\barchiv\w*\b/u', $actionPhrase) === 1) {
+            $stopWords = [...$stopWords, 'archiving', 'directory', 'files', 'folder', 'local'];
+        }
+
+        $distinctiveTerms = SearchQueryData::terms($action, additionalStopWords: $stopWords);
+
+        return SearchQueryData::matches($distinctiveTerms, $title, '', $text) !== []
+            || ($actionPhrase !== '' && str_contains(' '.$textPhrase.' ', ' '.$actionPhrase.' '))
             || (str_contains($titlePhrase, ' ') && str_contains(' '.$actionPhrase.' ', ' '.$titlePhrase.' '));
     }
 

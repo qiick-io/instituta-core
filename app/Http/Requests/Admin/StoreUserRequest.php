@@ -69,17 +69,16 @@ class StoreUserRequest extends FormRequest
     /**
      * @return list<array{id: int, name: string}>
      */
-    public static function assignableRoleOptionsFor(?User $actor): array
+    public static function assignableRoleOptionsFor(?User $actor, bool $isByRoleId = false): array
     {
         if ($actor === null) {
             return [];
         }
 
-        return array_values(Role::query()
-            ->visibleTo($actor)
-            ->whereIn('name', self::assignableRolesFor($actor))
-            ->orderBy('name')
-            ->get(['id', 'name'])
+        $grants = app(RoleGrantService::class);
+        $roles = $isByRoleId ? $grants->grantableRoles($actor) : $grants->grantableNamedRoles($actor);
+
+        return array_values($roles
             ->map(fn (Role $role): array => ['id' => (int) $role->id, 'name' => $role->name])
             ->all());
     }

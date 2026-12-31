@@ -79,12 +79,14 @@ final class InstitutaMcpOAuthServiceProvider extends ServiceProvider
             $this->revokeAfterFactorChange($event->user, RevocationReasonEnum::TwoFactorDisabled);
         });
         Event::listen(TwoFactorAuthenticationEnabled::class, function (TwoFactorAuthenticationEnabled $event): void {
-            if (($event->user->getPrevious()['two_factor_secret'] ?? null) !== null) {
+            if (($event->user->getPrevious()['two_factor_secret'] ?? null) !== null && ! request()->routeIs('identity-confirmation.complete-recovered-totp')) {
                 $this->revokeAfterFactorChange($event->user, RevocationReasonEnum::TwoFactorReset);
             }
         });
         Event::listen(RecoveryCodesGenerated::class, function (RecoveryCodesGenerated $event): void {
-            if ($event->user->two_factor_secret !== null) {
+            // Dedicated account recovery retires these grants after its credential transaction commits.
+            if ($event->user->two_factor_secret !== null
+                && ! request()->routeIs('two-factor.confirm', 'identity-confirmation.complete-recovered-totp', 'identity-confirmation.complete-recovered-passkey')) {
                 $this->revokeAfterFactorChange($event->user, RevocationReasonEnum::TwoFactorReset);
             }
         });

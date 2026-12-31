@@ -201,6 +201,7 @@ jobs:
         run: >-
           vendor/bin/pest
           tests/Browser/CommandPaletteBrowserTest.php
+          tests/Browser/BrowserSessionPrivacyTest.php
           tests/Browser/SetupWizardBrowserTest.php
           tests/Browser/FirstRunFindingsBrowserTest.php
           tests/Browser/GitCredentialTestConnectionBrowserTest.php

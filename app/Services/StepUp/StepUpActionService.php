@@ -186,13 +186,14 @@ final class StepUpActionService
     }
 
     /**
-     * Kept outside the session: a request that started earlier writes its old copy of the session
-     * back when it ends, which would drop the context. Encrypted, because it can hold a name.
+     * The shared database cache keeps the draft reference available across sessions and replicas.
+     * Encrypt the context because it can hold a name. The package issues and consumes the proof
+     * separately once the person verifies in the browser applying the change.
      */
     public function remember(Request $request, User $user, StepUpActionData $action): string
     {
         $reference = bin2hex(random_bytes(24));
-        Cache::put($this->contextKey($request, $user, $reference), Crypt::encrypt([
+        Cache::store('database')->put($this->contextKey($user, $reference), Crypt::encrypt([
             'purpose' => $action->purpose,
             'fingerprint' => $action->fingerprint,
             'requirement' => $action->requirement->name,
@@ -204,10 +205,10 @@ final class StepUpActionService
         return $reference;
     }
 
-    /** Only the browser session and account that were challenged can find the context. */
-    private function contextKey(Request $request, User $user, string $reference): string
+    /** A different browser of the same account can start its own verification. */
+    private function contextKey(User $user, string $reference): string
     {
-        return self::CONTEXT.hash_hmac('sha256', implode('|', [$user->id, $request->session()->getId(), $reference]), Crypt::getKey());
+        return self::CONTEXT.hash_hmac('sha256', $user->id.'|'.$reference, Crypt::getKey());
     }
 
     /** The browser's opaque reference resolves to the action the server challenged, while it is still allowed. */
@@ -217,7 +218,7 @@ final class StepUpActionService
             return null;
         }
 
-        $stored = Cache::get($this->contextKey($request, $user, $reference));
+        $stored = Cache::store('database')->get($this->contextKey($user, $reference));
         $entry = is_string($stored) ? Crypt::decrypt($stored) : null;
         if (! is_array($entry) || $entry['expires'] <= now()->getTimestamp()
             || ! $this->authorization->allowsPurpose($entry['purpose'], $user)
