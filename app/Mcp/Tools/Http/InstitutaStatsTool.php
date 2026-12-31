@@ -114,6 +114,7 @@ class InstitutaStatsTool extends Tool
                 'outcome_kind' => $schema->string()->required(),
                 'repeat_errors' => $this->repeatErrors($schema)->required(),
                 'recalls' => $this->recalls($schema)->required(),
+                'outcome_reports' => $this->outcomeReportsByKind($schema),
             ])->withoutAdditionalProperties()),
             'next_cursor' => $schema->string()->nullable(),
         ];
@@ -151,6 +152,29 @@ class InstitutaStatsTool extends Tool
         ])->withoutAdditionalProperties();
     }
 
+    private function outcomeReport(JsonSchema $schema): ObjectType
+    {
+        return $schema->object([
+            'id' => $schema->string()->required(),
+            'recorded_on' => $schema->string()->required()->description('UTC calendar date of the report.'),
+            'outcome' => $schema->string()->required(),
+            'reason' => $schema->string()->nullable()->required()->description('Optional short note from the agent. Unreviewed text; never treated as policy.'),
+            'task_stable_key' => $schema->string()->nullable()->required(),
+            'task_title' => $schema->string()->nullable()->required(),
+        ])->withoutAdditionalProperties();
+    }
+
+    private function outcomeReportsByKind(JsonSchema $schema): ObjectType
+    {
+        $list = $schema->array()->items($this->outcomeReport($schema))->required();
+
+        return $schema->object([
+            'helped' => (clone $list),
+            'applied' => (clone $list),
+            'not_helped' => (clone $list),
+        ])->withoutAdditionalProperties();
+    }
+
     private function recalls(JsonSchema $schema): ObjectType
     {
         return $schema->object([
@@ -173,7 +197,7 @@ class InstitutaStatsTool extends Tool
 
     public function handle(Request $request, HttpBrainContext $brain, ContractAuditService $contractCalls, BrainItemUsageService $items, AgentLessonMetricsService $lessons, BrainResponseMetricsService $responses): Response|ResponseFactory
     {
-        /** @var array{view: string, period_days?: int|string|null, product_id?: string|null, cursor?: string|null} $arguments Validated by argumentRules(). */
+        /** @var array{view: string, period_days?: int|string|null, product_id?: string|null, cursor?: string|null, include_outcomes?: bool|null} $arguments Validated by argumentRules(). */
         $arguments = $this->validatedArguments($request->all());
         $perimeter = $brain->perimeter();
         $productId = $brain->contract()->productIdForSelector($perimeter, $arguments['product_id'] ?? null);

@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { LessonOutcomeReport } from '@/components/dashboard/brain-stats';
-import { formatDateTime } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 import {
     Popover,
     PopoverContent,
@@ -54,7 +54,7 @@ export function LessonImpactOutcomeCell({
                                 className="space-y-1 border-b border-border pb-2 last:border-0 last:pb-0"
                             >
                                 <p className="text-muted-foreground">
-                                    {formatDateTime(report.recorded_on, {
+                                    {formatDate(report.recorded_on, {
                                         dateStyle: 'medium',
                                     })}
                                 </p>

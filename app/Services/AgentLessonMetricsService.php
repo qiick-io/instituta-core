@@ -417,22 +417,27 @@ final readonly class AgentLessonMetricsService
             $taskId = $row->task_item_id ?? null;
             $task = $taskId !== null ? ($taskLabels[(string) $taskId] ?? null) : null;
             $reason = $row->reason ?? null;
+            $visibleReason = is_string($reason) && $reason !== '' ? trim($this->scan->visible($reason)) : null;
 
             return [
                 'id' => self::outcomeReportId($lessonId, $row),
                 'recorded_on' => (string) $row->recorded_on,
                 'outcome' => (string) $row->outcome,
-                'reason' => is_string($reason) && $reason !== '' ? $reason : null,
+                'reason' => $visibleReason !== '' ? $visibleReason : null,
                 'task_stable_key' => $task['stable_key'] ?? null,
                 'task_title' => $task['title'] ?? null,
             ];
         };
-        $take = static fn (string ...$kinds): array => $delivered
-            ->filter(static fn (\stdClass $row): bool => in_array((string) $row->outcome, $kinds, true))
-            ->take(self::RECENT_OUTCOME_REPORTS_PER_KIND)
-            ->map($map)
-            ->values()
-            ->all();
+        $take = function (string ...$kinds) use ($delivered, $map): array {
+            $reports = $delivered
+                ->filter(static fn (\stdClass $row): bool => in_array((string) $row->outcome, $kinds, true))
+                ->take(self::RECENT_OUTCOME_REPORTS_PER_KIND)
+                ->map($map)
+                ->values()
+                ->all();
+
+            return array_values($reports);
+        };
 
         return [
             'helped' => $take(AgentLessonOutcomeEnum::Helped->value),
@@ -463,9 +468,9 @@ final readonly class AgentLessonMetricsService
     private function taskLabels(PerimeterData $perimeter, Collection $outcomes, string $from, string $to): array
     {
         $isInside = static fn (mixed $day): bool => (string) $day >= $from && (string) $day <= $to;
-        $itemIds = $outcomes
+        $itemIds = array_values($outcomes
             ->filter(static fn (\stdClass $row): bool => $isInside($row->recorded_on) && in_array($row->delivery, self::DELIVERED, true))
-            ->pluck('task_item_id')->filter()->map(static fn (mixed $id): string => (string) $id)->unique()->values()->all();
+            ->pluck('task_item_id')->filter()->map(static fn (mixed $id): string => (string) $id)->unique()->values()->all());
         if ($itemIds === []) {
             return [];
         }

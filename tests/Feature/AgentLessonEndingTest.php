@@ -1602,6 +1602,43 @@ it('refuses an inline credential in a lesson outcome reason', function (): void 
     ]])->assertSee('[invalid_change]', false);
 });
 
+it('refuses a lesson outcome reason that is not a string or is too long', function (mixed $reason): void {
+    $lesson = endingLesson();
+    $session = endingMcp('instituta_context', RETURN_TASK)->json('result.structuredContent.session');
+    endingMcp('instituta_feedback', ['kind' => 'lesson_outcome', 'lesson' => [
+        'lesson_id' => $lesson->id, 'outcome' => 'helped', 'session' => $session, 'was_delivered_first' => true,
+        'reason' => $reason,
+    ]])->assertSee('[validation_failed]', false);
+})->with([
+    'non-string' => [123],
+    'too long' => [str_repeat('a', 201)],
+]);
+
+it('returns at most ten recent outcome reports per kind', function (): void {
+    $lesson = endingLesson();
+    foreach (range(1, 11) as $position) {
+        $task = endingTask("limit-{$position}");
+        $session = endingMcp('instituta_context', RETURN_TASK)
+            ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)
+            ->json('result.structuredContent.session');
+        endingMcp('instituta_feedback', ['kind' => 'lesson_outcome', 'lesson' => [
+            'lesson_id' => $lesson->id, 'outcome' => 'helped', 'session' => $session,
+            'occurrence_ref' => $task, 'was_delivered_first' => true,
+            'reason' => "Report {$position}",
+        ]])->assertJsonPath('result.structuredContent.status', 'recorded');
+        DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)->where('task_item_id', $task)
+            ->update([
+                'recorded_on' => now('UTC')->subDays(11 - $position)->toDateString(),
+                'delivery' => AgentLessonDeliveryStateEnum::Before->value,
+            ]);
+    }
+
+    $helped = endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14, 'include_outcomes' => true])
+        ->json('result.structuredContent.lessons.0.outcome_reports.helped');
+    expect($helped)->toHaveCount(10)
+        ->and(collect($helped)->pluck('reason'))->not->toContain('Report 1');
+});
+
 it('keeps the native step for a readable lesson when the key has no Git source and an area limit', function (): void {
     [$lesson] = readyLesson();
     // Every area the lesson and its cases use: the lesson stays readable, but the area limit excludes the lesson folder.
