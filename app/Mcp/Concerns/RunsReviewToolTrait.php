@@ -78,7 +78,8 @@ trait RunsReviewToolTrait
         } catch (ContractRateLimitedException $exception) {
             $outcome = $exception->errorCode->value;
 
-            return McpErrorData::rateLimitedToolResponse($exception->refusal, $exception->retryAfter);
+            // Review and admin tools refuse inside a 200 JSON-RPC result, unlike feedback and propose.
+            return (new McpErrorData($exception->errorCode, retryAfterSeconds: $exception->retryAfter))->response($exception->refusal);
         } catch (ContractException $exception) {
             $outcome = $exception->errorCode->value;
 

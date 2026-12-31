@@ -30,7 +30,8 @@ final readonly class McpErrorData
         $detail = $message;
         if ($this->errors !== []) {
             $fields = implode(', ', array_keys($this->errors));
-            $detail = 'field '.$fields.': '.$message;
+            // Some messages already start with their field name; name it once.
+            $detail = 'field '.$fields.': '.(str_starts_with($message, $fields.': ') ? substr($message, strlen($fields) + 2) : $message);
         }
 
         $text = '['.$this->code->value.'] '.$detail;
