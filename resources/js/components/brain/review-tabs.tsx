@@ -33,16 +33,16 @@ export function ReviewTabs({ view }: { view: ReviewKind }) {
             activationMode="manual"
             className="overflow-x-auto border-b px-4"
         >
+            {isLoadingTabCounts ? (
+                <span role="status" className="sr-only">
+                    {t('review.tabs.loadingCounts')}
+                </span>
+            ) : null}
             <TabsList
                 data-review-tabs
                 variant="line"
                 aria-label={t('review.tabs.label')}
             >
-                {isLoadingTabCounts ? (
-                    <span className="sr-only">
-                        {t('review.tabs.loadingCounts')}
-                    </span>
-                ) : null}
                 {views.map((tab) => (
                     <TabsTrigger
                         key={tab.value}
@@ -74,6 +74,7 @@ export function ReviewTabs({ view }: { view: ReviewKind }) {
                             <ReviewTabCountBadge
                                 count={tab.count}
                                 isCountPlaceholder={tab.isCountPlaceholder}
+                                isCountSuppressed={tab.isCountSuppressed}
                             />
                         </Link>
                     </TabsTrigger>

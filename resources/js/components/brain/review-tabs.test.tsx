@@ -25,6 +25,7 @@ type TabView = {
     label: string;
     count: number;
     isCountPlaceholder: boolean;
+    isCountSuppressed: boolean;
 };
 
 let tabViews: TabView[] = [];
@@ -54,6 +55,7 @@ describe('ReviewTabs', () => {
                 label: 'review.tabs.all',
                 count: 0,
                 isCountPlaceholder: true,
+                isCountSuppressed: false,
             },
             {
                 value: 'proposal',
@@ -62,6 +64,7 @@ describe('ReviewTabs', () => {
                 label: 'review.tabs.proposals',
                 count: 0,
                 isCountPlaceholder: true,
+                isCountSuppressed: false,
             },
             {
                 value: 'lesson',
@@ -70,6 +73,7 @@ describe('ReviewTabs', () => {
                 label: 'review.tabs.lessons',
                 count: 0,
                 isCountPlaceholder: true,
+                isCountSuppressed: false,
             },
             {
                 value: 'gap',
@@ -78,12 +82,15 @@ describe('ReviewTabs', () => {
                 label: 'review.tabs.gaps',
                 count: 0,
                 isCountPlaceholder: true,
+                isCountSuppressed: false,
             },
         ];
 
         const pendingMarkup = renderReviewTabs();
         expect(badgeCount(pendingMarkup)).toBe(4);
         expect(pendingMarkup).toContain('review-tab-count-badge-skeleton');
+        expect(pendingMarkup).toContain('role="status"');
+        expect(pendingMarkup).toContain('review.tabs.loadingCounts');
 
         tabViews = tabViews.map((tab) => ({
             ...tab,
@@ -95,5 +102,23 @@ describe('ReviewTabs', () => {
         expect(badgeCount(resolvedMarkup)).toBe(4);
         expect(pendingMarkup).toContain('min-w-5');
         expect(resolvedMarkup).toContain('min-w-5');
+    });
+
+    it('renders a zero count in the tab badge when counts are resolved', () => {
+        tabViews = [
+            {
+                value: 'gap',
+                href: '/review/proposals?kind=gap',
+                icon: () => null,
+                label: 'review.tabs.gaps',
+                count: 0,
+                isCountPlaceholder: false,
+                isCountSuppressed: false,
+            },
+        ];
+
+        const markup = renderReviewTabs();
+        expect(markup).toContain('data-test="review-tab-count-badge"');
+        expect(markup).toContain('>0<');
     });
 });

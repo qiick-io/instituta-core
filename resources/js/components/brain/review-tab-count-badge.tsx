@@ -9,16 +9,22 @@ import { cn } from '@/lib/utils';
 type ReviewTabCountBadgeProps = {
     count: number;
     isCountPlaceholder: boolean;
+    isCountSuppressed: boolean;
 };
 
 /**
- * Count pill on a review view tab. Always reserves badge width so deferred
- * Inertia counts do not shift the tab row when they arrive.
+ * Count pill on a review view tab. Skeleton reserves two-digit width while
+ * deferred counts load; resolved badges grow naturally for longer totals.
  */
 export function ReviewTabCountBadge({
     count,
     isCountPlaceholder,
+    isCountSuppressed,
 }: ReviewTabCountBadgeProps) {
+    if (isCountSuppressed) {
+        return null;
+    }
+
     if (isCountPlaceholder) {
         return (
             <CountBadgeSkeleton
@@ -28,24 +34,13 @@ export function ReviewTabCountBadge({
         );
     }
 
-    if (count <= 0) {
-        return null;
-    }
-
     return (
         <Badge
             data-test="review-tab-count-badge"
             variant="secondary"
             className={cn(countBadgeShellClassName.secondary)}
         >
-            <span className="relative inline-flex min-w-[2ch] justify-center">
-                <span className="invisible select-none" aria-hidden>
-                    99
-                </span>
-                <span className="absolute inset-0 flex items-center justify-center">
-                    {formatNumber(count)}
-                </span>
-            </span>
+            {formatNumber(count)}
         </Badge>
     );
 }

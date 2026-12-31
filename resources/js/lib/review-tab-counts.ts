@@ -29,6 +29,8 @@ export type ReviewTabCountDisplay = {
     count: number;
     /** True when no resolved or held counts exist yet (skeleton badge only). */
     isCountPlaceholder: boolean;
+    /** True when the deferred prop was rescued and tab badges must stay hidden. */
+    isCountSuppressed: boolean;
 };
 
 /**
@@ -43,7 +45,11 @@ export function resolveReviewTabCount(
     isReviewCountPlaceholder: boolean,
 ): ReviewTabCountDisplay {
     if (isReviewRescued) {
-        return { count: 0, isCountPlaceholder: false };
+        return {
+            count: 0,
+            isCountPlaceholder: false,
+            isCountSuppressed: true,
+        };
     }
 
     const effectiveReview = deferredReview ?? heldReview;
@@ -52,12 +58,21 @@ export function resolveReviewTabCount(
         return {
             count: reviewCountForKind(kind, effectiveReview),
             isCountPlaceholder: false,
+            isCountSuppressed: false,
         };
     }
 
     if (isReviewCountPlaceholder) {
-        return { count: 0, isCountPlaceholder: true };
+        return {
+            count: 0,
+            isCountPlaceholder: true,
+            isCountSuppressed: false,
+        };
     }
 
-    return { count: 0, isCountPlaceholder: false };
+    return {
+        count: 0,
+        isCountPlaceholder: false,
+        isCountSuppressed: false,
+    };
 }

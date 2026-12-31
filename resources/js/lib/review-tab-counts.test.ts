@@ -34,6 +34,7 @@ describe('review tab counts', () => {
         ).toEqual({
             count: 3,
             isCountPlaceholder: false,
+            isCountSuppressed: false,
         });
     });
 
@@ -49,6 +50,23 @@ describe('review tab counts', () => {
         ).toEqual({
             count: 3,
             isCountPlaceholder: false,
+            isCountSuppressed: false,
+        });
+    });
+
+    it('keeps a resolved zero visible in the tab badge', () => {
+        expect(
+            resolveReviewTabCount(
+                'gap',
+                { open_proposals: 1, open_lessons: 1, open_gaps: 0 },
+                undefined,
+                false,
+                false,
+            ),
+        ).toEqual({
+            count: 0,
+            isCountPlaceholder: false,
+            isCountSuppressed: false,
         });
     });
 
@@ -64,6 +82,7 @@ describe('review tab counts', () => {
         ).toEqual({
             count: 0,
             isCountPlaceholder: true,
+            isCountSuppressed: false,
         });
     });
 
@@ -73,6 +92,7 @@ describe('review tab counts', () => {
         ).toEqual({
             count: 0,
             isCountPlaceholder: false,
+            isCountSuppressed: true,
         });
     });
 });
