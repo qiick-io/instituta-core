@@ -140,6 +140,8 @@ final class IndexedContractService
 
     private const string LOW_RELEVANCE = 'Low relevance. Each result matches at most one query word.';
 
+    private const string SEMANTIC_FALLBACK_MESSAGE = 'Embeddings are disabled on this install; search used keyword mode.';
+
     /** Keep compact supporting clauses before applying the relevance cutoff. */
     private const int CONTEXT_MIN_SECTION_TOKENS = 250;
 
@@ -352,12 +354,22 @@ final class IndexedContractService
                 isLowRelevance: $this->isLowRelevance($modeUsed, $results),
             ));
 
+            $messages = [];
+            if ($mode === HybridSearchService::MODE_SEMANTIC && ! HybridSearchService::isSemanticAvailable()) {
+                $messages[] = self::SEMANTIC_FALLBACK_MESSAGE;
+            }
+            $diagnostic = $this->searchMessage($modeUsed, $results);
+            if ($diagnostic !== []) {
+                $messages[] = $diagnostic['message'];
+            }
+            $message = $messages === [] ? [] : ['message' => implode(' ', $messages)];
+
             return [
                 'mode' => $modeUsed,
                 'product_id' => $productId,
                 'area' => $area,
                 'results' => $this->publicSearchHits($results),
-                ...$this->searchMessage($modeUsed, $results),
+                ...$message,
                 ...$this->freezeMeta($read->freeze),
             ];
         }, $embeddingTimeoutSeconds);
@@ -2328,10 +2340,11 @@ final class IndexedContractService
     /**
      * @return array<string, mixed>|null
      */
-    public function outline(PerimeterData $perimeter, ?ApiKey $apiKey, string $id, ?VaultVersion $snapshot = null): ?array
+    public function outline(PerimeterData $perimeter, ?ApiKey $apiKey, string $id, ?VaultVersion $snapshot = null, ?Product $policyProduct = null): ?array
     {
-        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id): ?array {
-            $item = $this->findItem($perimeter, $id, $read);
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $policyProduct): ?array {
+            $authorizedCandidates = $policyProduct !== null && Str::isUuid($id) ? $this->exactReadCandidates($perimeter, $read) : null;
+            $item = $this->findItem($perimeter, $id, $read, authorizedCandidates: $authorizedCandidates, knownProduct: $policyProduct);
             if ($item === null) {
                 $this->audit->recordRead('instituta_outline', $perimeter, $apiKey, [], usage: new BrainCallUsageData(null));
 
