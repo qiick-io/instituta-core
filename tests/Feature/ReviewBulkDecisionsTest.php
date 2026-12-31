@@ -32,9 +32,11 @@ use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -537,6 +539,8 @@ it('records 100 lesson decisions within the request budget and queues their appl
     $this->get(route('review.decisions.show', $setId))->assertInertia(fn (Assert $page) => $page->where('decisionSet.state', 'queued')->where('decisionSet.processed_count', 0)->where('decisionSet.entries_count', 100));
     app()->instance('request', Request::create('/'));
     auth()->forgetGuards();
+    // Full chunks: a slow runner must not reach the chunk's lock window.
+    $this->freezeTime();
     for ($chunk = 0; $chunk < 10; $chunk++) {
         (new ProcessReviewDecisionsJob($setId))->handle(app(ConfirmReviewDecisionsAction::class));
     }
@@ -754,6 +758,8 @@ it('continues after a lost connection from the committed results, also beside th
 });
 
 it('publishes the approvals of one chunk in one vault version and keeps each change', function (): void {
+    // A slow runner must not reach the chunk's lock window.
+    $this->freezeTime();
     $chunk = ConfirmReviewDecisionsAction::CHUNK_SIZE;
     $lessons = bulkLessonDrafts($chunk + 2);
     selectRows('approve', $lessons)->assertSessionHasNoErrors();
@@ -783,6 +789,45 @@ it('publishes the approvals of one chunk in one vault version and keeps each cha
         ->and(DB::table('vault_version_items')->where('vault_version_id', $first->id)->orderBy('item_id')->get()->all())->toEqual($firstMembers);
 });
 
+it('commits a chunk before the MCP lock wait runs out and applies the rest in the next chunk', function (): void {
+    $this->freezeTime();
+    $lessons = bulkLessonDrafts(3);
+    selectRows('approve', $lessons)->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id, array_fill_keys(array_column($lessons, 'id'), [false]))->assertSessionHasNoErrors();
+    $hasSlowEntry = false;
+    ReviewDecisionEntry::saving(function (ReviewDecisionEntry $entry) use (&$hasSlowEntry): void {
+        // The first entry of the chunk alone uses up the time the organisation row may stay locked.
+        if ($entry->result !== null && ! $hasSlowEntry) {
+            $hasSlowEntry = true;
+            $this->travel(2)->seconds();
+        }
+    });
+    // A worker that dies right after the chunk commits must not leave the untouched entries charged.
+    $attemptsAtCommit = null;
+    $outerLevel = DB::transactionLevel();
+    Event::listen(TransactionCommitted::class, function (TransactionCommitted $committed) use ($set, $outerLevel, &$hasSlowEntry, &$attemptsAtCommit): void {
+        if ($hasSlowEntry && $attemptsAtCommit === null && $committed->connection->transactionLevel() === $outerLevel) {
+            $attemptsAtCommit = $set->entries()->whereNull('result')->pluck('processing_attempts')->all();
+        }
+    });
+    $confirm = app(ConfirmReviewDecisionsAction::class);
+
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+
+    // The entries the chunk did not reach got their attempts back in its commit and wait for the next delivery.
+    expect($set->entries()->where('result', ReviewEntryResultEnum::Applied)->count())->toBe(1)
+        ->and($attemptsAtCommit)->toBe([0, 0])
+        ->and($set->entries()->whereNull('result')->pluck('processing_attempts')->all())->toBe([0, 0]);
+    Queue::assertPushed(ProcessReviewDecisionsJob::class, 1);
+
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and($set->entries()->pluck('result')->unique()->all())->toBe([ReviewEntryResultEnum::Applied]);
+});
+
 it('lets a later entry of a chunk read what an earlier entry published', function (): void {
     [$earlier, $later] = bulkLessonDrafts(2);
     selectRows('approve', [$earlier, $later])->assertSessionHasNoErrors();
@@ -807,6 +852,8 @@ it('lets a later entry of a chunk read what an earlier entry published', functio
 });
 
 it('locks only the credentials of the entries in the chunk it applies', function (): void {
+    // Full chunks: a slow runner must not reach the chunk's lock window.
+    $this->freezeTime();
     $chunk = ConfirmReviewDecisionsAction::CHUNK_SIZE;
     $lessons = bulkLessonDrafts($chunk + 1);
     bulkKey();
@@ -887,6 +934,8 @@ it('surfaces and finishes an abandoned set through the scheduler', function (): 
 });
 
 it('skips a proposal that changes between queued chunks and continues with the next entry', function (): void {
+    // Full chunks: a slow runner must not reach the chunk's lock window.
+    $this->freezeTime();
     $chunk = ConfirmReviewDecisionsAction::CHUNK_SIZE;
     $drafts = bulkLessonDrafts($chunk + 2);
     selectRows('reject', $drafts)->assertSessionHasNoErrors();

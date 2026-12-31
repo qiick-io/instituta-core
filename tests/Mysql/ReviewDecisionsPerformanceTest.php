@@ -131,6 +131,8 @@ it('reads and confirms reviews within budget beside fifty thousand open proposal
     app()->instance('request', Request::create('/'));
     auth()->forgetGuards();
     $action = app(ConfirmReviewDecisionsAction::class);
+    // The budget is for a full chunk, so its lock window must not end it early.
+    $this->freezeTime();
     foreach (array_chunk($entryIds, ConfirmReviewDecisionsAction::CHUNK_SIZE) as $entries) {
         $worker = reviewCost(fn () => (new ProcessReviewDecisionsJob($setId))->handle($action), 1);
         expect($worker['seconds'])->toBeLessThan(REVIEW_WORKER_BUDGET_SECONDS)

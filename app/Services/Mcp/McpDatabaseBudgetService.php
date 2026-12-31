@@ -24,7 +24,7 @@ final class McpDatabaseBudgetService
 
     private const int STATEMENT_LIMIT_MILLISECONDS = 8000;
 
-    private const int MYSQL_LOCK_LIMIT_SECONDS = 2;
+    public const int MYSQL_LOCK_LIMIT_SECONDS = 2;
 
     // Reserve time to start the audit and quota statements after the last optional query.
     private const int OPTIONAL_AUDIT_RESERVE_NANOSECONDS = 3_000_000_000;

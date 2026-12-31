@@ -38,6 +38,7 @@ use App\Services\CredentialLockService;
 use App\Services\LessonReviewScopeService;
 use App\Services\Mcp\McpActingCredentialService;
 use App\Services\Mcp\McpAdminAccessService;
+use App\Services\Mcp\McpDatabaseBudgetService;
 use App\Services\Mcp\McpGapReviewService;
 use App\Services\Mcp\McpProposalReviewService;
 use App\Services\Mcp\McpReviewAccessService;
@@ -66,6 +67,12 @@ final readonly class ConfirmReviewDecisionsAction
 {
     // A 76-lesson set publishes four vault versions, each with one membership copy.
     public const int CHUNK_SIZE = 20;
+
+    /**
+     * A chunk holds the organisation row, which every MCP audit, session and lesson delivery references by
+     * foreign key. Commit before MCP's lock wait runs out and continue with the rest in the next chunk.
+     */
+    private const int CHUNK_LOCK_MILLISECONDS = McpDatabaseBudgetService::MYSQL_LOCK_LIMIT_SECONDS * 500;
 
     private const int MAX_ENTRY_ATTEMPTS = 3;
 
@@ -300,7 +307,17 @@ final readonly class ConfirmReviewDecisionsAction
             $proposalIds = array_values(array_filter(array_map(static fn (array $reservation): ?string => $reservation[0]->proposal_id, $reserved)));
             $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person, array $keys) use ($reserved): void {
                 PublishVaultSnapshotAction::batch(function () use ($locked, $person, $keys, $reserved): void {
-                    foreach ($reserved as [$entry, $attempt]) {
+                    // shortcut: one slow entry can still hold the lock past the MCP wait, split the entry's work if that shows in production.
+                    $deadline = now()->addMilliseconds(self::CHUNK_LOCK_MILLISECONDS);
+                    $isFirst = true;
+                    foreach ($reserved as $entryId => [$entry, $attempt]) {
+                        if (! $isFirst && now()->gte($deadline)) {
+                            // Left for the next chunk: the claim is returned in this commit, so a crash cannot charge an untouched entry.
+                            $this->returnInterruptedAttempt($entryId, $attempt);
+
+                            continue;
+                        }
+                        $isFirst = false;
                         $current = $locked->entries()->whereNull('result')->lockForUpdate()->find($entry->id);
                         if ($current?->processing_attempts === $attempt) {
                             $this->processEntry($locked, $person, $keys, $current);
