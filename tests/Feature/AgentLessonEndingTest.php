@@ -50,18 +50,22 @@ use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
+use PDOException;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
+use stdClass;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
 use Tests\Support\McpOutputSchemaAssertions;
@@ -1649,4 +1653,43 @@ it('keeps the native step for a readable lesson when the key has no Git source a
     $brief = endingReviews(['rule_brief_for' => $lesson->proposal_id], $key)['rule_brief'];
 
     expect($brief['targets'])->toHaveCount(1)->and($brief['targets'][0]['kind'])->toBe('native');
+});
+
+it('reports a matched lesson as unavailable when the session cannot be stored, and delivers it on a fresh call', function (): void {
+    $lesson = endingLesson();
+    Exceptions::fake();
+    $isSessionFailing = true;
+    $connection = DB::connection();
+    $prefix = 'insert into '.$connection->getQueryGrammar()->wrapTable('agent_sessions').' ';
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($prefix, &$isSessionFailing): void {
+        if ($isSessionFailing && str_starts_with($query, $prefix)) {
+            throw new QueryException('mysql', $query, $bindings, new PDOException('Session write failed.'));
+        }
+    });
+    $schemas = McpOutputSchemaAssertions::fromDiscovery(test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list', 'params' => []], [
+        'Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.$this->plain,
+    ]));
+
+    $unstored = endingMcp('instituta_context', RETURN_TASK);
+    $schemas->assertOutput('instituta_context', $unstored);
+    expect($unstored->json('result.structuredContent'))->not->toHaveKey('session')
+        ->and($unstored->json('result.structuredContent.lessons'))->toBe([])
+        ->and($unstored->json('result.structuredContent.lessons_reason'))->toBe('unavailable');
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+
+    // Clients learn the fallback from the server instructions and the advertised lessons_reason.
+    $initialize = test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize', 'params' => [
+        'protocolVersion' => '2025-11-25', 'capabilities' => new stdClass, 'clientInfo' => ['name' => 'test', 'version' => '1'],
+    ]], ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.$this->plain]);
+    expect($initialize->json('result.instructions'))->toContain('When an answer has no session, call again with q and no session.');
+    $tools = collect(test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list', 'params' => []], [
+        'Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.$this->plain,
+    ])->json('result.tools'))->keyBy('name');
+    expect($tools['instituta_context']['outputSchema']['properties']['lessons_reason']['description'])
+        ->toContain('or call again with q when the answer has no session');
+
+    $isSessionFailing = false;
+    $fresh = endingMcp('instituta_context', RETURN_TASK)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    $schemas->assertOutput('instituta_context', $fresh);
+    $this->assertDatabaseCount('agent_lesson_deliveries', 1);
 });
