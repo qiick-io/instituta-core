@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
+use Qiick\Audit\Console\Commands\VerifyActivityChainCommand;
 use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -355,7 +356,7 @@ class UpgradeCommand extends Command
         return $this->reportAuditVerification($result->exitCode() ?? self::FAILURE, $result->output());
     }
 
-    /** Success when the chains verify, or when the only findings are gaps awaiting review, whose step it prints. */
+    /** Success when the chains verify, or when the only findings are gaps or initialisations awaiting review, whose steps it prints. */
     private function reportAuditVerification(int $exitCode, string $output): int
     {
         $report = json_decode(trim($output), true);
@@ -376,9 +377,19 @@ class UpgradeCommand extends Command
             return self::FAILURE;
         }
 
+        $pendingInitialisations = $this->pendingInitialisations($report['initialisations'] ?? []);
+
         // audit:verify ends with 1 for findings; any other status after reviews means it did not finish normally.
         if ($report['reviews'] !== [] && $exitCode === self::FAILURE) {
             $this->printAuditReviewStep($report['reviews']);
+            $this->printInitialisationReviewStep($pendingInitialisations);
+
+            return self::SUCCESS;
+        }
+
+        // The chains verify, and only initialisations of the evidence or of a late first seal await a review.
+        if ($report['reviews'] === [] && $pendingInitialisations !== [] && $exitCode === VerifyActivityChainCommand::PENDING_INITIALISATION) {
+            $this->printInitialisationReviewStep($pendingInitialisations);
 
             return self::SUCCESS;
         }
@@ -441,6 +452,43 @@ class UpgradeCommand extends Command
             $this->line("  Audit::acknowledgeHistoricalGaps({$organisationId}, [".implode(', ', array_column($gaps, 'first_position'))."], '', \$reviewer);");
         }
         $this->line('Afterwards run php artisan audit:verify --json, which must pass. Until then the purge skips these chains. See docs/upgrade.md.');
+    }
+
+    /**
+     * @param  mixed  $initialisations  the `initialisations` of `audit:verify --json`, keyed by chain
+     * @return list<array{organisation_id: ?string, sequence: int, created_at: string}>
+     */
+    private function pendingInitialisations(mixed $initialisations): array
+    {
+        $pending = [];
+        foreach (is_array($initialisations) ? $initialisations : [] as $records) {
+            foreach ((array) $records as $record) {
+                if (is_array($record) && ($record['is_acknowledged'] ?? true) === false && is_int($record['sequence'] ?? null)) {
+                    $pending[] = ['organisation_id' => is_string($record['organisation_id'] ?? null) ? $record['organisation_id'] : null, 'sequence' => $record['sequence'], 'created_at' => (string) ($record['created_at'] ?? '')];
+                }
+            }
+        }
+
+        return $pending;
+    }
+
+    /** @param  list<array{organisation_id: ?string, sequence: int, created_at: string}>  $initialisations */
+    private function printInitialisationReviewStep(array $initialisations): void
+    {
+        if ($initialisations === []) {
+            return;
+        }
+
+        $this->warn('Upgrade complete, with one manual step: these audit chain initialisations await review.');
+        foreach ($initialisations as $record) {
+            $this->line('  chain '.($record['organisation_id'] ?? 'instance').": initialisation {$record['sequence']} recorded {$record['created_at']}");
+        }
+        $this->line('Compare each chain with the protected backups or exports from before the upgrade. Acknowledge only records dated at this deploy; treat any other as an incident. Then record each review from trusted maintenance code. $reviewer is the stored user who did the review. Write the reason between the quotes: the package refuses an empty one.');
+        foreach ($initialisations as $record) {
+            $organisationId = $record['organisation_id'] === null ? 'null' : var_export($record['organisation_id'], true);
+            $this->line("  Audit::acknowledgeChainInitialisation({$organisationId}, {$record['sequence']}, '', \$reviewer);");
+        }
+        $this->line('Until then php artisan audit:verify exits 2 and the purge skips these chains. See docs/upgrade.md.');
     }
 
     private function checkOutbound(): int

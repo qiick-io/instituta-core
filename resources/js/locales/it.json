@@ -2301,7 +2301,11 @@
                 "moved": "Notifiche push trasferite a un altro account",
                 "registered": "Dispositivo registrato per le notifiche push"
             },
-            "historical-gaps-acknowledged": "Lacune storiche del registro attività verificate"
+            "historical-gaps-acknowledged": "Lacune storiche del registro attività verificate",
+            "chain-evidence-initialised": "Prove della catena del registro attività inizializzate",
+            "chain-initialisation-acknowledged": "Inizializzazione della catena del registro attività verificata",
+            "historical-break-acknowledged": "Interruzione storica del registro attività verificata",
+            "instance-super-admin-bootstrap": "Primo amministratore dell'istanza configurato"
         },
         "logs": {
             "default": "Applicazione",

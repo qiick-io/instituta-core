@@ -80,9 +80,9 @@ function ranAuditVerify(): callable
 }
 
 /** What `audit:verify --json` prints. */
-function verifyReport(array $breaks = [], array $reviews = []): string
+function verifyReport(array $breaks = [], array $reviews = [], array $initialisations = []): string
 {
-    return json_encode(['verified' => 2, 'gaps' => 0, 'historical_gaps' => count($reviews), 'breaks' => (object) $breaks, 'reviews' => (object) $reviews, 'warnings' => []], JSON_THROW_ON_ERROR);
+    return json_encode(['verified' => 2, 'gaps' => 0, 'historical_gaps' => count($reviews), 'breaks' => (object) $breaks, 'reviews' => (object) $reviews, 'initialisations' => (object) $initialisations, 'starts' => (object) [], 'warnings' => []], JSON_THROW_ON_ERROR);
 }
 
 /**
@@ -176,6 +176,27 @@ it('prints the review step of a fresh audit:verify after the fresh worker', func
         ->assertSuccessful();
 
     Process::assertRan(fn (PendingProcess $process): bool => ranAuditVerify()($process) && $process->timeout >= 600);
+});
+
+it('prints the acknowledgement step of chain initialisations awaiting review', function (): void {
+    $initialisations = [
+        'instance' => [['organisation_id' => null, 'sequence' => 4, 'created_at' => '2026-12-31 10:00:00', 'is_acknowledged' => false]],
+        'org' => [['organisation_id' => '01a2a20e-bab3-7f68-8bb0-7e7c724b43b2', 'sequence' => 2, 'created_at' => '2026-12-31 10:00:00', 'is_acknowledged' => true]],
+    ];
+
+    upgradeFromCachedConfiguration(fn () => Process::result(verifyReport(initialisations: $initialisations), exitCode: 2))
+        ->expectsOutputToContain('audit chain initialisations await review')
+        ->expectsOutputToContain('chain instance: initialisation 4 recorded 2026-12-31 10:00:00')
+        ->expectsOutputToContain("Audit::acknowledgeChainInitialisation(null, 4, '', \$reviewer);")
+        ->doesntExpectOutputToContain('acknowledgeChainInitialisation(\'01a2a20e')
+        ->assertSuccessful();
+});
+
+it('fails when audit:verify exits 2 without a pending initialisation', function (): void {
+    upgradeFromCachedConfiguration(fn () => Process::result(verifyReport(), exitCode: 2))
+        ->expectsOutputToContain('Run php artisan audit:verify --json yourself')
+        ->doesntExpectOutputToContain('Upgrade complete, with one manual step')
+        ->assertFailed();
 });
 
 it('fails after the fresh worker when audit:verify reports a break', function (): void {
