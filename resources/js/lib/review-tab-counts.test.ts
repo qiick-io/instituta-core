@@ -72,13 +72,7 @@ describe('review tab counts', () => {
 
     it('uses a skeleton placeholder only while the defer is still loading', () => {
         expect(
-            resolveReviewTabCount(
-                'all',
-                undefined,
-                undefined,
-                false,
-                true,
-            ),
+            resolveReviewTabCount('all', undefined, undefined, false, true),
         ).toEqual({
             count: 0,
             isCountPlaceholder: true,

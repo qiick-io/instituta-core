@@ -6,9 +6,7 @@ import { SidebarUnreadBadge } from '@/components/sidebar-unread-badge';
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
         t: (key: string, options?: { count?: number }) =>
-            key === 'a11y.unreadCount'
-                ? `${options?.count ?? 0} unread`
-                : key,
+            key === 'a11y.unreadCount' ? `${options?.count ?? 0} unread` : key,
     }),
 }));
 

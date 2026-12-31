@@ -56,7 +56,9 @@ export function NavMain({ items }: { items: NavItem[] }) {
                             {item.badgeCount !== undefined ? (
                                 <SidebarUnreadBadge
                                     count={item.badgeCount}
-                                    isCountPlaceholder={item.isBadgeCountPending}
+                                    isCountPlaceholder={
+                                        item.isBadgeCountPending
+                                    }
                                     decorative
                                     data-test="review-unread-badge"
                                 />

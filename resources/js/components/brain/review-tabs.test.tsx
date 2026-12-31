@@ -39,10 +39,8 @@ function renderReviewTabs(): string {
 }
 
 function badgeCount(html: string): number {
-    return (
-        (html.match(/data-test="review-tab-count-badge(-skeleton)?"/g) ?? [])
-            .length
-    );
+    return (html.match(/data-test="review-tab-count-badge(-skeleton)?"/g) ?? [])
+        .length;
 }
 
 describe('ReviewTabs', () => {
