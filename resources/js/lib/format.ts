@@ -134,38 +134,6 @@ export function formatDateTime(
 }
 
 /**
- * Formats a UTC calendar date (`YYYY-MM-DD`) for display without a time component.
- */
-export function formatDate(
-    value: string,
-    options?: Pick<Intl.DateTimeFormatOptions, 'dateStyle' | 'weekday' | 'era'>,
-    language = i18n.language,
-): string {
-    const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-
-    if (parts === null) {
-        return formatDateTime(value, {
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric',
-            ...options,
-        });
-    }
-
-    const date = new Date(
-        Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])),
-    );
-
-    return new Intl.DateTimeFormat(appLocale(language), {
-        timeZone: 'UTC',
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-        ...options,
-    }).format(date);
-}
-
-/**
  * Locale-aware number formatting using the active i18n language.
  */
 export function formatNumber(
