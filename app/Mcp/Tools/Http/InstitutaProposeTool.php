@@ -194,7 +194,7 @@ class InstitutaProposeTool extends Tool
         }
     }
 
-    private function lesson(Request $request): Response|ResponseFactory
+    private function lesson(Request $request): ResponseFactory
     {
         try {
             $input = $request->all();
