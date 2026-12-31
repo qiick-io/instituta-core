@@ -33,5 +33,9 @@ it('matches the forbidden action and the thing it acts on', function (string $ta
     'another time of the same event' => ['Change invoices before monthly close.', 'Never change invoices after the monthly close.', false],
     'the same time of the same event' => ['Once the monthly close is done, change invoices with a credit note.', 'Never change invoices after the monthly close.', true],
     'an unqualified recommendation breaks a qualified ban' => ['Change invoices to fix wrong amounts.', 'Never change invoices after the monthly close.', true],
+    'before is no opposite of unless' => ['Edit invoices before the reviewer approves.', 'Do not edit invoices unless the reviewer approves.', true],
+    'if is no opposite of unless' => ['Edit invoices if the reviewer approves.', 'Do not edit invoices unless the reviewer approves.', true],
+    'until is the opposite of once' => ['Edit invoices until the export runs.', 'Never edit invoices once the export runs.', false],
+    'opposite times of another event' => ['Edit invoices before the audit.', 'Never edit invoices after the close.', true],
     'sharing words without the action' => ['Confirm the connection and worktree database before applying a migration.', 'Never reset the production database.', false],
 ]);

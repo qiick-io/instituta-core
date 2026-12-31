@@ -41,10 +41,12 @@ final class LessonRuleConflictService
 
     /** Time and condition words, by the side of the event they put the action on. */
     private const array QUALIFIERS = [
-        'after' => 'after', 'once' => 'after', 'since' => 'after', 'following' => 'after',
-        'before' => 'before', 'until' => 'before', 'prior' => 'before',
+        'after' => 'after', 'once' => 'after', 'before' => 'before', 'until' => 'before',
         'if' => 'if', 'when' => 'if', 'unless' => 'unless',
     ];
+
+    /** The only qualifier pairs that exclude each other on the same event. */
+    private const array OPPOSITE_TIMES = [['after', 'before'], ['before', 'after']];
 
     private const array DETERMINERS = ['a', 'an', 'any', 'each', 'every', 'its', 'my', 'our', 'the', 'their', 'these', 'this', 'those', 'your'];
 
@@ -169,8 +171,9 @@ final class LessonRuleConflictService
     }
 
     /**
-     * A recommendation breaks a qualified ban unless it names the same event with another qualifier:
-     * changing invoices before the close does not break a ban on changing them after it.
+     * A conflict withholds a lesson only for review, so a pair conflicts unless its qualifiers are
+     * provable opposites on the same event: changing invoices before the close does not break a ban on
+     * changing them after it. A condition (if, when, unless), another event or an unknown word conflicts.
      *
      * @param  list<array{string, string}>  $forbidden
      * @param  list<array{string, string}>  $recommended
@@ -179,7 +182,7 @@ final class LessonRuleConflictService
     {
         foreach ($forbidden as [$class, $event]) {
             foreach ($recommended as [$otherClass, $otherEvent]) {
-                if ($event === $otherEvent && $class !== $otherClass) {
+                if ($event === $otherEvent && in_array([$class, $otherClass], self::OPPOSITE_TIMES, true)) {
                     return false;
                 }
             }
