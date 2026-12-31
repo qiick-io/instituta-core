@@ -464,7 +464,10 @@ final class IndexedContractService
                 contextProductId: $shouldRememberContext ? ($lessonRecall->productId ?? $usage->targetProductId) : null,
                 contextActivity: $shouldRememberContext ? $activity : null,
             ));
-            $payload['session'] = $session;
+            // The output schema declares session a string: omit it when the session row could not be written.
+            if ($session !== null) {
+                $payload['session'] = $session;
+            }
         }
 
         // A quota refusal must come before a lesson is claimed as delivered.
@@ -525,7 +528,12 @@ final class IndexedContractService
                     $lessons = $vault === null ? $selectLessons(null) : $this->readConsistently($perimeter, $vault, $selectLessons);
                 }
 
-                $payload['lessons_reason'] = ($lessons instanceof AgentLessonRecallReasonEnum ? $lessons : AgentLessonRecallReasonEnum::NoneMatched)->value;
+                $payload['lessons_reason'] = (match (true) {
+                    $lessons instanceof AgentLessonRecallReasonEnum => $lessons,
+                    // Delivery is claimed per session, so a matched lesson waits for a call that can store one.
+                    ! is_string($session) => AgentLessonRecallReasonEnum::Unavailable,
+                    default => AgentLessonRecallReasonEnum::NoneMatched,
+                })->value;
                 if ($lessonConflicts !== []) {
                     // Documented in CONTRACTS.md and left out of the output schemas, which keep the tool declarations within their budget.
                     $payload['lesson_conflicts'] = $lessonConflicts;
