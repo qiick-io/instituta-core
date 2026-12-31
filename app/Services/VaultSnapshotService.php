@@ -25,6 +25,8 @@ use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\SharedSourceReadService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -178,8 +180,8 @@ final readonly class VaultSnapshotService
         $shouldUseRecordLookup = $perimeter->scopeType !== ScopeTypeEnum::Organisation;
         $revisionIds = $itemIds === null ? null : array_values(array_map(strval(...), $vault->getConnection()->table('vault_version_items')->useWritePdo()
             ->where('vault_version_id', $vault->id)->whereIn('item_id', $itemIds)->pluck('item_revision_id')->all()));
-        $revisions = $authorization->restrict(ItemRevision::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup, recordIds: $revisionIds)
-            ->whereIn('id', $vault->getConnection()->table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'));
+        $revisions = $authorization->restrict(ItemRevision::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup, recordIds: $revisionIds);
+        $revisions->whereIn('id', $this->pinnedRevisionIds($revisions, $vault, isBounded: $revisionIds !== null));
 
         if (! $isPublishedFallback) {
             // Historical pins also require access to the current item. During a draft the latest
@@ -189,6 +191,45 @@ final readonly class VaultSnapshotService
         }
 
         return app(SourceTrustService::class)->withCurrentLevel($revisions);
+    }
+
+    /**
+     * The snapshot's revision IDs. On MySQL an unbounded read starts from them: every sync keeps the older
+     * revisions, and from the organisation index MySQL would check the authorization and the metadata filters
+     * of every revision the organisation ever had before keeping those of this snapshot. A read bounded to a
+     * list of known revisions or items keeps its own plan, which starts from that list.
+     *
+     * @param  Builder<ItemRevision>  $revisions
+     */
+    private function pinnedRevisionIds(Builder $revisions, VaultVersion $vault, bool $isBounded): QueryBuilder
+    {
+        $pins = $vault->getConnection()->table('vault_version_items')->where('vault_version_id', $vault->id);
+        if ($isBounded || $vault->getConnection()->getDriverName() !== 'mysql') {
+            return $pins->select('item_revision_id');
+        }
+
+        // Callers choose their own columns and filters, so the hint joins the first column when the statement is
+        // compiled. The two shapes the snapshot reads use are enough: any other read keeps MySQL's own plan.
+        $revisions->getQuery()->beforeQuery(static function (QueryBuilder $query): void {
+            foreach ($query->wheres as $where) {
+                // A subquery compiles to one Expression value. Only a list of literal IDs bounds the read.
+                $isIdList = in_array($where['type'], ['In', 'InRaw'], true) && ! ($where['values'][0] ?? null) instanceof Expression;
+                if ($isIdList && in_array($where['column'], ['id', 'item_id', 'item_revisions.id', 'item_revisions.item_id'], true)) {
+                    return;
+                }
+            }
+
+            $hinted = match ($query->columns[0] ?? null) {
+                'item_revisions.id' => '/*+ JOIN_PREFIX(vault_version_items@vault_pin) */ `item_revisions`.`id`',
+                'item_revisions.*' => '/*+ JOIN_PREFIX(vault_version_items@vault_pin) */ `item_revisions`.*',
+                default => null,
+            };
+            if ($hinted !== null && $query->columns !== null) {
+                $query->columns[0] = new Expression($hinted);
+            }
+        });
+
+        return $pins->selectRaw('/*+ QB_NAME(vault_pin) */ item_revision_id');
     }
 
     public function find(PerimeterData $perimeter, VaultVersion $vault, string $reference, bool $isPublishedFallback = false): ?Item

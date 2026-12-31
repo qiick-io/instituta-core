@@ -226,3 +226,40 @@ it('limits a delegated product key to its selected product and current owner gra
     'owner principal is deactivated' => 'owner',
     'agent principal is deactivated' => 'agent',
 ]);
+
+it('starts an unbounded snapshot read from the snapshot rather than every kept revision', function (): void {
+    $organisation = Organisation::factory()->create();
+    $source = Source::factory()->for($organisation)->create();
+    $items = Item::factory()->count(2)->for($source)->create();
+    $vault = VaultVersion::factory()->for($organisation)->create();
+    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, $items->modelKeys());
+    $pinnedIds = DB::table('vault_version_items')->where('vault_version_id', $vault->id)->orderBy('item_revision_id')->pluck('item_revision_id')->all();
+    // A revision that an older sync kept and this snapshot no longer pins.
+    $older = $items->first();
+    ItemRevision::query()->create([
+        ...$older->only(['organisation_id', 'company_id', 'product_id', 'source_id', 'path', 'stable_key', 'area', 'type', 'visibility']),
+        'item_id' => $older->id,
+        'revision_hash' => hash('sha256', 'older'),
+        'metadata' => [],
+        'created_at' => now()->subDay(),
+    ]);
+
+    $principal = Principal::factory()->for($organisation)->person()->create();
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id]);
+    $key = app(CreateApiKeyAction::class)->execute(
+        $principal, 'Snapshot reader', ScopeTypeEnum::Organisation, $organisation->id, RoleEnum::Member, VisibilityEnum::Internal,
+    )['key'];
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($key);
+
+    app(BrainPerimeterActorResolverService::class)->forConsoleCredential($key, function () use ($perimeter, $vault, $pinnedIds, $older): void {
+        $snapshots = app(VaultSnapshotService::class);
+
+        expect($snapshots->revisions($perimeter, $vault)->select('item_revisions.id')->toSql())->toStartWith('select /*+ JOIN_PREFIX(vault_version_items@vault_pin) */ `item_revisions`.`id` from')
+            ->and($snapshots->revisions($perimeter, $vault)->orderBy('id')->pluck('item_revisions.id')->all())->toBe($pinnedIds)
+            // MySQL reports a hint it cannot resolve as a warning and then plans without it.
+            ->and(collect(DB::select('SHOW WARNINGS'))->pluck('Message')->filter(fn (string $message): bool => str_contains($message, 'vault_pin'))->all())->toBe([])
+            // A read of known items or revisions keeps the plan that starts from its own list.
+            ->and($snapshots->revisions($perimeter, $vault)->whereIn('item_id', [$older->id])->toSql())->not->toContain('JOIN_PREFIX(vault_version_items')
+            ->and($snapshots->revisions($perimeter, $vault, itemIds: [$older->id])->toSql())->not->toContain('vault_pin');
+    });
+});

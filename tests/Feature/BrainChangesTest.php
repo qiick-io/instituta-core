@@ -301,7 +301,8 @@ it('pins old sections and their provenance across syncs, checks the credential a
 
     if ($connection->getDriverName() === 'mysql') {
         expect($membershipQueries)->toHaveCount(1)
-            ->and($membershipQueries[0])->toStartWith('select `item_revisions`.`id` from');
+            // The session read starts from the snapshot's memberships, not from every revision the organisation kept.
+            ->and($membershipQueries[0])->toMatch('/\Aselect \/\*\+ JOIN_PREFIX\(vault_version_items@vault_pin\) \*\/ `item_revisions`\.`id` from/');
     }
 
     $secondKey = app(CreateApiKeyAction::class)->execute(
