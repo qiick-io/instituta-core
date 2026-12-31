@@ -197,7 +197,7 @@ final readonly class VaultSnapshotService
      * The snapshot's revision IDs. On MySQL an unbounded read starts from them: every sync keeps the older
      * revisions, and from the organisation index MySQL would check the authorization and the metadata filters
      * of every revision the organisation ever had before keeping those of this snapshot. A read bounded to a
-     * list of known revisions or items keeps its own plan, which starts from that list.
+     * list of known revisions or items, or to one item, keeps its own plan, which starts from those IDs.
      *
      * @param  Builder<ItemRevision>  $revisions
      */
@@ -212,9 +212,11 @@ final readonly class VaultSnapshotService
         // compiled. The two shapes the snapshot reads use are enough: any other read keeps MySQL's own plan.
         $revisions->getQuery()->beforeQuery(static function (QueryBuilder $query): void {
             foreach ($query->wheres as $where) {
-                // A subquery compiles to one Expression value. Only a list of literal IDs bounds the read.
+                // A subquery compiles to one Expression value. Only literal IDs, as a list or one equality, bound the read.
                 $isIdList = in_array($where['type'], ['In', 'InRaw'], true) && ! ($where['values'][0] ?? null) instanceof Expression;
-                if ($isIdList && in_array($where['column'], ['id', 'item_id', 'item_revisions.id', 'item_revisions.item_id'], true)) {
+                $isIdEquality = $where['type'] === 'Basic' && $where['operator'] === '=' && ! $where['value'] instanceof Expression;
+                if (($isIdList || $isIdEquality) && $where['boolean'] === 'and'
+                    && in_array($where['column'], ['id', 'item_id', 'item_revisions.id', 'item_revisions.item_id'], true)) {
                     return;
                 }
             }
