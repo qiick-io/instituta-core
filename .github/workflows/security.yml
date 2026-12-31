@@ -13,14 +13,14 @@ permissions:
 
 jobs:
   conformance:
-    uses: qiick-io/app-ui/.github/workflows/fleet-security-check.yml@88c526a407710ae5cc1acd5c7848432b21c42f9e # app-ui develop after #291
+    uses: qiick-io/app-ui/.github/workflows/fleet-security-check.yml@1e375fb6416926a80c6acb41c3363c8899f66385 # app-ui develop after #530
     with:
       security-txt: public/.well-known/security.txt
-      standards-ref: 88c526a407710ae5cc1acd5c7848432b21c42f9e
+      standards-ref: 1e375fb6416926a80c6acb41c3363c8899f66385
   codeql:
     if: github.event_name != 'pull_request'
     needs: conformance
-    uses: qiick-io/app-ui/.github/workflows/codeql.yml@88c526a407710ae5cc1acd5c7848432b21c42f9e # app-ui develop after #291
+    uses: qiick-io/app-ui/.github/workflows/codeql.yml@1e375fb6416926a80c6acb41c3363c8899f66385 # app-ui develop after #530
     with:
       is-public-fleet: ${{ needs.conformance.outputs.is-public-fleet == 'true' }}
       languages: '["actions","javascript-typescript"]'
@@ -30,7 +30,7 @@ jobs:
   scorecard:
     if: github.event_name != 'pull_request'
     needs: conformance
-    uses: qiick-io/app-ui/.github/workflows/scorecard.yml@43658771f266c895c32dc9657c9d49dc32ab086c # app-ui develop after #481
+    uses: qiick-io/app-ui/.github/workflows/scorecard.yml@1e375fb6416926a80c6acb41c3363c8899f66385 # app-ui develop after #530
     with:
       is-public-fleet: ${{ needs.conformance.outputs.is-public-fleet == 'true' }}
       is-default-branch: ${{ needs.conformance.outputs.is-default-branch == 'true' }}

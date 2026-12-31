@@ -2885,6 +2885,7 @@
         "title": "Revisione",
         "tabs": {
             "label": "Viste della revisione",
+            "loadingCounts": "Caricamento conteggi",
             "all": "Tutte",
             "proposals": "Proposte",
             "lessons": "Lezioni",

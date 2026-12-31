@@ -271,12 +271,47 @@ final class EvalAssessmentService
     private function rows(string $tool, array $payload): array
     {
         $rows = match ($tool) {
-            'search' => $payload['results'] ?? null,
+            'search' => $this->searchHits($payload['results'] ?? null),
             'context' => $payload['sections'] ?? null,
             default => isset($payload['section']) ? [$payload['section']] : [],
         };
         if (! is_array($rows) || ! array_is_list($rows) || array_filter($rows, 'is_array') !== $rows) {
             throw new RuntimeException('MCP returned malformed section rows.');
+        }
+
+        return $rows;
+    }
+
+    /**
+     * MCP search groups section hits under their item. Each scored row is one section with its item's fields.
+     *
+     * @return list<array<array-key, mixed>>|null
+     */
+    private function searchHits(mixed $results): ?array
+    {
+        if (! is_array($results) || ! array_is_list($results)) {
+            return null;
+        }
+
+        $rows = [];
+        foreach ($results as $item) {
+            if (! is_array($item) || ! is_array($item['hits'] ?? null) || ! array_is_list($item['hits'])) {
+                return null;
+            }
+
+            $fields = $item;
+            unset($fields['hits']);
+            foreach ($item['hits'] as $hit) {
+                if (! is_array($hit)) {
+                    return null;
+                }
+
+                $row = [...$fields, ...$hit];
+                if (is_array($row['citation'] ?? null)) {
+                    $row['citation']['section'] = $hit['anchor'] ?? null;
+                }
+                $rows[] = $row;
+            }
         }
 
         return $rows;

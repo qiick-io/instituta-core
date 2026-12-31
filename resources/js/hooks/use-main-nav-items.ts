@@ -13,10 +13,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
-import {
-    heldBadgePermissionKey,
-    heldReviewShare,
-} from '@/lib/held-shared-badges';
+import { useReviewShareBinding } from '@/hooks/use-review-share-binding';
 import { dashboard, graph } from '@/routes';
 import { index as activityIndex } from '@/routes/activity';
 import { index as clientsIndex } from '@/routes/clients';
@@ -37,15 +34,9 @@ import type { NavItem } from '@/types';
 export function useMainNavItems(): NavItem[] {
     const { t } = useTranslation();
     const { can } = useCan();
-    const { auth, review, instituta, instanceSettings } = usePage().props;
+    const { instanceSettings } = usePage().props;
+    const { reviewNavBadge } = useReviewShareBinding();
     const sidebarModules = instanceSettings.sidebarModules;
-    const perimeter = instituta.perimeter;
-    const heldReview = heldReviewShare(
-        auth.user?.id ?? null,
-        perimeter ? `${perimeter.scope_type}:${perimeter.scope_id}` : null,
-        heldBadgePermissionKey(perimeter?.role ?? null, auth.permissions),
-        review,
-    );
 
     const isModuleEnabled = (id: string): boolean => {
         if (!sidebarModules || sidebarModules.length === 0) {
@@ -92,9 +83,8 @@ export function useMainNavItems(): NavItem[] {
             title: t('review.title'),
             href: reviewIndex.url(),
             icon: Inbox,
-            badgeCount:
-                (heldReview?.open_proposals ?? 0) +
-                (heldReview?.open_gaps ?? 0),
+            badgeCount: reviewNavBadge.badgeCount,
+            isBadgeCountPending: reviewNavBadge.isBadgeCountPending,
         },
         clients: {
             title: t('brain.nav.clients'),

@@ -25,7 +25,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Exact item and section reads share the same snapshot and access checks.
  */
 #[Name('instituta_read')]
-#[Description('Read by exact item UUID, canonical URI, stable key, or path. For a long item, start with id and view: outline, or read the outline resource at instituta://items/{reference}/outline. Pass id and anchor for one section, or sections for a batch of up to 20. Use format: markdown for compact text and session or as_of to pin reads.')]
+#[Description('Read by exact item UUID, canonical URI, stable key, or path. For a long item, start with id and view: outline, or read the outline resource at instituta://items/{reference}/outline. Pass id and anchor for one section, or sections for a batch of up to 20. Section text is markdown; format: full adds the plain body and blocks. Use session or as_of to pin reads.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -45,7 +45,7 @@ class InstitutaReadTool extends Tool
             'id' => $schema->string()->description('Exact item UUID, canonical URI, stable key, or path'),
             'anchor' => $schema->string()->description('Section anchor when reading a single item'),
             'sections' => $sectionList['sections']->required(false),
-            'format' => $schema->string()->enum(['markdown'])->description('Return Markdown as the only section text format for a whole item, one section or a batch.'),
+            'format' => $schema->string()->enum(['markdown', 'full'])->description('markdown (default) sends each section once as Markdown. full adds the plain-text body and typed blocks.'),
             'view' => $schema->string()->enum(['outline'])->description('With id, list headings, anchors and reading cost without section text.'),
             'product_id' => $schema->string()->format('uuid')->description('Product for policy authority in an exact read. Defaults to the session product or the credential’s product.')->nullable(),
             'all_products' => $schema->boolean()->description(HttpBrainContext::ALL_PRODUCTS_DESCRIPTION),
@@ -104,7 +104,7 @@ class InstitutaReadTool extends Tool
             'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
             'status' => $schema->string()->required(),
             'superseded_by' => $schema->string()->nullable()->required(),
-            'body' => $schema->string()->description('Plain-text copy, omitted with format: markdown.'),
+            'body' => $schema->string()->description('Plain-text copy, only with format: full.'),
             'markdown' => $schema->string()->nullable()->required(),
             'section_hash' => $schema->string()->nullable()->required(),
             'content_hash' => $schema->string()->nullable()->required(),
@@ -122,8 +122,8 @@ class InstitutaReadTool extends Tool
         $format = $request->get('format');
         $view = $request->get('view');
         $hasBatch = array_key_exists('sections', $request->all());
-        if ($format !== null && $format !== 'markdown') {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('format must be markdown.'));
+        if ($format !== null && $format !== 'markdown' && $format !== 'full') {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('format must be markdown or full.'));
         }
 
         if ($view !== null) {
@@ -151,7 +151,8 @@ class InstitutaReadTool extends Tool
         $contract = $this->brain->contract();
         $perimeter = $this->brain->perimeter();
         $key = $this->brain->apiKey();
-        $isMarkdownOnly = $format === 'markdown';
+        // Markdown alone carries the text; body and blocks repeat it and are opt-in.
+        $isMarkdownOnly = $format !== 'full';
 
         if ($hasBatch) {
             $requestedSections = $this->requestedSections($request);

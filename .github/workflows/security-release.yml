@@ -9,6 +9,8 @@ permissions:
 
 jobs:
   release-sbom:
-    uses: qiick-io/app-ui/.github/workflows/release-sbom.yml@88c526a407710ae5cc1acd5c7848432b21c42f9e # app-ui develop after #291
+    uses: qiick-io/app-ui/.github/workflows/release-sbom.yml@1e375fb6416926a80c6acb41c3363c8899f66385 # app-ui develop after #530
     permissions:
       contents: write
+      id-token: write
+      attestations: write

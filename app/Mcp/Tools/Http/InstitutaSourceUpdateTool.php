@@ -37,7 +37,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * visibility, sharing and repository settings in the web UI.
  */
 #[Name('instituta_source_update')]
-#[Description('Change a repository sync schedule or request source policy changes. Needs sources:write and unrestricted owner access for the key and its creator. Native trust, default_visibility and is_shared changes are requests for a person to review in Instituta. Repository visibility and sharing are managed in the web app. Registry source trust demotions can apply immediately when permitted.')]
+#[Description('Change a repository sync schedule or request source policy changes. Needs sources:write and unrestricted owner access for the key and its creator. Native trust, default_visibility and is_shared changes are requests for a person to review in Instituta. Whenever pending_confirmation is non-empty, send the person links.review if present, otherwise links.source, to finish it. Repository visibility and sharing are managed in the web app. Registry source trust demotions can apply immediately when permitted.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent]

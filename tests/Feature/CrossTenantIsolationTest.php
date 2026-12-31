@@ -278,7 +278,7 @@ it('runs indexed listing conformance against the two-organisation agency', funct
         'mcp-changes' => fn (): array => ['items' => array_column($mcp('instituta_changes', ['since' => '2026-11-01T00:00:00Z'])['changes'], 'item')],
         'mcp-graph' => fn (): array => ['items' => array_column($readResource('instituta://items/'.$item->id.'/graph/1')['nodes'], 'id')],
         'mcp-search' => fn (): array => ['items' => array_values(array_unique(array_column($mcp('instituta_search', ['q' => 'brand'])['results'], 'id')))],
-        'mcp-similar' => fn (): array => ['anchors' => array_column($mcp('instituta_search', ['q' => 'brand', 'mode' => 'semantic'])['results'], 'anchor')],
+        'mcp-similar' => fn (): array => ['anchors' => array_column(array_merge(...array_column($mcp('instituta_search', ['q' => 'brand', 'mode' => 'semantic'])['results'], 'hits')), 'anchor')],
         'mcp-health' => fn (): array => ['items' => array_column($readResource('instituta://health')['issues'], 'item')],
         'mcp-context' => fn (): array => ['items' => array_values(array_unique(array_column($mcp('instituta_context', ['q' => 'brand'])['sections'], 'item')))],
         'mcp-resolve' => fn (): array => ['titles' => array_column($readResource('instituta://products/'.$product->id.'/resolved')['entries'], 'title')],

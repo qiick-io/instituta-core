@@ -20,33 +20,33 @@ concurrency:
 jobs:
   pr-title:
     if: github.event_name == 'pull_request'
-    uses: qiick-io/app-ui/.github/workflows/pr-title.yml@0d97ae1429a856411c76e6de1ec258cae0eabab6 # v0.15.0
+    uses: qiick-io/app-ui/.github/workflows/pr-title.yml@1e375fb6416926a80c6acb41c3363c8899f66385 # app-ui develop after #530
 
   app-ui-drift:
-    uses: qiick-io/app-ui/.github/workflows/drift-check.yml@8b37a36d749faa753e8291a65f3c02775de573f2 # app-ui develop after #509
+    uses: qiick-io/app-ui/.github/workflows/drift-check.yml@1e375fb6416926a80c6acb41c3363c8899f66385 # app-ui develop after #530
     with:
       standards: true
 
   php-quality:
-    uses: qiick-io/app-ui/.github/workflows/php-quality.yml@88c526a407710ae5cc1acd5c7848432b21c42f9e # app-ui develop after #291
+    uses: qiick-io/app-ui/.github/workflows/php-quality.yml@1e375fb6416926a80c6acb41c3363c8899f66385 # app-ui develop after #530
     with:
       phpstan-max-advisory: true
 
   conformance:
-    uses: qiick-io/app-ui/.github/workflows/conformance.yml@5f6a3fc9e61119ca4d6ba02f25c17ff9f99896d4 # app-ui develop after #480
+    uses: qiick-io/app-ui/.github/workflows/conformance.yml@1e375fb6416926a80c6acb41c3363c8899f66385 # app-ui develop after #530
 
   ui-quality:
-    uses: qiick-io/app-ui/.github/workflows/ui-quality.yml@0d97ae1429a856411c76e6de1ec258cae0eabab6 # v0.15.0
+    uses: qiick-io/app-ui/.github/workflows/ui-quality.yml@1e375fb6416926a80c6acb41c3363c8899f66385 # app-ui develop after #530
     with:
       axe-test: tests/Browser/A11ySmokeBrowserTest.php
 
   migrations-frozen:
-    uses: qiick-io/app-ui/.github/workflows/migrations-frozen.yml@0d97ae1429a856411c76e6de1ec258cae0eabab6 # v0.15.0
+    uses: qiick-io/app-ui/.github/workflows/migrations-frozen.yml@1e375fb6416926a80c6acb41c3363c8899f66385 # app-ui develop after #530
 
   # create-project → instituta:install --no-interaction --force --no-npm → health → upgrade.
   # Verified locally when Actions minutes are exhausted; re-run on develop when CI returns.
   distribution-smoke:
-    uses: qiick-io/app-ui/.github/workflows/app-distribution-smoke.yml@0d97ae1429a856411c76e6de1ec258cae0eabab6 # v0.15.0
+    uses: qiick-io/app-ui/.github/workflows/app-distribution-smoke.yml@1e375fb6416926a80c6acb41c3363c8899f66385 # app-ui develop after #530
     with:
       package: qiick/instituta-core
       command: instituta
