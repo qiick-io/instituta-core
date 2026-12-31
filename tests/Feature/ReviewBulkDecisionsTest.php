@@ -15,15 +15,21 @@ use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\Activity;
 use App\Models\AgentLesson;
+use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\Item;
+use App\Models\ItemChange;
+use App\Models\ItemRevision;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\ReviewDecisionEntry;
 use App\Models\ReviewDecisionSet;
 use App\Models\User;
+use App\Models\VaultVersion;
 use App\Services\AgentLessonService;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\BrainRequestScopeService;
 use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Database\QueryException;
@@ -711,22 +717,24 @@ it('continues after a lost connection from the committed results, also beside th
     $set = ReviewDecisionSet::query()->sole();
     Queue::fake();
     confirmBulk($set->id)->assertSessionHasNoErrors();
-    $isDown = true;
-    ReviewDecisionEntry::saving(function (ReviewDecisionEntry $entry) use ($second, &$isDown): void {
-        if ($isDown && $entry->proposal_id === $second->id && $entry->result !== null) {
-            throw new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+    $failures = [new RuntimeException('worker could not record the result'), new RuntimeException('worker could not record the result'), new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away')];
+    ReviewDecisionEntry::saving(function (ReviewDecisionEntry $entry) use ($second, &$failures): void {
+        if ($entry->proposal_id === $second->id && $entry->result !== null && $failures !== []) {
+            throw array_shift($failures);
         }
     });
     $confirm = app(ConfirmReviewDecisionsAction::class);
+    // The chunk fails as a whole, then applies entry by entry: the first result commits on its own.
+    expect(fn () => (new ProcessReviewDecisionsJob($set->id))->handle($confirm))->toThrow(RuntimeException::class);
+    $firstEntry = $set->entries()->where('proposal_id', $first->id)->sole();
+    expect($firstEntry->result)->toBe(ReviewEntryResultEnum::Applied);
+    $decidedAt = (string) $first->fresh()->decided_at;
+
     $released = (new ProcessReviewDecisionsJob($set->id))->withFakeQueueInteractions();
     $released->handle($confirm);
     $released->assertReleased();
-    $firstEntry = $set->entries()->where('proposal_id', $first->id)->sole();
-    expect($firstEntry->result)->toBe(ReviewEntryResultEnum::Applied);
-    $decidedAt = $first->fresh()->decided_at;
 
     // The released job and the scheduled recovery deliver the set side by side.
-    $isDown = false;
     $this->travel(11)->minutes();
     ProcessReviewDecisionsJob::resumeInterrupted();
     Queue::assertPushed(ProcessReviewDecisionsJob::class, fn (ProcessReviewDecisionsJob $job): bool => $job->setId === $set->id);
@@ -735,9 +743,88 @@ it('continues after a lost connection from the committed results, also beside th
 
     expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
         ->and($second->fresh()->status)->toBe(ProposalStatusEnum::Rejected)
-        ->and((string) $first->fresh()->decided_at)->toBe((string) $decidedAt)
+        ->and((string) $first->fresh()->decided_at)->toBe($decidedAt)
         ->and($firstEntry->fresh()->processing_attempts)->toBe(1)
+        ->and($set->entries()->where('proposal_id', $second->id)->sole()->processing_attempts)->toBe(2)
         ->and(Activity::query()->where('event', 'review.decisions_completed')->count())->toBe(1);
+});
+
+it('publishes the approvals of one chunk in one vault version and keeps each change', function (): void {
+    $chunk = ConfirmReviewDecisionsAction::CHUNK_SIZE;
+    $lessons = bulkLessonDrafts($chunk + 2);
+    selectRows('approve', $lessons)->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id, array_fill_keys(array_column($lessons, 'id'), [false]))->assertSessionHasNoErrors();
+    $before = VaultVersion::query()->max('sequence');
+    $confirm = app(ConfirmReviewDecisionsAction::class);
+
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+    $first = VaultVersion::query()->where('sequence', '>', $before)->sole();
+    $firstMembers = DB::table('vault_version_items')->where('vault_version_id', $first->id)->orderBy('item_id')->get()->all();
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+
+    $versions = VaultVersion::query()->where('sequence', '>', $before)->orderBy('sequence')->get();
+    $changes = ItemChange::query()->whereIn('vault_version_id', $versions->modelKeys())->get();
+    $revisionIds = Proposal::query()->whereIn('id', array_column($lessons, 'id'))->pluck('item_revision_id');
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and($set->entries()->pluck('result')->unique()->all())->toBe([ReviewEntryResultEnum::Applied])
+        ->and($versions)->toHaveCount(2)
+        // Each approval keeps its own revision and change record.
+        ->and($revisionIds->filter()->unique())->toHaveCount($chunk + 2)
+        ->and($changes->where('vault_version_id', $versions[0]->id))->toHaveCount($chunk)
+        ->and($changes->where('vault_version_id', $versions[1]->id))->toHaveCount(2)
+        ->and(DB::table('vault_version_items')->where('vault_version_id', $versions[1]->id)->whereIn('item_revision_id', $revisionIds)->count())->toBe($chunk + 2)
+        // The committed version of the first chunk never changes afterwards.
+        ->and(DB::table('vault_version_items')->where('vault_version_id', $first->id)->orderBy('item_id')->get()->all())->toEqual($firstMembers);
+});
+
+it('lets a later entry of a chunk read what an earlier entry published', function (): void {
+    [$earlier, $later] = bulkLessonDrafts(2);
+    selectRows('approve', [$earlier, $later])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id, [$earlier->id => [false], $later->id => [false]])->assertSessionHasNoErrors();
+    $key = ApiKey::query()->findOrFail($earlier->api_key_id);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($key);
+    $seen = null;
+    ReviewDecisionEntry::saving(function (ReviewDecisionEntry $entry) use ($earlier, $later, $key, $perimeter, &$seen): void {
+        // While the later entry is applied, inside the same chunk transaction.
+        if ($entry->proposal_id === $later->id && $entry->result !== null && $seen === null) {
+            $itemId = ItemRevision::query()->whereKey(Proposal::query()->whereKey($earlier->id)->value('item_revision_id'))->value('item_id');
+            $seen = app(BrainPerimeterActorResolverService::class)->forConsoleCredential($key, fn (): bool => Item::query()->withinPerimeter($perimeter)->whereKey($itemId)->exists());
+        }
+    });
+
+    (new ProcessReviewDecisionsJob($set->id))->handle(app(ConfirmReviewDecisionsAction::class));
+
+    expect($seen)->toBeTrue()
+        ->and($set->entries()->pluck('result')->unique()->all())->toBe([ReviewEntryResultEnum::Applied]);
+});
+
+it('locks only the credentials of the entries in the chunk it applies', function (): void {
+    $chunk = ConfirmReviewDecisionsAction::CHUNK_SIZE;
+    $lessons = bulkLessonDrafts($chunk + 1);
+    bulkKey();
+    $otherKeyId = ApiKey::query()->orderByDesc('id')->value('id');
+    $ownKeyId = $lessons[0]->api_key_id;
+    Proposal::query()->whereKey($lessons[$chunk]->id)->update(['api_key_id' => $otherKeyId]);
+    selectRows('reject', $lessons)->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id)->assertSessionHasNoErrors();
+    $confirm = app(ConfirmReviewDecisionsAction::class);
+
+    DB::enableQueryLog();
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+    $keyLocks = array_values(array_filter(DB::getQueryLog(), static fn (array $query): bool => preg_match('/from [`"]api_keys[`"] where [`"]id[`"] in/', $query['query']) === 1
+        && str_contains($query['query'], 'order by')));
+    DB::disableQueryLog();
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        // The first chunk holds the key of its own proposals only, not the key of the entry that waits for the next chunk.
+        ->and(array_filter($keyLocks, static fn (array $query): bool => in_array($ownKeyId, $query['bindings'], true) && ! in_array($otherKeyId, $query['bindings'], true)))->not->toBeEmpty();
 });
 
 it('does not retry a live lease or a third interrupted attempt', function (): void {
@@ -796,7 +883,8 @@ it('surfaces and finishes an abandoned set through the scheduler', function (): 
 });
 
 it('skips a proposal that changes between queued chunks and continues with the next entry', function (): void {
-    $drafts = bulkLessonDrafts(12);
+    $chunk = ConfirmReviewDecisionsAction::CHUNK_SIZE;
+    $drafts = bulkLessonDrafts($chunk + 2);
     selectRows('reject', $drafts)->assertSessionHasNoErrors();
     $set = ReviewDecisionSet::query()->sole();
     Queue::fake();
@@ -806,12 +894,12 @@ it('skips a proposal that changes between queued chunks and continues with the n
     $job->handle($confirm);
     expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Processing);
 
-    AgentLesson::query()->where('proposal_id', $drafts[10]->id)->update(['takeaway' => 'The text changed after confirmation.']);
+    AgentLesson::query()->where('proposal_id', $drafts[$chunk]->id)->update(['takeaway' => 'The text changed after confirmation.']);
     $job->handle($confirm);
     expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
-        ->and($drafts[10]->fresh()->status)->toBe(ProposalStatusEnum::Open)
-        ->and($drafts[11]->fresh()->status)->toBe(ProposalStatusEnum::Rejected)
-        ->and($set->entries()->where('proposal_id', $drafts[10]->id)->sole())
+        ->and($drafts[$chunk]->fresh()->status)->toBe(ProposalStatusEnum::Open)
+        ->and($drafts[$chunk + 1]->fresh()->status)->toBe(ProposalStatusEnum::Rejected)
+        ->and($set->entries()->where('proposal_id', $drafts[$chunk]->id)->sole())
         ->result->toBe(ReviewEntryResultEnum::Failed)
         ->reason->toBe('changed');
 });
