@@ -144,8 +144,8 @@ final class LessonRuleConflictService
     }
 
     /**
-     * The time and condition qualifiers of the sentence around the token, as a class and the head of
-     * the event: "after the monthly close" is [after, clos].
+     * The time and condition qualifiers of the sentence around the token, as a class and the stems of
+     * the event: "after the monthly close" is [after, "monthly clos"].
      *
      * @param  list<string>  $tokens
      * @return list<array{string, string}>
@@ -162,7 +162,8 @@ final class LessonRuleConflictService
             if ($class !== null) {
                 [$event] = self::phrase($tokens, $index + 1);
                 if ($event !== []) {
-                    $qualifiers[] = [$class, (string) end($event)];
+                    // The whole event without determiners: the monthly close is not the annual close.
+                    $qualifiers[] = [$class, implode(' ', $event)];
                 }
             }
         }
