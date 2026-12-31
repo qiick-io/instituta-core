@@ -954,8 +954,10 @@ it('measures repeat errors, useful recalls and graduation in the lessons view of
         ->toBe(['deliveries' => 3, 'helped' => 1, 'applied' => 1, 'tasks_with_outcome' => 3, 'useful_tasks' => 2, 'useful_share' => null])
         ->and($answer['current']['recalls']['not_helped'])->toBe(['total' => 1, 'not_helped' => 1, 'repeated' => 0, 'new_mistake' => 0])
         ->and($answer['lessons'])->toHaveCount(1)->and($answer['lessons'][0]['lesson_id'])->toBe($lesson->id)->and($answer['next_cursor'])->toBeNull();
-    // No lesson text, person, credential or session leaves the view.
-    expect(json_encode($answer))->not->toContain($lesson->takeaway)->not->toContain($this->principal->id)
+    expect($answer['lessons'][0]['title'])->toBe('Include the eligibility condition from the current guidance.')
+        ->and($answer['lessons'][0])->toHaveKeys(['lesson_id', 'proposal_id', 'title']);
+    // No full lesson fields, person, credential or session leaves the view.
+    expect(json_encode($answer))->not->toContain($lesson->situation, $lesson->what_happened)->not->toContain($this->principal->id)
         ->not->toContain((string) DB::table('agent_lesson_session_outcomes')->value('session_key'));
 
     // From 20 tasks the rate is shown per 100 tasks, summed over the period.
@@ -999,7 +1001,7 @@ it('measures repeat errors, useful recalls and graduation in the lessons view of
     endingMcp('instituta_stats', ['view' => 'usage', 'cursor' => '50'])->assertSee('[validation_failed]', false);
 
     // The dashboard reads the same numbers as a key with the owner's access.
-    $answer = endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14], endingKey($this->principal, ['maxVisibility' => VisibilityEnum::Restricted]))
+    $answer = endingMcp('instituta_stats', ['view' => 'lessons', 'period_days' => 14, 'include_outcomes' => true], endingKey($this->principal, ['maxVisibility' => VisibilityEnum::Restricted]))
         ->json('result.structuredContent');
     // The two repeats without a session are younger than the retention cutoff: their session was invalidated, not aged out.
     expect($answer['current']['repeat_errors']['counted'])->toBe(1);

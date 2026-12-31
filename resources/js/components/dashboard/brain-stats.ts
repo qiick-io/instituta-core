@@ -112,17 +112,31 @@ export type LessonImpactWindow = {
     };
 };
 
+export type LessonOutcomeReport = {
+    recorded_on: string;
+    activity_type: string;
+    outcome: string;
+    reason: string | null;
+    task_stable_key: string | null;
+    task_title: string | null;
+};
+
+export type LessonImpactRow = {
+    lesson_id: string;
+    proposal_id: string;
+    title: string;
+    activity_type: string;
+    outcome_kind: string;
+    repeat_errors: LessonRepeatErrors;
+    recalls: LessonRecalls;
+    outcome_reports: LessonOutcomeReport[];
+};
+
 /** Do lessons work: the lessons view of instituta_stats, for this period and the previous one. */
 export type LessonImpact = {
     current: LessonImpactWindow;
     previous: LessonImpactWindow;
-    lessons: {
-        lesson_id: string;
-        activity_type: string;
-        outcome_kind: string;
-        repeat_errors: LessonRepeatErrors;
-        recalls: LessonRecalls;
-    }[];
+    lessons: LessonImpactRow[];
     next_cursor: string | null;
 };
 

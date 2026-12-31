@@ -1,0 +1,3 @@
+### Changed
+
+- **Do lessons work? table.** The Value dashboard lesson table shows each lesson's title (first line, linked to its review page) with the short ID secondary, hides lessons with zero deliveries unless you turn on show unused lessons, sorts by deliveries, and explains repeats, deliveries and outcome columns in header help. Clicking Helped, Applied or Not helped opens recent outcome reports (date, activity, task record when readable, or no reason recorded). The `lessons` view of `instituta_stats` adds `title`, `proposal_id` and optional `outcome_reports` via `include_outcomes` ([contract](docs/CONTRACTS.md#3134-instituta_stats)).

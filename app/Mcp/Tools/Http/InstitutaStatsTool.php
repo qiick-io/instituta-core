@@ -30,7 +30,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** Answers "is our brain used?" with recorded totals inside the caller's perimeter (#789). */
 #[Name('instituta_stats')]
-#[Description('Read how much this brain is used when the person asks about usage. View usage returns calls, tasks and context shares for 7, 14, 30 or 90 days and the preceding period. View items lists the most read, never read and most omitted readable items for the requested period. View lessons says whether lessons work: repeat errors after approval, useful recalls (helped, applied and not helped kept apart) and graduation into rules, for the period and the previous one, then the lessons ordered by repeat errors, 50 per page with cursor. It returns lesson IDs, never their text: open one with instituta_read. Repeat errors are reported cases, so they move with how often agents report. Null means missing or unavailable data. The hourly totals contain no person or credential identifiers.')]
+#[Description('Read how much this brain is used when the person asks about usage. View usage returns calls, tasks and context shares for 7, 14, 30 or 90 days and the preceding period. View items lists the most read, never read and most omitted readable items for the requested period. View lessons says whether lessons work: repeat errors after approval, useful recalls (helped, applied and not helped kept apart) and graduation into rules, for the period and the previous one, then the lessons ordered by deliveries, 50 per page with cursor. Each lesson row has lesson_id, proposal_id, title (first line of the takeaway agents receive) and counts. Set include_outcomes for recent outcome reports (date, activity, outcome, optional task record). Open full text with instituta_read. Repeat errors are reported cases, so they move with how often agents report. Null means missing or unavailable data. The hourly totals contain no person or credential identifiers.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -50,6 +50,7 @@ class InstitutaStatsTool extends Tool
             'period_days' => $schema->integer()->enum(BrainUsageService::PERIODS)->description('Days up to today, in UTC (default 14).'),
             'product_id' => $schema->string()->format('uuid')->description('Filter usage to calls about this product or item statistics to items stored in it. UUID from instituta://me.'),
             'cursor' => $schema->string()->description('lessons only: next_cursor of the previous page.'),
+            'include_outcomes' => $schema->boolean()->description('lessons only: when true, each lesson lists recent outcome reports in the period.'),
         ];
     }
 
@@ -107,6 +108,8 @@ class InstitutaStatsTool extends Tool
             'previous' => $this->lessonWindow($schema),
             'lessons' => $schema->array()->items($schema->object([
                 'lesson_id' => $schema->string()->required(),
+                'proposal_id' => $schema->string()->required(),
+                'title' => $schema->string()->required()->description('First line of the lesson takeaway agents receive.'),
                 'activity_type' => $schema->string()->required(),
                 'outcome_kind' => $schema->string()->required(),
                 'repeat_errors' => $this->repeatErrors($schema)->required(),
@@ -178,7 +181,14 @@ class InstitutaStatsTool extends Tool
         $period = new StatsPeriodData($days);
         $usage = match ($arguments['view']) {
             'items' => $items->items($perimeter, $days, $productId),
-            'lessons' => $lessons->metrics($perimeter, User::query()->find($brain->apiKey()->created_by), $period, $productId, (int) ($arguments['cursor'] ?? 0)),
+            'lessons' => $lessons->metrics(
+                $perimeter,
+                User::query()->find($brain->apiKey()->created_by),
+                $period,
+                $productId,
+                (int) ($arguments['cursor'] ?? 0),
+                (bool) ($arguments['include_outcomes'] ?? false),
+            ),
             default => [
                 ...$this->usage->usage($perimeter, $days, $productId),
                 'agent_responses' => $responses->metrics($perimeter, $period, $productId, $brain->apiKey()),
@@ -196,6 +206,7 @@ class InstitutaStatsTool extends Tool
             'period_days' => ['nullable', 'integer', Rule::in(BrainUsageService::PERIODS)],
             'product_id' => ['nullable', 'string', 'uuid'],
             'cursor' => ['nullable', 'string', 'regex:/^[0-9]{1,6}$/', 'prohibited_unless:view,lessons'],
+            'include_outcomes' => ['nullable', 'boolean', 'prohibited_unless:view,lessons'],
         ];
     }
 }

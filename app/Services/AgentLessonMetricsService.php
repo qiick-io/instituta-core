@@ -13,7 +13,9 @@ use App\Enums\AgentLessonOutcomeEnum;
 use App\Enums\BrainResultKindEnum;
 use App\Models\AgentLesson;
 use App\Models\AgentSession;
+use App\Models\Item;
 use App\Models\User;
+use App\Services\ProposalTextScanService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -21,17 +23,21 @@ use Illuminate\Support\Facades\DB;
 /**
  * Do lessons work? Repeat errors after approval, useful recalls and graduation, for a period and the one
  * before it. Shared by the lessons view of instituta_stats and the dashboard, so both agree. It returns
- * lesson IDs and counts only: no person, credential, session or lesson text.
+ * lesson IDs, a display title and counts: no person, credential or session identifier.
  *
  * @phpstan-type RepeatErrors array{count: int, counted: int, tasks: int|null, rate: float|null, insufficient_data: bool, is_available: bool}
  * @phpstan-type Recalls array{deliveries: int, helped: int, applied: int, not_helped: array{total: int, not_helped: int, repeated: int, new_mistake: int}, tasks_with_outcome: int, useful_tasks: int, useful_share: float|null, reported_share: float|null, insufficient_data: bool}
  * @phpstan-type Graduation array{ready_to_end: int, covered_by_rule: int, fixed_at_source: int, ended_within_days: int, eligible: int, ended_share: float|null, insufficient_data: bool, median_days: float|null}
  * @phpstan-type Window array{repeat_errors: RepeatErrors, recalls: Recalls, graduation: Graduation}
- * @phpstan-type LessonRow array{lesson_id: string, activity_type: string, outcome_kind: string, repeat_errors: RepeatErrors, recalls: Recalls}
+ * @phpstan-type OutcomeReport array{recorded_on: string, activity_type: string, outcome: string, reason: null, task_stable_key: string|null, task_title: string|null}
+ * @phpstan-type LessonRow array{lesson_id: string, proposal_id: string, title: string, activity_type: string, outcome_kind: string, repeat_errors: RepeatErrors, recalls: Recalls, outcome_reports?: list<OutcomeReport>}
  */
 final readonly class AgentLessonMetricsService
 {
     public const int PAGE_SIZE = 50;
+
+    /** Recent outcome rows per lesson on the dashboard and when instituta_stats asks for detail. */
+    private const int RECENT_OUTCOME_REPORTS = 15;
 
     /** The page size the readiness check accepts. */
     private const int READINESS_PAGE = 25;
@@ -48,28 +54,29 @@ final readonly class AgentLessonMetricsService
         private AgentLessonCaseService $cases,
         private AgentLessonReadinessService $readiness,
         private BrainUsageService $usage,
+        private ProposalTextScanService $scan,
     ) {}
 
     /**
      * @return array{period: array{from: string, to: string, days: int}, previous_period: array{from: string, to: string, days: int}, measured_since: string|null, current: Window, previous: Window, lessons: list<LessonRow>, next_cursor: string|null}
      */
-    public function metrics(PerimeterData $perimeter, ?User $reviewer, StatsPeriodData $period, ?string $productId, int $offset = 0): array
+    public function metrics(PerimeterData $perimeter, ?User $reviewer, StatsPeriodData $period, ?string $productId, int $offset = 0, bool $includeOutcomes = false): array
     {
         // One snapshot: an hourly rollup between the reads of the totals and of rolled_up_at would let in a repeat without its task.
-        return DB::transaction(function () use ($perimeter, $reviewer, $period, $productId, $offset): array {
+        return DB::transaction(function () use ($perimeter, $reviewer, $period, $productId, $offset, $includeOutcomes): array {
             // PostgreSQL takes a new snapshot per statement by default. MySQL repeats its first read already.
             if (DB::connection()->getDriverName() === 'pgsql' && DB::transactionLevel() === 1) {
                 DB::statement('set transaction isolation level repeatable read');
             }
 
-            return $this->measure($perimeter, $reviewer, $period, $productId, $offset);
+            return $this->measure($perimeter, $reviewer, $period, $productId, $offset, $includeOutcomes);
         });
     }
 
     /**
      * @return array{period: array{from: string, to: string, days: int}, previous_period: array{from: string, to: string, days: int}, measured_since: string|null, current: Window, previous: Window, lessons: list<LessonRow>, next_cursor: string|null}
      */
-    private function measure(PerimeterData $perimeter, ?User $reviewer, StatsPeriodData $period, ?string $productId, int $offset): array
+    private function measure(PerimeterData $perimeter, ?User $reviewer, StatsPeriodData $period, ?string $productId, int $offset, bool $includeOutcomes): array
     {
         $lessons = $this->lessons($perimeter, $productId);
         $ids = $lessons->pluck('id')->all();
@@ -81,6 +88,7 @@ final readonly class AgentLessonMetricsService
             })
             ->concat(DB::table('agent_lesson_session_outcomes')->whereIn('lesson_id', $ids)->whereBetween('recorded_on', $range)->get([...$columns, 'session_key'])
                 ->each(static function (\stdClass $row): void {
+                    $row->task_item_id = null;
                     $row->task = 'session:'.$row->session_key;
                 }))
             ->groupBy('lesson_id');
@@ -102,7 +110,20 @@ final readonly class AgentLessonMetricsService
         ];
         [$current, $rows] = $this->window($lessons, $data, $tasks?->map(static fn (\stdClass $row): int => (int) $row->current_tasks)->all(), $period->from, $period->to);
         [$previous] = $this->window($lessons, $data, $tasks?->map(static fn (\stdClass $row): int => (int) $row->previous_tasks)->all(), $period->previousFrom, $period->previousTo);
-        usort($rows, static fn (array $first, array $second): int => [$second['repeat_errors']['count'], $first['lesson_id']] <=> [$first['repeat_errors']['count'], $second['lesson_id']]);
+        usort($rows, static fn (array $first, array $second): int => [$second['recalls']['deliveries'], $first['lesson_id']] <=> [$first['recalls']['deliveries'], $second['lesson_id']]);
+        if ($includeOutcomes) {
+            $taskLabels = $this->taskLabels($perimeter, $outcomes->flatten(1));
+            $rows = array_map(fn (array $row): array => [
+                ...$row,
+                'outcome_reports' => $this->outcomeReports(
+                    $outcomes->get($row['lesson_id']) ?? new Collection,
+                    $row['activity_type'],
+                    $period->from,
+                    $period->to,
+                    $taskLabels,
+                ),
+            ], $rows);
+        }
 
         return [
             'period' => ['from' => $period->from, 'to' => $period->to, 'days' => $period->length],
@@ -139,7 +160,11 @@ final readonly class AgentLessonMetricsService
             $taskCount = $tasksByActivity === null ? null : ($tasksByActivity[$activityKey] ?? 0);
             $countedTasks[$activityKey] = $taskCount ?? 0;
             $rows[] = [
-                'lesson_id' => $lesson->id, 'activity_type' => $lesson->activity_type, 'outcome_kind' => $lesson->outcome_kind,
+                'lesson_id' => $lesson->id,
+                'proposal_id' => $lesson->proposal_id,
+                'title' => $this->lessonTitle($lesson->takeaway),
+                'activity_type' => $lesson->activity_type,
+                'outcome_kind' => $lesson->outcome_kind,
                 'repeat_errors' => self::repeatErrors($lessonRepeats, $lessonCounted, $taskCount),
                 'recalls' => self::recalls($lessonDeliveries, $lessonReports),
             ];
@@ -168,7 +193,7 @@ final readonly class AgentLessonMetricsService
         [$organisationId, , $scopeProductId] = $this->scopeColumns->columnsFor($perimeter);
         $lessons = AgentLesson::query()->where('organisation_id', $organisationId)->whereNotNull('item_id')->whereNotNull('approved_at')
             ->when($productId ?? $scopeProductId, static fn ($query, string $id) => $query->where('product_id', $id))
-            ->orderBy('id')->get(['id', 'item_id', 'product_id', 'activity_type', 'outcome_kind', 'approved_at']);
+            ->orderBy('id')->get(['id', 'proposal_id', 'item_id', 'product_id', 'activity_type', 'outcome_kind', 'approved_at', 'takeaway']);
         $itemIds = array_values($lessons->pluck('item_id')->map(static fn (mixed $id): string => (string) $id)->all());
         $visible = array_flip($this->cases->visibleItemIds($perimeter, $itemIds));
 
@@ -362,5 +387,66 @@ final readonly class AgentLessonMetricsService
     private static function taskKey(\stdClass $row): string
     {
         return (string) $row->task;
+    }
+
+    /** The first line agents see, with hidden characters revealed for display. */
+    private function lessonTitle(string $takeaway): string
+    {
+        $visible = $this->scan->visible($takeaway);
+        $line = trim(strtok($visible, "\r\n") ?: $visible);
+
+        return $line !== '' ? $line : $visible;
+    }
+
+    /**
+     * @param  Collection<int, \stdClass>  $outcomes
+     * @param  array<string, array{stable_key: string, title: string|null}>  $taskLabels
+     * @return list<OutcomeReport>
+     */
+    private function outcomeReports(Collection $outcomes, string $activityType, string $from, string $to, array $taskLabels): array
+    {
+        $isInside = static fn (mixed $day): bool => (string) $day >= $from && (string) $day <= $to;
+
+        return $outcomes
+            ->filter(static fn (\stdClass $row): bool => $isInside($row->recorded_on) && in_array($row->delivery, self::DELIVERED, true))
+            ->sortByDesc(static fn (\stdClass $row): string => (string) $row->recorded_on)
+            ->take(self::RECENT_OUTCOME_REPORTS)
+            ->map(function (\stdClass $row) use ($activityType, $taskLabels): array {
+                $taskId = $row->task_item_id ?? null;
+                $task = $taskId !== null ? ($taskLabels[(string) $taskId] ?? null) : null;
+
+                return [
+                    'recorded_on' => (string) $row->recorded_on,
+                    'activity_type' => $activityType,
+                    'outcome' => (string) $row->outcome,
+                    'reason' => null,
+                    'task_stable_key' => $task['stable_key'] ?? null,
+                    'task_title' => $task['title'] ?? null,
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  Collection<int, \stdClass>  $outcomes
+     * @return array<string, array{stable_key: string, title: string|null}>
+     */
+    private function taskLabels(PerimeterData $perimeter, Collection $outcomes): array
+    {
+        $itemIds = $outcomes->pluck('task_item_id')->filter()->map(static fn (mixed $id): string => (string) $id)->unique()->values()->all();
+        if ($itemIds === []) {
+            return [];
+        }
+        $visible = array_flip($this->cases->visibleItemIds($perimeter, $itemIds));
+        if ($visible === []) {
+            return [];
+        }
+
+        return Item::query()->whereIn('id', array_keys($visible))
+            ->get(['id', 'stable_key', 'title'])
+            ->mapWithKeys(static fn (Item $item): array => [
+                $item->id => ['stable_key' => (string) $item->stable_key, 'title' => $item->title],
+            ])->all();
     }
 }
