@@ -47,6 +47,7 @@ use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Authorization\SharedSourceReadService;
 use App\Services\Mcp\McpCredentialGuidanceService;
+use App\Services\Mcp\McpDatabaseBudgetService;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -501,7 +502,10 @@ final class IndexedContractService
         if ($lessonRecall !== null) {
             $payload['lessons'] = [];
             $remainingLessonTokens = min($lessonTokens, $budget - $reservedTokens - self::responseTokens($payload));
+            $databaseBudget = request()->attributes->get(McpDatabaseBudgetService::REQUEST_ATTRIBUTE);
+            $databaseBudget = $databaseBudget instanceof McpDatabaseBudgetService ? $databaseBudget : null;
             try {
+                $databaseBudget?->beginOptionalWork();
                 $lessons = AgentLessonRecallReasonEnum::NotPermitted;
                 if ($apiKey !== null && $lessonPerimeter !== null) {
                     $selectLessons = function (?VaultReadData $read) use ($payload, $q, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $recall): array|AgentLessonRecallReasonEnum {
@@ -524,11 +528,13 @@ final class IndexedContractService
                     $recall->append($payload, $session, $lessons, $lessonPerimeter, $remainingLessonTokens);
                 }
             } catch (McpDatabaseTimeoutException|PDOException $exception) {
-                // Rule retrieval and its audit are already complete. Optional recall can fail independently.
+                // The required pack is assembled. Leave time to persist its audit before returning it.
                 report($exception);
                 if ($payload['lessons'] === []) {
                     $payload['lessons_reason'] = AgentLessonRecallReasonEnum::Unavailable->value;
                 }
+            } finally {
+                $databaseBudget?->endOptionalWork();
             }
         }
 

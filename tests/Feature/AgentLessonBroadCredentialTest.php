@@ -11,6 +11,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\AgentLessonSignalEnum;
 use App\Models\AgentLesson;
 use App\Models\Company;
+use App\Models\ContractCall;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Product;
@@ -20,6 +21,7 @@ use App\Models\User;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
+use App\Services\Mcp\McpDatabaseBudgetService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -308,6 +310,31 @@ it('gives a broader key the lessons of the product it selects or names, and of n
 
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => false], ScopeRef::of('product', $this->alpha->id, $this->organisation->id));
     expect($ids($this->wide, ['product_id' => $this->alpha->id]))->toBe([]);
+});
+
+it('audits a response when the optional cutoff interrupts the lesson claim', function (): void {
+    $connection = DB::connection();
+    if (! in_array($connection->getDriverName(), ['mysql', 'pgsql'], true)) {
+        $this->markTestSkipped('This regression needs an engine with the MCP database budget enabled.');
+    }
+
+    $elapsedNanoseconds = 0;
+    $connection->beforeExecuting(static function (string $query) use (&$elapsedNanoseconds): void {
+        if (str_starts_with($query, 'insert') && str_contains($query, 'agent_lesson_deliveries')) {
+            $elapsedNanoseconds = 7_500_000_000;
+        }
+    });
+    broadPublished($this->alpha);
+    app()->bind(McpDatabaseBudgetService::class, static function () use (&$elapsedNanoseconds): McpDatabaseBudgetService {
+        return new McpDatabaseBudgetService(static function () use (&$elapsedNanoseconds): int {
+            return $elapsedNanoseconds;
+        });
+    });
+
+    expect(broadContext($this->wide, ['product_id' => $this->alpha->id]))
+        ->toMatchArray(['lessons' => [], 'lessons_reason' => 'unavailable'])
+        ->and(ContractCall::query()->where('tool_or_endpoint', 'instituta_context')->sole()->response_token_estimate)->toBeGreaterThan(0)
+        ->and(DB::table('agent_lesson_deliveries')->count())->toBe(0);
 });
 
 it('withholds a lesson from a broader key that cannot read its task record', function (): void {

@@ -348,6 +348,7 @@ jobs:
         run: |
           php artisan test --compact tests/Feature/AgentLessonReviewScopeTest.php
           php artisan test --compact tests/Feature/AgentLessonCaptureTest.php --filter='previous release'
+          php artisan test tests/Feature/AgentLessonBroadCredentialTest.php --filter='optional cutoff interrupts the lesson claim' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Pest perimeter, search and conversation scope on PostgreSQL
         env:
@@ -607,6 +608,7 @@ jobs:
           php artisan test --compact tests/Feature/AgentLessonCaptureTest.php \
             --filter='delivers zero|withholds lesson metadata|open review|frozen vault|erases lesson prose|quarantines|approved prose|previous release'
           php artisan test --compact tests/Feature/AgentLessonEndingTest.php tests/Feature/AgentLessonReviewScopeTest.php
+          php artisan test tests/Feature/AgentLessonBroadCredentialTest.php --filter='optional cutoff interrupts the lesson claim' --fail-on-skipped --fail-on-empty-test-suite
 
       # The risk and wording tests do not depend on the database.
       - name: Review queries and decision sets on MySQL
