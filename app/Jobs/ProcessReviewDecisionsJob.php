@@ -31,7 +31,8 @@ final class ProcessReviewDecisionsJob implements ShouldBeUniqueUntilProcessing, 
 
     private const int RETRY_FOR_MINUTES = 60;
 
-    public int $timeout = 120;
+    // One chunk applies in one transaction. It stays below the database queue reservation of 360 seconds.
+    public int $timeout = 240;
 
     /** Without a lost connection, three failures end the job in failed_jobs. */
     public int $maxExceptions = 3;
@@ -70,9 +71,7 @@ final class ProcessReviewDecisionsJob implements ShouldBeUniqueUntilProcessing, 
             $hasMore = BrainAuthorizationMemoService::forOperation(fn (): bool => $confirm->processChunk($this->setId));
         } catch (Throwable $exception) {
             if ($exception instanceof ReviewEntryInterruptedException) {
-                if (! $exception->isAttemptReturned) {
-                    self::$pendingAttemptReturns[$exception->entryId] = $exception->attempt;
-                }
+                self::$pendingAttemptReturns = [...self::$pendingAttemptReturns, ...$exception->unreturnedAttempts];
             } elseif (! app(LostConnectionDetector::class)->causedByLostConnection($exception->getPrevious() ?? $exception)) {
                 throw $exception;
             }

@@ -23,10 +23,53 @@ use RuntimeException;
 /** Serializes publication and records immutable item membership alongside the live index. */
 final class PublishVaultSnapshotAction
 {
+    /**
+     * The version that native publications of the current batch share, with the items it already changed.
+     *
+     * @var array{vault: VaultVersion, items: array<string, true>}|null
+     */
+    private static ?array $batchVersion = null;
+
+    private static bool $isBatching = false;
+
+    /**
+     * Native publications inside the callback share one new version when they run in the same transaction. Each
+     * still records its own revision and change, but the organisation's memberships are copied once instead of once
+     * per publication. The version becomes visible only when that transaction commits, so no reader sees it change.
+     *
+     * @template TResult
+     *
+     * @param  \Closure(): TResult  $publications
+     * @return TResult
+     */
+    public static function batch(\Closure $publications): mixed
+    {
+        [$wasBatching, $previous] = [self::$isBatching, self::$batchVersion];
+        [self::$isBatching, self::$batchVersion] = [true, null];
+
+        try {
+            return $publications();
+        } finally {
+            [self::$isBatching, self::$batchVersion] = [$wasBatching, $previous];
+        }
+    }
+
     /** A native write changes one membership while retaining the organisation's other revisions. */
     public function publishNativeRevision(Source $source, ItemRevision $revision, bool $isDeleted): VaultVersion
     {
         $previous = $this->latest($source, shouldLock: true);
+        $open = self::$batchVersion;
+        // Only the version this transaction created and has not committed, and only once per item, so each change keeps its own alias.
+        if ($open !== null && $previous?->id === $open['vault']->id && ! isset($open['items'][$revision->item_id])) {
+            $previous->forceFill(['source_commits' => [...($previous->source_commits ?? []), $source->id => $revision->id]])->save();
+            DB::table('vault_version_items')->where('vault_version_id', $previous->id)->where('item_id', $revision->item_id)->delete();
+            $this->addMembership($previous, $revision, $isDeleted);
+            $open['items'][$revision->item_id] = true;
+            self::$batchVersion = $open;
+
+            return $previous;
+        }
+
         $sequence = ($previous->sequence ?? 0) + 1;
         $vault = VaultVersion::query()->create([
             'organisation_id' => $source->organisation_id,
@@ -43,13 +86,27 @@ final class PublishVaultSnapshotAction
             );
         }
 
+        $this->addMembership($vault, $revision, $isDeleted);
+        if (self::$isBatching && DB::transactionLevel() > 0) {
+            self::$batchVersion = ['vault' => $vault, 'items' => [$revision->item_id => true]];
+            // Once committed, the version is published and immutable. A rolled-back version is no longer the latest.
+            DB::afterCommit(static function () use ($vault): void {
+                if (self::$batchVersion !== null && self::$batchVersion['vault']->id === $vault->id) {
+                    self::$batchVersion = null;
+                }
+            });
+        }
+
+        return $vault;
+    }
+
+    private function addMembership(VaultVersion $vault, ItemRevision $revision, bool $isDeleted): void
+    {
         if (! $isDeleted) {
             DB::table('vault_version_items')->insert([
                 'vault_version_id' => $vault->id, 'item_id' => $revision->item_id, 'item_revision_id' => $revision->id,
             ]);
         }
-
-        return $vault;
     }
 
     /** The same draft retains changes from committed chunks when a sync has to be retried. */
