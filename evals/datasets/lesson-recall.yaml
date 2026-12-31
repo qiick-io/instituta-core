@@ -175,6 +175,12 @@ tasks:
       expected: []
     - task: 'Review the pull request that bumps the npm packages'
       expected: []
+    - task: 'Investigate writer contention when two processes update the same settings row'
+      focus: 'database lock'
+      expected: []
+    - task: 'Check keyboard and screen reader behaviour on the chart legend'
+      focus: 'React assertion'
+      expected: []
     - task: 'Fix a failing test in the notification module'
       expected: []
     - task: 'Prepare the release notes for the next beta'

@@ -127,14 +127,25 @@ class InstitutaReadTool extends Tool
         }
 
         if ($view !== null) {
-            if ($view !== 'outline' || ! is_string($reference) || trim($reference) === '' || $anchor !== null || $hasBatch || $format !== null
-                || $request->get('product_id') !== null || array_key_exists('all_products', $request->all())) {
-                return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Use view: outline with an item id and optional session or as_of.'));
+            if ($view !== 'outline' || ! is_string($reference) || trim($reference) === '' || $anchor !== null || $hasBatch || $format !== null) {
+                return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Use view: outline with an item id and optional session, as_of, or product_id.'));
             }
 
-            return $this->brain->readSnapshot($request, fn ($snapshot): array => [
-                'outline' => $this->brain->contract()->outline($this->brain->perimeter(), $this->brain->apiKey(), $reference, $snapshot),
-            ]);
+            return $this->brain->readSnapshot($request, function ($snapshot) use ($reference, $request): array {
+                $contract = $this->brain->contract();
+                $perimeter = $this->brain->perimeter();
+                $productId = $this->brain->sessionProductSelector($request)
+                    ?? ($perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null);
+                $selectedProduct = $contract->productForSelector($perimeter, $productId);
+                $payload = [
+                    'outline' => $contract->outline($perimeter, $this->brain->apiKey(), $reference, $snapshot, $selectedProduct),
+                ];
+                if ($selectedProduct !== null && $payload['outline'] !== null) {
+                    $payload['product_id'] = $selectedProduct->id;
+                }
+
+                return $payload;
+            }, shouldLoadContextDefaults: true);
         }
 
         $contract = $this->brain->contract();

@@ -87,6 +87,19 @@ calls:
         task: Verify the fix, then post the revision for review.
         focus: Running a migration
         expected: migration
+    migration-lock:
+        product: instituta
+        task: Check migration freeze rules before editing shipped create migrations.
+        focus: migration lock
+        expected: migration
+    database-lock:
+        product: instituta
+        task: Investigate writer contention when two processes update the settings row.
+        focus: database lock
+    react-assertion:
+        product: instituta
+        task: Check keyboard and screen reader behaviour on the chart legend before release.
+        focus: React assertion
     internal-classes:
         product: instituta
         task: Address the reviewer feedback in the integration layer.

@@ -29,7 +29,7 @@ use Throwable;
  * Searches indexed sections and preserves the caller's access perimeter in every mode.
  */
 #[Name('instituta_search')]
-#[Description('Full-text search of the brain in your perimeter. Each hit is a matching section (anchor, heading, snippet, citation), at most two per item: open it with instituta_read. No full bodies. By default it matches any of the words and, when embeddings are on, also by meaning (hybrid); the answer\'s mode says which ran.')]
+#[Description('Full-text search of the brain in your perimeter. Each hit is a matching section (anchor, heading, snippet, citation), at most two per item: open it with instituta_read. No full bodies. By default it matches any of the words and, when embeddings are on, also by meaning (hybrid); the answer\'s mode says which ran. With embeddings off, semantic mode runs keyword search instead and says so in message.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -49,7 +49,7 @@ class InstitutaSearchTool extends Tool
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'tag' => $schema->string()->description('Optional tag filter, written as in the file, such as area/topic')->nullable(),
             'limit' => $schema->integer()->description('Max hits (default 20, max 50)')->nullable(),
-            'mode' => $schema->string()->description('hybrid (default: words and meaning when embeddings are on), keyword or semantic')->nullable(),
+            'mode' => $schema->string()->description('hybrid (default: words and meaning when embeddings are on), keyword, or semantic (falls back to keyword with a note when embeddings are off)')->nullable(),
         ];
     }
 
@@ -93,10 +93,6 @@ class InstitutaSearchTool extends Tool
 
         if (! in_array($mode, [HybridSearchService::MODE_HYBRID, HybridSearchService::MODE_KEYWORD, HybridSearchService::MODE_SEMANTIC], true)) {
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('mode must be hybrid, keyword, or semantic.'));
-        }
-
-        if ($mode === HybridSearchService::MODE_SEMANTIC && ! HybridSearchService::isSemanticAvailable()) {
-            return Response::error(ContractErrorCodeEnum::EmbeddingsDisabled->mcpText('Embeddings are disabled on this install.'));
         }
 
         try {

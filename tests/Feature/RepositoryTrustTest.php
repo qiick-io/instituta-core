@@ -408,6 +408,7 @@ it('exposes read-only perimeter-scoped source trust to REST and MCP keys', funct
     $response = $callMcp('resources/read', ['uri' => 'instituta://me'])->assertOk();
     $identity = json_decode($response->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
     expect($identity['sources'])->toHaveCount(1)
+        ->and($identity['sources'][0])->toHaveKeys(['scope_type', 'scope_name'])
         ->and($identity['sources'][0]['declared_trust_level'])->toBe('reference');
 
     $callMcp('tools/call', ['name' => 'instituta_source_trust', 'arguments' => $payload])

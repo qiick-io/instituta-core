@@ -166,15 +166,22 @@ final class BrainSourcesService
     {
         $trust = app(SourceTrustService::class);
 
+        $labels = app(SessionPerimeterService::class);
         $sources = app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)
             ->orderBy('name')->orderBy('id')
-            ->get(['id', 'name', 'maximum_trust_level', self::DECLARED_TRUST_COLUMN, 'trust_level', 'personal_data_consent_id'])
-            ->map(static fn (Source $source): array => [
-                'id' => $source->id,
-                'name' => $source->name,
-                ...$trust->state($source),
-                'allows_personal_data' => $source->personal_data_consent_id !== null,
-            ])->all();
+            ->get(['id', 'name', 'scope_type', 'organisation_id', 'company_id', 'product_id', 'maximum_trust_level', self::DECLARED_TRUST_COLUMN, 'trust_level', 'personal_data_consent_id'])
+            ->map(static function (Source $source) use ($trust, $labels): array {
+                $scopeName = $labels->labelForScope($source->scope_type, $source->scopeId());
+
+                return [
+                    'id' => $source->id,
+                    'name' => $source->name,
+                    'scope_type' => $source->scope_type->value,
+                    'scope_name' => $scopeName ?? $source->scopeId(),
+                    ...$trust->state($source),
+                    'allows_personal_data' => $source->personal_data_consent_id !== null,
+                ];
+            })->all();
 
         return array_values($sources);
     }

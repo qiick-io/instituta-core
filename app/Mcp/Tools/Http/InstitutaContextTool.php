@@ -37,7 +37,7 @@ use RuntimeException;
  * section reads.
  */
 #[Name('instituta_context')]
-#[Description('Start a task with q and its product_id. Context returns cited rules, sections and quoted lessons. Reuse session and lesson_focus for new lessons. Add q for new governing guidance about a step. To page through omitted entries, send session and omitted_cursor. Request the detailed lesson guide with include_agent_guide. The first pack can include agent_duties and pending_review.')]
+#[Description('Start a task with q and its product_id. Context returns cited rules, sections and quoted lessons. Reuse session and lesson_focus for new lessons; omit q on a lesson-only follow-up. Add q for new governing guidance about a step. To page through omitted entries, send session and omitted_cursor. Request the detailed lesson guide with include_agent_guide. The first pack can include agent_duties and pending_review.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
