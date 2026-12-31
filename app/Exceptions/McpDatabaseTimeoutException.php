@@ -6,6 +6,7 @@ namespace App\Exceptions;
 
 use App\Data\McpErrorData;
 use App\Enums\ContractErrorCodeEnum;
+use Illuminate\Database\DeadlockException;
 use PDOException;
 use RuntimeException;
 use Throwable;
@@ -28,11 +29,21 @@ final class McpDatabaseTimeoutException extends RuntimeException
 
     public static function isDatabaseTimeout(Throwable $exception): bool
     {
-        return $exception instanceof self || ($exception instanceof PDOException
+        return $exception instanceof self || self::statementTimeout($exception) !== null;
+    }
+
+    /** Laravel wraps nested lock wait failures as deadlocks without copying the driver's error information. */
+    public static function statementTimeout(Throwable $exception): ?PDOException
+    {
+        while ($exception instanceof DeadlockException && $exception->getPrevious() instanceof PDOException) {
+            $exception = $exception->getPrevious();
+        }
+
+        return $exception instanceof PDOException
             && (($exception->errorInfo[0] ?? null) === self::POSTGRES_QUERY_CANCELED
                 || in_array($exception->errorInfo[1] ?? null, [
                     self::MYSQL_LOCK_WAIT_TIMEOUT, self::MARIADB_STATEMENT_TIMEOUT, self::MYSQL_STATEMENT_TIMEOUT,
-                ], true)));
+                ], true)) ? $exception : null;
     }
 
     public static function clientMessage(): string

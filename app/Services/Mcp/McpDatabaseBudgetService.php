@@ -104,8 +104,13 @@ final class McpDatabaseBudgetService
     }
 
     /** Deduplicate a statement failure that recovery code and the exception handler both observe. */
-    public function recordStatementTimeout(#[SensitiveParameter] PDOException $timeout): void
+    public function recordStatementTimeout(#[SensitiveParameter] PDOException $failure): void
     {
+        $timeout = McpDatabaseTimeoutException::statementTimeout($failure);
+        if ($timeout === null) {
+            return;
+        }
+
         $this->recordedStatementTimeouts ??= new WeakMap;
         if (isset($this->recordedStatementTimeouts[$timeout])) {
             return;
