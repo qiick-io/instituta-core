@@ -1,11 +1,18 @@
 import type { TFunction } from 'i18next';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from '@inertiajs/react';
+import { TruncatedText } from '@/components/admin/truncated-text';
 import { KpiTile, kpiDeltaOf } from '@/components/charts/kpi-tile';
 import type { KpiDelta } from '@/components/charts/kpi-tile';
 import type { LessonImpact } from '@/components/dashboard/brain-stats';
 import { StatsCard } from '@/components/dashboard/brain-stats-page';
 import { BrainStatsTable } from '@/components/dashboard/brain-stats-table';
+import { LessonImpactOutcomeCell } from '@/components/dashboard/lesson-impact-outcome-cell';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { formatNumber } from '@/lib/format';
+import proposalRoutes from '@/routes/review/proposals';
 
 const LESSON_ID_LENGTH = 8;
 
@@ -46,12 +53,21 @@ function pointsDelta(
 export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
     const { t } = useTranslation();
     const { current, previous } = impact;
+    const [showUnusedLessons, setShowUnusedLessons] = useState(false);
     const insufficient = (
         <span className="text-base text-muted-foreground">
             {t('dashboard.stats.insufficient')}
         </span>
     );
     const title = t('dashboard.value.impactTitle');
+
+    const visibleLessons = useMemo(
+        () =>
+            impact.lessons.filter(
+                (row) => showUnusedLessons || row.recalls.deliveries > 0,
+            ),
+        [impact.lessons, showUnusedLessons],
+    );
 
     return (
         <section className="flex flex-col gap-4" aria-label={title}>
@@ -139,73 +155,143 @@ export function ValueLessonImpact({ impact }: { impact: LessonImpact }) {
                 />
             </div>
             {impact.lessons.length > 0 ? (
-                <StatsCard title={title} help={t('dashboard.value.impactHelp')}>
-                    <BrainStatsTable
-                        label={title}
-                        rows={impact.lessons}
-                        rowKey={(row) => row.lesson_id}
-                        columns={[
-                            {
-                                label: t('dashboard.value.colLesson'),
-                                isText: true,
-                                cell: (row) => (
-                                    <span
-                                        className="font-mono"
-                                        title={row.lesson_id}
-                                    >
-                                        {row.lesson_id.slice(-LESSON_ID_LENGTH)}
-                                    </span>
-                                ),
-                            },
-                            {
-                                label: t('dashboard.value.colActivity'),
-                                isText: true,
-                                cell: (row) =>
-                                    t(
-                                        `brain.proposals.lesson.activities.${row.activity_type}`,
-                                        { defaultValue: row.activity_type },
+                <StatsCard
+                    title={title}
+                    help={t('dashboard.value.impactHelp')}
+                    action={
+                        <Label
+                            htmlFor="show-unused-lessons"
+                            className="flex cursor-pointer items-center gap-2 text-sm font-normal"
+                        >
+                            <Switch
+                                id="show-unused-lessons"
+                                checked={showUnusedLessons}
+                                onCheckedChange={setShowUnusedLessons}
+                            />
+                            {t('dashboard.value.showUnusedLessons')}
+                        </Label>
+                    }
+                >
+                    {visibleLessons.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                            {t('dashboard.value.noDeliveredLessons')}
+                        </p>
+                    ) : (
+                        <BrainStatsTable
+                            label={title}
+                            rows={visibleLessons}
+                            rowKey={(row) => row.lesson_id}
+                            columns={[
+                                {
+                                    label: t('dashboard.value.colLesson'),
+                                    isText: true,
+                                    cell: (row) => (
+                                        <div className="min-w-0 space-y-0.5">
+                                            <Link
+                                                href={proposalRoutes.show.url(
+                                                    row.proposal_id,
+                                                )}
+                                                className="block min-w-0 font-medium underline-offset-4 hover:underline"
+                                            >
+                                                <TruncatedText
+                                                    text={row.title}
+                                                />
+                                            </Link>
+                                            <p
+                                                className="font-mono text-xs text-muted-foreground"
+                                                title={row.lesson_id}
+                                            >
+                                                …
+                                                {row.lesson_id.slice(
+                                                    -LESSON_ID_LENGTH,
+                                                )}
+                                            </p>
+                                        </div>
                                     ),
-                            },
-                            {
-                                label: t('dashboard.value.colRepeats'),
-                                cell: (row) =>
-                                    formatNumber(row.repeat_errors.count),
-                            },
-                            {
-                                label: t('dashboard.value.colRepeatRate'),
-                                cell: (row) =>
-                                    !row.repeat_errors.is_available
-                                        ? '—'
-                                        : row.repeat_errors.rate === null
-                                          ? t('dashboard.stats.insufficient')
-                                          : formatNumber(
-                                                row.repeat_errors.rate,
-                                                {
-                                                    maximumFractionDigits: 2,
-                                                },
-                                            ),
-                            },
-                            {
-                                label: t('dashboard.value.colDeliveries'),
-                                cell: (row) =>
-                                    formatNumber(row.recalls.deliveries),
-                            },
-                            {
-                                label: t('dashboard.value.colHelped'),
-                                cell: (row) => formatNumber(row.recalls.helped),
-                            },
-                            {
-                                label: t('dashboard.value.colApplied'),
-                                cell: (row) =>
-                                    formatNumber(row.recalls.applied),
-                            },
-                            {
-                                label: t('dashboard.value.colNotHelped'),
-                                cell: (row) =>
-                                    formatNumber(row.recalls.not_helped.total),
-                            },
-                        ]}
-                    />
+                                },
+                                {
+                                    label: t('dashboard.value.colActivity'),
+                                    isText: true,
+                                    cell: (row) =>
+                                        t(
+                                            `brain.proposals.lesson.activities.${row.activity_type}`,
+                                            {
+                                                defaultValue: row.activity_type,
+                                            },
+                                        ),
+                                },
+                                {
+                                    label: t('dashboard.value.colRepeats'),
+                                    help: t('dashboard.value.colRepeatsHelp'),
+                                    cell: (row) =>
+                                        formatNumber(row.repeat_errors.count),
+                                },
+                                {
+                                    label: t('dashboard.value.colRepeatRate'),
+                                    cell: (row) =>
+                                        !row.repeat_errors.is_available
+                                            ? '—'
+                                            : row.repeat_errors.rate === null
+                                              ? t(
+                                                    'dashboard.stats.insufficient',
+                                                )
+                                              : formatNumber(
+                                                    row.repeat_errors.rate,
+                                                    {
+                                                        maximumFractionDigits: 2,
+                                                    },
+                                                ),
+                                },
+                                {
+                                    label: t('dashboard.value.colDeliveries'),
+                                    help: t(
+                                        'dashboard.value.colDeliveriesHelp',
+                                    ),
+                                    cell: (row) =>
+                                        formatNumber(row.recalls.deliveries),
+                                },
+                                {
+                                    label: t('dashboard.value.colHelped'),
+                                    help: t('dashboard.value.colHelpedHelp'),
+                                    cell: (row) => (
+                                        <LessonImpactOutcomeCell
+                                            count={row.recalls.helped}
+                                            reports={
+                                                row.outcome_reports?.helped ??
+                                                []
+                                            }
+                                        />
+                                    ),
+                                },
+                                {
+                                    label: t('dashboard.value.colApplied'),
+                                    help: t('dashboard.value.colAppliedHelp'),
+                                    cell: (row) => (
+                                        <LessonImpactOutcomeCell
+                                            count={row.recalls.applied}
+                                            reports={
+                                                row.outcome_reports?.applied ??
+                                                []
+                                            }
+                                        />
+                                    ),
+                                },
+                                {
+                                    label: t('dashboard.value.colNotHelped'),
+                                    help: t('dashboard.value.colNotHelpedHelp'),
+                                    cell: (row) => (
+                                        <LessonImpactOutcomeCell
+                                            count={row.recalls.not_helped.total}
+                                            reports={
+                                                row.outcome_reports
+                                                    ?.not_helped ?? []
+                                            }
+                                        />
+                                    ),
+                                },
+                            ]}
+                        />
+                    )}
                 </StatsCard>
             ) : null}
         </section>

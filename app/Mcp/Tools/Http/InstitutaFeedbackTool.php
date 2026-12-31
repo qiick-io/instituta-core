@@ -39,7 +39,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Lets an agent say what is missing or wrong in the brain (#229) without writing a proposal.
  */
 #[Name('instituta_feedback')]
-#[Description('Report a gap in the brain when you cannot write the fix yourself: kind missing (no entry answers the question), contradiction (two entries disagree), unclear or outdated. A gap needs kind and summary, plus the question that led you here and related items when you have them. It changes nothing in the brain: the owners see it and turn it into a proposal or dismiss it. Any key that can read may report. A lesson that contradicts a rule is a contradiction: name both in related and follow the rule. kind lesson_outcome needs lesson.lesson_id, lesson.outcome and lesson.session, and was_delivered_first when this session received the lesson. The task record is optional: the session alone counts once. This needs brain:write in the opted-in product. Add product_id when this connection covers more than one product. kind gap_reply needs gap_id.')]
+#[Description('Report a gap in the brain when you cannot write the fix yourself: kind missing (no entry answers the question), contradiction (two entries disagree), unclear or outdated. A gap needs kind and summary, plus the question that led you here and related items when you have them. It changes nothing in the brain: the owners see it and turn it into a proposal or dismiss it. Any key that can read may report. A lesson that contradicts a rule is a contradiction: name both in related and follow the rule. kind lesson_outcome needs lesson.lesson_id, lesson.outcome and lesson.session, and was_delivered_first when this session received the lesson. Add lesson.reason when a recalled lesson helped, did not fit, or you want the owners to know why (at most 200 characters, neutral, no names or secrets). The task record is optional: the session alone counts once. This needs brain:write in the opted-in product. Add product_id when this connection covers more than one product. kind gap_reply needs gap_id.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -81,7 +81,8 @@ class InstitutaFeedbackTool extends Tool
                 'session' => $schema->string()->format('uuid')->description('The instituta_context session of the task.')->required(),
                 'occurrence_ref' => $schema->string()->description('Optional. Item ID, URI, stable key or path of the Instituta record of the parent task. Reports about one record count once. Without it the session stands for the task: only for a lesson this session received, once per lesson and outcome.'),
                 'was_delivered_first' => $schema->boolean()->description('Required when this session received the lesson: true if it arrived before the mistake or the step it helped with.'),
-            ])->description('lesson_outcome only. It takes no free text.'),
+                'reason' => $schema->string()->max(200)->description('Optional short neutral explanation when the lesson helped or did not fit. No names or secrets.'),
+            ])->description('lesson_outcome only.'),
             'product_id' => $schema->string()->format('uuid')->description('lesson_outcome only. The product of the lesson, as a UUID from instituta://me. A connection for the organisation or a client needs it, unless the session it names received the lesson. A connection for one product can leave it out.'),
         ];
     }
