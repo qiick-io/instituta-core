@@ -18,6 +18,7 @@ export function ReviewTabs({ view }: { view: ReviewKind }) {
         query.delete(key);
     }
     const views = useReviewViews(Object.fromEntries(query));
+    const isLoadingTabCounts = views.some((tab) => tab.isCountPlaceholder);
 
     useEffect(() => {
         // Deferred counts can widen the tabs after the visit has restored focus.
@@ -37,6 +38,11 @@ export function ReviewTabs({ view }: { view: ReviewKind }) {
                 variant="line"
                 aria-label={t('review.tabs.label')}
             >
+                {isLoadingTabCounts ? (
+                    <span className="sr-only">
+                        {t('review.tabs.loadingCounts')}
+                    </span>
+                ) : null}
                 {views.map((tab) => (
                     <TabsTrigger
                         key={tab.value}

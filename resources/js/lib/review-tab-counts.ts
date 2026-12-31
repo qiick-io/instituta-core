@@ -39,15 +39,25 @@ export function resolveReviewTabCount(
     kind: ReviewKind,
     deferredReview: ReviewCountsShare | undefined,
     heldReview: ReviewCountsShare | undefined,
+    isReviewRescued: boolean,
+    isReviewCountPlaceholder: boolean,
 ): ReviewTabCountDisplay {
+    if (isReviewRescued) {
+        return { count: 0, isCountPlaceholder: false };
+    }
+
     const effectiveReview = deferredReview ?? heldReview;
 
-    if (effectiveReview === undefined) {
+    if (effectiveReview !== undefined) {
+        return {
+            count: reviewCountForKind(kind, effectiveReview),
+            isCountPlaceholder: false,
+        };
+    }
+
+    if (isReviewCountPlaceholder) {
         return { count: 0, isCountPlaceholder: true };
     }
 
-    return {
-        count: reviewCountForKind(kind, effectiveReview),
-        isCountPlaceholder: false,
-    };
+    return { count: 0, isCountPlaceholder: false };
 }

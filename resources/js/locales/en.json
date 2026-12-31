@@ -2827,6 +2827,7 @@
         "title": "Review",
         "tabs": {
             "label": "Review views",
+            "loadingCounts": "Loading counts",
             "all": "All",
             "proposals": "Proposals",
             "lessons": "Lessons",

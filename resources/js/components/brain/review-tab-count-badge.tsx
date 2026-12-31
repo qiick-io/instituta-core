@@ -1,6 +1,10 @@
-import { CountBadgeSkeleton } from '@/components/count-badge-skeleton';
+import {
+    CountBadgeSkeleton,
+    countBadgeShellClassName,
+} from '@/components/count-badge-skeleton';
 import { Badge } from '@/components/ui/badge';
 import { formatNumber } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 type ReviewTabCountBadgeProps = {
     count: number;
@@ -17,17 +21,31 @@ export function ReviewTabCountBadge({
 }: ReviewTabCountBadgeProps) {
     if (isCountPlaceholder) {
         return (
-            <CountBadgeSkeleton data-test="review-tab-count-badge-skeleton" />
+            <CountBadgeSkeleton
+                data-test="review-tab-count-badge-skeleton"
+                decorative
+            />
         );
+    }
+
+    if (count <= 0) {
+        return null;
     }
 
     return (
         <Badge
             data-test="review-tab-count-badge"
             variant="secondary"
-            className="min-w-5 rounded-full px-1.5 tabular-nums"
+            className={cn(countBadgeShellClassName.secondary)}
         >
-            {formatNumber(count)}
+            <span className="relative inline-flex min-w-[2ch] justify-center">
+                <span className="invisible select-none" aria-hidden>
+                    99
+                </span>
+                <span className="absolute inset-0 flex items-center justify-center">
+                    {formatNumber(count)}
+                </span>
+            </span>
         </Badge>
     );
 }
