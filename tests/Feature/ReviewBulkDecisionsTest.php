@@ -32,9 +32,11 @@ use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -802,12 +804,21 @@ it('commits a chunk before the MCP lock wait runs out and applies the rest in th
             $this->travel(2)->seconds();
         }
     });
+    // A worker that dies right after the chunk commits must not leave the untouched entries charged.
+    $attemptsAtCommit = null;
+    $outerLevel = DB::transactionLevel();
+    Event::listen(TransactionCommitted::class, function (TransactionCommitted $committed) use ($set, $outerLevel, &$hasSlowEntry, &$attemptsAtCommit): void {
+        if ($hasSlowEntry && $attemptsAtCommit === null && $committed->connection->transactionLevel() === $outerLevel) {
+            $attemptsAtCommit = $set->entries()->whereNull('result')->pluck('processing_attempts')->all();
+        }
+    });
     $confirm = app(ConfirmReviewDecisionsAction::class);
 
     (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
 
-    // The entries the chunk did not reach got their attempts back and wait for the next delivery.
+    // The entries the chunk did not reach got their attempts back in its commit and wait for the next delivery.
     expect($set->entries()->where('result', ReviewEntryResultEnum::Applied)->count())->toBe(1)
+        ->and($attemptsAtCommit)->toBe([0, 0])
         ->and($set->entries()->whereNull('result')->pluck('processing_attempts')->all())->toBe([0, 0]);
     Queue::assertPushed(ProcessReviewDecisionsJob::class, 1);
 

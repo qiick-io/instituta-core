@@ -305,15 +305,15 @@ final readonly class ConfirmReviewDecisionsAction
         try {
             // Only the proposers of the reserved entries are locked, not those of the whole set.
             $proposalIds = array_values(array_filter(array_map(static fn (array $reservation): ?string => $reservation[0]->proposal_id, $reserved)));
-            $deferred = $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person, array $keys) use ($reserved): array {
-                $deferred = PublishVaultSnapshotAction::batch(function () use ($locked, $person, $keys, $reserved): array {
+            $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person, array $keys) use ($reserved): void {
+                PublishVaultSnapshotAction::batch(function () use ($locked, $person, $keys, $reserved): void {
                     // shortcut: one slow entry can still hold the lock past the MCP wait, split the entry's work if that shows in production.
                     $deadline = now()->addMilliseconds(self::CHUNK_LOCK_MILLISECONDS);
-                    $deferred = [];
                     $isFirst = true;
                     foreach ($reserved as $entryId => [$entry, $attempt]) {
                         if (! $isFirst && now()->gte($deadline)) {
-                            $deferred[$entryId] = $attempt;
+                            // Left for the next chunk: the claim is returned in this commit, so a crash cannot charge an untouched entry.
+                            $this->returnInterruptedAttempt($entryId, $attempt);
 
                             continue;
                         }
@@ -325,18 +325,9 @@ final readonly class ConfirmReviewDecisionsAction
                             BrainAuthorizationMemoService::advance(request());
                         }
                     }
-
-                    return $deferred;
                 });
                 $locked->touch();
-
-                return $deferred;
-            }, proposalIds: $proposalIds) ?? [];
-
-            // The entries left for the next chunk were never applied, so they get their attempts back.
-            foreach ($deferred as $entryId => $attempt) {
-                $this->returnInterruptedAttempt($entryId, $attempt);
-            }
+            }, proposalIds: $proposalIds);
 
             return;
         } catch (Throwable $exception) {

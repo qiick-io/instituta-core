@@ -23,9 +23,13 @@ use App\Models\VaultVersion;
 use App\Services\AgentLessonService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Qiick\Settings\Contracts\SettingsContract;
@@ -107,7 +111,31 @@ it('measures confirmed lesson approvals beside a large snapshot', function (): v
     });
     $before = VaultVersion::query()->count();
     $memberships = DB::table('vault_version_items')->count();
+    $membershipBytes = static function (): int {
+        DB::statement('ANALYZE TABLE vault_version_items');
+
+        return (int) DB::scalar('SELECT data_length + index_length FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?', ['vault_version_items']);
+    };
+    $bytesBefore = $membershipBytes();
+    // The longest outermost transaction is the longest time a chunk held the organisation row.
+    [$openedAt, $longestLock] = [null, 0.0];
+    Event::listen(TransactionBeginning::class, static function (TransactionBeginning $event) use (&$openedAt): void {
+        if ($event->connection->transactionLevel() === 1) {
+            $openedAt = hrtime(true);
+        }
+    });
+    Event::listen(TransactionCommitted::class, static function (TransactionCommitted $event) use (&$openedAt, &$longestLock): void {
+        if ($event->connection->transactionLevel() === 0 && $openedAt !== null) {
+            $longestLock = max($longestLock, (hrtime(true) - $openedAt) / 1e9);
+        }
+    });
+    // travel() froze the clock. Let it run from there, as in production, so the chunk's lock window applies.
+    $offsetSeconds = now()->getTimestamp() - time();
+    // A plain DateTime: building a Carbon here would ask for the mocked time again.
+    Carbon::setTestNow(static fn (): DateTimeImmutable => new DateTimeImmutable(sprintf('@%.6F', microtime(true) + $offsetSeconds)));
     [$rows, $tmp, $writes, $started] = [$status('Handler_read%'), $status('Created_tmp_tables'), $status('Handler_write'), hrtime(true)];
+    memory_reset_peak_usage();
+    $memory = memory_get_usage();
     $action = app(ConfirmReviewDecisionsAction::class);
     $jobs = 0;
     do {
@@ -117,9 +145,11 @@ it('measures confirmed lesson approvals beside a large snapshot', function (): v
     $seconds = (hrtime(true) - $started) / 1e9;
 
     uasort($statements, static fn (array $a, array $b): int => $b['count'] <=> $a['count']);
-    fwrite(STDERR, sprintf("lessons %d: jobs %d, %.2f s, statements %d, rows read %d, rows written %d, tmp tables %d, new vault versions %d, new memberships %d\n",
-        $lessonCount, $jobs, $seconds, array_sum(array_column($statements, 'count')), $status('Handler_read%') - $rows, $status('Handler_write') - $writes,
-        $status('Created_tmp_tables') - $tmp, VaultVersion::query()->count() - $before, DB::table('vault_version_items')->count() - $memberships));
+    $peakMemory = memory_get_peak_usage() - $memory;
+    fwrite(STDERR, sprintf("lessons %d: jobs %d, %.2f s, longest transaction %.2f s, statements %d, rows read %d, rows written %d, tmp tables %d, new vault versions %d, new memberships %d, membership table +%.1f MiB, PHP peak +%.1f MiB\n",
+        $lessonCount, $jobs, $seconds, $longestLock, array_sum(array_column($statements, 'count')), $status('Handler_read%') - $rows, $status('Handler_write') - $writes,
+        $status('Created_tmp_tables') - $tmp, VaultVersion::query()->count() - $before, DB::table('vault_version_items')->count() - $memberships,
+        ($membershipBytes() - $bytesBefore) / 1048576, $peakMemory / 1048576));
     foreach (array_slice($statements, 0, 12, true) as $shape => $cost) {
         fwrite(STDERR, sprintf("%5d x %8.1f ms  %s\n", $cost['count'], $cost['ms'], $shape));
     }
