@@ -111,7 +111,9 @@ it('finds sections by meaning inside the perimeter and audits the call', functio
         ->assertOk()
         ->assertStructuredContent(function (AssertableJson $json): void {
             $json->where('mode', 'semantic')
-                ->where('results.0.anchor', 'brand/colours')
+                ->where('results.0.hits.0.anchor', 'brand/colours')
+                ->where('limit', 3)
+                ->missing('requested_limit')
                 ->etc();
         });
 

@@ -376,7 +376,7 @@ it('runs the whole source flow over MCP', function (): void {
         'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
         'capabilities' => [],
         'clientInfo' => ['name' => 'test', 'version' => '0'],
-    ])->assertOk()->assertJsonPath('result.instructions', fn (string $instructions): bool => str_contains($instructions, 'instituta_sources'));
+    ])->assertOk()->assertJsonPath('result.instructions', fn (string $instructions): bool => ! str_contains($instructions, 'instituta_sources'));
 
     $discovery = sourceMcp($plain, 'tools/list');
     $schemas = McpOutputSchemaAssertions::fromDiscovery($discovery);

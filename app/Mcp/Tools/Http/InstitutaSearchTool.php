@@ -9,7 +9,9 @@ use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\HybridSearchService;
+use App\Services\IndexedContractService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Arr;
 use Laravel\Mcp\Exceptions\JsonRpcException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -29,13 +31,21 @@ use Throwable;
  * Searches indexed sections and preserves the caller's access perimeter in every mode.
  */
 #[Name('instituta_search')]
-#[Description('Full-text search of the brain in your perimeter. Each hit is a matching section (anchor, heading, snippet, citation), at most two per item: open it with instituta_read. No full bodies. By default it matches any of the words and, when embeddings are on, also by meaning (hybrid); the answer\'s mode says which ran. With embeddings off, semantic mode runs keyword search instead and says so in message.')]
+#[Description('Full-text search of the brain in your perimeter. Each result is one item with its metadata once and its matching sections in hits (anchor, heading, snippet), at most two per item: open one with instituta_read, id and anchor. No full bodies. By default it matches any of the words and, when embeddings are on, also by meaning (hybrid); the answer\'s mode says which ran, and limit the hit cap applied. With embeddings off, semantic mode runs keyword search instead and says so in message.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
 #[IsOpenWorld]
 class InstitutaSearchTool extends Tool
 {
+    private const int DEFAULT_LIMIT = 20;
+
+    /** Item metadata sent once per result. The other hit fields describe one section. */
+    private const array ITEM_FIELDS = [
+        'id', 'stable_key', 'title', 'summary', 'type', 'area', 'product_id', 'policy_scope',
+        'overridden_for_product', 'resolution_conflict', 'trust', 'citation',
+    ];
+
     public function __construct(private readonly HttpBrainContext $brain) {}
 
     public function schema(JsonSchema $schema): array
@@ -48,7 +58,7 @@ class InstitutaSearchTool extends Tool
             'all_products' => $schema->boolean()->description(HttpBrainContext::ALL_PRODUCTS_DESCRIPTION),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'tag' => $schema->string()->description('Optional tag filter, written as in the file, such as area/topic')->nullable(),
-            'limit' => $schema->integer()->description('Max hits (default 20, max 50)')->nullable(),
+            'limit' => $schema->integer()->description('Max section hits (default 20, max 50). The answer reports the limit applied.')->nullable(),
             'mode' => $schema->string()->description('hybrid (default: words and meaning when embeddings are on), keyword, or semantic (falls back to keyword with a note when embeddings are off)')->nullable(),
         ];
     }
@@ -60,20 +70,29 @@ class InstitutaSearchTool extends Tool
             'area' => $schema->string()->nullable()->required(),
             'mode' => $schema->string()->enum(['keyword', 'hybrid', 'semantic'])->required(),
             'message' => $schema->string(),
+            'limit' => $schema->integer()->required(),
+            'requested_limit' => $schema->integer(),
             'results' => $schema->array()->items($schema->object([
                 'id' => $schema->string()->required(),
-                'anchor' => $schema->string()->nullable()->required(),
-                'heading' => $schema->string()->nullable()->required(),
-                'snippet' => $schema->string()->required(),
+                'stable_key' => $schema->string()->required(),
+                'title' => $schema->string()->required(),
+                'summary' => $schema->string()->required(),
+                'type' => $schema->string()->nullable()->required(),
+                'area' => $schema->string()->nullable()->required(),
                 'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
-                'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
                 'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
                 'overridden_for_product' => $schema->boolean()->required(),
                 'resolution_conflict' => $schema->boolean()->description('The selected product has conflicting claims for this policy key.'),
-                'status' => $schema->string()->required(),
-                'superseded_by' => $schema->string()->nullable()->required(),
                 'citation' => $schema->object()->required(),
-                'score' => $schema->number()->required(),
+                'hits' => $schema->array()->items($schema->object([
+                    'anchor' => $schema->string()->nullable()->required(),
+                    'heading' => $schema->string()->nullable()->required(),
+                    'snippet' => $schema->string()->required(),
+                    'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
+                    'status' => $schema->string()->required(),
+                    'superseded_by' => $schema->string()->nullable()->required(),
+                    'score' => $schema->number()->required(),
+                ]))->required(),
             ]))->required(),
             ...$this->brain->freezeOutputSchema($schema),
         ];
@@ -95,20 +114,23 @@ class InstitutaSearchTool extends Tool
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('mode must be hybrid, keyword, or semantic.'));
         }
 
+        $requestedLimit = is_numeric($limit) ? (int) $limit : self::DEFAULT_LIMIT;
+        $appliedLimit = max(1, min(IndexedContractService::MAX_SEARCH_HITS, $requestedLimit));
+
         try {
-            return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->brain->contract()->search(
+            return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->groupedByItem($this->brain->contract()->search(
                 $this->brain->perimeter(),
                 $this->brain->apiKey(),
                 $query,
                 $area,
-                is_numeric($limit) ? (int) $limit : 20,
+                $appliedLimit,
                 $mode,
                 $this->brain->sessionProductSelector($request),
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
                 shouldValidateProduct: true,
                 tag: $tag,
-            ), shouldLoadContextDefaults: true);
+            ), $appliedLimit, $requestedLimit), shouldLoadContextDefaults: true);
         } catch (ContractException|JsonRpcException|McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {
@@ -120,5 +142,34 @@ class InstitutaSearchTool extends Tool
 
             return Response::error(ContractErrorCodeEnum::RequestFailed->mcpText('search failed'));
         }
+    }
+
+    /**
+     * Send item metadata once per item instead of on every section hit.
+     *
+     * @param  array<string, mixed>  $answer
+     * @return array<string, mixed>
+     */
+    private function groupedByItem(array $answer, int $appliedLimit, int $requestedLimit): array
+    {
+        $items = [];
+        foreach ($answer['results'] as $hit) {
+            $id = (string) $hit['id'];
+            $items[$id] ??= [...Arr::only($hit, self::ITEM_FIELDS), 'hits' => []];
+            $items[$id]['hits'][] = Arr::except($hit, self::ITEM_FIELDS);
+        }
+
+        foreach ($items as &$item) {
+            unset($item['citation']['section']);
+        }
+        unset($item);
+
+        $answer['results'] = array_values($items);
+        $answer['limit'] = $appliedLimit;
+        if ($requestedLimit !== $appliedLimit) {
+            $answer['requested_limit'] = $requestedLimit;
+        }
+
+        return $answer;
     }
 }

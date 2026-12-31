@@ -48,6 +48,7 @@ use App\Models\VaultVersion;
 use App\Services\ApiKeyEffectiveAccessService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainRequestScopeService;
+use App\Services\IndexedContractService;
 use App\Services\Mcp\McpDatabaseBudgetService;
 use App\Services\QuotaEnforcementService;
 use App\Services\SourceSyncService;
@@ -172,6 +173,32 @@ it('finds singular-only and plural-only sections with either form of a keyword',
     }
 });
 
+it('groups search hits per item with its metadata once and reports a clamped limit', function (): void {
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
+    $seed = seedOwnerKey();
+    $item = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id, 'product_id' => $seed['product']->id, 'title' => 'Warehouse dispatch',
+    ]);
+    foreach (['dispatch' => 'Confirm the delivery before closing the ledger.', 'dispatch/late' => 'A late delivery needs a note.'] as $position => $body) {
+        ItemSection::factory()->for($item)->create(['anchor' => $position, 'heading' => $position, 'body' => $body, 'markdown' => $body]);
+    }
+    $search = fn (array $arguments): array => mcpHttpCall($seed['plain'], 'tools/call', [
+        'name' => 'instituta_search', 'arguments' => ['q' => 'delivery', ...$arguments],
+    ])->assertOk()->assertJsonPath('result.isError', false)->json('result.structuredContent');
+
+    $clamped = $search(['limit' => 500]);
+    expect($clamped)->toMatchArray(['limit' => IndexedContractService::MAX_SEARCH_HITS, 'requested_limit' => 500])
+        ->and($clamped['results'])->toHaveCount(1)
+        ->and($clamped['results'][0])->toMatchArray(['id' => $item->id, 'title' => 'Warehouse dispatch'])
+        ->and($clamped['results'][0]['citation'])->not->toHaveKey('section')
+        ->and(array_column($clamped['results'][0]['hits'], 'anchor'))->toEqualCanonicalizing(['dispatch', 'dispatch/late']);
+    foreach ($clamped['results'][0]['hits'] as $hit) {
+        expect($hit)->toHaveKeys(['anchor', 'heading', 'snippet', 'authority', 'status', 'score'])
+            ->not->toHaveKeys(['id', 'title', 'summary', 'stable_key', 'citation', 'trust']);
+    }
+    expect($search([]))->toMatchArray(['limit' => 20])->not->toHaveKey('requested_limit');
+});
+
 it('marks a partial match to a refund-policy question and identifies a query with no matches', function (): void {
     config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
     $seed = seedOwnerKey();
@@ -204,7 +231,7 @@ it('marks a partial match to a refund-policy question and identifies a query wit
     }
 });
 
-it('offers a whole-item read with Markdown as the only section text representation', function (): void {
+it('reads whole items with Markdown as the only section text unless full is requested', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
     $item = Item::factory()->for($seed['source'])->create([
@@ -217,14 +244,17 @@ it('offers a whole-item read with Markdown as the only section text representati
         'name' => 'instituta_read', 'arguments' => ['id' => $item->id, ...$arguments],
     ])->assertOk()->assertJsonPath('result.isError', false);
 
-    $default = $read([])->json('result.structuredContent.item.sections.0');
-    $itemResponse = $read(['format' => 'markdown'])->json('result.structuredContent.item');
+    $full = $read(['format' => 'full'])->json('result.structuredContent.item.sections.0');
+    $itemResponse = $read([])->json('result.structuredContent.item');
     $compact = $itemResponse['sections'][0];
-    expect($compact)->toMatchArray(['markdown' => $section->markdown, 'section_hash' => $default['section_hash']])
+    expect($compact)->toMatchArray(['markdown' => $section->markdown, 'section_hash' => $full['section_hash']])
         ->not->toHaveKey('body')
-        ->not->toHaveKey('blocks');
+        ->not->toHaveKey('blocks')
+        ->and($read(['format' => 'markdown'])->json('result.structuredContent.item'))->toBe($itemResponse);
     expect($itemResponse['response_token_estimate'])->toBeGreaterThan($compact['token_estimate']);
-    expect($default)->toHaveKeys(['body', 'markdown', 'blocks']);
+    expect($full)->toHaveKeys(['body', 'markdown', 'blocks']);
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_read', 'arguments' => ['id' => $item->id, 'format' => 'plain']])
+        ->assertJsonPath('result.isError', true)->assertJsonPath('result.content.0.text', '[validation_failed] format must be markdown or full.');
 });
 
 it('offers child and recovery anchors only for readable MCP section requests', function (): void {
@@ -299,9 +329,10 @@ it('keeps policy authority and citations consistent through a product session', 
         ->assertJsonPath('result.structuredContent.product_id', $product->id)
         ->json('result.structuredContent.results');
     $searchByItem = array_column($search, null, 'id');
-    expect($searchByItem[$selected->item_id])->toMatchArray(['authority' => 'governing'])
+    expect($searchByItem[$selected->item_id]['hits'][0])->toMatchArray(['authority' => 'governing'])
         ->and($searchByItem[$selected->item_id]['citation']['revision_id'])->toBe($revision)
-        ->and($searchByItem[$policies['fleet']->item_id])->toMatchArray(['authority' => 'evidence', 'overridden_for_product' => true])
+        ->and($searchByItem[$policies['fleet']->item_id])->toMatchArray(['overridden_for_product' => true])
+        ->and($searchByItem[$policies['fleet']->item_id]['hits'][0])->toMatchArray(['authority' => 'evidence'])
         ->and($searchByItem)->not->toHaveKey($policies['other']->item_id);
 
     $call('instituta_check', ['action_description' => $query, 'session' => $session])
@@ -331,7 +362,7 @@ it('keeps policy authority and citations consistent through a product session', 
         ->assertJsonPath('result.structuredContent.product_id', null)
         ->json('result.structuredContent.results');
     expect(array_column($wideSearch, null, 'id'))->toHaveKey($policies['other']->item_id)
-        ->and(array_column($wideSearch, 'authority', 'id')[$policies['fleet']->item_id])->toBe('governing');
+        ->and(array_column($wideSearch, null, 'id')[$policies['fleet']->item_id]['hits'][0]['authority'])->toBe('governing');
     $call('instituta_check', [...$wide, 'action_description' => $query])
         ->assertJsonPath('result.structuredContent.session', $session)
         ->assertJsonMissingPath('result.structuredContent.product_id')
@@ -525,8 +556,8 @@ it('offers compact sections and resource views to tool-only clients', function (
         ->and($outlineWithProduct['product_id'])->toBe($seed['product']->id);
 
     $arguments = ['id' => $item->id, 'anchor' => $section->anchor];
-    $default = $call('instituta_read', $arguments)->json('result.structuredContent.section');
-    $compact = $call('instituta_read', [...$arguments, 'format' => 'markdown'])->json('result.structuredContent.section');
+    $default = $call('instituta_read', [...$arguments, 'format' => 'full'])->json('result.structuredContent.section');
+    $compact = $call('instituta_read', $arguments)->json('result.structuredContent.section');
     expect($default)->toHaveKeys(['body', 'blocks'])
         ->and($compact)->not->toHaveKey('body')->not->toHaveKey('blocks')
         ->and($compact)->toMatchArray([
@@ -536,7 +567,7 @@ it('offers compact sections and resource views to tool-only clients', function (
             'authority' => $default['authority'],
             'citation' => [...$default['citation'], 'section' => $section->anchor],
         ]);
-    $batch = $call('instituta_read', ['format' => 'markdown', 'sections' => [
+    $batch = $call('instituta_read', ['sections' => [
         ['item' => $item->id, 'anchor' => $section->anchor],
         ['item' => $item->id, 'anchor' => 'missing'],
     ]])->json('result.structuredContent.sections');
@@ -569,7 +600,7 @@ it('reads and retrieves both indexed sections under code-only headings', functio
         $call('instituta_read', ['id' => $item->id, 'anchor' => 'tool-contracts/instituta-gaps'])
             ->assertJsonPath('result.structuredContent.section.markdown', $gapsMarkdown);
 
-        foreach (['instituta_search' => 'results', 'instituta_context' => 'sections'] as $tool => $field) {
+        foreach (['instituta_search' => 'results.0.hits', 'instituta_context' => 'sections'] as $tool => $field) {
             $call($tool, ['q' => 'triage unresolved reports'])
                 ->assertJsonPath("result.structuredContent.$field.0.anchor", 'tool-contracts/instituta-gaps');
         }
@@ -838,7 +869,8 @@ it('collapses identical same-layer policies and detects different bodies', funct
     $hits = mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_search', 'arguments' => ['q' => 'workshop clock', 'product_id' => $productId]])
         ->assertJsonPath('result.isError', false)->assertJsonCount(2, 'result.structuredContent.results')->json('result.structuredContent.results');
     foreach ($hits as $hit) {
-        expect($hit)->toMatchArray(['resolution_conflict' => true, 'authority' => 'evidence']);
+        expect($hit)->toMatchArray(['resolution_conflict' => true])
+            ->and($hit['hits'][0])->toMatchArray(['authority' => 'evidence']);
     }
 
     mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'workshop clock', 'product_id' => $productId]])
@@ -1797,7 +1829,7 @@ it('returns a section when present', function (): void {
 
     HttpBrainServer::tool(
         InstitutaReadTool::class,
-        ['id' => $item->id, 'anchor' => 'overview'])
+        ['id' => $item->id, 'anchor' => 'overview', 'format' => 'full'])
         ->assertOk()
         ->assertStructuredContent(fn (AssertableJson $json) => $json
             ->where('section.anchor', 'overview')
@@ -2016,7 +2048,7 @@ it('matches published retrieval and feedback schemas for real MCP results', func
     expect(array_column($search, 'policy_scope'))->toContain('fleet', 'product', null)
         ->and(array_column($search, 'overridden_for_product', 'stable_key'))->toHaveKey('fleet-default', true)
         ->and(array_column($search, 'trust'))->toContain('authoritative', 'untrusted')
-        ->and(array_column($search, 'authority'))->toContain('governing', 'evidence');
+        ->and(array_column(array_merge(...array_column($search, 'hits')), 'authority'))->toContain('governing', 'evidence');
 
     config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
     Embeddings::fake([[[1.0, 0.0]], [[1.0, 0.0]]]);
