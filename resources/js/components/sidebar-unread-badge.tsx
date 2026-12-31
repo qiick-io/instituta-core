@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 
 type SidebarUnreadBadgeProps = {
     count: number;
+    isCountPending?: boolean;
     className?: string;
     'data-test'?: string;
     /**
@@ -29,13 +30,14 @@ export function formatUnreadCount(count: number): string {
  */
 export function SidebarUnreadBadge({
     count,
+    isCountPending = false,
     className,
     'data-test': dataTest,
     decorative = false,
 }: SidebarUnreadBadgeProps) {
     const { t } = useTranslation();
 
-    if (count <= 0) {
+    if (count <= 0 && !isCountPending) {
         return null;
     }
 
@@ -55,9 +57,13 @@ export function SidebarUnreadBadge({
         >
             <Badge
                 variant="destructive"
-                className="h-5 min-w-5 rounded-full px-1 text-xs leading-none font-semibold tabular-nums"
+                className={cn(
+                    'h-5 min-w-5 rounded-full px-1 text-xs leading-none font-semibold tabular-nums',
+                    isCountPending && 'text-muted-foreground',
+                )}
+                aria-busy={isCountPending || undefined}
             >
-                {formatUnreadCount(count)}
+                {isCountPending ? '0' : formatUnreadCount(count)}
             </Badge>
         </SidebarMenuBadge>
     );

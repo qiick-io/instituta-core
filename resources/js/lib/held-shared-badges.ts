@@ -1,5 +1,6 @@
 type ReviewShare = {
     open_proposals: number;
+    open_lessons: number;
     open_gaps: number;
 };
 

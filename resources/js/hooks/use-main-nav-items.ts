@@ -46,6 +46,9 @@ export function useMainNavItems(): NavItem[] {
         heldBadgePermissionKey(perimeter?.role ?? null, auth.permissions),
         review,
     );
+    const reviewCounts = review ?? heldReview;
+    const isReviewBadgePending =
+        review === undefined && heldReview === undefined;
 
     const isModuleEnabled = (id: string): boolean => {
         if (!sidebarModules || sidebarModules.length === 0) {
@@ -92,9 +95,10 @@ export function useMainNavItems(): NavItem[] {
             title: t('review.title'),
             href: reviewIndex.url(),
             icon: Inbox,
-            badgeCount:
-                (heldReview?.open_proposals ?? 0) +
-                (heldReview?.open_gaps ?? 0),
+            badgeCount: reviewCounts
+                ? reviewCounts.open_proposals + reviewCounts.open_gaps
+                : 0,
+            isBadgeCountPending: isReviewBadgePending,
         },
         clients: {
             title: t('brain.nav.clients'),

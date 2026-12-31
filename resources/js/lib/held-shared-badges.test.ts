@@ -22,9 +22,10 @@ describe('held shared sidebar badges', () => {
         expect(
             heldReviewShare('user-1', 'organisation:org-1', ownerPermissions, {
                 open_proposals: 2,
+                open_lessons: 0,
                 open_gaps: 1,
             }),
-        ).toEqual({ open_proposals: 2, open_gaps: 1 });
+        ).toEqual({ open_proposals: 2, open_lessons: 0, open_gaps: 1 });
 
         expect(
             heldReviewShare(
@@ -35,6 +36,7 @@ describe('held shared sidebar badges', () => {
             ),
         ).toEqual({
             open_proposals: 2,
+            open_lessons: 0,
             open_gaps: 1,
         });
     });
@@ -42,20 +44,23 @@ describe('held shared sidebar badges', () => {
     it('replaces the held review counts when a new deferred payload arrives', () => {
         heldReviewShare('user-1', 'organisation:org-1', ownerPermissions, {
             open_proposals: 2,
+            open_lessons: 0,
             open_gaps: 0,
         });
 
         expect(
             heldReviewShare('user-1', 'organisation:org-1', ownerPermissions, {
                 open_proposals: 0,
+                open_lessons: 0,
                 open_gaps: 0,
             }),
-        ).toEqual({ open_proposals: 0, open_gaps: 0 });
+        ).toEqual({ open_proposals: 0, open_lessons: 0, open_gaps: 0 });
     });
 
     it('drops held review counts when the session scope changes', () => {
         heldReviewShare('user-1', 'organisation:org-1', ownerPermissions, {
             open_proposals: 4,
+            open_lessons: 0,
             open_gaps: 0,
         });
 
@@ -72,6 +77,7 @@ describe('held shared sidebar badges', () => {
     it('drops held review counts when the same-scope role is downgraded', () => {
         heldReviewShare('user-1', 'organisation:org-1', ownerPermissions, {
             open_proposals: 2,
+            open_lessons: 0,
             open_gaps: 1,
         });
 
