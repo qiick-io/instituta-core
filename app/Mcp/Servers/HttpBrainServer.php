@@ -164,7 +164,7 @@ class HttpBrainServer extends Server
                     if ($message !== null) {
                         return $handler instanceof Tool
                             ? self::databaseErrorData($exception)->response($message)
-                            : Response::error($message);
+                            : Response::error(self::databaseErrorData($exception)->text($message));
                     }
 
                     if (! $handler instanceof Tool) {
@@ -351,13 +351,15 @@ class HttpBrainServer extends Server
                 throw $exception;
             }
 
+            $errorData = self::databaseErrorData($exception);
+
             throw new JsonRpcException(
-                $message,
+                $errorData->text($message),
                 McpDatabaseTimeoutException::isDatabaseTimeout($exception)
                     ? McpDatabaseTimeoutException::JSON_RPC_ERROR
                     : ErrorCode::INTERNAL_ERROR->value,
                 $request->id,
-                self::databaseErrorData($exception)->toArray(),
+                $errorData->toArray(),
             );
         } finally {
             $this->toolProtocolError = null;
@@ -371,6 +373,10 @@ class HttpBrainServer extends Server
             DatabaseUnavailableResponse::isDisconnect($exception) => ContractErrorCodeEnum::DatabaseUnavailable,
             McpDatabaseTimeoutException::isDatabaseTimeout($exception) => ContractErrorCodeEnum::DatabaseTimeout,
             default => ContractErrorCodeEnum::RequestFailed,
+        }, retryAfterSeconds: match (true) {
+            DatabaseUnavailableResponse::isDisconnect($exception) => DatabaseUnavailableResponse::retryAfterSeconds(),
+            McpDatabaseTimeoutException::isDatabaseTimeout($exception) => McpDatabaseTimeoutException::RETRY_AFTER_SECONDS,
+            default => null,
         });
     }
 
@@ -380,13 +386,13 @@ class HttpBrainServer extends Server
             request()->attributes->set(DatabaseUnavailableResponse::MCP_ATTRIBUTE, true);
             report($exception);
 
-            return ContractErrorCodeEnum::RequestFailed->mcpText('The MCP database request failed.');
+            return 'The database is temporarily unavailable. Try again later.';
         }
 
         if (McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
             report($exception);
 
-            return McpDatabaseTimeoutException::clientMessage();
+            return 'The MCP database time limit was reached. Narrow the request or try again later.';
         }
 
         if (! $exception instanceof PDOException) {
@@ -395,6 +401,6 @@ class HttpBrainServer extends Server
 
         report($exception);
 
-        return ContractErrorCodeEnum::RequestFailed->mcpText('The MCP database request failed.');
+        return 'The MCP database request failed.';
     }
 }

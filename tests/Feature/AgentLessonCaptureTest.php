@@ -1228,7 +1228,7 @@ it('matches the lesson prose eval through typed MCP submission', function (strin
 
     $message = 'Use short, plain lesson prose without links, role markers, operational payloads, authority claims or policy overrides.';
     $result->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', '[invalid_change] '.$field.': '.$message)
+        ->assertJsonPath('result.content.0.text', '[invalid_change] field '.$field.': '.$message)
         ->assertJsonPath('result._meta.instituta/error.errors.'.$field, [$message]);
     $this->assertDatabaseEmpty('proposals');
     $this->assertDatabaseEmpty('agent_lessons');
@@ -1243,7 +1243,7 @@ it('names the blocked lesson field without echoing its contents', function (stri
 
     lessonMcp(lessonArguments([$field => $text]))
         ->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', '[invalid_change] '.$message)
+        ->assertJsonPath('result.content.0.text', '[invalid_change] field '.$field.': '.$message)
         ->assertJsonPath('result._meta.instituta/error.errors', [$field => [$message]])
         ->assertDontSee($text);
     $this->assertDatabaseEmpty('proposals');

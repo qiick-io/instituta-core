@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Data;
 
 use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractRateLimitedException;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 
@@ -19,6 +20,28 @@ final readonly class McpErrorData
         private array $errors = [],
         private ?int $retryAfterSeconds = null,
     ) {}
+
+    /**
+     * Tool error text for clients that only surface `content[].text`: `[code]` plus optional
+     * `field …:` prefixes and `Retry after N s.` when {@see $retryAfterSeconds} is set.
+     */
+    public function text(string $message): string
+    {
+        $detail = $message;
+        if ($this->errors !== []) {
+            $fields = implode(', ', array_keys($this->errors));
+            // Some messages already start with their field name; name it once.
+            $detail = 'field '.$fields.': '.(str_starts_with($message, $fields.': ') ? substr($message, strlen($fields) + 2) : $message);
+        }
+
+        $text = '['.$this->code->value.'] '.$detail;
+
+        if ($this->retryAfterSeconds !== null && $this->retryAfterSeconds > 0) {
+            $text .= ' Retry after '.$this->retryAfterSeconds.' s.';
+        }
+
+        return $text;
+    }
 
     /** @return array{code: string, retryable: bool, hint: string, errors?: array<string, list<string>>, retry_after_seconds?: int} */
     public function toArray(): array
@@ -48,6 +71,14 @@ final readonly class McpErrorData
     /** Preserve isError and the text response for clients that ignore metadata. */
     public function response(string $message): ResponseFactory
     {
-        return Response::make(Response::error($message))->withMeta(self::META_KEY, $this->toArray());
+        return Response::make(Response::error($this->text($message)))->withMeta(self::META_KEY, $this->toArray());
+    }
+
+    /** Tool-level rate limits: structured meta, visible retry text, and a matching `Retry-After` header. */
+    public static function rateLimitedToolResponse(string $refusal, int $retryAfterSeconds): ResponseFactory
+    {
+        request()->attributes->set(ContractRateLimitedException::REQUEST_ATTRIBUTE, $retryAfterSeconds);
+
+        return (new self(ContractErrorCodeEnum::RateLimited, retryAfterSeconds: $retryAfterSeconds))->response($refusal);
     }
 }

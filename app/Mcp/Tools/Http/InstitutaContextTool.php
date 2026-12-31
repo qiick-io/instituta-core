@@ -233,7 +233,7 @@ class InstitutaContextTool extends Tool
     {
         $code = ContractErrorCodeEnum::ValidationFailed;
 
-        return (new McpErrorData($code, [$field => [$message]]))->response($code->mcpText($message));
+        return (new McpErrorData($code, [$field => [$message]]))->response($message);
     }
 
     /** The product a broader credential means when the task names exactly one. Two names leave it open. */

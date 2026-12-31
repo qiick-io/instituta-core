@@ -1094,9 +1094,10 @@ it('returns a retryable MCP tool error without database details when a select ti
     $call()->assertOk()
         ->assertJsonPath('id', 1)
         ->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.')
+        ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.')
         ->assertJsonPath('result._meta.instituta/error.code', 'database_timeout')
         ->assertJsonPath('result._meta.instituta/error.retryable', true)
+        ->assertJsonPath('result._meta.instituta/error.retry_after_seconds', McpDatabaseTimeoutException::RETRY_AFTER_SECONDS)
         ->assertJsonPath('result._meta.instituta/error.hint', 'Narrow the request, or retry a read later.')
         ->assertDontSee('Private database details.');
 
@@ -1133,9 +1134,10 @@ it('returns a JSON-RPC 503 when the key lookup times out before tool dispatch', 
         ->assertJsonPath('jsonrpc', '2.0')
         ->assertJsonPath('id', 1)
         ->assertJsonPath('error.code', -32000)
-        ->assertJsonPath('error.message', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.')
+        ->assertJsonPath('error.message', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.')
         ->assertJsonPath('error.data.code', 'database_timeout')
         ->assertJsonPath('error.data.retryable', true)
+        ->assertJsonPath('error.data.retry_after_seconds', McpDatabaseTimeoutException::RETRY_AFTER_SECONDS)
         ->assertDontSee('Private key lookup details.');
 });
 
@@ -1324,6 +1326,7 @@ it('returns a retryable transport response for a tool database disconnect', func
         ->assertJsonPath('error.data.code', 'database_unavailable')
         ->assertJsonPath('error.data.retryable', true)
         ->assertJsonPath('error.data.retry_after_seconds', 5)
+        ->assertJsonPath('error.message', '[database_unavailable] The database is temporarily unavailable. Try again later. Retry after 5 s.')
         ->assertDontSee('Private database details.');
 });
 
@@ -1401,7 +1404,7 @@ it('stops starting database statements at the ten-second MCP window', function (
 
     Exceptions::fake();
     $call()->assertOk()->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
+        ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
     expect($hasQueriedInWindow)->toBeTrue();
     // Later statements of the request are refused too, but the monitor receives one summary from one place.
     Exceptions::assertNotReported(McpDatabaseTimeoutException::class);
@@ -1446,7 +1449,7 @@ it('reports several refused statements of one request once, at the first refused
     Exceptions::fake();
 
     mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword']])
-        ->assertJsonPath('result.content.0.text', McpDatabaseTimeoutException::clientMessage());
+        ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
 
     Exceptions::assertNotReported(McpDatabaseTimeoutException::class);
     Exceptions::assertReportedCount(1);
@@ -1482,7 +1485,7 @@ it('keeps the MCP response when the budget summary cannot be reported', function
     });
 
     mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword']])
-        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
+        ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
 });
 
 it('limits native MCP statements and restores the session for later queries', function (): void {
@@ -1514,7 +1517,7 @@ it('limits native MCP statements and restores the session for later queries', fu
     mcpHttpCall($seed['plain'], 'tools/call', [
         'name' => 'instituta_context', 'arguments' => ['q' => 'brand'],
     ])->assertOk()->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
+        ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
 
     expect($observedLimit)->toBeGreaterThan(0)->toBeLessThanOrEqual(8000)
         ->and($pdo->query($readLimit)->fetchColumn())->toBe($previousLimit);
@@ -2127,6 +2130,7 @@ it('lets a read key report a gap within its request rate limit', function (): vo
         ->assertJsonPath('error.data.error', 'rate_limited')
         ->assertJsonPath('error.data.code', 'rate_limited')
         ->assertJsonPath('error.data.retry_after_seconds', 60)
+        ->assertJsonPath('error.message', '[rate_limited] API key rate limit exceeded. Retry after 60 s.')
         ->assertHeader('Retry-After', '60')
         ->assertHeader('RateLimit-Policy', '"api-key";q=1;w=60')
         ->assertHeader('RateLimit', '"api-key";a=0;w=60');
