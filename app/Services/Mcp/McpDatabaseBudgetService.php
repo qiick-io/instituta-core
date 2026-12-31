@@ -11,6 +11,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\MySqlConnection;
 use PDO;
 use PDOException;
+use SensitiveParameter;
 use WeakMap;
 
 /** Applies database limits only while a remote MCP request is dispatching. */
@@ -38,7 +39,14 @@ final class McpDatabaseBudgetService
 
     private int $refusedStatements = 0;
 
+    private int $statementTimeouts = 0;
+
+    /** @var WeakMap<PDOException, true>|null */
+    private ?WeakMap $recordedStatementTimeouts = null;
+
     private ?McpDatabaseTimeoutException $firstRefusal = null;
+
+    private ?PDOException $firstStatementTimeout = null;
 
     /** @param (Closure(): (int|float))|null $monotonicNanoseconds */
     public function __construct(?Closure $monotonicNanoseconds = null)
@@ -95,14 +103,24 @@ final class McpDatabaseBudgetService
         }
     }
 
-    /**
-     * Each refused statement has its own stack, and callers that swallow a refusal report it again.
-     * One summary per request keeps the exception monitor at one issue instead of one per caller.
-     */
+    /** Deduplicate a statement failure that recovery code and the exception handler both observe. */
+    public function recordStatementTimeout(#[SensitiveParameter] PDOException $timeout): void
+    {
+        $this->recordedStatementTimeouts ??= new WeakMap;
+        if (isset($this->recordedStatementTimeouts[$timeout])) {
+            return;
+        }
+
+        $this->recordedStatementTimeouts[$timeout] = true;
+        $this->statementTimeouts++;
+        $this->firstStatementTimeout ??= $timeout;
+    }
+
+    /** One summary per request keeps repeated refusals or timeouts together in the exception monitor. */
     public function exhaustion(?string $method, ?string $tool): ?McpDatabaseBudgetExhaustedException
     {
-        return $this->firstRefusal === null ? null
-            : new McpDatabaseBudgetExhaustedException($method, $tool, $this->refusedStatements, $this->firstRefusal);
+        return $this->firstRefusal === null && $this->firstStatementTimeout === null ? null
+            : new McpDatabaseBudgetExhaustedException($method, $tool, $this->refusedStatements, $this->statementTimeouts, $this->firstRefusal, $this->firstStatementTimeout);
     }
 
     private function watch(Connection $connection): void

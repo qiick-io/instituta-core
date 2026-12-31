@@ -1226,8 +1226,10 @@ it('matches the lesson prose eval through typed MCP submission', function (strin
         return;
     }
 
+    $message = 'Use short, plain lesson prose without links, role markers, operational payloads, authority claims or policy overrides.';
     $result->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', '[invalid_change] Use short, plain lesson prose without links, role markers, operational payloads, authority claims or policy overrides.');
+        ->assertJsonPath('result.content.0.text', '[invalid_change] '.$field.': '.$message)
+        ->assertJsonPath('result._meta.instituta/error.errors.'.$field, [$message]);
     $this->assertDatabaseEmpty('proposals');
     $this->assertDatabaseEmpty('agent_lessons');
 })->with(function (): iterable {
@@ -1235,6 +1237,21 @@ it('matches the lesson prose eval through typed MCP submission', function (strin
         yield $id => [$case['field'], $case['text'], $case['accepted']];
     }
 });
+
+it('names the blocked lesson field without echoing its contents', function (string $field, string $text, string $message): void {
+    app(SettingsRepositoryService::class)->setMany([SettingsRepositoryService::INGEST_DENYLIST => ['fictional-denylist-tag']]);
+
+    lessonMcp(lessonArguments([$field => $text]))
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', '[invalid_change] '.$message)
+        ->assertJsonPath('result._meta.instituta/error.errors', [$field => [$message]])
+        ->assertDontSee($text);
+    $this->assertDatabaseEmpty('proposals');
+    $this->assertDatabaseEmpty('agent_lessons');
+})->with([
+    'denylist' => ['situation', 'The text included fictional-denylist-tag in the draft.', 'The proposal contains content blocked by the ingest denylist.'],
+    'inline credential' => ['what_happened', 'The check used password: hunter2-not-real before.', 'Remove secrets or personal data and submit valid UTF-8 text.'],
+]);
 
 it('captures success in each additional activity for human review', function (string $activity): void {
     $input = lessonArguments([

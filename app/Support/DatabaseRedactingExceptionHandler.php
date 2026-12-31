@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Exceptions\McpDatabaseTimeoutException;
+use App\Services\Mcp\McpDatabaseBudgetService;
 use Illuminate\Foundation\Exceptions\Handler;
 use PDOException;
 use RuntimeException;
@@ -21,6 +23,13 @@ final class DatabaseRedactingExceptionHandler extends Handler
         }
 
         if ($cause instanceof PDOException) {
+            $budget = $this->container->bound('request') ? request()->attributes->get(McpDatabaseBudgetService::REQUEST_ATTRIBUTE) : null;
+            if ($budget instanceof McpDatabaseBudgetService && McpDatabaseTimeoutException::isDatabaseTimeout($cause)) {
+                $budget->recordStatementTimeout($cause);
+
+                return;
+            }
+
             $state = $cause->errorInfo[0] ?? $cause->getCode();
             $driverCode = $cause->errorInfo[1] ?? null;
             $message = 'Database operation failed';

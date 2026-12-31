@@ -14,6 +14,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Transport\JsonRpcResponse;
+use PDOException;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -49,6 +50,9 @@ final class LimitMcpDatabaseWorkMiddleware
         } catch (Throwable $exception) {
             if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
                 throw $exception;
+            }
+            if ($exception instanceof PDOException) {
+                $budget->recordStatementTimeout($exception);
             }
 
             return $this->timeoutResponse($request);

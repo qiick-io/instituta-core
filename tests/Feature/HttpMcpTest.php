@@ -1027,7 +1027,12 @@ it('returns an OAuth challenge for a non-browser client without a bearer key', f
 it('returns a retryable MCP tool error without database details when a select times out', function (): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => false]);
     $seed = seedOwnerKey();
-    Exceptions::fake();
+    $reported = [];
+    app(ExceptionHandler::class)->reportable(static function (Throwable $exception) use (&$reported): bool {
+        $reported[] = $exception;
+
+        return false;
+    });
     $connection = DB::connection();
     $grammar = $connection->getQueryGrammar();
     $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
@@ -1055,8 +1060,18 @@ it('returns a retryable MCP tool error without database details when a select ti
         ->assertJsonPath('result._meta.instituta/error.hint', 'Narrow the request, or retry a read later.')
         ->assertDontSee('Private database details.');
 
-    Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === 3024);
     $call()->assertOk()->assertJsonPath('result.isError', false);
+
+    expect($reported)->toHaveCount(1);
+    expect($reported[0])->toBeInstanceOf(McpDatabaseBudgetExhaustedException::class);
+    expect($reported[0]->getPrevious())->toBeNull();
+    expect($reported[0]->context())->toMatchArray([
+        'mcp_method' => 'tools/call',
+        'mcp_tool' => 'instituta_search',
+        'refused_statements' => 0,
+        'statement_timeouts' => 1,
+        'statement_driver_code' => 3024,
+    ]);
 });
 
 it('returns a JSON-RPC 503 when the key lookup times out before tool dispatch', function (): void {
@@ -1163,6 +1178,7 @@ function failMcpAuditInsert(string $table, Closure $shouldFail): void
 it('retries a transient contract audit lock before returning context', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
+    Exceptions::fake();
     $attempts = 0;
     failMcpAuditInsert('contract_calls', function () use (&$attempts): bool {
         return ++$attempts === 1;
@@ -1174,6 +1190,13 @@ it('retries a transient contract audit lock before returning context', function 
     expect($attempts)->toBe(2)
         ->and(ContractCall::query()->where('organisation_id', $seed['org']->id)->where('tool_or_endpoint', 'instituta_context')->count())->toBe(1)
         ->and(DB::table('jobs')->count())->toBe(0);
+
+    Exceptions::assertReportedCount(1);
+    Exceptions::assertReported(fn (McpDatabaseBudgetExhaustedException $timeout): bool => $timeout->getMessage() === 'Database timeout during an MCP request.'
+        && $timeout->context()['mcp_tool'] === 'instituta_context'
+        && $timeout->context()['refused_statements'] === 0
+        && $timeout->context()['statement_timeouts'] === 1
+        && $timeout->context()['statement_driver_code'] === 1205);
 });
 
 it('durably queues a contended contract audit and replays it once with the original metadata', function (): void {
@@ -1234,6 +1257,8 @@ it('returns an MCP error when a contract audit cannot be saved or queued durably
         ->and(DB::table('jobs')->count())->toBe(0)
         ->and(QuotaUsage::query()->where('quota_id', $quota->id)->exists())->toBeFalse();
     Log::shouldHaveReceived('error')->with('brain.contract_read_audit_unavailable', ['tool_or_endpoint' => 'instituta_context'])->once();
+    Log::shouldHaveReceived('error')->withArgs(static fn (string $message, array $context): bool => $message === 'Database timeout during an MCP request.'
+        && ($context['statement_timeouts'] ?? null) === ($queue === 'database' ? 3 : 2))->once();
 })->with(['database', 'sync']);
 
 it('returns a retryable transport response for a tool database disconnect', function (): void {
