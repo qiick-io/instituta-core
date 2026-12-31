@@ -15,9 +15,11 @@ use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\Activity;
 use App\Models\AgentLesson;
+use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\ItemChange;
+use App\Models\ItemRevision;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
@@ -26,6 +28,8 @@ use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use App\Models\VaultVersion;
 use App\Services\AgentLessonService;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\BrainRequestScopeService;
 use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Database\QueryException;
@@ -773,6 +777,54 @@ it('publishes the approvals of one chunk in one vault version and keeps each cha
         ->and(DB::table('vault_version_items')->where('vault_version_id', $versions[1]->id)->whereIn('item_revision_id', $revisionIds)->count())->toBe($chunk + 2)
         // The committed version of the first chunk never changes afterwards.
         ->and(DB::table('vault_version_items')->where('vault_version_id', $first->id)->orderBy('item_id')->get()->all())->toEqual($firstMembers);
+});
+
+it('lets a later entry of a chunk read what an earlier entry published', function (): void {
+    [$earlier, $later] = bulkLessonDrafts(2);
+    selectRows('approve', [$earlier, $later])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id, [$earlier->id => [false], $later->id => [false]])->assertSessionHasNoErrors();
+    $key = ApiKey::query()->findOrFail($earlier->api_key_id);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($key);
+    $seen = null;
+    ReviewDecisionEntry::saving(function (ReviewDecisionEntry $entry) use ($earlier, $later, $key, $perimeter, &$seen): void {
+        // While the later entry is applied, inside the same chunk transaction.
+        if ($entry->proposal_id === $later->id && $entry->result !== null && $seen === null) {
+            $itemId = ItemRevision::query()->whereKey(Proposal::query()->whereKey($earlier->id)->value('item_revision_id'))->value('item_id');
+            $seen = app(BrainPerimeterActorResolverService::class)->forConsoleCredential($key, fn (): bool => Item::query()->withinPerimeter($perimeter)->whereKey($itemId)->exists());
+        }
+    });
+
+    (new ProcessReviewDecisionsJob($set->id))->handle(app(ConfirmReviewDecisionsAction::class));
+
+    expect($seen)->toBeTrue()
+        ->and($set->entries()->pluck('result')->unique()->all())->toBe([ReviewEntryResultEnum::Applied]);
+});
+
+it('locks only the credentials of the entries in the chunk it applies', function (): void {
+    $chunk = ConfirmReviewDecisionsAction::CHUNK_SIZE;
+    $lessons = bulkLessonDrafts($chunk + 1);
+    bulkKey();
+    $otherKeyId = ApiKey::query()->orderByDesc('id')->value('id');
+    $ownKeyId = $lessons[0]->api_key_id;
+    Proposal::query()->whereKey($lessons[$chunk]->id)->update(['api_key_id' => $otherKeyId]);
+    selectRows('reject', $lessons)->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id)->assertSessionHasNoErrors();
+    $confirm = app(ConfirmReviewDecisionsAction::class);
+
+    DB::enableQueryLog();
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+    $keyLocks = array_values(array_filter(DB::getQueryLog(), static fn (array $query): bool => preg_match('/from [`"]api_keys[`"] where [`"]id[`"] in/', $query['query']) === 1
+        && str_contains($query['query'], 'order by')));
+    DB::disableQueryLog();
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        // The first chunk holds the key of its own proposals only, not the key of the entry that waits for the next chunk.
+        ->and(array_filter($keyLocks, static fn (array $query): bool => in_array($ownKeyId, $query['bindings'], true) && ! in_array($otherKeyId, $query['bindings'], true)))->not->toBeEmpty();
 });
 
 it('does not retry a live lease or a third interrupted attempt', function (): void {

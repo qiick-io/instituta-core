@@ -296,17 +296,21 @@ final readonly class ConfirmReviewDecisionsAction
     private function applyReserved(ReviewDecisionSet $set, array $reserved): void
     {
         try {
+            // Only the proposers of the reserved entries are locked, not those of the whole set.
+            $proposalIds = array_values(array_filter(array_map(static fn (array $reservation): ?string => $reservation[0]->proposal_id, $reserved)));
             $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person, array $keys) use ($reserved): void {
                 PublishVaultSnapshotAction::batch(function () use ($locked, $person, $keys, $reserved): void {
                     foreach ($reserved as [$entry, $attempt]) {
                         $current = $locked->entries()->whereNull('result')->lockForUpdate()->find($entry->id);
                         if ($current?->processing_attempts === $attempt) {
                             $this->processEntry($locked, $person, $keys, $current);
+                            // A decision can change what the next entry may read, as a separate transaction would.
+                            BrainAuthorizationMemoService::advance(request());
                         }
                     }
                 });
                 $locked->touch();
-            });
+            }, proposalIds: $proposalIds);
 
             return;
         } catch (Throwable $exception) {
@@ -468,19 +472,21 @@ final readonly class ConfirmReviewDecisionsAction
      * @template TResult
      *
      * @param  \Closure(ReviewDecisionSet, User, array<string, ApiKey>, ?ReviewDecisionEntry): TResult  $write
+     * @param  list<string>|null  $proposalIds  The proposals whose credentials to lock, instead of the entry's or the whole set's.
      * @return TResult|null
      */
-    private function withReviewLocks(ReviewDecisionSet $set, ?ReviewDecisionEntry $entry, \Closure $write, bool $shouldLockProposers = true): mixed
+    private function withReviewLocks(ReviewDecisionSet $set, ?ReviewDecisionEntry $entry, \Closure $write, bool $shouldLockProposers = true, ?array $proposalIds = null): mixed
     {
         $connection = DB::connection();
         AccessAuthorityLockService::assertCommittedIsolation($connection);
 
-        return $connection->transaction(function () use ($set, $entry, $write, $shouldLockProposers, $connection): mixed {
+        return $connection->transaction(function () use ($set, $entry, $write, $shouldLockProposers, $proposalIds, $connection): mixed {
             AccessAuthorityLockService::acquire($connection);
             $person = User::query()->useWritePdo()->find($set->user_id);
 
             $proposalIds = match (true) {
                 ! $shouldLockProposers => [],
+                $proposalIds !== null => $proposalIds,
                 $entry === null => null,
                 $entry->proposal_id === null => [],
                 default => [$entry->proposal_id],
