@@ -84,6 +84,14 @@ final class EvalAssessmentService
             }
         }
 
+        // A noisy match costs the agent a read, so a case can name rules that must stay out.
+        if (isset($case['excluded_rule_paths'])) {
+            $rules = $payload['rules'] ?? null;
+            if (! is_array($rules) || array_intersect($case['excluded_rule_paths'], array_column(array_column($rules, 'citation'), 'path')) !== []) {
+                $failures[] = 'unexpected_rule';
+            }
+        }
+
         if (isset($case['omitted_rule_paths'])) {
             $omitted = $payload['omitted'] ?? [];
             $omittedRules = is_array($omitted) ? array_filter($omitted, static fn (mixed $row): bool => is_array($row) && ($row['kind'] ?? null) === 'rule') : [];
@@ -353,8 +361,7 @@ final class EvalAssessmentService
             'search' => $payload['results'] === [],
             'context' => ($payload['sections'] ?? null) === [] && ($payload['omitted'] ?? null) === []
                 && ($payload['rules'] ?? null) === [] && ($payload['resolved'] ?? null) === [],
-            default => $payload !== [] && in_array(array_keys($payload), [['section'], ['item']], true)
-                && reset($payload) === null,
+            default => $payload === ['error' => 'not_found'],
         };
     }
 

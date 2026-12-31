@@ -6,6 +6,7 @@ namespace App\Mcp\Tools\Http;
 
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractException;
 use App\Mcp\Concerns\ReadsRequestedSectionsTrait;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\Product;
@@ -138,9 +139,10 @@ class InstitutaReadTool extends Tool
                     ?? ($perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null);
                 $selectedProduct = $contract->productForSelector($perimeter, $productId);
                 $payload = [
-                    'outline' => $contract->outline($perimeter, $this->brain->apiKey(), $reference, $snapshot, $selectedProduct),
+                    'outline' => $contract->outline($perimeter, $this->brain->apiKey(), $reference, $snapshot, $selectedProduct)
+                        ?? throw self::notFound(),
                 ];
-                if ($selectedProduct !== null && $payload['outline'] !== null) {
+                if ($selectedProduct !== null) {
                     $payload['product_id'] = $selectedProduct->id;
                 }
 
@@ -177,9 +179,15 @@ class InstitutaReadTool extends Tool
                 return $isMarkdownOnly ? $this->markdownSection($payload) : $payload;
             };
         } else {
-            $read = fn ($snapshot, ?Product $selectedProduct): array => [
-                'item' => $contract->get($perimeter, $key, $reference, $snapshot, isMarkdownOnly: $isMarkdownOnly, policyProduct: $selectedProduct),
-            ];
+            $read = function ($snapshot, ?Product $selectedProduct) use ($contract, $perimeter, $key, $reference, $isMarkdownOnly): array {
+                // A recalled lesson is one section: its citation path or ID opens it without the anchor, in the same single read.
+                $item = $contract->get($perimeter, $key, $reference, $snapshot, isMarkdownOnly: $isMarkdownOnly, policyProduct: $selectedProduct, shouldOpenLessons: true);
+                if ($item !== null && array_key_exists('section', $item) && ! array_key_exists('sections', $item)) {
+                    return $isMarkdownOnly ? $this->markdownSection($item) : $item;
+                }
+
+                return ['item' => $item];
+            };
         }
 
         return $this->brain->readSnapshot($request, function ($snapshot) use ($contract, $perimeter, $read, $request): array {
@@ -187,14 +195,23 @@ class InstitutaReadTool extends Tool
                 ?? ($perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null);
             $selectedProduct = $contract->productForSelector($perimeter, $productId);
             $payload = $read($snapshot, $selectedProduct);
+            // A hidden item answers like a missing one, so the error never tells which it is.
+            if ((array_key_exists('item', $payload) && $payload['item'] === null)
+                || (array_key_exists('section', $payload) && $payload['section'] === null && ! isset($payload['available_anchors']))) {
+                throw self::notFound();
+            }
 
-            // A missing item or section keeps the ordinary refusal shape.
             if ($selectedProduct !== null && (isset($payload['item']) || isset($payload['section']) || isset($payload['sections']))) {
                 $payload['product_id'] = $selectedProduct->id;
             }
 
             return $payload;
         }, shouldLoadContextDefaults: true);
+    }
+
+    private static function notFound(): ContractException
+    {
+        return new ContractException(ContractErrorCodeEnum::NotFound, 'No readable item has this id. Send its UUID, path, stable key or canonical URI from a citation, or find it with instituta_search.');
     }
 
     /**

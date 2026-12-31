@@ -42,7 +42,11 @@ final class RollUpBrainUsageAction
     /** The tools of an operation that counts only when it found something. */
     public const string ANSWERED_OPERATION = 'read';
 
-    public function __construct(private readonly BrainUsageTotalsService $totals, private readonly BrainResponseRollupService $responses) {}
+    public function __construct(
+        private readonly BrainUsageTotalsService $totals,
+        private readonly BrainResponseRollupService $responses,
+        private readonly RecordAgentLessonDeliveryAction $deliveries = new RecordAgentLessonDeliveryAction,
+    ) {}
 
     /** @return int The number of calls processed. */
     public function execute(): int
@@ -53,6 +57,10 @@ final class RollUpBrainUsageAction
                 $batch = $this->runBatch($organisationId);
                 $processed += $batch;
             } while ($batch === self::BATCH_SIZE);
+            // A lesson delivery whose total failed after its claim committed waits here, before its session expires.
+            while ($this->deliveries->countPending($organisationId) === RecordAgentLessonDeliveryAction::COUNT_BATCH_SIZE) {
+                continue;
+            }
         }
 
         return $processed;

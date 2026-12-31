@@ -237,3 +237,15 @@ it('selects the exception of a product whose name contains a function word', fun
     expect($paths('Plan the Torre della Luce shade storage'))->toBe(['shade-torre.md'])
         ->and($paths('Plan the shade storage'))->toBe(['shade-fleet.md']);
 });
+
+it('ignores the change verbs of a Git workflow action but keeps a rule on its subject', function (): void {
+    $export = 'An agent opens the pull request that puts approved rules into a repository. Before every push, check who can read the target repository. Read the full rule for its other conditions.';
+    $refunds = 'A refund above 200 euros needs the approval of a team lead before the money is returned.';
+
+    expect(ActionCheckService::coversAction('Fix the read tool, push the branch and open a PR', $export, 'Export approved rules'))->toBeFalse()
+        ->and(ActionCheckService::coversAction('Fix the export of approved rules and open a PR', $export, 'Export approved rules'))->toBeTrue()
+        // One subject word in the statement still applies when the action also pushes and opens a PR.
+        ->and(ActionCheckService::coversAction('Issue a refund to the customer', $refunds, 'Payout approval'))->toBeTrue()
+        ->and(ActionCheckService::coversAction('Issue a refund to the customer, then push the branch and open a PR', $refunds, 'Payout approval'))->toBeTrue()
+        ->and(ActionCheckService::coversAction('Add a password to the repository for the tests', 'Never store API keys or passwords in the repository.', 'Secrets in code'))->toBeTrue();
+});

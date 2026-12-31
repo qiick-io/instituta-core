@@ -5,19 +5,25 @@ declare(strict_types=1);
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
+use App\Actions\PublishVaultSnapshotAction;
+use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\AgentLessonSignalEnum;
 use App\Models\AgentLesson;
 use App\Models\Company;
 use App\Models\ContractCall;
 use App\Models\Item;
+use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Models\VaultVersion;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
@@ -304,9 +310,23 @@ it('gives a broader key the lessons of the product it selects or names, and of n
     $hidden = $read($client, $gamma);
     $missing = broadTool($client, 'instituta_read', ['id' => (string) Str::uuid(), 'anchor' => AgentLessonService::ANCHOR]);
     expect($read($this->wide, $alpha)['content'][0]['text'])->toContain($alpha->takeaway)
-        ->and($hidden['structuredContent'])->toMatchArray(['section' => null, 'response_token_estimate' => 4])
-        ->and($hidden['content'][0]['text'])->toBe($missing['content'][0]['text'])
-        ->and($hidden['structuredContent'])->toBe($missing['structuredContent']);
+        ->and($hidden['isError'])->toBeTrue()
+        ->and($hidden['content'][0]['text'])->toStartWith('[not_found]')
+        ->and($hidden)->toBe($missing)
+        // The citation path and the lesson ID open the lesson without its anchor.
+        ->and(broadTool($this->wide, 'instituta_read', ['id' => AgentLessonService::path($alpha->id)])['structuredContent']['section']['markdown'] ?? '')->toContain($alpha->takeaway)
+        ->and(broadTool($this->wide, 'instituta_read', ['id' => $alpha->id])['structuredContent']['section']['markdown'] ?? '')->toContain($alpha->takeaway)
+        ->and(broadTool($client, 'instituta_read', ['id' => AgentLessonService::path($gamma->id)]))->toBe($missing);
+    // A hidden lesson costs one audited read, which also carries its quota unit, like a plain miss.
+    $cost = function (array $arguments) use ($client): int {
+        $before = ContractCall::query()->count();
+        broadTool($client, 'instituta_read', $arguments);
+
+        return ContractCall::query()->count() - $before;
+    };
+    expect($cost(['id' => $gamma->id]))->toBe($cost(['id' => (string) Str::uuid()]))->toBe(1)
+        ->and($cost(['id' => $gamma->item_id]))->toBe(1)
+        ->and($cost(['id' => $alpha->id]))->toBe(1);
 
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => false], ScopeRef::of('product', $this->alpha->id, $this->organisation->id));
     expect($ids($this->wide, ['product_id' => $this->alpha->id]))->toBe([]);
@@ -534,4 +554,52 @@ it('lets a broader key report outcomes with product_id or for a lesson its sessi
 
     broadSwitches($this->alpha, false);
     expect(broadOutcome($this->wide, $lesson, $served, $tasks['two'], ['product_id' => $this->alpha->id]))->toContain('[out_of_perimeter]', 'Lesson proposals are off for this product');
+});
+
+it('withholds a recalled lesson that contradicts a governing rule and names the conflict', function (): void {
+    $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-rule-conflicts.yaml');
+    $approved = [];
+    foreach ($dataset['lessons'] as $label => $fields) {
+        $approved[$label] = broadPublished($this->alpha, $fields, 'tasks/'.$label.'.md');
+        $this->travel(1)->minutes();
+    }
+    $sources = [
+        'fleet' => Source::factory()->for($this->organisation)->create(['trust_level' => TrustLevelEnum::Authoritative, 'company_id' => null, 'product_id' => null]),
+        'alpha' => Source::factory()->for($this->organisation)->create(['trust_level' => TrustLevelEnum::Authoritative, 'company_id' => $this->client->id, 'product_id' => $this->alpha->id]),
+    ];
+    $rules = [];
+    foreach ($dataset['rules'] as $label => $rule) {
+        $source = $sources[$rule['product'] ?? 'fleet'];
+        $rules[$label] = Item::factory()->for($source)->create([
+            'company_id' => $source->company_id, 'product_id' => $source->product_id, 'type' => 'rule', 'trust_level' => TrustLevelEnum::Authoritative,
+            'severity' => RuleSeverityEnum::Must, 'status' => ItemStatusEnum::Active, 'stable_key' => $label, 'path' => 'rules/'.$label.'.md',
+            'area' => 'policies', 'visibility' => VisibilityEnum::Internal, 'resolution_key' => $rule['resolution_key'] ?? null, 'summary' => $rule['statement'],
+        ]);
+        ItemSection::factory()->for($rules[$label])->create(['markdown' => '# '.$label."\n\n".$rule['statement']]);
+    }
+    $latest = VaultVersion::query()->where('organisation_id', $this->organisation->id)->whereNotNull('sequence')->orderByDesc('sequence')->firstOrFail();
+    app(PublishVaultSnapshotAction::class)->writeRevisions($latest, array_map(static fn (Item $rule): string => $rule->id, array_values($rules)));
+    $labels = array_flip(array_map(static fn (AgentLesson $lesson): string => $lesson->id, $approved));
+
+    foreach ($dataset['calls'] as $label => $call) {
+        $answer = ($call['tool'] ?? 'context') === 'check'
+            ? broadTool($this->wide, 'instituta_check', ['action_description' => $call['task'], 'product_id' => $this->alpha->id, 'activity_type' => 'coding'])['structuredContent']
+            : broadContext($this->wide, ['q' => $call['task'], 'product_id' => $this->alpha->id, 'activity_type' => 'coding', 'lesson_focus' => $call['focus'], 'budget' => 8000]);
+        $delivered = array_map(static fn (string $id): string => $labels[$id], array_column($answer['lessons'], 'lesson_id'));
+        $ruleLabels = array_flip(array_map(static fn (Item $rule): string => $rule->id, $rules));
+        $conflicts = [];
+        foreach ($answer['lesson_conflicts'] ?? [] as $conflict) {
+            $conflicts[$labels[$conflict['lesson_id']]] = $ruleLabels[$conflict['rule']['item']];
+        }
+
+        expect($conflicts)->toBe($call['conflicts'], $label)
+            ->and(array_intersect($delivered, array_keys($conflicts)))->toBe([], $label);
+        if ($conflicts !== []) {
+            expect($answer['lesson_conflicts'][0]['next_step'])->toContain('instituta_feedback kind contradiction');
+        }
+        if (isset($call['delivered'])) {
+            expect($delivered)->toEqualCanonicalizing($call['delivered'], $label);
+        }
+    }
+    $this->assertDatabaseMissing('agent_lesson_deliveries', ['lesson_id' => $approved['declare-in-create']->id]);
 });

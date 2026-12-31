@@ -1,0 +1,58 @@
+# Invented governing rules and approved lessons. A recalled lesson that recommends what a governing
+# rule forbids is withheld from lessons and named in lesson_conflicts. List conflicts in the order of recall.
+rules:
+    production-additive:
+        resolution_key: migrations.production-additive
+        statement: Never reset the production database. Change the schema with new, additive migrations, and do not edit a create migration that production has run.
+    # The product exception wins over the fleet default with the same key, so only it governs.
+    invoices-fleet:
+        resolution_key: billing.invoice-changes
+        statement: Never change invoices.
+    # A rule without a resolution key governs as it stands.
+    receipts-unkeyed:
+        statement: Never delete customer receipts.
+    invoices-product:
+        product: alpha
+        resolution_key: billing.invoice-changes
+        statement: Change invoices only before the monthly close, and record each correction.
+lessons:
+    declare-in-create:
+        situation: Adding a new column type before the first stable release while writing the migration for installed databases.
+        what_happened: Fresh databases missed the type because only the altering migration declared it.
+        takeaway: Before the first stable release, declare the new type in the create migration too, and keep the altering migration for installed databases.
+    confirm-connection:
+        situation: Running a migration after reviewing the database schema on a disposable worktree.
+        what_happened: The schema check used the wrong connection and gave a misleading result.
+        takeaway: Confirm the connection and worktree database before applying a migration.
+    agrees-with-rule:
+        situation: Writing a migration for a table that the production database already has.
+        what_happened: An edited create migration never ran on the installed database.
+        takeaway: Do not edit a create migration that production has run; add a new additive migration instead.
+    invoice-close:
+        situation: Correcting an invoice line during the billing run after a customer reported a wrong amount.
+        what_happened: The correction landed after the monthly close and needed a credit note.
+        takeaway: Change invoices before monthly close, and record the correction.
+    delete-receipts:
+        situation: Cleaning up customer receipts in the archive after the yearly export ran.
+        what_happened: The archive kept duplicate receipts and filled the storage quota.
+        takeaway: Delete customer receipts after the yearly export to free storage.
+calls:
+    migration-focus:
+        task: Add a column for the invitation expiry.
+        focus: migration
+        delivered: [agrees-with-rule, confirm-connection]
+        conflicts: { declare-in-create: production-additive }
+    migration-check:
+        tool: check
+        task: Add a migration with a new column type for the invitation expiry
+        conflicts: { declare-in-create: production-additive }
+    invoice-focus:
+        task: Correct the amount on a customer invoice.
+        focus: invoice billing run
+        delivered: [invoice-close]
+        conflicts: {}
+    receipts-focus:
+        task: Free storage in the receipts archive.
+        focus: customer receipts archive
+        delivered: []
+        conflicts: { delete-receipts: receipts-unkeyed }

@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\DB;
 /** Expires agent handles and removes unused snapshot memberships while retaining change-feed labels. */
 final class PruneVaultHistoryAction
 {
+    public function __construct(private readonly RecordAgentLessonDeliveryAction $deliveries = new RecordAgentLessonDeliveryAction) {}
+
     /** @return array{sessions: int, snapshots: int} */
     public function execute(bool $isDryRun): array
     {
@@ -27,7 +29,13 @@ final class PruneVaultHistoryAction
         $prunedSnapshots = 0;
 
         $sessions->chunkById(500, function ($expired) use (&$deletedSessions): void {
-            $deletedSessions += AgentSession::query()->whereKey($expired->modelKeys())->delete();
+            $ids = array_values($expired->modelKeys());
+            // A delivery total still pending would cascade away with its session, so count it first.
+            rescue(fn () => $this->countPendingDeliveries($ids));
+            $deletedSessions += AgentSession::query()->whereKey($ids)
+                ->whereNotExists(fn ($pending) => $pending->from('agent_lesson_deliveries')->selectRaw('1')
+                    ->whereColumn('agent_lesson_deliveries.agent_session_id', 'agent_sessions.id')->where('agent_lesson_deliveries.is_count_pending', true))
+                ->delete();
         });
 
         $snapshots->select(['id', 'organisation_id'])->chunkById(100, function ($batch) use (&$prunedSnapshots): void {
@@ -37,6 +45,19 @@ final class PruneVaultHistoryAction
         });
 
         return ['sessions' => $deletedSessions, 'snapshots' => $prunedSnapshots];
+    }
+
+    /** @param  list<int|string>  $sessionIds */
+    private function countPendingDeliveries(array $sessionIds): void
+    {
+        $organisations = DB::table('agent_lesson_deliveries')->join('agent_lessons', 'agent_lessons.id', '=', 'agent_lesson_deliveries.lesson_id')
+            ->whereIn('agent_lesson_deliveries.agent_session_id', $sessionIds)->where('agent_lesson_deliveries.is_count_pending', true)
+            ->distinct()->pluck('agent_lessons.organisation_id');
+        foreach ($organisations as $organisationId) {
+            while ($this->deliveries->countPending($organisationId, sessions: $sessionIds) === RecordAgentLessonDeliveryAction::COUNT_BATCH_SIZE) {
+                continue;
+            }
+        }
     }
 
     /** @return Builder<VaultVersion> */
