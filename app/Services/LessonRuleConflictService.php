@@ -45,6 +45,11 @@ final class LessonRuleConflictService
         'if' => 'if', 'when' => 'if', 'unless' => 'unless',
     ];
 
+    private const array TIMES = ['after', 'before'];
+
+    /** Words that offer another occasion, so the qualifier alone does not describe when the action happens. */
+    private const array ALTERNATIVES = ['and', 'but', 'either', 'except', 'nor', 'or', 'unless'];
+
     /** The only qualifier pairs that exclude each other on the same event. */
     private const array OPPOSITE_TIMES = [['after', 'before'], ['before', 'after']];
 
@@ -94,7 +99,7 @@ final class LessonRuleConflictService
 
     /**
      * @param  int|null  $verbPosition  Read only the verbs that start at this token, or every known verb and $otherVerb.
-     * @return list<array{class: string, verb: string, target: list<string>, when: list<array{string, string}>}>
+     * @return list<array{class: string, verb: string, target: list<string>, when: array{string, string}|null}>
      */
     private static function actions(string $text, ?int $verbPosition, ?string $otherVerb = null): array
     {
@@ -124,7 +129,7 @@ final class LessonRuleConflictService
             [$object, $next] = self::phrase($tokens, $last + 1);
             $preposition = $tokens[$next] ?? null;
             [$place] = $preposition === null ? [[]] : self::phrase($tokens, $next + 1);
-            $when = self::qualifiers($tokens, $position);
+            $when = self::occasion($tokens, $position);
             foreach ($verbs as $chained) {
                 $action = match (true) {
                     in_array($chained, self::stems(self::MODIFY_VERBS), true) => ['class' => self::MODIFY, 'target' => $object],
@@ -144,52 +149,52 @@ final class LessonRuleConflictService
     }
 
     /**
-     * The time and condition qualifiers of the sentence around the token, as a class and the stems of
-     * the event: "after the monthly close" is [after, "monthly clos"].
+     * The one time qualifier of the sentence around the token that can lift a conflict, as a class and
+     * the stems of its whole event up to the end of the sentence: "after the monthly close of the quarter"
+     * is [after, "monthly clos of quarter"]. Null when the sentence has no such qualifier, more than one
+     * time or condition word, or an alternative (or, and, but, either, unless, except, nor) anywhere or
+     * a comma or semicolon after the qualifier. A null side never lifts a conflict.
      *
      * @param  list<string>  $tokens
-     * @return list<array{string, string}>
+     * @return array{string, string}|null
      */
-    private static function qualifiers(array $tokens, int $position): array
+    private static function occasion(array $tokens, int $position): ?array
     {
         $start = $position;
         while ($start > 0 && ! in_array($tokens[$start - 1], self::SENTENCE_ENDS, true)) {
             $start--;
         }
-        $qualifiers = [];
-        for ($index = $start; $index < count($tokens) && ! in_array($tokens[$index], self::SENTENCE_ENDS, true); $index++) {
-            $class = self::QUALIFIERS[$tokens[$index]] ?? null;
-            if ($class !== null) {
-                [$event] = self::phrase($tokens, $index + 1);
-                if ($event !== []) {
-                    // The whole event without determiners: the monthly close is not the annual close.
-                    $qualifiers[] = [$class, implode(' ', $event)];
-                }
-            }
+        $end = $start;
+        while ($end < count($tokens) && ! in_array($tokens[$end], self::SENTENCE_ENDS, true)) {
+            $end++;
+        }
+        $sentence = array_slice($tokens, $start, $end - $start);
+        $qualifiers = array_keys(array_filter($sentence, static fn (string $token): bool => isset(self::QUALIFIERS[$token])));
+        if (count($qualifiers) !== 1 || array_intersect($sentence, self::ALTERNATIVES) !== []) {
+            return null;
         }
 
-        return $qualifiers;
+        $class = self::QUALIFIERS[$sentence[$qualifiers[0]]];
+        $event = array_slice($sentence, $qualifiers[0] + 1);
+        if (! in_array($class, self::TIMES, true) || $event === [] || array_intersect($event, [',', ';', '(', ')']) !== []) {
+            return null;
+        }
+
+        return [$class, implode(' ', array_map(self::stem(...), array_values(array_diff($event, self::DETERMINERS))))];
     }
 
     /**
-     * A conflict withholds a lesson only for review, so a pair conflicts unless its qualifiers are
-     * provable opposites on the same event: changing invoices before the close does not break a ban on
-     * changing them after it. A condition (if, when, unless), another event or an unknown word conflicts.
+     * A conflict withholds a lesson only for review, so a pair conflicts unless each side has one plain
+     * time qualifier, the two are opposite and their events are identical: changing invoices before the
+     * monthly close does not break a ban on changing them after the monthly close. Everything else conflicts.
      *
-     * @param  list<array{string, string}>  $forbidden
-     * @param  list<array{string, string}>  $recommended
+     * @param  array{string, string}|null  $forbidden
+     * @param  array{string, string}|null  $recommended
      */
-    private static function isSameOccasion(array $forbidden, array $recommended): bool
+    private static function isSameOccasion(?array $forbidden, ?array $recommended): bool
     {
-        foreach ($forbidden as [$class, $event]) {
-            foreach ($recommended as [$otherClass, $otherEvent]) {
-                if ($event === $otherEvent && in_array([$class, $otherClass], self::OPPOSITE_TIMES, true)) {
-                    return false;
-                }
-            }
-        }
-
-        return true;
+        return $forbidden === null || $recommended === null || $forbidden[1] !== $recommended[1]
+            || ! in_array([$forbidden[0], $recommended[0]], self::OPPOSITE_TIMES, true);
     }
 
     /**
