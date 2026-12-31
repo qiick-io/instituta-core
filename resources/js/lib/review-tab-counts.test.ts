@@ -23,7 +23,7 @@ describe('review tab counts', () => {
             resolveReviewTabCount('proposal', undefined, sampleReview),
         ).toEqual({
             count: 3,
-            isCountPending: true,
+            isCountPlaceholder: false,
         });
     });
 
@@ -32,14 +32,14 @@ describe('review tab counts', () => {
             resolveReviewTabCount('gap', sampleReview, sampleReview),
         ).toEqual({
             count: 3,
-            isCountPending: false,
+            isCountPlaceholder: false,
         });
     });
 
-    it('reserves a placeholder when no counts are known yet', () => {
+    it('uses a skeleton placeholder when no counts are known yet', () => {
         expect(resolveReviewTabCount('all', undefined, undefined)).toEqual({
             count: 0,
-            isCountPending: true,
+            isCountPlaceholder: true,
         });
     });
 });

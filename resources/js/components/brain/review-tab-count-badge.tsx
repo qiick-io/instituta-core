@@ -1,10 +1,10 @@
+import { CountBadgeSkeleton } from '@/components/count-badge-skeleton';
 import { Badge } from '@/components/ui/badge';
 import { formatNumber } from '@/lib/format';
-import { cn } from '@/lib/utils';
 
 type ReviewTabCountBadgeProps = {
     count: number;
-    isCountPending: boolean;
+    isCountPlaceholder: boolean;
 };
 
 /**
@@ -13,19 +13,21 @@ type ReviewTabCountBadgeProps = {
  */
 export function ReviewTabCountBadge({
     count,
-    isCountPending,
+    isCountPlaceholder,
 }: ReviewTabCountBadgeProps) {
+    if (isCountPlaceholder) {
+        return (
+            <CountBadgeSkeleton data-test="review-tab-count-badge-skeleton" />
+        );
+    }
+
     return (
         <Badge
             data-test="review-tab-count-badge"
             variant="secondary"
-            className={cn(
-                'min-w-5 rounded-full px-1.5 tabular-nums',
-                isCountPending && 'text-muted-foreground',
-            )}
-            aria-busy={isCountPending || undefined}
+            className="min-w-5 rounded-full px-1.5 tabular-nums"
         >
-            {isCountPending ? formatNumber(0) : formatNumber(count)}
+            {formatNumber(count)}
         </Badge>
     );
 }

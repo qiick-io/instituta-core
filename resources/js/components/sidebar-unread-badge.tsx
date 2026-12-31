@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next';
+import { CountBadgeSkeleton } from '@/components/count-badge-skeleton';
 import { Badge } from '@/components/ui/badge';
 import { SidebarMenuBadge } from '@/components/ui/sidebar';
 import { cn } from '@/lib/utils';
 
 type SidebarUnreadBadgeProps = {
     count: number;
-    isCountPending?: boolean;
+    isCountPlaceholder?: boolean;
     className?: string;
     'data-test'?: string;
     /**
@@ -30,15 +31,29 @@ export function formatUnreadCount(count: number): string {
  */
 export function SidebarUnreadBadge({
     count,
-    isCountPending = false,
+    isCountPlaceholder = false,
     className,
     'data-test': dataTest,
     decorative = false,
 }: SidebarUnreadBadgeProps) {
     const { t } = useTranslation();
 
-    if (count <= 0 && !isCountPending) {
+    if (count <= 0 && !isCountPlaceholder) {
         return null;
+    }
+
+    if (isCountPlaceholder) {
+        return (
+            <SidebarMenuBadge
+                data-test={dataTest}
+                className={cn(
+                    'top-1/2 right-2 -translate-y-1/2 p-0 group-data-[collapsible=icon]:-top-1 group-data-[collapsible=icon]:-right-1 group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:translate-y-0 peer-data-[size=default]/menu-button:top-1/2 group-data-[collapsible=icon]:peer-data-[size=default]/menu-button:-top-1 peer-data-[size=lg]/menu-button:top-1/2 group-data-[collapsible=icon]:peer-data-[size=lg]/menu-button:-top-1 peer-data-[size=sm]/menu-button:top-1/2 group-data-[collapsible=icon]:peer-data-[size=sm]/menu-button:-top-1',
+                    className,
+                )}
+            >
+                <CountBadgeSkeleton decorative={decorative} />
+            </SidebarMenuBadge>
+        );
     }
 
     return (
@@ -57,13 +72,9 @@ export function SidebarUnreadBadge({
         >
             <Badge
                 variant="destructive"
-                className={cn(
-                    'h-5 min-w-5 rounded-full px-1 text-xs leading-none font-semibold tabular-nums',
-                    isCountPending && 'text-muted-foreground',
-                )}
-                aria-busy={isCountPending || undefined}
+                className="h-5 min-w-5 rounded-full px-1 text-xs leading-none font-semibold tabular-nums"
             >
-                {isCountPending ? '0' : formatUnreadCount(count)}
+                {formatUnreadCount(count)}
             </Badge>
         </SidebarMenuBadge>
     );

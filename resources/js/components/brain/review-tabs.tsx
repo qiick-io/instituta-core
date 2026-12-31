@@ -67,7 +67,7 @@ export function ReviewTabs({ view }: { view: ReviewKind }) {
                             {tab.label}
                             <ReviewTabCountBadge
                                 count={tab.count}
-                                isCountPending={tab.isCountPending}
+                                isCountPlaceholder={tab.isCountPlaceholder}
                             />
                         </Link>
                     </TabsTrigger>

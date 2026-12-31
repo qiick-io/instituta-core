@@ -27,8 +27,8 @@ export function reviewCountForKind(
 
 export type ReviewTabCountDisplay = {
     count: number;
-    /** True when no resolved or held counts exist yet (placeholder badge only). */
-    isCountPending: boolean;
+    /** True when no resolved or held counts exist yet (skeleton badge only). */
+    isCountPlaceholder: boolean;
 };
 
 /**
@@ -43,11 +43,11 @@ export function resolveReviewTabCount(
     const effectiveReview = deferredReview ?? heldReview;
 
     if (effectiveReview === undefined) {
-        return { count: 0, isCountPending: true };
+        return { count: 0, isCountPlaceholder: true };
     }
 
     return {
         count: reviewCountForKind(kind, effectiveReview),
-        isCountPending: deferredReview === undefined,
+        isCountPlaceholder: false,
     };
 }

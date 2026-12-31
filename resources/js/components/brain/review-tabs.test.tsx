@@ -24,7 +24,7 @@ type TabView = {
     icon: () => null;
     label: string;
     count: number;
-    isCountPending: boolean;
+    isCountPlaceholder: boolean;
 };
 
 let tabViews: TabView[] = [];
@@ -38,7 +38,10 @@ function renderReviewTabs(): string {
 }
 
 function badgeCount(html: string): number {
-    return (html.match(/data-test="review-tab-count-badge"/g) ?? []).length;
+    return (
+        (html.match(/data-test="review-tab-count-badge(-skeleton)?"/g) ?? [])
+            .length
+    );
 }
 
 describe('ReviewTabs', () => {
@@ -50,7 +53,7 @@ describe('ReviewTabs', () => {
                 icon: () => null,
                 label: 'review.tabs.all',
                 count: 0,
-                isCountPending: true,
+                isCountPlaceholder: true,
             },
             {
                 value: 'proposal',
@@ -58,7 +61,7 @@ describe('ReviewTabs', () => {
                 icon: () => null,
                 label: 'review.tabs.proposals',
                 count: 0,
-                isCountPending: true,
+                isCountPlaceholder: true,
             },
             {
                 value: 'lesson',
@@ -66,7 +69,7 @@ describe('ReviewTabs', () => {
                 icon: () => null,
                 label: 'review.tabs.lessons',
                 count: 0,
-                isCountPending: true,
+                isCountPlaceholder: true,
             },
             {
                 value: 'gap',
@@ -74,17 +77,18 @@ describe('ReviewTabs', () => {
                 icon: () => null,
                 label: 'review.tabs.gaps',
                 count: 0,
-                isCountPending: true,
+                isCountPlaceholder: true,
             },
         ];
 
         const pendingMarkup = renderReviewTabs();
         expect(badgeCount(pendingMarkup)).toBe(4);
+        expect(pendingMarkup).toContain('review-tab-count-badge-skeleton');
 
         tabViews = tabViews.map((tab) => ({
             ...tab,
             count: tab.value === 'all' ? 12 : 4,
-            isCountPending: false,
+            isCountPlaceholder: false,
         }));
 
         const resolvedMarkup = renderReviewTabs();
