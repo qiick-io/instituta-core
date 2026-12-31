@@ -1242,15 +1242,22 @@ it('returns a context when a bookkeeping write fails', function (string $stateme
         }
     });
 
-    $response = mcpHttpCall($seed['plain'], 'tools/call', [
-        'name' => 'instituta_context',
-        'arguments' => ['q' => 'return policy'],
-    ])->assertOk()
-        ->assertJsonPath('result.isError', false)
-        ->assertJsonPath('result.structuredContent.snapshot', $vault->label)
-        ->assertDontSee('Bookkeeping write failed.');
+    $schemas = McpOutputSchemaAssertions::fromDiscovery(mcpHttpCall($seed['plain'], 'tools/list', []));
+    $call = function (array $arguments) use ($seed, $schemas): TestResponse {
+        $response = mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => $arguments]);
+        // Clients validate structuredContent against the advertised schema, so a null session fails the call.
+        $schemas->assertOutput('instituta_context', $response);
 
-    expect($response->json('result.structuredContent.session') === null)->toBe($table === 'agent_sessions');
+        return $response->assertDontSee('Bookkeeping write failed.');
+    };
+
+    $response = $call(['q' => 'return policy'])->assertJsonPath('result.structuredContent.snapshot', $vault->label);
+
+    expect(array_key_exists('session', $response->json('result.structuredContent')))->toBe($table !== 'agent_sessions');
+    if ($table !== 'agent_sessions') {
+        $call(['session' => $response->json('result.structuredContent.session'), 'lesson_focus' => 'return policy step'])
+            ->assertJsonPath('result.structuredContent.session', $response->json('result.structuredContent.session'));
+    }
     Exceptions::assertReported(fn (QueryException $exception): bool => str_starts_with($exception->getSql(), $prefix));
 })->with([
     'key usage' => ['update', 'api_keys'],

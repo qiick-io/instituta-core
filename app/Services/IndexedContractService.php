@@ -464,7 +464,10 @@ final class IndexedContractService
                 contextProductId: $shouldRememberContext ? ($lessonRecall->productId ?? $usage->targetProductId) : null,
                 contextActivity: $shouldRememberContext ? $activity : null,
             ));
-            $payload['session'] = $session;
+            // The output schema declares session a string: omit it when the session row could not be written.
+            if ($session !== null) {
+                $payload['session'] = $session;
+            }
         }
 
         // A quota refusal must come before a lesson is claimed as delivered.
