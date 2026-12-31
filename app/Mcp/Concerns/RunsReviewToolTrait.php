@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Mcp\Concerns;
 
 use App\Data\IdempotencyKeyData;
+use App\Data\McpErrorData;
 use App\Data\McpReviewActorData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\ContractRateLimitedException;
 use App\Exceptions\GapDraftAudienceException;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\User;
@@ -73,6 +75,10 @@ trait RunsReviewToolTrait
             $outcome = 'ok';
 
             return $response;
+        } catch (ContractRateLimitedException $exception) {
+            $outcome = $exception->errorCode->value;
+
+            return McpErrorData::rateLimitedToolResponse($exception->refusal, $exception->retryAfter);
         } catch (ContractException $exception) {
             $outcome = $exception->errorCode->value;
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Data;
 
 use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractRateLimitedException;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 
@@ -70,5 +71,13 @@ final readonly class McpErrorData
     public function response(string $message): ResponseFactory
     {
         return Response::make(Response::error($this->text($message)))->withMeta(self::META_KEY, $this->toArray());
+    }
+
+    /** Tool-level rate limits: structured meta, visible retry text, and a matching `Retry-After` header. */
+    public static function rateLimitedToolResponse(string $refusal, int $retryAfterSeconds): ResponseFactory
+    {
+        request()->attributes->set(ContractRateLimitedException::REQUEST_ATTRIBUTE, $retryAfterSeconds);
+
+        return (new self(ContractErrorCodeEnum::RateLimited, retryAfterSeconds: $retryAfterSeconds))->response($refusal);
     }
 }

@@ -11,8 +11,8 @@ final class ContractRateLimitedException extends ContractException
 {
     public const string REQUEST_ATTRIBUTE = 'instituta.mcp_retry_after';
 
-    public function __construct(string $message, public readonly int $limit, public readonly int $retryAfter)
+    public function __construct(public readonly string $refusal, public readonly int $limit, public readonly int $retryAfter)
     {
-        parent::__construct(ContractErrorCodeEnum::RateLimited, $message.' Retry in '.$retryAfter.' seconds.');
+        parent::__construct(ContractErrorCodeEnum::RateLimited, $refusal.' Retry in '.$retryAfter.' seconds.');
     }
 }

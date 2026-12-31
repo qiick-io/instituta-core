@@ -7,7 +7,6 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
-use App\Exceptions\McpDatabaseTimeoutException;
 use App\Exceptions\VaultReadRetryException;
 use App\Models\Company;
 use App\Models\ContractCall;
@@ -84,7 +83,7 @@ it('restarts an interrupted vault read on a new MySQL connection', function (boo
             expect($retryLimits)->toBe([8000, 2, 2]);
             if ($shouldTimeoutOnRetry) {
                 $response->assertJsonPath('result.isError', true)
-                    ->assertJsonPath('result.content.0.text', McpDatabaseTimeoutException::clientMessage());
+                    ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
                 Exceptions::assertReported(static function (VaultReadRetryException $exception): bool {
                     $original = $exception->getPrevious();
 

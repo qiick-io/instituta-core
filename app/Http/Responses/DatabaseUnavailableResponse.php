@@ -59,12 +59,13 @@ final class DatabaseUnavailableResponse
         $headers = ['Retry-After' => (string) self::RETRY_AFTER_SECONDS, 'Cache-Control' => 'no-store'];
         if ($request->is('mcp', 'mcp/*')) {
             $id = $request->input('id');
+            $errorData = new McpErrorData(ContractErrorCodeEnum::DatabaseUnavailable, retryAfterSeconds: self::RETRY_AFTER_SECONDS);
 
             return response()->json(JsonRpcResponse::error(
                 is_int($id) || is_string($id) ? $id : null,
                 self::JSON_RPC_ERROR,
-                (new McpErrorData(ContractErrorCodeEnum::DatabaseUnavailable, retryAfterSeconds: self::RETRY_AFTER_SECONDS))->text(self::MESSAGE),
-                (new McpErrorData(ContractErrorCodeEnum::DatabaseUnavailable, retryAfterSeconds: self::RETRY_AFTER_SECONDS))->toArray(),
+                $errorData->text(self::MESSAGE),
+                $errorData->toArray(),
             )->toArray(), 503, $headers);
         }
 

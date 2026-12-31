@@ -7,6 +7,7 @@ namespace App\Mcp\Tools\Http;
 use App\Actions\ReportAgentLessonOutcomeAction;
 use App\Actions\ReportGapAction;
 use App\Data\AgentLessonOutcomeData;
+use App\Data\McpErrorData;
 use App\Data\ReportGapData;
 use App\Enums\AgentLessonOutcomeEnum;
 use App\Enums\ContractErrorCodeEnum;
@@ -113,9 +114,7 @@ class InstitutaFeedbackTool extends Tool
                 self::PRINCIPAL_WINDOW_SECONDS,
             );
         } catch (ContractRateLimitedException $exception) {
-            request()->attributes->set(ContractRateLimitedException::REQUEST_ATTRIBUTE, $exception->retryAfter);
-
-            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+            return McpErrorData::rateLimitedToolResponse($exception->refusal, $exception->retryAfter);
         }
 
         if ($request->get('kind') === self::LESSON_OUTCOME) {

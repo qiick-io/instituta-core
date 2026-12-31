@@ -63,6 +63,7 @@ use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Attributes\Version;
 use Laravel\Mcp\Server\ServerContext;
+use Laravel\Mcp\Support\ValidationMessages;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Transport\JsonRpcRequest;
 use Laravel\Mcp\Transport\JsonRpcResponse;
@@ -163,19 +164,15 @@ class HttpBrainServer extends Server
                     if ($message !== null) {
                         return $handler instanceof Tool
                             ? self::databaseErrorData($exception)->response($message)
-                            : Response::error($message);
+                            : Response::error(self::databaseErrorData($exception)->text($message));
                     }
 
                     if (! $handler instanceof Tool) {
                         throw $exception;
                     }
                     if ($exception instanceof ValidationException) {
-                        $errors = $exception->errors();
-                        $field = array_key_first($errors);
-                        $message = is_string($field) ? ($errors[$field][0] ?? 'Validation failed.') : 'Validation failed.';
-
-                        return (new McpErrorData(ContractErrorCodeEnum::ValidationFailed, $errors))
-                            ->response($message);
+                        return (new McpErrorData(ContractErrorCodeEnum::ValidationFailed, $exception->errors()))
+                            ->response(ValidationMessages::from($exception));
                     }
                     if ($exception instanceof AuthenticationException || $exception instanceof AuthorizationException) {
                         $code = $exception instanceof AuthenticationException ? ContractErrorCodeEnum::Unauthenticated : ContractErrorCodeEnum::Forbidden;
