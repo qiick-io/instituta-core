@@ -192,6 +192,17 @@ it('prints the acknowledgement step of chain initialisations awaiting review', f
         ->assertSuccessful();
 });
 
+it('prints the completion banner once when gaps and initialisations both await review', function (): void {
+    $reviews = ['instance' => [['organisation_id' => null, 'first_position' => 1, 'last_position' => 3, 'predates_retention_floors' => true]]];
+    $initialisations = ['instance' => [['organisation_id' => null, 'sequence' => 4, 'created_at' => '2026-12-31 10:00:00', 'is_acknowledged' => false]]];
+
+    $command = upgradeFromCachedConfiguration(fn () => Process::result(verifyReport(reviews: $reviews, initialisations: $initialisations), exitCode: 1))
+        ->expectsOutputToContain('historical gaps awaiting attribution and review')
+        ->expectsOutputToContain('In the same step, these audit chain initialisations await review.')
+        ->doesntExpectOutput('Upgrade complete, with one manual step: these audit chain initialisations await review.');
+    $command->assertSuccessful();
+});
+
 it('fails when audit:verify exits 2 without a pending initialisation', function (): void {
     upgradeFromCachedConfiguration(fn () => Process::result(verifyReport(), exitCode: 2))
         ->expectsOutputToContain('Run php artisan audit:verify --json yourself')

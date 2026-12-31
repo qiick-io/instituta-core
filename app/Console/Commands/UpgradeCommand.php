@@ -25,7 +25,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
-use Qiick\Audit\Console\Commands\VerifyActivityChainCommand;
 use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -65,6 +64,9 @@ class UpgradeCommand extends Command
 
     /** The follow-up `audit:verify` reads the whole activity log. */
     private const int AUDIT_VERIFY_TIMEOUT_SECONDS = 30 * 60;
+
+    /** `audit:verify` exits 2 when the chains verify but an initialisation awaits review (Audit upgrade guide, rc.17). */
+    private const int AUDIT_VERIFY_PENDING_INITIALISATION_EXIT_CODE = 2;
 
     private bool $hasRunFreshWorker = false;
 
@@ -382,13 +384,13 @@ class UpgradeCommand extends Command
         // audit:verify ends with 1 for findings; any other status after reviews means it did not finish normally.
         if ($report['reviews'] !== [] && $exitCode === self::FAILURE) {
             $this->printAuditReviewStep($report['reviews']);
-            $this->printInitialisationReviewStep($pendingInitialisations);
+            $this->printInitialisationReviewStep($pendingInitialisations, isAfterGapStep: true);
 
             return self::SUCCESS;
         }
 
         // The chains verify, and only initialisations of the evidence or of a late first seal await a review.
-        if ($report['reviews'] === [] && $pendingInitialisations !== [] && $exitCode === VerifyActivityChainCommand::PENDING_INITIALISATION) {
+        if ($report['reviews'] === [] && $pendingInitialisations !== [] && $exitCode === self::AUDIT_VERIFY_PENDING_INITIALISATION_EXIT_CODE) {
             $this->printInitialisationReviewStep($pendingInitialisations);
 
             return self::SUCCESS;
@@ -473,13 +475,14 @@ class UpgradeCommand extends Command
     }
 
     /** @param  list<array{organisation_id: ?string, sequence: int, created_at: string}>  $initialisations */
-    private function printInitialisationReviewStep(array $initialisations): void
+    private function printInitialisationReviewStep(array $initialisations, bool $isAfterGapStep = false): void
     {
         if ($initialisations === []) {
             return;
         }
 
-        $this->warn('Upgrade complete, with one manual step: these audit chain initialisations await review.');
+        // The gap step already printed the completion banner.
+        $this->warn($isAfterGapStep ? 'In the same step, these audit chain initialisations await review.' : 'Upgrade complete, with one manual step: these audit chain initialisations await review.');
         foreach ($initialisations as $record) {
             $this->line('  chain '.($record['organisation_id'] ?? 'instance').": initialisation {$record['sequence']} recorded {$record['created_at']}");
         }

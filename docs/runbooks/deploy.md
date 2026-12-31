@@ -26,7 +26,7 @@ The first deploy that brings `qiick/laravel-audit` needs the previous release ou
 2. Ask administrators not to delete accounts, and everyone not to change an email or username, until step 4.
 3. Deploy and run `php artisan instituta:upgrade --force --no-interaction`. If it reports `Lock wait timeout exceeded`, a transaction still holds the activity log: run it again.
 4. Switch web traffic, and check that no process of the previous release is left.
-5. Start the queue workers, then the scheduler. Sealing starts within the hour. Afterwards `php artisan audit:verify` must succeed.
+5. Start the queue workers, then the scheduler. Sealing starts within the hour. Afterwards `php artisan audit:verify` must exit 0. Exit 2 means the chains verify but an initialisation awaits review, for example after a first seal of entries more than 65 minutes old: follow the [review step](../upgrade.md#package-releases-of-31-december) before you treat the deploy as done. Exit 1 means a break or a gap: investigate it.
 
 ### Scheduler during later deploys
 
@@ -105,7 +105,7 @@ Turn **Browser Integrity Check** off for the Instituta environment. If Laravel C
   - **Do not delete accounts**, neither from Users nor from Profile. The previous build edits entries under legal hold and sealed entries.
   - **Do not change emails or usernames.** The previous build does not update the date of the change. Once the activity entry of the change is purged, that person's data export can list failed sign-ins of an earlier holder.
   - New entries are safe: the database puts them in the right chain.
-  - When you return, run the upgrade, start the scheduler last and run `php artisan audit:verify`. A break on an account deleted meanwhile is permanent, so note it in the incident record.
+  - When you return, run the upgrade, start the scheduler last and run `php artisan audit:verify`. A break on an account deleted meanwhile is permanent, so note it in the incident record. Exit 2 means an initialisation awaits review: compare the chain with the backup and acknowledge it as the [upgrade guide](../upgrade.md#package-releases-of-31-december) describes, once it is dated at this return.
 - **Visitor details** that an activity log purge has removed from old entries do not come back with a code rollback. They need the backup taken before that purge.
 - **Code and data** (a migration damaged data, or the release contracted a column): put the app in maintenance mode (`php artisan down`), restore the backup taken in step 1 ([backup](../backup.md)), put the previous release back, `php artisan up`.
 

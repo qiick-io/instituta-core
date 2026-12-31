@@ -26,7 +26,6 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
-use Qiick\Audit\Console\Commands\VerifyActivityChainCommand;
 use Qiick\Outbound\Models\WebhookEndpoint;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -422,6 +421,9 @@ function chainSealedByAnEarlierRelease(bool $isOldestPurged = true): void
     DB::table('activity_log')->update(['retention_digest' => null]);
 }
 
+/** `audit:verify` exits 2 while an initialisation awaits review. */
+const AUDIT_VERIFY_PENDING_INITIALISATION = 2;
+
 /** Records the reviewed acknowledgement of every initialisation that audit:verify lists as pending. */
 function acknowledgeAuditInitialisations(): void
 {
@@ -467,7 +469,7 @@ it('finishes the upgrade with a review step for gaps of an earlier purge and ver
     Audit::acknowledgeHistoricalGaps(null, array_column($gaps, 'first_position'), 'Compared with the backup taken before the upgrade.', User::factory()->create());
 
     // The evidence migration also recorded its initialisation of the chain, which awaits its own review.
-    $this->artisan('audit:verify')->assertExitCode(VerifyActivityChainCommand::PENDING_INITIALISATION);
+    $this->artisan('audit:verify')->assertExitCode(AUDIT_VERIFY_PENDING_INITIALISATION);
     acknowledgeAuditInitialisations();
     $this->artisan('audit:verify')->assertSuccessful();
 });
@@ -541,7 +543,7 @@ it('upgrades sealed entries from before the evidence table without losing or cha
     // The signed rows keep their content; the migration seals one initialisation entry after them.
     expect(DB::table('activity_log')->whereIn('public_id', array_column($before, 'public_id'))->orderBy('id')->get(['public_id', 'description', 'chain_position', 'content_hash', 'previous_hash'])->all())->toEqual($before)
         ->and(DB::table('activity_log')->whereNotNull('chain_position')->whereNull('retention_digest')->exists())->toBeFalse();
-    $this->artisan('audit:verify')->assertExitCode(VerifyActivityChainCommand::PENDING_INITIALISATION);
+    $this->artisan('audit:verify')->assertExitCode(AUDIT_VERIFY_PENDING_INITIALISATION);
     acknowledgeAuditInitialisations();
     $this->artisan('audit:verify')->assertSuccessful();
 });
