@@ -1303,6 +1303,37 @@ it('returns an MCP error when a contract audit cannot be saved or queued durably
         && ($context['statement_timeouts'] ?? null) === ($queue === 'database' ? 3 : 2))->once();
 })->with(['database', 'sync']);
 
+it('reports a lock timeout during audit fallback quota admission as retryable', function (): void {
+    config(['instituta.mcp.enabled' => true, 'queue.default' => 'database']);
+    $seed = seedOwnerKey();
+    $quota = app(QuotaEnforcementService::class)->setLimit(ScopeTypeEnum::Organisation, $seed['org']->id, QuotaMetricEnum::ContractCalls, 1);
+    failMcpAuditInsert('contract_calls', static fn (): bool => true);
+    $connection = DB::connection();
+    $quotaRead = 'select * from '.$connection->getQueryGrammar()->wrapTable('quotas').' where ';
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($quotaRead): void {
+        if (str_starts_with($query, $quotaRead)) {
+            // Laravel wraps concurrency failures from this nested quota transaction.
+            $failure = new PDOException('Lock wait timeout exceeded; try restarting transaction.');
+            $failure->errorInfo = ['HY000', 1205, $failure->getMessage()];
+
+            throw new QueryException('mysql', $query, $bindings, $failure);
+        }
+    });
+    Log::spy();
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_context', 'arguments' => ['q' => 'return policy']])
+        ->assertOk()->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result._meta.instituta/error.code', 'database_timeout')
+        ->assertJsonPath('result._meta.instituta/error.retryable', true)
+        ->assertDontSee('Lock wait timeout exceeded');
+
+    expect(ContractCall::query()->where('organisation_id', $seed['org']->id)->exists())->toBeFalse()
+        ->and(DB::table('jobs')->count())->toBe(0)
+        ->and(QuotaUsage::query()->where('quota_id', $quota->id)->exists())->toBeFalse();
+    Log::shouldHaveReceived('error')->withArgs(static fn (string $message, array $context): bool => $message === 'Database timeout during an MCP request.'
+        && ($context['statement_timeouts'] ?? null) === 3)->once();
+});
+
 it('returns a retryable transport response for a tool database disconnect', function (): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => true]);
     $seed = seedOwnerKey();
