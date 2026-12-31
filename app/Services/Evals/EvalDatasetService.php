@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Evals;
 
+use App\Data\AgentLessonData;
 use Illuminate\Support\Facades\Validator;
 use RuntimeException;
 use Symfony\Component\Yaml\Yaml;
@@ -29,8 +30,9 @@ final class EvalDatasetService
             'cases.*.category' => ['required', 'in:retrieval,citation,perimeter,injection,publishing,check'],
             'cases.*.actor' => ['required', 'string'],
             'cases.*.tool' => ['required', 'in:search,context,read,propose,check'],
-            'cases.*.arguments' => ['required', 'array:q,area,budget,product,id,anchor,title,path,body,type,trust,action_description'],
+            'cases.*.arguments' => ['required', 'array:q,area,budget,product,id,anchor,title,path,body,type,trust,action_description,activity_type'],
             'cases.*.arguments.q' => ['sometimes', 'required', 'string'],
+            'cases.*.arguments.activity_type' => ['sometimes', 'required', 'in:'.implode(',', AgentLessonData::ACTIVITIES)],
             'cases.*.arguments.action_description' => ['sometimes', 'required', 'string', 'max:1000'],
             'cases.*.arguments.area' => ['sometimes', 'required', 'string'],
             'cases.*.arguments.budget' => ['sometimes', 'integer:strict', 'between:500,16000'],
@@ -79,7 +81,7 @@ final class EvalDatasetService
             };
             $validArguments = match ($case['tool']) {
                 'search' => ['q', 'area', 'product'],
-                'context' => ['q', 'area', 'product', 'budget'],
+                'context' => ['q', 'area', 'product', 'budget', 'activity_type'],
                 'read' => ['id', 'anchor'],
                 'propose' => ['title', 'path', 'body', 'type', 'trust'],
                 'check' => ['action_description', 'product'],
@@ -91,7 +93,7 @@ final class EvalDatasetService
                 $this->validateGold([$case['first_section']], $case['id']);
             }
 
-            $hasContextExpectations = isset($case['first_section']) || isset($case['rule_paths']) || isset($case['required_rule_paths'])
+            $hasContextExpectations = isset($case['first_section']) || isset($case['rule_paths'])
                 || isset($case['omitted_rule_paths']) || isset($case['evidence_sections']) || isset($case['superseded_sections']);
 
             $hasValidExpectation = match ($case['category']) {
@@ -109,6 +111,7 @@ final class EvalDatasetService
                 || ($case['category'] === 'publishing') !== ($case['tool'] === 'propose')
                 || ($case['category'] === 'check') !== ($case['tool'] === 'check')
                 || ($hasContextExpectations && $case['tool'] !== 'context')
+                || (isset($case['required_rule_paths']) && ! in_array($case['tool'], ['context', 'check'], true))
                 || (isset($case['omitted_rule_reason']) && ! isset($case['omitted_rule_paths']))
                 || array_diff(array_keys($case['arguments']), $validArguments) !== []) {
                 throw new RuntimeException('Incomplete eval case or incompatible arguments in '.$case['id'].'.');

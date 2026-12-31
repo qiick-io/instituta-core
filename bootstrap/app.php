@@ -20,6 +20,7 @@ use App\Http\Responses\DatabaseUnavailableResponse;
 use App\Http\Responses\RenderHttpErrorResponse;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Support\DatabaseRedactingExceptionHandler;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\PasswordBroker;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -32,6 +33,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
 use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\HttpFoundation\Response;
@@ -117,6 +119,13 @@ $application = Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api', 'api/*') || $request->expectsJson(),
         );
+
+        $exceptions->render(function (AuthenticationException $exception, Request $request): void {
+            // A deleted session row leaves no account for the active-session middleware to inspect.
+            if ($request->hasSession() && ! $request->expectsJson()) {
+                Inertia::clearHistory();
+            }
+        });
 
         $exceptions->render(function (Throwable $exception, Request $request) {
             return DatabaseUnavailableResponse::isDisconnect($exception) ? DatabaseUnavailableResponse::render($request) : null;

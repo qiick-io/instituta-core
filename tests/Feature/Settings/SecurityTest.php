@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\User;
+use App\Notifications\AccountConfirmationChangedNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
@@ -102,6 +104,7 @@ it('security page renders without two factor when feature is disabled', function
 });
 
 it('password can be updated', function (): void {
+    Notification::fake();
     config(['session.driver' => 'database']);
     $user = User::factory()->create(['remember_token' => 'old-remember-token']);
     DB::table('sessions')->insert([
@@ -124,6 +127,8 @@ it('password can be updated', function (): void {
     $this->assertTrue(Hash::check('new-password-phrase', $user->refresh()->password));
     $this->assertDatabaseMissing('sessions', ['id' => 'other-browser']);
     expect($user->remember_token)->not->toBe('old-remember-token');
+    Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
+        static fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $user->email);
     $this->get(route('profile.edit'))->assertOk();
 });
 

@@ -289,3 +289,9 @@ function useSharedLockStore(): void
 {
     config(['cache.default' => 'database']);
 }
+
+/** Keeps installation flock contention tests on the real `storage/` root while ParaTest isolates other workers. */
+function useSharedUpgradeInstallationStorage(): void
+{
+    app()->useStoragePath(base_path('storage'));
+}

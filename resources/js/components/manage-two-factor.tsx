@@ -41,6 +41,8 @@ export default function ManageTwoFactor(props: Props) {
     const [isPreparingSetup, setIsPreparingSetup] = useState<boolean>(false);
     // Keep retries on the existing enrollment until Fortify reports it is gone.
     const [hasPendingSetup, setHasPendingSetup] = useState<boolean>(false);
+    const [isReplacing, setIsReplacing] = useState(false);
+    const [didSetupLoadFail, setDidSetupLoadFail] = useState(false);
     const prevTwoFactorEnabled = useRef(twoFactorEnabled);
     const isOpeningSetupRef = useRef(false);
     const enableFormRef = useRef<ComponentRef<typeof Form>>(null);
@@ -64,6 +66,7 @@ export default function ManageTwoFactor(props: Props) {
         isOpeningSetupRef.current = false;
         setIsPreparingSetup(false);
         setShowSetupModal(false);
+        setDidSetupLoadFail(false);
         clearSetupData();
     };
 
@@ -76,6 +79,7 @@ export default function ManageTwoFactor(props: Props) {
 
         isOpeningSetupRef.current = true;
         setIsPreparingSetup(true);
+        setDidSetupLoadFail(false);
 
         const result = await fetchSetupData();
 
@@ -97,11 +101,26 @@ export default function ManageTwoFactor(props: Props) {
             // or redirects to password confirmation with an intended return.
             hasRequestedSetupRestartRef.current = true;
             enableFormRef.current.submit();
+        } else {
+            setDidSetupLoadFail(true);
         }
     };
 
     const showSetupLoadError =
         !showSetupModal && !twoFactorEnabled && errors.length > 0;
+
+    const handleSetupStarted = (page: { component: string }): void => {
+        const canRestart = !hasRequestedSetupRestartRef.current;
+        hasRequestedSetupRestartRef.current = false;
+
+        if (page.component !== component) {
+            return;
+        }
+
+        setIsReplacing(twoFactorEnabled);
+        setHasPendingSetup(true);
+        void openSetupModalWhenReady(canRestart);
+    };
 
     if (!(props.canManageTwoFactor ?? false)) {
         return null;
@@ -120,7 +139,34 @@ export default function ManageTwoFactor(props: Props) {
                         {t('settings.security.enabledHint')}
                     </p>
 
-                    <div className="relative inline">
+                    <div className="flex flex-wrap gap-2">
+                        <Form
+                            {...enable.form()}
+                            ref={enableFormRef}
+                            onSuccess={handleSetupStarted}
+                        >
+                            {({ processing }) => (
+                                <>
+                                    <input
+                                        type="hidden"
+                                        name="force"
+                                        value="1"
+                                    />
+                                    <Button
+                                        id={TWO_FACTOR_SETUP_TRIGGER_ID}
+                                        variant="outline"
+                                        type="submit"
+                                        disabled={
+                                            processing || isPreparingSetup
+                                        }
+                                    >
+                                        {t(
+                                            'settings.security.replaceAuthenticator',
+                                        )}
+                                    </Button>
+                                </>
+                            )}
+                        </Form>
                         <Form {...disable.form()}>
                             {({ processing }) => (
                                 <Button
@@ -133,6 +179,13 @@ export default function ManageTwoFactor(props: Props) {
                             )}
                         </Form>
                     </div>
+
+                    {didSetupLoadFail && errors.length > 0 && (
+                        <AlertError
+                            errors={errors}
+                            title={t('settings.security.setupLoadFailed')}
+                        />
+                    )}
 
                     <TwoFactorRecoveryCodes
                         recoveryCodesList={recoveryCodesList}
@@ -150,18 +203,7 @@ export default function ManageTwoFactor(props: Props) {
                         {...enable.form()}
                         className="flex flex-col items-start gap-3"
                         ref={enableFormRef}
-                        onSuccess={(page) => {
-                            const canRestart =
-                                !hasRequestedSetupRestartRef.current;
-                            hasRequestedSetupRestartRef.current = false;
-
-                            if (page.component !== component) {
-                                return;
-                            }
-
-                            setHasPendingSetup(true);
-                            void openSetupModalWhenReady(canRestart);
-                        }}
+                        onSuccess={handleSetupStarted}
                     >
                         {({ processing }) => {
                             const isSetupBusy = processing || isPreparingSetup;
@@ -240,8 +282,9 @@ export default function ManageTwoFactor(props: Props) {
             <TwoFactorSetupModal
                 isOpen={showSetupModal}
                 onClose={closeSetupModal}
-                requiresConfirmation={requiresConfirmation}
-                twoFactorEnabled={twoFactorEnabled}
+                requiresConfirmation={requiresConfirmation || isReplacing}
+                twoFactorEnabled={twoFactorEnabled && !isReplacing}
+                isReplacing={isReplacing}
                 qrCodeSvg={qrCodeSvg}
                 manualSetupKey={manualSetupKey}
                 clearSetupData={clearSetupData}

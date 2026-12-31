@@ -291,7 +291,9 @@ it('keeps policy authority and citations consistent through a product session', 
     $session = $context['session'];
     $revision = $context['rules'][0]['citation']['revision_id'];
     expect($context['sections'][0]['citation']['revision_id'])->toBe($revision)
-        ->and($context['resolved'][0]['citation']['revision_id'])->toBe($revision);
+        ->and($context['resolved'][0]['citation']['revision_id'])->toBe($revision)
+        ->and($context['rules'][0]['citation'])->not->toHaveKeys(['source', 'uri'])
+        ->and($context['resolved'][0]['citation'])->not->toHaveKey('uri');
 
     $search = $call('instituta_search', ['q' => $query, 'session' => $session])
         ->assertJsonPath('result.structuredContent.product_id', $product->id)
@@ -312,7 +314,7 @@ it('keeps policy authority and citations consistent through a product session', 
         ->assertJsonPath('result.structuredContent.item.sections.0.authority', 'governing');
     $call('instituta_read', ['id' => $selected->item_id, 'anchor' => $selected->anchor, 'session' => $session])
         ->assertJsonPath('result.structuredContent.section.authority', 'governing')
-        ->assertJsonPath('result.structuredContent.section.citation', $context['sections'][0]['citation']);
+        ->assertJsonPath('result.structuredContent.section.citation', fn (array $citation): bool => array_diff_key($citation, array_flip(['source', 'uri'])) === $context['sections'][0]['citation']);
     $call('instituta_read', ['id' => $selected->item_id, 'anchor' => $selected->anchor])
         ->assertJsonPath('result.structuredContent.section.authority', 'evidence');
 

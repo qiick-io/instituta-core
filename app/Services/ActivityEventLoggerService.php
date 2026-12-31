@@ -393,6 +393,11 @@ final class ActivityEventLoggerService
         );
     }
 
+    public function twoFactorReplaced(User $user): void
+    {
+        $this->logDurably('auth', 'two_factor.replaced', 'Authenticator app replaced', $user, subject: $user);
+    }
+
     /**
      * Logged when a brain write proposal is opened (#54). Never include body/secrets.
      *
