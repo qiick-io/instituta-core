@@ -61,6 +61,7 @@ final class FilterableActivityEventsService
             'settings.updated',
             'two_factor.enabled',
             'two_factor.disabled',
+            'two_factor.replaced',
             'action_check.mcp_call',
             'activate-registry',
             'activity_exported',

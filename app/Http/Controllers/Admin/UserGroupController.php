@@ -80,7 +80,7 @@ class UserGroupController extends Controller
         return Inertia::render('admin/groups/index', [
             'groups' => UserGroupResource::collection($groups),
             'filters' => [...$request->filters($sort, $direction), 'trashed' => $isTrashed],
-            'roles' => StoreUserRequest::assignableRoleOptionsFor($actor),
+            'roles' => StoreUserRequest::assignableRoleOptionsFor($actor, isByRoleId: true),
             // The organisation and clients the actor may give a group brain access to (#258).
             'brainScopes' => app(GroupBrainScopesService::class)->optionsFor($actor),
             // The areas that access can be limited to (#334).

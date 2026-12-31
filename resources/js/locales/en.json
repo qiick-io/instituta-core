@@ -280,6 +280,8 @@
             "verifyCode": "Verify authentication code",
             "verifyCodeDescription": "Enter the 6-digit code from your authenticator app.",
             "setupTitle": "Enable two-factor authentication",
+            "replaceAuthenticator": "Replace authenticator app",
+            "replaceAuthenticatorDescription": "Scan the QR code or enter the setup key in your new app. Your current authenticator works until you verify the new one.",
             "setupDescription": "Scan the QR code or enter the setup key in your authenticator app to finish setting up two-factor authentication.",
             "setupLoadFailed": "Could not load two-factor setup",
             "setupQrFetchFailed": "The QR code could not be loaded.",
@@ -2144,7 +2146,8 @@
             },
             "two_factor": {
                 "disabled": "2FA disabled",
-                "enabled": "2FA enabled"
+                "enabled": "2FA enabled",
+                "replaced": "Authenticator app replaced"
             },
             "gap": {
                 "reported": "Gap reported",
