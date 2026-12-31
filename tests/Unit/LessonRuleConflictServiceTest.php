@@ -45,5 +45,10 @@ it('matches the forbidden action and the thing it acts on', function (string $ta
     'possessive events' => ["Change invoices before the client's close.", "Never change invoices after the auditor's close.", true],
     'opposite times of another close' => ['Change invoices before annual close.', 'Never change invoices after monthly close.', true],
     'opposite times of another event' => ['Edit invoices before the audit.', 'Never edit invoices after the close.', true],
+    'every coordinated object of the ban' => ['Delete customer receipts after the export.', 'Never delete customer invoices or customer receipts.', true],
+    'every coordinated object of the lesson' => ['Delete customer invoices and customer receipts.', 'Never delete customer receipts.', true],
+    'a positive clause after but' => ['Do not delete archived reports, but delete customer receipts.', 'Never delete customer receipts.', true],
+    'a negative clause with coordinated verbs agrees' => ['Never edit or delete customer receipts.', 'Never delete customer receipts.', false],
+    'a relative not stays positive' => ['Delete customer receipts that are not needed.', 'Never delete customer receipts.', true],
     'sharing words without the action' => ['Confirm the connection and worktree database before applying a migration.', 'Never reset the production database.', false],
 ]);

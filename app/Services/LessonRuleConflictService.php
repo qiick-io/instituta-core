@@ -18,6 +18,8 @@ use App\Brain\Data\SearchQueryData;
 final class LessonRuleConflictService
 {
     /** The clause after a prohibition, up to the end of its sentence. */
+    private const string NEGATION_PATTERN = '/\b(?:do not|don[\'’]t|never|must not|may not|should not|cannot)\b/iu';
+
     public const string PROHIBITION_PATTERN = '/\b(?:do not|don[\'’]t|never|must not|may not|should not|cannot)\s+([^.;:!?]+)/iu';
 
     private const string MODIFY = 'modify';
@@ -61,8 +63,7 @@ final class LessonRuleConflictService
             return null;
         }
 
-        // A lesson that forbids the same thing agrees with the rule.
-        $recommendation = (string) preg_replace(self::PROHIBITION_PATTERN, ' . ', $takeaway);
+        $recommendation = self::recommendation($takeaway);
         foreach ($governing as $rule) {
             preg_match_all(self::PROHIBITION_PATTERN, $rule['statement'], $clauses);
             foreach ($clauses[1] as $clause) {
@@ -82,8 +83,43 @@ final class LessonRuleConflictService
     }
 
     /**
+     * The positive clauses of a lesson, one sentence each. The lesson is split at but, and, or, commas,
+     * semicolons and sentence ends. A clause with a negation forbids, so it agrees with a rule, and so
+     * does a coordinated verb that waits for its object ("do not edit, or delete invoices"). A clause
+     * without a leading verb continues the one before it ("delete invoices or receipts").
+     */
+    private static function recommendation(string $takeaway): string
+    {
+        $known = self::stems([...self::MODIFY_VERBS, ...self::PLACE_VERBS, ...self::TAKE_VERBS]);
+        $positives = [];
+        $isNegative = false;
+        $isWaitingForObject = false;
+        foreach (preg_split('/\s*(?:\bbut\b|\band\b|\bor\b|[,;.:!?])\s*/iu', $takeaway) ?: [] as $clause) {
+            preg_match_all('/[\p{L}\p{N}’\']+/u', mb_strtolower($clause), $matches);
+            $words = $matches[0];
+            if ($words === []) {
+                continue;
+            }
+            $startsWithVerb = in_array(self::stem($words[0]), $known, true);
+            if (preg_match(self::NEGATION_PATTERN, $clause) === 1) {
+                $isNegative = true;
+                $isWaitingForObject = in_array(self::stem((string) end($words)), $known, true);
+            } elseif ($isNegative && ($isWaitingForObject || ! $startsWithVerb)) {
+                $isWaitingForObject = $startsWithVerb && count($words) === 1;
+            } elseif (! $startsWithVerb && $positives !== [] && ! $isNegative) {
+                $positives[array_key_last($positives)] .= ' or '.$clause;
+            } else {
+                $isNegative = false;
+                $positives[] = $clause;
+            }
+        }
+
+        return implode('. ', $positives);
+    }
+
+    /**
      * @param  int|null  $verbPosition  Read only the verbs that start at this token, or every known verb and $otherVerb.
-     * @return list<array{class: string, verb: string, target: list<string>, }>
+     * @return list<array{class: string, verb: string, target: list<string>}>
      */
     private static function actions(string $text, ?int $verbPosition, ?string $otherVerb = null): array
     {
@@ -110,20 +146,32 @@ final class LessonRuleConflictService
                 $verbs[] = self::stem($tokens[$last]);
             }
 
+            // "Delete invoices or receipts": the verb acts on every coordinated object.
             [$object, $next] = self::phrase($tokens, $last + 1);
+            $objects = [$object];
+            while (in_array($tokens[$next] ?? null, self::COORDINATORS, true) && ! in_array(self::stem($tokens[$next + 1] ?? ''), $known, true)) {
+                [$another, $after] = self::phrase($tokens, $next + 1);
+                if ($another === []) {
+                    break;
+                }
+                $objects[] = $another;
+                $next = $after;
+            }
             $preposition = $tokens[$next] ?? null;
             [$place] = $preposition === null ? [[]] : self::phrase($tokens, $next + 1);
             foreach ($verbs as $chained) {
-                $action = match (true) {
-                    in_array($chained, self::stems(self::MODIFY_VERBS), true) => ['class' => self::MODIFY, 'target' => $object],
-                    in_array($chained, self::stems(self::PLACE_VERBS), true) => in_array($preposition, self::INTO, true) && $place !== []
-                        ? ['class' => self::MODIFY, 'target' => $place] : ['class' => self::CREATE, 'target' => $object],
-                    in_array($chained, self::stems(self::TAKE_VERBS), true) => $preposition === 'from' && $place !== []
-                        ? ['class' => self::MODIFY, 'target' => $place] : ['class' => $chained, 'target' => $object],
-                    default => ['class' => $chained, 'target' => $object],
-                };
-                if ($action['target'] !== []) {
-                    $actions[] = [...$action, 'verb' => $chained];
+                foreach ($objects as $object) {
+                    $action = match (true) {
+                        in_array($chained, self::stems(self::MODIFY_VERBS), true) => ['class' => self::MODIFY, 'target' => $object],
+                        in_array($chained, self::stems(self::PLACE_VERBS), true) => in_array($preposition, self::INTO, true) && $place !== []
+                            ? ['class' => self::MODIFY, 'target' => $place] : ['class' => self::CREATE, 'target' => $object],
+                        in_array($chained, self::stems(self::TAKE_VERBS), true) => $preposition === 'from' && $place !== []
+                            ? ['class' => self::MODIFY, 'target' => $place] : ['class' => $chained, 'target' => $object],
+                        default => ['class' => $chained, 'target' => $object],
+                    };
+                    if ($action['target'] !== []) {
+                        $actions[] = [...$action, 'verb' => $chained];
+                    }
                 }
             }
         }
