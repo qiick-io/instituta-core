@@ -197,8 +197,9 @@ class InstitutaStatsTool extends Tool
 
     public function handle(Request $request, HttpBrainContext $brain, ContractAuditService $contractCalls, BrainItemUsageService $items, AgentLessonMetricsService $lessons, BrainResponseMetricsService $responses): Response|ResponseFactory
     {
-        /** @var array{view: string, period_days?: int|string|null, product_id?: string|null, cursor?: string|null, include_outcomes?: bool|null} $arguments Validated by argumentRules(). */
+        /** @var array<string, mixed> $arguments Validated by argumentRules(). */
         $arguments = $this->validatedArguments($request->all());
+        $includeOutcomes = (bool) ($arguments['include_outcomes'] ?? false);
         $perimeter = $brain->perimeter();
         $productId = $brain->contract()->productIdForSelector($perimeter, $arguments['product_id'] ?? null);
         $days = (int) ($arguments['period_days'] ?? BrainUsageService::DEFAULT_PERIOD_DAYS);
@@ -211,7 +212,7 @@ class InstitutaStatsTool extends Tool
                 $period,
                 $productId,
                 (int) ($arguments['cursor'] ?? 0),
-                (bool) ($arguments['include_outcomes'] ?? false),
+                $includeOutcomes,
             ),
             default => [
                 ...$this->usage->usage($perimeter, $days, $productId),
