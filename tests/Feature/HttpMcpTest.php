@@ -197,6 +197,15 @@ it('groups search hits per item with its metadata once and reports a clamped lim
             ->not->toHaveKeys(['id', 'title', 'summary', 'stable_key', 'citation', 'trust']);
     }
     expect($search([]))->toMatchArray(['limit' => 20])->not->toHaveKey('requested_limit');
+
+    $tools = array_column(mcpHttpCall($seed['plain'], 'tools/list', [])->assertOk()->json('result.tools'), null, 'name');
+    $result = $tools['instituta_search']['outputSchema']['properties']['results']['items'];
+    $hitProperties = $result['properties']['hits']['items']['properties'];
+    expect($result['properties'])->toHaveKey('product_id')
+        ->and($result['required'])->toContain('product_id', 'hits')
+        ->and($hitProperties)->toHaveKeys(['token_estimate', 'match'])
+        ->and($hitProperties['match']['enum'])->toBe(['keyword', 'semantic', 'both'])
+        ->and($result['properties']['hits']['items']['required'])->toContain('token_estimate');
 });
 
 it('marks a partial match to a refund-policy question and identifies a query with no matches', function (): void {
