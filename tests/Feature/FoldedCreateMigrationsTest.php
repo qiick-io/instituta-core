@@ -52,6 +52,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_30_090000_add_missing_gap_resolution_source_index.php',
         '2026_12_30_100000_add_preparation_to_review_decision_sets.php',
         '2026_12_30_140000_add_agent_response_token_stats.php',
+        '2026_12_30_221800_add_type_to_item_changes_table.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();

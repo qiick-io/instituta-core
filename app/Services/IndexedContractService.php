@@ -1406,10 +1406,12 @@ final class IndexedContractService
         ?string $cursor = null,
         int $limit = 50,
         ?string $productId = null,
+        ?string $type = null,
+        ?string $kind = null,
     ): array {
         $cursor = $this->decodeChangeCursor($cursor);
 
-        return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $apiKey, $since, $area, $cursor, $limit, $productId): array {
+        return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $apiKey, $since, $area, $cursor, $limit, $productId, $type, $kind): array {
             $limit = max(1, min(200, $limit));
             // Use the product feed's existing inheritance and sharing checks for a selected product.
             $scoped = $productId === null ? $perimeter
@@ -1418,7 +1420,9 @@ final class IndexedContractService
             [$organisationId, $companyId] = app(PerimeterScopeColumnsService::class)->columnsFor($scoped);
             $query = ItemChange::query()->from('published_item_changes as item_changes')->useWritePdo()
                 ->where('organisation_id', $organisationId)
-                ->where(fn (Builder $ordinary) => $ordinary->where('path', 'not like', AgentLessonService::PATH_PREFIX.'%')
+                ->where(fn (Builder $ordinary) => $ordinary
+                    ->where('path', 'not like', AgentLessonService::PATH_PREFIX.'%')
+                    ->where('path', 'not like', AgentLessonTaskRecordService::PATH_PREFIX.'%')
                     ->orWhereIn('source_id', Source::query()->where('provider', '<>', SourceProviderEnum::Native->value)->select('id')));
             $sinceVersion = preg_match('/^instituta@v\d+$/D', $since) === 1
                 ? $this->snapshots()->versionByLabel($perimeter, $since) : null;
@@ -1449,6 +1453,14 @@ final class IndexedContractService
                 $query->where('area', $area);
             }
 
+            if ($type !== null && $type !== '') {
+                $query->where('type', $type);
+            }
+
+            if ($kind !== null && $kind !== '') {
+                $query->where('kind', $kind);
+            }
+
             if ($cursor !== null && $cursor !== '') {
                 $query->where('id', '>', $cursor);
             }
@@ -1465,6 +1477,7 @@ final class IndexedContractService
                 'snapshot' => $upper?->label,
                 'changes' => $page->map(fn (ItemChange $change): array => [
                     'kind' => $change->kind->value,
+                    'type' => $change->type,
                     'item' => $change->item_id,
                     'stable_key' => $change->stable_key,
                     'previous_path' => $change->getAttribute('visible_previous_path'),

@@ -1376,6 +1376,7 @@ final class SourceSyncService
             'path' => $item->path,
             'previous_path' => $previousPath,
             'title' => $item->title,
+            'type' => $item->type,
             'area' => $item->area,
             'visibility' => $consentId === null ? $item->visibility : VisibilityEnum::Restricted,
             'personal_data_consent_id' => $consentId,
