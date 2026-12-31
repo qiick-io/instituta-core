@@ -380,6 +380,7 @@ it('runs the whole source flow over MCP', function (): void {
 
     $discovery = sourceMcp($plain, 'tools/list');
     $schemas = McpOutputSchemaAssertions::fromDiscovery($discovery);
+    expect(array_column($discovery->json('result.tools'), 'description', 'name')['instituta_source_update'])->toContain('send the person the returned links.review or links.source page');
     expect($schemas->tools())->toEqualCanonicalizing([
         'instituta_context', 'instituta_check', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_identity', 'instituta_changes', 'instituta_propose',
         'instituta_feedback', 'instituta_sources', 'instituta_source_update', 'instituta_source_sync', 'instituta_stats',

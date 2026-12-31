@@ -206,6 +206,7 @@ it('keeps restored MCP safety duties on tool descriptions', function (): void {
         ->and($tools['instituta_settings_update']['description'])->toContain('Tell the person previous and new values', 'override_count', 'removed_overrides', 'all apply together or none')
         ->and($tools['instituta_structure_update']['description'])->toContain('previous_name', 'cannot delete, move or merge')
         ->and($tools['instituta_admin']['description'])->toContain('say the list is incomplete')
+        ->and($tools['instituta_reviews']['description'])->toContain('only after the person agrees')
         ->and($tools['instituta_stats']['description'])->toContain('repeat errors are reported cases', 'null means missing data');
 });
 

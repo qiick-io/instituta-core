@@ -189,11 +189,11 @@ it('groups search hits per item with its metadata once and reports a clamped lim
     $clamped = $search(['limit' => 500]);
     expect($clamped)->toMatchArray(['limit' => IndexedContractService::MAX_SEARCH_HITS, 'requested_limit' => 500])
         ->and($clamped['results'])->toHaveCount(1)
-        ->and($clamped['results'][0])->toMatchArray(['id' => $item->id, 'title' => 'Warehouse dispatch'])
+        ->and($clamped['results'][0])->toMatchArray(['id' => $item->id, 'title' => 'Warehouse dispatch', 'product_id' => $seed['product']->id])
         ->and($clamped['results'][0]['citation'])->not->toHaveKey('section')
         ->and(array_column($clamped['results'][0]['hits'], 'anchor'))->toEqualCanonicalizing(['dispatch', 'dispatch/late']);
     foreach ($clamped['results'][0]['hits'] as $hit) {
-        expect($hit)->toHaveKeys(['anchor', 'heading', 'snippet', 'authority', 'status', 'score'])
+        expect($hit)->toHaveKeys(['anchor', 'heading', 'snippet', 'authority', 'status', 'token_estimate', 'score'])
             ->not->toHaveKeys(['id', 'title', 'summary', 'stable_key', 'citation', 'trust']);
     }
     expect($search([]))->toMatchArray(['limit' => 20])->not->toHaveKey('requested_limit');
