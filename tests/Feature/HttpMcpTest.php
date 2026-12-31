@@ -45,6 +45,7 @@ use App\Models\Source;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
+use App\Services\AgentLessonRecallService;
 use App\Services\ApiKeyEffectiveAccessService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainRequestScopeService;
@@ -1456,6 +1457,70 @@ it('stops starting database statements at the ten-second MCP window', function (
     $call()->assertOk()->assertJsonPath('result.isError', false);
     Exceptions::assertReportedCount(1);
 });
+
+it('preserves the audited guidance when optional lesson queries reach their cutoff', function (string $tool, string $argument): void {
+    $connection = DB::connection();
+    $driver = $connection->getDriverName();
+    if (! in_array($driver, ['mysql', 'pgsql'], true)) {
+        $this->markTestSkipped('This regression needs an engine with the MCP database budget enabled.');
+    }
+
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
+    $seed = seedOwnerKey();
+    $seed['source']->update(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative]);
+    $rule = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id,
+        'product_id' => $seed['product']->id,
+        'title' => 'Warehouse dispatch policy',
+        'type' => 'rule',
+        'severity' => 'must',
+        'trust_level' => TrustLevelEnum::Authoritative,
+    ]);
+    ItemSection::factory()->for($rule)->create(['body' => 'Record warehouse dispatch before the shipment leaves.']);
+    $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
+    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, [$rule->id]);
+
+    $elapsedNanoseconds = 0;
+    app()->bind(McpDatabaseBudgetService::class, static function () use (&$elapsedNanoseconds): McpDatabaseBudgetService {
+        return new McpDatabaseBudgetService(static function () use (&$elapsedNanoseconds): int {
+            return $elapsedNanoseconds;
+        });
+    });
+
+    $sessionLimit = static fn (): string => (string) $connection->getPdo()->query(
+        $driver === 'mysql' ? 'SELECT @@SESSION.max_execution_time' : "SELECT setting FROM pg_settings WHERE name = 'statement_timeout'",
+    )->fetchColumn();
+    $originalLimit = $sessionLimit();
+    $recallLimit = null;
+    $auditLimit = null;
+    $connection->beforeExecuting(static function (string $query) use ($sessionLimit, &$recallLimit, &$auditLimit, &$elapsedNanoseconds): void {
+        if ($recallLimit === null && in_array(AgentLessonRecallService::class, array_column(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), 'class'), true)) {
+            $recallLimit = $sessionLimit();
+            $elapsedNanoseconds = 7_500_000_000;
+        }
+        if (str_starts_with($query, 'insert into') && str_contains($query, 'contract_calls')) {
+            $auditLimit = $sessionLimit();
+        }
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => [
+        $argument => 'Record warehouse dispatch', 'product_id' => $seed['product']->id, 'as_of' => $vault->label,
+    ]])->assertOk()
+        ->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.snapshot', $vault->label)
+        ->assertJsonPath('result.structuredContent.rules.0.item', $rule->id)
+        ->assertJsonPath('result.structuredContent.lessons', [])
+        ->assertJsonPath('result.structuredContent.lessons_reason', 'unavailable');
+
+    expect(ContractCall::query()->where('tool_or_endpoint', $tool)->sole()->response_token_estimate)->toBeGreaterThan(0)
+        ->and(DB::table('agent_lesson_deliveries')->count())->toBe(0)
+        ->and((int) $recallLimit)->toBeGreaterThan(0)->toBeLessThanOrEqual(2000)
+        ->and((int) $auditLimit)->toBe((int) $originalLimit > 0 ? min((int) $originalLimit, 8000) : 8000)
+        ->and($sessionLimit())->toBe($originalLimit);
+})->with([
+    'check' => ['instituta_check', 'action_description'],
+    'context' => ['instituta_context', 'q'],
+]);
 
 /** Moves the MCP budget clock past its window just before the first statement that starts with the prefix. */
 function exhaustMcpBudgetBefore(string $statementPrefix): void

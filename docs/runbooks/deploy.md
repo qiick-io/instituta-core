@@ -58,6 +58,8 @@ Individual statements use Laravel's lost-connection handling, which reconnects o
 
 A MySQL disconnect (`2006`) during a standalone vault read loses that transaction's snapshot. Once Laravel rolls back, Instituta can open a fresh connection and repeat the read once. The retry ends at the read boundary, before any commit or audit writes. MCP still stops admitting queries 10 seconds after it starts its database budget, including connection setup. MySQL's separate statement timer measures execution on the server, including server-side cold reads. A server-side statement timeout (`3024`) calls for identifying the slow query.
 
+On MySQL, MariaDB and PostgreSQL, optional lesson recall in `instituta_context` and `instituta_check` stops starting queries after seven seconds. Recall uses a two-second statement limit where the engine supports it. The audit and quota work use the regular limits. If no lessons were delivered before the cutoff, the audited guidance is returned with `lessons_reason: unavailable`.
+
 ### Private object storage
 
 - Attach a private Laravel Object Storage bucket to the environment, with access on both web and queue instances. Set `INSTITUTA_FILES_DISK` to the attached private disk name. For a manually configured disk, use `INSTITUTA_FILES_DISK=s3` and set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, `AWS_ENDPOINT` and `AWS_USE_PATH_STYLE_ENDPOINT` as supplied by the provider. Keep bucket public access and any public bucket domain disabled. [Laravel Object Storage](https://laravel.com/cloud/docs/resources/object-storage)

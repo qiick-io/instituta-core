@@ -7,7 +7,6 @@ namespace App\Actions;
 use App\Brain\Data\PerimeterData;
 use App\Data\BrainCallUsageData;
 use App\Enums\AgentLessonDeliveryStateEnum;
-use App\Exceptions\McpDatabaseTimeoutException;
 use App\Models\AgentLesson;
 use App\Services\AgentLessonService;
 use App\Services\BrainUsageTotalsService;
@@ -20,6 +19,7 @@ final class RecordAgentLessonDeliveryAction
 {
     public function __construct(private readonly BrainUsageTotalsService $totals = new BrainUsageTotalsService) {}
 
+    /** A query-start refusal escapes to recall so it can mark the response unavailable. */
     public function execute(AgentLesson $lesson, string $session, ?PerimeterData $reader = null): bool
     {
         try {
@@ -56,7 +56,7 @@ final class RecordAgentLessonDeliveryAction
 
                 return $isClaimed;
             }, attempts: 3);
-        } catch (PDOException|McpDatabaseTimeoutException $exception) {
+        } catch (PDOException $exception) {
             report($exception);
 
             return false;

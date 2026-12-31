@@ -26,6 +26,11 @@ final class McpDatabaseBudgetService
 
     private const int MYSQL_LOCK_LIMIT_SECONDS = 2;
 
+    // Reserve time to start the audit and quota statements after the last optional query.
+    private const int OPTIONAL_AUDIT_RESERVE_NANOSECONDS = 3_000_000_000;
+
+    private const int OPTIONAL_STATEMENT_LIMIT_MILLISECONDS = 2000;
+
     private readonly float $deadline;
 
     /** @var Closure(): (int|float) */
@@ -34,8 +39,10 @@ final class McpDatabaseBudgetService
     /** @var WeakMap<Connection, true>|null */
     private static ?WeakMap $watchedConnections = null;
 
-    /** @var array<int, array{Connection, PDO, string}> */
+    /** @var array<int, array{Connection, PDO, string, string, string}> */
     private array $sessionRestores = [];
+
+    private bool $isOptionalWork = false;
 
     private int $refusedStatements = 0;
 
@@ -78,19 +85,54 @@ final class McpDatabaseBudgetService
                 continue;
             }
 
-            [$apply, $restore] = $driver === 'pgsql'
+            [$apply, $optional, $restore] = $driver === 'pgsql'
                 ? $this->postgresSettings($pdo)
                 : $this->mysqlSettings($pdo, $isMariaDb);
 
-            $this->sessionRestores[$id] = [$connection, $pdo, $restore];
-            $pdo->exec($apply);
+            $this->sessionRestores[$id] = [$connection, $pdo, $apply, $optional, $restore];
+            $pdo->exec($this->isOptionalWork ? $optional : $apply);
+        }
+    }
+
+    /** Keep optional reads and claims within an earlier query-start window and a shorter statement limit. */
+    public function beginOptionalWork(): void
+    {
+        if ($this->sessionRestores === []) {
+            return;
+        }
+
+        if ($this->isPastOptionalCutoff(($this->monotonicNanoseconds)())) {
+            throw new McpDatabaseTimeoutException;
+        }
+
+        $this->isOptionalWork = true;
+        $this->applyWorkLimits();
+    }
+
+    /** Restore the regular limits before the mandatory audit starts. */
+    public function endOptionalWork(): void
+    {
+        if (! $this->isOptionalWork) {
+            return;
+        }
+
+        $this->isOptionalWork = false;
+        $this->applyWorkLimits();
+    }
+
+    private function applyWorkLimits(): void
+    {
+        foreach ($this->sessionRestores as [$connection, $pdo, $required, $optional]) {
+            if ($pdo === $connection->getRawPdo() || $pdo === $connection->getRawReadPdo()) {
+                $pdo->exec($this->isOptionalWork ? $optional : $required);
+            }
         }
     }
 
     /** Restore the connection's previous limits before a long-lived worker can reuse it. */
     public function restore(): void
     {
-        foreach ($this->sessionRestores as [$connection, $pdo, $restore]) {
+        foreach ($this->sessionRestores as [$connection, $pdo, , , $restore]) {
             if ($pdo !== $connection->getRawPdo() && $pdo !== $connection->getRawReadPdo()) {
                 continue;
             }
@@ -148,26 +190,42 @@ final class McpDatabaseBudgetService
 
     private function assertCanStartQuery(): void
     {
-        if (($this->monotonicNanoseconds)() >= $this->deadline) {
+        $now = ($this->monotonicNanoseconds)();
+        if ($now >= $this->deadline) {
             $refusal = new McpDatabaseTimeoutException;
             $this->refusedStatements++;
             $this->firstRefusal ??= $refusal;
 
             throw $refusal;
         }
+
+        if ($this->isOptionalWork && $this->isPastOptionalCutoff($now)) {
+            throw new McpDatabaseTimeoutException;
+        }
     }
 
-    /** @return array{string, string} */
+    private function isPastOptionalCutoff(int|float $now): bool
+    {
+        return $now >= $this->deadline - self::OPTIONAL_AUDIT_RESERVE_NANOSECONDS;
+    }
+
+    /** @return array{string, string, string} */
     private function postgresSettings(PDO $pdo): array
     {
         $setting = $pdo->query("SELECT setting FROM pg_settings WHERE name = 'statement_timeout'");
         $previousLimit = $setting === false ? 0 : (int) $setting->fetchColumn();
         $limit = $previousLimit > 0 ? min($previousLimit, self::STATEMENT_LIMIT_MILLISECONDS) : self::STATEMENT_LIMIT_MILLISECONDS;
 
-        return ["SET SESSION statement_timeout = $limit", "SET SESSION statement_timeout = $previousLimit"];
+        $optionalLimit = min($limit, self::OPTIONAL_STATEMENT_LIMIT_MILLISECONDS);
+
+        return [
+            "SET SESSION statement_timeout = $limit",
+            "SET SESSION statement_timeout = $optionalLimit",
+            "SET SESSION statement_timeout = $previousLimit",
+        ];
     }
 
-    /** @return array{string, string} */
+    /** @return array{string, string, string} */
     private function mysqlSettings(PDO $pdo, bool $isMariaDb): array
     {
         // MySQL's SELECT timeout does not cover locking reads and row or metadata lock waits.
@@ -181,12 +239,14 @@ final class McpDatabaseBudgetService
         $oldRowLock = (int) $previous[1];
         $oldMetadataLock = (int) $previous[2];
         $limit = $oldLimit > 0 ? min($oldLimit, $maximum) : $maximum;
+        $optionalLimit = min($limit, $isMariaDb ? self::OPTIONAL_STATEMENT_LIMIT_MILLISECONDS / 1000 : self::OPTIONAL_STATEMENT_LIMIT_MILLISECONDS);
         $rowLock = min($oldRowLock, self::MYSQL_LOCK_LIMIT_SECONDS);
         $metadataLock = min($oldMetadataLock, self::MYSQL_LOCK_LIMIT_SECONDS);
         $statement = "SET SESSION $variable = %s, SESSION innodb_lock_wait_timeout = %d, SESSION lock_wait_timeout = %d";
 
         return [
             sprintf($statement, $isMariaDb ? sprintf('%.6F', $limit) : (string) (int) $limit, $rowLock, $metadataLock),
+            sprintf($statement, $isMariaDb ? sprintf('%.6F', $optionalLimit) : (string) (int) $optionalLimit, $rowLock, $metadataLock),
             sprintf($statement, $isMariaDb ? sprintf('%.6F', $oldLimit) : (string) (int) $oldLimit, $oldRowLock, $oldMetadataLock),
         ];
     }
