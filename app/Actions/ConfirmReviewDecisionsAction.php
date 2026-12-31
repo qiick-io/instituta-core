@@ -18,6 +18,7 @@ use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\ReviewEntryResultEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\ProposerRefusedException;
+use App\Exceptions\ReviewEntryInterruptedException;
 use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\ApiKey;
 use App\Models\Organisation;
@@ -44,6 +45,7 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalContentScreeningService;
 use App\Services\ReviewDecisionSetService;
 use App\Services\StepUp\InstitutaStepUpService;
+use Illuminate\Contracts\Database\LostConnectionDetector;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -337,8 +339,28 @@ final readonly class ConfirmReviewDecisionsAction
         });
     }
 
+    /**
+     * A lost connection says nothing about the entry, so it gives the attempt back instead of using up the budget.
+     * The caller retries the return when the database was still unreachable.
+     */
+    public function returnInterruptedAttempt(string $entryId, int $attempt): void
+    {
+        ReviewDecisionEntry::query()->whereKey($entryId)->whereNull('result')->where('processing_attempts', $attempt)
+            ->update(['processing_attempts' => $attempt - 1, 'processing_started_at' => null]);
+    }
+
     private function releaseEntryAttempt(ReviewDecisionEntry $entry, int $attempt, Throwable $exception): void
     {
+        if (app(LostConnectionDetector::class)->causedByLostConnection($exception->getPrevious() ?? $exception)) {
+            $isReturned = rescue(function () use ($entry, $attempt): bool {
+                $this->returnInterruptedAttempt($entry->id, $attempt);
+
+                return true;
+            }, false, report: false);
+
+            throw new ReviewEntryInterruptedException($entry->id, $attempt, $isReturned, $exception);
+        }
+
         $isExhausted = $attempt >= self::MAX_ENTRY_ATTEMPTS;
         $remaining = ReviewDecisionEntry::query()->whereKey($entry->id)->whereNull('result')->where('processing_attempts', $attempt);
         $released = $remaining->update($isExhausted ? $this->exhaustedEntry() : ['processing_started_at' => null]);
