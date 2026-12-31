@@ -2827,6 +2827,7 @@
         "title": "Prüfung",
         "tabs": {
             "label": "Prüfansichten",
+            "loadingCounts": "Zähler werden geladen",
             "all": "Alle",
             "proposals": "Vorschläge",
             "lessons": "Lektionen",

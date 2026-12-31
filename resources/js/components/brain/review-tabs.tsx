@@ -1,12 +1,10 @@
 import { Link, usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Badge } from '@/components/ui/badge';
+import { ReviewTabCountBadge } from '@/components/brain/review-tab-count-badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useReviewViews } from '@/hooks/use-review-views';
 import type { ReviewKind } from '@/hooks/use-review-views';
-import { formatNumber } from '@/lib/format';
-
 /** URL-backed line tabs under the page header (app-ui's page pattern). */
 export function ReviewTabs({ view }: { view: ReviewKind }) {
     const { t } = useTranslation();
@@ -20,6 +18,7 @@ export function ReviewTabs({ view }: { view: ReviewKind }) {
         query.delete(key);
     }
     const views = useReviewViews(Object.fromEntries(query));
+    const isLoadingTabCounts = views.some((tab) => tab.isCountPlaceholder);
 
     useEffect(() => {
         // Deferred counts can widen the tabs after the visit has restored focus.
@@ -34,6 +33,11 @@ export function ReviewTabs({ view }: { view: ReviewKind }) {
             activationMode="manual"
             className="overflow-x-auto border-b px-4"
         >
+            {isLoadingTabCounts ? (
+                <span role="status" className="sr-only">
+                    {t('review.tabs.loadingCounts')}
+                </span>
+            ) : null}
             <TabsList
                 data-review-tabs
                 variant="line"
@@ -67,14 +71,11 @@ export function ReviewTabs({ view }: { view: ReviewKind }) {
                         >
                             <tab.icon />
                             {tab.label}
-                            {tab.count !== undefined ? (
-                                <Badge
-                                    variant="secondary"
-                                    className="min-w-5 rounded-full px-1.5 tabular-nums"
-                                >
-                                    {formatNumber(tab.count)}
-                                </Badge>
-                            ) : null}
+                            <ReviewTabCountBadge
+                                count={tab.count}
+                                isCountPlaceholder={tab.isCountPlaceholder}
+                                isCountSuppressed={tab.isCountSuppressed}
+                            />
                         </Link>
                     </TabsTrigger>
                 ))}
