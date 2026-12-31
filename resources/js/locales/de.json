@@ -2252,7 +2252,11 @@
                 "moved": "Push-Benachrichtigungen zu einem anderen Konto verschoben",
                 "registered": "Gerät für Push-Benachrichtigungen registriert"
             },
-            "historical-gaps-acknowledged": "Historische Lücken im Aktivitätsprotokoll geprüft"
+            "historical-gaps-acknowledged": "Historische Lücken im Aktivitätsprotokoll geprüft",
+            "chain-evidence-initialised": "Nachweise der Aktivitätsprotokoll-Kette initialisiert",
+            "chain-initialisation-acknowledged": "Initialisierung der Aktivitätsprotokoll-Kette geprüft",
+            "historical-break-acknowledged": "Historischer Bruch im Aktivitätsprotokoll geprüft",
+            "instance-super-admin-bootstrap": "Erster Instanzadministrator eingerichtet"
         },
         "logs": {
             "default": "Anwendung",

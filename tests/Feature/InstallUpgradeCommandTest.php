@@ -421,6 +421,25 @@ function chainSealedByAnEarlierRelease(bool $isOldestPurged = true): void
     DB::table('activity_log')->update(['retention_digest' => null]);
 }
 
+/** `audit:verify` exits 2 while an initialisation awaits review. */
+const AUDIT_VERIFY_PENDING_INITIALISATION = 2;
+
+/** Records the reviewed acknowledgement of every initialisation that audit:verify lists as pending. */
+function acknowledgeAuditInitialisations(): void
+{
+    Artisan::call('audit:verify', ['--json' => true]);
+    $report = json_decode(trim(Artisan::output()), true, flags: JSON_THROW_ON_ERROR);
+    $reviewer = User::factory()->create();
+
+    foreach ($report['initialisations'] as $records) {
+        foreach ($records as $record) {
+            if (! $record['is_acknowledged']) {
+                Audit::acknowledgeChainInitialisation($record['organisation_id'], $record['sequence'], 'Compared with the backup taken before the upgrade.', $reviewer);
+            }
+        }
+    }
+}
+
 function migrateAuditEvidence(): void
 {
     (require database_path('migrations/2026_12_27_220000_add_audit_chain_evidence.php'))->up();
@@ -449,6 +468,9 @@ it('finishes the upgrade with a review step for gaps of an earlier purge and ver
 
     Audit::acknowledgeHistoricalGaps(null, array_column($gaps, 'first_position'), 'Compared with the backup taken before the upgrade.', User::factory()->create());
 
+    // The evidence migration also recorded its initialisation of the chain, which awaits its own review.
+    $this->artisan('audit:verify')->assertExitCode(AUDIT_VERIFY_PENDING_INITIALISATION);
+    acknowledgeAuditInitialisations();
     $this->artisan('audit:verify')->assertSuccessful();
 });
 
@@ -513,11 +535,16 @@ it('upgrades sealed entries from before the evidence table without losing or cha
     migrateAuditEvidence();
 
     $this->artisan('instituta:upgrade', ['--no-migrate' => true])
-        ->doesntExpectOutputToContain('Upgrade complete, with one manual step')
+        ->doesntExpectOutputToContain('historical gaps awaiting attribution and review')
+        ->expectsOutputToContain('audit chain initialisations await review')
+        ->expectsOutputToContain('Audit::acknowledgeChainInitialisation(null, ')
         ->assertSuccessful();
 
-    expect(DB::table('activity_log')->orderBy('id')->get(['public_id', 'description', 'chain_position', 'content_hash', 'previous_hash'])->all())->toEqual($before)
+    // The signed rows keep their content; the migration seals one initialisation entry after them.
+    expect(DB::table('activity_log')->whereIn('public_id', array_column($before, 'public_id'))->orderBy('id')->get(['public_id', 'description', 'chain_position', 'content_hash', 'previous_hash'])->all())->toEqual($before)
         ->and(DB::table('activity_log')->whereNotNull('chain_position')->whereNull('retention_digest')->exists())->toBeFalse();
+    $this->artisan('audit:verify')->assertExitCode(AUDIT_VERIFY_PENDING_INITIALISATION);
+    acknowledgeAuditInitialisations();
     $this->artisan('audit:verify')->assertSuccessful();
 });
 

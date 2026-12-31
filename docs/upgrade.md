@@ -28,6 +28,34 @@ If the installation has no user rows, the previous build treats `{"is_closed":tr
 
 A new daily task, `instituta:prune-oauth-tokens`, deletes the OAuth tokens and authorization codes of AI clients 30 days after they expire. Nothing deleted them before, so **the first run after the upgrade (00:00 UTC by default) deletes the whole backlog**. It deletes 500 rows at a time and commits each batch, and an interrupted run continues the next day. To see how many rows will go, run `php artisan instituta:prune-oauth-tokens --dry-run` first. Connected AI clients stay connected. Only a database backup brings the rows back.
 
+## Package releases of 31 December
+
+This update adopts Access 1.0.0-rc.15, API Keys 1.0.0-rc.12, Audit 1.0.0-rc.17, HTTP Basics 1.0.0-rc.10, MCP OAuth 1.0.0-rc.12, Outbound 1.0.0-rc.9 and Settings 1.0.0-rc.9.
+
+1. Stop the scheduler and the queue workers during the deploy. `instituta:upgrade` runs the new additive Outbound migration, which creates the `webhook_worker_time` table, and then the package checks.
+2. `instituta:upgrade` runs `audit:verify`. Audit now signs a record when its evidence migration initialises a chain, and when the first seal of a chain covers entries more than 65 minutes old. Such a record awaits review: `audit:verify` exits 2 until it is acknowledged, and the daily purge skips that chain. The upgrade finishes and prints one acknowledgement call per pending record. An install that already ran the evidence migration with Audit 1.0.0-rc.14 to rc.16 normally gets no record from it.
+3. After the deploy, run `php artisan audit:verify --json` and read `initialisations`. For each record with `"is_acknowledged": false`, compare the chain with the protected backups or exports, then record the review once per record from trusted maintenance code, for example in `php artisan tinker`, with a non-blank reason and the stored user who did the review. Use `null` for the instance chain:
+
+   ```php
+   use App\Models\User;
+   use Qiick\Audit\Audit;
+
+   Audit::acknowledgeChainInitialisation(null, 4, '', User::query()->where('email', 'reviewer@example.com')->firstOrFail());
+   ```
+
+   Acknowledge only records dated at this deploy, or at the first seal of a chain created after a scheduler outage. Treat any other record as an incident: check the deploy log and the `migrations` table before you acknowledge it. Run `php artisan audit:verify --json` again: it must exit 0. Monitoring that treats every non-zero exit of `audit:verify` alike sees exit 2 as a failure until then.
+4. `Audit::acknowledgeHistoricalBreak()` now also takes a reason and the stored reviewer: `Audit::acknowledgeHistoricalBreak($organisationId, $position, $reason, $reviewer)`.
+5. MCP OAuth refuses redirect URIs with raw spaces, control or invisible characters, invalid ports or trailing dots, and refuses a stored client with such a URI at sign-in and token use. Nothing flags these clients, so list them after the deploy, in `php artisan tinker`:
+
+   ```php
+   Laravel\Passport\Client::query()->where('revoked', false)->get()->filter(fn ($client) => collect($client->redirect_uris)->contains(fn ($uri) => ! is_string($uri) || ! app(Qiick\McpOAuth\RedirectUriGuard::class)->isAcceptableForRegistration($uri)))->map(fn ($client) => [$client->id, $client->name, $client->redirect_uris])->values()->all();
+   ```
+
+   An empty list means no client is affected. For each listed client, ask its owner to connect the AI client again with a valid redirect URI (for example `http://localhost:8080/` instead of `http://localhost.:8080/`). Then run `php artisan mcp-oauth:check`.
+6. HTTP Basics refuses to boot with a camelCase key in `config/cors.php`. Instituta's file uses snake_case keys only; keep it that way in a customised copy.
+
+[Access](https://github.com/qiick-io/laravel-access/blob/v1.0.0-rc.15/UPGRADING.md#from-100-rc14-to-100-rc15), [Audit](https://github.com/qiick-io/laravel-audit/blob/v1.0.0-rc.17/UPGRADING.md#from-100-rc16-to-100-rc17), [HTTP Basics](https://github.com/qiick-io/laravel-http-basics/blob/v1.0.0-rc.10/UPGRADING.md#100-rc10), [MCP OAuth](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.12/UPGRADING.md#100-rc12) and [Outbound](https://github.com/qiick-io/laravel-outbound/blob/1.0.0-rc.9/UPGRADING.md#to-100-rc9) upgrade guides.
+
 ## Audit 1.0.0-rc.16
 
 This release includes the rc.14 fix for GHSA-c6mc-4387-6jgj. Upgrade promptly.
@@ -45,7 +73,7 @@ This release includes the rc.14 fix for GHSA-c6mc-4387-6jgj. Upgrade promptly.
    Audit::acknowledgeHistoricalGaps(null, [1], '', User::query()->where('email', 'reviewer@example.com')->firstOrFail());
    ```
 
-   Run `php artisan audit:verify --json` again: it must pass. A break that you have preserved and investigated is acknowledged with `Audit::acknowledgeHistoricalBreak()`. [Audit upgrade guide](https://github.com/qiick-io/laravel-audit/blob/v1.0.0-rc.16/UPGRADING.md#from-100-rc15-to-100-rc16)
+   Run `php artisan audit:verify --json` again: it must pass. A break that you have preserved and investigated is acknowledged with `Audit::acknowledgeHistoricalBreak($organisationId, $position, $reason, $reviewer)`. [Audit upgrade guide](https://github.com/qiick-io/laravel-audit/blob/v1.0.0-rc.16/UPGRADING.md#from-100-rc15-to-100-rc16)
 5. Place new legal holds with `Audit::placeLegalHold()`, never by writing `retain_until` directly. Instituta itself does not write holds.
 
 The daily purge now skips a chain with a recorded break or an unreviewed historical gap, and keeps purging the others. Settings then shows the last purge as failed, and the job reports the skipped chains in the application log.

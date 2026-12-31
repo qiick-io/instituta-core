@@ -2252,7 +2252,11 @@
                 "moved": "Push notifications moved to another account",
                 "registered": "Device registered for push notifications"
             },
-            "historical-gaps-acknowledged": "Historical audit gaps reviewed"
+            "historical-gaps-acknowledged": "Historical audit gaps reviewed",
+            "chain-evidence-initialised": "Audit chain evidence initialised",
+            "chain-initialisation-acknowledged": "Audit chain initialisation reviewed",
+            "historical-break-acknowledged": "Historical audit break reviewed",
+            "instance-super-admin-bootstrap": "First instance administrator set up"
         },
         "logs": {
             "default": "Application",
