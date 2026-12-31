@@ -54,6 +54,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_30_140000_add_agent_response_token_stats.php',
         '2026_12_30_221800_add_type_to_item_changes_table.php',
         '2026_12_31_100000_add_reason_to_agent_lesson_outcomes.php',
+        '2026_12_31_180000_add_count_pending_to_agent_lesson_deliveries.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -71,6 +72,17 @@ it('can reapply the response statistics migration after a rollback', function ()
         ->and(Schema::hasIndex('contract_calls', 'contract_calls_response_pending'))->toBeTrue()
         ->and(Schema::hasIndex('brain_response_days', ['product_id', 'day']))->toBeTrue()
         ->and(Schema::hasIndex('brain_response_days', ['organisation_id', 'release_label', 'day']))->toBeTrue();
+});
+
+it('can reapply the lesson delivery count marker after a rollback', function (): void {
+    $migration = require database_path('migrations/2026_12_31_180000_add_count_pending_to_agent_lesson_deliveries.php');
+    $migration->down();
+    expect(Schema::hasColumn('agent_lesson_deliveries', 'is_count_pending'))->toBeFalse();
+    $migration->up();
+    $migration->up();
+
+    expect(Schema::hasColumn('agent_lesson_deliveries', 'is_count_pending'))->toBeTrue()
+        ->and(Schema::hasIndex('agent_lesson_deliveries', 'agent_lesson_deliveries_count_pending'))->toBeTrue();
 });
 
 it('creates folded columns on a fresh migrate', function (): void {

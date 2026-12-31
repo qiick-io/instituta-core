@@ -30,6 +30,7 @@ use App\Models\Source;
 use App\Models\VaultVersion;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
+use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -67,6 +68,8 @@ final readonly class AgentLessonRecallService
         'migration lock' => ['migration'],
         'phpstan error' => ['phpstan'],
     ];
+
+    public const string CONFLICT_NEXT_STEP = 'Follow the governing rule: this lesson contradicts it and was not delivered. Report it with instituta_feedback kind contradiction, naming the lesson and the rule in related, so a person can review and retire it.';
 
     /** Stems that fit almost any task. They need company from words that name the subject. */
     private const array GENERIC_STEMS = [
@@ -111,9 +114,11 @@ final readonly class AgentLessonRecallService
      * Confirm a snapshot's empty publication reason against live access before returning it.
      *
      * @param  array<string, mixed>  $pack
+     * @param  (Closure(): list<array{item: string, statement: string, citation: array<string, mixed>}>)|null  $governing  The governing rules and decisions a lesson cannot override.
+     * @param  list<array<string, mixed>>  $conflicts  Receives the matching lessons that contradict one of them.
      * @return non-empty-list<AgentLessonDeliveryData>|AgentLessonRecallReasonEnum The matches, or why there are none.
      */
-    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, ?VaultVersion $vault, ?string $area, ?string $session, int $remaining): array|AgentLessonRecallReasonEnum
+    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, ?VaultVersion $vault, ?string $area, ?string $session, int $remaining, ?Closure $governing = null, array &$conflicts = []): array|AgentLessonRecallReasonEnum
     {
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
             return AgentLessonRecallReasonEnum::ProductRequired;
@@ -232,8 +237,25 @@ final readonly class AgentLessonRecallService
         $safeIds = $this->lessons->safeRecallIds(array_column($ranked, 'lesson'));
         $selected = [];
         $hasMatch = false;
+        $governingStatements = null;
         foreach ($ranked as ['lesson' => $lesson, 'item' => $item, 'score' => $score]) {
             if (! isset($safeIds[$lesson->id])) {
+                continue;
+            }
+
+            // Governing guidance wins. A lesson that contradicts it goes back to a person instead of to the agent.
+            $governingStatements ??= $governing === null ? [] : $governing();
+            $rule = LessonRuleConflictService::contradictedRule($lesson->takeaway, $governingStatements);
+            if ($rule !== null) {
+                if (count($conflicts) < self::MAX_LESSONS) {
+                    $conflicts[] = [
+                        'lesson_id' => $lesson->id,
+                        'citation' => ['path' => $item->path, 'section' => AgentLessonService::ANCHOR, 'revision_id' => $lesson->native_revision_id],
+                        'rule' => ['item' => $rule['item'], 'citation' => $rule['citation']],
+                        'next_step' => self::CONFLICT_NEXT_STEP,
+                    ];
+                }
+
                 continue;
             }
 
@@ -306,8 +328,15 @@ final readonly class AgentLessonRecallService
             }
             $submitter = $candidate->lesson->getAttribute('submitter');
             $estimate = $candidate->evidence['token_estimate'];
-            if ($estimate > $remaining || ! $this->isStillEligible($candidate->lesson, $perimeter)
-                || ! $this->deliveries->execute($candidate->lesson, $session, $perimeter)) {
+            if ($estimate > $remaining || ! $this->isStillEligible($candidate->lesson, $perimeter)) {
+                continue;
+            }
+            $isClaimed = $this->deliveries->execute($candidate->lesson, $session, $perimeter);
+            if ($isClaimed === null) {
+                // shortcut: a parallel request costs this one at most one lock wait, then it answers without more lessons. Claim outside the response transaction if that wait shows up.
+                break;
+            }
+            if (! $isClaimed) {
                 continue;
             }
 

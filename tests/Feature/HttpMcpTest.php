@@ -292,8 +292,9 @@ it('offers child and recovery anchors only for readable MCP section requests', f
         ->assertJsonPath('result.structuredContent.sections.1.available_anchors', ['parent', 'parent/child', 'other'])
         ->assertJsonPath('result.structuredContent.sections.2.error', 'not_found')
         ->assertJsonMissingPath('result.structuredContent.sections.2.available_anchors')->assertDontSee('hidden-anchor');
-    $read(['id' => $other->id, 'anchor' => 'typo'])->assertJsonPath('result.structuredContent.section', null)
-        ->assertJsonMissingPath('result.structuredContent.available_anchors');
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_read', 'arguments' => ['id' => $other->id, 'anchor' => 'typo']])
+        ->assertOk()->assertJsonPath('result.isError', true)->assertJsonPath('result._meta.instituta/error.code', 'not_found')
+        ->assertDontSee('hidden-anchor');
 });
 
 it('keeps policy authority and citations consistent through a product session', function (): void {
@@ -432,9 +433,13 @@ it('uses the credential product for exact reads without a session', function ():
             ->assertJsonPath('result.structuredContent.section.authority', 'governing');
     }
 
-    $missing = $call(['id' => (string) Str::uuid7()])->json('result.structuredContent');
-    expect(Arr::pull($missing, 'response_token_estimate'))->toBeInt()->toBeGreaterThan(0)
-        ->and($missing)->toBe(['item' => null]);
+    $missing = $call(['id' => (string) Str::uuid7()])->json('result');
+    expect($missing['isError'])->toBeTrue()
+        ->and($missing['content'][0]['text'])->toStartWith('[not_found] No readable item has this id.');
+    foreach ([['id' => 'rules/missing.md', 'anchor' => 'intro'], ['id' => 'rules/missing.md', 'view' => 'outline']] as $arguments) {
+        $call($arguments)->assertJsonPath('result.isError', true)
+            ->assertJsonPath('result.content.0.text', $missing['content'][0]['text']);
+    }
 
     foreach ([
         'instituta_read' => ['id' => $rule->id],
@@ -1762,7 +1767,7 @@ it('lists only items inside the key perimeter and audits the call', function ():
     expect(ContractCall::query()->where('tool_or_endpoint', 'instituta_list')->count())->toBe(1);
 });
 
-it('returns null for a cross-tenant get instead of leaking existence', function (): void {
+it('answers a cross-tenant get like a missing item instead of leaking existence', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
 
@@ -1780,8 +1785,7 @@ it('returns null for a cross-tenant get instead of leaking existence', function 
     request()->attributes->set('instituta.perimeter', $perimeter);
 
     HttpBrainServer::tool(InstitutaReadTool::class, ['id' => $foreign->id])
-        ->assertOk()
-        ->assertStructuredContent(fn (AssertableJson $json) => $json->where('item', null)->etc());
+        ->assertHasErrors(['[not_found] No readable item has this id.']);
 });
 
 it('honours an active freeze by serving only pinned commits', function (): void {
@@ -2135,7 +2139,8 @@ it('matches published retrieval and feedback schemas for real MCP results', func
     $note = $sections['reference-note'];
     $call('instituta_read', ['id' => $fleet->item_id])->assertJsonPath('result.structuredContent.item.trust', 'authoritative');
     $call('instituta_read', ['id' => $note->item_id])->assertJsonPath('result.structuredContent.item.trust', 'untrusted');
-    $call('instituta_read', ['id' => 'missing'])->assertJsonPath('result.structuredContent.item', null);
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_read', 'arguments' => ['id' => 'missing']])
+        ->assertJsonPath('result.isError', true)->assertJsonPath('result._meta.instituta/error.code', 'not_found');
     $call('instituta_read', ['id' => $fleet->item_id, 'anchor' => 'missing'])->assertJsonPath('result.structuredContent.section', null);
     $call('instituta_read', ['id' => $fleet->item_id, 'anchor' => $fleet->anchor])
         ->assertJsonPath('result.structuredContent.section.authority', 'governing');

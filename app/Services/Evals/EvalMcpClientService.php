@@ -24,6 +24,14 @@ final readonly class EvalMcpClientService
     {
         $result = $this->dispatch($key, 'tools/call', ['name' => 'instituta_'.$tool, 'arguments' => $arguments]);
         $payload = $this->object($result['structuredContent'] ?? null);
+        $error = $this->object($this->object($result['_meta'] ?? null)['instituta/error'] ?? null);
+        if ($tool === 'read' && ($result['isError'] ?? null) === true && ($error['code'] ?? null) === 'not_found') {
+            // A refused exact read is a tool error with the same answer for hidden and missing items.
+            $content = $result['content'] ?? [];
+            $text = is_array($content) ? ($this->object($content[0] ?? null)['text'] ?? '') : '';
+
+            return ['payload' => ['error' => 'not_found'], 'text' => is_string($text) ? $text : '', 'is_evidence_only' => false];
+        }
         if ($payload === [] || ($result['isError'] ?? null) !== false) {
             throw new RuntimeException('MCP '.$tool.' did not return structured success.');
         }

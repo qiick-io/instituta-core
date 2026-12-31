@@ -437,8 +437,7 @@ it('keeps MCP list and get inside the API key perimeter', function (): void {
     request()->attributes->set('instituta.perimeter', $perimeter);
 
     HttpBrainServer::tool(InstitutaReadTool::class, ['id' => $seed['itemB']->id])
-        ->assertOk()
-        ->assertStructuredContent(fn (AssertableJson $json) => $json->where('item', null)->etc());
+        ->assertHasErrors(['[not_found] No readable item has this id.']);
 });
 
 it('keeps REST list and get inside the API key perimeter', function (): void {

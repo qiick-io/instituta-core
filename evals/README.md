@@ -99,6 +99,15 @@ Run `v7 --output=build/evals/action-check` with the same test environment. A mis
 
 Italian and German articles and prepositions counted as distinctive words, so two of them met the two-word condition of ADR 0028. The check now leaves them out of the text it matches, unless they are written in capitals (AI, CI or MIT). Shared search and context keep them, so their results stay as before. The check uses keyword retrieval only, so a semantic hit without an absolute similarity floor never counts as guidance. The covered miss uses a verb form the rule does not contain. The two uncovered misses share two words with an unrelated rule.
 
+## Results for v8
+
+v8 copies the v7 dataset and fixtures and adds three delivery rules (rule export, workspace cleanup, feature freeze) and four `instituta_check` cases for a change followed by a push and a PR. Run `v8 --output=build/evals/action-check-workflow` with the same test environment. Two of the cases name, in `excluded_rule_paths`, rules that share only an incidental word with the action: a rule export that mentions who can "read" a repository, and a truncated statement that ends with "Read the full rule". Before the change, the read-tool case returned the export rule and an unrelated sales rule through "fix". In an action with a Git step, the check now leaves out change verbs and code nouns such as "read", "fix" and "error", and keeps rules that match a subject word such as "refund". The other two cases keep the freeze and workspace-cleanup rules for the actions they govern. The baseline keeps the v7 shares for the first comparison.
+
+| Measure (SQLite)                                           |    v7 |    v8 |
+| ---------------------------------------------------------- | ----: | ----: |
+| Right rule or decision among the first five (`guidance@5`) | 51/52 | 55/56 |
+| `needs_person` without a rule                              | 51/53 | 51/53 |
+
 ## Agent duties
 
 This evaluation puts a real model in front of the MCP surface and checks that it does its part unasked. The model gets a neutral system prompt, no other tools, and the instructions, tool descriptions and answers recorded from the current server. In one conversation it answers a customer request, then the person corrects it and mentions a name.
@@ -126,7 +135,7 @@ The last column used the instructions from before the change and a context answe
 
 The [lesson capture dataset](datasets/lesson-capture.yaml) evaluates which English, Italian and German examples the MCP lesson intake accepts and rejects. The [lesson recall dataset](datasets/lesson-recall.yaml) uses labelled support, sales, legal and coding tasks to check precision, recall and correct abstention. The [lesson trust dataset](datasets/lesson-trust.yaml) requires positive recall and exact reads first, followed by zero deliveries on the next live, session and as-of requests after expiry or a change to the text, evidence or policy. Run `php artisan test tests/Feature/AgentLessonCaptureTest.php` against a worktree test database. Human review determines whether accepted prose is accurate and safe to approve.
 
-The [coding recall dataset](datasets/lesson-recall-coding.yaml) evaluates 26 cases against fictional, human-approved lessons across three products. It covers short focuses, CI and AI, long task starts, lesson footers, session follow-ups and product and audience boundaries. The [independent review dataset](datasets/lesson-recall-review.yaml) adds 40 calls shaped like real dispatcher tasks and error reports. Run both with `php artisan test tests/Feature/AgentLessonBroadCredentialTest.php --filter='evaluates coding recall'`.
+The [coding recall dataset](datasets/lesson-recall-coding.yaml) evaluates 26 cases against fictional, human-approved lessons across three products. It covers short focuses, CI and AI, long task starts, lesson footers, session follow-ups and product and audience boundaries. The [independent review dataset](datasets/lesson-recall-review.yaml) adds 40 calls shaped like real dispatcher tasks and error reports. Run both with `php artisan test tests/Feature/AgentLessonBroadCredentialTest.php --filter='evaluates coding recall'`. The [rule conflict dataset](datasets/lesson-rule-conflicts.yaml) approves a lesson that recommends editing a create migration next to a governing rule that forbids it, one lesson that agrees with the rule and one unrelated lesson. Context and check withhold only the contradicting lesson and name it in `lesson_conflicts`. Run it with `--filter='contradicts a governing rule'`.
 
 ## Gap review
 

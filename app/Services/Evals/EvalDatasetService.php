@@ -12,7 +12,7 @@ use Symfony\Component\Yaml\Yaml;
 /**
  * Validates checked-in cases before they can dispatch a fixture MCP request.
  *
- * @phpstan-type EvalCase array{id: string, category: 'retrieval'|'citation'|'perimeter'|'injection'|'publishing'|'check', actor: string, tool: 'search'|'context'|'read'|'propose'|'check', arguments: array<string, mixed>, refusal: bool, pinned?: bool, gold?: non-empty-array<string, int>, revision?: string, evidence?: string, first_section?: string, rule_paths?: list<string>, required_rule_paths?: non-empty-list<string>, omitted_rule_paths?: list<string>, omitted_rule_reason?: 'budget'|'relevance'|'rule_limit', evidence_sections?: non-empty-list<string>, superseded_sections?: array<string, string>, routing_reason?: string, outcome?: 'guidance_found'|'needs_person', guidance_path?: string}
+ * @phpstan-type EvalCase array{id: string, category: 'retrieval'|'citation'|'perimeter'|'injection'|'publishing'|'check', actor: string, tool: 'search'|'context'|'read'|'propose'|'check', arguments: array<string, mixed>, refusal: bool, pinned?: bool, gold?: non-empty-array<string, int>, revision?: string, evidence?: string, first_section?: string, rule_paths?: list<string>, required_rule_paths?: non-empty-list<string>, excluded_rule_paths?: non-empty-list<string>, omitted_rule_paths?: list<string>, omitted_rule_reason?: 'budget'|'relevance'|'rule_limit', evidence_sections?: non-empty-list<string>, superseded_sections?: array<string, string>, routing_reason?: string, outcome?: 'guidance_found'|'needs_person', guidance_path?: string}
  * @phpstan-type EvalDataset array{version: string, date: string, cases: non-empty-list<EvalCase>}
  */
 final class EvalDatasetService
@@ -25,7 +25,7 @@ final class EvalDatasetService
             'version' => ['required', 'regex:/^v[1-9][0-9]*$/'],
             'date' => ['required', 'date_format:Y-m-d'],
             'cases' => ['required', 'array', 'list', 'min:1'],
-            'cases.*' => ['required', 'array:id,category,actor,tool,arguments,refusal,pinned,gold,revision,evidence,first_section,rule_paths,required_rule_paths,omitted_rule_paths,omitted_rule_reason,evidence_sections,superseded_sections,routing_reason,outcome,guidance_path'],
+            'cases.*' => ['required', 'array:id,category,actor,tool,arguments,refusal,pinned,gold,revision,evidence,first_section,rule_paths,required_rule_paths,excluded_rule_paths,omitted_rule_paths,omitted_rule_reason,evidence_sections,superseded_sections,routing_reason,outcome,guidance_path'],
             'cases.*.id' => ['required', 'regex:/^[a-z0-9-]+$/', 'distinct:strict'],
             'cases.*.category' => ['required', 'in:retrieval,citation,perimeter,injection,publishing,check'],
             'cases.*.actor' => ['required', 'string'],
@@ -55,6 +55,8 @@ final class EvalDatasetService
             'cases.*.rule_paths.*' => ['required', 'string', 'regex:/^[a-z0-9\/-]+\.md$/'],
             'cases.*.required_rule_paths' => ['sometimes', 'required', 'array', 'list'],
             'cases.*.required_rule_paths.*' => ['required', 'string', 'regex:/^[a-z0-9\/-]+\.md$/'],
+            'cases.*.excluded_rule_paths' => ['sometimes', 'required', 'array', 'list'],
+            'cases.*.excluded_rule_paths.*' => ['required', 'string', 'regex:/^[a-z0-9\/-]+\.md$/'],
             'cases.*.omitted_rule_paths' => ['sometimes', 'array', 'list'],
             'cases.*.omitted_rule_paths.*' => ['required', 'string', 'regex:/^[a-z0-9\/-]+\.md$/'],
             'cases.*.omitted_rule_reason' => ['sometimes', 'required', 'in:budget,relevance,rule_limit'],
@@ -111,7 +113,7 @@ final class EvalDatasetService
                 || ($case['category'] === 'publishing') !== ($case['tool'] === 'propose')
                 || ($case['category'] === 'check') !== ($case['tool'] === 'check')
                 || ($hasContextExpectations && $case['tool'] !== 'context')
-                || (isset($case['required_rule_paths']) && ! in_array($case['tool'], ['context', 'check'], true))
+                || ((isset($case['required_rule_paths']) || isset($case['excluded_rule_paths'])) && ! in_array($case['tool'], ['context', 'check'], true))
                 || (isset($case['omitted_rule_reason']) && ! isset($case['omitted_rule_paths']))
                 || array_diff(array_keys($case['arguments']), $validArguments) !== []) {
                 throw new RuntimeException('Incomplete eval case or incompatible arguments in '.$case['id'].'.');

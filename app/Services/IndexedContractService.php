@@ -507,13 +507,15 @@ final class IndexedContractService
             try {
                 $databaseBudget?->beginOptionalWork();
                 $lessons = AgentLessonRecallReasonEnum::NotPermitted;
+                $lessonConflicts = [];
                 if ($apiKey !== null && $lessonPerimeter !== null) {
-                    $selectLessons = function (?VaultReadData $read) use ($payload, $q, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $recall): array|AgentLessonRecallReasonEnum {
+                    $selectLessons = function (?VaultReadData $read) use ($payload, $q, $perimeter, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $recall, &$lessonConflicts): array|AgentLessonRecallReasonEnum {
                         if ($read?->freeze !== null && $read->snapshot?->id !== $vault?->id) {
                             return AgentLessonRecallReasonEnum::Unavailable;
                         }
 
-                        $matches = $recall->select([...$payload, 'q' => $q], $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens);
+                        $governing = $read === null ? null : fn (): array => $this->governingStatements($payload, $perimeter, $lessonPerimeter->scopeId, $read);
+                        $matches = $recall->select([...$payload, 'q' => $q], $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $governing, $lessonConflicts);
 
                         return $matches === AgentLessonRecallReasonEnum::NonePublished && ! $recall->canDiscloseEmptyPublication($lessonPerimeter)
                             ? AgentLessonRecallReasonEnum::NoneMatched : $matches;
@@ -524,6 +526,9 @@ final class IndexedContractService
                 }
 
                 $payload['lessons_reason'] = ($lessons instanceof AgentLessonRecallReasonEnum ? $lessons : AgentLessonRecallReasonEnum::NoneMatched)->value;
+                if ($lessonConflicts !== []) {
+                    $payload['lesson_conflicts'] = $lessonConflicts;
+                }
                 if (is_string($session) && is_array($lessons)) {
                     $recall->append($payload, $session, $lessons, $lessonPerimeter, $remainingLessonTokens);
                 }
@@ -541,6 +546,31 @@ final class IndexedContractService
         $payload['response_token_estimate'] = self::responseTokens($payload);
 
         return $payload;
+    }
+
+    /**
+     * The governing rules this pack delivered and the product's resolved governing policies that forbid
+     * something, which a recalled lesson must not contradict. It runs only when a lesson matched.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return list<array{item: string, statement: string, citation: array<string, mixed>}>
+     */
+    private function governingStatements(array $payload, PerimeterData $perimeter, string $productId, VaultReadData $read): array
+    {
+        $statements = [];
+        foreach ($payload['rules'] ?? [] as $rule) {
+            $statements[$rule['item']] = ['item' => $rule['item'], 'statement' => $rule['statement'], 'citation' => $rule['citation']];
+        }
+        // A lesson-only follow-up delivers no rules. Resolve the product's policies, so an overridden fleet
+        // default or a conflicting claim never counts, and keep the governing winners that forbid something.
+        foreach ($this->resolvedEntries($perimeter, $productId, null, false, $read, shouldResolveOnlyPolicies: true) ?? [] as $entry) {
+            if ($entry['authority'] === 'governing' && ! $entry['overridden_for_product'] && ! isset($statements[$entry['id']])
+                && is_string($entry['summary']) && LessonRuleConflictService::hasProhibition($entry['summary'])) {
+                $statements[$entry['id']] = ['item' => $entry['id'], 'statement' => $entry['summary'], 'citation' => $entry['citation']];
+            }
+        }
+
+        return array_values($statements);
     }
 
     /**
@@ -1848,11 +1878,14 @@ final class IndexedContractService
     /**
      * @return array<string, mixed>|null
      */
-    public function get(PerimeterData $perimeter, ?ApiKey $apiKey, string $id, ?VaultVersion $snapshot = null, bool $isMarkdownOnly = false, ?Product $policyProduct = null): ?array
+    public function get(PerimeterData $perimeter, ?ApiKey $apiKey, string $id, ?VaultVersion $snapshot = null, bool $isMarkdownOnly = false, ?Product $policyProduct = null, bool $shouldOpenLessons = false): ?array
     {
-        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $isMarkdownOnly, $policyProduct): ?array {
+        $result = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $isMarkdownOnly, $policyProduct, $shouldOpenLessons): Item|array|null {
             $authorizedCandidates = $policyProduct !== null && Str::isUuid($id) ? $this->exactReadCandidates($perimeter, $read) : null;
-            $item = $this->findItem($perimeter, $id, $read, authorizedCandidates: $authorizedCandidates, knownProduct: $policyProduct);
+            $item = $this->findItem($perimeter, $id, $read, shouldIncludeLessonShells: $shouldOpenLessons, authorizedCandidates: $authorizedCandidates, knownProduct: $policyProduct);
+            if ($item !== null && $shouldOpenLessons && $this->isLessonShell($item)) {
+                return $item;
+            }
             if ($item === null) {
                 $this->audit->recordRead('instituta_get', $perimeter, $apiKey, [], usage: new BrainCallUsageData(null));
 
@@ -1913,6 +1946,9 @@ final class IndexedContractService
 
             return $payload;
         });
+
+        // With $shouldOpenLessons, a lesson answers as its single section: ['section' => ...].
+        return $result instanceof Item ? $this->lessonSectionAnswer($result, AgentLessonService::ANCHOR, $perimeter, $apiKey) : $result;
     }
 
     /**
@@ -1962,15 +1998,22 @@ final class IndexedContractService
                 $this->exactSectionPolicy($perimeter, $read, $policyProduct, $section === null ? [] : [$item], $authorizedCandidates));
         });
 
-        if (! $result instanceof Item) {
-            return $result;
-        }
+        return $result instanceof Item ? $this->lessonSectionAnswer($result, $anchor, $perimeter, $apiKey) : $result;
+    }
 
-        $lesson = app(AgentLessonRecallService::class)->exact($result, $anchor, $perimeter, $apiKey);
-        $this->audit->recordRead('instituta_get_section', $perimeter, $apiKey, $lesson === null ? [] : [$result->id],
+    /**
+     * A lesson is one section that recall serves with its own checks. Its read writes one audit row,
+     * delivered or not, so a hidden lesson costs what a missing item costs.
+     *
+     * @return array{section: array<string, mixed>|null}
+     */
+    private function lessonSectionAnswer(Item $shell, string $anchor, PerimeterData $perimeter, ?ApiKey $apiKey): array
+    {
+        $lesson = app(AgentLessonRecallService::class)->exact($shell, $anchor, $perimeter, $apiKey);
+        $this->audit->recordRead('instituta_get_section', $perimeter, $apiKey, $lesson === null ? [] : [$shell->id],
             usage: $lesson === null
                 ? new BrainCallUsageData(null)
-                : new BrainCallUsageData(BrainCallUsageData::sectionKeys([[$result->id, $anchor]]), $result->visibility),
+                : new BrainCallUsageData(BrainCallUsageData::sectionKeys([[$shell->id, $anchor]]), $shell->visibility),
         );
 
         return ['section' => $lesson];

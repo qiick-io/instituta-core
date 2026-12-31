@@ -34,6 +34,20 @@ final readonly class ActionCheckService
     private const int DECISION_LIMIT = 3;
 
     /**
+     * Verbs and code nouns that describe the change itself in an action that also pushes, commits or
+     * opens a PR. They name no governed subject, so "read" or "fix" never brings in a rule about another one.
+     */
+    private const array WORKFLOW_CHANGE_WORDS = [
+        'call', 'calls', 'edit', 'error', 'errors', 'fix', 'fixes', 'fixing', 'handle', 'handling', 'how', 'item', 'items',
+        'missing', 'read', 'reading', 'reads', 'refactor', 'remove', 'report', 'reports', 'return', 'returns', 'test', 'tests', 'then', 'write',
+    ];
+
+    private const string GIT_WORKFLOW_PATTERN = '/\b(?:push\w*|commit\w*|merg\w*|pr|pull request)\b/u';
+
+    /** The pointer that ends a truncated rule statement says nothing about its subject. */
+    private const string READ_MORE_PATTERN = '/\bRead the full rule for its other conditions\.?/u';
+
+    /**
      * Italian and German function words. Shared search keeps them, so its results do not change. Here they
      * must not count as one of the two words a rule needs to match (ADR 0028). A word in capitals, such as
      * the acronyms AI, CI or MIT, stays.
@@ -113,6 +127,7 @@ final readonly class ActionCheckService
             'decisions' => $decisions,
             ...($lessonRecall === null ? [] : ['lessons' => $pack['lessons'] ?? []]),
             ...(isset($pack['lessons_reason']) ? ['lessons_reason' => $pack['lessons_reason']] : []),
+            ...(isset($pack['lesson_conflicts']) ? ['lesson_conflicts' => $pack['lesson_conflicts']] : []),
             'next_step' => $isCovered ? self::NEXT_STEP_GUIDANCE_FOUND : self::NEXT_STEP_NEEDS_PERSON,
             'omitted_count' => $pack['omitted_count'],
             ...(isset($pack['product_id']) ? ['product_id' => $pack['product_id']] : []),
@@ -164,9 +179,13 @@ final readonly class ActionCheckService
             $stopWords = [...$stopWords, 'archiving', 'directory', 'files', 'folder', 'local'];
         }
 
+        if (preg_match(self::GIT_WORKFLOW_PATTERN, $actionPhrase) === 1) {
+            $stopWords = [...$stopWords, ...self::WORKFLOW_CHANGE_WORDS];
+        }
+
         $distinctiveTerms = SearchQueryData::terms($action, additionalStopWords: $stopWords);
 
-        return SearchQueryData::matches($distinctiveTerms, $title, '', $text) !== []
+        return SearchQueryData::matches($distinctiveTerms, $title, '', (string) preg_replace(self::READ_MORE_PATTERN, '', $text)) !== []
             || ($actionPhrase !== '' && str_contains(' '.$textPhrase.' ', ' '.$actionPhrase.' '))
             || (str_contains($titlePhrase, ' ') && str_contains(' '.$actionPhrase.' ', ' '.$titlePhrase.' '));
     }

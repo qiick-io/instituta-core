@@ -1,0 +1,32 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Services\LessonRuleConflictService;
+
+/** @return list<array{item: string, statement: string, citation: array<string, mixed>}> */
+function conflictRules(string ...$statements): array
+{
+    return array_map(static fn (string $statement): array => ['item' => md5($statement), 'statement' => $statement, 'citation' => []], array_values($statements));
+}
+
+it('matches the forbidden action and the thing it acts on', function (string $takeaway, string $rule, bool $isConflict): void {
+    expect(LessonRuleConflictService::contradictedRule($takeaway, conflictRules($rule)) !== null)->toBe($isConflict);
+})->with([
+    'declaring a type in the create migration edits it' => [
+        'Before the first stable release, declare the new type in the create migration too, and keep the altering migration for installed databases.',
+        'Change the schema with new, additive migrations, and do not edit a create migration that production has run.', true,
+    ],
+    'adding a test for a create migration edits nothing' => [
+        'Add a test for a create migration before it runs.',
+        'Do not edit a create migration that production has run.', false,
+    ],
+    'changing invoices breaks a ban on changing invoices' => ['Change invoices before monthly close.', 'Never change invoices.', true],
+    'a lesson that forbids the same thing agrees' => [
+        'Do not edit a create migration that production has run; add a new additive migration instead.',
+        'Do not edit a create migration that production has run.', false,
+    ],
+    'a narrower thing still needs every qualifier' => ['Reset the local database before the tests.', 'Never reset the production database.', false],
+    'the same verb outside the known verbs' => ['Reset the production database after the import.', 'Never reset the production database.', true],
+    'sharing words without the action' => ['Confirm the connection and worktree database before applying a migration.', 'Never reset the production database.', false],
+]);

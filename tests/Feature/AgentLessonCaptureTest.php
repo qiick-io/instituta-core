@@ -670,7 +670,6 @@ it('recalls exact quoted evidence on demand and records each session delivery on
     $initial = lessonContext(['q' => 'Review the ticket'])->assertJsonPath('result.structuredContent.lessons', [])
         ->json('result.structuredContent');
     $focus = ['session' => $initial['session'], 'lesson_focus' => 'Check the return reply against the product help article.'];
-    DB::enableQueryLog();
     lessonContext($focus)->assertJsonPath('result.structuredContent.session', $initial['session'])
         ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)
         ->assertJsonPath('result.structuredContent.lessons.0.markdown', '> '.$lesson->takeaway)
@@ -685,10 +684,12 @@ it('recalls exact quoted evidence on demand and records each session delivery on
         ->assertJsonPath('result.structuredContent.sections', [])
         ->assertJsonPath('result.structuredContent.omitted', [])
         ->assertDontSee($focus['lesson_focus']);
+    // Only a matching lesson resolves the product's policies, to compare it with their prohibitions.
+    DB::enableQueryLog();
+    lessonContext($focus)->assertJsonPath('result.structuredContent.lessons', []);
     $queries = implode("\n", array_column(DB::getQueryLog(), 'query'));
     DB::disableQueryLog();
     expect($queries)->not->toContain('CASE WHEN product_id IS NOT NULL THEN 3');
-    lessonContext($focus)->assertJsonPath('result.structuredContent.lessons', []);
     lessonContext($focus, lessonKey())->assertJsonPath('result.isError', true);
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
     $this->assertDatabaseHas('agent_lesson_deliveries', [

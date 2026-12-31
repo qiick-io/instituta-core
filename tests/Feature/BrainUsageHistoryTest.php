@@ -548,3 +548,59 @@ it('indexes every daily lookup and schedules both jobs', function (): void {
     $this->artisan('schedule:list')->expectsOutputToContain('instituta:roll-up-brain-stats')->assertSuccessful();
     $this->artisan('schedule:list')->expectsOutputToContain('instituta:prune-brain-stats')->assertSuccessful();
 });
+
+it('counts a delivery only after the response transaction commits', function (): void {
+    $lesson = usageLesson(usageItem());
+    $session = AgentSession::factory()->create()->id;
+
+    DB::beginTransaction();
+    expect(app(RecordAgentLessonDeliveryAction::class)->execute($lesson, $session))->toBeTrue()
+        ->and(usageRows('brain_item_days'))->toBe([]);
+    DB::commit();
+
+    expect(usageRows('brain_item_days'))->toHaveCount(1)
+        ->and(usageRows('brain_item_days')[0]['lesson_deliveries'])->toBe(1);
+});
+
+it('stops claiming when a parallel request of the session holds the claim', function (): void {
+    $lesson = usageLesson(usageItem());
+    $session = AgentSession::factory()->create()->id;
+    // The connection outlives the test, so the hook only blocks while this test runs.
+    $isBlocking = true;
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$isBlocking): void {
+        if ($isBlocking && str_starts_with(strtolower($sql), 'insert') && str_contains($sql, 'agent_lesson_deliveries')) {
+            throw new PDOException('SQLSTATE[HY000]: General error: 1205 Lock wait timeout exceeded; try restarting transaction');
+        }
+    });
+
+    DB::beginTransaction();
+    expect(app(RecordAgentLessonDeliveryAction::class)->execute($lesson, $session))->toBeNull()
+        ->and(DB::transactionLevel())->toBe(2);
+    DB::rollBack();
+    $isBlocking = false;
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+});
+
+it('counts a delivery in the rollup when its total fails after the claim commits, and only once', function (): void {
+    $lesson = usageLesson(usageItem());
+    $session = AgentSession::factory()->create()->id;
+    $isFailing = true;
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$isFailing): void {
+        if ($isFailing && str_starts_with(strtolower($sql), 'insert') && str_contains($sql, 'brain_item_days')) {
+            throw new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+        }
+    });
+
+    DB::beginTransaction();
+    expect(app(RecordAgentLessonDeliveryAction::class)->execute($lesson, $session))->toBeTrue();
+    DB::commit();
+    $isFailing = false;
+    expect(usageRows('brain_item_days'))->toBe([])
+        ->and(DB::table('agent_lesson_deliveries')->value('is_count_pending'))->toBeTruthy();
+
+    rollUpUsage();
+    rollUpUsage();
+    expect(usageRows('brain_item_days'))->toHaveCount(1)
+        ->and(usageRows('brain_item_days')[0]['lesson_deliveries'])->toBe(1)
+        ->and(DB::table('agent_lesson_deliveries')->value('is_count_pending'))->toBeFalsy();
+});
