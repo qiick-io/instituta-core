@@ -6,6 +6,7 @@ namespace App\Jobs;
 
 use App\Actions\ConfirmReviewDecisionsAction;
 use App\Enums\ReviewDecisionSetStateEnum;
+use App\Exceptions\ReviewEntryInterruptedException;
 use App\Models\ReviewDecisionSet;
 use App\Services\Authorization\BrainAuthorizationMemoService;
 use DateTimeInterface;
@@ -37,6 +38,14 @@ final class ProcessReviewDecisionsJob implements ShouldBeUniqueUntilProcessing, 
 
     public int $backoff = 30;
 
+    /**
+     * Attempts that a lost connection interrupted while the database could not take them back, by entry ID.
+     * The worker process returns them before its next delivery, so a restart does not use up an entry.
+     *
+     * @var array<string, int>
+     */
+    private static array $pendingAttemptReturns = [];
+
     public function __construct(public readonly string $setId) {}
 
     public function uniqueId(): string
@@ -57,9 +66,14 @@ final class ProcessReviewDecisionsJob implements ShouldBeUniqueUntilProcessing, 
         config(['activitylog.buffer.enabled' => false]);
 
         try {
+            self::returnPendingAttempts($confirm);
             $hasMore = BrainAuthorizationMemoService::forOperation(fn (): bool => $confirm->processChunk($this->setId));
         } catch (Throwable $exception) {
-            if (! app(LostConnectionDetector::class)->causedByLostConnection($exception->getPrevious() ?? $exception)) {
+            if ($exception instanceof ReviewEntryInterruptedException) {
+                if (! $exception->isAttemptReturned) {
+                    self::$pendingAttemptReturns[$exception->entryId] = $exception->attempt;
+                }
+            } elseif (! app(LostConnectionDetector::class)->causedByLostConnection($exception->getPrevious() ?? $exception)) {
                 throw $exception;
             }
 
@@ -73,6 +87,14 @@ final class ProcessReviewDecisionsJob implements ShouldBeUniqueUntilProcessing, 
 
         if ($hasMore) {
             self::dispatch($this->setId);
+        }
+    }
+
+    private static function returnPendingAttempts(ConfirmReviewDecisionsAction $confirm): void
+    {
+        foreach (self::$pendingAttemptReturns as $entryId => $attempt) {
+            $confirm->returnInterruptedAttempt($entryId, $attempt);
+            unset(self::$pendingAttemptReturns[$entryId]);
         }
     }
 

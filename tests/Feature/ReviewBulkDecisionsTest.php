@@ -26,6 +26,7 @@ use App\Models\User;
 use App\Services\AgentLessonService;
 use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -634,6 +635,109 @@ it('fails a poison entry after three attempts and applies the next entry', funct
         ->result->toBe(ReviewEntryResultEnum::Failed)
         ->reason->toBe('processing_attempts_exhausted')
         ->and(Activity::query()->where('event', 'review.decisions_completed')->sole()->properties)->toMatchArray(['failed_count' => 1, 'applied_count' => 1]);
+});
+
+it('gives back the attempt of an entry that a lost connection interrupted', function (Closure $disconnect): void {
+    [$interrupted, $following] = bulkLessonDrafts(2);
+    selectRows('reject', [$interrupted, $following])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id)->assertSessionHasNoErrors();
+    $disconnects = 0;
+    ReviewDecisionEntry::saving(function (ReviewDecisionEntry $entry) use ($interrupted, $disconnect, &$disconnects): void {
+        // The connection drops while the decision is applied, two deliveries in a row.
+        if ($entry->proposal_id === $interrupted->id && $entry->result !== null && $disconnects < 2) {
+            $disconnects++;
+            $disconnect();
+        }
+    });
+    $confirm = app(ConfirmReviewDecisionsAction::class);
+
+    foreach ([1, 2] as $delivery) {
+        $job = (new ProcessReviewDecisionsJob($set->id))->withFakeQueueInteractions();
+        $job->handle($confirm);
+        $job->assertReleased();
+        expect($set->entries()->where('proposal_id', $interrupted->id)->sole())
+            ->result->toBeNull()->processing_attempts->toBe(0)->processing_started_at->toBeNull();
+    }
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and($interrupted->fresh()->status)->toBe(ProposalStatusEnum::Rejected)
+        ->and($following->fresh()->status)->toBe(ProposalStatusEnum::Rejected)
+        ->and($set->entries()->where('proposal_id', $interrupted->id)->sole())->processing_attempts->toBe(1)->result->toBe(ReviewEntryResultEnum::Applied);
+})->with([
+    '2006 server has gone away' => [fn () => throw new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away')],
+    '2013 lost connection' => [fn () => throw new PDOException('SQLSTATE[HY000]: General error: 2013 Lost connection to MySQL server during query')],
+    '2002 connection refused' => [fn () => throw new PDOException('SQLSTATE[HY000] [2002] Connection refused')],
+    'wrapped in a query exception' => [fn () => throw new QueryException('mysql', 'update `review_decision_entries` set `result` = ?', [], new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away'))],
+]);
+
+it('gives the attempt back on the next delivery when the database could not take it back at once', function (): void {
+    [$interrupted] = bulkLessonDrafts(2);
+    selectRows('reject', [$interrupted])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id)->assertSessionHasNoErrors();
+    [$isDown, $hasDropped] = [true, false];
+    ReviewDecisionEntry::saving(function (ReviewDecisionEntry $entry) use (&$isDown, &$hasDropped): void {
+        if ($isDown && $entry->result !== null) {
+            $hasDropped = true;
+            throw new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+        }
+    });
+    // The database is still unreachable when the attempt is handed back.
+    DB::connection()->beforeExecuting(function (string $sql) use (&$isDown, &$hasDropped): void {
+        if ($isDown && $hasDropped && str_starts_with($sql, 'update') && str_contains($sql, 'processing_attempts')) {
+            throw new PDOException('SQLSTATE[HY000] [2002] Connection refused');
+        }
+    });
+    $confirm = app(ConfirmReviewDecisionsAction::class);
+
+    $job = (new ProcessReviewDecisionsJob($set->id))->withFakeQueueInteractions();
+    $job->handle($confirm);
+    $job->assertReleased();
+    expect($set->entries()->sole())->processing_attempts->toBe(1)->processing_started_at->not->toBeNull();
+
+    $isDown = false;
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+    expect($set->entries()->sole())->processing_attempts->toBe(1)->result->toBe(ReviewEntryResultEnum::Applied)
+        ->and($interrupted->fresh()->status)->toBe(ProposalStatusEnum::Rejected);
+});
+
+it('continues after a lost connection from the committed results, also beside the scheduled recovery', function (): void {
+    [$first, $second] = bulkLessonDrafts(2);
+    selectRows('reject', [$first, $second])->assertSessionHasNoErrors();
+    $set = ReviewDecisionSet::query()->sole();
+    Queue::fake();
+    confirmBulk($set->id)->assertSessionHasNoErrors();
+    $isDown = true;
+    ReviewDecisionEntry::saving(function (ReviewDecisionEntry $entry) use ($second, &$isDown): void {
+        if ($isDown && $entry->proposal_id === $second->id && $entry->result !== null) {
+            throw new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+        }
+    });
+    $confirm = app(ConfirmReviewDecisionsAction::class);
+    $released = (new ProcessReviewDecisionsJob($set->id))->withFakeQueueInteractions();
+    $released->handle($confirm);
+    $released->assertReleased();
+    $firstEntry = $set->entries()->where('proposal_id', $first->id)->sole();
+    expect($firstEntry->result)->toBe(ReviewEntryResultEnum::Applied);
+    $decidedAt = $first->fresh()->decided_at;
+
+    // The released job and the scheduled recovery deliver the set side by side.
+    $isDown = false;
+    $this->travel(11)->minutes();
+    ProcessReviewDecisionsJob::resumeInterrupted();
+    Queue::assertPushed(ProcessReviewDecisionsJob::class, fn (ProcessReviewDecisionsJob $job): bool => $job->setId === $set->id);
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+    (new ProcessReviewDecisionsJob($set->id))->handle($confirm);
+
+    expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Confirmed)
+        ->and($second->fresh()->status)->toBe(ProposalStatusEnum::Rejected)
+        ->and((string) $first->fresh()->decided_at)->toBe((string) $decidedAt)
+        ->and($firstEntry->fresh()->processing_attempts)->toBe(1)
+        ->and(Activity::query()->where('event', 'review.decisions_completed')->count())->toBe(1);
 });
 
 it('does not retry a live lease or a third interrupted attempt', function (): void {
