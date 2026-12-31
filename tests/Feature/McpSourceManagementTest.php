@@ -376,10 +376,11 @@ it('runs the whole source flow over MCP', function (): void {
         'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
         'capabilities' => [],
         'clientInfo' => ['name' => 'test', 'version' => '0'],
-    ])->assertOk()->assertJsonPath('result.instructions', fn (string $instructions): bool => str_contains($instructions, 'instituta_sources'));
+    ])->assertOk()->assertJsonPath('result.instructions', fn (string $instructions): bool => ! str_contains($instructions, 'instituta_sources'));
 
     $discovery = sourceMcp($plain, 'tools/list');
     $schemas = McpOutputSchemaAssertions::fromDiscovery($discovery);
+    expect(array_column($discovery->json('result.tools'), 'description', 'name')['instituta_source_update'])->toContain('Whenever pending_confirmation is non-empty, send the person links.review if present, otherwise links.source');
     expect($schemas->tools())->toEqualCanonicalizing([
         'instituta_context', 'instituta_check', 'instituta_export', 'instituta_search', 'instituta_read', 'instituta_identity', 'instituta_changes', 'instituta_propose',
         'instituta_feedback', 'instituta_sources', 'instituta_source_update', 'instituta_source_sync', 'instituta_stats',

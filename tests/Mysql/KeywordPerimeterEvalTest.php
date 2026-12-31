@@ -159,7 +159,7 @@ it('keeps a longer full-coverage section ahead of a full shortlist of short part
 
     mysqlKeywordEvalSearch($key, 'reactor calibration')
         ->assertJsonPath('result.structuredContent.results.0.id', $procedure->id)
-        ->assertJsonPath('result.structuredContent.results.0.anchor', 'calibration');
+        ->assertJsonPath('result.structuredContent.results.0.hits.0.anchor', 'calibration');
 
     app(MysqlKeywordIndexService::class)->invalidate();
     mysqlKeywordEvalSearch($key, 'reactor calibration')

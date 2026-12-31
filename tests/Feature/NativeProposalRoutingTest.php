@@ -797,7 +797,7 @@ it('normalizes native import paths and searches descriptive text including inlin
 
     nativeRoutingCall($this->plain, ['query' => 'curatedwidget', 'mode' => 'keyword'], 'instituta_search')
         ->assertJsonPath('result.structuredContent.results.0.summary', 'Run curatedwidget to validate the import. Save the report.')
-        ->assertJsonPath('result.structuredContent.results.0.snippet', fn (string $snippet): bool => str_contains($snippet, 'Run curatedwidget to validate'));
+        ->assertJsonPath('result.structuredContent.results.0.hits.0.snippet', fn (string $snippet): bool => str_contains($snippet, 'Run curatedwidget to validate'));
 
     nativeRoutingCall($this->plain, ['target' => 'native', 'path' => 'docs/Agents.md'])->assertJsonPath('result.isError', true);
     $this->assertDatabaseCount('items', 1);

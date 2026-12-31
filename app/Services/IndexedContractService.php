@@ -77,6 +77,9 @@ final class IndexedContractService
      */
     public const int MAX_REQUESTED_SECTIONS = 20;
 
+    /** The most hits one search returns; a larger requested limit is clamped. */
+    public const int MAX_SEARCH_HITS = 50;
+
     private const int MAX_ANCHOR_HINTS = 30;
 
     private const int MYSQL_SERVER_GONE_AWAY = 2006;
@@ -1716,7 +1719,7 @@ final class IndexedContractService
         $terms = [...$terms, ...SearchQueryData::phrases($query)];
         assert(count($terms) <= SearchQueryData::MAX_FEATURES);
         $frequencies = $ruleFrequencies = array_fill(0, count($terms), 0);
-        $limit = max(1, min(50, $limit));
+        $limit = max(1, min(self::MAX_SEARCH_HITS, $limit));
         $hydrator = app(SearchHitHydratorService::class);
         $snapshots = $this->snapshots();
         $hits = $matchesByHit = $ruleScores = [];
@@ -1794,7 +1797,7 @@ final class IndexedContractService
      */
     private function runSearch(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking, ?Builder $ruleItems = null): array
     {
-        $limit = max(1, min(50, $limit));
+        $limit = max(1, min(self::MAX_SEARCH_HITS, $limit));
 
         $allowedItems = (clone $items)->select('id')->toBase();
 
