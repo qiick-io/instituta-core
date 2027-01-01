@@ -25,12 +25,17 @@ use App\Models\ReviewDecisionEntry;
 use App\Models\ReviewDecisionSet;
 use App\Models\User;
 use App\Models\VaultVersion;
+use App\Services\BrainRequestScopeService;
+use App\Services\ContractAuditService;
+use App\Services\Mcp\McpReadResponseService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\ResponseFactory;
 
 /**
  * A review chunk holds the organisation row for update, blocking the read audit's foreign-key check.
@@ -91,6 +96,45 @@ it('keeps a contended context when its audit can be queued durably', function (b
     expect($call()->assertOk()->json('result.structuredContent.session'))->toBeString();
     Exceptions::assertNotReported(McpDatabaseBudgetExhaustedException::class);
 })->with(['database queue' => true, 'synchronous queue' => false]);
+
+it('can start a lesson claim while a credential writer is finishing', function (): void {
+    if (DB::getDriverName() !== 'mysql') {
+        $this->markTestSkipped('Exercises a MySQL shared lock.');
+    }
+
+    $organisation = Organisation::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $organisation->id);
+    expect($perimeter)->not->toBeNull();
+
+    config(['database.connections.credential_holder' => DB::connection()->getConfig()]);
+    $holder = DB::connection('credential_holder');
+    $holder->beginTransaction();
+    $holder->table('principals')->where('id', $principal->id)->lockForUpdate()->sole();
+
+    // Let the writer commit as the reader joins the lock queue. An immediate lock
+    // attempt instead hits the genuinely locked row and gets MySQL error 3572.
+    DB::connection()->beforeExecuting(static function (string $sql) use ($holder): void {
+        if ($holder->transactionLevel() > 0 && str_contains($sql, 'from `principals`') && str_ends_with($sql, 'lock in share mode')) {
+            $holder->commit();
+        }
+    });
+
+    try {
+        $measurement = new McpReadResponseService;
+        $measurement->measure(function () use ($measurement, $organisation, $perimeter): ResponseFactory {
+            app(ContractAuditService::class)->recordRead('instituta_context', $perimeter);
+            expect($measurement->beginLessonDelivery($organisation->id))->toBeTrue();
+
+            return Response::structured(['response_token_estimate' => 1]);
+        });
+
+        expect(ContractCall::query()->where('organisation_id', $organisation->id)->sole()->response_token_estimate)->toBe(1);
+    } finally {
+        $holder->rollBack();
+        DB::purge('credential_holder');
+    }
+});
 
 /**
  * The review worker and an agent share the organisation: a context call made while a chunk is applying

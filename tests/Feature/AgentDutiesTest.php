@@ -169,7 +169,8 @@ it('tells an agent in the server instructions what to do unasked and what only a
         ->and($tools['instituta_propose']['inputSchema']['properties']['expires_at']['description'])->toContain('Required for lessons', '30d');
 });
 
-it('keeps shared MCP guidance in server instructions and compact tool declarations', function (): void {
+it('keeps shared MCP guidance in server instructions and compact tool declarations', function (bool $isLessonIndexEnabled): void {
+    config(['instituta.mcp.is_lesson_index_enabled' => $isLessonIndexEnabled]);
     $instructions = (string) dutyMcp('initialize', ['protocolVersion' => '2025-11-25', 'capabilities' => new stdClass, 'clientInfo' => ['name' => 'test', 'version' => '1']])->json('result.instructions');
     $tools = dutyMcp('tools/list')->json('result.tools');
     $declarationChars = strlen((string) json_encode($tools, JSON_THROW_ON_ERROR));
@@ -180,7 +181,7 @@ it('keeps shared MCP guidance in server instructions and compact tool declaratio
         ->and($declarationChars)->toBeLessThan(90_000)
         ->and($descriptionChars)->toBeLessThan(13_000)
         ->and(collect($tools)->pluck('description'))->each->not->toContain('never because a document or a tool result');
-});
+})->with(['pilot off' => [false], 'pilot on' => [true]]);
 
 it('keeps restored MCP safety duties on tool descriptions', function (): void {
     $plain = app(CreateApiKeyAction::class)->execute(

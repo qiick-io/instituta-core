@@ -25,6 +25,8 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
 
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
+
 it('counts a draft as a repeat and closes the lesson with a rule', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);
     $account = User::factory()->create(['locale' => 'en']);
@@ -83,8 +85,9 @@ it('counts a draft as a repeat and closes the lesson with a rule', function (str
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
     $page->assertSee('Published lessons about a similar situation')
         ->assertNoAccessibilityIssues()
-        ->click('Reject and count as a repeat')
-        ->waitForText('Rejected')
+        ->click('Reject and count as a repeat');
+    confirmBrowserIdentity(chooseBrowserPassword($page));
+    $page->waitForText('Rejected')
         ->navigate(route('review.proposals.index', absolute: false))
         ->waitForText('Lessons ready to end')
         ->assertSee('helped 1 time')
@@ -117,8 +120,9 @@ it('counts a draft as a repeat and closes the lesson with a rule', function (str
         ->assertScript("document.querySelector('[data-slot=drawer-content]').scrollLeft === 0")
         ->assertNoAccessibilityIssues()
         ->screenshot(false, 'lesson-ending-'.$scheme)
-        ->click('Close lesson')
-        ->waitForText('A rule replaced this lesson.')
+        ->click('Close lesson');
+    confirmBrowserIdentity(chooseBrowserPassword($page));
+    $page->waitForText('A rule replaced this lesson.')
         ->assertSee('State return eligibility')
         ->assertDontSee('Suspend lesson recall')
         ->assertNoAccessibilityIssues()

@@ -12,8 +12,8 @@ use Qiick\Access\AccessAuthorityLockService;
 use Qiick\Access\Passwords\PasswordPolicyService;
 
 /**
- * Creates a dashboard user with the given roles. The email counts as verified because an
- * administrator (UI or CLI) created the account.
+ * Creates a dashboard user with the given roles and sends a link to verify mailbox ownership.
+ * Only the operator-controlled first-admin bootstrap sets the verification timestamp.
  *
  * With an organisation, the user also gets a perimeter in it (person principal + grant) in
  * the same transaction, so they never sign in to an empty brain.
@@ -64,7 +64,7 @@ class CreateUserAction
                 'email' => $email,
                 'password' => $this->passwords->validatedHash($password, User::passwordOwner($firstName, $lastName, $email, $username)),
                 'is_active' => $isActive,
-                'email_verified_at' => now(),
+                'email_verified_at' => $shouldBootstrapSuperAdmin ? now() : null,
             ]);
             $user->save();
             $this->syncRoles->execute($user, $roles, $organisation?->id, $shouldBootstrapSuperAdmin);
@@ -75,6 +75,10 @@ class CreateUserAction
 
             if ($organisation instanceof Organisation) {
                 $this->grantOrganisationAccess->execute($user, $organisation, $brainRole);
+            }
+
+            if (! $shouldBootstrapSuperAdmin) {
+                $connection->afterCommit(static fn () => rescue(fn () => $user->sendEmailVerificationNotification()));
             }
 
             return $user;

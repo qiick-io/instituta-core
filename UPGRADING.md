@@ -2,6 +2,23 @@
 
 See the [general upgrade guide](docs/upgrade.md) for all upgrade steps and other package changes.
 
+## Email verification and password recovery
+
+Email-based password recovery now requires a verified address. This affects every existing account whose address is unverified, as well as future accounts with unverified addresses. The forgot-password form still shows its usual confirmation while the address is unverified, and it sends no reset email.
+
+Before upgrading, run the following query with read-only database access to list affected accounts, including inactive accounts.
+
+```sql
+SELECT public_id, email, is_active
+FROM users
+WHERE deleted_at IS NULL AND email_verified_at IS NULL
+ORDER BY public_id;
+```
+
+Affected users can sign in with their existing credentials and follow the verification link. If they need a new link, select **Resend verification email** on the verification prompt. If they cannot sign in, an administrator with permission to manage the account can verify the user's identity, set a temporary password in **Access → Users**, and share it through a trusted channel. The user can then sign in and verify the address. If the stored address is wrong, the administrator can correct it so the user can verify the new address.
+
+Each personal or client export download now requires its own identity confirmation. Opening a bookmarked export URL for an export you can access opens the confirmation prompt first. The browser starts a native download after confirmation.
+
 ## Bulk gap triage
 
 The normal upgrade adds storage for confirmed resolutions and expands the review set counters. Restart the queue workers with the rest of the application. Existing sets and gaps require no backfill.

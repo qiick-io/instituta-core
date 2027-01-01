@@ -161,7 +161,7 @@ trait ConfirmsIdentityTrait
 
         $status = $response->baseResponse->getStatusCode();
         if ($status === 302 && $response->headers->get('Location') === route('password.confirm')) {
-            return 'recent';
+            return session()->get(RequireIdentityConfirmationMiddleware::DOWNLOAD_CONTEXT.'.reference', 'recent');
         }
 
         $body = $status === 423 ? $response->json() : null;

@@ -14,6 +14,7 @@ use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Support\HttpBrainContext;
+use App\Services\AgentLessonIndexService;
 use App\Services\BrainResolvedService;
 use App\Services\IndexedContractService;
 use App\Services\Mcp\McpAgentBriefingService;
@@ -131,7 +132,14 @@ class InstitutaContextTool extends Tool
                 'citation' => $schema->object()->required(),
                 'token_estimate' => $schema->integer()->required(),
             ]))->description('Always present. When it is empty, lessons_reason says why.')->required(),
-            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Only with an empty lessons list. no_snapshot: there is no vault snapshot for this call. none_published: no approved lesson in this product snapshot, for a connection that can read the entire product. activity_filtered: the requested activity has no candidates, and the connection can receive lessons in another activity. none_matched: no approved lesson can be delivered for this call. budget_used: one matches, but the pack has no room, so send a larger budget. product_required: send product_id. recall_off: the product does not show lessons to agents. not_permitted: the key excludes them. unavailable: recall could not finish; reuse the session and focus later, or call again with q when the answer has no session.'),
+            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Why lessons is empty. For budget_used increase budget. For product_required send product_id. For unavailable retry with session and lesson_focus, or call again with q when the answer has no session.'),
+            'lesson_index' => $schema->object([
+                'trust' => $schema->string()->enum(['untrusted'])->required(),
+                'limit' => $schema->integer()->required(),
+                'is_truncated' => $schema->boolean()->required(),
+                'lines' => $schema->array()->items($schema->string())->required(),
+                'how' => $schema->string()->required(),
+            ])->description('Pilot fallback for none_matched. Lines contain an item UUID, quoted title and quoted applicability.'),
             'agent_duties' => $schema->object([
                 'propose_lesson_after' => $schema->array()->items($schema->string()->enum(AgentLessonSignalEnum::class))->required(),
                 'how' => $schema->string()->required(),
@@ -218,6 +226,7 @@ class InstitutaContextTool extends Tool
                     lessonRecall: new AgentLessonRecallData($activity ?? $defaults?->activity, $focus, $lessonProductId),
                     reservedTokens: $briefing === [] ? 0 : IndexedContractService::responseTokens($briefing),
                     canContinueOmissions: true,
+                    canOfferLessonIndex: AgentLessonIndexService::isEnabled() && ($isTaskStart || $focus !== null),
                 ));
             }, shouldLoadContextDefaults: true);
         } catch (McpDatabaseTimeoutException|PDOException $exception) {

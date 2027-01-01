@@ -500,6 +500,8 @@ it('lets a sole owner replace a lesson with a rule after three cases and a bette
         ['reference' => endingRule(attributes: ['effective_date' => now()->addWeek()])->id],
         ['reference' => endingRule(attributes: ['applies_to' => ['teams' => ['sales']]])->id],
     ] as $change) {
+        // Each draft gets its own proof. Space these requests so the verifier's limit does not obscure the validation.
+        $this->travel(1)->minute();
         endLesson($lesson, [...promotion($rule, $cases, $better), ...$change])->assertSessionHasErrors('decision');
     }
     endLesson($lesson, [...promotion($rule, $cases, $better), 'is_verified' => false])->assertSessionHasErrors('is_verified');
@@ -619,8 +621,14 @@ it('accepts an ending only from a signed-in reviewer with a fresh confirmation a
     $this->get(route('review.proposals.show', $lesson->proposal_id))->assertInertia(fn (Assert $page) => $page->where('lessonEndingOptions', null)->etc());
     app(SettingsContract::class)->set([AgentLessonService::CAPTURE_ENABLED => true], $this->scope);
     $this->withoutAutomaticIdentityConfirmation()->freezeSecond();
-    $this->travel(301)->seconds();
-    $this->postJson($url, $fix)->assertStatus(423);
+    $this->identityProof('recent');
+    $context = $this->postJson($url, $fix)->assertStatus(423)->assertJsonPath('purpose', 'review.proposals.lesson.end')->json('context');
+    $proof = ['X-Identity-Confirmation' => $this->identityProof($context)['proof']];
+
+    $this->postJson($url, [...$fix, 'note' => 'Different correction.'], $proof)->assertStatus(423);
+    $this->patchJson(route('review.proposals.lesson.update', $lesson->proposal_id), ['is_suspended' => true], $proof)->assertStatus(423);
+    $this->travel(300)->seconds();
+    $this->postJson($url, $fix, $proof)->assertStatus(423);
     $this->assertDatabaseEmpty('agent_lesson_endings');
 });
 

@@ -1605,6 +1605,8 @@
                 "product": "Prodotto",
                 "expiry": "Scadenza",
                 "situation": "Situazione",
+                "whenItApplies": "Quando si applica",
+                "situationReview": "Approva solo se il testo descrive una situazione specifica. L’indice mostra questa condizione con la prima riga della conclusione.",
                 "whatHappened": "Cosa è successo",
                 "recall": "Indicazione da richiamare",
                 "approve": "Approva la lezione",

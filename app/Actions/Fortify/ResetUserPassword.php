@@ -11,7 +11,9 @@ use App\Actions\RevokeMcpOAuthAfterAccountChangeAction;
 use App\Concerns\PasswordValidationRules;
 use App\Models\User;
 use App\Services\StepUp\SessionConfirmationRevocationService;
+use Illuminate\Contracts\Auth\PasswordBroker;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
 use Qiick\Access\Passwords\PasswordPolicyService;
 use Qiick\McpOAuth\Enums\RevocationReasonEnum;
@@ -31,12 +33,19 @@ class ResetUserPassword implements ResetsUserPasswords
             'password' => $this->passwordRules($user),
         ])->validate();
 
-        $user->forceFill([
-            'password' => app(PasswordPolicyService::class)->validatedHash($input['password'], $user),
-        ]);
+        $passwordHash = app(PasswordPolicyService::class)->validatedHash($input['password'], $user);
 
-        $user->getConnection()->transaction(function () use ($user): void {
+        $user->getConnection()->transaction(function () use ($user, $passwordHash): void {
             app(SessionConfirmationRevocationService::class)->lockAccount((string) $user->id);
+            $current = User::query()->lockForUpdate()->find($user->id);
+
+            // The email may have changed since the broker checked the reset token.
+            if ($current === null || ! $current->hasVerifiedEmail() || $current->email !== $user->email
+                || $current->getRawOriginal('email_set_at') !== $user->getRawOriginal('email_set_at')) {
+                throw ValidationException::withMessages(['email' => __(PasswordBroker::INVALID_TOKEN)]);
+            }
+
+            $user->setRawAttributes($current->getAttributes(), sync: true)->forceFill(['password' => $passwordHash]);
             app(ForgetIdempotencyKeysAction::class)->forAccountRecovery($user, $user);
             app(RevokeBrowserSessionsAction::class)->afterCredentialsChange($user);
             $user->getConnection()->afterCommit(fn () => app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::SessionsRevoked, actor: $user));

@@ -334,6 +334,19 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return UserGroup::groupsFor($this);
     }
 
+    /** A verification request may have loaded this account before its email changed. */
+    public function markEmailAsVerified(): bool
+    {
+        return $this->getConnection()->transaction(function (): bool {
+            $current = $this->newQuery()->whereKey($this->id)->lockForUpdate()->first();
+            if ($current === null || $current->email !== $this->email || $current->hasVerifiedEmail()) {
+                return false;
+            }
+
+            return parent::markEmailAsVerified();
+        });
+    }
+
     /**
      * Sends the mail after the response, so a slow mail server does not tell a known address from an
      * unknown one. The token never reaches the queue.

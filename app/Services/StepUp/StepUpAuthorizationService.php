@@ -88,6 +88,15 @@ final readonly class StepUpAuthorizationService
             return true;
         }
 
+        if ($name === 'clients.export.download') {
+            $company = $request->route('company');
+            $offboarding = $request->route('offboarding');
+            abort_unless($company instanceof Company && $offboarding instanceof OffboardingRequest
+                && $offboarding->company_id === $company->id, 404);
+
+            return Gate::forUser($actor)->allows('view', $company);
+        }
+
         $edited = $request->route('source');
         if ($name === 'repositories.destroy') {
             return $edited instanceof Source && Gate::forUser($actor)->allows('delete', $edited);

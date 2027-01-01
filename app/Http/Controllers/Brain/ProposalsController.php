@@ -443,10 +443,16 @@ final class ProposalsController extends Controller
      */
     private function lessonGroup(Request $request, PerimeterData $perimeter, Proposal $proposal, ?AgentLesson $lesson, bool $canDecide): array
     {
-        /** @var list<string> $decidedGroup */
-        $decidedGroup = $request->session()->get(self::SIMILAR_LESSONS, []);
+        $decidedGroup = $request->session()->get(self::SIMILAR_LESSONS);
+        $similarIds = [];
+        if (! $canDecide && is_array($decidedGroup) && ($decidedGroup['proposal_id'] ?? null) === $proposal->id) {
+            /** @var list<string> $similarIds */
+            $similarIds = $decidedGroup['similar_ids'];
+            $request->session()->forget(self::SIMILAR_LESSONS);
+        }
+
         $similar = array_values(array_filter(
-            $canDecide ? $this->lessonGroups->groupOf($perimeter, $proposal->id) : $this->lessonGroups->drafts($perimeter, $decidedGroup)->all(),
+            $canDecide ? $this->lessonGroups->groupOf($perimeter, $proposal->id) : $this->lessonGroups->drafts($perimeter, $similarIds)->all(),
             static fn (AgentLesson $draft): bool => $draft->proposal_id !== $proposal->id,
         ));
         if ($canDecide) {
@@ -550,11 +556,13 @@ final class ProposalsController extends Controller
 
         if ($isLessonDraft) {
             $this->lessonTimer->finish($request->session(), $model->id);
+            // The decided page may need a fresh confirmation before it can show the related drafts.
+            $request->session()->put(self::SIMILAR_LESSONS, ['proposal_id' => $model->id, 'similar_ids' => $similarIds]);
         }
 
         return redirect()
             ->route('review.proposals.show', $proposal)
-            ->with(['success' => true, self::SIMILAR_LESSONS => $similarIds]);
+            ->with('success', true);
     }
 
     /** Retries the failed attempt requested by a signed-in reviewer in the proposal's perimeter. */

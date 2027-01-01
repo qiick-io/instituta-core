@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use App\Models\Setting;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\AgentLessonIndexService;
 use App\Services\AgentLessonSettingsService;
 use App\Services\AppBuildService;
 use App\Services\AppVersionService;
@@ -91,6 +92,7 @@ class HandleInertiaRequests extends Middleware
             'instanceSettings' => [
                 'reportBugUrl' => $settings->reportBugUrl(),
                 'sidebarModules' => $settings->sidebarModules(),
+                'isLessonIndexEnabled' => AgentLessonIndexService::isEnabled(),
             ],
             'notifications' => Inertia::defer(function () use ($user): array {
                 $actor = request()->user() instanceof User ? request()->user() : $user;

@@ -32,9 +32,7 @@ final readonly class RequireRecentIdentityMiddleware
     /** @param Closure(Request): Response $next */
     public function handle(Request $request, Closure $next, ?string $only = null): Response
     {
-        // An approval needs its own stronger proof, which RequireIdentityConfirmationMiddleware asks for.
-        if ($only === 'lesson' && ($this->actions->approvesLesson($request)
-            || (! $request->routeIs('review.proposals.lesson.update') && $this->actions->nativeLesson($request) === null))) {
+        if ($only === 'lesson' && $this->actions->nativeLesson($request) === null) {
             return $next($request);
         }
 
@@ -50,6 +48,7 @@ final readonly class RequireRecentIdentityMiddleware
             ], 423)->header('Cache-Control', 'no-store');
         }
 
+        $request->session()->forget(RequireIdentityConfirmationMiddleware::DOWNLOAD_CONTEXT);
         $request->session()->put('url.intended', '/'.ltrim($request->getRequestUri(), '/'));
 
         return to_route('password.confirm')->header('Cache-Control', 'no-store');

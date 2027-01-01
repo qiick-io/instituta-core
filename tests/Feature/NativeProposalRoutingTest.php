@@ -911,12 +911,13 @@ it('omits proposal SQL and bound Markdown from logs and exception collectors', f
         ->assertJsonPath('result.isError', true)->assertDontSee($body);
     $this->assertDatabaseCount('proposals', 0);
 
-    $message = 'Database operation failed with SQLSTATE HY000 (driver code 1028).';
+    $message = 'Database operation failed.';
+    $metadata = ['exception_class' => QueryException::class, 'exception_code' => 'HY000', 'driver_code' => 1028];
     expect($reported)->toHaveCount(1)
         ->and($reported[0]->getMessage())->toBe($message)
-        ->and($reported[0]->getPrevious())->toBeNull();
-    Log::shouldHaveReceived('error')->once()->withArgs(fn (string $logged, array $context): bool => $logged === $message
-        && $context['exception'] === $reported[0]);
+        ->and($reported[0]->getPrevious())->toBeNull()
+        ->and($reported[0]->logContext)->toBe($metadata);
+    Log::shouldHaveReceived('error')->once()->with($message, $metadata);
 })->with(['database error' => [false], 'wrapped database error' => [true]]);
 
 it('replays an identical native create for its original credential and keeps different submissions in conflict', function (): void {

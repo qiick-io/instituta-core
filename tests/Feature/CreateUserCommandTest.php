@@ -12,6 +12,8 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -59,6 +61,7 @@ it('refuses another CLI super-admin with a recovery message and leaves the accou
 });
 
 it('defaults later users to the reader role', function (): void {
+    Notification::fake();
     User::factory()->create();
     $organisation = Organisation::factory()->create();
 
@@ -74,7 +77,9 @@ it('defaults later users to the reader role', function (): void {
     $user = User::query()->where('email', 'bob@example.com')->firstOrFail();
     setPermissionsTeamId($organisation->id);
 
-    expect($user->hasRole(RoleEnum::Reader->value))->toBeTrue();
+    expect($user->hasRole(RoleEnum::Reader->value))->toBeTrue()
+        ->and($user->hasVerifiedEmail())->toBeFalse();
+    Notification::assertSentToTimes($user, VerifyEmail::class, 1);
 });
 
 it('normalizes and validates the optional CLI username', function (): void {
@@ -167,6 +172,7 @@ it('gives a CLI user a perimeter in the only organisation so the brain is not em
 });
 
 it('makes later people of an organisation members and keeps other organisations out', function (): void {
+    Notification::fake();
     $acme = organisationWithRulesItem('Acme');
     organisationWithRulesItem('Globex');
     Principal::factory()->create(['organisation_id' => $acme->id, 'type' => 'person']);
@@ -188,8 +194,10 @@ it('makes later people of an organisation members and keeps other organisations 
         ->and($grant->role)->toBe(BrainRoleEnum::Member)
         ->and($grant->visibility)->toBe(VisibilityEnum::Internal);
 
-    $this->actingAs($user)->get(route('explorer.index'))
-        ->assertInertia(fn (Assert $page) => $page->where('total', 1));
+    $this->actingAs($user)->get(route('explorer.index'))->assertRedirect(route('verification.notice'));
+    $verification = Notification::sent($user, VerifyEmail::class)->sole();
+    $this->get($verification->toMail($user)->actionUrl)->assertRedirect();
+    $this->get(route('explorer.index'))->assertInertia(fn (Assert $page) => $page->where('total', 1));
 });
 
 it('asks for the organisation when there are several and honours the brain role option', function (): void {

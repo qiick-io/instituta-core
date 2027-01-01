@@ -15,6 +15,7 @@ use App\Models\ApiKey;
 use App\Models\ContractCall;
 use App\Services\Mcp\McpDatabaseBudgetService;
 use App\Services\Mcp\McpReadResponseService;
+use Closure;
 use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Queue\DatabaseQueue;
 use Illuminate\Support\Facades\Bus;
@@ -46,6 +47,7 @@ final class ContractAuditService
      * or accepted durably for replay, with its quota admission committed in either case.
      *
      * @param  list<string>|null  $itemIds
+     * @param  (Closure(bool): array{list<string>, BrainCallUsageData})|null  $resolveDeliveredRead  A queued MCP audit precedes lesson delivery. Resolve its items after the claim, with false when the call has no successful MCP response.
      */
     public function recordRead(
         string $toolOrEndpoint,
@@ -54,8 +56,13 @@ final class ContractAuditService
         ?array $itemIds = null,
         ?int $tokenEstimate = null,
         ?BrainCallUsageData $usage = null,
+        ?Closure $resolveDeliveredRead = null,
     ): void {
-        $newCall = fn (): ContractCall => $this->newCall($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $usage);
+        $newCall = function (bool $hasMcpResponse) use ($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, $usage, $resolveDeliveredRead): ContractCall {
+            [$deliveredItems, $deliveredUsage] = $resolveDeliveredRead === null ? [$itemIds, $usage] : $resolveDeliveredRead($hasMcpResponse);
+
+            return $this->newCall($toolOrEndpoint, $perimeter, $apiKey, $deliveredItems, $tokenEstimate, $deliveredUsage);
+        };
         $record = function (ContractCall $call, bool $shouldLockCredential): void {
             try {
                 retry(
@@ -83,7 +90,7 @@ final class ContractAuditService
 
         $write = function (?array $measurement, bool $hasLessonTransaction) use ($perimeter, $newCall, $record): void {
             $persist = function () use ($perimeter, $newCall, $record, $measurement, $hasLessonTransaction): void {
-                $call = $newCall();
+                $call = $newCall($measurement !== null);
                 if ($measurement !== null) {
                     $call->forceFill([
                         ...$measurement,
@@ -106,7 +113,8 @@ final class ContractAuditService
 
         $response = McpReadResponseService::active();
         if ($response !== null) {
-            $response->add($write, fn () => app(CredentialLockService::class)->share($perimeter->principalId, $apiKey?->id, shouldWait: false));
+            // Let lesson claims queue behind short credential writes within the MCP database budget.
+            $response->add($write, fn () => app(CredentialLockService::class)->share($perimeter->principalId, $apiKey?->id));
         } else {
             $write(null, false);
         }

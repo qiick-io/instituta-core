@@ -9,7 +9,7 @@ import {
     Plus,
     Trash2,
 } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ClientEraseController from '@/actions/App/Http/Controllers/Brain/ClientEraseController';
 import ClientExportController from '@/actions/App/Http/Controllers/Brain/ClientExportController';
@@ -65,6 +65,7 @@ type Props = {
     is_owner: boolean;
     clients: ClientRow[];
     own_companies: ClientRow[];
+    confirmed_download_url?: string | null;
 };
 
 function switchScope(scopeType: string, scopeId: string): void {
@@ -94,6 +95,7 @@ export default function BrainClients({
     is_owner,
     clients,
     own_companies,
+    confirmed_download_url,
 }: Props) {
     const { t } = useTranslation();
     const [search, setSearch] = useState(initialSearchQuery);
@@ -104,6 +106,12 @@ export default function BrainClients({
     const [editing, setEditing] = useState<ClientFormRow | null>(null);
     const [pendingErase, setPendingErase] = useState<ClientRow | null>(null);
     const [erasing, setErasing] = useState(false);
+
+    useEffect(() => {
+        if (confirmed_download_url) {
+            window.location.assign(confirmed_download_url);
+        }
+    }, [confirmed_download_url]);
 
     const deepLink = useDrawerDeepLink({
         onEdit: (id) => {

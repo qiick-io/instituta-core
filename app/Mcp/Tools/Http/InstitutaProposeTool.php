@@ -20,6 +20,7 @@ use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\Proposal;
 use App\Services\AgentLessonDraftIntakeService;
+use App\Services\AgentLessonIndexService;
 use App\Services\AgentLessonService;
 use App\Services\AgentLessonTaskRecordService;
 use App\Services\BrainWriteGateService;
@@ -83,7 +84,9 @@ class InstitutaProposeTool extends Tool
             'kind' => $schema->string()->enum(['lesson'])->description('lesson submits a lesson. Send the lesson fields and product_id as described below. An optional title is accepted. Omit document fields such as action, path and body. Omit kind for ordinary proposals.'),
             'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Lesson only. The activity in which the outcome occurred.'),
             'outcome_kind' => $schema->string()->enum(AgentLessonData::OUTCOMES)->description('Lesson only. Whether the submission records a mistake or a success.'),
-            'situation' => $schema->string()->description('Lesson only. Task and relevant conditions in up to 280 plain-text characters. Describe the process and omit names.'),
+            'situation' => $schema->string()->description(AgentLessonIndexService::isEnabled()
+                ? 'Lesson only. Describe the task and a concrete condition that tells the reviewer when the lesson applies, in up to 280 plain-text characters. Omit names.'
+                : 'Lesson only. Task and relevant conditions in up to 280 plain-text characters. Describe the process and omit names.'),
             'what_happened' => $schema->string()->description('Lesson only. Observable result in up to 280 plain-text characters. Describe the process and omit names.'),
             'takeaway' => $schema->string()->description('Lesson only. What worked or what to try next time, with conditions, in up to 280 plain-text characters and 150 estimated tokens.'),
             'product_id' => $schema->string()->format('uuid')->description('Lesson, or the native task record of a lesson. The product it is about, as a UUID from instituta://me. Required when this connection covers the organisation or a client. A connection for one product can leave it out. The product must have lesson proposals on.'),
