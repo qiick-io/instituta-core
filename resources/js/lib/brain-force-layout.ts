@@ -47,6 +47,9 @@ type SimulatedNode = SimulationNodeDatum & {
     area: string;
 };
 
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const ITEM_SPACING = 24;
+
 export type BrainLayoutOptions = {
     /** Pull each area to its own anchor on a ring, so the areas read as separate constellations. */
     groupByArea?: boolean;
@@ -57,14 +60,8 @@ export type BrainLayoutOptions = {
  * touch. One area stays in the middle.
  */
 function areaAnchors(
-    nodes: BrainGraphNodeInput[],
+    counts: Map<string, number>,
 ): Map<string, { x: number; y: number }> {
-    const counts = new Map<string, number>();
-
-    for (const node of nodes) {
-        counts.set(node.area, (counts.get(node.area) ?? 0) + 1);
-    }
-
     const areas = [...counts.keys()].sort();
     const anchors = new Map<string, { x: number; y: number }>();
 
@@ -100,6 +97,37 @@ export function brainNodeRadius(degree: number): number {
     return 6 + Math.min(18, Math.sqrt(degree) * 4);
 }
 
+/** Stable, inexpensive positions while receiving batches, also used to settle large streams. */
+export function layoutProgressiveBrainGraph(
+    nodes: BrainGraphNodeInput[],
+    areaCounts: Record<string, number> | null,
+): PlacedBrainNode[] {
+    const anchors =
+        areaCounts === null
+            ? null
+            : areaAnchors(new Map(Object.entries(areaCounts)));
+    const areaIndexes = new Map<string, number>();
+
+    return nodes.map((node, index) => {
+        const placementIndex =
+            anchors === null ? index : (areaIndexes.get(node.area) ?? 0);
+        areaIndexes.set(node.area, placementIndex + 1);
+        const anchor = anchors?.get(node.area);
+        const distance = ITEM_SPACING * Math.sqrt(placementIndex);
+
+        return {
+            ...node,
+            x:
+                (anchor?.x ?? 0) +
+                distance * Math.cos(GOLDEN_ANGLE * placementIndex),
+            y:
+                (anchor?.y ?? 0) +
+                distance * Math.sin(GOLDEN_ANGLE * placementIndex),
+            radius: brainNodeRadius(node.degree),
+        };
+    });
+}
+
 /**
  * Lays the whole brain out with a force simulation (#254): links pull related items together,
  * linked nodes push each other away, collision keeps every node apart, and a pull to the centre
@@ -112,7 +140,14 @@ export function layoutBrainGraph(
     options: BrainLayoutOptions = {},
 ): PlacedBrainNode[] {
     const grouped = options.groupByArea === true;
-    const anchors = grouped ? areaAnchors(nodes) : new Map();
+    const counts = new Map<string, number>();
+    if (grouped) {
+        for (const node of nodes) {
+            counts.set(node.area, (counts.get(node.area) ?? 0) + 1);
+        }
+    }
+
+    const anchors = areaAnchors(counts);
     const simulatedNodes: SimulatedNode[] = nodes.map((node, index) => {
         const angle = (index / Math.max(1, nodes.length)) * Math.PI * 2;
         const anchor = anchors.get(node.area) ?? { x: 0, y: 0 };

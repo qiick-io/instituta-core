@@ -290,10 +290,14 @@ it('reauthorizes both endpoints of a link on a later batch', function (): void {
     ]);
 
     $url = route('graph.batch', ['scope' => $seed['org']->id, 'after' => $seed['item']->id]);
+    $this->actingAs($member)->get(route('graph'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('overviewEdges', [['from' => 'area:notes', 'to' => 'area:rules']]));
     $this->actingAs($member)->getJson($url)
         ->assertOk()->assertJsonCount(1, 'nodes')->assertJsonCount(1, 'edges');
     $seed['item']->update(['visibility' => VisibilityEnum::Restricted]);
 
+    $this->get(route('graph'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->has('overviewEdges', 0));
     $this->getJson($url)->assertOk()->assertJsonCount(1, 'nodes')->assertJsonCount(0, 'edges');
 });
 

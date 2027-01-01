@@ -161,6 +161,37 @@ final class BrainGraphService
     }
 
     /**
+     * Sample outgoing cross-area links from one item batch. Both endpoints must be visible,
+     * and the overview sends only distinct area pairs, without item identifiers.
+     *
+     * @return list<array{from: string, to: string}>
+     */
+    public function overviewEdges(PerimeterData $perimeter): array
+    {
+        $visible = $this->visibleItems($perimeter);
+        $sampleIds = (clone $visible)->orderBy('items.id')->limit(self::NODE_PAGE_SIZE)->pluck('items.id');
+
+        if ($sampleIds->isEmpty()) {
+            return [];
+        }
+
+        return array_values(ItemLink::query()->useWritePdo()
+            ->join('items as from_items', 'from_items.id', '=', 'item_links.from_item_id')
+            ->join('items as to_items', 'to_items.id', '=', 'item_links.to_item_id')
+            ->whereIn('item_links.from_item_id', $sampleIds)
+            ->whereIn('item_links.to_item_id', $visible->select('items.id'))
+            ->whereColumn('from_items.area', '<>', 'to_items.area')
+            ->orderBy('item_links.id')->limit(self::EDGE_LIMIT)->toBase()
+            ->get(['from_items.area as from_area', 'to_items.area as to_area'])
+            ->map(static function (\stdClass $link): array {
+                $areas = [(string) $link->from_area, (string) $link->to_area];
+                sort($areas, SORT_STRING);
+
+                return ['from' => 'area:'.$areas[0], 'to' => 'area:'.$areas[1]];
+            })->uniqueStrict()->all());
+    }
+
+    /**
      * Resolve links in both directions from the explorer's authorized item (#289). Read one
      * extra visible item to distinguish a complete list from a capped list.
      *

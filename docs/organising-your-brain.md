@@ -36,13 +36,13 @@ Turn inheritance **off** to isolate the product's own perimeter from its parents
 
 Open **Graph** for an overview of the areas you can read. Each area node shows its item count. Click an area to see its items, or use the arrow keys to select it and press Enter. Search by title or stable key, narrow the graph with the Area filter, or select a product in the scope switcher. A link to an individual item opens its neighbourhood.
 
-Choose **Load the whole brain** to show the rest of the items available in your current scope. The graph adds each batch as it arrives and shows its progress. **Stop** keeps the batches already loaded, and **Continue loading** picks up where you stopped. Leaving the graph cancels loading.
+Choose **Load the whole brain** in the page header to show the rest of the items available in your current scope. The header shows progress as batches arrive. **Stop** keeps the batches already loaded, and **Continue loading** picks up where you stopped. Leaving the graph cancels loading.
 
 Each background request reads up to 200 items and 1,000 distinct links, including links to items in earlier batches. The graph indicates when a batch's link cap leaves out connections. All requests use your current access and review permissions.
 
 The browser endpoint allows 5 batch requests per second per session and 8 per second per user. If either limit is reached, the graph waits for the time in the `Retry-After` response header and retries the same batch. **Stop** also cancels this wait.
 
-The canvas pauses decorative motion while loading and on graphs with more than 600 items or 2,000 links. On dense graphs, zoom in to see ordinary links, or select an item to see its connections at any zoom.
+Area overview links come from a bounded sample of readable cross-area connections. On graphs with more than 600 items or 2,000 links, the canvas draws fewer background links and updates ambient motion less often. Zoom in for more detail, or select an item to show its visible connections. The graph follows your device’s reduced-motion preference.
 
 ## Rule and decision scope
 

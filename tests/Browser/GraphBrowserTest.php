@@ -205,16 +205,16 @@ it('paints each graph batch while loading and keeps requests sequential', functi
     pauseSecondGraphBatch($page);
 
     $page->click('Load the whole brain')
-        ->assertPresent('[role="progressbar"]')
+        ->assertPresent('header [role="status"]')
         ->assertPresent('canvas[data-node-count="200"]')
-        ->assertSee('Loading the whole brain · 200 of 203 items')
+        ->assertSeeIn('header [role="status"]', 'Loading 200 of 203')
         ->assertPresent('html[data-graph-batch-held]')
         ->assertScript('() => window.graphBatchTest.maxActive', 1);
     $page->script('() => window.graphBatchTest.release()');
 
     $page->assertPresent('canvas[data-node-count="203"]')
         ->assertSee('Showing 203 of 203 items.')
-        ->assertNotPresent('[role="progressbar"]')
+        ->assertNotPresent('header [role="status"]')
         ->assertScript('() => window.graphBatchTest.requests', 2)
         ->assertQueryStringMissing('page')
         ->assertNoJavaScriptErrors();
@@ -232,7 +232,7 @@ it('stops the current graph request and resumes from the saved cursor', function
         ->assertScript('() => window.graphBatchTest.aborted', 1)
         ->assertPresent('canvas[data-node-count="200"]')
         ->assertSee('Showing 200 of 203 items.')
-        ->assertNotPresent('[role="progressbar"]')
+        ->assertNotPresent('header [role="status"]')
         ->assertScript('() => window.graphBatchTest.requests', 2)
         ->click('Continue loading')
         ->assertPresent('canvas[data-node-count="203"]')
@@ -240,6 +240,86 @@ it('stops the current graph request and resumes from the saved cursor', function
         ->assertScript('() => window.graphBatchTest.maxActive', 1)
         ->assertNoJavaScriptErrors();
 });
+
+it('keeps graph actions and progress in the header without covering the canvas', function (int $width): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    $page->resize($width, 800);
+    pauseSecondGraphBatch($page);
+
+    $page->assertSeeIn('[data-slot="page-header"]', 'Area overview · 203 items')
+        ->assertScript(<<<'JS'
+            () => {
+                const load = document.querySelector('header button[aria-label="Load the whole brain"]');
+                const add = [...document.querySelectorAll('header button')].find(button => button.textContent.trim() === 'Add source');
+                return Boolean(load && add && (load.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING));
+            }
+            JS)
+        ->click('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('html[data-graph-batch-held]')
+        ->assertPresent('header button[aria-label="Stop"]')
+        ->assertPresent('canvas[data-node-count="200"]')
+        ->assertScript(<<<'JS'
+            () => {
+                const summary = document.querySelector('[data-slot="page-header"]');
+                const status = document.querySelector('header [role="status"]');
+                const canvas = document.querySelector('canvas[role="img"]');
+                return status.getBoundingClientRect().bottom <= summary.getBoundingClientRect().top
+                    && summary.getBoundingClientRect().bottom <= canvas.getBoundingClientRect().top;
+            }
+            JS)
+        ->click('header button[aria-label="Stop"]')
+        ->assertPresent('header button[aria-label="Continue loading"]');
+})->with(['desktop' => 1440, 'phone' => 390]);
+
+it('moves overview nodes and runs beams along visible links unless reduced motion is requested', function (bool $shouldReduceMotion): void {
+    $seed = graphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('dashboard', absolute: false))->inLightMode();
+    if ($shouldReduceMotion) {
+        $page->script(<<<'JS'
+            () => {
+                const matchMedia = window.matchMedia.bind(window);
+                window.matchMedia = (query) => query === '(prefers-reduced-motion: reduce)'
+                    ? Object.assign(new EventTarget(), { matches: true, media: query })
+                    : matchMedia(query);
+            }
+            JS);
+    }
+
+    $page->click('a[data-sidebar="menu-button"][href="/graph"]')->assertPresent('canvas[data-node-count="2"]');
+    $motion = $page->script(<<<'JS'
+        () => new Promise(resolve => {
+            const canvas = document.querySelector('canvas[data-node-count="2"]');
+            const context = canvas.getContext('2d');
+            const arc = context.arc.bind(context);
+            const gradient = context.createLinearGradient.bind(context);
+            const positions = new Set();
+            let beams = 0;
+            context.arc = (x, y, radius, ...rest) => {
+                if (radius === 6) {
+                    positions.add([x, y].join(','));
+                }
+                arc(x, y, radius, ...rest);
+            };
+            context.createLinearGradient = (...coordinates) => {
+                beams++;
+                return gradient(...coordinates);
+            };
+            // Sample after the one-time overview intro has settled.
+            setTimeout(() => {
+                positions.clear();
+                beams = 0;
+                canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 0, cancelable: true }));
+                setTimeout(() => resolve({ moves: positions.size > 2, beams: beams > 0 }), 250);
+            }, 1700);
+        })
+        JS);
+
+    expect($motion)->toBe(['moves' => ! $shouldReduceMotion, 'beams' => ! $shouldReduceMotion]);
+    $page->assertNoJavaScriptErrors();
+})->with(['motion' => false, 'reduced motion' => true]);
 
 it('cancels the graph request on Inertia navigation', function (): void {
     $seed = largeGraphBrowserSeed();

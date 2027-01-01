@@ -13,6 +13,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAreaLabel } from '@/hooks/use-area-label';
 import { useBrainLayout } from '@/hooks/use-brain-layout';
 import type {
+    BrainGraphEdgeInput,
     BrainGraphNodeInput,
     PlacedBrainNode,
 } from '@/lib/brain-force-layout';
@@ -24,6 +25,7 @@ import { show as explorerShow } from '@/routes/explorer';
 
 type Props = {
     batch: GraphBatch;
+    overviewEdges: BrainGraphEdgeInput[];
     areas: string[];
     areaCounts: Record<string, number>;
     hiddenIds: string[] | null;
@@ -44,6 +46,7 @@ type Props = {
 /** Canvas and selection state shared by the area overview and expanded graph. */
 export function GraphScene({
     batch,
+    overviewEdges,
     areas,
     areaCounts,
     hiddenIds,
@@ -84,7 +87,7 @@ export function GraphScene({
         [isOverview, areas, areaCounts, areaLabel, t],
     );
     const nodes = isOverview ? overviewNodes : batch.nodes;
-    const { edges } = batch;
+    const edges = isOverview ? overviewEdges : batch.edges;
     const matchIds = useMemo(
         () => (search === '' ? null : matchingNodeIds(nodes, [], search)),
         [nodes, search],
@@ -95,6 +98,7 @@ export function GraphScene({
         isGrouped && !isOverview,
         isProgressive && !isOverview,
         isStreaming && !isOverview,
+        areaCounts,
     );
     const [selection, setSelection] = useState<{ id: string | null } | null>(
         null,
@@ -250,7 +254,7 @@ export function GraphScene({
     const traceEnd = trace === null ? undefined : nodesById.get(trace.toId);
 
     return (
-        <div className="relative min-h-0 flex-1">
+        <div className="relative min-h-[28rem] flex-1">
             <BrainGraphCanvas
                 nodes={layout}
                 edges={edges}

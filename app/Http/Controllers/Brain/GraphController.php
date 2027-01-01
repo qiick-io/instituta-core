@@ -72,6 +72,7 @@ final class GraphController extends Controller
                 default => $this->graph->focusedBatch($perimeter, $focus, $to, $areas, $search),
             },
             'isOverview' => $isOverview,
+            'overviewEdges' => fn (): array => $isOverview && $perimeter !== null ? $this->graph->overviewEdges($perimeter) : [],
             'isWholeBrainBatch' => ! $isOverview && ! $hasFilter,
             'areaCounts' => fn (): object => (object) $readAreaCounts(),
             'areaNames' => fn (): object => (object) ($perimeter === null ? []
