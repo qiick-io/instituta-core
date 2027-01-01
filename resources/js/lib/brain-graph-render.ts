@@ -4,8 +4,76 @@
  * so they stay small and testable.
  */
 
-import type { BrainGraphNodeInput } from './brain-force-layout';
+import type {
+    BrainGraphNodeInput,
+    PlacedBrainNode,
+} from './brain-force-layout';
 
+const FULL_DETAIL_NODE_LIMIT = 600;
+const FULL_DETAIL_LINK_LIMIT = 2_000;
+
+/** Full rendering detail stays within these limits; larger graphs use fewer draw calls. */
+export function isDenseGraph(nodeCount: number, linkCount: number): boolean {
+    return (
+        nodeCount > FULL_DETAIL_NODE_LIMIT || linkCount > FULL_DETAIL_LINK_LIMIT
+    );
+}
+
+type GraphArrivalPositions = {
+    indexById: ReadonlyMap<string, number>;
+    bx: Float32Array;
+    by: Float32Array;
+    visible: Float32Array;
+};
+
+/** Reuse current positions and opacity, so another batch can arrive mid-glide. */
+export function graphArrivalOrigins(
+    nodes: PlacedBrainNode[],
+    links: Array<[number, number]>,
+    previous: GraphArrivalPositions,
+): { fromX: Float32Array; fromY: Float32Array; fromVisibility: Float32Array } {
+    const linkedNodes = new Map<number, number>();
+    for (const [from, to] of links) {
+        for (const [node, neighbour] of [
+            [from, to],
+            [to, from],
+        ]) {
+            if (
+                previous.indexById.has(nodes[neighbour].id) ||
+                !linkedNodes.has(node)
+            ) {
+                linkedNodes.set(node, neighbour);
+            }
+        }
+    }
+
+    const fromX = new Float32Array(nodes.length);
+    const fromY = new Float32Array(nodes.length);
+    const fromVisibility = new Float32Array(nodes.length);
+    nodes.forEach((node, index) => {
+        const existing = previous.indexById.get(node.id);
+        if (existing !== undefined) {
+            fromX[index] = previous.bx[existing];
+            fromY[index] = previous.by[existing];
+            fromVisibility[index] = previous.visible[existing];
+            return;
+        }
+
+        const neighbour = linkedNodes.get(index);
+        const linked = neighbour === undefined ? undefined : nodes[neighbour];
+        const anchor =
+            (linked ? previous.indexById.get(linked.id) : undefined) ??
+            previous.indexById.get(`area:${node.area}`);
+        const anchorX =
+            anchor === undefined ? (linked?.x ?? node.x) : previous.bx[anchor];
+        const anchorY =
+            anchor === undefined ? (linked?.y ?? node.y) : previous.by[anchor];
+        fromX[index] = anchorX + (node.x - anchorX) * 0.18;
+        fromY[index] = anchorY + (node.y - anchorY) * 0.18;
+    });
+
+    return { fromX, fromY, fromVisibility };
+}
 export type Rgb = [number, number, number];
 
 export type Palette = {
