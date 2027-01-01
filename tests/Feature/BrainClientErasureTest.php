@@ -266,6 +266,45 @@ it('erases client A content and keys without touching client B or own company', 
         ->and(Item::query()->where('title', 'Own only')->exists())->toBeTrue();
 });
 
+it('attributes a descendant key revoked by client offboarding to the administrator', function (): void {
+    Storage::fake('local');
+    ['org' => $org, 'user' => $user] = clientErasureOwnerContext();
+    $client = Company::factory()->for($org)->client()->create();
+    $otherClient = Company::factory()->for($org)->client()->create();
+    $agent = Principal::factory()->agent()->create([
+        'organisation_id' => $org->id,
+        'owner_principal_id' => $user->principals()->sole()->id,
+    ]);
+    $descendant = Principal::factory()->agent()->create([
+        'organisation_id' => $org->id,
+        'owner_principal_id' => $agent->id,
+    ]);
+    foreach ([[$agent, $client], [$descendant, $otherClient]] as [$owner, $company]) {
+        createBrainGrant([
+            'principal_id' => $owner->id,
+            'scope_type' => ScopeTypeEnum::Company,
+            'scope_id' => $company->id,
+            'role' => RoleEnum::Member,
+            'max_visibility' => VisibilityEnum::Internal,
+        ]);
+    }
+    $key = ApiKey::factory()->create([
+        'owner_principal_id' => $descendant->id,
+        'scope_type' => ScopeTypeEnum::Company,
+        'scope_id' => $otherClient->id,
+    ]);
+
+    $this->actingAs($user);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($user->principals()->sole(), ScopeTypeEnum::Organisation, $org->id);
+    $export = app(ClientExportService::class)->export($client, $perimeter);
+    $this->post(route('clients.export.erase', [$client, $export['request']]))->assertRedirect(route('clients.index'));
+
+    expect($descendant->refresh()->deactivated_at)->not->toBeNull()
+        ->and($key->refresh()->revoked_at)->not->toBeNull()
+        ->and($key->revocation_reason)->toBe('admin')
+        ->and($key->revoked_by)->toBe($user->id);
+});
+
 it('erases the gap reports about the client and keeps the others', function (): void {
     Storage::fake('local');
     ['org' => $org, 'user' => $user] = clientErasureOwnerContext();

@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Qiick\Access\Erasure\AccessEraser;
 use Qiick\AiConversations\Erasure\AiConversationsEraser;
+use Qiick\ApiKeys\Enums\ApiKeyRevocationReasonEnum;
 use Qiick\McpOAuth\Erasure\McpOAuthEraser;
 use Qiick\Settings\Erasure\SettingsEraser;
 
@@ -32,9 +33,9 @@ class DeleteUserAction
     /**
      * Erase the user inside the last-super-admin guard.
      */
-    public function execute(User $user): void
+    public function execute(User $user, ?User $actor = null): void
     {
-        $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user): void {
+        $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user, $actor): void {
             $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             // Logout still holds the original model and must see its anonymised attributes.
             $user->setRawAttributes($lockedUser->getAttributes(), sync: true);
@@ -54,7 +55,8 @@ class DeleteUserAction
             // Lock and revoke the keys of the person and their agents at any depth, then clear their
             // Idempotency-Keys (#379), before the access eraser detaches the agents.
             $forget = app(ForgetIdempotencyKeysAction::class);
-            $ownedPrincipalIds = $forget->forPrincipals($principalIds);
+            $reason = $actor?->is($user) ? ApiKeyRevocationReasonEnum::User : null;
+            $ownedPrincipalIds = $forget->forPrincipals($principalIds, actor: $actor, reason: $reason);
             $forget->forgetBatchActors($ownedPrincipalIds);
             /** @var list<string> $apiKeyIds */
             $apiKeyIds = ApiKey::query()->whereIn('owner_principal_id', $ownedPrincipalIds)->pluck('id')->all();

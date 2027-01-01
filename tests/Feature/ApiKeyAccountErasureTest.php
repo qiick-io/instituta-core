@@ -35,6 +35,8 @@ it('erases owned key data and removes only the account attribution and known ide
     app(DeleteUserAction::class)->execute($person);
 
     expect($owned->refresh()->revoked_at)->not->toBeNull()
+        ->and($owned->revocation_reason)->toBe('system')
+        ->and($owned->revoked_by)->toBeNull()
         ->and($owned->name)->toBe('Deleted key '.$person->public_id)
         ->and($owned->description)->toBeNull()
         ->and($owned->last_used_ip)->toBeNull()

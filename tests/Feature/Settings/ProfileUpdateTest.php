@@ -125,6 +125,8 @@ it('email verification status is unchanged when the email address is unchanged',
 
 it('user can delete their account', function (): void {
     $user = User::factory()->create();
+    $principal = Principal::factory()->create(['user_id' => $user->id]);
+    $key = ApiKey::factory()->create(['owner_principal_id' => $principal->id]);
     $email = $user->email;
     $publicId = $user->public_id;
 
@@ -145,6 +147,9 @@ it('user can delete their account', function (): void {
     $this->assertSame('deleted+'.$publicId.'@example.invalid', $erasedUser->email);
     $this->assertSame('Deleted', $erasedUser->first_name);
     $this->assertNull($erasedUser->last_name);
+    expect($key->refresh()->revoked_at)->not->toBeNull()
+        ->and($key->revocation_reason)->toBe('user')
+        ->and($key->revoked_by)->toBeNull();
 });
 
 it('user deletion erases personal data from app tables', function (): void {

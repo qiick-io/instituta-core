@@ -26,6 +26,7 @@ final readonly class RevokeMcpOAuthAfterAccountChangeAction
     public function execute(User $user, RevocationReasonEnum $reason, bool $shouldOnlyRevokeInactiveAccount = false): bool
     {
         try {
+            // TODO: Forward the actor here and on retries once qiick-io/laravel-mcp-oauth#246 is available.
             $this->revokeGrants->execute($user, $reason);
 
             return true;

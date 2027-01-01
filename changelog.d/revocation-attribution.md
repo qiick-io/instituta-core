@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Credential revocation.** Account deactivation and manual revocation of API keys or connected apps record who performed the action. Unattended API key revocations are recorded as system actions.
+- **API key revocation.** Keys revoked during account or principal deactivation, account deletion, or manual revocation record the actor and reason. Unattended revocations are recorded as system actions, and self-deletion clears the deleted user’s identity.

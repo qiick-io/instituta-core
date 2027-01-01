@@ -154,8 +154,12 @@ it('stops keys when the owning person principal is deactivated', function (): vo
 
     expect($person->fresh()->deactivated_at)->not->toBeNull()
         ->and($agent->fresh()->deactivated_at)->not->toBeNull()
-        ->and($personKey->fresh()->revoked_at)->not->toBeNull()
-        ->and($agentKey->fresh()->revoked_at)->not->toBeNull();
+        ->and($personKey->refresh()->revoked_at)->not->toBeNull()
+        ->and($personKey->revocation_reason)->toBe('system')
+        ->and($personKey->revoked_by)->toBeNull()
+        ->and($agentKey->refresh()->revoked_at)->not->toBeNull()
+        ->and($agentKey->revocation_reason)->toBe('system')
+        ->and($agentKey->revoked_by)->toBeNull();
 
     expect(fn () => app(BrainRequestScopeService::class)->fromApiKey($personKey->fresh('principal')))
         ->toThrow(InvalidArgumentException::class);

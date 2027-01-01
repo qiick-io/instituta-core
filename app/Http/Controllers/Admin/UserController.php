@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -150,11 +151,12 @@ class UserController extends Controller
         return to_route('users.index');
     }
 
-    public function destroy(User $user, DeleteUserAction $deleteUser): RedirectResponse
+    public function destroy(User $user, DeleteUserAction $deleteUser, Request $request): RedirectResponse
     {
         Gate::authorize('delete', $user);
 
-        $deleteUser->execute($user);
+        $actor = $request->user();
+        $deleteUser->execute($user, $actor instanceof User ? $actor : null);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('User deleted.')]);
 
