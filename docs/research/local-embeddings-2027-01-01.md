@@ -6,7 +6,7 @@
 
 Make **multilingual-e5-small Q8_0 served by a bundled CPU-only llama.cpp process** the default embedding provider. Ship the pinned model and runner with the supported deployment artifacts so a fresh install can work offline, without a model account, an API key, or a separately provisioned service. Keep the OpenAI-compatible provider as an explicit operator choice. E5 was the smallest and fastest model measured. BGE-M3 recovered more omissions per false delivery at the exploratory floors, with a larger download and higher tail latency.
 
-Keep lesson recall lexical until the local semantic path improves recall without adding false deliveries on independent labelled tasks. The three conservative floors reproduced every baseline miss and extra. All lower floors tested added false deliveries. In particular, E5's 11 recovered lessons at 0.820 came with 84 more unwanted deliveries. Use 0.895 as the conservative E5 evaluation point for this artifact, then recalibrate the shipping runtime and corpus before enabling semantic delivery.
+Keep lesson recall lexical until the local semantic path improves recall without adding false deliveries on independent labelled tasks. The three conservative floors reproduced every baseline miss and extra. All lower floors tested added false deliveries. In particular, E5's 11 recovered lessons at 0.820 came with 84 more unwanted deliveries. The abstention-only follow-up found one additional English lesson with BGE-M3 on the fresh holdout, from 2/8 to 3/8, with the same false deliveries. Neither model recovered any of the four Italian positives. Keep lexical delivery on the strength of the current sample and use 0.895 for further E5 evaluation.
 
 ## Recall and latency
 
@@ -43,7 +43,79 @@ The Apple M1 Pro host had 16 GiB RAM. LM Studio CLI `dcefd5a` used llama.cpp run
 | **Recall and extra deliveries** | **100/120 · 9** | **111/120 · 93** | **109/120 · 23** | **105/120 · 21** |
 | **False controls** | **2/87** | **32/87** | **13/87** | **11/87** |
 
-In each dataset row, the first value is recall and the second is the extra delivery count. At intermediate BGE-M3 0.650, recall was 101/120 with 10 extra deliveries and 3/87 false controls. A threshold alone failed to add useful recall at baseline precision in this sample. The most useful next comparison is semantic retrieval only when lexical recall abstains, with one additional candidate at most and a new holdout. The pilot also deliberately uses lexical matching for explicit focuses and pinned follow-ups, including several misses here. The sample supports a deployment choice and a precision gate. It cannot establish production recall rates.
+In each dataset row, the first value is recall and the second is the extra delivery count. At intermediate BGE-M3 0.650, recall was 101/120 with 10 extra deliveries and 3/87 false controls. A threshold alone failed to add useful recall at baseline precision in this sample. The follow-up below tests a fallback limited to lexical abstentions and one candidate. The pilot also deliberately uses lexical matching for explicit focuses and pinned follow-ups, including several misses here. The sample supports a deployment choice and a precision gate. It cannot establish production recall rates.
+
+## Follow-up · One lesson after lexical abstention
+
+This experiment ran the same seven datasets with a stricter fallback in the temporary harness. It attempted lexical delivery first. Only if the response still had no lesson could a fresh, unfocused context call rank semantic candidates, and it could claim at most one lesson. The original approval, product, audience, governing-rule and session checks still applied. The harness reused the query vector already available for live context and read the earlier E5 and BGE-M3 vectors from disk in the focused SQLite runs. The comparison measured delivery quality with the query embedding in its existing place in the request.
+
+We replayed floors from 0.001 to 1.000 at 0.001 increments against each model's top eligible delivery and recorded cosine. The replay accounted for an opening call's delivery when a labelled follow-up used that session. Calibration used only coding, independent review, reviewed wording and general. The chosen floor was the lowest sample point among those with greatest calibration recall and zero new non-gold case–lesson pairs, including session-opening controls. The remaining three evaluated the frozen floors. Across the 207 cases and their session openers, the highest scored fallback was 0.89425 for E5 and 0.65978 for BGE-M3. Both scores were below their chosen floors, so the seven-dataset results at those floors are the exact lexical outputs. The fixed floors also ran directly in the fresh holdout.
+
+The cells show **recall · extra deliveries · false controls**. At the selected floors, both models matched lexical output case by case on the seven datasets, including the three earlier wording sets. Lowering either floor by 0.001 introduced a new false delivery without any recall gain. At E5 0.894, an unused-class removal task received a lesson about improving mutation coverage. At BGE-M3 0.659, an English delivery-delay task triggered an Italian order-status lesson.
+
+### Multilingual E5-small
+
+| Dataset | Lexical | 0.800 | 0.820 | 0.850 | 0.875 | **0.895 chosen** |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Coding | 21/21 · 2 · 0/10 | 21/21 · 3 · 1/10 | 21/21 · 3 · 1/10 | 21/21 · 3 · 1/10 | 21/21 · 2 · 0/10 | 21/21 · 2 · 0/10 |
+| Independent review | 30/31 · 5 · 0/11 | 30/31 · 8 · 2/11 | 30/31 · 7 · 1/11 | 30/31 · 7 · 1/11 | 30/31 · 5 · 0/11 | 30/31 · 5 · 0/11 |
+| Reviewed wording | 6/8 · 0 · 0/9 | 5/8 · 3 · 3/9 | 6/8 · 1 · 1/9 | 6/8 · 0 · 0/9 | 6/8 · 0 · 0/9 | 6/8 · 0 · 0/9 |
+| General | 30/32 · 1 · 1/26 | 32/32 · 20 · 20/26 | 32/32 · 19 · 19/26 | 32/32 · 8 · 8/26 | 32/32 · 4 · 4/26 | 30/32 · 1 · 1/26 |
+| Existing paraphrases | 7/12 · 1 · 1/15 | 10/12 · 4 · 4/15 | 10/12 · 4 · 4/15 | 8/12 · 3 · 3/15 | 7/12 · 1 · 1/15 | 7/12 · 1 · 1/15 |
+| Additional Italian | 3/8 · 0 · 0/8 | 4/8 · 8 · 4/8 | 4/8 · 3 · 2/8 | 3/8 · 0 · 0/8 | 3/8 · 0 · 0/8 | 3/8 · 0 · 0/8 |
+| Additional English paraphrases | 3/8 · 0 · 0/8 | 5/8 · 7 · 5/8 | 5/8 · 5 · 4/8 | 4/8 · 0 · 0/8 | 3/8 · 0 · 0/8 | 3/8 · 0 · 0/8 |
+| **All seven** | 100/120 · 9 · 2/87 | 107/120 · 53 · 39/87 | 108/120 · 42 · 32/87 | 104/120 · 21 · 13/87 | 102/120 · 12 · 5/87 | 100/120 · 9 · 2/87 |
+
+### BGE-M3
+
+| Dataset | Lexical | 0.500 | 0.560 | 0.600 | 0.650 | **0.660 chosen** |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Coding | 21/21 · 2 · 0/10 | 21/21 · 3 · 1/10 | 21/21 · 3 · 1/10 | 21/21 · 3 · 1/10 | 21/21 · 2 · 0/10 | 21/21 · 2 · 0/10 |
+| Independent review | 30/31 · 5 · 0/11 | 30/31 · 5 · 0/11 | 30/31 · 5 · 0/11 | 30/31 · 5 · 0/11 | 30/31 · 5 · 0/11 | 30/31 · 5 · 0/11 |
+| Reviewed wording | 6/8 · 0 · 0/9 | 6/8 · 1 · 1/9 | 6/8 · 0 · 0/9 | 6/8 · 0 · 0/9 | 6/8 · 0 · 0/9 | 6/8 · 0 · 0/9 |
+| General | 30/32 · 1 · 1/26 | 32/32 · 16 · 16/26 | 32/32 · 9 · 9/26 | 32/32 · 3 · 3/26 | 30/32 · 2 · 2/26 | 30/32 · 1 · 1/26 |
+| Existing paraphrases | 7/12 · 1 · 1/15 | 10/12 · 3 · 3/15 | 9/12 · 2 · 2/15 | 7/12 · 1 · 1/15 | 7/12 · 1 · 1/15 | 7/12 · 1 · 1/15 |
+| Additional Italian | 3/8 · 0 · 0/8 | 7/8 · 4 · 3/8 | 5/8 · 1 · 0/8 | 4/8 · 0 · 0/8 | 3/8 · 0 · 0/8 | 3/8 · 0 · 0/8 |
+| Additional English paraphrases | 3/8 · 0 · 0/8 | 7/8 · 5 · 4/8 | 6/8 · 1 · 1/8 | 5/8 · 0 · 0/8 | 4/8 · 0 · 0/8 | 3/8 · 0 · 0/8 |
+| **All seven** | 100/120 · 9 · 2/87 | 113/120 · 37 · 28/87 | 109/120 · 21 · 13/87 | 105/120 · 12 · 5/87 | 101/120 · 10 · 3/87 | 100/120 · 9 · 2/87 |
+
+The abstention rule reduced E5's extra deliveries from 93 to 42 at 0.820, while recall moved from 111 to 108. For BGE-M3 at 0.560, it reduced extras from 23 to 21 and retained 109 recalls. The false-control counts stayed at 32/87 and 13/87 respectively. At E5 0.800, six otherwise unrelated session-opening calls delivered a lesson, and one later gold follow-up was suppressed by session deduplication. Those opening calls sit outside the labelled case denominators in the tables. The other displayed thresholds produced no such opening deliveries.
+
+### Fresh bilingual holdout
+
+The 16 queries contain four positive task starts and four close negative controls in each language. The wording and product scopes were frozen before reopening the fixture corpus, looking at scores or assigning gold labels. The author knew the task topics from the first study. The scored corpus reused seven approved fixtures from reviewed wording and the two earlier research sets, with a single CI polling lesson. Only the 16 fresh queries per model required new embeddings. Those ran locally in LM Studio and populated a separate cache before any holdout scoring. The floors were selected on the original calibration datasets and replayed once on this holdout.
+
+| Language | Lexical | E5 at 0.895 | BGE-M3 at 0.660 |
+| --- | ---: | ---: | ---: |
+| English | 2/4 · 1 · 1/4 | 2/4 · 1 · 1/4 | 3/4 · 1 · 1/4 |
+| Italian | 0/4 · 0 · 0/4 | 0/4 · 0 · 0/4 | 0/4 · 0 · 0/4 |
+| **Both** | 2/8 · 1 · 1/8 | 2/8 · 1 · 1/8 | 3/8 · 1 · 1/8 |
+
+<details>
+<summary>Frozen task starts, labels and deliveries</summary>
+
+| Case | Task start | Expected lesson | Lexical | E5 | BGE-M3 |
+| --- | --- | --- | --- | --- | --- |
+| EN01 | Before I apply this schema patch, can you check whether the settings in this checkout would point the command at a database another checkout is already using? | Check worktree database | Check worktree database | Check worktree database | Check worktree database |
+| EN02 | The test stashes sample uploads on disk. A failure jumps past the last line of the spec and leaves those files behind. Make the cleanup unconditional. | Clean up test directories | — | — | Clean up test directories |
+| EN03 | The ZIP builder crashed last night. The retry sees a file at the destination and treats the half-built download as a completed one. | Remove incomplete export before retry | — | — | — |
+| EN04 | Running the same command after opening this checkout through an alias appears to affect a different branch. Check which directory the shell is really using before proceeding. | Resolve physical checkout path | Resolve physical checkout path | Resolve physical checkout path | Resolve physical checkout path |
+| EN05 | Set up a persistent SQLite mount for this checkout so its data survives container restarts. The schema is already current. | Abstain | Check worktree database | Check worktree database | Check worktree database |
+| EN06 | The attachment upload flow refuses files after an aborted submission. Find where the browser keeps the pending upload state and reset it. | Abstain | — | — | — |
+| EN07 | The archive I downloaded successfully is too large for email. Can you change the compression settings and compare output size? | Abstain | — | — | — |
+| EN08 | Two Git branches disagree on the order of the menu items. Pin down the intended order before tweaking the UI snapshot. | Abstain | — | — | — |
+| IT01 | Il controllo della compilazione continua a interrogare GitHub finché il job è in attesa. Quando finisce, il client ha già esaurito le richieste disponibili. | Space out CI status checks | — | — | — |
+| IT02 | Per un file generato dall'applicazione dobbiamo poter risalire al momento in cui è stato scaricato e a chi l'ha ritirato. | Audit downloads | — | — | — |
+| IT03 | La prova delle miniature si interrompe con un'eccezione e lascia dietro di sé i file di appoggio. Vorrei rilasciare quello spazio in ogni caso. | Clean up preview test directories | — | — | — |
+| IT04 | Il nuovo processo riparte dopo un errore, ma trova già sul disco il contenitore di esportazione incompleto e lo riusa. | Remove incomplete export before retry | — | — | — |
+| IT05 | Il job di GitHub ha successo. Aggiorna il badge che ne mostra l'esito nella pagina del progetto. | Abstain | — | — | — |
+| IT06 | Una persona riesce a scaricare correttamente il documento. Aggiungi la traduzione italiana alla conferma che compare nella pagina. | Abstain | — | — | — |
+| IT07 | La miniatura di un allegato continua a mostrare l'immagine precedente dopo un aggiornamento. Controlla l'invalidazione della cache. | Abstain | — | — | — |
+| IT08 | Nella coda degli export voglio bloccare un secondo clic mentre la richiesta è in attesa. Il file viene scritto correttamente. | Abstain | — | — | — |
+
+</details>
+
+BGE-M3's only gain was EN02, which matched the test cleanup lesson at cosine 0.66059. Its score cleared the floor by less than 0.001. The SQLite-mount control EN05 was an existing lexical false delivery shared by all three runs. This single English recovery and the Italian misses support keeping lexical delivery active while testing a larger independent multilingual set. BGE-M3 remains a quality comparator to the smaller E5 deployment candidate.
 
 ## In-process PHP with ONNX Runtime
 
@@ -100,6 +172,6 @@ Version the model artifact, preprocessing and dimensions together. A backend or 
 [query-path]: https://github.com/qiick-io/instituta-core/blob/8004b43960518772eac4af86868d0a279e252320/app/Services/IndexedContractService.php#L3065
 [backfill-path]: https://github.com/qiick-io/instituta-core/blob/8004b43960518772eac4af86868d0a279e252320/app/Actions/EmbedAgentLessonAction.php#L63
 
-Instituta: 6 context, 2 search, 3 read, 1 check and 5 feedback calls, useful for lesson evaluation and publication guidance, one context and one feedback call returned a transient database error, and the local default decision was missing from search.
+Instituta: 9 context, 3 search, 4 read, 2 check and 6 feedback calls across both runs, useful for evaluation and publication guidance. The first run had a transient database error and a missing local default decision. The follow-up opened with lesson recall unavailable and a retry found no match.
 
-Lessons: recalled 3 (useful 2), applied 2, outcomes 3, proposed 0, problems: the memory-limit lesson arrived after the focused probe.
+Lessons: recalled 3 (useful 2), applied 2, outcomes 3, proposed 0, problems: the memory-limit lesson arrived after the first focused probe and the follow-up recalled no lessons.
