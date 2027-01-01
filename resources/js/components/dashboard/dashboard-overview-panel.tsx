@@ -416,7 +416,9 @@ export function DashboardOverviewPanel({
                         description={t('dashboard.healthDescription')}
                     >
                         <BrainHealthIssuesTable issues={health.issues} />
-                        {health.issues_shown < health.issues_total ? (
+                        {health.issues_shown !== undefined &&
+                        health.issues_total !== undefined &&
+                        health.issues_shown < health.issues_total ? (
                             <p className="text-sm text-muted-foreground">
                                 {t('common.showingCount', {
                                     shown: health.issues_shown,

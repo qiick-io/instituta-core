@@ -275,10 +275,10 @@ paths:
                       type: string
                 - name: cursor
                   in: query
-                  description: Public row UUID from the previous page's next_cursor
+                  description: Opaque next_cursor returned by the previous page. Send it unchanged.
                   schema:
                       type: string
-                      format: uuid
+                      maxLength: 2048
                 - name: filter
                   in: query
                   description: JSON object of exact column matches, or repeated filter[col]=value

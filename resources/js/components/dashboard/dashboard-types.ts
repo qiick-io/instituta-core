@@ -70,8 +70,8 @@ export type DashboardHealthIssue = {
 /** Null when the user is not an owner. */
 export type DashboardHealth = {
     issues: DashboardHealthIssue[];
-    issues_shown: number;
-    issues_total: number;
+    issues_shown?: number;
+    issues_total?: number;
     counts: Record<string, number>;
     error_count: number;
     warning_count: number;

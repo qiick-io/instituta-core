@@ -126,6 +126,10 @@ it('returns 404 for a cross-tenant get instead of leaking existence', function (
 
     $this->getJson('/api/v1/items/'.$foreign->id, restAuth($seed))
         ->assertNotFound();
+
+    StructuredTable::factory()->for($foreign)->create(['table_key' => 'tokens']);
+    $this->getJson('/api/v1/items/'.$foreign->id.'/tables/tokens?cursor=opaque-invalid', restAuth($seed))
+        ->assertNotFound();
 });
 
 it('honours an active freeze by serving only pinned commits', function (): void {
@@ -329,6 +333,7 @@ it('returns outline get table resolve and neighbours for in-perimeter items', fu
     expect(array_column([...$first->json('rows'), ...$second->json('rows')], 'value'))->toEqualCanonicalizing(range(0, 50))
         ->and($first->headers->get('Link'))->toContain('rel="next"');
     $this->getJson($url.'?cursor='.$item->id, restAuth($seed))->assertUnprocessable();
+    $this->getJson($url.'?cursor=opaque-invalid', restAuth($seed))->assertUnprocessable()->assertJsonPath('error', 'validation_failed');
 });
 
 it('requires scope on list and search', function (): void {

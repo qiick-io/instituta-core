@@ -13,6 +13,7 @@ use App\Models\StructuredTable;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Pagination\CursorPaginator;
+use Illuminate\Support\Str;
 
 /**
  * Structured tables (tokens, registries) inside the session perimeter.
@@ -108,15 +109,24 @@ final class BrainTablesService
     public function contractRows(StructuredTable $table, ?array $filter, ?string $cursor): array
     {
         $query = $table->rows()->orderBy('position')->orderBy('id');
+        // shortcut: the revision comes from input capped by AssetReader::MAX_BYTES (20 MiB),
+        // NativeProposalIntakeService::MAX_BODY_BYTES or ProposeNativeBatchAction::MAX_BODY_BYTES.
+        // Query historical rows directly once they move out of the revision blob.
         $storedRows = $table->relationLoaded('rows') ? $table->rows : null;
-        $total = $filter === null || $filter === [] ? ($storedRows?->count() ?? $query->count()) : null;
-        $anchor = $cursor === null ? null : ($storedRows !== null
-            ? $storedRows->firstWhere('id', $cursor)
-            : $table->rows()->whereKey($cursor)->first(['id', 'position']));
-        if ($cursor !== null && $anchor === null) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'The table cursor is invalid. Start the list again.');
+        $anchor = null;
+        if ($cursor !== null) {
+            if (Str::isUuid($cursor)) {
+                $anchor = $storedRows !== null
+                    ? $storedRows->firstWhere('id', $cursor)
+                    : $table->rows()->whereKey($cursor)->first(['id', 'position']);
+            }
+
+            if ($anchor === null) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'The table cursor is invalid. Start the list again.');
+            }
         }
 
+        $total = $filter === null || $filter === [] ? ($storedRows?->count() ?? $query->count()) : null;
         $candidates = $storedRows?->sortBy(['position', 'id'])->lazy() ?? $this->liveTableRows($query, $anchor);
         $rows = [];
         $lastId = null;

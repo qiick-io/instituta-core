@@ -331,7 +331,7 @@ final readonly class McpAdminReadService
                 ], $report['issues']),
                 'instance' => $this->permissions->isOwnerSuperAdmin($actor->person) ? $this->instanceStatus() : null,
             ],
-            'next_cursor' => $report['issues_total'] > $offset + $limit
+            'next_cursor' => $offset + $limit < $report['error_count'] + $report['warning_count']
                 ? Crypt::encryptString(json_encode(['health', $actor->key->id, $offset + $limit], JSON_THROW_ON_ERROR))
                 : null,
         ];

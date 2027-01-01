@@ -511,11 +511,12 @@ it('accepts 100 lesson choices and refuses a list of 101', function (): void {
     }
     $person = ($this->person)(RoleEnum::Owner);
     $review = ($this->key)($person, $person->principals()->sole(), RoleEnum::Owner, ['brain:read', 'brain-review:write']);
-    $decisions = Proposal::query()->pluck('id')->map(static fn (string $id): array => ['proposal_id' => $id, 'decision' => 'approve'])->all();
+    $decisions = Proposal::query()->orderBy('id')->pluck('id')->map(static fn (string $id): array => ['proposal_id' => $id, 'decision' => 'approve'])->all();
 
     $tooMany = ($this->tool)($review, 'instituta_review_prepare', ['decisions' => $decisions]);
     expect($tooMany['content'][0]['text'])->toStartWith('[validation_failed]');
-    $prepared = ($this->tool)($review, 'instituta_review_prepare', ['decisions' => array_slice($decisions, 0, 100)])['structuredContent'];
+    $response = ($this->tool)($review, 'instituta_review_prepare', ['decisions' => array_slice($decisions, 0, 100)]);
+    $prepared = $response['structuredContent'] ?? throw new RuntimeException($response['content'][0]['text'] ?? 'No structured review response.');
     expect($prepared['refused'])->toBe([])
         ->and($prepared['entries'])->toHaveCount(100)
         ->and(ReviewDecisionEntry::query()->where('review_decision_set_id', $prepared['decision_set_id'])->count())->toBe(100)

@@ -41,7 +41,7 @@ final class BrainHealthService
     public const string CODE_REVIEW_OVERDUE = 'review_overdue';
 
     /**
-     * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, counts: array<string, int>, error_count: int, warning_count: int, skipped_file_count: int|null, issues_shown: int, issues_total: int}
+     * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, counts: array<string, int>, error_count: int, warning_count: int, skipped_file_count: int|null, issues_shown?: int, issues_total?: int}
      */
     public function check(PerimeterData $perimeter, int $limit = self::ISSUE_LIMIT, int $offset = 0): array
     {
@@ -74,8 +74,7 @@ final class BrainHealthService
             'error_count' => $severities['error'],
             'warning_count' => $severities['warning'],
             'skipped_file_count' => $canReadReports ? $skipped : null,
-            'issues_shown' => count($issues),
-            'issues_total' => $total,
+            ...($canReadReports ? ['issues_shown' => count($issues), 'issues_total' => $total] : []),
         ];
     }
 

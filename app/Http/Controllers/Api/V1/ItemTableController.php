@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Http\Controllers\Api\V1\Concerns\ResolvesInstitutaApiContextTrait;
 use App\Http\Controllers\Controller;
@@ -39,6 +40,10 @@ final class ItemTableController extends Controller
                 $validated['cursor'] ?? null,
             );
         } catch (ContractException $exception) {
+            if ($exception->errorCode !== ContractErrorCodeEnum::ValidationFailed) {
+                throw $exception;
+            }
+
             return (new ApiMessageResource(['message' => $exception->getMessage(), 'error' => $exception->errorCode->value]))
                 ->response()
                 ->setStatusCode(422);

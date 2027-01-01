@@ -680,6 +680,8 @@ it('searches and continues invitation product choices within the organisation', 
     $company = Company::factory()->create(['organisation_id' => $organisationId]);
     $products = Product::factory()->for($company)->count(27)->create(['name' => 'Invitation match']);
     Product::factory()->for($company)->create(['name' => 'Other choice']);
+    $literal = Product::factory()->for($company)->create(['name' => 'Match 100%_']);
+    Product::factory()->for($company)->create(['name' => 'Match 100 percent']);
     Product::factory()->create(['name' => 'Invitation match']);
     $url = route('invitations.index', ['options' => 'product', 'search' => 'Invitation match']);
 
@@ -688,4 +690,7 @@ it('searches and continues invitation product choices within the organisation', 
 
     expect(array_column([...$first->json('data'), ...$second->json('data')], 'id'))->toEqualCanonicalizing($products->modelKeys())
         ->and($second->json('next_cursor'))->toBeNull();
+
+    $this->getJson(route('invitations.index', ['options' => 'product', 'search' => '%_']))
+        ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $literal->id);
 });

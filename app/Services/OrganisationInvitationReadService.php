@@ -32,7 +32,9 @@ final class OrganisationInvitationReadService
             ? Product::query()->whereIn('company_id', $companies->select('id'))
             : $companies;
 
-        return $query->when($search !== '', fn (Builder $choices) => $choices->whereLike('name', '%'.$search.'%'))
+        $pattern = '%'.strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+
+        return $query->when($search !== '', fn (Builder $choices) => $choices->whereRaw("lower(name) like lower(?) escape '!'", [$pattern]))
             ->orderBy('name')->orderBy('id')->cursorPaginate(self::PAGE_SIZE, ['id', 'name'])->withQueryString();
     }
 }
