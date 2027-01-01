@@ -252,6 +252,8 @@ it('erases client A content and keys without touching client B or own company', 
     $keyA->refresh();
     $keyB->refresh();
     expect($keyA->revoked_at)->not->toBeNull()
+        ->and($keyA->revoked_by)->toBe($user->id)
+        ->and($keyA->revocation_reason)->toBe('admin')
         ->and($keyB->revoked_at)->toBeNull();
 
     $agent->refresh();

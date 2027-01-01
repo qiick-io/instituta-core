@@ -23,13 +23,13 @@ use Qiick\Access\Principals\Principal as AccessPrincipal;
 final class PrincipalLifecycleService
 {
     /** Revoke keys across the account's organisations while the activation transaction holds the credential mutex. */
-    public function revokeApiKeysForUser(User $user): void
+    public function revokeApiKeysForUser(User $user, ?User $actor = null): void
     {
         $principalIds = array_values($user->principals()->where('type', Principal::HUMAN_TYPE)->get(['id'])
             ->map(static fn (Principal $principal): string => $principal->id)->all());
 
         if ($principalIds !== []) {
-            app(ForgetIdempotencyKeysAction::class)->forPrincipals($principalIds, isAccountDeactivation: true);
+            app(ForgetIdempotencyKeysAction::class)->forPrincipals($principalIds, isAccountDeactivation: true, actor: $actor);
         }
     }
 

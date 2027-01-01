@@ -135,12 +135,12 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
 
     public function revoke(string $grantId, ?string $actorIdentifier, RevocationReasonEnum $reason): bool
     {
-        return $this->revokeMatching($this->credentials()->whereKey($grantId), $reason) === 1;
+        return $this->revokeMatching($this->credentials()->whereKey($grantId), $reason, actorIdentifier: $actorIdentifier) === 1;
     }
 
     public function revokeAllForClient(string $clientId, ?string $actorIdentifier, RevocationReasonEnum $reason): void
     {
-        $this->revokeMatching($this->credentials()->where('oauth_client_id', $clientId), $reason);
+        $this->revokeMatching($this->credentials()->where('oauth_client_id', $clientId), $reason, actorIdentifier: $actorIdentifier);
     }
 
     public function purgeRevokedBefore(DateTimeImmutable $cutoff): int
@@ -309,9 +309,9 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
      * @param  ApiKey|null  $successor  The grant that takes over the open proposals of the ones it replaces.
      * @return int how many credentials this call moved from active to revoked
      */
-    private function revokeMatching(Builder $credentials, RevocationReasonEnum $reason, ?ApiKey $successor = null): int
+    private function revokeMatching(Builder $credentials, RevocationReasonEnum $reason, ?ApiKey $successor = null, ?string $actorIdentifier = null): int
     {
-        return DB::transaction(function () use ($credentials, $reason, $successor): int {
+        return DB::transaction(function () use ($credentials, $reason, $successor, $actorIdentifier): int {
             /** @var list<string> $ids */
             $ids = array_values($credentials->pluck('id')->all());
             $active = app(CredentialLockService::class)->lock([], $ids)['keys']->whereNull('revoked_at')->modelKeys();
@@ -326,7 +326,7 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
             }
 
             return $this->credentials()->whereKey($active)->whereNull('revoked_at')->update([
-                'revoked_at' => now(), 'oauth_revocation_reason' => $reason->value,
+                'revoked_at' => now(), 'oauth_revocation_reason' => $reason->value, 'revoked_by' => $actorIdentifier,
                 ...($successor === null ? [] : ['replaced_by_api_key_id' => $successor->id]),
             ]);
         });

@@ -53,11 +53,14 @@ class UpdateUserAction
         ?string $organisationId = null,
         ?array $managedGroupIds = null,
     ): User {
+        $authenticatedUser = Auth::user();
+        $actor = $authenticatedUser instanceof User ? $authenticatedUser : null;
+
         // The OAuth sweep takes its client locks outside the activation transaction.
         $isOAuthCleanupComplete = ! $isActive || $user->is_active || ! $this->oauthGrants->hasActiveForUser($user)
             || $this->revokeOAuth->executeForInactiveAccount($user);
 
-        return $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user, $firstName, $lastName, $username, $email, $password, $roles, $isActive, $groupIds, $organisationId, $managedGroupIds, $isOAuthCleanupComplete): User {
+        return $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user, $firstName, $lastName, $username, $email, $password, $roles, $isActive, $groupIds, $organisationId, $managedGroupIds, $isOAuthCleanupComplete, $actor): User {
             $user->forceFill([
                 'first_name' => $firstName,
                 'last_name' => $lastName,
@@ -84,10 +87,9 @@ class UpdateUserAction
                 }
 
                 // Reactivation also catches keys left by accounts deactivated before revocation was added.
-                $this->principals->revokeApiKeysForUser($user);
+                $this->principals->revokeApiKeysForUser($user, $actor);
             } elseif ($password !== null) {
-                $actor = Auth::user();
-                app(ForgetIdempotencyKeysAction::class)->forAccountRecovery($user, $actor instanceof User ? $actor : $user);
+                app(ForgetIdempotencyKeysAction::class)->forAccountRecovery($user, $actor ?? $user);
             }
 
             if ($password !== null || (! $isActive && $isActivationChanged)) {
