@@ -40,6 +40,12 @@ return [
 
     'files_disk' => env('INSTITUTA_FILES_DISK', 'local'),
 
+    // Offline recall comparison. The runner supplies phrases for exact approved revisions.
+    'lesson_trigger_experiment' => [
+        'enabled' => false,
+        'phrases_by_revision' => [],
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Source webhooks

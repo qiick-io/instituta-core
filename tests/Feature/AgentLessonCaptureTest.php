@@ -60,6 +60,7 @@ use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
 use Tests\Support\SemanticLessonEvalService;
+use Tests\Support\TriggerPhraseLessonEvalService;
 
 beforeEach(function (): void {
     config(['instituta.mcp.enabled' => true]);
@@ -600,8 +601,10 @@ it('quarantines the enabled lesson state found in a restored backup before reope
 it('measures lesson recall precision and recall on labelled tasks without activity hints', function (): void {
     $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-recall.yaml');
     $lessonIds = [];
+    $approved = [];
     foreach ($dataset['lessons'] as $label => $fields) {
-        $lessonIds[$label] = approveLessonForRecall($fields)->id;
+        $approved[$label] = approveLessonForRecall($fields);
+        $lessonIds[$label] = $approved[$label]->id;
         // The eval needs more lessons than one connection may draft in a day.
         DB::table('proposals')->update(['created_at' => now()->subDays(2)]);
         // Each approval has a confirmation of its own, and those are limited per minute.
@@ -613,8 +616,12 @@ it('measures lesson recall precision and recall on labelled tasks without activi
     $falseControls = $controls = 0;
     $deviations = [];
     SemanticLessonEvalService::prepare();
+    TriggerPhraseLessonEvalService::prepare($approved, array_fill_keys(array_keys($approved), 'lesson-recall.yaml'));
     foreach ($dataset['tasks'] as $case) {
-        $pack = lessonContext(['q' => $case['task'], 'lesson_focus' => $case['focus'] ?? null])->assertJsonPath('result.isError', false)->json('result.structuredContent');
+        $pack = lessonContext([
+            'q' => TriggerPhraseLessonEvalService::query($case['task']),
+            'lesson_focus' => TriggerPhraseLessonEvalService::query($case['focus'] ?? null),
+        ])->assertJsonPath('result.isError', false)->json('result.structuredContent');
         $actual = array_column($pack['lessons'] ?? [], 'lesson_id');
         $expected = array_map(fn (string $label) => $lessonIds[$label], $case['expected']);
         if (! SemanticLessonEvalService::isReporting() && ! ($case['is_known_gap'] ?? false)) {

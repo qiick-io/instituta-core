@@ -1,0 +1,362 @@
+{
+  "lesson-recall-coding/embeddings": [
+    "embedding request times out",
+    "switch provider timeout",
+    "indexing request fails",
+    "timeout richiesta embedding",
+    "switcha provider timeout",
+    "richiesta indexing fallisce"
+  ],
+  "lesson-recall-coding/internal-classes": [
+    "import internal class from vendor",
+    "resolve dependency via contract",
+    "check contract declared API",
+    "importare classe interna dal fornitore",
+    "risolvere dipendenza tramite contratto",
+    "verificare API dichiarata dal contratto"
+  ],
+  "lesson-recall-coding/merge-conflicts": [
+    "controller action changed",
+    "route registration updated",
+    "feature assertion preserved",
+    "azione controller modificata",
+    "registrazione route aggiornata",
+    "assertion funzionale mantenuta"
+  ],
+  "lesson-recall-coding/migration": [
+    "migration after schema review",
+    "confirm connection worktree",
+    "apply migration database",
+    "migrazione dopo analisi schema",
+    "conferma connessione worktree",
+    "applica migrazione database"
+  ],
+  "lesson-recall-coding/phpstan-ci": [
+    "collection return type widened",
+    "public method return type",
+    "generic type compatibility",
+    "tipo di ritorno raccolta ampliato",
+    "tipo di ritorno metodo pubblico",
+    "compatibilità tipo generico"
+  ],
+  "lesson-recall-coding/registry-ci": [
+    "registry drift detected",
+    "frontend registry change",
+    "generated files mismatch",
+    "drift rilevato in registry",
+    "cambio registry frontend",
+    "mismatch file generato"
+  ],
+  "lesson-recall-coding/routine-ci": [
+    "fonts loaded before capture",
+    "snapshot compare ci",
+    "refresh gallery screenshots",
+    "fonti caricati prima",
+    "confronta schermate ci",
+    "aggiorna gallery screenshot"
+  ],
+  "lesson-recall-coding/static-cache": [
+    "cache mutation detected",
+    "static cache altered",
+    "test worker shares process",
+    "mutazione cache statica",
+    "cache statica modificata",
+    "worker condivide processo"
+  ],
+  "lesson-recall-coding/theme-tokens": [
+    "theme token update",
+    "subdued text check",
+    "menu contrast verify",
+    "aggiornamento token tema",
+    "controllo testo sottotono",
+    "verifica contrasto menu"
+  ],
+  "lesson-recall-paraphrases/changelog-fragment": [
+    "edit same changelog",
+    "unrelated patch work",
+    "user-facing fix",
+    "modifica stessa cronologia",
+    "lavoro patch indipendente",
+    "correzione visibile utente"
+  ],
+  "lesson-recall-paraphrases/ci-polling": [
+    "looping status poll",
+    "queued checks delay",
+    "wait for next event",
+    "controllo in anello",
+    "verifiche in coda",
+    "aspetta evento successivo"
+  ],
+  "lesson-recall-paraphrases/migration-target": [
+    "shared sqlite db",
+    "check db connection",
+    "migration blocked",
+    "db sqlite condiviso",
+    "verifica connessione",
+    "migrazione bloccata"
+  ],
+  "lesson-recall-paraphrases/packages-extraction": [
+    "corrupt cached download",
+    "archive integrity check",
+    "evict failed download",
+    "download corrotto in cache",
+    "verifica integrità archivio",
+    "elimina download fallito"
+  ],
+  "lesson-recall-research-italian/ci-polling": [
+    "looping status poll",
+    "queued checks delay",
+    "wait for next event",
+    "controllo in anello",
+    "verifiche in coda",
+    "aspetta evento successivo"
+  ],
+  "lesson-recall-research-italian/migration-target": [
+    "shared sqlite db",
+    "check db connection",
+    "migration blocked",
+    "db sqlite condiviso",
+    "verifica connessione",
+    "migrazione bloccata"
+  ],
+  "lesson-recall-research-paraphrase/export-audit": [
+    "download without trace",
+    "export leaves no log",
+    "audit log missing entry",
+    "download senza traccia",
+    "esportazione senza log",
+    "registrazione audit mancante"
+  ],
+  "lesson-recall-research-paraphrase/release-polling": [
+    "wait between result checks",
+    "limit github request rate",
+    "check build result delay",
+    "attesa tra verifiche",
+    "limitare il tasso di richieste",
+    "ritardo nel controllo build"
+  ],
+  "lesson-recall-review/ci-phpstan": [
+    "PHPStan fails on new method",
+    "return type missing in method",
+    "push triggers CI failure",
+    "PHPStan fallisce su metodo nuovo",
+    "tipo di ritorno mancante in metodo",
+    "push attiva fallimento CI"
+  ],
+  "lesson-recall-review/d3": [
+    "axis styling broken",
+    "target tick domain",
+    "d3 internal class",
+    "stilizzazione assi rovinata",
+    "targeta tick domain",
+    "classi interne d3"
+  ],
+  "lesson-recall-review/i18n-ci": [
+    "new string missing in de",
+    "new string missing in it",
+    "i18n lint fails without entries",
+    "nuova stringa mancante in de",
+    "nuova stringa mancante in it",
+    "controllo i18n fallisce senza inserimenti"
+  ],
+  "lesson-recall-review/import-case": [
+    "import react component case",
+    "file name case mismatch",
+    "react import case sensitive",
+    "import react componente caso",
+    "nome file caso diverso",
+    "importo react sensibile al caso"
+  ],
+  "lesson-recall-review/migration": [
+    "edit create_ migration",
+    "production data exists",
+    "additive migration only",
+    "modifica create_ migration",
+    "dati in produzione presenti",
+    "migrazione additiva solo"
+  ],
+  "lesson-recall-review/package-release": [
+    "changelog fragment collected",
+    "release tagged late",
+    "empty release notes",
+    "fragmento di changelog raccolto",
+    "etichetta posticipata",
+    "note di rilascio vuote"
+  ],
+  "lesson-recall-review/passkey": [
+    "passkey safari failed",
+    "webauthn port included",
+    "relying party id host",
+    "passkey safari fallito",
+    "webauthn porta inclusa",
+    "id parte di fiducia host"
+  ],
+  "lesson-recall-review/pint-ci": [
+    "Pint reformatted PHP file",
+    "file edited without formatter",
+    "formatter run before push",
+    "Pint ha formattato file PHP",
+    "file modificato senza formattatore",
+    "formattatore eseguito prima del push"
+  ],
+  "lesson-recall-review/queue": [
+    "job dispatched before commit",
+    "read missing row",
+    "transaction not committed",
+    "lavoro inviato prima del commit",
+    "legge riga mancante",
+    "transazione non commessa"
+  ],
+  "lesson-recall-reviewed-wording/archive-export": [
+    "archive export quota exceeded",
+    "multiple queue jobs running",
+    "partial archives blocking export",
+    "quota superata archivio",
+    "molteplici job in coda",
+    "archivi parziali bloccano esportazione"
+  ],
+  "lesson-recall-reviewed-wording/cartelle-temporanee": [
+    "temporary workspace used",
+    "preview generation phase",
+    "test folders removed",
+    "spazio di lavoro provvisorio",
+    "fase generazione anteprime",
+    "cartelle temporanee eliminate"
+  ],
+  "lesson-recall-reviewed-wording/physical-path": [
+    "alias mounted volume",
+    "shell checkout switch",
+    "pwd -P path resolve",
+    "alias volume montato",
+    "shell checkout cambio",
+    "pwd -P percorso risolto"
+  ],
+  "lesson-recall-reviewed-wording/temporary-directories": [
+    "sample attachment scratch",
+    "ingest pipeline exercise",
+    "temp dir cleanup finally",
+    "attacco campione spazio",
+    "esercizio pipeline ingest",
+    "eliminazione cartella temp finalmente"
+  ],
+  "lesson-recall/amendment": [
+    "amendment vs liability schedule",
+    "compare amendment to signed schedule",
+    "check liability alignment",
+    "ammissione vs scheda di responsabilità",
+    "confronta modifica con scheda firmata",
+    "verifica allineamento responsabilità"
+  ],
+  "lesson-recall/constants": [
+    "return private method value",
+    "constant value from private",
+    "private constant return",
+    "valore metodo privato",
+    "costante privata restituita",
+    "valore interno privato"
+  ],
+  "lesson-recall/drift": [
+    "wider column type needed",
+    "mysql column resize",
+    "live type comparison",
+    "tipo colonna più ampio",
+    "ridimensionamento colonna mysql",
+    "confronto tipo colonna in tempo reale"
+  ],
+  "lesson-recall/exit": [
+    "exit code only",
+    "console command output",
+    "fixed behaviour line",
+    "codice uscita solo",
+    "output comando console",
+    "riga comportamento fisso"
+  ],
+  "lesson-recall/handoff": [
+    "discount approval attached",
+    "renewal handoff ready",
+    "approval record linked",
+    "approvazione sconnessa",
+    "handoff rinnovato pronto",
+    "record di approvazione collegato"
+  ],
+  "lesson-recall/inactive": [
+    "SSO mode active test",
+    "regression fails without fix",
+    "mode-specific behaviour",
+    "modalità SSO attiva",
+    "test fallisce senza riparazione",
+    "comportamento specifico modalità"
+  ],
+  "lesson-recall/migration": [
+    "verify worktree sqlite db",
+    "check db before migrate",
+    "migrate sqlite worktree",
+    "verifica db worktree",
+    "controlla db prima migrare",
+    "migra db worktree sqlite"
+  ],
+  "lesson-recall/order-status-it": [
+    "order status check",
+    "confirm order result",
+    "check delivery status",
+    "verifica stato ordine",
+    "conferma esito ordine",
+    "controllo stato consegna"
+  ],
+  "lesson-recall/other-folder": [
+    "limit changed post-run",
+    "answer field altered",
+    "test assertion mismatch",
+    "limite modificato post-esecuzione",
+    "campo risposta modificato",
+    "mismatch atteso test"
+  ],
+  "lesson-recall/parity": [
+    "MCP alters page text",
+    "UI parity text updated",
+    "tool modifies rendered text",
+    "MCP modifica testo pagina",
+    "testo parità aggiornato",
+    "strumento altera testo renderizzato"
+  ],
+  "lesson-recall/redundant": [
+    "mutation gate dropped",
+    "early returns added",
+    "cleanup calls introduced",
+    "porta mutazione scesa",
+    "ritorni precoci aggiunti",
+    "chiamate pulizia introdotte"
+  ],
+  "lesson-recall/refund-de": [
+    "check refund with receipt",
+    "verify refund using receipt",
+    "confirm refund by receipt",
+    "verifica rimborso con fattura",
+    "controlla rimborso con documento",
+    "conferma rimborso mediante quittanza"
+  ],
+  "lesson-recall/refund-it": [
+    "refund request exceeds limit",
+    "check refund limit before reply",
+    "purchase over threshold requires review",
+    "richiesta rimborso supera limite",
+    "verificare limite rimborso prima di rispondere",
+    "acquisto oltre soglia richiede controllo"
+  ],
+  "lesson-recall/returns": [
+    "return eligible",
+    "check eligibility",
+    "help article status",
+    "ritorno ammesso",
+    "verifica ammissibilità",
+    "stato articolo aiuto"
+  ],
+  "lesson-recall/static": [
+    "modify library static property",
+    "restore original value",
+    "test runs in single process",
+    "modifica proprietà statica",
+    "ripristina valore originale",
+    "esecuzione in un processo"
+  ]
+}

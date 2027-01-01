@@ -233,6 +233,11 @@ final readonly class AgentLessonRecallService
         $threshold = $recall->focus === null ? self::MIN_TASK_COVERAGE : self::MIN_FOCUS_COVERAGE;
         $canMatchTakeaway = count($input) >= self::MIN_TAKEAWAY_MATCHED_TERMS;
         $semanticScores = $embedding === null || $floor === null ? [] : $this->embeddings->lessonScores($embedding, $reviewedHashes, $floor);
+        /** @var array<string, list<string>> $phrasesByRevision */
+        $phrasesByRevision = config('instituta.lesson_trigger_experiment.enabled') === true
+            ? config('instituta.lesson_trigger_experiment.phrases_by_revision', [])
+            : [];
+        $ignoredPhraseTerms = [...$ignored, ...$generic];
         $ranked = [];
         foreach ($triggers as ['lesson' => $lesson, 'item' => $item, 'terms' => $trigger, 'words' => $triggerWords]) {
             if ($this->isCoveredByRule($lesson->takeaway, $statements)) {
@@ -243,6 +248,13 @@ final readonly class AgentLessonRecallService
             $cosine = $semanticScores[$lesson->native_revision_id] ?? null;
             if ($cosine !== null) {
                 $ranked[$lesson->id] = ['lesson' => $lesson, 'item' => $item, 'score' => [$cosine, 0, 0.0, 0.0]];
+            }
+
+            if (isset($phrasesByRevision[$lesson->native_revision_id])) {
+                $phraseWeight = self::matchingPhraseWeight($phrasesByRevision[$lesson->native_revision_id], $input, $ignoredPhraseTerms, $weights);
+                if ($phraseWeight > 0) {
+                    $ranked[$lesson->id] = ['lesson' => $lesson, 'item' => $item, 'score' => [$phraseWeight, 0, 0.0, 0.0]];
+                }
             }
 
             $matched = array_intersect($trigger, $input);
@@ -337,6 +349,29 @@ final readonly class AgentLessonRecallService
     private static function termWeight(array $terms, array $weights): float
     {
         return array_sum(array_map(static fn (string $term): float => $weights[$term] ?? 1.0, $terms));
+    }
+
+    /**
+     * Match each phrase as a unit so terms from unrelated phrases cannot satisfy the same query.
+     *
+     * @param  list<string>  $phrases
+     * @param  array<int, string>  $input
+     * @param  array<int, string>  $ignored
+     * @param  array<string, float>  $weights
+     */
+    private static function matchingPhraseWeight(array $phrases, array $input, array $ignored, array $weights): float
+    {
+        $strongestWeight = 0.0;
+        foreach ($phrases as $phrase) {
+            $terms = array_diff(self::stems($phrase), $ignored);
+            if (count($terms) < self::MIN_MATCHED_TERMS || array_diff($terms, $input) !== []) {
+                continue;
+            }
+
+            $strongestWeight = max($strongestWeight, self::termWeight($terms, $weights));
+        }
+
+        return $strongestWeight;
     }
 
     /** A restricted view cannot use an empty match to infer that a hidden lesson exists. */

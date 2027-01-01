@@ -148,6 +148,17 @@ php evals/semantic-lesson-recall.php --floor 0.65
 
 The second command skips when the process environment has no `OPENAI_COMPATIBLE_API_KEY`. The example floor is a trial value. Compare several floors on the reviewed wording dataset, then verify the chosen value on the held-out paraphrases and the other recall datasets. Prefer a floor that improves recall without adding false controls. Use the same `text-embedding-3-small` model and 1536 dimensions in [deployment](../docs/deployment/database-sizing.md#semantic-lesson-recall-pilot).
 
+### Trigger phrases and query normalisation
+
+Run the seven labelled recall datasets and a separate 16-task holdout through the local MCP kernel in memory. The runner compares lexical recall, lesson-side trigger phrases, client-side query normalisation and their combination. Both input sets are frozen fixtures and replay needs no model or network. Progress goes to standard error and per-dataset metrics go to standard output as JSON Lines.
+
+```bash
+php evals/llm-trigger-phrases.php
+php evals/llm-trigger-phrases.php a+b
+```
+
+See the [study report](../docs/research/llm-trigger-phrases-2027-01-01.md) for the generation prompts, holdout and full comparison.
+
 ## Gap review
 
 The [gap dataset](datasets/gaps.yaml) covers support, sales, operations, writing and coding in English, Italian and German. `php artisan test tests/Feature/GapReviewToolsTest.php --filter='gap dataset'` sends it through the MCP tools in an in-memory database and checks these targets.

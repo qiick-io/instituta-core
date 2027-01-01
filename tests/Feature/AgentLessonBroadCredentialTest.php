@@ -44,6 +44,7 @@ use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
 use Tests\Support\SemanticLessonEvalService;
+use Tests\Support\TriggerPhraseLessonEvalService;
 
 /** One credential for an organisation or a client proposes lessons for each product it covers, and for no other. */
 beforeEach(function (): void {
@@ -465,11 +466,14 @@ it('recalls a matching short focus during a longer coding task within the lesson
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
 });
 
-it('evaluates coding recall across products and audiences', function (string $fixture, int $callCount, int $minimumRecall, ?string $lessonFixture = null): void {
+it('evaluates coding recall across products and audiences', function (string $fixture, int $callCount, int $minimumRecall, array $lessonFixtures = []): void {
     $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$fixture);
     $lessons = $dataset['lessons'];
-    if ($lessonFixture !== null) {
-        $lessons += Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$lessonFixture)['lessons'];
+    $sources = array_fill_keys(array_keys($lessons), $fixture);
+    foreach ($lessonFixtures as $lessonFixture) {
+        $sharedLessons = Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$lessonFixture)['lessons'];
+        $lessons += $sharedLessons;
+        $sources += array_fill_keys(array_keys($sharedLessons), $lessonFixture);
     }
     $products = ['instituta' => $this->alpha, 'app-ui' => $this->beta, 'qiick-packages' => $this->gamma];
     foreach ($products as $slug => $product) {
@@ -495,9 +499,11 @@ it('evaluates coding recall across products and audiences', function (string $fi
     $misses = [];
     $falsePositives = [];
     $unexpectedExtras = [];
+    $primingDeliveries = [];
     $positiveCount = 0;
     $falseControls = 0;
     SemanticLessonEvalService::prepare();
+    TriggerPhraseLessonEvalService::prepare($approved, $sources);
     $labels = array_flip(array_map(static fn (AgentLesson $lesson): string => $lesson->id, $approved));
     foreach ($dataset['calls'] as $label => $call) {
         $key = match ($call['key'] ?? (($call['is_limited'] ?? false) ? 'limited' : 'organisation')) {
@@ -506,12 +512,18 @@ it('evaluates coding recall across products and audiences', function (string $fi
             'product' => $productKey,
             'limited' => $limited,
         };
-        $task = ['q' => $call['task'], 'product_id' => $products[$call['product']]->id, 'activity_type' => $call['activity_type'] ?? 'coding', 'budget' => 8000];
-        $request = [...$task, 'lesson_focus' => $call['focus'] ?? null];
+        $query = TriggerPhraseLessonEvalService::query($call['task']);
+        $focus = TriggerPhraseLessonEvalService::query($call['focus'] ?? null);
+        $task = ['q' => $query, 'product_id' => $products[$call['product']]->id, 'activity_type' => $call['activity_type'] ?? 'coding', 'budget' => 8000];
+        $request = [...$task, 'lesson_focus' => $focus];
         if ($call['is_follow_up'] ?? false) {
-            $initial = broadContext($key, [...$task, 'q' => $call['initial_task'] ?? $call['task']]);
-            expect($initial['lessons'])->toBe([]);
-            $request = ['q' => ($call['is_focus_only'] ?? false) ? null : $call['task'], 'session' => $initial['session'], 'lesson_focus' => $call['focus'] ?? null, 'budget' => 8000];
+            $initial = broadContext($key, [...$task, 'q' => TriggerPhraseLessonEvalService::query($call['initial_task'] ?? $call['task'])]);
+            if (! TriggerPhraseLessonEvalService::isReporting()) {
+                expect($initial['lessons'])->toBe([]);
+            } elseif ($initial['lessons'] !== []) {
+                $primingDeliveries[$label] = array_map(static fn (string $id): string => $labels[$id], array_column($initial['lessons'], 'lesson_id'));
+            }
+            $request = ['q' => ($call['is_focus_only'] ?? false) ? null : $query, 'session' => $initial['session'], 'lesson_focus' => $focus, 'budget' => 8000];
         }
         $answer = broadContext($key, $request);
         if ($call['is_follow_up'] ?? false) {
@@ -548,6 +560,7 @@ it('evaluates coding recall across products and audiences', function (string $fi
             'recalled' => $recalled, 'expected_deliveries' => $positiveCount, 'false_controls' => $falseControls,
             'controls' => $callCount - $positiveCount, 'extra_deliveries' => array_sum(array_map(count(...), $falsePositives)),
             'misses' => $misses, 'extras_by_case' => $falsePositives,
+            ...($primingDeliveries === [] ? [] : ['priming_deliveries' => $primingDeliveries]),
         ]);
 
         return;
@@ -564,8 +577,38 @@ it('evaluates coding recall across products and audiences', function (string $fi
     'original' => ['lesson-recall-coding.yaml', 31, 21],
     'independent review' => ['lesson-recall-review.yaml', 42, 28],
     'reviewed wording' => ['lesson-recall-reviewed-wording.yaml', 17, 6],
-    'held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 27, 7, 'lesson-recall-reviewed-wording.yaml'],
+    'held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 27, 7, ['lesson-recall-reviewed-wording.yaml']],
+    ...(TriggerPhraseLessonEvalService::isReporting() ? [
+        'additional Italian tasks' => ['lesson-recall-research-italian.yaml', 16, 0, ['lesson-recall-reviewed-wording.yaml']],
+        'additional English paraphrases' => ['lesson-recall-research-paraphrase.yaml', 16, 0, ['lesson-recall-reviewed-wording.yaml']],
+        'trigger phrase holdout' => ['lesson-recall-trigger-holdout.yaml', 16, 0, [
+            'lesson-recall-coding.yaml', 'lesson-recall-reviewed-wording.yaml', 'lesson-recall-paraphrases.yaml',
+        ]],
+    ] : []),
 ]);
+
+it('matches only complete trigger phrases in the active query for an approved revision', function (): void {
+    $lesson = broadPublished($this->alpha, [
+        'situation' => 'Scheduled invoice dispatch stalled.',
+        'takeaway' => 'Inspect the billing queue for jobs stuck before publication.',
+    ]);
+    $request = ['product_id' => $this->alpha->id, 'activity_type' => 'coding', 'q' => 'Riprova consegna fatture'];
+    config(['instituta.lesson_trigger_experiment.phrases_by_revision' => [
+        $lesson->native_revision_id => ['consegna fatture', 'ripristino notifiche'],
+    ]]);
+
+    expect(broadContext($this->wide, $request)['lessons'])->toBe([]);
+
+    config(['instituta.lesson_trigger_experiment.enabled' => true]);
+    expect(array_column(broadContext($this->wide, $request)['lessons'], 'lesson_id'))->toBe([$lesson->id])
+        ->and(broadContext($this->wide, [...$request, 'q' => 'consegna notifiche'])['lessons'])->toBe([])
+        ->and(broadContext($this->wide, [...$request, 'lesson_focus' => 'ripristino backup'])['lessons'])->toBe([]);
+
+    config(['instituta.lesson_trigger_experiment.phrases_by_revision' => [
+        $lesson->id => ['consegna fatture'],
+    ]]);
+    expect(broadContext($this->wide, $request)['lessons'])->toBe([]);
+});
 
 it('reuses one context embedding and ranks only eligible reviewed lesson payloads above the absolute floor', function (): void {
     $lesson = broadPublished($this->alpha, [
