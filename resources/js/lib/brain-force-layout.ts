@@ -17,6 +17,8 @@ export type BrainGraphNodeInput = {
     area: string;
     status: string;
     degree: number;
+    /** Area overview nodes stand for this many items. */
+    areaCount?: number;
     /** Open proposals on the item (#287). */
     open_proposals: number;
     /** Open gap reports that name the item; owners only (#287). */
