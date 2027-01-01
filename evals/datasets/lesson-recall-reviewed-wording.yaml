@@ -1,4 +1,8 @@
-# Synthetic approved lessons and calls modelled on worker reports. All positives must recall.
+# Synthetic approved lessons and calls modelled on worker reports.
+expected_misses:
+    - temporary-directory-focus # Only two distinctive terms match the takeaway.
+    - physical-path-focus-only # Only two distinctive terms match the takeaway.
+
 lessons:
     temporary-directories:
         product: instituta

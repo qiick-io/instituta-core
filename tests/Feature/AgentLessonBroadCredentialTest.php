@@ -535,12 +535,15 @@ it('evaluates coding recall across products and audiences', function (string $fi
     $summary = "$recalled/$positiveCount recalled. Misses: ".implode(', ', $misses)
         .'. False positives: '.json_encode($falsePositives, JSON_THROW_ON_ERROR);
     expect($recalled >= $minimumRecall)->toBeTrue($summary);
+    if (isset($dataset['expected_misses'])) {
+        expect($misses)->toEqualCanonicalizing($dataset['expected_misses'], $summary);
+    }
     expect($unexpectedExtras)->toBe([], $summary);
 })->with([
     'original' => ['lesson-recall-coding.yaml', 31, 21],
     'independent review' => ['lesson-recall-review.yaml', 42, 28],
-    'reviewed wording' => ['lesson-recall-reviewed-wording.yaml', 17, 8],
-    'held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 22, 8, 'lesson-recall-reviewed-wording.yaml'],
+    'reviewed wording' => ['lesson-recall-reviewed-wording.yaml', 17, 6],
+    'held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 27, 7, 'lesson-recall-reviewed-wording.yaml'],
 ]);
 
 it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {

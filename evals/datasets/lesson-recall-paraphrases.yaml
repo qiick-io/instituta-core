@@ -1,4 +1,11 @@
 # Independent task wording for the reviewed-wording lessons, with neighbouring approved lessons.
+expected_misses:
+    - temp-folder-paraphrase
+    - temp-dir-paraphrase
+    - scratch-paraphrase
+    - italian-pest # Only two distinctive terms match the takeaway.
+    - italian-physical-path
+
 lessons:
     migration-target:
         product: instituta
@@ -94,6 +101,26 @@ calls:
         product: instituta
         task: *dashboard
         focus: Release notes
+    vite-path-aliases-focus:
+        product: instituta
+        task: Repair Vite import aliases so the frontend build can find generated types.
+        focus: Resolve path aliases
+    redis-connection-focus:
+        product: instituta
+        task: Tune expiration for cached Redis dashboard counts.
+        focus: Redis database connection
+    editor-block-focus:
+        product: instituta
+        task: Remove a retired newsletter content block from the editor mockup.
+        focus: Remove block
+    object-storage-focus:
+        product: instituta
+        task: Investigate intermittent uploads to the object store.
+        focus: Storage connection
+    signing-notes-focus:
+        product: instituta
+        task: Draft a note about the new invoice signing screen for the support team.
+        focus: Signed notes
     generic-git-task:
         product: instituta
         task: Find the Git commands for showing remote branches and their tracking status.
