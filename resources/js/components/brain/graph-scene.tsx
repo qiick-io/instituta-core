@@ -92,7 +92,7 @@ export function GraphScene({
         () => (search === '' ? null : matchingNodeIds(nodes, [], search)),
         [nodes, search],
     );
-    const layout = useBrainLayout(
+    const { layout, hasSettled } = useBrainLayout(
         nodes,
         edges,
         isGrouped && !isOverview,
@@ -274,6 +274,7 @@ export function GraphScene({
                 isProgressive={isProgressive}
                 isStreaming={isStreaming}
                 isOverview={isOverview}
+                hasSettled={hasSettled}
             />
             <GraphLegend
                 colourBy={isOverview ? 'area' : colourBy}

@@ -161,34 +161,42 @@ final class BrainGraphService
     }
 
     /**
-     * Sample outgoing cross-area links from one item batch. Both endpoints must be visible,
-     * and the overview sends only distinct area pairs, without item identifiers.
+     * Sample up to one item page, taking one visible item per area before starting the next
+     * round. Links in either direction can contribute up to EDGE_LIMIT distinct area pairs.
      *
      * @return list<array{from: string, to: string}>
      */
     public function overviewEdges(PerimeterData $perimeter): array
     {
         $visible = $this->visibleItems($perimeter);
-        $sampleIds = (clone $visible)->orderBy('items.id')->limit(self::NODE_PAGE_SIZE)->pluck('items.id');
+        $ranked = (clone $visible)->select('items.id')
+            ->selectRaw('row_number() over (partition by items.area order by items.id) as area_position');
+        $sampleIds = $visible->getQuery()->newQuery()->useWritePdo()
+            ->fromSub($ranked->toBase(), 'ranked_items')
+            ->orderBy('area_position')->orderBy('id')->limit(self::NODE_PAGE_SIZE)->pluck('id');
 
         if ($sampleIds->isEmpty()) {
             return [];
         }
 
-        return array_values(ItemLink::query()->useWritePdo()
+        $visibleIds = $visible->select('items.id');
+
+        return array_values(ItemLink::query()->useWritePdo()->toBase()
             ->join('items as from_items', 'from_items.id', '=', 'item_links.from_item_id')
             ->join('items as to_items', 'to_items.id', '=', 'item_links.to_item_id')
-            ->whereIn('item_links.from_item_id', $sampleIds)
-            ->whereIn('item_links.to_item_id', $visible->select('items.id'))
+            ->where(fn (QueryBuilder $incident) => $incident
+                ->whereIn('item_links.from_item_id', $sampleIds)
+                ->orWhereIn('item_links.to_item_id', $sampleIds))
+            ->whereIn('item_links.from_item_id', $visibleIds)
+            ->whereIn('item_links.to_item_id', $visibleIds)
             ->whereColumn('from_items.area', '<>', 'to_items.area')
-            ->orderBy('item_links.id')->limit(self::EDGE_LIMIT)->toBase()
-            ->get(['from_items.area as from_area', 'to_items.area as to_area'])
-            ->map(static function (\stdClass $link): array {
-                $areas = [(string) $link->from_area, (string) $link->to_area];
-                sort($areas, SORT_STRING);
-
-                return ['from' => 'area:'.$areas[0], 'to' => 'area:'.$areas[1]];
-            })->uniqueStrict()->all());
+            ->selectRaw('case when from_items.area < to_items.area then from_items.area else to_items.area end as first_area')
+            ->selectRaw('case when from_items.area < to_items.area then to_items.area else from_items.area end as second_area')
+            ->distinct()->orderBy('first_area')->orderBy('second_area')->limit(self::EDGE_LIMIT)
+            ->get()->map(static fn (\stdClass $link): array => [
+                'from' => 'area:'.(string) $link->first_area,
+                'to' => 'area:'.(string) $link->second_area,
+            ])->all());
     }
 
     /**

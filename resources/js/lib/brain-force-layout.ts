@@ -9,6 +9,7 @@ import {
     type SimulationLinkDatum,
     type SimulationNodeDatum,
 } from 'd3-force';
+import { isDenseGraph } from './brain-graph-render';
 
 export type BrainGraphNodeInput = {
     id: string;
@@ -49,10 +50,13 @@ type SimulatedNode = SimulationNodeDatum & {
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const ITEM_SPACING = 24;
+const DENSE_SETTLE_TICKS = 160;
 
 export type BrainLayoutOptions = {
     /** Pull each area to its own anchor on a ring, so the areas read as separate constellations. */
     groupByArea?: boolean;
+    /** The positions already on screen, in the same order as the input nodes. */
+    initialPositions?: Array<{ x: number; y: number }>;
 };
 
 /**
@@ -97,7 +101,7 @@ export function brainNodeRadius(degree: number): number {
     return 6 + Math.min(18, Math.sqrt(degree) * 4);
 }
 
-/** Stable, inexpensive positions while receiving batches, also used to settle large streams. */
+/** Stable, inexpensive starting positions while receiving batches. */
 export function layoutProgressiveBrainGraph(
     nodes: BrainGraphNodeInput[],
     areaCounts: Record<string, number> | null,
@@ -159,8 +163,12 @@ export function layoutBrainGraph(
             area: node.area,
             anchorX: anchor.x,
             anchorY: anchor.y,
-            x: anchor.x + Math.cos(angle) * (grouped ? 80 : 300),
-            y: anchor.y + Math.sin(angle) * (grouped ? 80 : 300),
+            x:
+                options.initialPositions?.[index]?.x ??
+                anchor.x + Math.cos(angle) * (grouped ? 80 : 300),
+            y:
+                options.initialPositions?.[index]?.y ??
+                anchor.y + Math.sin(angle) * (grouped ? 80 : 300),
         };
     });
     const areaById = new Map(nodes.map((node) => [node.id, node.area]));
@@ -211,9 +219,19 @@ export function layoutBrainGraph(
         .force('center', grouped ? null : forceCenter(0, 0))
         .stop();
 
-    const ticks = Math.ceil(
-        Math.log(simulation.alphaMin()) / Math.log(1 - simulation.alphaDecay()),
-    );
+    const isDense = isDenseGraph(nodes.length, edges.length);
+    if (isDense) {
+        simulation.alphaDecay(
+            1 - simulation.alphaMin() ** (1 / DENSE_SETTLE_TICKS),
+        );
+    }
+
+    const ticks = isDense
+        ? DENSE_SETTLE_TICKS
+        : Math.ceil(
+              Math.log(simulation.alphaMin()) /
+                  Math.log(1 - simulation.alphaDecay()),
+          );
 
     for (let tick = 0; tick < ticks; tick++) {
         simulation.tick();

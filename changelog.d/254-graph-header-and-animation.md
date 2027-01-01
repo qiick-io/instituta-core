@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Brain graph.** Loading and progress sit in the page header. Nodes drift and pulses travel along visible links, with fewer background links drawn at wide zoom on large graphs.
+- **Brain graph.** Loading and progress sit in the page header. The overview samples links across areas. Linked items settle together after loading, with clearer connections at wide zoom. Drift and pulses pause while you zoom or drag.

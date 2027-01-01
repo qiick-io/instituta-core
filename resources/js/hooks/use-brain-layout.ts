@@ -6,7 +6,6 @@ import {
     layoutProgressiveBrainGraph,
     type PlacedBrainNode,
 } from '@/lib/brain-force-layout';
-import { isDenseGraph } from '@/lib/brain-graph-render';
 
 type Layouts = {
     nodes: BrainGraphNodeInput[] | null;
@@ -16,11 +15,8 @@ type Layouts = {
 
 /**
  * The brain laid out for the graph (#282), computed in a Web Worker so a big brain does not
- * freeze the page; where workers are not available it runs on the main thread. Both layouts are
- * kept once computed. While the constellations layout is on its way the free one stays on screen,
- * so the canvas can glide from one to the other. Streaming uses a stable spiral so a force
- * simulation never queues behind each response. Dense streams keep that layout when complete
- * so a worker layout cannot snap every displayed item to a new location.
+ * freeze the page; where workers are not available it runs on the main thread. Streaming
+ * uses a stable spiral, then the worker starts from those positions once the stream stops.
  */
 export function useBrainLayout(
     nodes: BrainGraphNodeInput[],
@@ -29,7 +25,7 @@ export function useBrainLayout(
     isProgressive: boolean,
     isStreaming: boolean,
     areaCounts: Record<string, number>,
-): PlacedBrainNode[] | null {
+) {
     const [layouts, setLayouts] = useState<Layouts>({
         nodes: null,
         free: null,
@@ -43,27 +39,29 @@ export function useBrainLayout(
         layouts.nodes === nodes
             ? layouts
             : { nodes, free: null, grouped: null };
-    const wanted: 'free' | 'grouped' | null =
-        current.free === null
-            ? 'free'
-            : grouped && current.grouped === null
-              ? 'grouped'
-              : null;
-
-    const shouldKeepProgressiveLayout =
-        isProgressive && isDenseGraph(nodes.length, edges.length);
+    const requested = grouped ? 'grouped' : 'free';
+    const settled = current[requested];
+    const wanted = settled === null ? requested : null;
+    const progressive = useMemo(
+        () =>
+            isProgressive
+                ? layoutProgressiveBrainGraph(
+                      nodes,
+                      grouped ? areaCounts : null,
+                  )
+                : null,
+        [nodes, isProgressive, grouped, areaCounts],
+    );
 
     useEffect(() => {
-        if (
-            isStreaming ||
-            shouldKeepProgressiveLayout ||
-            wanted === null ||
-            nodes.length === 0
-        ) {
+        if (isStreaming || wanted === null || nodes.length === 0) {
             return;
         }
 
-        const options = { groupByArea: wanted === 'grouped' };
+        const options = {
+            groupByArea: wanted === 'grouped',
+            initialPositions: progressive?.map(({ x, y }) => ({ x, y })),
+        };
         const store = (placed: PlacedBrainNode[]): void =>
             setLayouts((previous) => {
                 const base =
@@ -104,7 +102,7 @@ export function useBrainLayout(
             worker.removeEventListener('message', onMessage);
             worker.removeEventListener('error', onError);
         };
-    }, [wanted, nodes, edges, isStreaming, shouldKeepProgressiveLayout]);
+    }, [wanted, nodes, edges, isStreaming, progressive]);
 
     useEffect(
         () => () => {
@@ -114,27 +112,11 @@ export function useBrainLayout(
         [],
     );
 
-    const progressive = useMemo(
-        () =>
-            isProgressive
-                ? layoutProgressiveBrainGraph(
-                      nodes,
-                      grouped ? areaCounts : null,
-                  )
-                : null,
-        [nodes, isProgressive, grouped, areaCounts],
-    );
-
-    if (nodes.length === 0) {
-        return [];
-    }
-
-    if (shouldKeepProgressiveLayout) {
-        return progressive;
-    }
-
-    return (
-        (grouped ? (current.grouped ?? current.free) : current.free) ??
-        progressive
-    );
+    return {
+        layout:
+            nodes.length === 0
+                ? []
+                : (settled ?? current.free ?? current.grouped ?? progressive),
+        hasSettled: settled !== null,
+    };
 }
