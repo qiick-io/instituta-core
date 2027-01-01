@@ -32,6 +32,16 @@ Each resolved entry keeps its origin. A product's parent layers are its own comp
 
 Turn inheritance **off** to isolate the product's own perimeter from its parents. Group membership is always explicit.
 
+## Explore the graph
+
+Open **Graph** for an overview of the areas you can read. Each area node shows its item count. Click an area to see its items, or use the arrow keys to select it and press Enter. Search by title or stable key, narrow the graph with the Area filter, or select a product in the scope switcher. A link to an individual item opens its neighbourhood.
+
+Choose **Load the whole brain** to show the rest of the items available in your current scope. The graph adds each batch as it arrives and shows its progress. **Stop** keeps the batches already loaded, and **Continue loading** picks up where you stopped. Leaving the graph cancels loading.
+
+Each background request reads up to 200 items and 1,000 distinct links, including links to items in earlier batches. The graph indicates when a batch's link cap leaves out connections. All requests use your current access and review permissions.
+
+The canvas pauses decorative motion while loading and on graphs with more than 600 items or 2,000 links. On dense graphs, zoom in to see ordinary links, or select an item to see its connections at any zoom.
+
 ## Rule and decision scope
 
 A rule or decision without a product selector is a fleet default. It applies to every product that can read it within the existing perimeter. Put organisation-wide policy in an organisation source. A company source keeps its own access limits and sharing settings.

@@ -247,7 +247,7 @@ it('runs indexed listing conformance against the two-organisation agency', funct
 
     $adapters = [
         'web-explorer' => fn (): array => ['count' => $web(route('explorer.index'))['total']],
-        'web-graph' => fn (): array => ['items' => array_column($web(route('graph'))['nodes'], 'id')],
+        'web-graph' => fn (): array => ['items' => array_column($this->getJson(route('graph.batch', ['scope' => $seed['orgA']->id]))->assertOk()->json('nodes'), 'id')],
         'web-dashboard' => fn (): array => ['count' => $web(route('dashboard'))['contentStats']['items_count']],
         'web-sources' => fn (): array => ['sources' => array_column($web(route('repositories.index'))['sources'], 'id')],
         'web-tables' => fn (): array => ['tables' => array_column($web(route('tables.index'))['tables'], 'id')],
@@ -558,8 +558,11 @@ it('keeps the graph UI inside the session perimeter', function (): void {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('brain/graph')
-            ->where('nodes', fn ($nodes): bool => collect($nodes)->pluck('id')->contains($seed['itemA']->id)
-                && ! collect($nodes)->pluck('id')->contains($seed['itemB']->id)));
+            ->where('areaCounts', fn ($counts): bool => $counts->sum() === 1));
+
+    $this->getJson(route('graph.batch', ['scope' => $seed['orgB']->id]))->assertConflict();
+    $this->getJson(route('graph.batch', ['scope' => $seed['orgA']->id]))
+        ->assertOk()->assertJsonCount(1, 'nodes')->assertJsonPath('nodes.0.id', $seed['itemA']->id);
 });
 
 it('keeps proposals UI inside the organisation perimeter', function (): void {

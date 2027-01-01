@@ -9,6 +9,7 @@ use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Models\Company;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemChange;
@@ -16,10 +17,12 @@ use App\Models\ItemLink;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainGraphService;
+use App\Services\SessionPerimeterService;
 use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -97,14 +100,14 @@ it('renders a complete small graph with each link once and its link counts', fun
             ->component('brain/graph')
             ->where('hasPerimeter', true)
             ->where('focus', $seed['item']->stable_key)
-            ->has('nodes', 2)
-            ->has('edges', 1)
-            ->where('hasTruncatedNodes', false)
-            ->where('hasTruncatedEdges', false)
-            ->where('nodes', fn ($nodes): bool => collect($nodes)->every(fn (array $node): bool => $node['degree'] === 1)));
+            ->has('batch.nodes', 2)
+            ->has('batch.edges', 1)
+            ->where('batch.nextCursor', null)
+            ->where('batch.hasTruncatedEdges', false)
+            ->where('batch.nodes', fn ($nodes): bool => collect($nodes)->every(fn (array $node): bool => $node['degree'] === 1)));
 });
 
-it('pages visible nodes, keeps focus reachable and applies search before the cap', function (): void {
+it('shows area counts and streams visible nodes with links across batches', function (): void {
     $seed = graphUiSeed();
     $last = Item::factory()->create([
         'id' => 'ffffffff-ffff-7fff-bfff-ffffffffffff',
@@ -131,31 +134,52 @@ it('pages visible nodes, keeps focus reachable and applies search before the cap
         'relation' => 'related',
     ]);
 
-    $this->actingAs($seed['user']);
-    $first = $this->get(route('graph'))->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->has('nodes', BrainGraphService::NODE_PAGE_SIZE)
-            ->where('hasTruncatedNodes', true)->where('pagination.previous', null));
-    $firstIds = array_column($first->inertiaProps('nodes'), 'id');
-    expect($firstIds)->not->toContain($last->id);
+    ItemLink::factory()->create([
+        'from_item_id' => $last->id,
+        'to_item_id' => $seed['item']->id,
+        'organisation_id' => $seed['org']->id,
+        'target' => $seed['item']->stable_key,
+        'relation' => 'related',
+    ]);
 
-    $second = $this->get((string) $first->inertiaProps('pagination.next'))->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->has('nodes', 2)
-            ->where('hasTruncatedNodes', true)->where('pagination.next', null));
-    $secondIds = array_column($second->inertiaProps('nodes'), 'id');
-    expect(array_intersect($firstIds, $secondIds))->toBe([])
-        ->and([...$firstIds, ...$secondIds])->toContain($last->id, $looseAsset->id);
+    $this->actingAs($seed['user']);
+    $this->get(route('graph', ['page' => 999]))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->has('batch.nodes', 0)
+            ->where('isOverview', true)->where('areaCounts.decisions', 1)
+            ->where('areaCounts', fn ($counts): bool => $counts->sum() === 202)->missing('pagination'));
+
+    $scope = ['scope' => $seed['org']->id];
+    DB::enableQueryLog();
+    $first = $this->getJson(route('graph.batch', $scope))->assertOk()
+        ->assertJsonCount(BrainGraphService::NODE_PAGE_SIZE, 'nodes');
+    $firstQueryCount = count(DB::getQueryLog());
+    DB::flushQueryLog();
+
+    $second = $this->getJson(route('graph.batch', [...$scope, 'after' => $first->json('nextCursor')]))->assertOk()
+        ->assertJsonCount(2, 'nodes')->assertJsonPath('nextCursor', null)
+        ->assertJsonFragment(['from' => $seed['item']->id, 'to' => $last->id]);
+    $secondQueryCount = count(DB::getQueryLog());
+    DB::disableQueryLog();
+
+    $firstIds = array_column($first->json('nodes'), 'id');
+    $secondIds = array_column($second->json('nodes'), 'id');
+    expect($firstIds)->not->toContain($last->id)
+        ->and(array_intersect($firstIds, $secondIds))->toBe([])
+        ->and($secondIds)->toContain($last->id, $looseAsset->id)
+        ->and($secondQueryCount)->toBeLessThanOrEqual($firstQueryCount);
 
     $this->get(route('graph', ['focus' => $last->stable_key, 'to' => $seed['item']->stable_key]))
         ->assertOk()->assertInertia(fn (Assert $page) => $page
-        ->where('nodes', fn ($nodes): bool => in_array($last->id, array_column($nodes->all(), 'id'), true)));
+        ->has('batch.nodes', 4)
+        ->where('batch.nodes', fn ($nodes): bool => in_array($last->id, array_column($nodes->all(), 'id'), true)));
 
     $this->get(route('graph', ['search' => '100%', 'area' => 'decisions']))
         ->assertOk()->assertInertia(fn (Assert $page) => $page
-        ->has('nodes', 1)->where('nodes.0.id', $last->id)->where('hasTruncatedNodes', false));
+        ->has('batch.nodes', 1)->where('batch.nodes.0.id', $last->id)->where('batch.nextCursor', null));
 
     ItemLink::query()->where('from_item_id', $looseAsset->id)->delete();
     $this->get(route('graph', ['search' => 'loose']))
-        ->assertOk()->assertInertia(fn (Assert $page) => $page->has('nodes', 0)->where('hasTruncatedNodes', false));
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->has('batch.nodes', 0)->where('batch.nextCursor', null));
 });
 
 it('caps distinct visible links and prioritises links to the focused item', function (): void {
@@ -184,15 +208,57 @@ it('caps distinct visible links and prioritises links to the focused item', func
     $response = $this->actingAs($seed['user'])
         ->get(route('graph', ['focus' => $seed['item']->stable_key]))
         ->assertOk()->assertInertia(fn (Assert $page) => $page
-        ->where('hasTruncatedNodes', false)->where('hasTruncatedEdges', true)
-        ->has('edges', BrainGraphService::EDGE_LIMIT));
-    $edges = collect($response->inertiaProps('edges'));
+        ->where('batch.nextCursor', null)->where('batch.hasTruncatedEdges', true)
+        ->has('batch.edges', BrainGraphService::EDGE_LIMIT));
+    $edges = collect($response->inertiaProps('batch.edges'));
     expect($edges->filter(fn (array $edge): bool => in_array($seed['item']->id, $edge, true)))->toHaveCount(47)
         ->and($edges->unique(fn (array $edge): string => implode(',', $edge)))->toHaveCount(BrainGraphService::EDGE_LIMIT);
+
+    $this->getJson(route('graph.batch', ['scope' => $seed['org']->id]))
+        ->assertOk()->assertJsonCount(BrainGraphService::EDGE_LIMIT, 'edges')
+        ->assertJsonPath('hasTruncatedEdges', true);
+});
+
+it('opens a bounded item view for the selected product', function (): void {
+    $seed = graphUiSeed();
+    $company = Company::factory()->create(['organisation_id' => $seed['org']->id]);
+    $product = Product::factory()->create(['company_id' => $company->id, 'inherits_from_parent' => false]);
+    $scope = ['organisation_id' => $seed['org']->id, 'company_id' => $company->id, 'product_id' => $product->id];
+    $source = Source::factory()->create([...$scope, 'scope_type' => ScopeTypeEnum::Product]);
+    $item = Item::factory()->create([...$scope, 'source_id' => $source->id]);
+
+    $this->actingAs($seed['user'])->withSession([
+        SessionPerimeterService::SESSION_SCOPE_TYPE => ScopeTypeEnum::Product->value,
+        SessionPerimeterService::SESSION_SCOPE_ID => $product->id,
+    ])->get(route('graph'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('isOverview', false)
+            ->where('isWholeBrainBatch', true)->where('scopeId', $product->id)
+            ->has('batch.nodes', 1)->where('batch.nodes.0.id', $item->id));
+});
+
+it('reauthorizes both endpoints of a link on a later batch', function (): void {
+    $seed = graphUiSeed();
+    $member = User::factory()->create();
+    $principal = Principal::factory()->create(['organisation_id' => $seed['org']->id, 'user_id' => $member->id, 'type' => 'person']);
+    createBrainGrant([
+        'principal_id' => $principal->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $seed['org']->id,
+        'role' => RoleEnum::Member,
+        'max_visibility' => VisibilityEnum::Internal,
+    ]);
+
+    $url = route('graph.batch', ['scope' => $seed['org']->id, 'after' => $seed['item']->id]);
+    $this->actingAs($member)->getJson($url)
+        ->assertOk()->assertJsonCount(1, 'nodes')->assertJsonCount(1, 'edges');
+    $seed['item']->update(['visibility' => VisibilityEnum::Restricted]);
+
+    $this->getJson($url)->assertOk()->assertJsonCount(1, 'nodes')->assertJsonCount(0, 'edges');
 });
 
 it('requires authentication for the graph', function (): void {
     $this->get(route('graph'))->assertRedirect();
+    $this->getJson(route('graph.batch', ['scope' => (string) Str::uuid7()]))->assertUnauthorized();
 });
 
 it('previews an item for the graph card without leaving the page', function (): void {
@@ -323,9 +389,9 @@ it('carries review signals and the last change on each node', function (): void 
     ]);
 
     $this->actingAs($seed['user'])
-        ->get(route('graph'))
+        ->getJson(route('graph.batch', ['scope' => $seed['org']->id]))
         ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
+        ->assertJson(fn ($payload) => $payload
             ->where('nodes', function ($nodes) use ($seed): bool {
                 $byKey = collect($nodes)->keyBy('stable_key');
                 $item = $byKey[$seed['item']->stable_key];
@@ -337,5 +403,5 @@ it('carries review signals and the last change on each node', function (): void 
                     && $neighbour['open_proposals'] === 0
                     && $neighbour['open_gaps'] === 1
                     && $neighbour['changed_at'] !== null;
-            }));
+            })->etc());
 });
