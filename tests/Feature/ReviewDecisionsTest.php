@@ -584,6 +584,7 @@ it('sweeps only expired preparations and leaves their gaps open', function (): v
 });
 
 it('keeps archive and reply payloads through a sweep between confirmed chunks', function (): void {
+    $this->freezeSecond();
     Queue::fake();
     $archives = collect(range(1, 25))->map(fn (int $number): GapReport => openGap('Archive '.$number));
     $reply = openGap('Which wording applies?');
@@ -594,7 +595,6 @@ it('keeps archive and reply payloads through a sweep between confirmed chunks', 
     ]]);
     $set = ReviewDecisionSet::query()->findOrFail($prepared['decision_set_id']);
     confirmSet($set->id)->assertRedirect();
-    $set->forceFill(['expires_at' => now()->subMinute()])->save();
     $sweep = app(ForgetAdminChangeDetailsAction::class);
     expect($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Queued)->and($sweep->execute())->toBe(0);
 
@@ -613,6 +613,25 @@ it('keeps archive and reply payloads through a sweep between confirmed chunks', 
         ->and($reply->fresh()->resolution['answer'])->toBe($answer);
     $export = app(PersonalDataExportService::class)->export($this->owner, 'cli');
     expect(collect($export['packages']['instituta']['gap_reports']['rows'])->firstWhere('id', $reply->id)['answer'])->toBe($answer);
+});
+
+it('clears a queued reply payload when its approval expires and leaves the gap open', function (): void {
+    $this->freezeSecond();
+    Queue::fake();
+    $gap = openGap('Which wording applies?');
+    $prepared = gapTool('instituta_review_prepare', ['decisions' => [
+        ['gap_id' => $gap->id, 'decision' => 'answer_only', 'gap_details' => ['answer' => 'The published wording applies.']],
+    ]]);
+    $set = ReviewDecisionSet::query()->findOrFail($prepared['decision_set_id']);
+    confirmSet($set->id)->assertRedirect();
+    $this->travelTo($set->expires_at);
+
+    expect(app(ForgetAdminChangeDetailsAction::class)->execute())->toBe(0)
+        ->and($set->entries()->sole()->payload)->not->toBeNull()
+        ->and(app(ConfirmReviewDecisionsAction::class)->processChunk($set->id))->toBeFalse()
+        ->and($set->fresh()->state)->toBe(ReviewDecisionSetStateEnum::Unapplied)
+        ->and($set->entries()->sole()->payload)->toBeNull()
+        ->and($gap->fresh()->status)->toBe(GapReportStatusEnum::Open);
 });
 
 it('requires readable citations when the reporter has a narrower audience', function (): void {
