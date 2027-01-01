@@ -36,7 +36,10 @@ final class ClientsController extends Controller
             abort(401);
         }
 
-        return Inertia::render('brain/clients', $this->clients->listFor($user));
+        return Inertia::render('brain/clients', [
+            ...$this->clients->listFor($user),
+            'confirmed_download_url' => $request->session()->get('confirmed_download_url'),
+        ]);
     }
 
     public function store(

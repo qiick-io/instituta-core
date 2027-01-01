@@ -44,6 +44,10 @@ final readonly class RequireIdentityConfirmationMiddleware
 
     public const string APPROVED_ACTION = 'identity_confirmation.approved_action';
 
+    public const string DOWNLOAD_CONTEXT = 'identity_confirmation.download_context';
+
+    public const string DOWNLOAD_PROOF = 'identity_confirmation.download_proof';
+
     public function __construct(
         private StepUpProductContract $product,
         private StepUpActionService $actions,
@@ -57,7 +61,7 @@ final readonly class RequireIdentityConfirmationMiddleware
     public function handle(Request $request, Closure $next): Response
     {
         // Decisions on ordinary proposals share the route and keep their own checks.
-        if ($request->routeIs('review.proposals.update') && ! $this->actions->approvesLesson($request)) {
+        if ($request->routeIs('review.proposals.update') && $this->actions->nativeLesson($request) === null) {
             return $next($request);
         }
 
@@ -133,7 +137,12 @@ final readonly class RequireIdentityConfirmationMiddleware
             $request->merge(['typed_name' => rawurldecode($typedName)]);
         }
 
+        $isDownload = $request->routeIs(...StepUpActionService::DOWNLOADS);
         $proof = $request->header(self::PROOF);
+        $downloadUrl = '/'.ltrim($request->getRequestUri(), '/');
+        if ($isDownload && $proof === null && $request->session()->get(self::DOWNLOAD_PROOF.'.url') === $downloadUrl) {
+            $proof = $request->session()->pull(self::DOWNLOAD_PROOF)['proof'];
+        }
         if (is_string($proof) && preg_match('/\A[0-9a-f]{64}\z/D', $proof) === 1) {
             try {
                 $confirmed = null;
@@ -186,8 +195,7 @@ final readonly class RequireIdentityConfirmationMiddleware
                 // Session revocations and TOTP replay claims must follow the proof write in the same transaction.
                 // Take both account locks before the access mutex, as recovery also takes the account lock first.
                 $target = $request->routeIs('users.update') ? $request->route('user') : null;
-                $accountIds = $target instanceof User && ($request->filled('password') || ($request->has('is_active') && ! $request->boolean('is_active')))
-                    ? [(string) $user->id, (string) $target->id] : [];
+                $accountIds = $target instanceof User ? [(string) $user->id, (string) $target->id] : [];
                 $response = $isPasskeyRecovery || $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy', 'users.update', 'user-password.update', 'two-factor.confirm')
                     ? $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply), $accountIds)
                     : $this->consume($request, $proof, $apply);
@@ -212,9 +220,19 @@ final readonly class RequireIdentityConfirmationMiddleware
         $action = $this->actions->resolve($request, $user, null);
         abort_if($action === null, 403);
 
+        $context = $this->actions->remember($request, $user, $action);
+        if ($isDownload && ! $request->expectsJson() && ! $request->headers->has('X-Inertia')) {
+            $request->session()->put([
+                'url.intended' => $downloadUrl,
+                self::DOWNLOAD_CONTEXT => ['reference' => $context, 'purpose' => $action->purpose, 'url' => $downloadUrl],
+            ]);
+
+            return to_route('password.confirm')->header('Cache-Control', 'no-store');
+        }
+
         return response()->json([
             'code' => 'identity_confirmation_required',
-            'context' => $this->actions->remember($request, $user, $action),
+            'context' => $context,
             'purpose' => $action->purpose,
             'typed_name' => $action->typedName,
         ], 423)->header('Cache-Control', 'no-store');

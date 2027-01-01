@@ -45,13 +45,10 @@ final class StepUpActionService
      * @var list<string>
      */
     public const array RECENT = [
-        'security.edit', 'profile.export', 'sessions.index', 'passkey.registration-options', 'clients.export.download',
+        'security.edit', 'sessions.index', 'passkey.registration-options',
     ];
 
-    public const array RECENT_LESSONS = [
-        'review.proposals.show', 'review.proposals.update', 'review.proposals.lesson.update',
-        'review.proposals.lesson.end',
-    ];
+    public const array DOWNLOADS = ['profile.export', 'clients.export.download'];
 
     /**
      * Writes and secret reads that consume a single-use proof bound to the submitted request.
@@ -59,6 +56,7 @@ final class StepUpActionService
      * @var list<string>
      */
     public const array PROTECTED = [
+        ...self::DOWNLOADS,
         'profile.update', 'profile.destroy', 'user-password.update', 'sessions.destroy', 'sessions.destroy-others',
         'passkey.store', 'passkey.destroy', 'two-factor.enable', 'two-factor.confirm', 'two-factor.disable',
         'two-factor.qr-code', 'two-factor.secret-key', 'two-factor.recovery-codes', 'two-factor.regenerate-recovery-codes',
@@ -71,8 +69,7 @@ final class StepUpActionService
         'instance.integrations.mcp-oauth.update', 'instance.security.update',
         'sources.store', 'sources.move', 'repositories.trust.update', 'repositories.personal-data.update',
         'review.proposals.source-policy.update', 'review.proposals.publishing.update', 'review.decisions.confirm',
-        // Only to approve a lesson. The rest of these routes reuses a recent confirmation or needs none.
-        'review.proposals.update', 'review.proposals.lesson.update',
+        'review.proposals.update', 'review.proposals.lesson.update', 'review.proposals.lesson.end',
         'integrations.git-credentials.store', 'integrations.git-credentials.update', 'integrations.git-credentials.destroy',
         'repositories.store', 'repositories.update', 'repositories.destroy', 'sources.reconnect', 'sources.check-access',
         'clients.export.store', 'clients.export.erase', 'instance.mail.update', 'phones.store',
@@ -103,7 +100,7 @@ final class StepUpActionService
         }
 
         $name = $request->route()?->getName();
-        if (in_array($name, [...self::RECENT, ...self::RECENT_LESSONS], true) && ! $this->approvesLesson($request)) {
+        if (in_array($name, self::RECENT, true) || $name === 'review.proposals.show') {
             return $this->recent();
         }
 
@@ -155,7 +152,7 @@ final class StepUpActionService
             'review.proposals.publishing.update' => $this->removesFourEyes($request),
             // Nothing is left to confirm once a set was applied or expired: the page shows its result.
             'review.decisions.confirm' => ! $request->route('decisionSet') instanceof ReviewDecisionSet || $request->route('decisionSet')->isWaiting(),
-            'review.proposals.update', 'review.proposals.lesson.update' => $this->approvesLesson($request),
+            'review.proposals.update' => $this->nativeLesson($request) !== null,
             // Without a pending or confirmed enrollment there is no secret to protect: Fortify answers empty.
             'two-factor.qr-code', 'two-factor.secret-key' => $user->two_factor_secret !== null,
             default => true,
@@ -257,9 +254,9 @@ final class StepUpActionService
             // A registered phone learns when something waits, so a password alone cannot add one.
             'phones.store',
             // One confirmation can publish many changes, so a password alone is never enough.
-            'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy', 'review.decisions.confirm',
+            'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy', 'review.decisions.confirm' => Requirement::Strong,
             // The same for a lesson approved on its own page, or the set could be avoided one by one.
-            'review.proposals.update', 'review.proposals.lesson.update' => Requirement::Strong,
+            'review.proposals.update', 'review.proposals.lesson.update' => $this->approvesLesson($request) ? Requirement::Strong : Requirement::Recent,
             default => Requirement::Recent,
         };
     }

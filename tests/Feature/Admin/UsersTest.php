@@ -229,9 +229,9 @@ it('asks the user to verify an email an admin changed', function (): void {
             && in_array(__('The email address on your Instituta account changed.'), $notification->toMail($notifiable)->introLines, true));
 });
 
-it('notifies the prior verified address when an administrator changes both email and password', function (): void {
+it('notifies the prior address when an administrator changes both email and password', function (bool $wasVerified): void {
     Notification::fake();
-    $user = managedUser();
+    $user = managedUser(attributes: ['email_verified_at' => $wasVerified ? now() : null]);
     $previousEmail = $user->email;
 
     $this->actingAs(managedUser(RoleEnum::Admin))
@@ -241,8 +241,9 @@ it('notifies the prior verified address when an administrator changes both email
     Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
         static fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $previousEmail);
     Notification::assertSentTo($user, VerifyEmail::class);
-    expect($user->refresh()->hasVerifiedEmail())->toBeFalse();
-});
+    expect($user->refresh()->hasVerifiedEmail())->toBeFalse()
+        ->and($user->canRecoverPassword())->toBeFalse();
+})->with(['verified' => true, 'unverified' => false]);
 
 it('deactivates a user, who can then not log in', function (): void {
     $user = managedUser();

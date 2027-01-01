@@ -10,6 +10,8 @@ use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\URL;
 use Laravel\Fortify\Features;
 
 beforeEach(function (): void {
@@ -192,3 +194,38 @@ it('answers the second of two simultaneous reset requests like any other', funct
     Notification::assertNotSentTo($user, ResetPassword::class);
     Exceptions::assertNothingReported();
 })->with(['form' => false, 'JSON' => true]);
+
+it('requires verification of a changed email before issuing or accepting a reset', function (): void {
+    Notification::fake();
+    $user = User::factory()->create();
+    $oldVerification = clone $user;
+    $user->update(['email' => 'changed@example.test']);
+    $originalPassword = $user->password;
+
+    $unknown = $this->postJson(route('password.email'), ['email' => 'unknown@example.test']);
+    $pending = $this->postJson(route('password.email'), ['email' => $user->email]);
+    $pending->assertStatus($unknown->status())->assertExactJson($unknown->json());
+    Notification::assertNotSentTo($user, ResetPassword::class);
+    $this->assertDatabaseMissing('password_reset_tokens', ['email' => $user->email]);
+
+    $submit = fn (string $resetToken) => $this->post(route('password.update'), [
+        'email' => $user->email, 'token' => $resetToken,
+        'password' => 'correct-horse-battery', 'password_confirmation' => 'correct-horse-battery',
+    ]);
+    $submit(Password::createToken($user))->assertSessionHasErrors(['email' => __('passwords.token')]);
+    expect($oldVerification->markEmailAsVerified())->toBeFalse()
+        ->and($user->fresh()->password)->toBe($originalPassword);
+
+    $this->actingAs($user)->get(URL::temporarySignedRoute('verification.verify', now()->addMinute(), [
+        'id' => $user->id, 'hash' => sha1($user->email),
+    ]))->assertRedirect();
+    expect($user->refresh()->hasVerifiedEmail())->toBeTrue();
+    auth()->logout();
+    Password::deleteToken($user);
+
+    $this->postJson(route('password.email'), ['email' => $user->email])->assertStatus($unknown->status());
+    app(DeferredCallbackCollection::class)->invoke();
+    $notification = Notification::sent($user, ResetPassword::class)->sole();
+    $submit($notification->token)->assertSessionHasNoErrors();
+    expect($user->fresh()->password)->not->toBe($originalPassword);
+});

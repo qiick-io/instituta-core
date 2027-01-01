@@ -49,6 +49,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $username
  * @property string $email
  * @property Carbon|null $email_verified_at
+ * @property bool $is_email_verification_required_for_recovery
  * @property Carbon|null $email_set_at
  * @property Carbon|null $username_set_at
  * @property Carbon|null $erasure_pending_at Set while a deleted account still has activity to erase
@@ -81,7 +82,7 @@ use Spatie\Activitylog\Support\LogOptions;
     'last_login_at',
     'last_login_ip',
 ])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'browser_session_version', 'email_set_at', 'username_set_at'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'browser_session_version', 'email_set_at', 'username_set_at', 'is_email_verification_required_for_recovery'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -119,6 +120,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         static::updating(function (User $user): void {
             if ($user->isDirty('email')) {
                 $user->email_verified_at = null;
+                $user->is_email_verification_required_for_recovery = true;
             }
         });
 
@@ -159,6 +161,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         'last_login_at' => null,
         'last_login_ip' => null,
         'email_verified_at' => null,
+        'is_email_verification_required_for_recovery' => false,
         'email_set_at' => null,
         'username_set_at' => null,
         'two_factor_secret' => null,
@@ -196,6 +199,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'is_active' => 'boolean',
             'notification_sound_enabled' => 'boolean',
             'email_verified_at' => 'datetime',
+            'is_email_verification_required_for_recovery' => 'boolean',
             'email_set_at' => 'datetime',
             'username_set_at' => 'datetime',
             'erasure_pending_at' => 'datetime',
@@ -247,7 +251,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function getActivitylogOptions(): LogOptions
     {
         return $this->applicationActivityLogOptions()
-            ->logExcept(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'browser_session_version', 'email_set_at', 'username_set_at']);
+            ->logExcept(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'browser_session_version', 'email_set_at', 'username_set_at', 'is_email_verification_required_for_recovery']);
     }
 
     /**
@@ -332,6 +336,25 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function groups(): BelongsToMany
     {
         return UserGroup::groupsFor($this);
+    }
+
+    /** A changed address needs its own verification before it can recover the account. */
+    public function canRecoverPassword(): bool
+    {
+        return ! $this->is_email_verification_required_for_recovery || $this->hasVerifiedEmail();
+    }
+
+    /** A verification request may have loaded this account before its email changed. */
+    public function markEmailAsVerified(): bool
+    {
+        return $this->getConnection()->transaction(function (): bool {
+            $current = $this->newQuery()->whereKey($this->id)->lockForUpdate()->first();
+            if ($current === null || $current->email !== $this->email || $current->hasVerifiedEmail()) {
+                return false;
+            }
+
+            return parent::markEmailAsVerified();
+        });
     }
 
     /**

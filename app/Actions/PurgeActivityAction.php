@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Services\ActivityRetentionService;
+use App\Support\DatabaseExceptionLogService;
 use Illuminate\Support\Facades\Log;
 use Qiick\Audit\Audit;
 use Qiick\Audit\Data\RetentionPurgeResultData;
@@ -60,7 +61,9 @@ final class PurgeActivityAction
         try {
             Audit::withStatementLimits(static fn () => activity()->useLog('default')->event(self::EVENT)->withProperties($outcome)->log('Activity log purged'));
         } catch (Throwable $exception) {
-            rescue(static fn () => Log::error('The outcome of the activity purge could not be recorded.', [...$outcome, 'exception' => $exception]), report: false);
+            $cause = DatabaseExceptionLogService::cause($exception);
+            $context = $cause === null ? [...$outcome, 'exception' => $exception] : DatabaseExceptionLogService::context($cause);
+            rescue(static fn () => Log::error('The outcome of the activity purge could not be recorded.', $context), report: false);
         }
     }
 }

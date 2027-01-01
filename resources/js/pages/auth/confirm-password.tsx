@@ -12,11 +12,13 @@ import { request as requestPasswordReset } from '@/routes/password';
 /** Renders the shared confirmation form for direct access to a protected page. */
 export default function ConfirmIdentityPage({
     canRecoverAccount = false,
+    context = 'recent',
 }: {
     canRecoverAccount?: boolean;
+    context?: string;
 }) {
     const { t } = useTranslation();
-    const transport = useMemo(() => identityTransport('recent'), []);
+    const transport = useMemo(() => identityTransport(context), [context]);
 
     return (
         <AuthLayout
@@ -27,7 +29,13 @@ export default function ConfirmIdentityPage({
             <StepUpForm
                 transport={transport}
                 onCancel={() => router.visit(dashboard.url())}
-                onConfirmed={() => router.visit(finish.url())}
+                onConfirmed={({ proof }) =>
+                    router.visit(finish.url(), {
+                        headers: proof
+                            ? { 'X-Identity-Confirmation': proof }
+                            : {},
+                    })
+                }
             />
             <Link
                 href={recoverPasskey.url()}

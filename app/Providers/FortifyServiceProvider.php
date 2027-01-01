@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Http\Responses\ClearHistoryLogoutResponse;
 use App\Models\User;
 use App\Services\SettingsRepositoryService;
@@ -12,6 +13,7 @@ use App\Services\StepUp\StepUpFactorsService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\PasswordBroker;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
@@ -56,6 +58,8 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Auth::provider('password-recovery', static fn ($app, array $config): PasswordRecoveryUserProvider => new PasswordRecoveryUserProvider($app['hash'], $config['model']));
+
         $this->configureActions();
         $this->configureAuthentication();
         $this->configureViews();
@@ -148,6 +152,7 @@ class FortifyServiceProvider extends ServiceProvider
 
         // The page renders the shared confirmation form, which asks the server for the eligible methods.
         Fortify::confirmPasswordView(fn (Request $request) => Inertia::render('auth/confirm-password', [
+            'context' => $request->session()->get(RequireIdentityConfirmationMiddleware::DOWNLOAD_CONTEXT.'.reference', 'recent'),
             'canRecoverAccount' => Features::enabled(Features::resetPasswords())
                 && in_array($request->session()->get('url.intended'), [route('security.edit'), route('security.edit', absolute: false)], true),
         ]));

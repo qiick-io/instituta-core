@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\OffboardingRequest;
@@ -114,9 +115,16 @@ it('exports client A from the portal without client B data', function (): void {
                 return is_array($row) && ($row['latest_export_id'] ?? null) === $request->id;
             }));
 
-    $download = $this->actingAs($user)
-        ->get(route('clients.export.download', [$clientA, $request]))
-        ->assertOk();
+    $url = route('clients.export.download', [$clientA, $request], absolute: false);
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($user)->identityProof('recent');
+    $this->get($url)->assertRedirect(route('password.confirm'));
+    $context = session(RequireIdentityConfirmationMiddleware::DOWNLOAD_CONTEXT.'.reference');
+    $proof = ['X-Identity-Confirmation' => $this->identityProof($context)['proof']];
+    $this->getJson(route('profile.export'), $proof)->assertStatus(423);
+    $this->get(route('identity-confirmation.finish'), $proof)->assertRedirect(route('clients.index'));
+    $this->get(route('clients.index'))->assertInertia(fn (AssertableInertia $page) => $page->where('confirmed_download_url', $url)->etc());
+    $download = $this->get($url)->assertOk();
+    $this->getJson($url, $proof)->assertStatus(423);
 
     $zipPath = storage_path('framework/testing/portal-a-download.zip');
     File::put($zipPath, $download->streamedContent());

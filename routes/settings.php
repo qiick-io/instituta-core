@@ -25,7 +25,9 @@ use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
 use App\Http\Controllers\Settings\SidebarSettingsController;
 use App\Http\Controllers\Settings\SystemSettingsController;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\Setting;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Qiick\McpOAuth\McpOAuthAdminRoutes;
 use Qiick\McpOAuth\McpOAuthSettingsRoutes;
@@ -52,11 +54,21 @@ Route::middleware(['auth'])->group(function () {
 // Identity confirmation is attached by route name in IdentityConfirmationServiceProvider (StepUpActionService lists).
 Route::middleware(['auth'])->group(function () {
     // The confirmation page returns to the protected page that asked for it.
-    Route::get('user/identity-confirmation/finish', function () {
+    Route::get('user/identity-confirmation/finish', function (Request $request) {
+        $download = session()->pull(RequireIdentityConfirmationMiddleware::DOWNLOAD_CONTEXT);
         $target = redirect()->intended(route('dashboard'))->getTargetUrl();
-        // A file download needs a native navigation, which the profile page starts.
-        $isExport = parse_url($target, PHP_URL_PATH) === route('profile.export', absolute: false);
-        $response = $isExport ? to_route('profile.edit')->with('status', ProfileController::EXPORT_READY) : redirect($target);
+        $response = redirect($target);
+
+        if (is_array($download)) {
+            $proof = $request->header(RequireIdentityConfirmationMiddleware::PROOF);
+            abort_unless(is_string($proof) && preg_match('/\A[0-9a-f]{64}\z/D', $proof) === 1, 403);
+            session()->put(RequireIdentityConfirmationMiddleware::DOWNLOAD_PROOF, ['url' => $download['url'], 'proof' => $proof]);
+            // Return to the page that starts the native download.
+            $response = $download['purpose'] === 'profile.export'
+                ? to_route('profile.edit')->with('status', ProfileController::EXPORT_READY)
+                : to_route('clients.index')->with('confirmed_download_url', $download['url']);
+        }
+
         // Inertia visits are not tracked, so a later back() without a Referer would return to the confirmation page.
         session()->setPreviousUrl($response->getTargetUrl());
 
@@ -84,9 +96,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
-    // The file holds everything Instituta knows about the person: a recent identity confirmation, and few per hour.
+    // The file holds everything Instituta knows about the person: require exact confirmation and limit completed downloads.
     Route::get('settings/profile/export', PersonalDataExportController::class)
-        ->middleware('throttle:5,60')
+        ->middleware('throttle:personal-data-export')
         ->name('profile.export');
 
     Route::get('settings/security', [SecurityController::class, 'edit'])->name('security.edit');

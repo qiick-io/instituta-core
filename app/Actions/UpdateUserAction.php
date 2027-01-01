@@ -61,6 +61,11 @@ class UpdateUserAction
             || $this->revokeOAuth->executeForInactiveAccount($user);
 
         return $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user, $firstName, $lastName, $username, $email, $password, $roles, $isActive, $groupIds, $organisationId, $managedGroupIds, $isOAuthCleanupComplete, $actor): User {
+            $current = User::query()->lockForUpdate()->findOrFail($user->id);
+            if ($current->email !== $user->email) {
+                throw ValidationException::withMessages(['email' => __('The email address changed. Reload the page and try again.')]);
+            }
+
             $user->forceFill([
                 'first_name' => $firstName,
                 'last_name' => $lastName,
@@ -71,7 +76,7 @@ class UpdateUserAction
 
             $isEmailChanged = $user->isDirty('email');
             if ($isEmailChanged || $password !== null) {
-                app(NotifyAccountConfirmationChangedAction::class)->execute($user, $isEmailChanged);
+                app(NotifyAccountConfirmationChangedAction::class)->execute($current, $isEmailChanged);
             }
 
             if ($password !== null) {
