@@ -16,6 +16,6 @@ final class PasswordRecoveryUserProvider extends EloquentUserProvider
     {
         $user = parent::retrieveByCredentials($credentials);
 
-        return $user instanceof User && $user->canRecoverPassword() ? $user : null;
+        return $user instanceof User && $user->hasVerifiedEmail() ? $user : null;
     }
 }

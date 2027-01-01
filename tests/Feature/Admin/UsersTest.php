@@ -167,7 +167,8 @@ it('searches, sorts and paginates users', function (): void {
         ->assertInertia(fn (Assert $page) => $page->where('users.meta.per_page', 20));
 });
 
-it('creates a verified user with roles', function (): void {
+it('creates an unverified user with roles and sends the mailbox verification link', function (): void {
+    Notification::fake();
     $this->actingAs(managedUser(RoleEnum::Admin))
         ->post(route('users.store'), userPayload())
         ->assertRedirect(route('users.index'));
@@ -175,8 +176,34 @@ it('creates a verified user with roles', function (): void {
     $user = User::query()->where('email', 'grace@example.com')->sole();
 
     expect($user->hasRole(RoleEnum::Reader->value))->toBeTrue()
-        ->and($user->hasVerifiedEmail())->toBeTrue()
+        ->and($user->hasVerifiedEmail())->toBeFalse()
         ->and($user->is_active)->toBeTrue();
+    Notification::assertSentToTimes($user, VerifyEmail::class, 1);
+
+    $this->post(route('users.password-reset', $user))->assertRedirect();
+    Notification::assertNotSentTo($user, ResetPassword::class);
+    $this->assertDatabaseMissing('password_reset_tokens', ['email' => $user->email]);
+});
+
+it('lets an existing unverified user sign in with an administrator-set password and verify their address', function (): void {
+    Notification::fake();
+    $user = managedUser(attributes: ['email_verified_at' => null]);
+    $password = 'temporary-slate-bridge';
+
+    $this->actingAs(managedUser(RoleEnum::Admin))
+        ->put(route('users.update', $user), userPayload(['email' => $user->email, 'password' => $password]))
+        ->assertRedirect(route('users.index'));
+    expect($user->refresh()->hasVerifiedEmail())->toBeFalse();
+
+    $this->post(route('logout'))->assertRedirect();
+    $this->post(route('login.store'), ['email' => $user->email, 'password' => $password])->assertRedirect();
+    $this->assertAuthenticatedAs($user);
+    $this->get(route('dashboard'))->assertRedirect(route('verification.notice'));
+    $this->from(route('verification.notice'))->post(route('verification.send'))->assertRedirect(route('verification.notice'));
+
+    $verification = Notification::sent($user, VerifyEmail::class)->sole();
+    $this->get($verification->toMail($user)->actionUrl)->assertRedirect();
+    expect($user->refresh()->hasVerifiedEmail())->toBeTrue();
 });
 
 it('validates new users', function (): void {
@@ -241,8 +268,7 @@ it('notifies the prior address when an administrator changes both email and pass
     Notification::assertSentOnDemand(AccountConfirmationChangedNotification::class,
         static fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $previousEmail);
     Notification::assertSentTo($user, VerifyEmail::class);
-    expect($user->refresh()->hasVerifiedEmail())->toBeFalse()
-        ->and($user->canRecoverPassword())->toBeFalse();
+    expect($user->refresh()->hasVerifiedEmail())->toBeFalse();
 })->with(['verified' => true, 'unverified' => false]);
 
 it('deactivates a user, who can then not log in', function (): void {

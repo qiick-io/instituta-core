@@ -195,11 +195,13 @@ it('answers the second of two simultaneous reset requests like any other', funct
     Exceptions::assertNothingReported();
 })->with(['form' => false, 'JSON' => true]);
 
-it('requires verification of a changed email before issuing or accepting a reset', function (): void {
+it('requires email verification before issuing or accepting a reset', function (bool $hasChangedAddress): void {
     Notification::fake();
-    $user = User::factory()->create();
+    $user = $hasChangedAddress ? User::factory()->create() : User::factory()->unverified()->create();
     $oldVerification = clone $user;
-    $user->update(['email' => 'changed@example.test']);
+    if ($hasChangedAddress) {
+        $user->update(['email' => 'changed@example.test']);
+    }
     $originalPassword = $user->password;
 
     $unknown = $this->postJson(route('password.email'), ['email' => 'unknown@example.test']);
@@ -213,8 +215,10 @@ it('requires verification of a changed email before issuing or accepting a reset
         'password' => 'correct-horse-battery', 'password_confirmation' => 'correct-horse-battery',
     ]);
     $submit(Password::createToken($user))->assertSessionHasErrors(['email' => __('passwords.token')]);
-    expect($oldVerification->markEmailAsVerified())->toBeFalse()
-        ->and($user->fresh()->password)->toBe($originalPassword);
+    if ($hasChangedAddress) {
+        expect($oldVerification->markEmailAsVerified())->toBeFalse();
+    }
+    expect($user->fresh()->password)->toBe($originalPassword);
 
     $this->actingAs($user)->get(URL::temporarySignedRoute('verification.verify', now()->addMinute(), [
         'id' => $user->id, 'hash' => sha1($user->email),
@@ -228,4 +232,4 @@ it('requires verification of a changed email before issuing or accepting a reset
     $notification = Notification::sent($user, ResetPassword::class)->sole();
     $submit($notification->token)->assertSessionHasNoErrors();
     expect($user->fresh()->password)->not->toBe($originalPassword);
-});
+})->with(['changed address' => true, 'initial unverified address' => false]);

@@ -40,7 +40,7 @@ class ResetUserPassword implements ResetsUserPasswords
             $current = User::query()->lockForUpdate()->find($user->id);
 
             // The email may have changed since the broker checked the reset token.
-            if ($current === null || ! $current->canRecoverPassword() || $current->email !== $user->email
+            if ($current === null || ! $current->hasVerifiedEmail() || $current->email !== $user->email
                 || $current->getRawOriginal('email_set_at') !== $user->getRawOriginal('email_set_at')) {
                 throw ValidationException::withMessages(['email' => __(PasswordBroker::INVALID_TOKEN)]);
             }
