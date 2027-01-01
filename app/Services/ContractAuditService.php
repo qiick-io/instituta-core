@@ -113,7 +113,8 @@ final class ContractAuditService
 
         $response = McpReadResponseService::active();
         if ($response !== null) {
-            $response->add($write, fn () => app(CredentialLockService::class)->share($perimeter->principalId, $apiKey?->id, shouldWait: false));
+            // Let lesson claims queue behind short credential writes within the MCP database budget.
+            $response->add($write, fn () => app(CredentialLockService::class)->share($perimeter->principalId, $apiKey?->id));
         } else {
             $write(null, false);
         }
