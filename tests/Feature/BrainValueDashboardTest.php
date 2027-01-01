@@ -307,6 +307,7 @@ it('adds up what was served by area, item and section', function (): void {
         ->and($activity['days'])->toBe(['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'])
         ->and([$area['area'], $area['total'], (array) $area['counts']])->toBe(['rules', 5, [4 => 2, 6 => 3]])
         ->and([$area['items'][0]['title'], $area['items'][0]['total'], $area['items'][0]['previous']])->toBe(['Refund handling', 5, 4])
+        ->and((array) $area['items'][0]['counts'])->toBe([4 => 2, 6 => 3])
         ->and($area['items'][0]['sections'][0]['heading'])->toBe('Refund window')
         ->and((array) $area['items'][0]['sections'][0]['counts'])->toBe([4 => 2, 6 => 1])
         ->and($activity['top_sections'])->toBe([[

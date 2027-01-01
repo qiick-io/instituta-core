@@ -84,6 +84,7 @@ final readonly class BrainActivityMetricsService
         $topSections = [];
         foreach ($shown as $itemId => $item) {
             $total = (int) $item->total;
+            ksort($counts[$itemId]);
             $itemsByArea[$item->area][] = [
                 'id' => $itemId, 'title' => $item->title, 'total' => $total,
                 'previous' => $previous === null ? null : (int) ($previous[$itemId] ?? 0),
@@ -112,6 +113,7 @@ final readonly class BrainActivityMetricsService
 
         $areas = [];
         foreach ($areaCounts as $area => $countsByDay) {
+            ksort($countsByDay);
             $areas[] = [
                 'area' => (string) $area, 'total' => array_sum($countsByDay),
                 'counts' => (object) $countsByDay,
@@ -233,6 +235,7 @@ final readonly class BrainActivityMetricsService
                         continue;
                     }
 
+                    ksort($hits);
                     $sections[$section->item_id][] = [
                         'heading' => $section->heading, 'total' => array_sum($hits), 'last_used_on' => $lastUsed[$key], 'counts' => $hits,
                     ];
