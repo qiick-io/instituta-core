@@ -457,15 +457,19 @@ it('recalls a matching short focus during a longer coding task within the lesson
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
 });
 
-it('evaluates coding recall across products and audiences', function (string $fixture, int $callCount, int $minimumRecall): void {
+it('evaluates coding recall across products and audiences', function (string $fixture, int $callCount, int $minimumRecall, ?string $lessonFixture = null): void {
     $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$fixture);
+    $lessons = $dataset['lessons'];
+    if ($lessonFixture !== null) {
+        $lessons += Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$lessonFixture)['lessons'];
+    }
     $products = ['instituta' => $this->alpha, 'app-ui' => $this->beta, 'qiick-packages' => $this->gamma];
     foreach ($products as $slug => $product) {
         $product->forceFill(['slug' => $slug, 'name' => str_replace('-', ' ', $slug)])->save();
     }
 
     $approved = [];
-    foreach ($dataset['lessons'] as $label => $fields) {
+    foreach ($lessons as $label => $fields) {
         $product = $products[$fields['product']];
         unset($fields['product']);
         $record = broadRecord($product, 'tasks/'.$label.'.md');
@@ -536,6 +540,7 @@ it('evaluates coding recall across products and audiences', function (string $fi
     'original' => ['lesson-recall-coding.yaml', 31, 21],
     'independent review' => ['lesson-recall-review.yaml', 42, 28],
     'reviewed wording' => ['lesson-recall-reviewed-wording.yaml', 17, 8],
+    'held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 22, 8, 'lesson-recall-reviewed-wording.yaml'],
 ]);
 
 it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {

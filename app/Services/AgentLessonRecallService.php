@@ -58,6 +58,8 @@ final readonly class AgentLessonRecallService
 
     private const float MIN_TAKEAWAY_COVERAGE = 0.50;
 
+    private const float MIN_TAKEAWAY_TERM_SHARE = 0.30;
+
     private const float MIN_RELATIVE_STRENGTH = 0.75;
 
     /**
@@ -80,6 +82,9 @@ final readonly class AgentLessonRecallService
         'issue', 'local', 'locally', 'make', 'new', 'old', 'one', 'only', 'package', 'pass', 'product', 'pull', 'push', 'request', 'review',
         'production', 'red', 'report', 'repository', 'result', 'reviewer', 'run', 'still', 'such', 'task', 'test', 'update', 'while', 'work', 'write',
     ];
+
+    /** These often describe how guidance is applied without naming the lesson's subject. */
+    private const array GENERIC_TAKEAWAY_STEMS = ['command', 'git'];
 
     // Apply the same function-word filter to the task and situation, even in a mixed-language pack.
     private const array ADDITIONAL_STOP_WORDS = [
@@ -219,6 +224,7 @@ final readonly class AgentLessonRecallService
         $input = $recall->focus === null ? $taskTerms : $focusTerms;
         $inputWeight = self::termWeight($input, $weights);
         $threshold = $recall->focus === null ? self::MIN_TASK_COVERAGE : self::MIN_FOCUS_COVERAGE;
+        $takeawayGeneric = [...$generic, ...self::GENERIC_TAKEAWAY_STEMS];
         $ranked = [];
         foreach ($triggers as ['lesson' => $lesson, 'item' => $item, 'terms' => $trigger, 'words' => $triggerWords]) {
             $matched = array_intersect($trigger, $input);
@@ -228,11 +234,12 @@ final readonly class AgentLessonRecallService
             if (! $hasSingleFocusMatch && (count($matched) < self::MIN_MATCHED_TERMS || $matchedWeight < min($triggerWeight, $inputWeight) * $threshold)) {
                 // Agents often describe the desired action. Match the reviewed takeaway on its own and require a stronger overlap.
                 $triggerWords = array_diff(self::stems($lesson->takeaway), $ignored);
-                $trigger = array_slice(array_values(array_diff($triggerWords, $generic)), 0, self::MAX_TRIGGER_TERMS);
+                $trigger = array_slice(array_values(array_diff($triggerWords, $takeawayGeneric)), 0, self::MAX_TRIGGER_TERMS);
                 $matched = array_intersect($trigger, $input);
                 $matchedWeight = self::termWeight($matched, $weights);
                 $triggerWeight = self::termWeight($trigger, $weights);
-                if (count($matched) < self::MIN_MATCHED_TERMS || $matchedWeight < min($triggerWeight, $inputWeight) * self::MIN_TAKEAWAY_COVERAGE) {
+                if (count($matched) < self::MIN_MATCHED_TERMS || count($matched) < count($trigger) * self::MIN_TAKEAWAY_TERM_SHARE
+                    || $matchedWeight < min($triggerWeight, $inputWeight) * self::MIN_TAKEAWAY_COVERAGE) {
                     continue;
                 }
             }
