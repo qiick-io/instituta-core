@@ -445,5 +445,7 @@ it('lets the owner revoke an agent key they own, but not someone else\'s', funct
     $this->actingAs($otherOwner)->delete(route('api-keys.destroy', $key))->assertForbidden();
     $this->actingAs($this->owner)->delete(route('api-keys.destroy', $key))->assertRedirect(route('api-keys.index'));
 
-    expect($key->fresh()->revoked_at)->not->toBeNull();
+    expect($key->refresh()->revoked_at)->not->toBeNull()
+        ->and($key->revoked_by)->toBe($this->owner->id)
+        ->and($key->revocation_reason)->toBe('user');
 });

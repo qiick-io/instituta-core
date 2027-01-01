@@ -23,13 +23,13 @@ use Qiick\Access\Principals\Principal as AccessPrincipal;
 final class PrincipalLifecycleService
 {
     /** Revoke keys across the account's organisations while the activation transaction holds the credential mutex. */
-    public function revokeApiKeysForUser(User $user): void
+    public function revokeApiKeysForUser(User $user, ?User $actor = null): void
     {
         $principalIds = array_values($user->principals()->where('type', Principal::HUMAN_TYPE)->get(['id'])
             ->map(static fn (Principal $principal): string => $principal->id)->all());
 
         if ($principalIds !== []) {
-            app(ForgetIdempotencyKeysAction::class)->forPrincipals($principalIds, isAccountDeactivation: true);
+            app(ForgetIdempotencyKeysAction::class)->forPrincipals($principalIds, isAccountDeactivation: true, actor: $actor);
         }
     }
 
@@ -58,12 +58,12 @@ final class PrincipalLifecycleService
         return $isComplete;
     }
 
-    public function deactivate(Principal $principal): Principal
+    public function deactivate(Principal $principal, ?User $actor = null): Principal
     {
-        return DB::transaction(function () use ($principal): Principal {
+        return DB::transaction(function () use ($principal, $actor): Principal {
             // First in the global lock order (CredentialLockService): the mutex, the subtree's principals
             // and keys; then revoke them and clear their Idempotency-Keys (#379) before the directory writes.
-            $revokedKeyPrincipalIds = app(ForgetIdempotencyKeysAction::class)->forPrincipals([$principal->id]);
+            $revokedKeyPrincipalIds = app(ForgetIdempotencyKeysAction::class)->forPrincipals([$principal->id], actor: $actor);
             $ownedIds = Principal::query()->where('owner_principal_id', $principal->id)->pluck('id')->all();
             app(PrincipalDirectoryContract::class)->deactivate(AccessPrincipal::query()->findOrFail($principal->id), DeactivationReasonEnum::Offboarded);
 
@@ -79,15 +79,15 @@ final class PrincipalLifecycleService
                 }
             }
 
-            activity('keys')
+            $activity = activity('keys')
                 ->performedOn($principal)
                 ->event('principal.deactivated')
                 ->withProperties([
                     'organisation_id' => $principal->organisation_id,
                     'owned_principal_ids' => $ownedIds,
                     'revoked_key_principal_ids' => $revokedKeyPrincipalIds,
-                ])
-                ->log('principal.deactivated');
+                ]);
+            ($actor === null ? $activity->causedByAnonymous() : $activity->causedBy($actor))->log('principal.deactivated');
 
             return $principal->refresh();
         });

@@ -109,8 +109,8 @@ final class ClientErasureService
             $this->deleteContractCalls($company->id, $productIds);
             $this->eraseUsage($company->organisation_id, $company->id, $productIds);
             $this->invalidateAgentSessions($company->id, $productIds);
-            $revokedKeys = $this->revokeScopedKeys($company->id, $productIds);
-            $this->deactivateScopedAgentPrincipals($company->organisation_id, $company->id, $productIds);
+            $revokedKeys = $this->revokeScopedKeys($company->id, $productIds, $causer);
+            $this->deactivateScopedAgentPrincipals($company->organisation_id, $company->id, $productIds, $causer);
 
             $deletedItems = $items->count();
             /** @var list<string> $itemIds */
@@ -324,12 +324,12 @@ final class ClientErasureService
     /**
      * @param  list<string>  $productIds
      */
-    private function revokeScopedKeys(string $companyId, array $productIds): int
+    private function revokeScopedKeys(string $companyId, array $productIds, ?User $actor): int
     {
         $keys = $this->scopedKeys($companyId, $productIds)->active()->get();
 
         foreach ($keys as $key) {
-            $this->revokeApiKey->execute($key);
+            $this->revokeApiKey->execute($key, $actor);
         }
 
         return $keys->count();
@@ -344,6 +344,7 @@ final class ClientErasureService
         string $organisationId,
         string $companyId,
         array $productIds,
+        ?User $actor,
     ): void {
         $agents = Principal::query()
             ->active()
@@ -374,7 +375,7 @@ final class ClientErasureService
             );
 
             if ($isGrantScopedOnly && $isKeyScopedOnly) {
-                $this->principals->deactivate($agent);
+                $this->principals->deactivate($agent, $actor);
             }
         }
     }

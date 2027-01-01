@@ -309,10 +309,12 @@ it('permanently revokes the deactivated person’s API keys and connected apps',
     foreach ($ownedKeys as $issued) {
         $read($issued)->assertUnauthorized();
         expect($issued['key']->fresh()->revoked_at)->not->toBeNull()
-            ->and($issued['key']->fresh()->revocation_reason)->toBe('admin');
+            ->and($issued['key']->fresh()->revocation_reason)->toBe('admin')
+            ->and($issued['key']->fresh()->revoked_by)->toBe($admin->id);
         $entry = Activity::query()->where('log_name', 'api-keys')->where('event', 'revoked')->where('subject_id', $issued['key']->id)->sole();
         expect($entry->properties->get('name'))->toBe($issued['key']->name)
-            ->and($entry->properties->get('reason'))->toBe('account_deactivated');
+            ->and($entry->properties->get('reason'))->toBe('account_deactivated')
+            ->and($entry->causer?->is($admin))->toBeTrue();
     }
     $read($otherKey)->assertOk();
 
@@ -426,6 +428,7 @@ it('ends personal key and connected-app access when an administrator sets a pass
 
     expect($grant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
         ->and($key->fresh()->revocation_reason)->toBe('security')
+        ->and($key->fresh()->revoked_by)->toBe($administrator->id)
         ->and($key->fresh()->revoked_at)->not->toBeNull();
     $entry = Activity::query()->where('log_name', 'api-keys')->where('event', 'revoked')->where('subject_id', $key->id)->sole();
     expect($entry->properties->get('reason'))->toBe('account_recovered')
@@ -434,14 +437,19 @@ it('ends personal key and connected-app access when an administrator sets a pass
     $this->assertDatabaseHas('oauth_refresh_tokens', ['id' => $grant->id, 'revoked' => true]);
 });
 
-it('deletes a user', function (): void {
+it('deletes a user and preserves the administrator on the revoked keys', function (): void {
     $user = managedUser();
+    $administrator = managedUser(RoleEnum::Admin);
+    $key = ApiKey::factory()->create(['owner_principal_id' => $user->principals()->sole()->id]);
 
-    $this->actingAs(managedUser(RoleEnum::Admin))
+    $this->actingAs($administrator)
         ->delete(route('users.destroy', $user))
         ->assertRedirect(route('users.index'));
 
-    expect(User::query()->whereKey($user->id)->exists())->toBeFalse();
+    expect(User::query()->whereKey($user->id)->exists())->toBeFalse()
+        ->and($key->refresh()->revoked_at)->not->toBeNull()
+        ->and($key->revocation_reason)->toBe('admin')
+        ->and($key->revoked_by)->toBe($administrator->id);
 });
 
 it('blocks deleting or deactivating yourself', function (): void {

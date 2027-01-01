@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Models\ApiKey;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Qiick\ApiKeys\Enums\ApiKeyRevocationReasonEnum;
 
 /**
  * Revokes an API key immediately (idempotent when already revoked).
@@ -25,8 +26,18 @@ final class RevokeApiKeyAction
             $isRevoked = $key->revoked_at !== null;
 
             if (! $isRevoked) {
+                $key->load('principal.ownerPrincipal');
+                $reason = match (true) {
+                    $actor === null => ApiKeyRevocationReasonEnum::System,
+                    $actor->id === $key->principal?->user_id,
+                    $actor->id === $key->principal?->ownerPrincipal?->user_id => ApiKeyRevocationReasonEnum::User,
+                    default => ApiKeyRevocationReasonEnum::Admin,
+                };
+
                 $key->forceFill([
                     'revoked_at' => now(),
+                    'revoked_by' => $actor?->id,
+                    'revocation_reason' => $reason->value,
                     'previous_key_prefix' => null,
                     'previous_key_hash' => null,
                     'previous_key_valid_until' => null,
@@ -40,11 +51,8 @@ final class RevokeApiKeyAction
                 return $key;
             }
 
-            $key->loadMissing('principal.user');
-
-            activity('api-keys')
+            $activity = activity('api-keys')
                 ->performedOn($key)
-                ->causedBy($actor ?? $key->principal?->user)
                 ->event('revoked')
                 ->withProperties([
                     'name' => $key->name,
@@ -52,8 +60,8 @@ final class RevokeApiKeyAction
                     'key_prefix' => $key->key_prefix,
                     'organisation_id' => $key->principal?->organisation_id,
                     'owner_principal_id' => $key->owner_principal_id,
-                ])
-                ->log('revoked');
+                ]);
+            ($actor === null ? $activity->causedByAnonymous() : $activity->causedBy($actor))->log('revoked');
 
             return $key;
         });

@@ -16,7 +16,6 @@ use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\CredentialLockService;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Qiick\ApiKeys\Enums\ApiKeyRevocationReasonEnum;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
@@ -100,17 +99,21 @@ final class ForgetIdempotencyKeysAction
      * @param  list<string>  $principalIds
      * @return list<string> The principal IDs covered by the revocation.
      */
-    public function forPrincipals(array $principalIds, bool $isAccountDeactivation = false): array
-    {
+    public function forPrincipals(
+        array $principalIds,
+        bool $isAccountDeactivation = false,
+        ?User $actor = null,
+        ?ApiKeyRevocationReasonEnum $reason = null,
+    ): array {
         $locks = app(CredentialLockService::class);
         // The mutex before enumerating: issuance takes it too, so the set below is complete.
         $locks->mutex();
         $ownerIds = $locks->withOwnedAgents($principalIds);
-        $revoked = $this->revokeKeys($locks, $ownerIds, $isAccountDeactivation ? ApiKeyRevocationReasonEnum::Admin : null);
+        $reason ??= $actor === null ? ApiKeyRevocationReasonEnum::System : ApiKeyRevocationReasonEnum::Admin;
+        $revoked = $this->revokeKeys($locks, $ownerIds, $reason, $actor, shouldIncludeOAuthGrants: ! $isAccountDeactivation);
 
         if ($isAccountDeactivation) {
-            $actor = Auth::user();
-            $this->auditRevocations($revoked, $actor instanceof User ? $actor : null, 'account_deactivated', 'API key revoked on account deactivation');
+            $this->auditRevocations($revoked, $actor, 'account_deactivated', 'API key revoked on account deactivation');
         } else {
             DB::table('proposal_batches')->whereIn('status', ['draft', 'open'])
                 ->whereIn('proposed_by_principal_id', $ownerIds)
@@ -126,7 +129,7 @@ final class ForgetIdempotencyKeysAction
         $locks = app(CredentialLockService::class);
         $locks->mutex();
         $ownerIds = array_values($user->principals()->useWritePdo()->where('type', Principal::HUMAN_TYPE)->pluck('id')->all());
-        $revoked = $this->revokeKeys($locks, $ownerIds, ApiKeyRevocationReasonEnum::Security);
+        $revoked = $this->revokeKeys($locks, $ownerIds, ApiKeyRevocationReasonEnum::Security, $actor);
 
         $this->auditRevocations($revoked, $actor, 'account_recovered', 'API key revoked on account recovery');
     }
@@ -135,15 +138,29 @@ final class ForgetIdempotencyKeysAction
      * @param  list<string>  $ownerIds
      * @return Collection<string, ApiKey>
      */
-    private function revokeKeys(CredentialLockService $locks, array $ownerIds, ?ApiKeyRevocationReasonEnum $reason): Collection
-    {
-        $apiKeyIds = $locks->keysOf($ownerIds, $reason === null ? null : CredentialKindEnum::ApiKey);
+    private function revokeKeys(
+        CredentialLockService $locks,
+        array $ownerIds,
+        ApiKeyRevocationReasonEnum $reason,
+        ?User $actor,
+        bool $shouldIncludeOAuthGrants = false,
+    ): Collection {
+        $apiKeyIds = $locks->keysOf($ownerIds, $shouldIncludeOAuthGrants ? null : CredentialKindEnum::ApiKey);
         $active = $locks->lock($ownerIds, $apiKeyIds)['keys']->whereNull('revoked_at');
 
-        if ($apiKeyIds !== [] || $reason === null) {
-            ApiKey::query()->whereKey($active->modelKeys())->update([
-                'revoked_at' => now(),
-                ...($reason === null ? [] : ['revocation_reason' => $reason->value]),
+        if ($apiKeyIds !== [] || $shouldIncludeOAuthGrants) {
+            $revokedAt = now();
+            $keys = ApiKey::query()->whereKey($active->modelKeys());
+            if ($shouldIncludeOAuthGrants) {
+                // Preserve the existing grant revocation while applying API key reasons only to API keys.
+                (clone $keys)->where('credential_kind', '!=', CredentialKindEnum::ApiKey->value)->update(['revoked_at' => $revokedAt]);
+                $keys->where('credential_kind', CredentialKindEnum::ApiKey->value);
+            }
+
+            $keys->update([
+                'revoked_at' => $revokedAt,
+                'revocation_reason' => $reason->value,
+                'revoked_by' => $actor?->id,
                 ...($reason === ApiKeyRevocationReasonEnum::Security ? [
                     'previous_key_prefix' => null,
                     'previous_key_hash' => null,

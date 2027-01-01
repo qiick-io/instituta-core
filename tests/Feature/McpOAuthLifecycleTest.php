@@ -270,7 +270,8 @@ it('filters and counts grants in the selected organisation and gates administrat
     $this->deleteJson($revoke($revoked), headers: $confirmation)->assertNotFound();
     $this->deleteJson($revoke($active), headers: $confirmation)->assertNoContent();
     $this->deleteJson($revoke($active), headers: $confirmation)->assertNotFound();
-    expect($active->fresh()->oauth_revocation_reason)->toBe('admin_grant');
+    expect($active->refresh()->oauth_revocation_reason)->toBe('admin_grant')
+        ->and($active->revoked_by)->toBe($admin->id);
     expect($protected->fresh()->revoked_at)->toBeNull();
 });
 

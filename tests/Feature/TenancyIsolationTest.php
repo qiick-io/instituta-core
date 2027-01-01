@@ -7,6 +7,7 @@ use App\Actions\RevokeApiKeyAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Models\Activity;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\Organisation;
@@ -153,8 +154,12 @@ it('stops keys when the owning person principal is deactivated', function (): vo
 
     expect($person->fresh()->deactivated_at)->not->toBeNull()
         ->and($agent->fresh()->deactivated_at)->not->toBeNull()
-        ->and($personKey->fresh()->revoked_at)->not->toBeNull()
-        ->and($agentKey->fresh()->revoked_at)->not->toBeNull();
+        ->and($personKey->refresh()->revoked_at)->not->toBeNull()
+        ->and($personKey->revocation_reason)->toBe('system')
+        ->and($personKey->revoked_by)->toBeNull()
+        ->and($agentKey->refresh()->revoked_at)->not->toBeNull()
+        ->and($agentKey->revocation_reason)->toBe('system')
+        ->and($agentKey->revoked_by)->toBeNull();
 
     expect(fn () => app(BrainRequestScopeService::class)->fromApiKey($personKey->fresh('principal')))
         ->toThrow(InvalidArgumentException::class);
@@ -196,7 +201,14 @@ it('creates lists and revokes keys via artisan', function (): void {
     $this->artisan('instituta:key:revoke', ['key' => $keyId])
         ->assertSuccessful();
 
-    expect($principal->apiKeys()->whereNotNull('revoked_at')->count())->toBe(1);
+    $key = $principal->apiKeys()->findOrFail($keyId);
+    $entry = Activity::query()->where('log_name', 'api-keys')->where('event', 'revoked')->where('subject_id', $key->id)->sole();
+
+    expect($key->revoked_at)->not->toBeNull()
+        ->and($key->revoked_by)->toBeNull()
+        ->and($key->revocation_reason)->toBe('system')
+        ->and($entry->causer)->toBeNull()
+        ->and($entry->properties->get('actor_kind'))->toBe('unattended');
 });
 
 it('rejects a malformed key ID without querying the database', function (): void {

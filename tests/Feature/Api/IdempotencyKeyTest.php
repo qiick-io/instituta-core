@@ -28,6 +28,7 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\Source;
+use App\Models\User;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\BrainRequestScopeService;
@@ -660,16 +661,25 @@ it('refuses to issue a key once an owner up the principal chain is deactivated',
 it('revokes OAuth grants under their key row locks and keeps an earlier revocation as it was', function (): void {
     $active = idempotencyWriteKey()['key'];
     $revoked = idempotencyWriteKey()['key'];
+    $admin = User::factory()->create();
+    $originalActor = User::factory()->create();
     $clientId = (string) Str::uuid();
     $active->forceFill(['oauth_client_id' => $clientId])->save();
-    $revoked->forceFill(['oauth_client_id' => $clientId, 'revoked_at' => now()->subDay(), 'oauth_revocation_reason' => RevocationReasonEnum::User->value])->save();
+    $revoked->forceFill([
+        'oauth_client_id' => $clientId,
+        'revoked_at' => now()->subDay(),
+        'oauth_revocation_reason' => RevocationReasonEnum::User->value,
+        'revoked_by' => $originalActor->id,
+    ])->save();
 
-    $sequence = credentialLockSequence(fn () => app(McpOAuthGrantService::class)->revokeAllForClient($clientId, null, RevocationReasonEnum::Admin));
+    $sequence = credentialLockSequence(fn () => app(McpOAuthGrantService::class)->revokeAllForClient($clientId, (string) $admin->id, RevocationReasonEnum::Admin));
 
     expect($sequence)->toBe([3])
         ->and($active->refresh()->oauth_revocation_reason)->toBe(RevocationReasonEnum::Admin->value)
+        ->and($active->revoked_by)->toBe($admin->id)
         ->and($active->revoked_at)->not->toBeNull()
-        ->and($revoked->refresh()->oauth_revocation_reason)->toBe(RevocationReasonEnum::User->value);
+        ->and($revoked->refresh()->oauth_revocation_reason)->toBe(RevocationReasonEnum::User->value)
+        ->and($revoked->revoked_by)->toBe($originalActor->id);
 });
 
 it('reports whether its revoke moved an OAuth grant from active to revoked', function (): void {
