@@ -26,6 +26,7 @@ use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemRevision;
+use App\Models\ItemSection;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
@@ -55,6 +56,8 @@ final readonly class AgentLessonRecallService
     private const int MAX_TRIGGER_TERMS = 24;
 
     private const int MAX_TASK_TERMS = 200;
+
+    private const int MAX_EMBEDDING_TERMS = 32;
 
     private const float MIN_FOCUS_COVERAGE = 0.34;
 
@@ -118,6 +121,35 @@ final readonly class AgentLessonRecallService
         private BrainEmbeddingService $embeddings,
     ) {}
 
+    /** Prepare the minimal provider input for a live lesson-only opening after checking scope and opt-in. */
+    public function lessonQuery(PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, #[\SensitiveParameter] string $task): ?string
+    {
+        $activity = $key->metadata['lesson_activity_type'] ?? $recall->activity;
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->credentialId !== $key->id || $key->organisation_id === null
+            || $this->lessons->folderProblem($perimeter) !== null || ! $this->scopes->coversProduct($key->scope_type, $key->scope_id, $perimeter->scopeId)
+            || ($recall->activity !== null && $activity !== $recall->activity)
+            || ! $this->lessons->isEnabled($key->organisation_id, $perimeter->scopeId, AgentLessonService::RECALL_ENABLED)) {
+            return null;
+        }
+
+        $task = self::taskText($task);
+        $terms = array_slice(array_filter(self::matchingTerms($task), static fn (string $term): bool => preg_match('/\A\p{L}{2,32}\z/u', $term) === 1), 0, self::MAX_EMBEDDING_TERMS);
+        if ($terms === [] || app(ProposalContentScreeningService::class)->shortTextRefusals(['query' => [$task]]) !== []) {
+            return null;
+        }
+
+        $hasVectors = ItemSection::lessonVectorRows()->useWritePdo()
+            ->where('item_sections.organisation_id', $key->organisation_id)->where('item_sections.product_id', $perimeter->scopeId)
+            ->whereIn('item_sections.item_id', Item::query()->withinPerimeter($perimeter)->select('items.id'))
+            ->join('agent_lessons', 'agent_lessons.id', '=', 'item_sections.agent_lesson_id')
+            ->whereColumn('agent_lessons.native_revision_id', 'item_sections.lesson_revision_id')
+            ->whereNull('agent_lessons.suspended_at')->whereNotNull('agent_lessons.approval_fingerprint')->where('agent_lessons.expires_at', '>', now('UTC'))
+            ->when($activity !== null, static fn ($query) => $query->where('agent_lessons.activity_type', $activity))
+            ->whereHas('embeddings.modelVersion', fn ($query) => $query->where($this->embeddings->configuredModel()))->exists();
+
+        return $hasVectors ? 'Task keywords: '.implode(' ', $terms) : null;
+    }
+
     /**
      * The caller has validated any existing session and opens a consistent read when a vault is available.
      * Confirm a snapshot's empty publication reason against live access before returning it.
@@ -151,8 +183,7 @@ final readonly class AgentLessonRecallService
 
         /** @var string $task */
         $task = $pack['q'];
-        // Dispatcher prompts may carry a standard lesson footer whose examples are not task instructions.
-        $task = preg_split('/^\h*(?:\#{1,6}\h*)?(?:Instituta dogfooding|Lessons in daily work)\b/im', $task, 2)[0] ?? $task;
+        $task = self::taskText($task);
         $published = AgentLesson::query()->useWritePdo()->where('organisation_id', $organisationId)->where('product_id', $productId)
             ->whereNotNull('approval_fingerprint')
             ->whereIn('native_revision_id', DB::table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'))
@@ -167,7 +198,7 @@ final readonly class AgentLessonRecallService
         $focusTerms = $recall->focus === null ? [] : self::focusTerms($recall->focus, $ignored, $generic);
         $focusWords = array_diff(self::stems($recall->focus ?? ''), $ignored);
         $taskTerms = array_slice(array_values(array_diff(self::stems($task), $ignored, $generic)), 0, self::MAX_TASK_TERMS);
-        $floor = $embedding !== null && $recall->focus === null && EmbedAgentLessonAction::isEnabled() ? EmbedAgentLessonAction::cosineFloor() : null;
+        $floor = $embedding !== null && $recall->focus === null ? EmbedAgentLessonAction::cosineFloor() : null;
         if ($floor === null && ($recall->focus === null ? count($taskTerms) < self::MIN_MATCHED_TERMS : $focusTerms === [])) {
             return AgentLessonRecallReasonEnum::NoneMatched;
         }
@@ -547,6 +578,12 @@ final readonly class AgentLessonRecallService
         $words = [...self::matchingTerms($text), ...array_map(mb_strtolower(...), $acronyms[0])];
 
         return array_values(array_unique(array_map(self::stem(...), $words)));
+    }
+
+    /** Dispatcher footers describe the recall procedure, not the current task. */
+    private static function taskText(#[\SensitiveParameter] string $task): string
+    {
+        return preg_split('/^\h*(?:\#{1,6}\h*)?(?:Instituta dogfooding|Lessons in daily work)\b/im', $task, 2)[0] ?? $task;
     }
 
     /**

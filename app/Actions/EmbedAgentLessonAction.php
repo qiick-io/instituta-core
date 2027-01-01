@@ -42,14 +42,14 @@ final readonly class EmbedAgentLessonAction
 
     public static function isEnabled(): bool
     {
-        return config('ai.embeddings.enabled') && config('ai.embeddings.lesson_recall_enabled');
+        return self::cosineFloor() !== null;
     }
 
     public static function cosineFloor(): ?float
     {
         $floor = config('ai.embeddings.lesson_cosine_floor');
 
-        return is_numeric($floor) && (float) $floor > 0.0 && (float) $floor <= 1.0 ? (float) $floor : null;
+        return config('ai.embeddings.lesson_recall_enabled') && is_numeric($floor) && (float) $floor > 0.0 && (float) $floor <= 1.0 ? (float) $floor : null;
     }
 
     /** Hash the exact reviewed input and revision. Re-approving those same bytes can reuse the vector. */
@@ -84,7 +84,7 @@ final readonly class EmbedAgentLessonAction
             }
 
             $hash = self::payloadHash($lesson);
-            if (ItemSection::query()->useWritePdo()->where('lesson_revision_id', $revisionId)
+            if (ItemSection::lessonVectorRows()->useWritePdo()->where('lesson_revision_id', $revisionId)
                 ->whereHas('embeddings', fn ($query) => $query->where('embedding_model_id', $model->id)->where('content_hash', $hash))->exists()) {
                 return $result;
             }
@@ -106,7 +106,7 @@ final readonly class EmbedAgentLessonAction
                 }
 
                 $item = Item::query()->lockForUpdate()->findOrFail($lesson->item_id);
-                $section = ItemSection::query()->where('lesson_revision_id', $revisionId)->first() ?? new ItemSection;
+                $section = ItemSection::lessonVectorRows()->where('lesson_revision_id', $revisionId)->first() ?? new ItemSection;
                 $section->forceFill([
                     'lesson_revision_id' => $revisionId, 'agent_lesson_id' => $lesson->id, 'item_id' => $item->id, 'organisation_id' => $item->organisation_id,
                     'company_id' => $item->company_id, 'product_id' => $item->product_id,

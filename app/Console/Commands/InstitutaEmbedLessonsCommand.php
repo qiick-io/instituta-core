@@ -26,7 +26,7 @@ final class InstitutaEmbedLessonsCommand extends Command
     public function handle(EmbedAgentLessonAction $embed, BrainEmbeddingService $embeddings): int
     {
         if (! EmbedAgentLessonAction::isEnabled()) {
-            $this->warn('Enable AI_EMBEDDINGS_ENABLED and AI_LESSON_RECALL_ENABLED to backfill lessons.');
+            $this->warn('Enable AI_LESSON_RECALL_ENABLED and set a valid AI_LESSON_RECALL_COSINE_FLOOR to backfill lessons.');
 
             return self::SUCCESS;
         }
@@ -40,7 +40,7 @@ final class InstitutaEmbedLessonsCommand extends Command
         }
 
         $model = $embeddings->activeModel();
-        $embedded = ItemSection::query()->whereNotNull('lesson_revision_id')->whereHas('embeddings', fn ($query) => $query->where('embedding_model_id', $model->id))
+        $embedded = ItemSection::lessonVectorRows()->whereHas('embeddings', fn ($query) => $query->where('embedding_model_id', $model->id))
             ->select('lesson_revision_id');
         $candidates = AgentLesson::query()->useWritePdo()->whereNotNull('approval_fingerprint')->whereNotNull('native_revision_id')
             ->whereNull('suspended_at')->where('expires_at', '>', now('UTC'))->whereNotIn('native_revision_id', $embedded)

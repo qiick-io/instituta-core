@@ -81,7 +81,7 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
                 FROM item_sections_fts f
                 INNER JOIN items i ON i.id = f.item_id
                 INNER JOIN item_sections s ON s.id = f.section_id
-                WHERE item_sections_fts MATCH ?
+                WHERE item_sections_fts MATCH ? AND s.lesson_revision_id IS NULL
                   AND f.item_id IN ({$allowedItemsSql})
                   {$areaSql}
                 SQL,

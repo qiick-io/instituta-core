@@ -10,8 +10,10 @@ if (! $baselineOnly && (count($argv) !== 3 || $argv[1] !== '--floor' || ! is_num
     exit(2);
 }
 
-if (! $baselineOnly && ! getenv('OPENAI_COMPATIBLE_API_KEY')) {
-    fwrite(STDOUT, "Skipped the real embedding comparison. OPENAI_COMPATIBLE_API_KEY is absent from the process environment.\n");
+$endpoint = getenv('OPENAI_COMPATIBLE_URL') ?: 'http://127.0.0.1:11434/v1';
+$host = parse_url($endpoint, PHP_URL_HOST);
+if (! $baselineOnly && ! in_array($host, ['127.0.0.1', '[::1]', 'localhost'], true) && ! getenv('OPENAI_COMPATIBLE_API_KEY')) {
+    fwrite(STDOUT, "Skipped the remote embedding comparison. OPENAI_COMPATIBLE_API_KEY is absent from the process environment.\n");
     exit(0);
 }
 
@@ -30,6 +32,9 @@ foreach ($baselineOnly ? ['lexical_reference' => ''] : ['lexical_reference' => '
     putenv('DB_CONNECTION=sqlite');
     putenv('DB_DATABASE=:memory:');
     putenv('DB_URL=');
+    putenv('AI_EMBEDDINGS_ENABLED=false');
+    putenv('AI_LESSON_RECALL_ENABLED=false');
+    putenv('OPENAI_COMPATIBLE_URL='.$endpoint);
 
     $process = proc_open([
         PHP_BINARY, 'artisan', 'test', 'tests/Feature/AgentLessonBroadCredentialTest.php', 'tests/Feature/AgentLessonCaptureTest.php',

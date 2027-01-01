@@ -139,14 +139,14 @@ The [coding recall dataset](datasets/lesson-recall-coding.yaml) evaluates 26 cas
 
 ### Semantic lesson recall
 
-Run the five labelled datasets against the local MCP kernel and fresh in-memory SQLite fixtures. The report compares lexical recall at the checked-out revision with the semantic pilot, including misses, extra deliveries and false controls. Only the explicit semantic run sends fictional fixture text to OpenAI.
+Run the five labelled datasets against the local MCP kernel and fresh in-memory SQLite fixtures. The report compares lexical recall at the checked-out revision with the lesson-only semantic pilot, including misses, extra deliveries and false controls. The explicit semantic run sends fictional lesson text and task keywords to the configured OpenAI-compatible endpoint, which defaults to local Ollama.
 
 ```bash
 php evals/semantic-lesson-recall.php --baseline-only
 php evals/semantic-lesson-recall.php --floor 0.65
 ```
 
-The second command skips when the process environment has no `OPENAI_COMPATIBLE_API_KEY`. The example floor is a trial value. Compare several floors on the reviewed wording dataset, then verify the chosen value on the held-out paraphrases and the other recall datasets. Prefer a floor that improves recall without adding false controls. Use the same `text-embedding-3-small` model and 1536 dimensions in [deployment](../docs/deployment/database-sizing.md#semantic-lesson-recall-pilot).
+Start the local embedding model before the second command. Set `OPENAI_COMPATIBLE_URL`, `AI_EMBEDDINGS_PROVIDER_MODEL` and `AI_EMBEDDINGS_DIMENSIONS` to test a different endpoint or model. Runs against non-loopback endpoints skip if the process has no `OPENAI_COMPATIBLE_API_KEY`. The example floor is a trial value. Compare several floors on reviewed wording, then verify the chosen value on the held-out paraphrases and the other recall datasets. Use the same model, dimensions and floor in deployment. [Production configuration](../docs/deployment/database-sizing.md#semantic-lesson-recall-pilot)
 
 ## Gap review
 

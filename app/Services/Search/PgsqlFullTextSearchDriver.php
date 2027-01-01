@@ -48,6 +48,7 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
         $tsQuery = implode(' | ', $prefixes);
         $features = DB::table('item_sections')->useWritePdo()
             ->join('items', 'items.id', '=', 'item_sections.item_id')
+            ->whereNull('item_sections.lesson_revision_id')
             ->select(['item_sections.id as section_id', 'item_sections.item_id', 'item_sections.token_estimate as tokens'])
             ->whereRaw("item_sections.search_vector @@ to_tsquery('simple', ?)", [$tsQuery])
             ->whereIn('item_sections.item_id', $allowedItems);

@@ -146,27 +146,30 @@ Keep `AI_EMBEDDINGS_ENABLED=false` on MySQL. Each vector takes about 16 KB, and 
 
 ### Semantic lesson recall pilot
 
-The pilot is off by default. It requires the existing semantic search path and a cosine floor measured for the chosen model and dimensions. Run the [five-dataset comparison](../../evals/README.md#semantic-lesson-recall) before setting the floor. Use the reviewed wording data to select a candidate and the held-out paraphrases and controls to verify it. Without a floor greater than zero and at most one, recall remains lexical.
+The pilot is off by default. Set an absolute cosine floor measured for the local model and dimensions. Use reviewed wording to select a candidate floor and the held-out paraphrases and controls to verify it. The pilot makes embedding requests and ranks vectors only when its switch is on and the floor is greater than zero and at most one. [Five-dataset comparison](../../evals/README.md#semantic-lesson-recall)
 
-Configure the application and workers through their deployment environment. The maintainer enters `OPENAI_COMPATIBLE_API_KEY` as a secret in the hosting environment.
+Configure the application and workers through their deployment environment. The default OpenAI-compatible URL points to a local Ollama endpoint. If the endpoint requires authentication, the maintainer sets `OPENAI_COMPATIBLE_API_KEY` as a deployment secret.
 
 | Environment variable | Value |
 | --- | --- |
-| `AI_EMBEDDINGS_ENABLED` | `true` |
+| `AI_EMBEDDINGS_ENABLED` | `false` for lesson-only recall |
 | `AI_LESSON_RECALL_ENABLED` | `true` |
 | `AI_LESSON_RECALL_COSINE_FLOOR` | The measured absolute cosine floor |
 | `AI_DEFAULT_FOR_EMBEDDINGS` | `openai-compatible` |
-| `OPENAI_COMPATIBLE_URL` | `https://api.openai.com/v1` |
-| `OPENAI_COMPATIBLE_API_KEY` | Deployment secret |
-| `AI_EMBEDDINGS_PROVIDER_MODEL` | `text-embedding-3-small` |
-| `AI_EMBEDDINGS_DIMENSIONS` | `1536` |
+| `OPENAI_COMPATIBLE_URL` | `http://127.0.0.1:11434/v1`, or the local model server's compatible URL |
+| `OPENAI_COMPATIBLE_API_KEY` | Only if the endpoint requires a key |
+| `AI_PRIVATE_ORIGINS` | If needed, allow the exact numeric origin of the local AI endpoint. Loopback on port 11434 is allowed by default |
+| `AI_EMBEDDINGS_PROVIDER_MODEL` | The measured local model. The shipped default is `nomic-embed-text` |
+| `AI_EMBEDDINGS_DIMENSIONS` | The measured model's vector length. The shipped default is `768` |
 | `AI_EMBEDDINGS_MODEL_VERSION` | `1`, or a new version if the same model name already exists with different dimensions |
 
-The endpoint and key are shared by features using `openai-compatible`. Embeddings also apply to normal semantic search and section indexing. Review those data flows before redirecting an existing local provider to a hosted endpoint. The pilot sends one input containing only the approved situation and takeaway. On live task opening it reuses the query vector already prepared for context search. Focus and pinned recall remain lexical, and `lesson_focus` stays local.
+The pilot sends the approved situation and takeaway as one input. Each eligible live opening sends a second kind of input, `Task keywords:` followed by up to 32 distinct lowercase letter-only words from `q`, in their original order, after stop-word filtering, privacy screening and removal of the standard dispatcher footer. Without an embedding response, context and search use keywords. Focus and pinned recall stay lexical, and `lesson_focus` stays local. If whole-brain section embeddings are independently enabled, a context opening that already embeds its `q` can reuse that vector. [Outbound data by switch](../privacy.md#outbound-destinations)
 
-After deploying the additive migration and refreshing application config and workers, run `php artisan instituta:embed-lessons --limit=25`. Follow the printed `--after` cursor for further batches. New approvals queue their own embedding. A repeat backfill skips completed revisions for the active model. Start another pass without a cursor to pick up any failed or temporarily ineligible rows. The command caps each run at 100 inspected revisions and one provider request per revision. Each request contains two fields of at most 280 characters. The output and application log record attempted requests, provider-reported input tokens, stored vectors and failures. The provider may bill a failed request even when its token count is unavailable. At the [OpenAI rate](https://developers.openai.com/api/docs/models/text-embedding-3-small) of USD 0.02 per million input tokens, 100 requests averaging 150 tokens would cost about USD 0.0003. The pilot adds one cosine ranking query over at most 200 existing recall candidates and zero provider requests to a context opening that already embeds its query.
+After deploying the additive migration and refreshing application config and workers, run `php artisan instituta:embed-lessons --limit=25`. Follow the printed `--after` cursor for further batches. New approvals queue their own embedding. A repeat backfill skips completed revisions for the active model. Start another pass without a cursor to pick up any failed or temporarily ineligible rows. The command caps each run at 100 inspected revisions and one provider request per revision. Each request contains two fields of at most 280 characters. The output and application log record attempted requests, provider-reported input tokens, stored vectors and failures. A local endpoint consumes its own CPU or GPU time. Live lesson-only context uses one request and one cosine ranking query over at most 200 existing recall candidates.
 
-Keep the pilot off on MySQL because its JSON cosine path shares the cost described above. PostgreSQL with pgvector uses the existing vector type and exact scorer. SQLite is suitable for the offline evaluation. Set `AI_LESSON_RECALL_ENABLED=false` and refresh config and workers to return to lexical recall. Stored vectors remain available if the pilot is enabled again.
+The lesson-only pilot is suitable for the current roughly 70 lesson vectors on MySQL. It limits JSON cosine scoring to the eligible lesson revisions. The whole-brain section search warning above still applies. On MySQL 8.4, the migration adds the two nullable columns with `ALGORITHM=INSTANT` and creates their indexes and cascade constraints together with `ALGORITHM=INPLACE, LOCK=NONE`. Index creation reads the table, and neither operation copies it. Foreign-key validation is disabled only on the migration connection while it adds the constraints to the newly empty columns. The connection's setting is restored immediately. [MySQL online DDL](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html)
+
+PostgreSQL with pgvector uses the existing vector type and exact scorer. SQLite is suitable for the offline evaluation. Set `AI_LESSON_RECALL_ENABLED=false` and refresh config and workers to return to lexical recall. Stored vectors remain available if the pilot is enabled again.
 
 ## Background work
 

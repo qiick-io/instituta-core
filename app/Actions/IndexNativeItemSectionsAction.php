@@ -26,7 +26,7 @@ final readonly class IndexNativeItemSectionsAction
     {
         $this->search->batchSections($item->id, function () use ($item, $sections): void {
             $this->search->deleteByItemIds([$item->id]);
-            $item->sections()->whereNull('lesson_revision_id')->delete();
+            $item->sections()->delete();
             foreach ($sections as $section) {
                 $attributes = $section->toArray();
                 $attributes['anchor'] = IndexStringService::fit($section->anchor);

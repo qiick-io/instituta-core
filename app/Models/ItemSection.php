@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Brain\Support\TokenEstimator;
 use Database\Factories\ItemSectionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -53,6 +54,20 @@ class ItemSection extends Model
 {
     /** @use HasFactory<ItemSectionFactory> */
     use HasFactory, HasUuids;
+
+    private const string DOCUMENT_SCOPE = 'document-sections';
+
+    protected static function booted(): void
+    {
+        // A lesson backing row is storage for vectors only. Ordinary readers see document sections.
+        self::addGlobalScope(self::DOCUMENT_SCOPE, static fn (Builder $query) => $query->whereNull('item_sections.lesson_revision_id'));
+    }
+
+    /** @return Builder<self> */
+    public static function lessonVectorRows(): Builder
+    {
+        return self::query()->withoutGlobalScope(self::DOCUMENT_SCOPE)->whereNotNull('item_sections.lesson_revision_id');
+    }
 
     /**
      * @return array<string, string>

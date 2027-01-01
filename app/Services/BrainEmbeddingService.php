@@ -13,9 +13,11 @@ use App\Models\SectionEmbedding;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Ai\Embeddings;
 use RuntimeException;
+use Throwable;
 
 /**
  * Embeds live sections per model and asks the database to rank only authorized vectors.
@@ -25,23 +27,27 @@ final class BrainEmbeddingService
     /** Resolve the provider model used for both generation and vector lookup. */
     public function activeModel(): EmbeddingVersion
     {
-        $providerModel = (string) config(
-            'ai.providers.'.config('ai.default_for_embeddings').'.models.embeddings.default',
-            config('ai.embeddings.model_name', 'local-embedding'),
-        );
-        $version = (string) config('ai.embeddings.model_version', '1');
         $dimensions = (int) config('ai.embeddings.dimensions', 8);
 
-        $model = EmbeddingVersion::query()->firstOrCreate(
-            ['name' => $providerModel, 'version' => $version],
-            ['dimensions' => $dimensions],
-        );
+        $model = EmbeddingVersion::query()->firstOrCreate($this->configuredModel(), ['dimensions' => $dimensions]);
 
         if ($model->dimensions !== $dimensions) {
             throw new RuntimeException('Increment the embedding model version when changing its dimensions.');
         }
 
         return $model;
+    }
+
+    /** @return array{name: string, version: string} */
+    public function configuredModel(): array
+    {
+        return [
+            'name' => (string) config(
+                'ai.providers.'.config('ai.default_for_embeddings').'.models.embeddings.default',
+                config('ai.embeddings.model_name', 'local-embedding'),
+            ),
+            'version' => (string) config('ai.embeddings.model_version', '1'),
+        ];
     }
 
     /**
@@ -104,10 +110,17 @@ final class BrainEmbeddingService
     }
 
     /** The provider call can run before a search opens its consistent read transaction. */
-    public function embedQuery(string $query, ?int $timeoutSeconds = null): ?QueryEmbeddingData
+    public function embedQuery(#[\SensitiveParameter] string $query, ?int $timeoutSeconds = null): ?QueryEmbeddingData
     {
         $model = $this->activeModel();
-        $embedding = $this->generateVector($query, $model, $timeoutSeconds);
+        try {
+            $embedding = $this->generateVector($query, $model, $timeoutSeconds);
+        } catch (Throwable $exception) {
+            // Provider errors can contain submitted text. A keyword read remains available.
+            Log::warning('brain.query_embedding_failed', ['exception_type' => $exception::class]);
+
+            return null;
+        }
 
         return $embedding === null ? null : new QueryEmbeddingData($model->id, $embedding['vector'],
             DB::connection()->getDriverName() === 'pgsql' && Schema::getColumnType('section_embeddings', 'vector') === 'vector');
@@ -197,8 +210,7 @@ final class BrainEmbeddingService
      */
     public function sectionsNeedingEmbed(?string $sectionId = null): Collection
     {
-        $query = ItemSection::query()->whereNull('lesson_revision_id')
-            ->whereHas('item', fn ($item) => $item->whereNull('personal_data_consent_id'))->orderBy('id');
+        $query = ItemSection::query()->whereHas('item', fn ($item) => $item->whereNull('personal_data_consent_id'))->orderBy('id');
 
         if ($sectionId !== null && $sectionId !== '') {
             return $query->whereKey($sectionId)->get();
