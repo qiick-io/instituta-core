@@ -109,9 +109,7 @@ final class ActivityLogController extends Controller
         }
 
         $filters = $this->activityLogs->resolvedFilters($request);
-        $activities = $this->activityLogs->filteredQuery($organisationId, $filters)
-            ->limit(self::EXPORT_ROW_LIMIT)
-            ->lazyByIdDesc(200);
+        $activities = $this->activityLogs->rows($organisationId, $filters, self::EXPORT_ROW_LIMIT);
         $stamp = now('UTC')->format('Y-m-d-His');
         $filename = "activity-logs-{$stamp}.{$format}";
 

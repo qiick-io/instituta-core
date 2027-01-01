@@ -11,10 +11,10 @@ use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\SectionEmbedding;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\LazyCollection;
 use Laravel\Ai\Embeddings;
 use RuntimeException;
 use Throwable;
@@ -24,6 +24,8 @@ use Throwable;
  */
 final class BrainEmbeddingService
 {
+    public const int SECTION_BATCH_SIZE = 100;
+
     /** Resolve the provider model used for both generation and vector lookup. */
     public function activeModel(): EmbeddingVersion
     {
@@ -206,14 +208,14 @@ final class BrainEmbeddingService
     /**
      * Sections with a missing or outdated vector for the active model.
      *
-     * @return Collection<int, ItemSection>
+     * @return LazyCollection<int, ItemSection>
      */
-    public function sectionsNeedingEmbed(?string $sectionId = null): Collection
+    public function sectionsNeedingEmbed(?string $sectionId = null): LazyCollection
     {
         $query = ItemSection::query()->whereHas('item', fn ($item) => $item->whereNull('personal_data_consent_id'))->orderBy('id');
 
         if ($sectionId !== null && $sectionId !== '') {
-            return $query->whereKey($sectionId)->get();
+            return $query->whereKey($sectionId)->lazyById(self::SECTION_BATCH_SIZE);
         }
 
         $model = $this->activeModel();
@@ -221,7 +223,7 @@ final class BrainEmbeddingService
         return $query->whereDoesntHave('embeddings', static fn ($embeddings) => $embeddings
             ->where('embedding_model_id', $model->id)
             ->whereColumn('section_embeddings.content_hash', 'item_sections.embedding_input_hash'))
-            ->get();
+            ->lazyById(self::SECTION_BATCH_SIZE);
     }
 
     /** @return array{vector: list<float>, input_tokens: int}|null */

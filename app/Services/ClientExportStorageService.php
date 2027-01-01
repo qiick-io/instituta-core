@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Company;
+use FilesystemIterator;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use RuntimeException;
 
 /** Stores app-managed client exports and reads older exports or operator-supplied destinations. */
@@ -39,8 +42,10 @@ final readonly class ClientExportStorageService
     {
         $disk = $this->files->disk();
 
-        foreach (File::allFiles($directory) as $file) {
-            if ($disk->putFileAs($root, $file->getRealPath(), $file->getRelativePathname()) === false) {
+        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS));
+        foreach ($files as $file) {
+            $name = substr($file->getPathname(), strlen($directory) + 1);
+            if ($disk->putFileAs($root, $file->getPathname(), $name) === false) {
                 throw new RuntimeException('Could not write a client export file.');
             }
         }

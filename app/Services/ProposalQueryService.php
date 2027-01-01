@@ -183,28 +183,38 @@ final class ProposalQueryService
     }
 
     /**
-     * @param  list<string>|null  $ids
+     * @param  list<string>  $ids
      * @return array<string, QueueEntry>
      */
-    public function lessonQueueEntries(PerimeterData $perimeter, User $person, ?array $ids = null): array
+    public function lessonQueueEntries(PerimeterData $perimeter, User $person, array $ids): array
+    {
+        return iterator_to_array($this->scanLessonQueue($perimeter, $person, $ids));
+    }
+
+    /**
+     * Check draft visibility and review blocks a page at a time even when ranking the whole queue.
+     *
+     * @param  list<string>|null  $ids
+     * @return iterable<string, QueueEntry>
+     */
+    public function scanLessonQueue(PerimeterData $perimeter, User $person, ?array $ids = null): iterable
     {
         $query = $perimeter->scopeType === ScopeTypeEnum::Product
             ? Proposal::query()->visibleIn($perimeter, $ids)
             : Proposal::query()->lessonsBelow($perimeter);
         $service = app(AgentLessonDecisionService::class);
-        $result = [];
-        $query->open()->reviewEntries()
+        $entries = $query->open()->reviewEntries()
             ->whereLike('path', AgentLessonService::PATH_PREFIX.'%')
             ->when($ids !== null, static fn (Builder $query): Builder => $query->whereKey($ids))
-            ->with(['source', 'apiKey.creator', 'proposedByPrincipal'])->chunkById(50, static function ($entries) use ($service, $perimeter, $person, &$result): void {
-                $drafts = $service->drafts($perimeter, $entries->toBase());
-                $blocks = $service->blocks($perimeter, $person, $entries->toBase(), $drafts);
-                foreach ($entries as $entry) {
-                    $result[$entry->id] = ['entry' => $entry, 'draft' => $drafts[$entry->id] ?? null, 'block' => $blocks[$entry->id] ?? null];
-                }
-            });
-
-        return $result;
+            ->with(['source', 'apiKey.creator', 'proposedByPrincipal'])->lazyById(self::UI_PAGE_SIZE);
+        foreach ($entries->chunk(self::UI_PAGE_SIZE) as $page) {
+            $batch = $page->collect();
+            $drafts = $service->drafts($perimeter, $batch);
+            $blocks = $service->blocks($perimeter, $person, $batch, $drafts);
+            foreach ($batch as $entry) {
+                yield $entry->id => ['entry' => $entry, 'draft' => $drafts[$entry->id] ?? null, 'block' => $blocks[$entry->id] ?? null];
+            }
+        }
     }
 
     /**

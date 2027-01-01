@@ -36,7 +36,6 @@ use App\Models\Source;
 use App\Models\User;
 use App\Notifications\GapAnsweredNotification;
 use App\Services\GapPullRequestService;
-use App\Services\PersonalDataExportService;
 use App\Services\ProposalDiffService;
 use App\Services\ProposalTextScanService;
 use Illuminate\Process\Factory;
@@ -56,6 +55,7 @@ use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Qiick\Outbound\Testing\FakeHostResolver;
 use Symfony\Component\Process\Process as GitProcess;
 use Symfony\Component\Yaml\Yaml;
+use Tests\Support\PersonalDataExportFixture;
 
 require_once __DIR__.'/../Support/gap-review-helpers.php';
 
@@ -611,7 +611,7 @@ it('keeps archive and reply payloads through a sweep between confirmed chunks', 
         ->and($set->entries()->whereNotNull('payload')->exists())->toBeFalse()
         ->and($archives->last()->fresh()->resolution['reason'])->toBe('obsolete')
         ->and($reply->fresh()->resolution['answer'])->toBe($answer);
-    $export = app(PersonalDataExportService::class)->export($this->owner, 'cli');
+    $export = PersonalDataExportFixture::document($this->owner, 'cli');
     expect(collect($export['packages']['instituta']['gap_reports']['rows'])->firstWhere('id', $reply->id)['answer'])->toBe($answer);
 });
 
@@ -666,7 +666,7 @@ it('rechecks the reporter key against live limits in reply preparation and expor
     $prepared = gapTool('instituta_gap_resolve', $payload);
     confirmSet($prepared['decision_set_id'])->assertRedirect();
     $exportedReply = static function () use ($reporter, $answered): ?string {
-        $export = app(PersonalDataExportService::class)->export($reporter, 'cli');
+        $export = PersonalDataExportFixture::document($reporter, 'cli');
 
         return collect($export['packages']['instituta']['gap_reports']['rows'])->sole('id', $answered)['answer'];
     };
@@ -1352,7 +1352,7 @@ it('exports, forgets and prunes decision sets', function (): void {
     prepareSet([$proposal->id => 'approve'], headers: ['Idempotency-Key' => (string) Str::uuid7()]);
     $set = ReviewDecisionSet::query()->sole();
 
-    $export = json_encode(app(PersonalDataExportService::class)->export($this->owner, 'cli'), JSON_THROW_ON_ERROR);
+    $export = PersonalDataExportFixture::json($this->owner, 'cli');
     expect($export)->toContain('review_decision_sets', $set->id);
 
     app(RevokeApiKeyAction::class)->execute($set->apiKey, $this->owner);

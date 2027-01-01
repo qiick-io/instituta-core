@@ -196,7 +196,7 @@ final class ProposalsController extends Controller
         $filters = $request->lessonQueueFilters();
         $reader = 'web:'.$person->id.':'.$request->session()->getId().':'.$perimeter->scopeType->value.':'.$perimeter->scopeId;
         $queue = app(AgentLessonQueueService::class);
-        $initial = fn (): array => $this->proposals->lessonQueueEntries($perimeter, $person);
+        $initial = fn (): iterable => $this->proposals->scanLessonQueue($perimeter, $person);
         $reload = fn (array $ids): array => $this->proposals->lessonQueueEntries($perimeter, $person, array_values($ids));
         $cursor = $request->validated('lesson_cursor');
         try {
@@ -211,6 +211,10 @@ final class ProposalsController extends Controller
             foreach ($initial() as $candidate) {
                 if ($candidate['draft'] !== null) {
                     $products[$candidate['draft']['lesson']->product_id] = $candidate['draft']['text']['product_name'];
+                }
+
+                if (count($products) === AgentLessonQueueService::SNAPSHOT_LIMIT) {
+                    break;
                 }
             }
         }
@@ -230,6 +234,7 @@ final class ProposalsController extends Controller
         return [
             'rows' => $rows, 'filters' => $filters->values(), 'products' => $products, 'activities' => AgentLessonData::ACTIVITIES,
             'signals' => array_column(AgentLessonSignalEnum::cases(), 'value'),
+            'available' => $page['available'], 'total' => $page['total'],
             'pagination' => ['previous' => $url($page['previous_cursor']), 'next' => $url($page['next_cursor'])],
         ];
     }

@@ -23,6 +23,7 @@ final class ItemTableRequest extends FormRequest
     {
         return [
             'filter' => ['nullable'],
+            'cursor' => ['nullable', 'uuid'],
         ];
     }
 }

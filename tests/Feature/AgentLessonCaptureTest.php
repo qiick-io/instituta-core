@@ -35,7 +35,6 @@ use App\Models\Source;
 use App\Models\User;
 use App\Models\VaultVersion;
 use App\Services\AgentLessonService;
-use App\Services\PersonalDataExportService;
 use App\Services\ProductPolicyScopeService;
 use App\Services\QuotaEnforcementService;
 use App\Services\SessionPerimeterService;
@@ -59,6 +58,7 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
+use Tests\Support\PersonalDataExportFixture;
 use Tests\Support\SemanticLessonEvalService;
 
 beforeEach(function (): void {
@@ -1375,8 +1375,7 @@ it('exports lesson prose for its submitter but not other organisation members', 
     $this->patch(route('review.proposals.update', $id), ['status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => lessonReviewHash()])
         ->assertSessionHasNoErrors();
 
-    $export = app(PersonalDataExportService::class);
-    $lessons = $export->export($this->owner, 'profile')['packages']['instituta']['agent_lessons'];
+    $lessons = PersonalDataExportFixture::document($this->owner, 'profile')['packages']['instituta']['agent_lessons'];
     expect($lessons['basis'])->toBe('provided')
         ->and($lessons['rows'])->toHaveCount(1)
         ->and($lessons['rows'][0])->toMatchArray([
@@ -1386,7 +1385,7 @@ it('exports lesson prose for its submitter but not other organisation members', 
             'what_happened' => $input['what_happened'],
             'takeaway' => $input['takeaway'],
         ])
-        ->and($export->export($reviewer, 'profile')['packages']['instituta']['agent_lessons']['rows'])->toBe([]);
+        ->and(PersonalDataExportFixture::document($reviewer, 'profile')['packages']['instituta']['agent_lessons']['rows'])->toBe([]);
 });
 
 it('allows a Git-backed proposal under the path reserved for native lessons', function (): void {

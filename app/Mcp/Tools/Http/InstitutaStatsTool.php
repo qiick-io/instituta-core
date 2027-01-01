@@ -211,7 +211,7 @@ class InstitutaStatsTool extends Tool
                 User::query()->find($brain->apiKey()->created_by),
                 $period,
                 $productId,
-                (int) ($arguments['cursor'] ?? 0),
+                $arguments['cursor'] ?? null,
                 $includeOutcomes,
             ),
             default => [
@@ -230,7 +230,7 @@ class InstitutaStatsTool extends Tool
             'view' => ['required', 'string', Rule::in(self::VIEWS)],
             'period_days' => ['nullable', 'integer', Rule::in(BrainUsageService::PERIODS)],
             'product_id' => ['nullable', 'string', 'uuid'],
-            'cursor' => ['nullable', 'string', 'regex:/^[0-9]{1,6}$/', 'prohibited_unless:view,lessons'],
+            'cursor' => ['nullable', 'string', 'max:2048', 'prohibited_unless:view,lessons'],
             'include_outcomes' => ['nullable', 'boolean', 'prohibited_unless:view,lessons'],
         ];
     }

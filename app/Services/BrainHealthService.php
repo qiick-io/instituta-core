@@ -6,15 +6,14 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
-use App\Database\StablePaginationScope;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\Product;
 use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The brain's health (#231): what the last syncs left wrong, read from the index they wrote, so
@@ -25,6 +24,10 @@ use Illuminate\Support\Str;
  */
 final class BrainHealthService
 {
+    public const int ISSUE_LIMIT = 50;
+
+    private const int SKIPPED_EXAMPLES = 3;
+
     public const string CODE_READER_ISSUE = 'reader_issue';
 
     public const string CODE_SKIPPED_FILE = 'skipped_file';
@@ -38,49 +41,53 @@ final class BrainHealthService
     public const string CODE_REVIEW_OVERDUE = 'review_overdue';
 
     /**
-     * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, counts: array<string, int>, error_count: int, warning_count: int, skipped_file_count: int|null}
+     * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, counts: array<string, int>, error_count: int, warning_count: int, skipped_file_count: int|null, issues_shown: int, issues_total: int}
      */
-    public function check(PerimeterData $perimeter): array
+    public function check(PerimeterData $perimeter, int $limit = self::ISSUE_LIMIT, int $offset = 0): array
     {
-        $items = Item::query()->withinPerimeter($perimeter)->tap(new StablePaginationScope)->get([
-            'id', 'organisation_id', 'company_id', 'product_id', 'path', 'stable_key', 'status', 'superseded_by', 'resolution_key', 'review_date', 'frontmatter',
-        ]);
+        $items = Item::query()->withinPerimeter($perimeter);
         $canReadReports = app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope(
             $perimeter, BrainResourceRegistryService::READ,
         );
 
-        // Sync reports cover whole sources, paths in every area: not for a limited perimeter (#334).
-        $reports = $canReadReports ? $this->sourceReportIssues($perimeter) : null;
-        $issues = [
-            ...($reports['issues'] ?? []),
-            ...$this->brokenLinks($items),
-            ...$this->missingSupersededBy($perimeter, $items),
-            ...$this->duplicateResolutionKeys($items),
-            ...$this->overdueReviews($items),
-        ];
+        $skipped = 0;
+        $sources = $canReadReports ? $this->sourceReportIssues($perimeter, $skipped) : [];
+        $issues = [];
+        $counts = [];
+        $severities = ['error' => 0, 'warning' => 0];
+        $total = 0;
+        foreach ([$sources, $this->brokenLinks($items), $this->missingSupersededBy($items), $this->duplicateResolutionKeys($items), $this->overdueReviews($items)] as $diagnostics) {
+            foreach ($diagnostics as $issue) {
+                if ($total >= $offset && count($issues) < min($limit, self::ISSUE_LIMIT)) {
+                    $issues[] = $issue;
+                }
 
-        $counts = array_count_values(array_column($issues, 'code'));
-        $severities = array_count_values(array_column($issues, 'severity'));
+                $total++;
+                $counts[$issue['code']] = ($counts[$issue['code']] ?? 0) + 1;
+                $severities[$issue['severity']]++;
+            }
+        }
 
         return [
             'issues' => $issues,
             'counts' => $counts,
-            'error_count' => $severities['error'] ?? 0,
-            'warning_count' => $severities['warning'] ?? 0,
-            'skipped_file_count' => $reports['skipped_file_count'] ?? null,
+            'error_count' => $severities['error'],
+            'warning_count' => $severities['warning'],
+            'skipped_file_count' => $canReadReports ? $skipped : null,
+            'issues_shown' => count($issues),
+            'issues_total' => $total,
         ];
     }
 
     /**
-     * @return array{issues: list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>, skipped_file_count: int}
+     * Sync reports cover whole sources, so they are read only for unrestricted perimeters.
+     *
+     * @return iterable<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
      */
-    private function sourceReportIssues(PerimeterData $perimeter): array
+    private function sourceReportIssues(PerimeterData $perimeter, int &$skippedCount): iterable
     {
         $sources = app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)
-            ->tap(new StablePaginationScope)->get();
-
-        $issues = [];
-        $skippedFileCount = 0;
+            ->select('sources.id', 'sources.name', 'sources.last_sync_report')->lazyById();
 
         foreach ($sources as $source) {
             $report = $source->last_sync_report ?? [];
@@ -90,7 +97,7 @@ final class BrainHealthService
                     continue;
                 }
 
-                $issues[] = $this->issue(
+                yield $this->issue(
                     self::CODE_READER_ISSUE,
                     ($readerIssue['severity'] ?? 'error') === 'error' ? 'error' : 'warning',
                     null,
@@ -100,160 +107,147 @@ final class BrainHealthService
                 );
             }
 
-            // One warning per reason, not per file: a source can skip hundreds (#244).
-            $skippedPathsByReason = [];
-            $skippedFileCount += (int) ($report['skipped_omitted'] ?? 0);
-
+            // One warning per reason, with only the first few examples.
+            $reasons = [];
+            $skippedCount += (int) ($report['skipped_omitted'] ?? 0);
             foreach (is_array($report['skipped'] ?? null) ? $report['skipped'] : [] as $skipped) {
                 $path = is_array($skipped) ? (string) ($skipped['path'] ?? '') : (string) $skipped;
                 $reason = is_array($skipped) ? (string) ($skipped['reason'] ?? 'skipped') : 'skipped';
-                $skippedPathsByReason[$reason][] = $path;
-                $skippedFileCount++;
+                $reasons[$reason] ??= ['count' => 0, 'paths' => []];
+                $reasons[$reason]['count']++;
+                $skippedCount++;
+                if (count($reasons[$reason]['paths']) < self::SKIPPED_EXAMPLES) {
+                    $reasons[$reason]['paths'][] = $path;
+                }
             }
 
-            foreach ($skippedPathsByReason as $reason => $paths) {
-                $issues[] = $this->issue(
+            foreach ($reasons as $reason => ['count' => $count, 'paths' => $paths]) {
+                yield $this->issue(
                     self::CODE_SKIPPED_FILE,
                     'warning',
                     null,
                     $paths[0],
-                    $source->name.': '.trans_choice('the sync skipped :count file|the sync skipped :count files', count($paths), ['count' => count($paths)]).' ('.$reason.'), first '.implode(', ', array_slice($paths, 0, 3)).'.',
+                    $source->name.': '.trans_choice('the sync skipped :count file|the sync skipped :count files', $count, ['count' => $count]).' ('.$reason.'), first '.implode(', ', $paths).'.',
                     'Move the files inside the brain format, or exclude them on purpose.',
                 );
             }
         }
-
-        return ['issues' => $issues, 'skipped_file_count' => $skippedFileCount];
     }
 
     /**
-     * Links to brain files that resolve to no item the reader can open. A hidden target counts as
-     * missing, so the check never tells that it exists. External URLs and links to non-markdown
-     * files (images, PDFs) are not checked.
+     * A hidden target counts as missing. Only brain Markdown links are checked.
      *
-     * @param  Collection<int, Item>  $items
-     * @return list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
+     * @param  Builder<Item>  $items
+     * @return iterable<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
      */
-    private function brokenLinks(Collection $items): array
+    private function brokenLinks(Builder $items): iterable
     {
-        $itemsById = $items->keyBy('id');
+        $links = ItemLink::query()->joinSub((clone $items)->select('items.id', 'items.path', 'items.stable_key'), 'origins', 'origins.id', '=', 'item_links.from_item_id')
+            ->where(fn ($query) => $query->whereNull('item_links.to_item_id')->orWhereNotIn('item_links.to_item_id', (clone $items)->select('items.id')))
+            ->select('item_links.id', 'item_links.target', 'origins.id as origin_id', 'origins.path', 'origins.stable_key')
+            ->toBase()->lazyById(column: 'item_links.id', alias: 'id');
 
-        return array_values($itemsById->keys()->chunk(BrainMapService::ITEM_ID_BATCH_SIZE)
-            ->flatMap(static fn (Collection $ids): Collection => ItemLink::query()->whereIn('from_item_id', $ids)
-                ->tap(new StablePaginationScope)->get(['from_item_id', 'to_item_id', 'target'])
-                ->filter(static fn (ItemLink $link): bool => ! $itemsById->has($link->to_item_id ?? '') && self::isInternalTarget($link->target)))
-            ->map(function (ItemLink $link) use ($itemsById): array {
-                /** @var Item $item */
-                $item = $itemsById->get($link->from_item_id);
+        foreach ($links as $link) {
+            if (self::isInternalTarget($link->target)) {
+                $item = (new Item)->newFromBuilder(['id' => $link->origin_id, 'stable_key' => $link->stable_key]);
 
-                return $this->issue(
-                    self::CODE_BROKEN_LINK,
-                    'warning',
-                    $item,
-                    $item->path,
+                yield $this->issue(
+                    self::CODE_BROKEN_LINK, 'warning', $item, $link->path,
                     'Link to "'.$link->target.'" points to no entry you can open.',
                     'Correct the link to an existing path, or create the missing entry. An entry outside your access counts as missing.',
                 );
-            })
-            ->all());
+            }
+        }
     }
 
     /**
-     * @param  Collection<int, Item>  $items
-     * @return list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
+     * @param  Builder<Item>  $items
+     * @return iterable<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
      */
-    private function missingSupersededBy(PerimeterData $perimeter, Collection $items): array
+    private function missingSupersededBy(Builder $items): iterable
     {
-        $superseding = $items->filter(static fn (Item $item): bool => $item->superseded_by !== null);
+        $target = DB::query()->fromSub((clone $items)->select('items.organisation_id', 'items.stable_key'), 'replacements')
+            ->whereColumn('replacements.organisation_id', 'items.organisation_id')
+            ->whereColumn('replacements.stable_key', 'items.superseded_by');
+        $missing = (clone $items)->whereNotNull('items.superseded_by')->whereNotExists($target)
+            ->select('items.id', 'items.path', 'items.stable_key', 'items.superseded_by')->lazyById();
 
-        if ($superseding->isEmpty()) {
-            return [];
-        }
-
-        // Under an area limit only the perimeter's own entries count, so the check never tells
-        // whether an entry outside it exists (#334).
-        $existingKeys = Item::query()
-            ->withinPerimeter($perimeter)
-            ->whereIn('organisation_id', $superseding->pluck('organisation_id')->unique()->all())
-            ->whereIn('stable_key', $superseding->pluck('superseded_by')->unique()->all())
-            ->pluck('stable_key')
-            ->all();
-
-        return array_values($superseding
-            ->reject(static fn (Item $item): bool => in_array($item->superseded_by, $existingKeys, true))
-            ->map(fn (Item $item): array => $this->issue(
-                self::CODE_MISSING_SUPERSEDED_BY,
-                'error',
-                $item,
-                $item->path,
+        foreach ($missing as $item) {
+            yield $this->issue(
+                self::CODE_MISSING_SUPERSEDED_BY, 'error', $item, $item->path,
                 'superseded_by "'.$item->superseded_by.'" names no entry.',
                 'Set superseded_by to the stable key (path without .md) of the entry that replaces it.',
-            ))
-            ->all());
+            );
+        }
     }
 
     /**
-     * @param  Collection<int, Item>  $items
-     * @return list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
+     * A unique product selector and a product-owned source resolve into the same group.
+     * Unknown or ambiguous selectors stay distinct from the normal scope of the source.
+     *
+     * @param  Builder<Item>  $items
+     * @return iterable<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
      */
-    private function duplicateResolutionKeys(Collection $items): array
+    private function duplicateResolutionKeys(Builder $items): iterable
     {
-        $active = $items->filter(static fn (Item $item): bool => $item->status === ItemStatusEnum::Active && ($item->resolution_key ?? '') !== '');
-        $selectors = $active->map(SectionRetrievalService::declaredProduct(...))->filter()->unique();
-        [$uuids, $slugs] = $selectors->partition(static fn (string $selector): bool => Str::isUuid($selector));
-        $products = $selectors->isEmpty() ? collect() : Product::query()
-            ->join('companies', 'companies.id', '=', 'products.company_id')
-            ->whereIn('companies.organisation_id', $active->pluck('organisation_id')->unique())
-            ->where(fn ($query) => $query->whereIn('products.id', $uuids)->orWhereIn('products.slug', $slugs))
-            ->get(['products.id', 'products.company_id', 'products.slug', 'companies.organisation_id'])
-            ->groupBy('organisation_id');
+        $driver = DB::connection()->getDriverName();
+        $selector = match ($driver) {
+            'pgsql' => "case when jsonb_typeof(items.frontmatter::jsonb->'product') = 'string' then items.frontmatter->>'product' end",
+            'mysql', 'mariadb' => "case when json_type(json_extract(items.frontmatter, '$.product')) = 'STRING' then binary json_unquote(json_extract(items.frontmatter, '$.product')) end",
+            default => "case when json_type(items.frontmatter, '$.product') = 'text' then json_extract(items.frontmatter, '$.product') end",
+        };
+        $productIdText = match ($driver) {
+            'pgsql' => 'cast(products.id as text)',
+            'mysql', 'mariadb' => 'binary products.id',
+            default => 'products.id',
+        };
+        $productSlug = in_array($driver, ['mysql', 'mariadb'], true) ? 'binary products.slug' : 'products.slug';
+        $key = in_array($driver, ['mysql', 'mariadb'], true) ? 'binary resolution_key' : 'resolution_key';
+        $active = (clone $items)->where('items.status', ItemStatusEnum::Active->value)->where('items.resolution_key', '<>', '')
+            ->select('items.id', 'items.organisation_id', 'items.company_id', 'items.product_id', 'items.stable_key', 'items.path', 'items.resolution_key')
+            ->selectRaw("nullif(nullif($selector, ''), 'fleet') as selector");
+        $matchingProducts = Product::query()->join('companies', 'companies.id', '=', 'products.company_id')
+            ->whereColumn('companies.organisation_id', 'claims.organisation_id')
+            ->where(fn ($company) => $company->whereNull('claims.company_id')->orWhereColumn('products.company_id', 'claims.company_id'))
+            ->whereRaw("($productIdText = claims.selector or $productSlug = claims.selector)");
+        $resolved = DB::query()->fromSub($active, 'claims')->select('claims.*')
+            ->selectSub((clone $matchingProducts)->selectRaw("case when count(*) = 1 then min($productIdText) end"), 'selected_product');
+        $scope = 'case when selector is null then product_id else selected_product end';
+        if ($driver === 'pgsql') {
+            $scope = 'case when selector is null then cast(product_id as text) else selected_product end';
+        }
 
-        return array_values($active
-            ->groupBy(static function (Item $item) use ($products): string {
-                $selector = SectionRetrievalService::declaredProduct($item);
-                $productId = $item->product_id;
+        $groups = DB::query()->fromSub($resolved, 'resolved_claims')->select('id', 'stable_key', 'path', 'resolution_key')
+            ->selectRaw("count(*) over (partition by organisation_id, $key, $scope, case when ($scope) is null then company_id end, case when ($scope) is null then selector end) as claims_count");
+        $duplicates = DB::query()->fromSub($groups, 'duplicate_claims')->where('claims_count', '>', 1)->lazyById();
 
-                if ($selector !== null) {
-                    $matches = $products->get($item->organisation_id, collect())->filter(
-                        static fn (Product $product): bool => ($item->company_id === null || $product->company_id === $item->company_id)
-                            && ($product->slug === $selector || $product->id === $selector),
-                    );
-                    $productId = $matches->count() === 1 ? $matches->first()?->id : null;
-                }
+        foreach ($duplicates as $duplicate) {
+            $item = (new Item)->newFromBuilder(['id' => $duplicate->id, 'stable_key' => $duplicate->stable_key]);
 
-                return implode('|', $productId === null
-                    ? [$item->organisation_id, $item->company_id, $selector, $item->resolution_key]
-                    : [$item->organisation_id, 'product', $productId, $item->resolution_key]);
-            })
-            ->filter(static fn (Collection $group): bool => $group->count() > 1)
-            ->flatMap(fn (Collection $group): array => $group->map(fn (Item $item): array => $this->issue(
-                self::CODE_DUPLICATE_RESOLUTION_KEY,
-                'error',
-                $item,
-                $item->path,
-                'Active entries claim resolution key "'.$item->resolution_key.'" in the same scope: '.$group->pluck('path')->implode(', ').'.',
+            yield $this->issue(
+                self::CODE_DUPLICATE_RESOLUTION_KEY, 'error', $item, $duplicate->path,
+                'Active entries claim resolution key "'.$duplicate->resolution_key.'" in the same scope.',
                 'Keep one active entry per key: mark the others superseded (superseded_by) or give them their own key.',
-            ))->all())
-            ->all());
+            );
+        }
     }
 
     /**
-     * @param  Collection<int, Item>  $items
-     * @return list<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
+     * @param  Builder<Item>  $items
+     * @return iterable<array{code: string, severity: string, item: string|null, stable_key: string|null, path: string, message: string, suggested_fix: string}>
      */
-    private function overdueReviews(Collection $items): array
+    private function overdueReviews(Builder $items): iterable
     {
-        return array_values($items
-            ->filter(static fn (Item $item): bool => $item->status === ItemStatusEnum::Active && $item->review_date !== null && $item->review_date->isPast())
-            ->map(fn (Item $item): array => $this->issue(
-                self::CODE_REVIEW_OVERDUE,
-                'warning',
-                $item,
-                $item->path,
+        $overdue = (clone $items)->where('items.status', ItemStatusEnum::Active->value)->where('items.review_date', '<', now())
+            ->select('items.id', 'items.path', 'items.stable_key', 'items.review_date')->lazyById();
+
+        foreach ($overdue as $item) {
+            yield $this->issue(
+                self::CODE_REVIEW_OVERDUE, 'warning', $item, $item->path,
                 'Review was due on '.$item->review_date?->toDateString().'.',
                 'Review the entry and move review_date forward, or mark it deprecated.',
-            ))
-            ->all());
+            );
+        }
     }
 
     private static function isInternalTarget(string $target): bool

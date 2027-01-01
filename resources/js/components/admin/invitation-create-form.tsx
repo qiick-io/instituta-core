@@ -1,6 +1,7 @@
 import { Form } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PaginatedMultiSelect } from '@/components/admin/paginated-multi-select';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -20,21 +21,15 @@ import {
 import invitationsRoutes from '@/routes/invitations';
 import type { AdminRoleRef } from '@/types';
 
-type ScopeOption = { id: string; name: string; company_id?: string };
-
 /**
  * Create-invitation form: email, grantable roles, optional company or product scope.
  */
 export function InvitationCreateForm({
     organisationName,
     roles,
-    companies,
-    products,
 }: {
     organisationName: string;
     roles: AdminRoleRef[];
-    companies: ScopeOption[];
-    products: ScopeOption[];
 }) {
     const { t } = useTranslation();
     // Never a role with more rights by default: without Reader the person has to choose.
@@ -162,27 +157,15 @@ export function InvitationCreateForm({
                                 name="company_id"
                                 value={companyId}
                             />
-                            <Select
-                                value={companyId}
-                                onValueChange={setCompanyId}
-                            >
-                                <SelectTrigger
- aria-label={t('invitations.company')}>
-                                    <SelectValue
-                                        placeholder={t('invitations.company')}
-                                    />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {companies.map((company) => (
-                                        <SelectItem
-                                            key={company.id}
-                                            value={company.id}
-                                        >
-                                            {company.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            <PaginatedMultiSelect
+                                fetchUrl={invitationsRoutes.index.url({
+                                    query: { options: 'company' },
+                                })}
+                                value={companyId ? [companyId] : []}
+                                onChange={(ids) => setCompanyId(String(ids[0] ?? ''))}
+                                placeholder={t('invitations.company')}
+                                multiple={false}
+                            />
                             <FieldError>{errors.company_id}</FieldError>
                         </>
                     ) : null}
@@ -194,27 +177,15 @@ export function InvitationCreateForm({
                                 name="product_id"
                                 value={productId}
                             />
-                            <Select
-                                value={productId}
-                                onValueChange={setProductId}
-                            >
-                                <SelectTrigger
- aria-label={t('invitations.product')}>
-                                    <SelectValue
-                                        placeholder={t('invitations.product')}
-                                    />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {products.map((product) => (
-                                        <SelectItem
-                                            key={product.id}
-                                            value={product.id}
-                                        >
-                                            {product.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            <PaginatedMultiSelect
+                                fetchUrl={invitationsRoutes.index.url({
+                                    query: { options: 'product' },
+                                })}
+                                value={productId ? [productId] : []}
+                                onChange={(ids) => setProductId(String(ids[0] ?? ''))}
+                                placeholder={t('invitations.product')}
+                                multiple={false}
+                            />
                             <FieldError>{errors.product_id}</FieldError>
                         </>
                     ) : null}

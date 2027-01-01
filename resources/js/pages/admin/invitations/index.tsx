@@ -8,14 +8,16 @@ import {
     useInvitationTableColumns,
 } from '@/components/admin/invitation-table-columns';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
+import {
+    AdjacentPageLinks,
+    type AdjacentPages,
+} from '@/components/layout/adjacent-page-links';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/app-layout';
 import invitationsRoutes from '@/routes/invitations';
 import usersRoutes from '@/routes/users';
 import type { AdminRoleRef, BreadcrumbItem } from '@/types';
-
-type ScopeOption = { id: string; name: string; company_id?: string };
 
 /**
  * Pending organisation invitations: create, resend and revoke.
@@ -24,15 +26,13 @@ export default function AdminInvitationsIndex({
     organisation,
     invitations,
     roles,
-    companies,
-    products,
+    pagination,
     can,
 }: {
     organisation: { id: string; name: string };
     invitations: InvitationRow[];
     roles: AdminRoleRef[];
-    companies: ScopeOption[];
-    products: ScopeOption[];
+    pagination: AdjacentPages;
     can: { create: boolean };
 }) {
     const { t } = useTranslation();
@@ -64,6 +64,7 @@ export default function AdminInvitationsIndex({
 
             <PageLayout
                 description={t('invitations.description')}
+                footer={<AdjacentPageLinks pagination={pagination} />}
                 scrollContent
             >
                 <div className="space-y-8">
@@ -85,8 +86,6 @@ export default function AdminInvitationsIndex({
                         <InvitationCreateForm
                             organisationName={organisation.name}
                             roles={roles}
-                            companies={companies}
-                            products={products}
                         />
                     ) : null}
                 </div>

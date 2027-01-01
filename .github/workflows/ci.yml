@@ -376,6 +376,16 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/Settings/AgentLessonSettingsTest.php tests/Feature/AdminReadToolsTest.php tests/Feature/AdminWriteToolsTest.php
 
+      - name: Bounded dashboard and table reads on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/DashboardTest.php tests/Feature/BrainHealthTest.php tests/Feature/BrainValueDashboardTest.php tests/Feature/Api/RestApiTest.php
+
       - name: First-owner settings data migration on PostgreSQL
         env:
           DB_CONNECTION: pgsql
@@ -577,7 +587,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Feature/GapReportTest.php tests/Feature/GapReviewToolsTest.php tests/Feature/AdminReadToolsTest.php tests/Feature/AdminWriteToolsTest.php tests/Feature/AdminPrepareToolTest.php tests/Feature/BrainUsageHistoryTest.php tests/Feature/BrainValueDashboardTest.php tests/Feature/RevisionSearchIndexTest.php tests/Feature/CanonicalLessonCasesMigrationTest.php tests/Feature/ReviewDecisionMigrationsTest.php tests/Mysql
+        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Feature/GapReportTest.php tests/Feature/GapReviewToolsTest.php tests/Feature/AdminReadToolsTest.php tests/Feature/AdminWriteToolsTest.php tests/Feature/AdminPrepareToolTest.php tests/Feature/BrainUsageHistoryTest.php tests/Feature/BrainValueDashboardTest.php tests/Feature/BrainHealthTest.php tests/Feature/Api/RestApiTest.php tests/Feature/RevisionSearchIndexTest.php tests/Feature/CanonicalLessonCasesMigrationTest.php tests/Feature/ReviewDecisionMigrationsTest.php tests/Mysql
 
       # innodb_rollback_on_timeout is a startup option, so a second server checks that a lock wait
       # timeout which rolled back the publication fails the sync instead of continuing it.

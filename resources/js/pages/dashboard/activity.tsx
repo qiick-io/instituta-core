@@ -177,6 +177,14 @@ function UsedParts({
                     </span>
                 }
             >
+                {activity.areas.length < activity.areas_total ? (
+                    <p className="text-sm text-muted-foreground">
+                        {t('common.showingCount', {
+                            shown: formatNumber(activity.areas.length),
+                            total: formatNumber(activity.areas_total),
+                        })}
+                    </p>
+                ) : null}
                 <ActivityHeatmap
                     title={`${title}: ${t(`dashboard.brainActivity.measures.${measure}`)}`}
                     days={days}

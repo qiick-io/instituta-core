@@ -70,6 +70,8 @@ export type DashboardHealthIssue = {
 /** Null when the user is not an owner. */
 export type DashboardHealth = {
     issues: DashboardHealthIssue[];
+    issues_shown: number;
+    issues_total: number;
     counts: Record<string, number>;
     error_count: number;
     warning_count: number;
@@ -81,6 +83,7 @@ export type DashboardOverviewMetrics = {
     /** Null when the viewer cannot name areas in this scope. */
     manageableAreas: ManageableAreas | null;
     sources: DashboardSource[];
+    sourcesTotal: number;
     proposals: DashboardProposals;
     apiKeys: DashboardApiKeys;
     /** Null when the user is not an owner (no activity page either). */

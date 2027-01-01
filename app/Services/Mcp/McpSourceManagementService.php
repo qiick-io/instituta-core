@@ -40,6 +40,8 @@ use Qiick\ApiKeys\Enums\CredentialKindEnum;
  */
 final readonly class McpSourceManagementService
 {
+    public const int LIST_LIMIT = 25;
+
     private const array VISIBILITY_RANK = ['public' => 0, 'internal' => 1, 'restricted' => 2];
 
     public function __construct(
@@ -222,15 +224,18 @@ final readonly class McpSourceManagementService
      *
      * @return list<array<string, mixed>>
      */
-    public function sources(McpSourceActorData $actor, ?string $sourceId = null): array
+    public function sources(McpSourceActorData $actor, ?string $sourceId = null, ?string $after = null): array
     {
         $trust = app(SourceTrustService::class);
         // Counts cover the whole source, so a key limited to some areas, folders or visibility does not get them (#334).
         $canReadReports = $this->perimeters->allowsUnrestrictedScope($actor->keyPerimeter, BrainResourceRegistryService::READ);
         $sources = $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)
             ->when($sourceId !== null, static fn (Builder $query) => $query->whereKey($sourceId))
-            ->orderBy('name')->orderBy('id')->get();
-        $requests = SourcePolicyRequest::query()->with('apiKey.principal')->whereIn('source_id', $sources->modelKeys())->get()->groupBy('source_id');
+            ->when($after !== null, static fn (Builder $query) => $query->where('id', '>', $after))
+            ->orderBy('id')->limit(self::LIST_LIMIT + 1)->get();
+        // The unique (source_id, kind) key limits each source to one live row per policy kind.
+        $requests = SourcePolicyRequest::query()->with('apiKey.principal')->whereIn('source_id', $sources->modelKeys())
+            ->whereIn('kind', [SourcePolicyRequest::KIND_TRUST, SourcePolicyRequest::KIND_PERSONAL_DATA])->get()->groupBy('source_id');
 
         return array_values($sources->map(fn (Source $source): array => [
             'id' => $source->id,
@@ -290,7 +295,7 @@ final readonly class McpSourceManagementService
      *
      * @return list<array{id: string, host: string, kind: string, is_read_only: bool, expires_at: string}>
      */
-    public function connections(McpSourceActorData $actor): array
+    public function connections(McpSourceActorData $actor, ?string $after = null): array
     {
         [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($actor->keyPerimeter);
 
@@ -298,7 +303,9 @@ final readonly class McpSourceManagementService
             return [];
         }
 
-        return array_values(GitCredential::query()->active()->where('organisation_id', $organisationId)->orderBy('name')->get()
+        return array_values(GitCredential::query()->active()->where('organisation_id', $organisationId)
+            ->when($after !== null, static fn (Builder $query) => $query->where('id', '>', $after))
+            ->orderBy('id')->limit(self::LIST_LIMIT + 1)->get()
             ->map(static fn (GitCredential $credential): array => [
                 'id' => $credential->id,
                 'host' => $credential->host,

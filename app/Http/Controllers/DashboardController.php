@@ -68,6 +68,7 @@ final class DashboardController extends Controller
             'manageableAreas' => Inertia::defer(fn (): ?array => $perimeter->scopeType === ScopeTypeEnum::Organisation
                 && Gate::allows('manage', [BrainArea::class, $perimeter->scopeId]) ? ['organisation_id' => $perimeter->scopeId, 'areas' => $this->manageableAreas($user)] : null, 'overview'),
             'sources' => Inertia::defer(fn (): array => $this->metrics->sources($perimeter), 'overview'),
+            'sourcesTotal' => Inertia::defer(fn (): int => $this->metrics->sourceCount($perimeter), 'overview'),
             'proposals' => Inertia::defer(fn (): array => $this->metrics->openProposals($perimeter), 'overview'),
             'apiKeys' => Inertia::defer(fn (): ?array => $this->metrics->apiKeys($user, now()), 'overview'),
             'latestActivity' => Inertia::defer(fn (): ?array => $this->metrics->latestActivity($user), 'overview'),

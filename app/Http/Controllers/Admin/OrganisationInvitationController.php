@@ -10,12 +10,12 @@ use App\Actions\RevokeOrganisationInvitationAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreOrganisationInvitationRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
-use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
-use App\Models\Product;
 use App\Models\User;
+use App\Services\OrganisationInvitationReadService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -26,7 +26,7 @@ use Inertia\Response;
  */
 final class OrganisationInvitationController extends Controller
 {
-    public function index(Request $request, SessionPerimeterService $sessionPerimeters): Response
+    public function index(Request $request, SessionPerimeterService $sessionPerimeters, OrganisationInvitationReadService $reads): Response|JsonResponse
     {
         /** @var User $actor */
         $actor = $request->user();
@@ -34,41 +34,23 @@ final class OrganisationInvitationController extends Controller
 
         $organisation = $this->actorOrganisation($actor, $sessionPerimeters);
 
-        $invitations = OrganisationInvitation::query()
-            ->where('organisation_id', $organisation->getKey())
-            ->whereNull('accepted_at')
-            ->with(['company:id,name', 'product:id,name'])
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->get()
-            ->map(fn (OrganisationInvitation $invitation): array => [
-                'id' => $invitation->public_id,
-                'email' => $invitation->email,
-                'roles' => $invitation->roles,
-                'company_name' => $invitation->company?->name,
-                'product_name' => $invitation->product?->name,
-                'expires_at' => $invitation->expires_at->toIso8601String(),
-                'is_expired' => $invitation->isExpired(),
-            ])
-            ->values();
+        if ($request->expectsJson()) {
+            abort_unless($actor->can('create', User::class), 403);
+            $options = $request->validate(['options' => ['required', 'in:company,product'], 'search' => ['nullable', 'string', 'max:150']]);
 
-        $companies = Company::query()
-            ->where('organisation_id', $organisation->getKey())
-            ->orderBy('name')
-            ->get(['id', 'name'])
-            ->map(fn (Company $company): array => ['id' => $company->id, 'name' => $company->name])
-            ->values();
+            return response()->json($reads->options($organisation, $options['options'], trim($options['search'] ?? '')));
+        }
 
-        $products = Product::query()
-            ->whereHas('company', fn ($query) => $query->where('organisation_id', $organisation->getKey()))
-            ->orderBy('name')
-            ->get(['id', 'name', 'company_id'])
-            ->map(fn (Product $product): array => [
-                'id' => $product->id,
-                'name' => $product->name,
-                'company_id' => $product->company_id,
-            ])
-            ->values();
+        $page = $reads->pending($organisation);
+        $invitations = $page->getCollection()->map(fn (OrganisationInvitation $invitation): array => [
+            'id' => $invitation->public_id,
+            'email' => $invitation->email,
+            'roles' => $invitation->roles,
+            'company_name' => $invitation->company?->name,
+            'product_name' => $invitation->product?->name,
+            'expires_at' => $invitation->expires_at->toIso8601String(),
+            'is_expired' => $invitation->isExpired(),
+        ])->values();
 
         return Inertia::render('admin/invitations/index', [
             'organisation' => [
@@ -77,8 +59,7 @@ final class OrganisationInvitationController extends Controller
             ],
             'invitations' => $invitations,
             'roles' => StoreUserRequest::assignableRoleOptionsFor($actor),
-            'companies' => $companies,
-            'products' => $products,
+            'pagination' => ['previous' => $page->previousPageUrl(), 'next' => $page->nextPageUrl()],
             'can' => [
                 'create' => $actor->can('create', User::class),
             ],

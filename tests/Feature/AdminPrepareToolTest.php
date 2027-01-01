@@ -27,7 +27,6 @@ use App\Models\ReviewDecisionSet;
 use App\Models\Role;
 use App\Models\User;
 use App\Notifications\OrganisationInvitationNotification;
-use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\InstitutaStepUpService;
@@ -42,6 +41,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
+use Tests\Support\PersonalDataExportFixture;
 
 require_once __DIR__.'/../Support/admin-tools.php';
 
@@ -601,7 +601,7 @@ it('audits preparation and refusal with IDs and never with an address', function
 it('forgets the address when the set expires or the person is erased', function (): void {
     $setId = prepareChange('invite_user', ['email' => 'nora@harbor.test', 'roles' => ['reader']])['decision_set_id'];
     prepareChange('invite_user', ['email' => 'other@harbor.test', 'roles' => ['reader']]);
-    $export = json_encode(app(PersonalDataExportService::class)->export($this->owner, 'cli'));
+    $export = PersonalDataExportFixture::json($this->owner, 'cli');
     expect($export)->toContain($setId, 'invite_user')->not->toContain('nora@harbor.test');
 
     app(EraseUserInvitationsAction::class)->execute(User::factory()->create(), 'Nora@harbor.test');

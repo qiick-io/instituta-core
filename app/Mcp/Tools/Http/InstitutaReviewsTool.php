@@ -160,6 +160,8 @@ class InstitutaReviewsTool extends Tool
                 'review_url' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['untrusted'])->required(),
             ]))->description('Only with type lesson. Drafts that you and the person can see in full.'),
+            'lessons_available' => $schema->integer()->description('Only with type lesson. Number of drafts available to page through in this queue snapshot.'),
+            'lessons_total' => $schema->integer()->description('Only with type lesson. Total matching drafts, including any beyond the snapshot limit.'),
             'undecidable' => $schema->array()->items($schema->object([
                 'proposal_id' => $schema->string()->required(),
                 'product_id' => $schema->string()->required(),

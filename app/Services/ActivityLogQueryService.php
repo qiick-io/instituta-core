@@ -8,9 +8,10 @@ use App\Models\Activity;
 use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
-use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 
 /**
@@ -98,13 +99,22 @@ final class ActivityLogQueryService
      */
     public function filteredQuery(string $organisationId, array $filters): Builder
     {
-        $pending = $this->erasures->pending();
-        $query = Activity::query()
+        $startedAt = now();
+
+        return $this->unmaskedQuery($organisationId, $filters)
+            ->afterQuery(fn (Collection $activities) => $this->erasures->mask($activities, $startedAt));
+    }
+
+    /**
+     * @param  array{search: string, user_ids: list<int>, causer_id: int|null, event: string, log_name: string, date_from: string, date_to: string, subject_type: string, subject_id: string}  $filters
+     * @return Builder<Activity>
+     */
+    private function unmaskedQuery(string $organisationId, array $filters): Builder
+    {
+        $query = Activity::query()->useWritePdo()
             ->forOrganisation($organisationId)
             ->with(['causer' => fn ($query) => $query->withTrashed(), 'subject'])
-            ->latest('id')
-            // Here, so no page, file or dashboard card can read entries around it.
-            ->afterQuery(fn (Collection $activities) => $this->erasures->mask($activities, $pending));
+            ->latest('id');
 
         if ($filters['user_ids'] !== []) {
             $query->where('causer_type', (new User)->getMorphClass())
@@ -132,18 +142,6 @@ final class ActivityLogQueryService
                 ->where('subject_id', $filters['subject_id']);
         }
 
-        if ($filters['search'] !== '') {
-            $term = '%'.$filters['search'].'%';
-            $query->where(function (Builder $inner) use ($term, $pending): void {
-                $inner->where(function (Builder $text) use ($term, $pending): void {
-                    $text->where('description', 'like', $term);
-                    $this->erasures->excludeFromTextSearch($text, $pending);
-                })
-                    ->orWhere('subject_type', 'like', $term)
-                    ->orWhere('event', 'like', $term);
-            });
-        }
-
         return $query;
     }
 
@@ -163,7 +161,61 @@ final class ActivityLogQueryService
      */
     public function paginate(string $organisationId, array $filters, int $perPage): LengthAwarePaginator
     {
-        return $this->filteredQuery($organisationId, $filters)->paginate($perPage);
+        if ($filters['search'] === '') {
+            return $this->filteredQuery($organisationId, $filters)->paginate($perPage);
+        }
+
+        $page = Paginator::resolveCurrentPage();
+        $start = ($page - 1) * $perPage;
+        $total = 0;
+        $rows = [];
+        foreach ($this->rows($organisationId, $filters) as $activity) {
+            if ($total >= $start && count($rows) < $perPage) {
+                $rows[] = $activity;
+            }
+            $total++;
+        }
+
+        return new LengthAwarePaginator($rows, $total, $perPage, $page, ['path' => Paginator::resolveCurrentPath()]);
+    }
+
+    /**
+     * Match text in SQL with the database's normal collation. Then omit description-only matches
+     * for pending erasures before they can affect the count or be exported.
+     *
+     * @param  array{search: string, user_ids: list<int>, causer_id: int|null, event: string, log_name: string, date_from: string, date_to: string, subject_type: string, subject_id: string}  $filters
+     * @return iterable<Activity>
+     */
+    public function rows(string $organisationId, array $filters, ?int $limit = null): iterable
+    {
+        if ($filters['search'] === '') {
+            yield from $this->filteredQuery($organisationId, $filters)
+                ->when($limit !== null, static fn (Builder $query) => $query->limit($limit))
+                ->lazyByIdDesc(PendingErasureMaskService::ACTIVITY_BATCH_SIZE);
+
+            return;
+        }
+
+        $term = '%'.$filters['search'].'%';
+        $query = $this->unmaskedQuery($organisationId, $filters)->select('activity_log.*')
+            ->selectRaw('case when subject_type like ? or event like ? then 1 else 0 end as matches_metadata', [$term, $term])
+            ->where(fn (Builder $matches) => $matches->where('description', 'like', $term)
+                ->orWhere('subject_type', 'like', $term)->orWhere('event', 'like', $term));
+        $startedAt = now();
+        $emitted = 0;
+        foreach ($query->lazyByIdDesc(PendingErasureMaskService::ACTIVITY_BATCH_SIZE)->chunk(PendingErasureMaskService::ACTIVITY_BATCH_SIZE) as $page) {
+            $activities = $page->collect();
+            $this->erasures->mask($activities, $startedAt);
+            foreach ($activities as $activity) {
+                if ((bool) $activity->getAttribute('matches_metadata') || ($activity->getAttributes()['erasure_search_excluded'] ?? false) !== true) {
+                    yield $activity;
+
+                    if ($limit !== null && ++$emitted >= $limit) {
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     /**

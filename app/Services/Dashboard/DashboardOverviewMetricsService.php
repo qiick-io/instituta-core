@@ -7,27 +7,25 @@ namespace App\Services\Dashboard;
 use App\Brain\Data\PerimeterData;
 use App\Enums\ProposalStatusEnum;
 use App\Http\Resources\ActivityLogResource;
+use App\Models\BrainArea;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\ActivityLogQueryService;
+use App\Services\BrainAreaService;
 use App\Services\BrainKeysService;
 use App\Services\BrainMapService;
 use App\Services\BrainSourcesService;
 use App\Services\ProposalQueryService;
 use Carbon\CarbonInterface;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The numbers and short lists of the dashboard overview, always inside the signed-in user's
  * perimeter: the same item ACL as the brain screens, so the dashboard never counts what the
  * user could not open. Keys and activity are owner-only, like their own pages.
- *
- * Bound scoped so one HTTP request reuses a single authorised item-id set across the overview
- * sections instead of repeating `withinPerimeter` for each aggregation.
  *
  * Shaped after externa-core `DashboardOverviewMetricsService`; the domain is Instituta's.
  */
@@ -36,14 +34,18 @@ final class DashboardOverviewMetricsService
     /** Rows in each short list (proposals, activity). */
     private const int RECENT_LIMIT = 5;
 
+    private const int SOURCE_LIMIT = 50;
+
+    private const int AREA_LIMIT = 50;
+
+    /** @var array<string, array{content: array{items_count: int, sections_count: int, links_count: int, areas_covered: int, areas_total: int}, areas: array<string, int>, sources: array<string, int>}> */
+    private array $rollups = [];
+
     /** An active key expiring within this many days counts as "expiring soon". */
     private const int KEY_EXPIRY_WARNING_DAYS = 30;
 
-    /** @var array<string, Collection<int, \stdClass>> */
-    private array $authorisedItemsByPerimeter = [];
-
     public function __construct(
-        private readonly BrainMapService $map,
+        private readonly BrainAreaService $areaNames,
         private readonly BrainSourcesService $sources,
         private readonly ProposalQueryService $proposals,
         private readonly BrainKeysService $keys,
@@ -51,12 +53,13 @@ final class DashboardOverviewMetricsService
     ) {}
 
     /**
-     * Every overview block for one deferred Inertia load (one authorised id set).
+     * Every overview block for one deferred Inertia load.
      *
      * @return array{
      *     contentStats: array{items_count: int, sections_count: int, links_count: int, areas_covered: int, areas_total: int},
      *     areaCounts: list<array{area: string, name: string|null, count: int}>,
      *     sources: list<array{id: string, name: string, provider: string, sync_status: string, last_synced_at: string|null, items_count: int}>,
+     *     sourcesTotal: int,
      *     proposals: array{open_count: int, recent: list<array{id: string, title: string|null, action: string, area: string|null, created_at: string|null}>},
      *     apiKeys: array{active_count: int, expiring_soon_count: int}|null,
      *     latestActivity: list<array<string, mixed>>|null
@@ -68,6 +71,7 @@ final class DashboardOverviewMetricsService
             'contentStats' => $this->contentStats($perimeter),
             'areaCounts' => $this->areaCounts($perimeter),
             'sources' => $this->sources($perimeter),
+            'sourcesTotal' => $this->sources->visibleCount($perimeter),
             'proposals' => $this->openProposals($perimeter),
             'apiKeys' => $this->apiKeys($user, $now),
             'latestActivity' => $this->latestActivity($user),
@@ -81,18 +85,7 @@ final class DashboardOverviewMetricsService
      */
     public function contentStats(PerimeterData $perimeter): array
     {
-        $itemIds = $this->authorisedItems($perimeter)->pluck('id');
-        $areas = $this->areas($perimeter);
-
-        return [
-            'items_count' => $itemIds->count(),
-            'sections_count' => (int) $itemIds->chunk(BrainMapService::ITEM_ID_BATCH_SIZE)
-                ->sum(fn (Collection $ids): int => ItemSection::query()->whereIn('item_id', $ids)->count()),
-            'links_count' => (int) $itemIds->chunk(BrainMapService::ITEM_ID_BATCH_SIZE)
-                ->sum(fn (Collection $ids): int => ItemLink::query()->whereIn('from_item_id', $ids)->count()),
-            'areas_covered' => count(array_filter($areas, fn (array $area): bool => ! $area['empty'])),
-            'areas_total' => count($areas),
-        ];
+        return $this->rollups($perimeter)['content'];
     }
 
     /**
@@ -102,13 +95,19 @@ final class DashboardOverviewMetricsService
      */
     public function areaCounts(PerimeterData $perimeter): array
     {
-        $areas = array_values(array_filter(
-            $this->areas($perimeter),
-            fn (array $area): bool => ! $area['empty'],
-        ));
-        usort($areas, fn (array $left, array $right): int => $right['count'] <=> $left['count']);
+        $counts = $this->rollups($perimeter)['areas'];
+        $names = $this->areaNames->names($perimeter, array_map(strval(...), array_keys($counts)));
+        $areas = [];
+        foreach ($counts as $area => $count) {
+            $areas[] = ['area' => (string) $area, 'name' => $names[$area] ?? null, 'count' => $count];
+        }
 
-        return array_map(fn (array $area): array => ['area' => $area['area'], 'name' => $area['name'], 'count' => $area['count']], $areas);
+        return $areas;
+    }
+
+    public function sourceCount(PerimeterData $perimeter): int
+    {
+        return $this->sources->visibleCount($perimeter);
     }
 
     /**
@@ -118,7 +117,8 @@ final class DashboardOverviewMetricsService
      */
     public function sources(PerimeterData $perimeter): array
     {
-        $itemCountsBySourceId = $this->authorisedItems($perimeter)->countBy('source_id');
+        $itemCountsBySourceId = $this->rollups($perimeter)['sources'];
+        $sources = $this->sources->list($perimeter, limit: self::SOURCE_LIMIT);
 
         return array_map(fn (array $source): array => [
             'id' => (string) $source['id'],
@@ -127,7 +127,7 @@ final class DashboardOverviewMetricsService
             'sync_status' => (string) $source['sync_status'],
             'last_synced_at' => is_string($source['last_synced_at']) ? $source['last_synced_at'] : null,
             'items_count' => (int) ($itemCountsBySourceId[$source['id']] ?? 0),
-        ], $this->sources->list($perimeter));
+        ], $sources);
     }
 
     /**
@@ -162,31 +162,18 @@ final class DashboardOverviewMetricsService
      */
     public function apiKeys(User $user, CarbonInterface $now): ?array
     {
-        $listing = $this->keys->listFor($user);
-
-        if (! $listing['is_owner']) {
+        $keys = $this->keys->ownerKeys($user);
+        if ($keys === null) {
             return null;
         }
 
-        $expiryWarningEnd = $now->copy()->addDays(self::KEY_EXPIRY_WARNING_DAYS);
-        $activeCount = 0;
-        $expiringSoonCount = 0;
+        $active = $keys->whereNull('revoked_at')
+            ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', $now));
 
-        foreach ($listing['keys'] as $key) {
-            $expiresAt = is_string($key['expires_at']) ? Carbon::parse($key['expires_at']) : null;
-
-            if ($key['revoked'] === true || ($expiresAt !== null && $expiresAt->lessThanOrEqualTo($now))) {
-                continue;
-            }
-
-            $activeCount++;
-
-            if ($expiresAt !== null && $expiresAt->lessThanOrEqualTo($expiryWarningEnd)) {
-                $expiringSoonCount++;
-            }
-        }
-
-        return ['active_count' => $activeCount, 'expiring_soon_count' => $expiringSoonCount];
+        return [
+            'active_count' => (clone $active)->count(),
+            'expiring_soon_count' => $active->where('expires_at', '<=', $now->copy()->addDays(self::KEY_EXPIRY_WARNING_DAYS))->count(),
+        ];
     }
 
     /**
@@ -223,35 +210,63 @@ final class DashboardOverviewMetricsService
         return $rows;
     }
 
-    /** @return list<array{area: string, name: string|null, count: int, empty: bool}> */
-    private function areas(PerimeterData $perimeter): array
-    {
-        return $this->map->areasFromCounts($perimeter, $this->authorisedItems($perimeter)->countBy('area'));
-    }
-
     /**
-     * One query decides which items every number on the page counts. The window gives names that the
-     * column's collation treats as equal one spelling, the oldest item's, so PHP can group them.
+     * Read the three content cards in one database statement. A concurrent sync can change the
+     * authorised catalog between requests without mixing two catalog versions on one dashboard.
      *
-     * @return Collection<int, \stdClass>
+     * @return array{content: array{items_count: int, sections_count: int, links_count: int, areas_covered: int, areas_total: int}, areas: array<string, int>, sources: array<string, int>}
      */
-    private function authorisedItems(PerimeterData $perimeter): Collection
+    private function rollups(PerimeterData $perimeter): array
     {
-        $key = implode(':', [
-            $perimeter->principalId,
-            $perimeter->scopeType->value,
-            $perimeter->scopeId,
-            $perimeter->role->value,
-            $perimeter->maxVisibility->value,
-            implode(',', $perimeter->areas),
-            implode(',', $perimeter->pathPrefixes),
-        ]);
+        $key = serialize($perimeter);
+        if (isset($this->rollups[$key])) {
+            return $this->rollups[$key];
+        }
 
-        return $this->authorisedItemsByPerimeter[$key] ??= Item::query()
-            ->withinPerimeter($perimeter)
-            ->select(['id', 'source_id'])
-            ->selectRaw('FIRST_VALUE(area) OVER (PARTITION BY area ORDER BY id) AS area')
-            ->toBase()
-            ->get();
+        $authorised = Item::query()->withinPerimeter($perimeter)->select('items.id', 'items.area', 'items.source_id')->toBase();
+        $items = DB::table('authorised_items as items');
+        $ids = (clone $items)->select('items.id');
+        // Group by the database's area collation and keep the oldest spelling for display.
+        $spelledAreas = (clone $items)->selectRaw('first_value(items.area) over (partition by items.area order by items.id) as area');
+        $usedAreas = DB::query()->fromSub($spelledAreas, 'area_items')->select('area')->selectRaw('count(*) as total')->groupBy('area');
+        $allAreas = DB::query()->fromSub(clone $usedAreas, 'used_areas')->select('area');
+        if ($this->areaNames->canSeeAll($perimeter)) {
+            $allAreas->union(BrainArea::query()->where('organisation_id', $perimeter->scopeId)->select('key'));
+        }
+        foreach (BrainMapService::AREAS as $area) {
+            if ($perimeter->allowsArea($area)) {
+                $allAreas->union(DB::query()->selectRaw('? as area', [$area]));
+            }
+        }
+
+        $sourcePage = $this->sources->visibleSourceIds($perimeter)->orderBy('sources.name')->orderBy('sources.id')->limit(self::SOURCE_LIMIT);
+        $sourceIds = DB::table('source_page')->select('id');
+        $counts = DB::query()->selectRaw("'content' as kind, '' as bucket")
+            ->selectSub((clone $items)->selectRaw('count(*)'), 'total')
+            ->selectSub(ItemSection::query()->whereIn('item_id', clone $ids)->selectRaw('count(*)'), 'sections_count')
+            ->selectSub(ItemLink::query()->whereIn('from_item_id', clone $ids)->selectRaw('count(*)'), 'links_count')
+            ->selectSub(DB::query()->fromSub(clone $usedAreas, 'covered_areas')->selectRaw('count(*)'), 'areas_covered')
+            ->selectSub(DB::query()->fromSub($allAreas, 'all_areas')->selectRaw('count(*)'), 'areas_total');
+        $areaCounts = DB::query()->fromSub($usedAreas->orderByDesc('total')->orderBy('area')->limit(self::AREA_LIMIT), 'area_counts')
+            ->selectRaw("'area', area, total, 0, 0, 0, 0");
+        $sourceCounts = $items->whereIn('items.source_id', $sourceIds)->groupBy('items.source_id')
+            ->selectRaw(DB::getDriverName() === 'pgsql'
+                ? "'source', cast(items.source_id as text), count(*), 0, 0, 0, 0"
+                : "'source', items.source_id, count(*), 0, 0, 0, 0");
+        $rollups = $counts->unionAll($areaCounts)->unionAll($sourceCounts);
+        $rows = collect(DB::selectFromWriteConnection(
+            'with authorised_items as ('.$authorised->toSql().'), source_page as ('.$sourcePage->toSql().') '.$rollups->toSql(),
+            [...$authorised->getBindings(), ...$sourcePage->getBindings(), ...$rollups->getBindings()],
+        ));
+        $content = $rows->firstWhere('kind', 'content') ?? throw new \LogicException('The dashboard content counts are missing.');
+
+        return $this->rollups[$key] = [
+            'content' => [
+                'items_count' => (int) $content->total, 'sections_count' => (int) $content->sections_count,
+                'links_count' => (int) $content->links_count, 'areas_covered' => (int) $content->areas_covered, 'areas_total' => (int) $content->areas_total,
+            ],
+            'areas' => $rows->where('kind', 'area')->sortBy([['total', 'desc'], ['bucket', 'asc']])->pluck('total', 'bucket')->map(static fn (mixed $total): int => (int) $total)->all(),
+            'sources' => $rows->where('kind', 'source')->pluck('total', 'bucket')->map(static fn (mixed $total): int => (int) $total)->all(),
+        ];
     }
 }

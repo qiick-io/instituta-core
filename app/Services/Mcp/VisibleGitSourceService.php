@@ -60,17 +60,16 @@ final readonly class VisibleGitSourceService
                     ->orWhere(static fn (Builder $own): Builder => $own->whereNull('product_id')
                         ->where(static fn (Builder $scope): Builder => $scope->whereNull('company_id')->orWhere('company_id', $product?->company_id)))
                     ->orWhereIn('id', $this->layers->sourcesFor($actor->key->organisation_id, $product?->company_id)->select('id')))));
-        $sources = $readable($actor->keyPerimeter)->orderBy('name')->orderBy('id')->get();
-        $forPerson = $sources->isEmpty() ? [] : $this->access->asPerson($actor, static fn (PerimeterData $perimeter): array => $readable($perimeter)->pluck('id')->all());
-        $sources = $sources->whereIn('id', $forPerson)->values();
-        if ($sources->isEmpty()) {
+        $personSources = $this->access->asPerson($actor, static fn (PerimeterData $perimeter): Builder => $readable($perimeter)->select('sources.id'));
+        $sources = $readable($actor->keyPerimeter)->whereIn('sources.id', $personSources);
+        if (! $sources->exists()) {
             return [];
         }
 
         $perimeter = $itemPerimeter();
         $rules = $this->layers->productLayer(Item::query()->withinPerimeter($perimeter), $perimeter, shouldIncludeParentPolicies: true)
             ->where('type', 'rule')->where('status', ItemStatusEnum::Active->value)->where('trust_level', TrustLevelEnum::Authoritative->value)
-            ->whereIn('source_id', $sources->modelKeys());
+            ->whereIn('source_id', (clone $sources)->select('sources.id'));
         if ($product !== null) {
             ProductPolicyScopeService::matchProduct($rules, $product);
         }
@@ -80,7 +79,12 @@ final readonly class VisibleGitSourceService
         $visible = array_flip($this->access->visibleItemIds($actor, array_values($rules->map(static fn (Item $rule): string => $rule->id)->all())));
         $bySource = $rules->toBase()->filter(static fn (Item $rule): bool => isset($visible[$rule->id]))->groupBy('source_id');
 
-        return array_values($sources->toBase()->sortByDesc(static fn (Source $source): int => count($bySource->get($source->id) ?? []))->take(self::MAX_TARGETS)
+        // A source with no sampled rules can only fill one of the remaining slots.
+        $fallback = (clone $sources)->whereNotIn('id', $bySource->keys()->all())
+            ->orderBy('name')->orderBy('id')->limit(self::MAX_TARGETS)->pluck('id');
+        $candidates = $sources->whereKey($bySource->keys()->merge($fallback)->all())->orderBy('name')->orderBy('id')->get();
+
+        return array_values($candidates->toBase()->sortByDesc(static fn (Source $source): int => count($bySource->get($source->id) ?? []))->take(self::MAX_TARGETS)
             ->map(function (Source $source) use ($bySource): array {
                 $folders = ($bySource->get($source->id) ?? new Collection)->countBy(static fn (Item $rule): string => dirname($rule->path))
                     ->sortDesc()->keys()->take(self::MAX_FOLDERS)->map(fn (string $folder): string => $this->scan->visible($folder));

@@ -20,7 +20,6 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\VaultVersion;
-use App\Services\PersonalDataExportService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncScheduleService;
 use App\Services\SourceSyncService;
@@ -42,6 +41,7 @@ use Qiick\Outbound\Webhooks\StandardWebhookVerifier;
 use Qiick\Outbound\Webhooks\WebhookException;
 use Qiick\Outbound\Webhooks\WebhookIdClaim;
 use Qiick\Outbound\Webhooks\WebhookSecret;
+use Tests\Support\PersonalDataExportFixture;
 
 /**
  * The index stays fresh without a person running `instituta:sync` (#199).
@@ -860,7 +860,7 @@ it('marks a materialised proposal merged once a sync finds its change in the sou
         ->and($notApplied->fresh()->item_revision_id)->toBeNull()
         ->and($notApplied->fresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::LocalReview);
 
-    $export = app(PersonalDataExportService::class)->export($author, 'cli');
+    $export = PersonalDataExportFixture::document($author, 'cli');
     $contributions = $export['packages']['instituta']['item_revisions']['rows'];
     expect($contributions)->toHaveCount(1)
         ->and($contributions[0])->toMatchArray(['id' => $applied->fresh()->item_revision_id, 'proposal_id' => $applied->id, 'body' => $newStyle]);

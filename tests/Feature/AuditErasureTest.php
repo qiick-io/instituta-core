@@ -20,7 +20,6 @@ use App\Services\ActivityErasureBatchService;
 use App\Services\ActivityEventLoggerService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
 use App\Services\PendingErasureMaskService;
-use App\Services\PersonalDataExportService;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
@@ -29,6 +28,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Tests\Support\PersonalDataExportFixture;
 
 /** An account with a key held by an agent it owns, and one audit row per way a row can be theirs. */
 beforeEach(function (): void {
@@ -130,7 +130,7 @@ it('keeps an entry of a deleted person masked when the purge has only removed it
     $purged = (clone $entry)->sole();
     expect($purged->anonymised_at)->not->toBeNull()->and($purged->description)->toContain('Zelda');
     $shown = Activity::query()->where('event', 'durable')->get();
-    app(PendingErasureMaskService::class)->mask($shown, []);
+    app(PendingErasureMaskService::class)->mask($shown);
     expect($shown->sole()->description)->toBe('erased');
 });
 
@@ -322,7 +322,7 @@ it('shows a deleted person as erased on every surface until the job has finished
         'page' => json_encode($this->get(route('activity.index'))->assertOk()->viewData('page')['props']['activityLogs']),
         'csv' => $export('csv'),
         'json' => $export('json'),
-        'export of another person' => json_encode(app(PersonalDataExportService::class)->export($viewer, 'profile')),
+        'export of another person' => PersonalDataExportFixture::json($viewer, 'profile'),
     ];
     $matches = fn (): int => $this->get(route('activity.index', ['search' => 'Quill']))->viewData('page')['props']['activityLogs']['meta']['total'];
     $expectMasked = function () use ($surfaces, $matches): void {

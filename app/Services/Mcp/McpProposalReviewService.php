@@ -124,19 +124,17 @@ final readonly class McpProposalReviewService
     public function listLessons(McpReviewActorData $actor, AgentLessonQueueFiltersData $filters, ?string $cursor, int $limit): array
     {
         $undecidable = [];
-        $queue = $this->lessonQueue->page('mcp:'.$actor->key->id, $filters, $cursor, max(1, $limit), function () use ($actor, &$undecidable): array {
-            $entries = [];
-            // The input to scoring is both readers' live view, never just the raw proposal table.
-            $this->openEntryQueries($actor, isLesson: true)[0]->select('id')->chunkById(self::MAX_PAGE, function ($chunk) use ($actor, &$entries, &$undecidable): void {
+        $queue = $this->lessonQueue->page('mcp:'.$actor->key->id, $filters, $cursor, max(1, $limit), function () use ($actor, &$undecidable): iterable {
+            $candidates = $this->openEntryQueries($actor, isLesson: true)[0]->select('id')->lazyById(self::MAX_PAGE);
+            foreach ($candidates->chunk(self::MAX_PAGE) as $chunk) {
                 $ids = $this->access->visibleEntryIds($actor, array_values($chunk->pluck('id')->all()));
                 $read = $this->lessons($actor, $ids);
-                $entries += $read;
                 if (count($undecidable) < self::MAX_PAGE) {
                     $undecidable = array_slice([...$undecidable, ...$this->undecidable($actor, array_values(array_diff($ids, array_keys($read))))], 0, self::MAX_PAGE);
                 }
-            });
 
-            return $entries;
+                yield from $read;
+            }
         }, fn (array $ids): array => $this->lessons($actor, $ids));
 
         $lessons = [];
@@ -145,7 +143,10 @@ final readonly class McpProposalReviewService
             $lessons[] = [...$this->lesson($entry), ...$queue['ranks'][$id], 'case_previews' => $details['items'], 'case_cursor' => $details['next_cursor']];
         }
 
-        return ['lessons' => $lessons, 'undecidable' => $undecidable, 'next_cursor' => $queue['next_cursor']];
+        return [
+            'lessons' => $lessons, 'undecidable' => $undecidable, 'next_cursor' => $queue['next_cursor'],
+            'lessons_available' => $queue['available'], 'lessons_total' => $queue['total'],
+        ];
     }
 
     /** @return array<string, mixed> */

@@ -11,6 +11,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Scanners\SecretPiiScanner;
+use App\Data\AgentLessonQueueFiltersData;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\AgentLesson;
 use App\Models\Company;
@@ -22,6 +23,7 @@ use App\Models\Proposal;
 use App\Models\ReviewDecisionEntry;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\AgentLessonQueueService;
 use App\Services\AgentLessonService;
 use App\Services\ProposalQueryService;
 use App\Services\SessionPerimeterService;
@@ -546,4 +548,36 @@ it('prepares and confirms lessons of many products without a round of queries fo
 
     ($this->confirm)($reviewer, $prepared['decision_set_id']);
     expect(Proposal::query()->where('status', 'accepted')->count())->toBe(25);
+});
+
+it('caps the ranked snapshot and reloads only the requested draft IDs', function (): void {
+    $queue = app(AgentLessonQueueService::class);
+    $limit = AgentLessonQueueService::SNAPSHOT_LIMIT;
+    $entries = [];
+    foreach (range(1, $limit + 2) as $position) {
+        $id = (string) Str::uuid7();
+        $entries[$id] = [
+            'entry' => (new Proposal)->forceFill(['id' => $id, 'path' => 'lessons/'.$id, 'created_at' => now()->subMinutes($position)]),
+            'draft' => null,
+            'block' => null,
+        ];
+    }
+
+    $loads = [];
+    $initial = static function () use ($entries): iterable {
+        yield from $entries;
+    };
+    $reload = static function (array $ids) use ($entries, &$loads): array {
+        $loads[] = count($ids);
+
+        return array_intersect_key($entries, array_flip($ids));
+    };
+    $filters = AgentLessonQueueFiltersData::fromInput([]);
+    $first = $queue->page('test-queue', $filters, null, 2, $initial, $reload);
+    $second = $queue->page('test-queue', $filters, $first['next_cursor'], 2, $initial, $reload);
+
+    expect($first)->toMatchArray(['available' => $limit, 'total' => $limit + 2])
+        ->and(array_keys($first['entries']))->toBe(array_slice(array_reverse(array_keys($entries)), 0, 2))
+        ->and(array_keys($second['entries']))->toBe(array_slice(array_reverse(array_keys($entries)), 2, 2))
+        ->and(max($loads))->toBe(2);
 });

@@ -189,14 +189,15 @@ final class BrainSourcesService
     /**
      * @return list<array<string, mixed>>
      */
-    public function list(PerimeterData $perimeter, bool $canManageSourceTrust = false, bool $canManageSourcePersonalData = false): array
+    public function list(PerimeterData $perimeter, bool $canManageSourceTrust = false, bool $canManageSourcePersonalData = false, ?int $limit = null): array
     {
         $perimeters = app(BrainPerimeterQueryService::class);
         $canReadReports = $perimeters->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ);
         $directSources = $this->directSources($perimeter)->select('sources.id');
         $visibleSources = $this->visibleSources($perimeter, $directSources);
         $pageQuery = (clone $visibleSources)->select('sources.id', 'sources.name')
-            ->orderBy('name')->orderBy('id');
+            ->orderBy('name')->orderBy('id')
+            ->when($limit !== null, static fn (Builder $query) => $query->limit($limit));
         $metadataQuery = $visibleSources->select(self::LIST_COLUMNS)
             ->addSelect(self::DECLARED_TRUST_COLUMN)
             ->selectSub(Source::query()->fromSub(clone $directSources, 'direct_sources')->select('direct_sources.id')
@@ -219,6 +220,18 @@ final class BrainSourcesService
         });
 
         return $rows;
+    }
+
+    /** @return Builder<Source> Source IDs in the order of the repository listing. */
+    public function visibleSourceIds(PerimeterData $perimeter): Builder
+    {
+        return $this->visibleSources($perimeter, $this->directSources($perimeter)->select('sources.id'))->select('sources.id');
+    }
+
+    /** The count uses the same visibility gates as the source list. */
+    public function visibleCount(PerimeterData $perimeter): int
+    {
+        return $this->visibleSourceIds($perimeter)->count();
     }
 
     /**
@@ -249,7 +262,8 @@ final class BrainSourcesService
         $trust = app(SourceTrustService::class);
         // Requests from API keys are shown only to the people who can confirm them.
         $requests = $canManageSourceTrust || $canManageSourcePersonalData
-            ? SourcePolicyRequest::query()->with('apiKey.principal')->whereIn('source_id', array_map(static fn (Source $source): string => $source->id, $sources))->get()
+            ? SourcePolicyRequest::query()->with('apiKey.principal')->whereIn('source_id', array_map(static fn (Source $source): string => $source->id, $sources))
+                ->whereIn('kind', [SourcePolicyRequest::KIND_TRUST, SourcePolicyRequest::KIND_PERSONAL_DATA])->get()
             : collect();
         $pending = static fn (Source $source, string $kind): ?SourcePolicyRequest => $requests->first(
             static fn (SourcePolicyRequest $request): bool => $request->kind === $kind && $request->isEligibleFor($source),

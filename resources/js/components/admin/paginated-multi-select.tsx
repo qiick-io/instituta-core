@@ -39,6 +39,7 @@ type PickerPage = {
     data: PickerOption[];
     current_page: number;
     last_page: number;
+    next_cursor?: string | null;
 };
 
 /** Field chrome shared with the qiick inputs: 3px focus ring, primary border while open. */
@@ -87,6 +88,7 @@ function mapResponse(data: unknown): PickerPage {
         }>;
         current_page?: number;
         last_page?: number;
+        next_cursor?: string | null;
         meta?: { current_page?: number; last_page?: number };
     };
 
@@ -96,6 +98,7 @@ function mapResponse(data: unknown): PickerPage {
     return {
         current_page: currentPage,
         last_page: lastPage,
+        next_cursor: payload.next_cursor,
         data: payload.data.map((row) => {
             const firstName = row.first_name ?? '';
             const lastName = row.last_name ?? null;
@@ -162,6 +165,7 @@ export function PaginatedMultiSelect({
     const [debouncedSearch, setDebouncedSearch] = useState('');
     const [options, setOptions] = useState<PickerOption[]>(initialOptions);
     const [page, setPage] = useState(1);
+    const [nextCursor, setNextCursor] = useState<string | null>(null);
     const [hasMore, setHasMore] = useState(true);
     const [loading, setLoading] = useState(false);
     const fetchingRef = useRef(false);
@@ -190,7 +194,7 @@ export function PaginatedMultiSelect({
     }, [value, options, initialOptions]);
 
     const fetchPage = useCallback(
-        async (targetPage: number, reset: boolean) => {
+        async (targetPage: number, reset: boolean, cursor?: string) => {
             if (fetchingRef.current) {
                 return;
             }
@@ -203,6 +207,10 @@ export function PaginatedMultiSelect({
                     page: String(targetPage),
                     per_page: String(perPage),
                 });
+
+                if (cursor) {
+                    params.set('cursor', cursor);
+                }
 
                 if (debouncedSearch) {
                     params.set('search', debouncedSearch);
@@ -230,7 +238,12 @@ export function PaginatedMultiSelect({
                 setOptions((prev) =>
                     reset ? json.data : [...prev, ...json.data],
                 );
-                setHasMore(json.current_page < json.last_page);
+                setHasMore(
+                    json.next_cursor === undefined
+                        ? json.current_page < json.last_page
+                        : json.next_cursor !== null,
+                );
+                setNextCursor(json.next_cursor ?? null);
                 setPage(json.current_page);
             } catch {
                 // leave options as-is; loading cleared in finally
@@ -271,7 +284,7 @@ export function PaginatedMultiSelect({
         }
 
         if (list.scrollTop + list.clientHeight >= list.scrollHeight - 24) {
-            void fetchPage(page + 1, false);
+            void fetchPage(page + 1, false, nextCursor ?? undefined);
         }
     };
 

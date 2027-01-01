@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Exceptions\ContractException;
 use App\Http\Controllers\Api\V1\Concerns\ResolvesInstitutaApiContextTrait;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\ItemTableRequest;
@@ -27,14 +28,21 @@ final class ItemTableController extends Controller
 
         $filter = $this->parseFilter($validated['filter'] ?? null);
 
-        $table = $this->contract->table(
-            $this->perimeter($request),
-            $this->apiKey($request),
-            $this->itemReference($request, $id),
-            $key,
-            $filter,
-            $this->snapshot($request),
-        );
+        try {
+            $table = $this->contract->table(
+                $this->perimeter($request),
+                $this->apiKey($request),
+                $this->itemReference($request, $id),
+                $key,
+                $filter,
+                $this->snapshot($request),
+                $validated['cursor'] ?? null,
+            );
+        } catch (ContractException $exception) {
+            return (new ApiMessageResource(['message' => $exception->getMessage(), 'error' => $exception->errorCode->value]))
+                ->response()
+                ->setStatusCode(422);
+        }
 
         if ($table === null) {
             return (new ApiMessageResource(['message' => 'Not found.']))
@@ -42,7 +50,12 @@ final class ItemTableController extends Controller
                 ->setStatusCode(404);
         }
 
-        return (new BrainContractResource($table))->response();
+        $response = (new BrainContractResource($table))->response();
+        if (is_string($table['next_cursor'] ?? null)) {
+            $response->header('Link', '<'.$request->fullUrlWithQuery(['cursor' => $table['next_cursor']]).'>; rel="next"');
+        }
+
+        return $response;
     }
 
     /**

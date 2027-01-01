@@ -46,7 +46,6 @@ use App\Services\BrainUsageTotalsService;
 use App\Services\Dashboard\BrainReviewMetricsService;
 use App\Services\Evals\LessonReplayService;
 use App\Services\GapReportQueryService;
-use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
@@ -67,6 +66,7 @@ use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
 use Tests\Support\McpOutputSchemaAssertions;
+use Tests\Support\PersonalDataExportFixture;
 
 require_once __DIR__.'/../Support/git-source-helpers.php';
 
@@ -557,7 +557,7 @@ it('closes a lesson fixed at the source even when its evidence was corrected', f
     $this->assertDatabaseHas('agent_lesson_endings', ['lesson_id' => $lesson->id, 'ending' => 'fixed_at_source', 'reference_item_id' => $this->evidence['item_id']]);
     $this->assertDatabaseHas('activity_log', ['event' => 'lesson.fixed_at_source', 'subject_id' => $lesson->proposal_id]);
 
-    $export = app(PersonalDataExportService::class)->export($this->owner, 'profile')['packages']['instituta']['agent_lesson_endings']['rows'];
+    $export = PersonalDataExportFixture::document($this->owner, 'profile')['packages']['instituta']['agent_lesson_endings']['rows'];
     expect($export)->toHaveCount(1)->and($export[0]['note'])->toBe('The help article states the condition.');
 });
 
