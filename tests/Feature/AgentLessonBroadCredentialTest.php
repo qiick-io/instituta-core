@@ -36,6 +36,7 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
+use Tests\Support\LessonIndexEvalService;
 
 /** One credential for an organisation or a client proposes lessons for each product it covers, and for no other. */
 beforeEach(function (): void {
@@ -457,10 +458,10 @@ it('recalls a matching short focus during a longer coding task within the lesson
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
 });
 
-it('evaluates coding recall across products and audiences', function (string $fixture, int $callCount, int $minimumRecall, ?string $lessonFixture = null): void {
+it('evaluates coding recall across products and audiences', function (string $fixture, int $callCount, int $minimumRecall, array $lessonFixtures = []): void {
     $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$fixture);
     $lessons = $dataset['lessons'];
-    if ($lessonFixture !== null) {
+    foreach ($lessonFixtures as $lessonFixture) {
         $lessons += Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$lessonFixture)['lessons'];
     }
     $products = ['instituta' => $this->alpha, 'app-ui' => $this->beta, 'qiick-packages' => $this->gamma];
@@ -488,9 +489,11 @@ it('evaluates coding recall across products and audiences', function (string $fi
     $falsePositives = [];
     $unexpectedExtras = [];
     $positiveCount = 0;
+    $index = LessonIndexEvalService::isEnabled() ? new LessonIndexEvalService($fixture, $approved) : null;
     $labels = array_flip(array_map(static fn (AgentLesson $lesson): string => $lesson->id, $approved));
     foreach ($dataset['calls'] as $label => $call) {
-        $key = match ($call['key'] ?? (($call['is_limited'] ?? false) ? 'limited' : 'organisation')) {
+        $reader = $call['key'] ?? (($call['is_limited'] ?? false) ? 'limited' : 'organisation');
+        $key = match ($reader) {
             'organisation' => $this->wide,
             'client' => $clientKey,
             'product' => $productKey,
@@ -498,9 +501,13 @@ it('evaluates coding recall across products and audiences', function (string $fi
         };
         $task = ['q' => $call['task'], 'product_id' => $products[$call['product']]->id, 'activity_type' => $call['activity_type'] ?? 'coding', 'budget' => 8000];
         $request = [...$task, 'lesson_focus' => $call['focus'] ?? null];
+        $primed = [];
         if ($call['is_follow_up'] ?? false) {
             $initial = broadContext($key, [...$task, 'q' => $call['initial_task'] ?? $call['task']]);
-            expect($initial['lessons'])->toBe([]);
+            $primed = array_column($initial['lessons'], 'lesson_id');
+            if ($index === null) {
+                expect($primed)->toBe([]);
+            }
             $request = ['q' => ($call['is_focus_only'] ?? false) ? null : $call['task'], 'session' => $initial['session'], 'lesson_focus' => $call['focus'] ?? null, 'budget' => 8000];
         }
         $answer = broadContext($key, $request);
@@ -509,6 +516,16 @@ it('evaluates coding recall across products and audiences', function (string $fi
         }
         $lesson = isset($call['expected']) ? $approved[$call['expected']] : null;
         $actual = array_column($answer['lessons'], 'lesson_id');
+        if ($index !== null) {
+            $index->record(
+                $request['q'] ?? $call['initial_task'] ?? $call['task'], $request['lesson_focus'],
+                $reader.'/'.$call['product'].'/'.$task['activity_type'], $task['product_id'], $task['activity_type'],
+                $primed, isset($call['expected']) ? [$call['expected']] : [], $actual,
+                static fn (array $sections): array => broadTool($key, 'instituta_read', [
+                    'sections' => $sections, 'session' => $answer['session'] ?? null,
+                ])['structuredContent']['sections'],
+            );
+        }
         if ($lesson !== null) {
             $positiveCount++;
             if (! in_array($lesson->id, $actual, true)) {
@@ -531,6 +548,10 @@ it('evaluates coding recall across products and audiences', function (string $fi
     }
 
     expect(count($dataset['calls']))->toBe($callCount);
+    if ($index !== null) {
+        return;
+    }
+
     $recalled = $positiveCount - count($misses);
     $summary = "$recalled/$positiveCount recalled. Misses: ".implode(', ', $misses)
         .'. False positives: '.json_encode($falsePositives, JSON_THROW_ON_ERROR);
@@ -543,7 +564,15 @@ it('evaluates coding recall across products and audiences', function (string $fi
     'original' => ['lesson-recall-coding.yaml', 31, 21],
     'independent review' => ['lesson-recall-review.yaml', 42, 28],
     'reviewed wording' => ['lesson-recall-reviewed-wording.yaml', 17, 6],
-    'held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 27, 7, 'lesson-recall-reviewed-wording.yaml'],
+    'held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 27, 7, ['lesson-recall-reviewed-wording.yaml']],
+    ...(LessonIndexEvalService::isEnabled() ? [
+        'additional Italian tasks' => ['lesson-recall-research-italian.yaml', 16, 0, ['lesson-recall-reviewed-wording.yaml']],
+        'additional English paraphrases' => ['lesson-recall-research-paraphrase.yaml', 16, 0, ['lesson-recall-reviewed-wording.yaml']],
+        'trigger phrase holdout' => ['lesson-recall-trigger-holdout.yaml', 16, 0, [
+            'lesson-recall-coding.yaml', 'lesson-recall-reviewed-wording.yaml', 'lesson-recall-paraphrases.yaml',
+        ]],
+        'non-coding holdout extension' => ['lesson-recall-noncoding-holdout.yaml', 8, 0],
+    ] : []),
 ]);
 
 it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {

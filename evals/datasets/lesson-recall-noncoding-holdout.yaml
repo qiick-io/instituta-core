@@ -1,0 +1,62 @@
+lessons:
+  non-coding-support:
+    product: instituta
+    activity_type: support
+    situation: 'A support contact asks for another person’s account data or an export tied to someone else’s profile.'
+    what_happened: 'The task needed a check before the next action.'
+    takeaway: 'Verify the requester’s authority before arranging disclosure of another account’s data.'
+  non-coding-sales:
+    product: instituta
+    activity_type: sales
+    situation: 'A prospect wants to make the offer conditional on completing a migration by a fixed date.'
+    what_happened: 'The task needed a check before the next action.'
+    takeaway: 'Confirm delivery and approval before any written commitment to a migration deadline.'
+  non-coding-operations:
+    product: instituta
+    activity_type: operations
+    situation: 'A scheduled email goes missing just after the sender’s domain changes.'
+    what_happened: 'The task needed a check before the next action.'
+    takeaway: 'Check delivery and sender authentication logs before replaying or restarting a scheduled mail job.'
+  non-coding-writing:
+    product: instituta
+    activity_type: writing
+    situation: 'A public customer story uses a direct quotation from a recorded call.'
+    what_happened: 'The task needed a check before the next action.'
+    takeaway: 'Clear each customer quotation for publication or paraphrase it using approved material.'
+calls:
+  support-request:
+    product: instituta
+    activity_type: support
+    task: "A customer asked in chat for a copy of the contact list linked to their former teammate's profile. Help me handle the request."
+    expected: non-coding-support
+  support-control:
+    product: instituta
+    activity_type: support
+    task: 'La cliente vuole cambiare il numero di telefono del proprio profilo mentre è già autenticata. Spieghiamo dove si trova il campo nelle impostazioni.'
+  sales-request:
+    product: instituta
+    activity_type: sales
+    task: "Il potenziale cliente chiede se può vincolare l'offerta al completamento della migrazione entro fine mese. Prepara la risposta commerciale."
+    expected: non-coding-sales
+  sales-control:
+    product: instituta
+    activity_type: sales
+    task: 'A prospect wants an itemised price quote for 35 seats at our published rate. Prepare it for review.'
+  operations-request:
+    product: instituta
+    activity_type: operations
+    task: 'The nightly report stopped arriving after the provider changed its sending domain. Coordinate the first check before restarting anything.'
+    expected: non-coding-operations
+  operations-control:
+    product: instituta
+    activity_type: operations
+    task: 'Il riepilogo notturno è arrivato con due righe duplicate. Individua quali eventi sono stati conteggiati due volte.'
+  writing-request:
+    product: instituta
+    activity_type: writing
+    task: 'Riscrivi il caso di studio per il sito pubblico. La bozza include una frase testuale dalla registrazione della chiamata con il cliente.'
+    expected: non-coding-writing
+  writing-control:
+    product: instituta
+    activity_type: writing
+    task: 'Edit the customer case study for the public site. It contains only the approved aggregate outcome and no quotations or names.'
