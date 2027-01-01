@@ -18,6 +18,8 @@ use Inertia\Inertia;
 use Laravel\Fortify\Events\RecoveryCodesGenerated;
 use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
 use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
+use Laravel\Passport\Client;
+use Laravel\Passport\Passport;
 use Qiick\McpOAuth\Contracts\AdminGrantOversightContract;
 use Qiick\McpOAuth\Contracts\AdminSwitchContract;
 use Qiick\McpOAuth\Contracts\ApiKeyAuthenticatorContract;
@@ -74,6 +76,12 @@ final class InstitutaMcpOAuthServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Passport's authorization-code factory leaves the provider unset for CIMD, DCR and the CLI.
+        $clientModel = Passport::clientModel();
+        $clientModel::creating(static function (Client $client): void {
+            $client->provider ??= config()->string('auth.guards.web.provider');
+        });
+
         Event::listen(McpRefreshTokenReusedEvent::class, RecordRefreshTokenReuseListener::class);
         Event::listen(TwoFactorAuthenticationDisabled::class, function (TwoFactorAuthenticationDisabled $event): void {
             $this->revokeAfterFactorChange($event->user, RevocationReasonEnum::TwoFactorDisabled);

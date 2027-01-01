@@ -393,6 +393,8 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         $page->assertJsonMissingPath('props.client.metadataDocumentHost');
     }
 
+    $this->assertDatabaseHas('oauth_clients', ['name' => 'Test MCP client', 'provider' => 'users']);
+
     $preview = [
         'organisation' => $organisation->id,
         'resources' => ['organisation:'.$organisation->id],
