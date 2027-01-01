@@ -1702,9 +1702,9 @@ it('filters catalog pages and still resolves the outline of an item named page',
     $page = json_decode($call('resources/read', ['uri' => 'instituta://catalog/page/first'.$filters])
         ->assertOk()->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
     expect(array_column($page['items'], 'id'))->toBe([$matchingItems[0]->id])
-        ->and($page['next_cursor'])->toBe($matchingItems[0]->id);
+        ->and($page['next_cursor'])->toBeString()->not->toBeEmpty();
 
-    $next = json_decode($call('resources/read', ['uri' => 'instituta://catalog/page/'.$page['next_cursor'].$filters])
+    $next = json_decode($call('resources/read', ['uri' => 'instituta://catalog/page/'.rawurlencode($page['next_cursor']).$filters])
         ->assertOk()->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
     expect(array_column($next['items'], 'id'))->toBe([$matchingItems[1]->id])
         ->and($next['next_cursor'])->toBeNull();
@@ -1730,9 +1730,9 @@ it('filters proposal pages by status and limit inside the write perimeter', func
     $page = json_decode($read('instituta://proposals/page/first'.$filters)->assertOk()
         ->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
     expect(array_column($page['proposals'], 'id'))->toBe([$accepted[0]->id])
-        ->and($page['next_cursor'])->toBe($accepted[0]->id);
+        ->and($page['next_cursor'])->toBeString()->not->toBeEmpty();
 
-    $next = json_decode($read('instituta://proposals/page/'.$page['next_cursor'].$filters)->assertOk()
+    $next = json_decode($read('instituta://proposals/page/'.rawurlencode($page['next_cursor']).$filters)->assertOk()
         ->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
     expect(array_column($next['proposals'], 'id'))->toBe([$accepted[1]->id])
         ->and($next['next_cursor'])->toBeNull();

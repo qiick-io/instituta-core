@@ -138,6 +138,8 @@ Instituta does not read PDF or Word files itself yet. Your connected AI can:
 
 Check that the agent kept the whole text: a scanned page has no text for it to read. The file itself stays with your AI client, not in Instituta. For Markdown and text files, use [Upload files](organising-your-brain.md#uploading-files) in the app.
 
+To check a connector before release, attach `tests/Support/Fixtures/connected-ai/lantern-inventory.pdf` and ask it to save the extracted text. The fixture's companion Markdown records the expected title and sentence. Use the same connection to find the note with `instituta_search` and read it with `instituta_read`. Repeat with a connection to another organisation and verify that neither call discloses the note. The automated test uses the recorded extraction to exercise the MCP calls without a live AI provider.
+
 ## Related
 
 - [Is Instituta right for me?](use-cases.md)

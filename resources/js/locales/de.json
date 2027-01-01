@@ -822,6 +822,10 @@
                 "title": "Lücke gemeldet",
                 "body": "{{title}}"
             },
+            "reviewDecisionsUnapplied": {
+                "title": "Freigabe abgelaufen",
+                "body": "Bestätige eine neue Liste für die ausstehenden Entscheidungen. Referenz {{reference}}."
+            },
             "decisionsPrepared": {
                 "title_one": "{{count}} Entscheidung wartet auf dich",
                 "title_other": "{{count}} Entscheidungen warten auf dich",
@@ -2901,7 +2905,9 @@
             },
             "notice": {
                 "confirmed": "Deine Entscheidungen wurden angewendet. Nicht angewendete oder offen gelassene Einträge warten weiter auf die Prüfung.",
+                "unapplied": "Freigabe abgelaufen",
                 "completed_with_failures": "Die Verarbeitung wurde mit Fehlern abgeschlossen. Die betroffenen Einträge zeigen ihre Ergebnisse und Gründe.",
+                "unapplied": "Die Freigabefrist ist abgelaufen. Bestätige eine neue Liste für die verbleibenden Entscheidungen.",
                 "expired": "Dieser Link ist abgelaufen und nichts wurde angewendet. Bitte deinen Agenten, die Entscheidungen erneut vorzubereiten.",
                 "stale": "Nach der Vorbereitung hat sich etwas geändert, daher wurde nichts angewendet. Bitte deinen Agenten, sie erneut vorzubereiten.",
                 "changed": "Eine Änderung unten ist nicht mehr die, die du gewählt hast. Prüfe die markierten Einträge und bitte deinen Agenten, die Entscheidungen erneut vorzubereiten.",
@@ -2913,6 +2919,7 @@
             "reason": {
                 "processing_attempts_exhausted": "Dieser Eintrag konnte nach drei Versuchen nicht angewendet werden.",
                 "processing_timed_out": "Die Verarbeitung wurde nach einem Tag ohne Fortschritt beendet.",
+                "approval_deadline_elapsed": "Die Freigabe ist abgelaufen, bevor dieser Eintrag angewendet werden konnte.",
                 "reviewer_unavailable": "Die prüfende Person ist nicht mehr verfügbar.",
                 "changed": "Seit deiner Auswahl geändert, entschieden oder entfernt.",
                 "four_eyes": "Das wurde mit deinem eigenen Schlüssel vorgeschlagen. Eine andere Person muss entscheiden.",

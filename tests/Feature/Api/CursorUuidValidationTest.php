@@ -84,7 +84,7 @@ it('rejects a tampered cursor on the MCP list proposals tool', function (): void
     request()->attributes->set('instituta.perimeter', $perimeter);
 
     HttpBrainServer::resource(InstitutaProposalsResource::class, ['cursor' => 'not-a-uuid'])
-        ->assertHasErrors(['cursor must be first or a valid UUID.']);
+        ->assertHasErrors(['Send first or the next_cursor returned by the previous page.']);
 });
 
 it('rejects a tampered cursor on the MCP list tool', function (): void {
@@ -96,7 +96,7 @@ it('rejects a tampered cursor on the MCP list tool', function (): void {
     request()->attributes->set('instituta.perimeter', $perimeter);
 
     HttpBrainServer::resource(InstitutaCatalogResource::class, ['cursor' => 'not-a-uuid'])
-        ->assertHasErrors(['cursor must be first or a valid UUID.']);
+        ->assertHasErrors(['Send first or the next_cursor returned by the previous page.']);
 });
 
 it('rejects a tampered cursor on the MCP changes tool', function (): void {

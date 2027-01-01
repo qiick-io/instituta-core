@@ -180,6 +180,43 @@ it('publishes the sole owner’s native create directly with a live revision and
     Queue::assertNotPushed(MaterialiseProposalJob::class);
 });
 
+it('accepts a connected AI’s PDF transcription over MCP and keeps it inside the write perimeter', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    Queue::fake();
+    $fixture = base_path('tests/Support/Fixtures/connected-ai/lantern-inventory');
+    $this->assertFileExists($fixture.'.pdf');
+    $markdown = file_get_contents($fixture.'.md');
+    $title = 'Lantern inventory check';
+    $text = 'Count the amber lanterns on the north shelf every Friday.';
+
+    $itemId = nativeRoutingCall($this->plain, [
+        'target' => 'native',
+        'title' => $title,
+        'path' => 'notes/lantern-inventory.md',
+        'body' => $markdown,
+    ])->assertJsonPath('result.structuredContent.status', 'applied')
+        ->json('result.structuredContent.item_id');
+
+    $search = ['q' => 'amber lanterns', 'mode' => 'keyword'];
+    nativeRoutingCall($this->plain, $search, 'instituta_search')
+        ->assertJsonPath('result.structuredContent.results.0.id', $itemId)
+        ->assertJsonPath('result.structuredContent.results.0.hits.0.authority', 'evidence');
+    nativeRoutingCall($this->plain, ['id' => $itemId], 'instituta_read')
+        ->assertJsonPath('result.structuredContent.item.origin.path', 'notes/lantern-inventory.md')
+        ->assertJsonPath('result.structuredContent.item.sections.0.markdown', fn (string $section): bool => str_contains($section, $text));
+
+    $otherOrganisation = Organisation::factory()->create();
+    $otherOwner = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $otherOrganisation, RoleEnum::Owner);
+    $otherKey = app(CreateApiKeyAction::class)->execute(
+        $otherOwner, 'PDF isolation reader', ScopeTypeEnum::Organisation, $otherOrganisation->id, RoleEnum::Owner,
+        VisibilityEnum::Internal, scopes: [ApiKeyScopeEnum::BrainRead->value],
+    )['plain'];
+    nativeRoutingCall($otherKey, $search, 'instituta_search')->assertJsonCount(0, 'result.structuredContent.results');
+    nativeRoutingCall($otherKey, ['id' => $itemId], 'instituta_read')
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_starts_with($error, '[not_found]'));
+});
+
 it('routes authoritative note changes from a credential to review', function (): void {
     Queue::fake();
     $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
