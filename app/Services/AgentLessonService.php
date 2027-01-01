@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\EmbedAgentLessonAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\ScopeTypeEnum;
@@ -15,6 +16,7 @@ use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Jobs\EmbedAgentLessonJob;
 use App\Models\Activity;
 use App\Models\AgentLesson;
 use App\Models\Item;
@@ -27,6 +29,7 @@ use App\Services\StepUp\InstitutaStepUpService;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -350,6 +353,11 @@ final readonly class AgentLessonService
             'approval_case_digest' => $digest,
         ]);
         $lesson->forceFill(['approval_fingerprint' => $this->approvalFingerprint($lesson, $reviewedPolicy, $this->signingKeys()[0])])->save();
+
+        if (EmbedAgentLessonAction::isEnabled() && $lesson->native_revision_id !== null) {
+            $job = (new EmbedAgentLessonJob($lesson->id, $lesson->native_revision_id))->beforeCommit();
+            DB::afterCommit(static fn () => rescue(static fn () => Bus::dispatch($job)));
+        }
     }
 
     /** @param list<string> $policies */
@@ -434,10 +442,20 @@ final readonly class AgentLessonService
     {
         $evidence = $this->readableEvidence($perimeter, $lessons);
         $readable = $lessons->filter(static fn (AgentLesson $lesson): bool => isset($evidence[$lesson->id]));
-        $sealed = $readable->filter(static fn (AgentLesson $lesson): bool => $lesson->getRawOriginal('approval_case_digest') !== null);
+
+        return $this->withValidApprovalCases($readable);
+    }
+
+    /**
+     * @param  Collection<int, AgentLesson>  $lessons
+     * @return Collection<int, AgentLesson>
+     */
+    public function withValidApprovalCases(Collection $lessons): Collection
+    {
+        $sealed = $lessons->filter(static fn (AgentLesson $lesson): bool => $lesson->getRawOriginal('approval_case_digest') !== null);
         $validCases = app(AgentLessonReviewCaseService::class)->validApprovalCases($sealed);
 
-        return $readable->filter(function (AgentLesson $lesson) use ($validCases): bool {
+        return $lessons->filter(function (AgentLesson $lesson) use ($validCases): bool {
             $approvedCases = $lesson->getRawOriginal('approval_case_digest');
 
             return $approvedCases === null || $approvedCases === $this->caseEvidenceDigest($validCases[$lesson->id] ?? []);

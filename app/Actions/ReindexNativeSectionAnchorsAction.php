@@ -34,7 +34,8 @@ final readonly class ReindexNativeSectionAnchorsAction
         }
 
         $items = Item::query()->useWritePdo()->whereNotNull('native_text_hash')
-            ->whereRelation('source', 'provider', SourceProviderEnum::Native->value)->whereHas('sections');
+            ->whereRelation('source', 'provider', SourceProviderEnum::Native->value)
+            ->whereHas('sections', static fn ($sections) => $sections->whereNull('lesson_revision_id'));
 
         foreach ($items->select(['id', 'organisation_id'])->lazyById() as $candidate) {
             DB::transaction(fn () => $this->reindex($candidate), attempts: 3);
@@ -56,7 +57,7 @@ final readonly class ReindexNativeSectionAnchorsAction
             return;
         }
 
-        $stored = $item->sections()->orderBy('position')->get(['anchor', 'heading']);
+        $stored = $item->sections()->whereNull('lesson_revision_id')->orderBy('position')->get(['anchor', 'heading']);
         // Some native records, including agent lessons, deliberately have no live sections.
         if ($stored->isEmpty()) {
             return;

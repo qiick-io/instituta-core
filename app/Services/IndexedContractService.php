@@ -435,7 +435,7 @@ final class IndexedContractService
                         previousGuidance: $previousGuidance,
                     );
 
-                    return [$payload, $vault, $usage, $omissions];
+                    return [$payload, $vault, $usage, $omissions, null];
                 }
 
                 return [
@@ -443,14 +443,17 @@ final class IndexedContractService
                     $vault,
                     new BrainCallUsageData(null, targetProductId: $productId, resultKind: BrainResultKindEnum::Empty),
                     [],
+                    null,
                 ];
             }
 
             [$payload, $usage, $omissions] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $lessonTokens, $isActionCheck, $productInferenceText, citationVault: $vault, isCodingTask: $isCodingTask);
 
-            return [$payload, $vault, $usage, $omissions];
+            $lessonEmbedding = $snapshot === null && $suppliedSession === null && $read->usesLiveIndex() && $read->freeze === null ? $embedding : null;
+
+            return [$payload, $vault, $usage, $omissions, $lessonEmbedding];
         };
-        [$payload, $vault, $usage, $omissions] = $isLessonFollowUp
+        [$payload, $vault, $usage, $omissions, $lessonEmbedding] = $isLessonFollowUp
             ? $this->readConsistently($perimeter, $snapshot, fn (VaultReadData $read): array => $buildPack($read, null))
             : $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, $buildPack, $embeddingTimeoutSeconds);
 
@@ -512,13 +515,14 @@ final class IndexedContractService
                 $lessons = AgentLessonRecallReasonEnum::NotPermitted;
                 $lessonConflicts = [];
                 if ($apiKey !== null && $lessonPerimeter !== null) {
-                    $selectLessons = function (?VaultReadData $read) use ($payload, $q, $perimeter, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $recall, &$lessonConflicts): array|AgentLessonRecallReasonEnum {
+                    $selectLessons = function (?VaultReadData $read) use ($payload, $q, $perimeter, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $recall, $lessonEmbedding, &$lessonConflicts): array|AgentLessonRecallReasonEnum {
                         if ($read?->freeze !== null && $read->snapshot?->id !== $vault?->id) {
                             return AgentLessonRecallReasonEnum::Unavailable;
                         }
 
                         $governing = $read === null ? null : fn (): array => $this->governingStatements($payload, $perimeter, $lessonPerimeter->scopeId, $read);
-                        $matches = $recall->select([...$payload, 'q' => $q], $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $governing, $lessonConflicts);
+                        $matches = $recall->select([...$payload, 'q' => $q], $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $governing, $lessonConflicts,
+                            embedding: $read?->freeze === null ? $lessonEmbedding : null);
 
                         return $matches === AgentLessonRecallReasonEnum::NonePublished && ! $recall->canDiscloseEmptyPublication($lessonPerimeter)
                             ? AgentLessonRecallReasonEnum::NoneMatched : $matches;

@@ -137,6 +137,17 @@ The [lesson capture dataset](datasets/lesson-capture.yaml) evaluates which Engli
 
 The [coding recall dataset](datasets/lesson-recall-coding.yaml) evaluates 26 cases against fictional, human-approved lessons across three products. It covers short focuses, CI and AI, long task starts, lesson footers, session follow-ups and product and audience boundaries. The [independent review dataset](datasets/lesson-recall-review.yaml) adds 40 calls shaped like real dispatcher tasks and error reports. Run both with `php artisan test tests/Feature/AgentLessonBroadCredentialTest.php --filter='evaluates coding recall'`. The [rule conflict dataset](datasets/lesson-rule-conflicts.yaml) approves a lesson that recommends editing a create migration next to a governing rule that forbids it, one lesson that agrees with the rule and one unrelated lesson. It adds a fleet ban on changing invoices that a product exception overrides, and a governing rule without a resolution key. Context and check withhold only the contradicting lessons and name each with the rule it contradicts in `lesson_conflicts`. Run it with `--filter='contradicts a governing rule'`.
 
+### Semantic lesson recall
+
+Run the five labelled datasets against the local MCP kernel and fresh in-memory SQLite fixtures. The report compares lexical recall at the checked-out revision with the semantic pilot, including misses, extra deliveries and false controls. Only the explicit semantic run sends fictional fixture text to OpenAI.
+
+```bash
+php evals/semantic-lesson-recall.php --baseline-only
+php evals/semantic-lesson-recall.php --floor 0.65
+```
+
+The second command skips when the process environment has no `OPENAI_COMPATIBLE_API_KEY`. The example floor is a trial value. Compare several floors on the reviewed wording dataset, then verify the chosen value on the held-out paraphrases and the other recall datasets. Prefer a floor that improves recall without adding false controls. Use the same `text-embedding-3-small` model and 1536 dimensions in [deployment](../docs/deployment/database-sizing.md#semantic-lesson-recall-pilot).
+
 ## Gap review
 
 The [gap dataset](datasets/gaps.yaml) covers support, sales, operations, writing and coding in English, Italian and German. `php artisan test tests/Feature/GapReviewToolsTest.php --filter='gap dataset'` sends it through the MCP tools in an in-memory database and checks these targets.

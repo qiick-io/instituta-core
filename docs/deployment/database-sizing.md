@@ -144,6 +144,30 @@ These parts of a request do grow with content: `instituta_context` and `institut
 
 Keep `AI_EMBEDDINGS_ENABLED=false` on MySQL. Each vector takes about 16 KB, and ranking 100 sections took 34 seconds on a busy test machine. MCP stops a statement after 8 seconds. Use PostgreSQL with pgvector for semantic search. [Issue #767](https://github.com/qiick-io/instituta-core/issues/767)
 
+### Semantic lesson recall pilot
+
+The pilot is off by default. It requires the existing semantic search path and a cosine floor measured for the chosen model and dimensions. Run the [five-dataset comparison](../../evals/README.md#semantic-lesson-recall) before setting the floor. Use the reviewed wording data to select a candidate and the held-out paraphrases and controls to verify it. Without a floor greater than zero and at most one, recall remains lexical.
+
+Configure the application and workers through their deployment environment. The maintainer enters `OPENAI_COMPATIBLE_API_KEY` as a secret in the hosting environment.
+
+| Environment variable | Value |
+| --- | --- |
+| `AI_EMBEDDINGS_ENABLED` | `true` |
+| `AI_LESSON_RECALL_ENABLED` | `true` |
+| `AI_LESSON_RECALL_COSINE_FLOOR` | The measured absolute cosine floor |
+| `AI_DEFAULT_FOR_EMBEDDINGS` | `openai-compatible` |
+| `OPENAI_COMPATIBLE_URL` | `https://api.openai.com/v1` |
+| `OPENAI_COMPATIBLE_API_KEY` | Deployment secret |
+| `AI_EMBEDDINGS_PROVIDER_MODEL` | `text-embedding-3-small` |
+| `AI_EMBEDDINGS_DIMENSIONS` | `1536` |
+| `AI_EMBEDDINGS_MODEL_VERSION` | `1`, or a new version if the same model name already exists with different dimensions |
+
+The endpoint and key are shared by features using `openai-compatible`. Embeddings also apply to normal semantic search and section indexing. Review those data flows before redirecting an existing local provider to a hosted endpoint. The pilot sends one input containing only the approved situation and takeaway. On live task opening it reuses the query vector already prepared for context search. Focus and pinned recall remain lexical, and `lesson_focus` stays local.
+
+After deploying the additive migration and refreshing application config and workers, run `php artisan instituta:embed-lessons --limit=25`. Follow the printed `--after` cursor for further batches. New approvals queue their own embedding. A repeat backfill skips completed revisions for the active model. Start another pass without a cursor to pick up any failed or temporarily ineligible rows. The command caps each run at 100 inspected revisions and one provider request per revision. Each request contains two fields of at most 280 characters. The output and application log record attempted requests, provider-reported input tokens, stored vectors and failures. The provider may bill a failed request even when its token count is unavailable. At the [OpenAI rate](https://developers.openai.com/api/docs/models/text-embedding-3-small) of USD 0.02 per million input tokens, 100 requests averaging 150 tokens would cost about USD 0.0003. The pilot adds one cosine ranking query over at most 200 existing recall candidates and zero provider requests to a context opening that already embeds its query.
+
+Keep the pilot off on MySQL because its JSON cosine path shares the cost described above. PostgreSQL with pgvector uses the existing vector type and exact scorer. SQLite is suitable for the offline evaluation. Set `AI_LESSON_RECALL_ENABLED=false` and refresh config and workers to return to lexical recall. Stored vectors remain available if the pilot is enabled again.
+
 ## Background work
 
 | Work | Limit |

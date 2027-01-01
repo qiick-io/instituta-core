@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  *
  * @property string $id
  * @property string $item_id
+ * @property string|null $lesson_revision_id
  * @property string $organisation_id
  * @property string|null $company_id
  * @property string|null $product_id

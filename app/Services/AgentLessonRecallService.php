@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\EmbedAgentLessonAction;
 use App\Actions\RecordAgentLessonDeliveryAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Data\SearchQueryData;
@@ -14,6 +15,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Data\AgentLessonDeliveryData;
 use App\Data\AgentLessonRecallData;
+use App\Data\QueryEmbeddingData;
 use App\Enums\AgentLessonEndingEnum;
 use App\Enums\AgentLessonRecallReasonEnum;
 use App\Enums\AgentLessonRecallStatusEnum;
@@ -113,6 +115,7 @@ final readonly class AgentLessonRecallService
         private BrainPerimeterQueryService $perimeters,
         private RecordAgentLessonDeliveryAction $deliveries,
         private PerimeterScopeColumnsService $scopes,
+        private BrainEmbeddingService $embeddings,
     ) {}
 
     /**
@@ -124,7 +127,7 @@ final readonly class AgentLessonRecallService
      * @param  list<array<string, mixed>>  $conflicts  Receives the matching lessons that contradict one of them.
      * @return non-empty-list<AgentLessonDeliveryData>|AgentLessonRecallReasonEnum The matches, or why there are none.
      */
-    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, ?VaultVersion $vault, ?string $area, ?string $session, int $remaining, ?Closure $governing = null, array &$conflicts = []): array|AgentLessonRecallReasonEnum
+    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, ?VaultVersion $vault, ?string $area, ?string $session, int $remaining, ?Closure $governing = null, array &$conflicts = [], ?QueryEmbeddingData $embedding = null): array|AgentLessonRecallReasonEnum
     {
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
             return AgentLessonRecallReasonEnum::ProductRequired;
@@ -164,7 +167,8 @@ final readonly class AgentLessonRecallService
         $focusTerms = $recall->focus === null ? [] : self::focusTerms($recall->focus, $ignored, $generic);
         $focusWords = array_diff(self::stems($recall->focus ?? ''), $ignored);
         $taskTerms = array_slice(array_values(array_diff(self::stems($task), $ignored, $generic)), 0, self::MAX_TASK_TERMS);
-        if ($recall->focus === null ? count($taskTerms) < self::MIN_MATCHED_TERMS : $focusTerms === []) {
+        $floor = $embedding !== null && $recall->focus === null && EmbedAgentLessonAction::isEnabled() ? EmbedAgentLessonAction::cosineFloor() : null;
+        if ($floor === null && ($recall->focus === null ? count($taskTerms) < self::MIN_MATCHED_TERMS : $focusTerms === [])) {
             return AgentLessonRecallReasonEnum::NoneMatched;
         }
 
@@ -200,6 +204,7 @@ final readonly class AgentLessonRecallService
 
         $readableEvidence = $this->lessons->readableEvidence($perimeter, $candidates);
         $triggers = [];
+        $reviewedHashes = [];
         foreach ($candidates as $lesson) {
             $item = $items->get($lesson->item_id);
             if ($item === null || ! isset($readableEvidence[$lesson->id]) || $item->source_id !== $lesson->source_id || $item->stable_key !== $lesson->id
@@ -212,6 +217,9 @@ final readonly class AgentLessonRecallService
             $triggerWords = array_diff(self::stems($lesson->situation), $ignored);
             $trigger = array_slice(array_values(array_diff($triggerWords, $generic)), 0, self::MAX_TRIGGER_TERMS);
             $triggers[] = ['lesson' => $lesson, 'item' => $item, 'terms' => $trigger, 'words' => $triggerWords];
+            if ($floor !== null && $lesson->native_revision_id !== null) {
+                $reviewedHashes[$lesson->native_revision_id] = EmbedAgentLessonAction::payloadHash($lesson);
+            }
         }
 
         $frequencies = array_count_values(array_merge(...array_column($triggers, 'terms')));
@@ -224,8 +232,19 @@ final readonly class AgentLessonRecallService
         $inputWeight = self::termWeight($input, $weights);
         $threshold = $recall->focus === null ? self::MIN_TASK_COVERAGE : self::MIN_FOCUS_COVERAGE;
         $canMatchTakeaway = count($input) >= self::MIN_TAKEAWAY_MATCHED_TERMS;
+        $semanticScores = $embedding === null || $floor === null ? [] : $this->embeddings->lessonScores($embedding, $reviewedHashes, $floor);
         $ranked = [];
         foreach ($triggers as ['lesson' => $lesson, 'item' => $item, 'terms' => $trigger, 'words' => $triggerWords]) {
+            if ($this->isCoveredByRule($lesson->takeaway, $statements)) {
+                continue;
+            }
+
+            // Lexical matches retain their precedence and strength gate. A cosine can fill an abstention.
+            $cosine = $semanticScores[$lesson->native_revision_id] ?? null;
+            if ($cosine !== null) {
+                $ranked[$lesson->id] = ['lesson' => $lesson, 'item' => $item, 'score' => [$cosine, 0, 0.0, 0.0]];
+            }
+
             $matched = array_intersect($trigger, $input);
             $matchedWeight = self::termWeight($matched, $weights);
             $triggerWeight = self::termWeight($trigger, $weights);
@@ -246,15 +265,11 @@ final readonly class AgentLessonRecallService
                     continue;
                 }
             }
-            if ($this->isCoveredByRule($lesson->takeaway, $statements)) {
-                continue;
-            }
-
             // A broad task can break a tie between relevant focuses, but cannot supply a missing focus match.
             $focusContext = count(array_intersect($triggerWords, $focusWords, $generic));
             $specificity = $recall->focus !== null && count($focusTerms) > 1 ? $matchedWeight / $triggerWeight : 0.0;
             $taskWeight = self::termWeight(array_intersect($trigger, $taskTerms), $weights);
-            $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => [$matchedWeight, $focusContext, $specificity, $taskWeight]];
+            $ranked[$lesson->id] = ['lesson' => $lesson, 'item' => $item, 'score' => [$matchedWeight, $focusContext, $specificity, $taskWeight]];
         }
         usort($ranked, static fn (array $left, array $right): int => ($right['score'] <=> $left['score']) ?: strcmp($left['lesson']->id, $right['lesson']->id));
 

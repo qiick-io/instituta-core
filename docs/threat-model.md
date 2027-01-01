@@ -30,6 +30,8 @@ The review displays readable pinned records as titles and links. Opening a task 
 
 Clients should send a short description of an error in `lesson_focus` and omit raw payloads and secrets. Instituta uses the field for local matching and excludes it from delivery metrics, response content and embedding requests. Operators should keep full MCP body capture disabled in proxies and monitoring.
 
+With the semantic pilot enabled, the configured embedding provider receives the approved situation and takeaway. A live task opening can reuse the existing context search vector to rank eligible lesson revisions above the configured cosine floor. Lesson vectors stay outside ordinary section search. Selection and delivery still enforce the recall checks described above. See [semantic lesson recall deployment](deployment/database-sizing.md#semantic-lesson-recall-pilot).
+
 Restore backups while traffic and workers are isolated. Quarantine drops restored lesson payloads and disables capture and recall, since the backup could predate a withdrawal or erasure. Follow the [restore runbook](runbooks/backup.md#restore).
 
 ### Lesson drafts from signals
