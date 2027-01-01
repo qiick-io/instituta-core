@@ -57,9 +57,9 @@ final class RecordAgentLessonDeliveryAction
                         ->where('delivery', AgentLessonDeliveryStateEnum::NotDelivered->value)->update(['delivery' => AgentLessonDeliveryStateEnum::After->value]);
                 }
 
-                // MCP reports the claim immediately. The scheduled rollup and session pruning drain
-                // pending counts without making each agent wait for the same daily total row.
-                if ($isClaimed && $lesson->item_id !== null && ! $hasOrganisationLock) {
+                // Lesson history needs the delivery as soon as the answer commits. Count it outside
+                // the claim transaction so concurrent sessions can still record their deliveries.
+                if ($isClaimed && $lesson->item_id !== null) {
                     DB::afterCommit(fn () => rescue(fn () => $this->countPending($lesson->organisation_id, $lesson->id, $session)));
                 }
 

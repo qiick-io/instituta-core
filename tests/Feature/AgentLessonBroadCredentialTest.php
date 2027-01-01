@@ -387,7 +387,7 @@ it('keeps context when a lesson lock is busy and delivers the lesson once on a f
     $remainingRefusals = 1;
     expect(array_column(broadContext($this->wide, $retry)['lessons'], 'lesson_id'))->toBe([$lesson->id])
         ->and(broadContext($this->wide, $retry)['lessons'])->toBe([])
-        ->and(DB::table('agent_lesson_deliveries')->value('is_count_pending'))->toBeTruthy();
+        ->and(DB::table('brain_item_days')->where('item_id', $lesson->item_id)->value('lesson_deliveries'))->toBe(1);
 
     app(RollUpBrainUsageAction::class)->execute();
     app(RollUpBrainUsageAction::class)->execute();
