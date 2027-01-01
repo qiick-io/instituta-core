@@ -39,7 +39,7 @@ class ResetUserPassword implements ResetsUserPasswords
             app(SessionConfirmationRevocationService::class)->lockAccount((string) $user->id);
             app(ForgetIdempotencyKeysAction::class)->forAccountRecovery($user, $user);
             app(RevokeBrowserSessionsAction::class)->afterCredentialsChange($user);
-            $user->getConnection()->afterCommit(fn () => app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::SessionsRevoked));
+            $user->getConnection()->afterCommit(fn () => app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::SessionsRevoked, actor: $user));
             app(NotifyAccountConfirmationChangedAction::class)->execute($user);
         });
     }

@@ -95,7 +95,8 @@ final class InstitutaMcpOAuthServiceProvider extends ServiceProvider
     /** Fortify dispatches only after it has saved the factor change. */
     private function revokeAfterFactorChange(User $user, RevocationReasonEnum $reason): void
     {
-        if (app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, $reason)) {
+        $actor = request()->user('web');
+        if (app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, $reason, actor: $actor instanceof User ? $actor : null)) {
             return;
         }
 
