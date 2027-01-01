@@ -104,6 +104,30 @@ it('keeps existing grants when the user enrolls their first authenticator', func
     expect($grant->fresh()->revoked_at)->toBeNull();
 });
 
+it('ends connected app access when the owner removes a passkey', function (): void {
+    $user = User::factory()->create();
+    $passkey = $user->passkeys()->create(['name' => 'Work', 'credential_id' => 'work-passkey', 'credential' => []]);
+    $grant = lifecycleGrant($user, Organisation::factory()->create());
+    $otherGrant = lifecycleGrant(User::factory()->create(), Organisation::factory()->create());
+    $person = Principal::factory()->for($user)->create();
+    $personalKey = ApiKey::factory()->create(['owner_principal_id' => $person->id]);
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($user);
+
+    $url = route('passkey.destroy', $passkey);
+    $proof = lifecycleConfirmation($user, $url);
+    expect($grant->fresh()->revoked_at)->toBeNull();
+    $this->deleteJson($url, headers: $proof)->assertOk();
+
+    $this->assertModelMissing($passkey);
+    expect($grant->fresh()->oauth_revocation_reason)->toBe('two_factor_disabled')
+        ->and($grant->fresh()->revoked_by)->toBe($user->id)
+        ->and((bool) DB::table('oauth_access_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue()
+        ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue()
+        ->and($otherGrant->fresh()->revoked_at)->toBeNull()
+        ->and($personalKey->fresh()->revoked_at)->toBeNull();
+    $this->get(route('profile.edit'))->assertOk();
+});
+
 it('ends personal key and connected-app access when a password is reset', function (): void {
     $user = User::factory()->create();
     $grant = lifecycleGrant($user, Organisation::factory()->create());

@@ -328,6 +328,8 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
             return $this->credentials()->whereKey($active)->whereNull('revoked_at')->update([
                 'revoked_at' => now(), 'oauth_revocation_reason' => $reason->value,
                 ...($successor === null ? [] : ['replaced_by_api_key_id' => $successor->id]),
+                // Disabling a factor is owner-initiated, including when a worker finishes the revocation.
+                ...($reason === RevocationReasonEnum::TwoFactorDisabled ? ['revoked_by' => DB::raw('created_by')] : []),
             ]);
         });
     }

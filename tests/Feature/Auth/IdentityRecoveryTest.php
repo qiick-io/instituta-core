@@ -10,6 +10,7 @@ use App\Models\Principal;
 use App\Models\User;
 use App\Models\WebPushSubscription;
 use App\Notifications\AccountConfirmationChangedNotification;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -150,12 +151,18 @@ it('requires a verified email on the passkey recovery page and endpoints', funct
         ->assertJsonPath('message', 'Your email address is not verified.');
 });
 
-it('revokes personal keys when a saved recovery code authorizes a replacement passkey', function (): void {
+it('revokes personal keys and ends other browser sessions when a saved recovery code authorizes a replacement passkey', function (): void {
+    config(['session.driver' => 'database']);
     $user = User::factory()->create();
     $user->passkeys()->create(['name' => 'Lost passkey', 'credential_id' => 'lost-passkey', 'credential' => []]);
     app(GenerateNewRecoveryCodes::class)($user);
     $person = Principal::factory()->for($user)->create();
     $key = ApiKey::factory()->create(['owner_principal_id' => $person->id]);
+    $this->signInForConfirmation($user);
+    $otherSession = session()->getId();
+    $this->get(route('profile.edit'))->assertOk();
+    $this->assertDatabaseHas('sessions', ['id' => $otherSession, 'user_id' => $user->id]);
+    session()->migrate();
     $this->signInForConfirmation($user);
 
     // The test supplies a successful WebAuthn registration without requiring a physical authenticator.
@@ -187,6 +194,12 @@ it('revokes personal keys when a saved recovery code authorizes a replacement pa
     expect($key->fresh()->revocation_reason)->toBe('security')
         ->and($key->fresh()->revoked_at)->not->toBeNull();
     $this->get(route('profile.edit'))->assertOk();
+    $this->assertDatabaseMissing('sessions', ['id' => $otherSession]);
+
+    Auth::forgetGuards();
+    session()->flush();
+    $this->withCookie(config()->string('session.cookie'), $otherSession)
+        ->getJson(route('profile.edit'))->assertUnauthorized();
 });
 
 it('keeps the active authenticator until the replacement proves its code', function (): void {
