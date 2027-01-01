@@ -91,7 +91,7 @@ final class HttpBrainContext
         $cursor = $request->get('cursor');
 
         if ($cursor !== 'first' && (! is_string($cursor) || ! Str::isUuid($cursor))) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('cursor must be first or a valid UUID.'));
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send first or the next_cursor returned by the previous page.'));
         }
 
         $uri = $request->uri();

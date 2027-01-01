@@ -113,11 +113,13 @@ final class ProcessReviewDecisionsJob implements ShouldBeUniqueUntilProcessing, 
     public static function resumeInterrupted(): void
     {
         ReviewDecisionSet::query()->useWritePdo()->whereIn('state', [ReviewDecisionSetStateEnum::Queued, ReviewDecisionSetStateEnum::Processing])
-            ->where('updated_at', '<=', now()->subSeconds(self::RECOVERY_AFTER_SECONDS))
-            ->select(['id', 'state', 'updated_at', 'confirmed_at'])->eachById(static function (ReviewDecisionSet $set): void {
+            ->where(static fn ($sets) => $sets->where('updated_at', '<=', now()->subSeconds(self::RECOVERY_AFTER_SECONDS))
+                ->orWhere('expires_at', '<=', now())
+                ->orWhere('confirmed_at', '<=', now()->subMinutes(ReviewDecisionSet::LIFETIME_MINUTES)))
+            ->select(['id', 'state', 'expires_at', 'confirmed_at'])->eachById(static function (ReviewDecisionSet $set): void {
                 rescue(static function () use ($set): void {
-                    if ($set->hasStalled()) {
-                        app(ConfirmReviewDecisionsAction::class)->finishStalled($set->id);
+                    if ($set->hasReachedApplicationDeadline()) {
+                        app(ConfirmReviewDecisionsAction::class)->finishExpired($set);
 
                         return;
                     }

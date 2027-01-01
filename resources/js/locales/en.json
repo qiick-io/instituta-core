@@ -822,6 +822,10 @@
                 "title": "Gap reported",
                 "body": "{{title}}"
             },
+            "reviewDecisionsUnapplied": {
+                "title": "Review approval expired",
+                "body": "Confirm a new list for the pending decisions. Reference {{reference}}."
+            },
             "decisionsPrepared": {
                 "title_one": "{{count}} decision waits for you",
                 "title_other": "{{count}} decisions wait for you",
@@ -2901,7 +2905,9 @@
             },
             "notice": {
                 "confirmed": "Your decisions were applied. Entries marked as not applied or left open still wait for review.",
+                "unapplied": "Approval expired",
                 "completed_with_failures": "Review processing finished with failures. See the affected entries for their results and reasons.",
+                "unapplied": "The approval deadline passed. Confirm a new list for the remaining decisions.",
                 "expired": "This link expired and nothing was applied. Ask your agent to prepare the decisions again.",
                 "stale": "Something changed after these decisions were prepared, so nothing was applied. Ask your agent to prepare them again.",
                 "changed": "A change below is no longer the one you chose. Check the marked entries, then ask your agent to prepare the decisions again.",
@@ -2913,6 +2919,7 @@
             "reason": {
                 "processing_attempts_exhausted": "This entry could not be applied after three attempts.",
                 "processing_timed_out": "Processing stopped after a full day without progress.",
+                "approval_deadline_elapsed": "The approval expired before this entry could be applied.",
                 "reviewer_unavailable": "The reviewer is no longer available.",
                 "changed": "Changed, decided or removed since you chose it.",
                 "four_eyes": "Your own key proposed this. Another person must decide it.",

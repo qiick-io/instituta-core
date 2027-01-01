@@ -12,6 +12,7 @@ enum ReviewDecisionSetStateEnum: string
     case Queued = 'queued';
     case Processing = 'processing';
     case Confirmed = 'confirmed';
+    case Unapplied = 'unapplied';
     case Expired = 'expired';
     case Stale = 'stale';
     /** The person stopped a set they did not ask for. */

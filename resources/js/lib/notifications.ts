@@ -158,6 +158,8 @@ export function toNotificationItem(
     const status = typeof row.data.status === 'string' ? row.data.status : '';
     const expiresAt =
         typeof row.data.expires_at === 'string' ? row.data.expires_at : '';
+    const reference =
+        typeof row.data.reference === 'string' ? row.data.reference : '';
     const url = typeof row.data.url === 'string' ? row.data.url : null;
     // Older notifications can still carry the Integrations URL without a connection ID in its query.
     const link =
@@ -245,10 +247,14 @@ export function toNotificationItem(
                 count: Number(row.data.count ?? 0),
             }),
             body: i18n.t('notifications.types.decisionsPrepared.body', {
-                reference:
-                    typeof row.data.reference === 'string'
-                        ? row.data.reference
-                        : '',
+                reference,
+            }),
+        },
+        review_decisions_unapplied: {
+            icon: ListChecks,
+            title: i18n.t('notifications.types.reviewDecisionsUnapplied.title'),
+            body: i18n.t('notifications.types.reviewDecisionsUnapplied.body', {
+                reference,
             }),
         },
         phone_added: {

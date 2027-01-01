@@ -249,7 +249,7 @@ class InstitutaReviewsTool extends Tool
             'decision_set' => $schema->object([
                 'decision_set_id' => $schema->string()->required(),
                 'state' => $schema->string()->enum(ReviewDecisionSetStateEnum::class)
-                    ->description('Preparing means validation is running. Waiting means the owner can confirm. Confirmation puts the set in queued. The worker moves it to processing after revalidation. A confirmed set has finished processing.')->required(),
+                    ->description('Preparing validates. Waiting needs confirmation. Queued awaits the worker. Processing applies. Confirmed is complete. Unapplied requires fresh confirmation for remaining entries.')->required(),
                 'review_url' => $schema->string()->description('While preparing, the owner can open this link to see progress and cancel.'),
                 'confirm_url' => $schema->string()->nullable()->required(),
                 'refused' => GapReviewArgumentsService::refusalsSchema($schema)->required(),
@@ -262,7 +262,7 @@ class InstitutaReviewsTool extends Tool
                     'result' => $schema->string()->enum([...array_column(ReviewEntryResultEnum::cases(), 'value'), null])->nullable()
                         ->description('The entry outcome is applied, failed, or unticked. Null when no outcome was recorded.')->required(),
                     'reason' => $schema->string()->nullable()
-                        ->description('Worker failure codes are processing_attempts_exhausted, reviewer_unavailable, and processing_timed_out. Contract error codes and review blocks are also possible. Null when no reason was recorded.')->required(),
+                        ->description('Contract or review code. Worker codes include approval_deadline_elapsed, processing_attempts_exhausted, reviewer_unavailable, and legacy processing_timed_out.')->required(),
                 ]))->required(),
             ])->description('Only with decision_set_id.'),
         ];

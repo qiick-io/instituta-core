@@ -841,6 +841,10 @@
                 "title": "Lacuna segnalata",
                 "body": "{{title}}"
             },
+            "reviewDecisionsUnapplied": {
+                "title": "Approvazione scaduta",
+                "body": "Conferma un nuovo elenco per le decisioni in sospeso. Riferimento {{reference}}."
+            },
             "decisionsPrepared": {
                 "title_one": "{{count}} decisione ti aspetta",
                 "title_other": "{{count}} decisioni ti aspettano",
@@ -2965,7 +2969,9 @@
             },
             "notice": {
                 "confirmed": "Le tue decisioni sono state applicate. Le voci non applicate o lasciate aperte attendono ancora la revisione.",
+                "unapplied": "Approvazione scaduta",
                 "completed_with_failures": "L’elaborazione è terminata con errori. Le voci interessate mostrano gli esiti e i motivi.",
+                "unapplied": "Il termine di approvazione è scaduto. Conferma un nuovo elenco per le decisioni rimanenti.",
                 "expired": "Questo link è scaduto e nulla è stato applicato. Chiedi al tuo agente di preparare di nuovo le decisioni.",
                 "stale": "Qualcosa è cambiato dopo la preparazione di queste decisioni, quindi nulla è stato applicato. Chiedi al tuo agente di prepararle di nuovo.",
                 "changed": "Una modifica qui sotto non è più quella che hai scelto. Controlla le voci segnalate e chiedi al tuo agente di preparare di nuovo le decisioni.",
@@ -2977,6 +2983,7 @@
             "reason": {
                 "processing_attempts_exhausted": "Non è stato possibile applicare questa voce dopo tre tentativi.",
                 "processing_timed_out": "L’elaborazione è stata interrotta dopo un giorno senza avanzamenti.",
+                "approval_deadline_elapsed": "L’approvazione è scaduta prima che questa voce potesse essere applicata.",
                 "reviewer_unavailable": "La persona incaricata della revisione non è più disponibile.",
                 "changed": "Modificata, decisa o rimossa dopo la tua scelta.",
                 "four_eyes": "È stata proposta con una tua chiave. Deve decidere un’altra persona.",
