@@ -457,15 +457,19 @@ it('recalls a matching short focus during a longer coding task within the lesson
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
 });
 
-it('evaluates coding recall across products and audiences', function (string $fixture, int $callCount, int $minimumRecall): void {
+it('evaluates coding recall across products and audiences', function (string $fixture, int $callCount, int $minimumRecall, ?string $lessonFixture = null): void {
     $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$fixture);
+    $lessons = $dataset['lessons'];
+    if ($lessonFixture !== null) {
+        $lessons += Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$lessonFixture)['lessons'];
+    }
     $products = ['instituta' => $this->alpha, 'app-ui' => $this->beta, 'qiick-packages' => $this->gamma];
     foreach ($products as $slug => $product) {
         $product->forceFill(['slug' => $slug, 'name' => str_replace('-', ' ', $slug)])->save();
     }
 
     $approved = [];
-    foreach ($dataset['lessons'] as $label => $fields) {
+    foreach ($lessons as $label => $fields) {
         $product = $products[$fields['product']];
         unset($fields['product']);
         $record = broadRecord($product, 'tasks/'.$label.'.md');
@@ -478,6 +482,8 @@ it('evaluates coding recall across products and audiences', function (string $fi
     }
 
     $limited = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons', 'tasks/internal-classes.md']);
+    $clientKey = broadKey(ScopeTypeEnum::Company, $this->client->id);
+    $productKey = broadKey(ScopeTypeEnum::Product, $this->alpha->id);
     $misses = [];
     $falsePositives = [];
     $unexpectedExtras = [];
@@ -486,16 +492,21 @@ it('evaluates coding recall across products and audiences', function (string $fi
     foreach ($dataset['calls'] as $label => $call) {
         $key = match ($call['key'] ?? (($call['is_limited'] ?? false) ? 'limited' : 'organisation')) {
             'organisation' => $this->wide,
+            'client' => $clientKey,
+            'product' => $productKey,
             'limited' => $limited,
         };
         $task = ['q' => $call['task'], 'product_id' => $products[$call['product']]->id, 'activity_type' => $call['activity_type'] ?? 'coding', 'budget' => 8000];
         $request = [...$task, 'lesson_focus' => $call['focus'] ?? null];
         if ($call['is_follow_up'] ?? false) {
-            $initial = broadContext($key, $task);
+            $initial = broadContext($key, [...$task, 'q' => $call['initial_task'] ?? $call['task']]);
             expect($initial['lessons'])->toBe([]);
-            $request = ['q' => $call['task'], 'session' => $initial['session'], 'lesson_focus' => $call['focus'], 'budget' => 8000];
+            $request = ['q' => ($call['is_focus_only'] ?? false) ? null : $call['task'], 'session' => $initial['session'], 'lesson_focus' => $call['focus'] ?? null, 'budget' => 8000];
         }
         $answer = broadContext($key, $request);
+        if ($call['is_follow_up'] ?? false) {
+            expect($answer['session'])->toBe($request['session']);
+        }
         $lesson = isset($call['expected']) ? $approved[$call['expected']] : null;
         $actual = array_column($answer['lessons'], 'lesson_id');
         if ($lesson !== null) {
@@ -524,10 +535,15 @@ it('evaluates coding recall across products and audiences', function (string $fi
     $summary = "$recalled/$positiveCount recalled. Misses: ".implode(', ', $misses)
         .'. False positives: '.json_encode($falsePositives, JSON_THROW_ON_ERROR);
     expect($recalled >= $minimumRecall)->toBeTrue($summary);
+    if (isset($dataset['expected_misses'])) {
+        expect($misses)->toEqualCanonicalizing($dataset['expected_misses'], $summary);
+    }
     expect($unexpectedExtras)->toBe([], $summary);
 })->with([
     'original' => ['lesson-recall-coding.yaml', 31, 21],
     'independent review' => ['lesson-recall-review.yaml', 42, 28],
+    'reviewed wording' => ['lesson-recall-reviewed-wording.yaml', 17, 6],
+    'held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 27, 7, 'lesson-recall-reviewed-wording.yaml'],
 ]);
 
 it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {

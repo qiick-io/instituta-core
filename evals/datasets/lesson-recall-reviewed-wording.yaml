@@ -1,0 +1,109 @@
+# Synthetic approved lessons and calls modelled on worker reports.
+expected_misses:
+    - temporary-directory-focus # Only two distinctive terms match the takeaway.
+    - physical-path-focus-only # Only two distinctive terms match the takeaway.
+
+lessons:
+    temporary-directories:
+        product: instituta
+        situation: A fixture staged sample attachments in a scratch workspace while exercising the ingest pipeline.
+        what_happened: Failed assertions left scratch artefacts on disk.
+        takeaway: Remove temporary directories in a finally block after each test.
+    physical-path:
+        product: instituta
+        situation: A task opened through an alias on a mounted volume and the shell picked a different checkout after switching branches.
+        what_happened: The change ran against a different checkout.
+        takeaway: Resolve the physical worktree path with pwd -P before running Git commands.
+    archive-export:
+        product: instituta
+        situation: An archive export exceeded its storage quota when several queue jobs ran at once.
+        what_happened: A retry retained a partial archive.
+        takeaway: Remove partial export archives before retrying the queue job.
+    cartelle-temporanee:
+        product: app-ui
+        situation: Durante la generazione delle anteprime gli allegati usavano uno spazio di lavoro di prova.
+        what_happened: Un errore ha lasciato artefatti della prova sul disco.
+        takeaway: Rimuovi le cartelle temporanee create dai test nel blocco finally.
+
+calls:
+    temporary-directory-task:
+        product: instituta
+        task: >-
+            Fix the flaky test cleanup. Ensure the temporary directories created by Pest tests are removed when the tests finish.
+            Verify the affected scenarios and open a pull request against develop.
+        expected: temporary-directories
+    temporary-directory-focus:
+        product: instituta
+        task: &dashboard Review a dashboard widget for keyboard navigation and screen reader announcements.
+        focus: Cleanup of temporary test directories
+        expected: temporary-directories
+    temporary-directory-q-follow-up:
+        product: instituta
+        key: client
+        initial_task: *dashboard
+        task: Remove temporary test directories in finally after a failing assertion.
+        is_follow_up: true
+        expected: temporary-directories
+    physical-path-task:
+        product: instituta
+        key: product
+        task: Resolve the physical repository path with pwd -P before running Git in the Orca worktree.
+        expected: physical-path
+    physical-path-focus-only:
+        product: instituta
+        key: client
+        task: *dashboard
+        focus: Physical path
+        is_follow_up: true
+        is_focus_only: true
+        expected: physical-path
+    explicit-focus-with-step-q:
+        product: instituta
+        task: Clean up temporary directories created by tests after they finish.
+        initial_task: *dashboard
+        focus: Physical worktree path
+        is_follow_up: true
+        expected: physical-path
+    situation-only:
+        product: instituta
+        task: Stage sample attachments in a scratch workspace for ingest.
+        expected: temporary-directories
+    italian-takeaway:
+        product: app-ui
+        key: client
+        task: Rimuovi le cartelle temporanee del test.
+        expected: cartelle-temporanee
+
+    unrelated-focus-overrides-task:
+        product: instituta
+        task: Clean up temporary directories created by tests.
+        focus: Keyboard navigation
+    unrelated-export-task:
+        product: instituta
+        task: Document the product export format and show an example CSV header.
+    narrow-key-without-evidence:
+        product: instituta
+        key: limited
+        task: Resolve the physical worktree path with pwd -P.
+    different-product-same-client:
+        product: app-ui
+        key: client
+        task: Resolve the physical worktree path with pwd -P.
+    different-client:
+        product: qiick-packages
+        task: Remove temporary directories in a finally block.
+    translation-without-shared-terms:
+        product: app-ui
+        key: client
+        task: Delete the throwaway folders left behind by the test.
+    unrelated-git-task:
+        product: instituta
+        task: Audit the Git commands for creating signed tags and publishing release notes.
+    takeaway-only-single-term:
+        product: instituta
+        task: *dashboard
+        focus: Path
+    partial-match-across-fields:
+        product: instituta
+        task: *dashboard
+        focus: Scratch directories

@@ -1,0 +1,149 @@
+# Independent task wording for the reviewed-wording lessons, with neighbouring approved lessons.
+expected_misses:
+    - temp-folder-paraphrase
+    - temp-dir-paraphrase
+    - scratch-paraphrase
+    - italian-pest # Only two distinctive terms match the takeaway.
+    - italian-physical-path
+
+lessons:
+    migration-target:
+        product: instituta
+        situation: An agent started a schema migration on a worktree and learned that the SQLite database was shared with the main checkout.
+        what_happened: The change ran against a database used by another checkout.
+        takeaway: Check the database connection in the environment file before migrating.
+    ci-polling:
+        product: instituta
+        situation: A CI status poll ran in a tight loop while waiting for queued checks to report their conclusions.
+        what_happened: The client exhausted the status API budget before the long job finished.
+        takeaway: Space out CI status checks and wait for the next event when possible.
+    changelog-fragment:
+        product: instituta
+        situation: Two feature branches edited the same unreleased changelog during unrelated patch work.
+        what_happened: The shared changelog needed manual conflict resolution.
+        takeaway: Record user-facing fixes as an individual changelog fragment and let the release script assemble signed release notes from the queued entries.
+    packages-extraction:
+        product: qiick-packages
+        situation: Running fixture extraction for a Composer package failed when the cached download was corrupt.
+        what_happened: Stale cached data caused every installation attempt to fail.
+        takeaway: Verify the Composer archive integrity and evict a corrupt download before extracting it again.
+
+calls:
+    attachment-fixtures:
+        product: instituta
+        task: The attachment test harness creates a scratch workspace for fixture uploads. Fix cleanup when ingest throws before teardown.
+        expected: temporary-directories
+    temp-folder-paraphrase:
+        product: instituta
+        task: Pest leaves tmp folders on disk whenever a fixture fails. Can we arrange for teardown to wipe them?
+        expected: temporary-directories
+    temp-dir-paraphrase:
+        product: instituta
+        task: &dashboard Review the dashboard widgets for screen reader announcements.
+        focus: Leftover tmp dirs after a failed Pest assertion
+        is_follow_up: true
+        is_focus_only: true
+        expected: temporary-directories
+    scratch-paraphrase:
+        product: instituta
+        task: Get rid of the scratch directories in our Pest teardown, including on failure.
+        expected: temporary-directories
+    linked-worktree:
+        product: instituta
+        key: client
+        task: What worktree path sits behind the symlink? I need the shell to use the resolved location.
+        expected: physical-path
+    pwd-check:
+        product: instituta
+        key: product
+        task: *dashboard
+        focus: Use pwd to find the actual worktree path behind the link
+        is_follow_up: true
+        is_focus_only: true
+        expected: physical-path
+    shared-sqlite:
+        product: instituta
+        task: Before I migrate this worktree, check which SQLite database it points at. Another checkout is running its tests.
+        expected: migration-target
+    export-retry:
+        product: instituta
+        task: A rerun still leaves a half-written archive in the export queue. Clear the damaged output before the next retry.
+        expected: archive-export
+    italian-pest:
+        product: app-ui
+        key: client
+        task: Pest lascia dei file quando uno spec si interrompe prima del teardown.
+        focus: Cartelle temporanee residue
+        expected: cartelle-temporanee
+    italian-migration:
+        product: instituta
+        key: client
+        task: Prima di lanciare la migration, verifica che il database SQLite sia quello del worktree.
+        expected: migration-target
+    italian-physical-path:
+        product: instituta
+        task: Prima di eseguire un comando controlla il percorso reale della copia di lavoro.
+        expected: physical-path
+    packages-positive:
+        product: qiick-packages
+        task: The Composer archive is corrupt in the download cache. Check the cached package before extracting the fixtures again.
+        expected: packages-extraction
+
+    generic-git-focus:
+        product: instituta
+        task: *dashboard
+        focus: Git commands
+    generic-worktree-focus:
+        product: instituta
+        task: *dashboard
+        focus: Git worktree
+    generic-release-notes-focus:
+        product: instituta
+        task: *dashboard
+        focus: Release notes
+    vite-path-aliases-focus:
+        product: instituta
+        task: Repair Vite import aliases so the frontend build can find generated types.
+        focus: Resolve path aliases
+    redis-connection-focus:
+        product: instituta
+        task: Tune expiration for cached Redis dashboard counts.
+        focus: Redis database connection
+    editor-block-focus:
+        product: instituta
+        task: Remove a retired newsletter content block from the editor mockup.
+        focus: Remove block
+    object-storage-focus:
+        product: instituta
+        task: Investigate intermittent uploads to the object store.
+        focus: Storage connection
+    signing-notes-focus:
+        product: instituta
+        task: Draft a note about the new invoice signing screen for the support team.
+        focus: Signed notes
+    generic-git-task:
+        product: instituta
+        task: Find the Git commands for showing remote branches and their tracking status.
+    queue-retries-without-export:
+        product: instituta
+        task: Schedule a queue job for thumbnail regeneration and cap its retries when the image service fails.
+        known_extras: [archive-export] # The situation matcher returns this on develop too.
+    italian-unrelated-focus:
+        product: app-ui
+        task: Prepara il nuovo menu.
+        focus: Ordine delle voci con navigazione da tastiera
+    different-product-one-client:
+        product: app-ui
+        key: client
+        task: The shell is in a symlinked checkout. Check the actual worktree path with pwd.
+    different-client:
+        product: qiick-packages
+        task: The shell is in a symlinked checkout. Check the actual worktree path with pwd.
+    different-client-reversed:
+        product: instituta
+        key: client
+        task: The Composer archive is corrupt in the download cache. Check the cached package before extracting the fixtures again.
+    hidden-evidence:
+        product: instituta
+        key: limited
+        task: The shell is in a symlinked checkout. Check the actual worktree path with pwd.
