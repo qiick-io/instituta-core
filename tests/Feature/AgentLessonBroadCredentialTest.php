@@ -478,6 +478,8 @@ it('evaluates coding recall across products and audiences', function (string $fi
     }
 
     $limited = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons', 'tasks/internal-classes.md']);
+    $clientKey = broadKey(ScopeTypeEnum::Company, $this->client->id);
+    $productKey = broadKey(ScopeTypeEnum::Product, $this->alpha->id);
     $misses = [];
     $falsePositives = [];
     $unexpectedExtras = [];
@@ -486,16 +488,21 @@ it('evaluates coding recall across products and audiences', function (string $fi
     foreach ($dataset['calls'] as $label => $call) {
         $key = match ($call['key'] ?? (($call['is_limited'] ?? false) ? 'limited' : 'organisation')) {
             'organisation' => $this->wide,
+            'client' => $clientKey,
+            'product' => $productKey,
             'limited' => $limited,
         };
         $task = ['q' => $call['task'], 'product_id' => $products[$call['product']]->id, 'activity_type' => $call['activity_type'] ?? 'coding', 'budget' => 8000];
         $request = [...$task, 'lesson_focus' => $call['focus'] ?? null];
         if ($call['is_follow_up'] ?? false) {
-            $initial = broadContext($key, $task);
+            $initial = broadContext($key, [...$task, 'q' => $call['initial_task'] ?? $call['task']]);
             expect($initial['lessons'])->toBe([]);
-            $request = ['q' => $call['task'], 'session' => $initial['session'], 'lesson_focus' => $call['focus'], 'budget' => 8000];
+            $request = ['q' => ($call['is_focus_only'] ?? false) ? null : $call['task'], 'session' => $initial['session'], 'lesson_focus' => $call['focus'] ?? null, 'budget' => 8000];
         }
         $answer = broadContext($key, $request);
+        if ($call['is_follow_up'] ?? false) {
+            expect($answer['session'])->toBe($request['session']);
+        }
         $lesson = isset($call['expected']) ? $approved[$call['expected']] : null;
         $actual = array_column($answer['lessons'], 'lesson_id');
         if ($lesson !== null) {
@@ -528,6 +535,7 @@ it('evaluates coding recall across products and audiences', function (string $fi
 })->with([
     'original' => ['lesson-recall-coding.yaml', 31, 21],
     'independent review' => ['lesson-recall-review.yaml', 42, 28],
+    'reviewed wording' => ['lesson-recall-reviewed-wording.yaml', 17, 8],
 ]);
 
 it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {

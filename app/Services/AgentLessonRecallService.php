@@ -56,6 +56,8 @@ final readonly class AgentLessonRecallService
 
     private const float MIN_TASK_COVERAGE = 0.30;
 
+    private const float MIN_TAKEAWAY_COVERAGE = 0.50;
+
     private const float MIN_RELATIVE_STRENGTH = 0.75;
 
     /**
@@ -214,23 +216,35 @@ final readonly class AgentLessonRecallService
         /** @var list<array{statement: string}> $rules */
         $rules = $pack['rules'];
         $statements = array_column($rules, 'statement');
+        $input = $recall->focus === null ? $taskTerms : $focusTerms;
+        $inputWeight = self::termWeight($input, $weights);
+        $threshold = $recall->focus === null ? self::MIN_TASK_COVERAGE : self::MIN_FOCUS_COVERAGE;
         $ranked = [];
         foreach ($triggers as ['lesson' => $lesson, 'item' => $item, 'terms' => $trigger, 'words' => $triggerWords]) {
-            $input = $recall->focus === null ? $taskTerms : $focusTerms;
             $matched = array_intersect($trigger, $input);
             $matchedWeight = self::termWeight($matched, $weights);
             $triggerWeight = self::termWeight($trigger, $weights);
-            $threshold = $recall->focus === null ? self::MIN_TASK_COVERAGE : self::MIN_FOCUS_COVERAGE;
             $hasSingleFocusMatch = $recall->focus !== null && count($input) === 1 && $matched !== [];
-            if (($hasSingleFocusMatch || (count($matched) >= self::MIN_MATCHED_TERMS
-                && $matchedWeight >= min($triggerWeight, self::termWeight($input, $weights)) * $threshold))
-                && ! $this->isCoveredByRule($lesson->takeaway, $statements)) {
-                // A broad task can break a tie between relevant focuses, but cannot supply a missing focus match.
-                $focusContext = count(array_intersect($triggerWords, $focusWords, $generic));
-                $specificity = $recall->focus !== null && count($focusTerms) > 1 ? $matchedWeight / $triggerWeight : 0.0;
-                $taskWeight = self::termWeight(array_intersect($trigger, $taskTerms), $weights);
-                $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => [$matchedWeight, $focusContext, $specificity, $taskWeight]];
+            if (! $hasSingleFocusMatch && (count($matched) < self::MIN_MATCHED_TERMS || $matchedWeight < min($triggerWeight, $inputWeight) * $threshold)) {
+                // Agents often describe the desired action. Match the reviewed takeaway on its own and require a stronger overlap.
+                $triggerWords = array_diff(self::stems($lesson->takeaway), $ignored);
+                $trigger = array_slice(array_values(array_diff($triggerWords, $generic)), 0, self::MAX_TRIGGER_TERMS);
+                $matched = array_intersect($trigger, $input);
+                $matchedWeight = self::termWeight($matched, $weights);
+                $triggerWeight = self::termWeight($trigger, $weights);
+                if (count($matched) < self::MIN_MATCHED_TERMS || $matchedWeight < min($triggerWeight, $inputWeight) * self::MIN_TAKEAWAY_COVERAGE) {
+                    continue;
+                }
             }
+            if ($this->isCoveredByRule($lesson->takeaway, $statements)) {
+                continue;
+            }
+
+            // A broad task can break a tie between relevant focuses, but cannot supply a missing focus match.
+            $focusContext = count(array_intersect($triggerWords, $focusWords, $generic));
+            $specificity = $recall->focus !== null && count($focusTerms) > 1 ? $matchedWeight / $triggerWeight : 0.0;
+            $taskWeight = self::termWeight(array_intersect($trigger, $taskTerms), $weights);
+            $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => [$matchedWeight, $focusContext, $specificity, $taskWeight]];
         }
         usort($ranked, static fn (array $left, array $right): int => ($right['score'] <=> $left['score']) ?: strcmp($left['lesson']->id, $right['lesson']->id));
 
