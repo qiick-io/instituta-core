@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
+use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
 use PragmaRX\Google2FA\Google2FA;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
 use Qiick\McpOAuth\Actions\RevokeUserOAuthGrantsAction;
@@ -83,6 +84,7 @@ it('revokes access and refresh tokens across organisations after account securit
 
     foreach ([$first, $second] as $grant) {
         expect($grant->fresh()->oauth_revocation_reason)->toBe($reason)
+            ->and($grant->fresh()->revoked_by)->toBe($user->id)
             ->and((bool) DB::table('oauth_access_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue()
             ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue();
     }
@@ -102,6 +104,16 @@ it('keeps existing grants when the user enrolls their first authenticator', func
         ->post(route('two-factor.enable'))->assertRedirect();
 
     expect($grant->fresh()->revoked_at)->toBeNull();
+});
+
+it('leaves the actor empty when a factor is disabled without a signed-in user', function (): void {
+    $user = User::factory()->create();
+    $grant = lifecycleGrant($user, Organisation::factory()->create());
+
+    TwoFactorAuthenticationDisabled::dispatch($user);
+
+    expect($grant->fresh()->oauth_revocation_reason)->toBe('two_factor_disabled')
+        ->and($grant->fresh()->revoked_by)->toBeNull();
 });
 
 it('ends connected app access when the owner removes a passkey', function (): void {
@@ -128,6 +140,30 @@ it('ends connected app access when the owner removes a passkey', function (): vo
     $this->get(route('profile.edit'))->assertOk();
 });
 
+it('reports an incomplete OAuth sweep after removing a passkey', function (bool $expectsJson): void {
+    $user = User::factory()->create();
+    $passkey = $user->passkeys()->create(['name' => 'Work', 'credential_id' => 'work-passkey', 'credential' => []]);
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($user);
+    $url = route('passkey.destroy', $passkey);
+    $proof = lifecycleConfirmation($user, $url);
+    Bus::fake([RetryAccountMcpOAuthRevocationJob::class]);
+    $store = Mockery::mock(AccountGrantStoreContract::class);
+    $store->shouldReceive('activeAcrossOrganisationsForUser')->once()->andThrow(new RuntimeException('Store temporarily unavailable'));
+    $this->app->instance(GrantStoreContract::class, $store);
+
+    $message = 'Passkey removed. Connected app revocation is incomplete.';
+    if ($expectsJson) {
+        $this->deleteJson($url, headers: $proof)->assertServiceUnavailable()->assertJsonPath('message', $message);
+    } else {
+        $this->from(route('security.edit'))->delete($url, headers: $proof)->assertRedirect(route('security.edit'))
+            ->assertInertiaFlash('toast', ['type' => 'error', 'message' => $message]);
+    }
+
+    $this->assertModelMissing($passkey);
+    Bus::assertDispatched(RetryAccountMcpOAuthRevocationJob::class, fn ($job) => $job->userId === $user->id
+        && $job->actorId === $user->id && $job->reason === RevocationReasonEnum::TwoFactorDisabled);
+})->with(['JSON' => true, 'browser' => false]);
+
 it('ends personal key and connected-app access when a password is reset', function (): void {
     $user = User::factory()->create();
     $grant = lifecycleGrant($user, Organisation::factory()->create());
@@ -142,6 +178,7 @@ it('ends personal key and connected-app access when a password is reset', functi
     ])->assertRedirect(route('login'));
 
     expect($grant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
+        ->and($grant->fresh()->revoked_by)->toBe($user->id)
         ->and($key->fresh()->revocation_reason)->toBe('security')
         ->and($key->fresh()->revoked_at)->not->toBeNull()
         ->and((bool) DB::table('oauth_access_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue()
@@ -164,6 +201,7 @@ it('revokes credentials left on inactive accounts during an upgrade', function (
     expect($user->fresh()->is_active)->toBeFalse()
         ->and($key->fresh()->revoked_at)->not->toBeNull()
         ->and($grant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
+        ->and($grant->fresh()->revoked_by)->toBeNull()
         ->and($activeGrant->fresh()->revoked_at)->toBeNull()
         ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue();
 
@@ -304,6 +342,7 @@ it('invalidates administrator-revoked sessions and their connected app tokens wi
     $this->deleteJson($url, headers: lifecycleConfirmation($admin, $url))->assertNoContent();
     expect(DB::table('sessions')->where('id', 'target-session')->exists())->toBeFalse()
         ->and($grant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
+        ->and($grant->fresh()->revoked_by)->toBe($admin->id)
         ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue();
     $this->assertDatabaseHas('activity_log', ['event' => 'browser_sessions_revoked', 'causer_id' => $admin->id, 'subject_id' => $user->id]);
 });

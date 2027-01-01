@@ -50,7 +50,7 @@ final class PrincipalLifecycleService
                 }
             });
 
-            if ($oauthGrants->hasActiveForUser($user) && ! $revokeOAuth->executeForInactiveAccount($user)) {
+            if ($oauthGrants->hasActiveForUser($user) && ! $revokeOAuth->executeForInactiveAccount($user, actor: null)) {
                 $isComplete = false;
             }
         }

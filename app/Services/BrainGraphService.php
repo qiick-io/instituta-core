@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Readers\AssetReader;
+use App\Data\GraphBatchData;
 use App\Enums\ProposalStatusEnum;
 use App\Models\Item;
 use App\Models\ItemChange;
@@ -29,17 +30,14 @@ final class BrainGraphService
     public const int NEIGHBOUR_LIMIT = 24;
 
     /**
-     * Read one page before resolving edges and node details. A focused view puts both endpoints
-     * and their immediate neighbourhood first so deep links work on large graphs.
+     * Start with the requested filters or the visible neighbourhood of the linked endpoints.
      *
      * @param  list<string>  $areas
-     * @return array{nodes: list<array{id: string, title: string, stable_key: string, area: string, status: string, degree: int, open_proposals: int, open_gaps: int, changed_at: string|null}>, edges: list<array{from: string, to: string}>, pagination: array{previous: ?string, next: ?string}, hasTruncatedNodes: bool, hasTruncatedEdges: bool}
      */
-    public function page(PerimeterData $perimeter, string $focus, string $to, array $areas, string $search): array
+    public function focusedBatch(PerimeterData $perimeter, string $focus, string $to, array $areas, string $search): GraphBatchData
     {
         $visible = $this->visibleItems($perimeter);
-        $itemsQuery = clone $visible;
-        $this->excludeLooseAssets($itemsQuery, $visible);
+        $itemsQuery = $this->graphItems($visible);
 
         if ($areas !== []) {
             $itemsQuery->whereIn('items.area', $areas);
@@ -62,24 +60,67 @@ final class BrainGraphService
             }
         }
 
-        if ($endpointIds !== []) {
+        if ($focus !== '' || $to !== '') {
+            if ($endpointIds === []) {
+                return new GraphBatchData;
+            }
+
             $endpoints = [$endpointIds[0], $endpointIds[1] ?? $endpointIds[0]];
-            $itemsQuery->orderByRaw(
-                'case when items.id in (?, ?) then 0
-                    when exists (select 1 from item_links where from_item_id = items.id and to_item_id in (?, ?))
-                      or exists (select 1 from item_links where to_item_id = items.id and from_item_id in (?, ?))
-                    then 1 else 2 end',
-                [...$endpoints, ...$endpoints, ...$endpoints],
-            );
+            $itemsQuery->where(fn (Builder $neighbourhood) => $neighbourhood
+                ->whereIn('items.id', $endpointIds)
+                ->orWhereIn('items.id', $this->linkedItemIds($endpoints[0]))
+                ->orWhereIn('items.id', $this->linkedItemIds($endpoints[1])))
+                ->orderByRaw('case when items.id in (?, ?) then 0 else 1 end', $endpoints);
         }
 
-        $page = $itemsQuery->orderBy('items.id')->simplePaginate(
-            self::NODE_PAGE_SIZE,
-            ['items.id', 'items.title', 'items.stable_key', 'items.area', 'items.status', 'items.created_at'],
-        )->withQueryString();
-        $items = $page->getCollection();
+        return $this->readBatch($perimeter, $itemsQuery, $endpointIds);
+    }
+
+    /**
+     * Keyset order makes each link belong to the batch containing its later endpoint.
+     * Both endpoints are authorized on this request, including those from previous batches.
+     */
+    public function streamBatch(PerimeterData $perimeter, ?string $after): GraphBatchData
+    {
+        $visible = $this->visibleItems($perimeter);
+        $itemsQuery = $this->graphItems($visible);
+
+        if ($after !== null) {
+            $itemsQuery->where('items.id', '>', $after);
+        }
+
+        return $this->readBatch($perimeter, $itemsQuery, earlierItems: $after === null ? null : $visible);
+    }
+
+    /**
+     * @param  Builder<Item>  $visible
+     * @return Builder<Item>
+     */
+    private function graphItems(Builder $visible): Builder
+    {
+        $items = clone $visible;
+        $this->excludeLooseAssets($items, $visible);
+
+        return $items;
+    }
+
+    /**
+     * @param  Builder<Item>  $itemsQuery
+     * @param  list<string>  $endpointIds
+     * @param  Builder<Item>|null  $earlierItems
+     */
+    private function readBatch(PerimeterData $perimeter, Builder $itemsQuery, array $endpointIds = [], ?Builder $earlierItems = null): GraphBatchData
+    {
+        $items = $itemsQuery->orderBy('items.id')->limit(self::NODE_PAGE_SIZE + 1)
+            ->get(['items.id', 'items.title', 'items.stable_key', 'items.area', 'items.status', 'items.created_at']);
+        $hasMore = $items->count() > self::NODE_PAGE_SIZE;
+        $items = $items->take(self::NODE_PAGE_SIZE);
+        if ($items->isEmpty()) {
+            return new GraphBatchData;
+        }
+
         $itemIds = array_values($items->map(static fn (Item $item): string => $item->id)->all());
-        $edgeRows = $this->edges($itemIds, $endpointIds);
+        $edgeRows = $this->edges($itemIds, $endpointIds, $earlierItems);
         $edges = array_slice($edgeRows, 0, self::EDGE_LIMIT);
         $degrees = array_count_values([...array_column($edges, 'from'), ...array_column($edges, 'to')]);
 
@@ -91,8 +132,8 @@ final class BrainGraphService
         $changedAt = ItemChange::query()->useWritePdo()->whereIn('item_id', $itemIds)->groupBy('item_id')
             ->selectRaw('item_id, max(changed_at) as last_changed_at')->pluck('last_changed_at', 'item_id');
 
-        return [
-            'nodes' => array_values($items->map(static fn (Item $item): array => [
+        return new GraphBatchData(
+            nodes: array_values($items->map(static fn (Item $item): array => [
                 'id' => $item->id,
                 'title' => $item->title,
                 'stable_key' => $item->stable_key,
@@ -105,18 +146,18 @@ final class BrainGraphService
                     ? Carbon::parse((string) $changedAt[$item->id])->toIso8601String()
                     : $item->created_at?->toIso8601String(),
             ])->all()),
-            'edges' => $edges,
-            'pagination' => ['previous' => $page->previousPageUrl(), 'next' => $page->nextPageUrl()],
-            'hasTruncatedNodes' => ! $page->onFirstPage() || $page->hasMorePages(),
-            'hasTruncatedEdges' => count($edgeRows) > self::EDGE_LIMIT,
-        ];
+            edges: $edges,
+            nextCursor: $hasMore ? $items->last()->id : null,
+            hasTruncatedEdges: count($edgeRows) > self::EDGE_LIMIT,
+        );
     }
 
-    /** @return list<string> Area filters are limited to keys with visible items. */
-    public function areas(PerimeterData $perimeter): array
+    /** @return array<string, int> Area counts use the same eligibility as the item stream. */
+    public function countsByArea(PerimeterData $perimeter): array
     {
-        return array_values($this->visibleItems($perimeter)->select('items.area')->distinct()->orderBy('items.area')
-            ->limit(self::NODE_PAGE_SIZE)->get()->map(static fn (Item $item): string => $item->area)->all());
+        return $this->graphItems($this->visibleItems($perimeter))->groupBy('items.area')->orderBy('items.area')
+            ->selectRaw('items.area, count(*) as item_count')->toBase()->pluck('item_count', 'area')
+            ->map(static fn (mixed $count): int => (int) $count)->all();
     }
 
     /**
@@ -185,17 +226,28 @@ final class BrainGraphService
      *
      * @param  list<string>  $itemIds
      * @param  list<string>  $endpointIds
+     * @param  Builder<Item>|null  $earlierItems
      * @return list<array{from: string, to: string}>
      */
-    private function edges(array $itemIds, array $endpointIds): array
+    private function edges(array $itemIds, array $endpointIds, ?Builder $earlierItems): array
     {
-        $links = ItemLink::query()->whereIn('from_item_id', $itemIds)->whereIn('to_item_id', $itemIds)
-            ->whereColumn('from_item_id', '<>', 'to_item_id')->toBase();
+        $links = ItemLink::query()->whereColumn('from_item_id', '<>', 'to_item_id')->toBase();
+        if ($earlierItems === null) {
+            $links->whereIn('from_item_id', $itemIds)->whereIn('to_item_id', $itemIds);
+        } else {
+            $links->where(fn (QueryBuilder $incident) => $incident
+                ->whereIn('from_item_id', $itemIds)->orWhereIn('to_item_id', $itemIds));
+        }
+
         $pairs = $links
             ->selectRaw('case when from_item_id < to_item_id then from_item_id else to_item_id end as first_item')
             ->selectRaw('case when from_item_id < to_item_id then to_item_id else from_item_id end as second_item')
             ->distinct();
         $edges = (new ItemLink)->getConnection()->query()->useWritePdo()->fromSub($pairs, 'pairs');
+
+        if ($earlierItems !== null) {
+            $edges->whereIn('second_item', $itemIds)->whereIn('first_item', $earlierItems->select('items.id'));
+        }
 
         if ($endpointIds !== []) {
             $endpoints = [$endpointIds[0], $endpointIds[1] ?? $endpointIds[0]];

@@ -287,3 +287,26 @@ it('logs only safe database metadata when recording the purge outcome fails', fu
         'exception_class' => QueryException::class, 'exception_code' => 'HY000', 'driver_code' => 1028,
     ]);
 });
+
+it('retains the purge outcome in the application log when the audit entry cannot be written', function (): void {
+    app(SettingsRepositoryService::class)->save(['activity_keep_latest' => 0, 'activity_max_rows' => null]);
+    loggedActivity('default', 900);
+    $failure = new RuntimeException('Unable to write the activity entry.');
+    Activity::creating(static function (Activity $activity) use ($failure): void {
+        if ($activity->event === PurgeActivityAction::EVENT) {
+            throw $failure;
+        }
+    });
+
+    Log::shouldReceive('error')->once()->with('The outcome of the activity purge could not be recorded.', [
+        'is_successful' => true,
+        'deleted_rows' => 1,
+        'cleared_rows' => 0,
+        'is_over_limit' => false,
+        'has_remaining_work' => false,
+        'failed_chains' => [],
+        'exception' => $failure,
+    ]);
+
+    app(PurgeActivityAction::class)->execute();
+});

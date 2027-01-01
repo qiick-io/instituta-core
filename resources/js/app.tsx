@@ -1,4 +1,4 @@
-import { createInertiaApp } from '@inertiajs/react';
+import { createInertiaApp, router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { IdentityConfirmation } from '@/components/identity-confirmation';
 import { PhoneRegistrationCheck } from '@/components/phone-registration-check';
@@ -9,6 +9,7 @@ import { initializeTheme } from '@/hooks/use-appearance';
 import { initializeTextPreferences } from '@/hooks/use-text-display-preferences';
 import { initI18n } from '@/lib/i18n';
 import { identityHttpClient } from '@/lib/identity-confirmation';
+import { installPrivateInertiaHistoryGuard } from '@/lib/private-inertia-history';
 import { routeProgress } from '@/lib/route-progress';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Instituta';
@@ -23,6 +24,8 @@ function IdentityLayout({ children }: { children: ReactNode }) {
         </>
     );
 }
+
+installPrivateInertiaHistoryGuard(() => router.clearHistory());
 
 // Pages wrap themselves in AppLayout / AuthLayout / SettingsLayout, as in externa-core and
 // excubia-app. A persistent layout fed through setLayoutProps re-rendered pages in a loop

@@ -136,9 +136,15 @@ it('returns to the originating brain page and reports the first sync there', fun
 
     $source->update(['sync_status' => SyncStatusEnum::Ok]);
     Item::factory()->create(['organisation_id' => $this->organisation->id, 'source_id' => $source->id]);
-    $this->get(route($route))->assertInertia(fn (Assert $page) => $page
-        ->where('firstSync.status', 'ok')
-        ->has('nodes', 1));
+    $this->get(route($route))->assertInertia(function (Assert $page) use ($origin): void {
+        $page->where('firstSync.status', 'ok');
+
+        if ($origin === 'graph') {
+            $page->where('isOverview', true)->where('areaCounts', fn ($counts): bool => $counts->sum() === 1);
+        } else {
+            $page->has('nodes', 1);
+        }
+    });
 })->with([['explorer', 'explorer.index'], ['graph', 'graph']]);
 
 it('shows a Credential field error instead of saving a source without the required credential', function (): void {

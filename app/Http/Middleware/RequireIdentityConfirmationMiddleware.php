@@ -174,7 +174,7 @@ final readonly class RequireIdentityConfirmationMiddleware
                         $version = $user->browser_session_version;
                         $user->getConnection()->afterCommit(static function () use ($request, $user, $version): void {
                             $request->session()->put(EnsureActiveBrowserSessionMiddleware::VERSION, $version);
-                            app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::TwoFactorReset);
+                            app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::TwoFactorReset, actor: $user);
                         });
                     }
 

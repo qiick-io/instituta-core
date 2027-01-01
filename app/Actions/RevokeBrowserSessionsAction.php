@@ -40,7 +40,7 @@ final readonly class RevokeBrowserSessionsAction
             ], $user);
         });
 
-        return $this->revokeOAuth->execute($user, $reason);
+        return $this->revokeOAuth->execute($user, $reason, actor: $actor);
     }
 
     /** Save the credential change and invalidate other browsers in the same transaction. */

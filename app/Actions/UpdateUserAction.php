@@ -58,7 +58,7 @@ class UpdateUserAction
 
         // The OAuth sweep takes its client locks outside the activation transaction.
         $isOAuthCleanupComplete = ! $isActive || $user->is_active || ! $this->oauthGrants->hasActiveForUser($user)
-            || $this->revokeOAuth->executeForInactiveAccount($user);
+            || $this->revokeOAuth->executeForInactiveAccount($user, actor: $actor);
 
         return $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user, $firstName, $lastName, $username, $email, $password, $roles, $isActive, $groupIds, $organisationId, $managedGroupIds, $isOAuthCleanupComplete, $actor): User {
             $current = User::query()->lockForUpdate()->findOrFail($user->id);
@@ -118,9 +118,9 @@ class UpdateUserAction
             }
 
             if ($isActivationTransition && ! $isActive) {
-                $user->getConnection()->afterCommit(fn () => $this->revokeOAuth->executeForInactiveAccount($user));
+                $user->getConnection()->afterCommit(fn () => $this->revokeOAuth->executeForInactiveAccount($user, actor: $actor));
             } elseif ($password !== null) {
-                $user->getConnection()->afterCommit(fn () => $this->revokeOAuth->execute($user, RevocationReasonEnum::SessionsRevoked));
+                $user->getConnection()->afterCommit(fn () => $this->revokeOAuth->execute($user, RevocationReasonEnum::SessionsRevoked, actor: $actor));
             }
 
             return $user;

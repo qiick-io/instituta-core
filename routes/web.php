@@ -22,6 +22,7 @@ use App\Http\Controllers\Brain\DocumentUploadController;
 use App\Http\Controllers\Brain\EndAgentLessonController;
 use App\Http\Controllers\Brain\ExplorerController;
 use App\Http\Controllers\Brain\GapsController;
+use App\Http\Controllers\Brain\GraphBatchController;
 use App\Http\Controllers\Brain\GraphController;
 use App\Http\Controllers\Brain\GraphPreviewController;
 use App\Http\Controllers\Brain\LegacyBrainRedirectController;
@@ -128,6 +129,9 @@ Route::middleware(['auth', 'verified'])->whereUuid([
         ->where('item', '.*')
         ->name('explorer.show');
     Route::get('graph', GraphController::class)->name('graph');
+    Route::get('graph/batch', GraphBatchController::class)
+        ->middleware('throttle:graph-batch')
+        ->name('graph.batch');
     Route::get('graph/preview/{item}', GraphPreviewController::class)
         ->where('item', '.*')
         ->name('graph.preview');

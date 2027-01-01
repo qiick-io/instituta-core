@@ -19,9 +19,13 @@ final class RetryAccountMcpOAuthRevocationJob implements ShouldQueue
 
     public bool $shouldOnlyRevokeInactiveAccount = false;
 
-    public function __construct(public readonly int $userId, public readonly RevocationReasonEnum $reason, bool $shouldOnlyRevokeInactiveAccount = false)
+    // Already queued jobs have no actor in their payload.
+    public ?int $actorId = null;
+
+    public function __construct(public readonly int $userId, public readonly RevocationReasonEnum $reason, bool $shouldOnlyRevokeInactiveAccount = false, ?int $actorId = null)
     {
         $this->shouldOnlyRevokeInactiveAccount = $shouldOnlyRevokeInactiveAccount;
+        $this->actorId = $actorId;
     }
 
     /** @return list<int> */
@@ -36,7 +40,8 @@ final class RetryAccountMcpOAuthRevocationJob implements ShouldQueue
             ->when($this->shouldOnlyRevokeInactiveAccount, fn ($users) => $users->where('is_active', false))
             ->find($this->userId);
         if ($user !== null) {
-            $revokeGrants->execute($user, $this->reason);
+            $actor = $this->actorId === null ? null : User::query()->useWritePdo()->find($this->actorId);
+            $revokeGrants->execute($user, $this->reason, actor: $actor);
         }
     }
 }

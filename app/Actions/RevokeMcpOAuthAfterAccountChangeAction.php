@@ -17,23 +17,22 @@ final readonly class RevokeMcpOAuthAfterAccountChangeAction
     public function __construct(private RevokeUserOAuthGrantsAction $revokeGrants) {}
 
     /** Sweep a committed deactivation, skipping accounts that are already active again. */
-    public function executeForInactiveAccount(User $user): bool
+    public function executeForInactiveAccount(User $user, ?User $actor): bool
     {
         return ! User::query()->useWritePdo()->whereKey($user->id)->where('is_active', false)->exists()
-            || $this->execute($user, RevocationReasonEnum::SessionsRevoked, shouldOnlyRevokeInactiveAccount: true);
+            || $this->execute($user, RevocationReasonEnum::SessionsRevoked, $actor, shouldOnlyRevokeInactiveAccount: true);
     }
 
-    public function execute(User $user, RevocationReasonEnum $reason, bool $shouldOnlyRevokeInactiveAccount = false): bool
+    public function execute(User $user, RevocationReasonEnum $reason, ?User $actor, bool $shouldOnlyRevokeInactiveAccount = false): bool
     {
         try {
-            // TODO: Forward the actor here and on retries once qiick-io/laravel-mcp-oauth#246 is available.
-            $this->revokeGrants->execute($user, $reason);
+            $this->revokeGrants->execute($user, $reason, actor: $actor);
 
             return true;
         } catch (Throwable $failure) {
             report($failure);
             try {
-                Bus::dispatch((new RetryAccountMcpOAuthRevocationJob($user->id, $reason, $shouldOnlyRevokeInactiveAccount))->afterCommit());
+                Bus::dispatch((new RetryAccountMcpOAuthRevocationJob($user->id, $reason, $shouldOnlyRevokeInactiveAccount, actorId: $actor?->id))->afterCommit());
             } catch (Throwable $dispatchFailure) {
                 report($dispatchFailure);
             }
