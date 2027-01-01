@@ -32,6 +32,7 @@
     "The confirmation was invalid.": "La conferma non è valida.",
     "Browser sessions were revoked. Connected app revocation is incomplete.": "Le sessioni dei browser sono state revocate. La revoca delle app collegate è incompleta.",
     "Connected app revocation is incomplete. Try reactivating the account again.": "La revoca delle app collegate è incompleta. Riprova a riattivare l’account.",
+    "Passkey removed. Connected app revocation is incomplete.": "La passkey è stata rimossa. La revoca delle app collegate è incompleta.",
     "Remove this user’s organisation roles and any group memberships that grant them before assigning super-admin.": "Rimuovi i ruoli di organizzazione di questo utente e le appartenenze ai gruppi che li assegnano prima di assegnare il ruolo super-admin.",
     "Select super-admin on its own.": "Seleziona il ruolo super-admin senza altri ruoli.",
     "Deselect groups that grant organisation roles before assigning super-admin.": "Deseleziona i gruppi che assegnano ruoli di organizzazione prima di assegnare il ruolo super-admin.",

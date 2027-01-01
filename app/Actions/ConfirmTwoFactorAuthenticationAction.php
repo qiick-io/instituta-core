@@ -86,7 +86,7 @@ final class ConfirmTwoFactorAuthenticationAction extends ConfirmTwoFactorAuthent
         $version = $candidate->browser_session_version;
         DB::afterCommit(static function () use ($request, $setup, $user, $version): void {
             $request->session()->put(EnsureActiveBrowserSessionMiddleware::VERSION, $version);
-            app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::TwoFactorReset);
+            app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::TwoFactorReset, actor: $user);
             rescue(static fn () => $setup->forget($request, $user));
         });
     }

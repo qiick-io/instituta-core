@@ -88,7 +88,7 @@ final readonly class RecoveredFactorService
         });
 
         // A recovered account may have been used by someone else: retire its connected apps, as a factor reset does.
-        app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::TwoFactorReset);
+        app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, RevocationReasonEnum::TwoFactorReset, actor: $user);
         $request->session()->forget([StepUpFactorsService::RECOVERED_SIGN_IN, self::TOTP_SETUP, self::PASSKEY_SETUP]);
         $request->session()->regenerate(true);
         $user->refresh();
