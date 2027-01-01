@@ -486,14 +486,20 @@ it('approves and resumes a lesson on its page only with the second factor', func
         ->and(AgentLesson::query()->sole()->suspended_at)->not->toBeNull();
 });
 
-it('rejects a lesson with a recent confirmation', function (): void {
+it('rejects a lesson with confirmation for that submission', function (): void {
     $id = ($this->propose)();
     $owner = ($this->person)(RoleEnum::Owner);
     ($this->browse)($owner, ScopeTypeEnum::Organisation, $this->organisation->id);
     $this->withoutAutomaticIdentityConfirmation();
-    $this->patchJson(route('review.proposals.update', $id), ['status' => 'rejected'])->assertStatus(423)->assertJsonPath('context', 'recent');
     $this->identityProof('recent');
-    $this->patch(route('review.proposals.update', $id), ['status' => 'rejected'])->assertSessionHasNoErrors();
+    $update = route('review.proposals.update', $id);
+    $rejection = ['status' => 'rejected'];
+    $context = $this->patchJson($update, $rejection)->assertStatus(423)->assertJsonPath('purpose', 'review.proposals.update')->json('context');
+    expect($context)->not->toBe('recent');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+    $this->patchJson($update, [...$rejection, 'note' => 'Changed after confirmation.'], $proof)->assertStatus(423);
+    expect(Proposal::query()->findOrFail($id)->status->value)->toBe('open');
+    $this->patch($update, $rejection, $proof)->assertSessionHasNoErrors();
     expect(Proposal::query()->findOrFail($id)->status->value)->toBe('rejected');
 });
 

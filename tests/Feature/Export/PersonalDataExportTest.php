@@ -263,8 +263,9 @@ it('lets only the signed-in person download their own data after confirming thei
     $this->withoutAutomaticIdentityConfirmation()->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])
         ->get(route('profile.export'))->assertRedirect(route('password.confirm'));
 
-    $this->identityProof('recent');
-    $response = $this->get(route('profile.export'));
+    $context = $this->getJson(route('profile.export'))->assertStatus(423)->json('context');
+    $proof = $this->identityProof($context)['proof'];
+    $response = $this->get(route('profile.export'), ['X-Identity-Confirmation' => $proof]);
 
     $response->assertOk()
         ->assertHeader('Cache-Control', 'no-store, private')
@@ -275,7 +276,7 @@ it('lets only the signed-in person download their own data after confirming thei
 
 it('throttles the download', function (): void {
     $user = exportSubject($this->organisationA);
-    $this->actingAs($user)->identityProof('recent');
+    $this->actingAs($user);
     $request = fn () => $this->get(route('profile.export'));
 
     foreach (range(1, 5) as $attempt) {

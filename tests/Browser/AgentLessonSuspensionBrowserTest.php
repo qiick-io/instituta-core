@@ -75,8 +75,9 @@ it('allows a reviewer to suspend and resume an approved lesson with the keyboard
     $suspend = 'button:has-text("Suspend lesson recall")';
     $resume = 'button:has-text("Approve and resume recall")';
     $page->assertVisible($suspend)
-        ->keys($suspend, 'Enter')
-        ->waitForText('Lesson recall is suspended.')
+        ->keys($suspend, 'Enter');
+    confirmBrowserIdentity(chooseBrowserPassword($page));
+    $page->waitForText('Lesson recall is suspended.')
         ->assertMissing($suspend)
         ->assertNotPresent('#lesson_check')
         ->keys('button:has-text("Resume recall")', 'Enter')

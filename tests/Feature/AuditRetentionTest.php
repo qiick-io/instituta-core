@@ -269,6 +269,25 @@ it('records a purge that skipped a damaged audit chain as failed and keeps purgi
         ->and(Activity::query()->where('event', PurgeActivityAction::EVENT)->latest('id')->value('properties')->get('failed_chains'))->toBe(['damaged-organisation']);
 });
 
+it('logs only safe database metadata when recording the purge outcome fails', function (): void {
+    app(SettingsRepositoryService::class)->save(['activity_max_rows' => null]);
+    Log::spy();
+    DB::connection()->beforeExecuting(static function (string $query, array $bindings): void {
+        if (in_array('Activity log purged', $bindings, true)) {
+            $driver = new PDOException('Driver error containing contact@example.test');
+            $driver->errorInfo = ['HY000', 1028, $driver->getMessage()];
+
+            throw new RuntimeException('Audit insert failed', previous: new QueryException('testing', $query, $bindings, $driver));
+        }
+    });
+
+    app(PurgeActivityAction::class)->execute();
+
+    Log::shouldHaveReceived('error')->once()->with('The outcome of the activity purge could not be recorded.', [
+        'exception_class' => QueryException::class, 'exception_code' => 'HY000', 'driver_code' => 1028,
+    ]);
+});
+
 it('retains the purge outcome in the application log when the audit entry cannot be written', function (): void {
     app(SettingsRepositoryService::class)->save(['activity_keep_latest' => 0, 'activity_max_rows' => null]);
     loggedActivity('default', 900);

@@ -9,17 +9,17 @@ use App\Notifications\AccountConfirmationChangedNotification;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 
-/** Sends the queued notice to the address verified before the security change. */
+/** Sends the queued notice to the address that was on the account before the security change. */
 final class NotifyAccountConfirmationChangedAction
 {
     public function execute(User $user, bool $isEmailChanged = false): void
     {
-        $verifiedEmail = $user->getRawOriginal('email');
-        if ($user->getRawOriginal('email_verified_at') !== null && is_string($verifiedEmail)) {
+        $previousEmail = $user->getRawOriginal('email');
+        if (is_string($previousEmail) && ($isEmailChanged || $user->getRawOriginal('email_verified_at') !== null)) {
             // Routing by address keeps a pending notice from following an address change.
-            $user->getConnection()->afterCommit(static function () use ($user, $verifiedEmail, $isEmailChanged): void {
+            $user->getConnection()->afterCommit(static function () use ($user, $previousEmail, $isEmailChanged): void {
                 try {
-                    Notification::route('mail', $verifiedEmail)->notify(new AccountConfirmationChangedNotification(emailChanged: $isEmailChanged));
+                    Notification::route('mail', $previousEmail)->notify(new AccountConfirmationChangedNotification(emailChanged: $isEmailChanged));
                 } catch (\Exception) {
                     Log::notice('Account security notification could not be sent.', ['user_public_id' => $user->public_id]);
                 }

@@ -29,11 +29,9 @@ use Qiick\Access\StepUp\StepUpService;
 const IDENTITY_PROOF = RequireIdentityConfirmationMiddleware::PROOF;
 
 it('requires identity confirmation for client exports, erasure and source deletion', function (): void {
-    foreach (['clients.export.erase', 'clients.export.store', 'instance.mail.update', 'repositories.destroy'] as $name) {
+    foreach (['clients.export.erase', 'clients.export.store', 'clients.export.download', 'profile.export', 'instance.mail.update', 'repositories.destroy'] as $name) {
         expect(Route::getRoutes()->getByName($name)?->gatherMiddleware())->toContain(RequireIdentityConfirmationMiddleware::class);
     }
-
-    expect(Route::getRoutes()->getByName('clients.export.download')?->gatherMiddleware())->toContain(RequireRecentIdentityMiddleware::class);
 });
 
 /** Authenticated browser writes that deliberately run without identity confirmation. */
@@ -64,8 +62,7 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'review.decisions.cancel',
     // Collects a selection into a set. Confirming that set asks for the strong step-up.
     'review.decisions.store',
-    // Closing a lesson uses the same signed-in review as an ordinary proposal decision.
-    'review.proposals.lesson.end', 'review.proposals.retry', 'review.proposals.store',
+    'review.proposals.retry', 'review.proposals.store',
     // An upload is an ordinary native proposal: the scope's publishing rule decides, like the editor.
     'review.proposals.documents.store',
     // Renders the editor's text and stores nothing.
@@ -120,6 +117,7 @@ it('requires a method-bearing confirmation for security, sessions and the export
 
     $this->identityProof('recent');
     $this->get(route('security.edit'))->assertOk();
+    $this->getJson(route('profile.export'))->assertStatus(423)->assertJsonPath('purpose', 'profile.export');
     $this->travel(299)->seconds();
     $this->get(route('sessions.index'))->assertOk();
     $this->travel(1)->seconds();
@@ -538,11 +536,14 @@ it('hands a confirmed personal data export back to the profile page for a native
     $this->signInForConfirmation(User::factory()->create());
 
     $this->get(route('profile.export'))->assertRedirect(route('password.confirm'));
-    $this->identityProof('recent');
+    $context = session(RequireIdentityConfirmationMiddleware::DOWNLOAD_CONTEXT.'.reference');
+    $this->get(route('password.confirm'))->assertInertia(fn ($page) => $page->where('context', $context));
+    $proof = $this->identityProof($context)['proof'];
 
     // The confirmation page continues with an Inertia visit, which cannot save a file.
-    $this->get(route('identity-confirmation.finish'), ['X-Requested-With' => 'XMLHttpRequest'])
+    $this->get(route('identity-confirmation.finish'), ['X-Requested-With' => 'XMLHttpRequest', IDENTITY_PROOF => $proof])
         ->assertRedirect(route('profile.edit'))->assertSessionHas('status', ProfileController::EXPORT_READY);
     $this->get(route('profile.edit'))->assertInertia(fn ($page) => $page->where('status', ProfileController::EXPORT_READY));
     $this->get(route('profile.export'))->assertOk()->assertDownload();
+    $this->getJson(route('profile.export'), [IDENTITY_PROOF => $proof])->assertStatus(423);
 });

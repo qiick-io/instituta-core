@@ -42,6 +42,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
+use Qiick\Access\StepUp\StepUpService;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
@@ -768,9 +769,14 @@ it('shows similar and contradicting drafts together and keeps one approval per d
     decideDraft($first, 'rejected');
     expect(AgentLesson::query()->find($first->id))->toBeNull()
         ->and(Proposal::query()->findOrFail($second->proposal_id)->status)->toBe(ProposalStatusEnum::Open);
-    // The rest of the group stays one click away after the decision.
-    $this->get(route('review.proposals.show', $first->proposal_id))->assertInertia(fn (Assert $page) => $page
+    // The related drafts survive a fresh confirmation on the decided page.
+    $decided = route('review.proposals.show', $first->proposal_id);
+    $this->travel(StepUpService::FRESHNESS)->seconds();
+    $this->withoutAutomaticIdentityConfirmation()->get($decided)->assertRedirect(route('password.confirm'));
+    $this->identityProof('recent');
+    $this->get($decided)->assertInertia(fn (Assert $page) => $page
         ->where('lesson', null)->where('canDecide', false)->where('lessonGroup.similar.0.proposal_id', $second->proposal_id)->etc());
+    $this->get($decided)->assertInertia(fn (Assert $page) => $page->has('lessonGroup.similar', 0)->etc());
 });
 
 it('hides groups and counts from other products and organisations', function (): void {

@@ -56,6 +56,8 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
 {
     private const int SENSITIVE_ACTIONS_PER_MINUTE = 6;
 
+    private const int PERSONAL_DATA_EXPORTS_PER_HOUR = 5;
+
     public function register(): void
     {
         $this->app->scoped(StepUpProductContract::class, InstitutaStepUpService::class);
@@ -73,6 +75,10 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
             ->by($request->route()?->getName().'|'.($request->user()?->getAuthIdentifier() ?? $request->ip()))
             ->after(static fn (Response $response): bool => $response->getStatusCode() !== Response::HTTP_LOCKED));
 
+        RateLimiter::for('personal-data-export', static fn (Request $request): Limit => Limit::perHour(self::PERSONAL_DATA_EXPORTS_PER_HOUR)
+            ->by((string) $request->user()?->getAuthIdentifier())
+            ->after(static fn (Response $response): bool => $response->isSuccessful()));
+
         $this->app->booted(function (): void {
             $routes = Route::getRoutes();
             $routes->refreshNameLookups();
@@ -85,9 +91,7 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
             foreach (StepUpActionService::RECENT as $name) {
                 $routes->getByName($name)?->middleware(RequireRecentIdentityMiddleware::class);
             }
-            foreach (StepUpActionService::RECENT_LESSONS as $name) {
-                $routes->getByName($name)?->middleware(RequireRecentIdentityMiddleware::class.':lesson');
-            }
+            $routes->getByName('review.proposals.show')?->middleware(RequireRecentIdentityMiddleware::class.':lesson');
 
             foreach (StepUpActionService::PROTECTED as $name) {
                 $routes->getByName($name)?->middleware(RequireIdentityConfirmationMiddleware::class);

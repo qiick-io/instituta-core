@@ -71,6 +71,10 @@ return [
             'driver' => 'eloquent',
             'model' => env('AUTH_MODEL', User::class),
         ],
+        'password-recovery' => [
+            'driver' => 'password-recovery',
+            'model' => env('AUTH_MODEL', User::class),
+        ],
 
         // 'users' => [
         //     'driver' => 'database',
@@ -99,7 +103,7 @@ return [
 
     'passwords' => [
         'users' => [
-            'provider' => 'users',
+            'provider' => 'password-recovery',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
             'expire' => 60,
             'throttle' => 60,
