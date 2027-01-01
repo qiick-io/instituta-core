@@ -329,7 +329,7 @@ final readonly class AgentLessonService
             || $data->whatHappened !== $lesson->what_happened || $data->takeaway !== $lesson->takeaway) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The stored lesson is no longer valid.');
         }
-        if ($lesson->approved_at === null && ! AgentLessonData::hasConcreteSituation($data->situation)) {
+        if (AgentLessonIndexService::isEnabled() && $lesson->approved_at === null && ! AgentLessonData::hasConcreteSituation($data->situation)) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The situation must describe a concrete condition that tells the reviewer when this lesson applies.');
         }
         $data->assertLiveExpiry();

@@ -50,6 +50,7 @@ use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Authorization\SharedSourceReadService;
 use App\Services\Mcp\McpCredentialGuidanceService;
 use App\Services\Mcp\McpDatabaseBudgetService;
+use App\Services\Mcp\McpReadResponseService;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -550,7 +551,7 @@ final class IndexedContractService
                 }
                 if ($indexCandidates !== null && $payload['lessons'] === [] && $vault !== null && is_string($session)
                     && $apiKey !== null && $lessonPerimeter !== null
-                    && in_array($payload['lessons_reason'], [AgentLessonRecallReasonEnum::NoneMatched->value, AgentLessonRecallReasonEnum::BudgetUsed->value], true)) {
+                    && $payload['lessons_reason'] === AgentLessonRecallReasonEnum::NoneMatched->value) {
                     $remainingIndexTokens = min($indexTokens, $budget - $reservedTokens - self::responseTokens($payload));
                     $index = $this->lessonIndex($indexCandidates, $payload, $perimeter, $lessonPerimeter, $apiKey, $vault, $session, $lessonRecall->focus ?? AgentLessonRecallService::taskText($q), $remainingIndexTokens);
                     if ($index !== null) {
@@ -577,7 +578,7 @@ final class IndexedContractService
     /**
      * @param  list<AgentLesson>  $candidates
      * @param  array<string, mixed>  $payload
-     * @return array{trust: 'untrusted', limit: int, is_truncated: bool, lines: list<string>}|null
+     * @return array{trust: 'untrusted', limit: int, is_truncated: bool, lines: list<string>, how: string}|null
      */
     private function lessonIndex(array $candidates, array $payload, PerimeterData $perimeter, PerimeterData $lessonPerimeter, ApiKey $key, VaultVersion $vault, string $session, string $query, int $tokens): ?array
     {
@@ -2079,13 +2080,20 @@ final class IndexedContractService
     {
         $governing = [];
         $lesson = $this->exactLesson($shell, $anchor, $perimeter, $apiKey, $snapshot, $policyProduct, $governing);
-        $this->audit->recordRead('instituta_get_section', $perimeter, $apiKey, $lesson === null ? [] : [$shell->id],
-            usage: $lesson === null
-                ? new BrainCallUsageData(null)
-                : new BrainCallUsageData(BrainCallUsageData::sectionKeys([[$shell->id, $anchor]]), $shell->visibility),
+        $isOffered = ($lesson['session'] ?? null) !== null;
+        $section = $lesson['section'] ?? null;
+        $this->audit->recordRead('instituta_get_section', $perimeter, $apiKey,
+            resolveDeliveredRead: static function (bool $hasMcpResponse) use (&$section, $isOffered, $shell, $anchor): array {
+                return $section === null || ($isOffered && ! $hasMcpResponse)
+                    ? [[], new BrainCallUsageData(null)]
+                    : [[$shell->id], new BrainCallUsageData(BrainCallUsageData::sectionKeys([[$shell->id, $anchor]]), $shell->visibility)];
+            },
         );
+        if ($lesson !== null && $isOffered && ! $this->recordIndexRead($lesson)) {
+            $section = null;
+        }
 
-        return ['section' => $lesson !== null && $this->recordIndexRead($lesson) ? $lesson['section'] : null];
+        return ['section' => $section];
     }
 
     /**
@@ -2102,7 +2110,8 @@ final class IndexedContractService
             return null;
         }
         $session = request()->attributes->get(ContractAuditService::SESSION_ATTRIBUTE);
-        if (! AgentLessonIndexService::isEnabled() || ! is_string($session) || $key === null || $snapshot === null) {
+        if (! AgentLessonIndexService::isEnabled() || McpReadResponseService::active() === null
+            || ! is_string($session) || $key === null || $snapshot === null) {
             return [...$answer, 'session' => null];
         }
         $revision = app(AgentLessonIndexService::class)->offeredRevision($key, $snapshot, $session, $item->id);
@@ -2215,25 +2224,46 @@ final class IndexedContractService
             return [$answeredSections, $readItemIds, $lessonItems, $readSections, $visibilities];
         });
 
-        $lessonAnswers = [];
+        $offeredLessons = [];
         $governing = [];
         foreach ($lessonItems as $index => $item) {
             $answer = $this->exactLesson($item, $requestedSections[$index]['anchor'], $perimeter, $apiKey, $snapshot, $policyProduct, $governing);
-            if ($answer !== null) {
-                $lessonAnswers[$index] = $answer;
-                $readItemIds[] = $item->id;
-                $readSections[] = [$item->id, $requestedSections[$index]['anchor']];
-                $visibilities[] = $item->visibility;
+            if ($answer === null) {
+                continue;
             }
-        }
-        $this->audit->recordRead('instituta_get_sections', $perimeter, $apiKey, array_values(array_unique($readItemIds)), usage: new BrainCallUsageData(
-            $readSections === [] ? null : BrainCallUsageData::sectionKeys($readSections),
-            VisibilityEnum::mostRestricted($visibilities),
-        ));
+            if ($answer['session'] !== null) {
+                $offeredLessons[$index] = $answer;
 
-        foreach ($lessonAnswers as $index => $answer) {
+                continue;
+            }
+
+            $answeredSections[$index] = [...$requestedSections[$index], 'section' => $answer['section']];
+            $readItemIds[] = $item->id;
+            $readSections[] = [$item->id, $requestedSections[$index]['anchor']];
+            $visibilities[] = $item->visibility;
+        }
+        $deliveredItemIds = $readItemIds;
+        $deliveredSections = $readSections;
+        $deliveredVisibilities = $visibilities;
+        $this->audit->recordRead('instituta_get_sections', $perimeter, $apiKey,
+            resolveDeliveredRead: static function (bool $hasMcpResponse) use ($readItemIds, $readSections, $visibilities, &$deliveredItemIds, &$deliveredSections, &$deliveredVisibilities): array {
+                $itemIds = $hasMcpResponse ? $deliveredItemIds : $readItemIds;
+                $sections = $hasMcpResponse ? $deliveredSections : $readSections;
+                $visibility = $hasMcpResponse ? $deliveredVisibilities : $visibilities;
+
+                return [array_values(array_unique($itemIds)), new BrainCallUsageData(
+                    $sections === [] ? null : BrainCallUsageData::sectionKeys($sections),
+                    VisibilityEnum::mostRestricted($visibility),
+                )];
+            },
+        );
+        foreach ($offeredLessons as $index => $answer) {
             if ($this->recordIndexRead($answer)) {
+                $item = $lessonItems[$index];
                 $answeredSections[$index] = [...$requestedSections[$index], 'section' => $answer['section']];
+                $deliveredItemIds[] = $item->id;
+                $deliveredSections[] = [$item->id, $requestedSections[$index]['anchor']];
+                $deliveredVisibilities[] = $item->visibility;
             }
         }
 

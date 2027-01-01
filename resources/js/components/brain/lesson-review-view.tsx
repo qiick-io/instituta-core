@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink } from '@/components/external-link';
@@ -123,11 +124,17 @@ export function useLessonFacts(lesson: LessonText | null): LessonFact[] {
 /** Situation and result, always quoted, next to each other where there is room. */
 export function LessonAccount({ lesson }: { lesson: LessonText }) {
     const { t } = useTranslation();
+    const { instanceSettings } = usePage().props;
+    const isLessonIndexEnabled = instanceSettings?.isLessonIndexEnabled;
     const quotes: [label: string, text: string, help?: string][] = [
         [
-            t('brain.proposals.lesson.situation'),
+            isLessonIndexEnabled
+                ? t('brain.proposals.lesson.whenItApplies')
+                : t('brain.proposals.lesson.situation'),
             lesson.situation,
-            t('brain.proposals.lesson.situationReview'),
+            isLessonIndexEnabled
+                ? t('brain.proposals.lesson.situationReview')
+                : undefined,
         ],
         [t('brain.proposals.lesson.whatHappened'), lesson.what_happened],
     ];

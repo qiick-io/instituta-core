@@ -1,4 +1,4 @@
-import { Link, router } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -63,6 +63,7 @@ export function RepeatedLessons({
     published: LessonGroup['published'];
 }) {
     const { t } = useTranslation();
+    const { instanceSettings } = usePage().props;
     const [error, setError] = useState<string>();
 
     return (
@@ -82,7 +83,9 @@ export function RepeatedLessons({
                         <LessonTakeaway takeaway={lesson.takeaway} />
                         <div>
                             <p className="text-xs text-muted-foreground">
-                                {t('brain.proposals.lesson.situation')}
+                                {instanceSettings?.isLessonIndexEnabled
+                                    ? t('brain.proposals.lesson.whenItApplies')
+                                    : t('brain.proposals.lesson.situation')}
                             </p>
                             <blockquote className="wrap-anywhere whitespace-pre-wrap">
                                 {lesson.situation}

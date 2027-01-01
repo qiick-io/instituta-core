@@ -51,6 +51,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -176,14 +177,15 @@ it('offers the lesson index only in the pilot and records the selected read once
     ]);
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
     $task = ['q' => 'Rispondere al cliente sul prodotto danneggiato', 'activity_type' => 'support', 'budget' => 8000];
-    lessonContext($task)->assertJsonMissingPath('result.structuredContent.lesson_index');
+    $baseline = lessonContext($task)->assertJsonMissingPath('result.structuredContent.lesson_index')->json('result.structuredContent');
 
     config(['instituta.mcp.is_lesson_index_enabled' => true]);
     $answer = lessonContext($task)->assertJsonPath('result.structuredContent.lessons', [])
         ->assertJsonPath('result.structuredContent.lesson_index.trust', 'untrusted')
         ->assertJsonPath('result.structuredContent.lesson_index.is_truncated', false)
         ->json('result.structuredContent');
-    expect($answer['agent_duties']['how'])->toContain('Pick none if unclear')
+    expect($answer['agent_duties'])->toBe($baseline['agent_duties'])
+        ->and($answer['lesson_index']['how'])->toContain('Pick none if unclear')
         ->and($answer['lesson_index']['lines'])->toBe([
             $lesson->item_id.' "Check the \"replacement\" window." "Responding about a \"replacement\" after confirmed damage."',
         ]);
@@ -192,9 +194,16 @@ it('offers the lesson index only in the pilot and records the selected read once
     $this->assertDatabaseEmpty('agent_lesson_deliveries');
 
     $followUp = lessonContext(['session' => $answer['session'], 'lesson_focus' => 'Prodotto danneggiato'])
+        ->assertJsonMissingPath('result.structuredContent.agent_duties')
         ->assertJsonPath('result.structuredContent.lesson_index.lines.0', $answer['lesson_index']['lines'][0])
         ->json('result.structuredContent');
-    expect($followUp['agent_duties']['how'])->toContain('in any language');
+    expect($followUp['lesson_index']['how'])->toContain('in any language');
+    $reader = app(CreateApiKeyAction::class)->execute(
+        principal: $this->principal, name: 'lesson reader', scopeType: ScopeTypeEnum::Product, scopeId: $this->product->id,
+        role: RoleEnum::Owner, maxVisibility: VisibilityEnum::Internal, scopes: ['brain:read'],
+    )['plain'];
+    lessonContext($task, $reader)->assertJsonMissingPath('result.structuredContent.agent_duties')
+        ->assertJsonPath('result.structuredContent.lesson_index.lines.0', $answer['lesson_index']['lines'][0]);
     lessonMcp(['id' => $lesson->item_id, 'session' => $answer['session']], tool: 'instituta_read')
         ->assertJsonPath('result.structuredContent.section.id', $lesson->item_id);
     lessonMcp(['sections' => [['item' => $lesson->item_id, 'anchor' => AgentLessonService::ANCHOR]], 'session' => $answer['session']], tool: 'instituta_read')
@@ -211,15 +220,69 @@ it('offers the lesson index only in the pilot and records the selected read once
         ->assertJsonMissingPath('result.structuredContent.lesson_index');
 });
 
-it('requires a concrete situation when approving a new lesson', function (): void {
+it('requires a concrete situation only during the lesson index pilot', function (): void {
     $proposalId = lessonMcp(lessonArguments(['situation' => 'Every task']))->json('result.structuredContent.id');
     lessonReviewSession();
-    $this->get(route('review.proposals.show', $proposalId))->assertInertia(fn (Assert $page) => $page->where('lesson.situation', 'Every task')->etc());
+    config(['instituta.mcp.is_lesson_index_enabled' => true]);
+    $this->get(route('review.proposals.show', $proposalId))->assertInertia(fn (Assert $page) => $page
+        ->where('instanceSettings.isLessonIndexEnabled', true)->where('lesson.situation', 'Every task')->etc());
     $this->patch(route('review.proposals.update', $proposalId), [
         'status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => lessonReviewHash(),
     ])->assertSessionHasErrors(['status' => 'The situation must describe a concrete condition that tells the reviewer when this lesson applies.']);
     expect(AgentLesson::query()->sole()->approval_fingerprint)->toBeNull();
+
+    config(['instituta.mcp.is_lesson_index_enabled' => false]);
+    $this->get(route('review.proposals.show', $proposalId))->assertInertia(fn (Assert $page) => $page
+        ->where('instanceSettings.isLessonIndexEnabled', false)->where('lesson.situation', 'Every task')->etc());
+    $this->patch(route('review.proposals.update', $proposalId), [
+        'status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => lessonReviewHash(),
+    ])->assertSessionHasNoErrors();
+    $lesson = AgentLesson::query()->sole();
+    expect($lesson->approval_fingerprint)->not->toBeNull();
+
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    config(['instituta.mcp.is_lesson_index_enabled' => true]);
+    Log::spy();
+    lessonContext(['q' => 'Arrange the welcome meeting', 'budget' => 8000])
+        ->assertJsonPath('result.structuredContent.lesson_index.lines', []);
+    Log::shouldHaveReceived('notice')->with('brain.lesson_index_nonspecific_situation', [
+        'product_id' => $lesson->product_id, 'lesson_id' => $lesson->id,
+    ])->once();
 });
+
+it('audits only the index lessons returned after the delivery claim', function (bool $isBatch): void {
+    config(['instituta.mcp.is_lesson_index_enabled' => true]);
+    $withheld = approveLessonForRecall([]);
+    $returned = $isBatch ? approveLessonForRecall(['situation' => 'Responding to a delayed parcel delivery.']) : null;
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $session = lessonContext(['q' => 'Arrange the welcome meeting', 'budget' => 8000])->json('result.structuredContent.session');
+    Exceptions::fake();
+    DB::connection()->beforeExecuting(static function (string $query, array $bindings) use ($withheld): void {
+        if (str_starts_with($query, 'insert ') && str_contains($query, 'agent_lesson_deliveries') && in_array($withheld->id, $bindings, true)) {
+            $failure = new PDOException('Lesson delivery write timed out.');
+            $failure->errorInfo = ['HY000', 1205, 'Lesson delivery write timed out.'];
+
+            throw $failure;
+        }
+    });
+
+    if ($returned === null) {
+        lessonMcp(['id' => $withheld->item_id, 'session' => $session], tool: 'instituta_read')->assertJsonPath('result.isError', true);
+    } else {
+        lessonMcp(['sections' => [
+            ['item' => $withheld->item_id, 'anchor' => AgentLessonService::ANCHOR],
+            ['item' => $returned->item_id, 'anchor' => AgentLessonService::ANCHOR],
+        ], 'session' => $session], tool: 'instituta_read')
+            ->assertJsonPath('result.structuredContent.sections.0.error', 'not_found')
+            ->assertJsonPath('result.structuredContent.sections.1.section.id', $returned->item_id);
+    }
+
+    $audit = ContractCall::query()->where('agent_session_id', $session)
+        ->where('tool_or_endpoint', $isBatch ? 'instituta_get_sections' : 'instituta_get_section')->sole();
+    expect($audit->item_ids)->toBe($returned === null ? [] : [$returned->item_id])
+        ->and($audit->sections)->toBe($returned === null ? null : BrainCallUsageData::sectionKeys([[$returned->item_id, AgentLessonService::ANCHOR]]));
+    $this->assertDatabaseMissing('agent_lesson_deliveries', ['lesson_id' => $withheld->id]);
+})->with(['single' => [false], 'batch' => [true]]);
 
 it('delivers zero expired or changed lessons on the next live and historical requests', function (array $case): void {
     $lesson = approveLessonForRecall([
@@ -813,8 +876,9 @@ it('keeps plausible approved advice in the evidence quote without changing gover
     expect((int) $audit->getAttribute('response_token_estimate'))->toBe($pack['response_token_estimate']);
 });
 
-it('rolls back lesson delivery if the completed MCP answer exceeds call quota', function (): void {
-    approveLessonForRecall([]);
+it('rolls back lesson delivery if the completed MCP answer exceeds call quota', function (bool $isIndexedRead): void {
+    config(['instituta.mcp.is_lesson_index_enabled' => $isIndexedRead]);
+    $lesson = approveLessonForRecall([]);
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
     app(QuotaEnforcementService::class)->setLimit(ScopeTypeEnum::Organisation, $this->organisation->id, QuotaMetricEnum::ContractCalls, 1);
     $session = lessonContext(['q' => 'Review the ticket'])->assertJsonPath('result.structuredContent.lessons', [])
@@ -824,13 +888,15 @@ it('rolls back lesson delivery if the completed MCP answer exceeds call quota', 
     DB::listen(static function ($query) use (&$hasAttemptedDelivery): void {
         $hasAttemptedDelivery = $hasAttemptedDelivery || (str_starts_with($query->sql, 'insert ') && str_contains($query->sql, 'agent_lesson_deliveries'));
     });
-    lessonContext(['session' => $session, 'lesson_focus' => 'Drafting a return reply from the product help article'])
-        ->assertJsonPath('result.isError', true);
+    $response = $isIndexedRead
+        ? lessonMcp(['id' => $lesson->item_id, 'session' => $session], tool: 'instituta_read')
+        : lessonContext(['session' => $session, 'lesson_focus' => 'Drafting a return reply from the product help article']);
+    $response->assertJsonPath('result.isError', true);
 
     $this->assertDatabaseEmpty('agent_lesson_deliveries');
     expect($hasAttemptedDelivery)->toBeTrue()
         ->and(ContractCall::query()->where('agent_session_id', $session)->count())->toBe(1);
-});
+})->with(['lexical recall' => [false], 'index read' => [true]]);
 
 it('keeps the context and existing session when a lesson delivery cannot be recorded', function (): void {
     $lesson = approveLessonForRecall([]);
@@ -1054,13 +1120,15 @@ it('fits the whole answer in the budget and keeps room for a lesson beside many 
         ->and($pack['omitted_count'])->toBe(40 - count($pack['resolved']));
 })->with([3000, 4000]);
 
-it('says that a lesson matches when the budget leaves no room for it', function (): void {
+it('says that a lesson matches when the budget leaves no room for it', function (bool $isPilotEnabled): void {
+    config(['instituta.mcp.is_lesson_index_enabled' => $isPilotEnabled]);
     approveLessonForRecall([]);
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
 
-    expect(lessonContext(['q' => 'Check the return reply against the product help article.', 'budget' => 500])->json('result.structuredContent'))
-        ->toMatchArray(['lessons' => [], 'lessons_reason' => 'budget_used']);
-});
+    expect(lessonContext(['q' => 'Check the return reply against the product help article.', 'budget' => 900])->json('result.structuredContent'))
+        ->toMatchArray(['lessons' => [], 'lessons_reason' => 'budget_used'])
+        ->not->toHaveKey('lesson_index');
+})->with(['pilot off' => [false], 'pilot on' => [true]]);
 
 it('keeps an answer with an empty lessons list in its budget', function (): void {
     $source = Source::factory()->create(['organisation_id' => $this->organisation->id]);
