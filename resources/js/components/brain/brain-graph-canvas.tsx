@@ -74,6 +74,15 @@ const MINIMAP_HEIGHT = 116;
 const MINIMAP_MARGIN = 12;
 /** Below this canvas width the minimap would crowd the graph. */
 const MINIMAP_MIN_CANVAS = 640;
+/** Dense graphs redraw on interaction so continuous effects do not compete with loading. */
+const ANIMATED_NODE_LIMIT = 600;
+const ANIMATED_LINK_LIMIT = 2_000;
+/** At overview zoom, dense link strokes obscure the items and cost a full canvas redraw. */
+const DENSE_LINK_DETAIL_ZOOM = 0.65;
+
+function isDenseGraph(nodeCount: number, linkCount: number): boolean {
+    return nodeCount > ANIMATED_NODE_LIMIT || linkCount > ANIMATED_LINK_LIMIT;
+}
 
 type Camera = { x: number; y: number; k: number };
 
@@ -98,7 +107,7 @@ type Props = {
     /** Area names to write over each constellation, in `areas` order; null to write none. */
     areaLabels: string[] | null;
     selectedId: string | null;
-    onSelect: (id: string | null) => void;
+    onSelect: (id: string | null, shouldExpand?: boolean) => void;
     /** Shift-click on a node: the page traces a path from the selection. */
     onTrace: (id: string) => void;
     onOpen: (node: PlacedBrainNode) => void;
@@ -106,6 +115,9 @@ type Props = {
     centreRequest: CentreRequest;
     /** A new value fits the camera to the visible nodes. */
     fitRequest: number;
+    isProgressive: boolean;
+    isStreaming: boolean;
+    isOverview: boolean;
 };
 
 type Glide = {
@@ -442,6 +454,9 @@ function draw(
 
     const { camera, nodes, links, px, py, visible, emphasis, scale } = scene;
     const { ox, oy, pinned } = scene.springs;
+    const hasDenseGraph = isDenseGraph(nodes.length, links.length);
+    const shouldShowBackgroundLinks =
+        !hasDenseGraph || camera.k >= DENSE_LINK_DETAIL_ZOOM;
     const hasSelection = scene.selected !== null;
     const hasPath = scene.path !== null && scene.path.length > 1;
 
@@ -550,6 +565,10 @@ function draw(
 
         if (isPreviewed(from, to)) {
             previewLinks.push(link);
+            continue;
+        }
+
+        if (!shouldShowBackgroundLinks) {
             continue;
         }
 
@@ -669,9 +688,10 @@ function draw(
             (scene.neighbours?.has(index) ?? false) ||
             (scene.matches?.has(index) ?? false) ||
             (scene.pathSet?.has(index) ?? false) ||
-            (!hasSelection && nodes[index].degree >= LABELLED_DEGREE) ||
-            (scene.colourBy === 'freshness' &&
-                scene.fresh[index] >= FRESH_GLOW);
+            (!hasDenseGraph &&
+                ((!hasSelection && nodes[index].degree >= LABELLED_DEGREE) ||
+                    (scene.colourBy === 'freshness' &&
+                        scene.fresh[index] >= FRESH_GLOW)));
 
         if (isSpecial) {
             special.push(index);
@@ -1016,7 +1036,11 @@ function drawLabels(
             break;
         }
 
-        if (!showsAll && !(quiet && nodes[index].degree >= LABELLED_DEGREE)) {
+        if (
+            nodes[index].areaCount === undefined &&
+            !showsAll &&
+            !(quiet && nodes[index].degree >= LABELLED_DEGREE)
+        ) {
             break; // sorted by degree: the rest are below the hub threshold too
         }
 
@@ -1045,7 +1069,10 @@ function drawLabels(
     }
 
     for (const index of candidates) {
-        const label = truncateLabel(nodes[index].title);
+        const label =
+            nodes[index].areaCount === undefined
+                ? truncateLabel(nodes[index].title)
+                : nodes[index].title;
         let textWidth = scene.labelWidths.get(index);
 
         if (textWidth === undefined) {
@@ -1224,6 +1251,9 @@ export function BrainGraphCanvas({
     onOpen,
     centreRequest,
     fitRequest,
+    isProgressive,
+    isStreaming,
+    isOverview,
 }: Props) {
     const { t } = useTranslation();
     const areaLabel = useAreaLabel();
@@ -1308,7 +1338,7 @@ export function BrainGraphCanvas({
             scene.nodes.length === nodes.length &&
             nodes.every((node, index) => scene.nodes[index]?.id === node.id);
 
-        if (isSameItems) {
+        if (isSameItems && !isProgressive) {
             const toX = Float32Array.from(nodes.map((node) => node.x));
             const toY = Float32Array.from(nodes.map((node) => node.y));
             scene.nodes = nodes;
@@ -1382,7 +1412,7 @@ export function BrainGraphCanvas({
         scene.lastTime = null;
         scene.fitted = false;
         scene.dirty = true;
-    }, [nodes, edges, areas, moveCamera]);
+    }, [nodes, edges, areas, isProgressive, moveCamera]);
 
     // A new layout clears dropped nodes, so the Reset layout button goes too.
     useEffect(() => {
@@ -1515,21 +1545,29 @@ export function BrainGraphCanvas({
             attributeFilter: ['class', 'style', 'data-theme'],
         });
 
+        return () => {
+            resizeObserver.disconnect();
+            themeObserver.disconnect();
+        };
+    }, []);
+
+    useEffect(() => {
+        const scene = sceneRef.current;
         const motionQuery = window.matchMedia(
             '(prefers-reduced-motion: reduce)',
         );
         const onMotionChange = (): void => {
-            scene.animate = !motionQuery.matches;
+            scene.animate =
+                !isStreaming &&
+                !motionQuery.matches &&
+                !isDenseGraph(nodes.length, edges.length);
             scene.dirty = true;
         };
+        onMotionChange();
         motionQuery.addEventListener('change', onMotionChange);
 
-        return () => {
-            resizeObserver.disconnect();
-            themeObserver.disconnect();
-            motionQuery.removeEventListener('change', onMotionChange);
-        };
-    }, []);
+        return () => motionQuery.removeEventListener('change', onMotionChange);
+    }, [nodes.length, edges.length, isStreaming]);
 
     // The frame loop: always draws while animating, otherwise only when something changed.
     // requestAnimationFrame pauses on its own while the tab is hidden.
@@ -1550,7 +1588,7 @@ export function BrainGraphCanvas({
             if (!scene.fitted && scene.width > 0 && scene.nodes.length > 0) {
                 scene.camera = fitCamera(scene);
                 scene.fitted = true;
-                scene.introStart = time;
+                scene.introStart = isProgressive ? null : time;
 
                 if (scene.selected !== null && scene.pathSet === null) {
                     scene.camera = cameraOn(scene, scene.selected);
@@ -1590,7 +1628,7 @@ export function BrainGraphCanvas({
         frame = requestAnimationFrame(loop);
 
         return () => cancelAnimationFrame(frame);
-    }, []);
+    }, [isProgressive]);
 
     // Pointer: drag a node to move it, drag empty space to pan, the minimap moves the view,
     // a click without movement selects (Shift traces a path), wheel zooms around the cursor.
@@ -1846,6 +1884,7 @@ export function BrainGraphCanvas({
                 } else {
                     callbacks.current.onSelect(
                         hit === null ? null : scene.nodes[hit].id,
+                        true,
                     );
                 }
             }
@@ -2109,7 +2148,12 @@ export function BrainGraphCanvas({
                 role="img"
                 tabIndex={0}
                 aria-label={t('brain.graph.canvasLabel')}
-                aria-description={t('brain.graph.keyboardHint')}
+                aria-description={t(
+                    isOverview
+                        ? 'brain.graph.overviewKeyboardHint'
+                        : 'brain.graph.keyboardHint',
+                )}
+                data-node-count={nodes.length}
                 onKeyDown={onKeyDown}
                 className="absolute inset-0 size-full cursor-grab touch-none rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />

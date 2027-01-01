@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Models\ContractCall;
+use App\Models\EmbeddingVersion;
+use App\Models\ItemSection;
 use App\Models\Source;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -55,6 +57,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_30_221800_add_type_to_item_changes_table.php',
         '2026_12_31_100000_add_reason_to_agent_lesson_outcomes.php',
         '2026_12_31_180000_add_count_pending_to_agent_lesson_deliveries.php',
+        '2027_01_01_090000_add_lesson_revision_to_item_sections.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -83,6 +86,22 @@ it('can reapply the lesson delivery count marker after a rollback', function ():
 
     expect(Schema::hasColumn('agent_lesson_deliveries', 'is_count_pending'))->toBeTrue()
         ->and(Schema::hasIndex('agent_lesson_deliveries', 'agent_lesson_deliveries_count_pending'))->toBeTrue();
+});
+
+it('can reapply the lesson vector ownership migration after a rollback', function (): void {
+    $section = ItemSection::factory()->create();
+    $model = EmbeddingVersion::factory()->create(['dimensions' => 2]);
+    $vector = $section->embeddings()->create([
+        'embedding_model_id' => $model->id, 'content_hash' => $section->embedding_input_hash, 'vector' => [1.0, 0.0], 'embedded_at' => now(),
+    ]);
+    $migration = require database_path('migrations/2027_01_01_090000_add_lesson_revision_to_item_sections.php');
+    $migration->down();
+    expect(Schema::hasColumn('item_sections', 'lesson_revision_id'))->toBeFalse();
+    $migration->up();
+
+    expect(Schema::hasColumn('item_sections', 'lesson_revision_id'))->toBeTrue()
+        ->and(Schema::hasIndex('item_sections', ['lesson_revision_id'], 'unique'))->toBeTrue()
+        ->and($vector->fresh())->not->toBeNull();
 });
 
 it('creates folded columns on a fresh migrate', function (): void {

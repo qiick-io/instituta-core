@@ -5,9 +5,15 @@ What to do first when the product is down, slow, or something leaked (fleet conv
 ## First steps
 
 1. **Is it a security incident** (a leaked secret, data seen by the wrong person, an unknown admin)? Rotate first (`secrets.md`, "After a leak"), then go on.
-2. **Look:** `GET /health/ready`, `php artisan excubia:check`, `storage/logs/laravel.log` (or the log driver in `.env`), `php artisan queue:failed`.
+2. **Look:** `GET /health/ready`, `storage/logs/laravel.log` (or the log driver in `.env`), and `php artisan queue:failed`.
 3. **Contain:** `php artisan down --secret=<token>` keeps users out while you can still reach the app; stopping the workers stops a runaway job (the workers do not poll `queue:pause`, to save two cache reads per loop).
 4. **Recover:** roll back (`deploy.md`) or restore (`backup.md`), then `php artisan up`.
+
+## Review queue stalls
+
+Check the worker process and the age of pending jobs in the configured queue. `/health/ready` checks dependencies and can stay healthy while a worker is stopped. Keep the scheduler running so it can mark overdue review approvals as unapplied and notify reviewers in their Instituta inbox. When the worker returns, those decisions still require a fresh confirmation.
+
+Instituta Core does not install the Excubia collector or schedule report pushes. Excubia's `laravel-queue-workers` check needs a worker heartbeat and pending jobs, and Excubia App receives the finding in a pushed health report. Verify this integration on a connected staging instance by starting a worker until it records a heartbeat, stopping it with a pending job, and checking for the queue finding in Excubia after the configured heartbeat threshold and report push. Restart the worker and confirm the finding clears in the next report. See the [Excubia report API](https://github.com/qiick-io/excubia-app/blob/develop/docs/API.md).
 
 ## MCP read audit
 

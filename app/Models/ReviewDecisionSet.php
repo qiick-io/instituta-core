@@ -52,8 +52,6 @@ final class ReviewDecisionSet extends Model
 
     private const int RETENTION_DAYS = 30;
 
-    private const int PROCESSING_INACTIVITY_HOURS = 24;
-
     /** @var array<string, mixed> */
     protected $attributes = ['purpose' => ReviewDecisionPurposeEnum::Review->value, 'is_prepared_in_browser' => false];
 
@@ -113,11 +111,13 @@ final class ReviewDecisionSet extends Model
         return in_array($this->state, [ReviewDecisionSetStateEnum::Queued, ReviewDecisionSetStateEnum::Processing], true);
     }
 
-    /** A link can expire while its confirmed work is still progressing. */
-    public function hasStalled(): bool
+    /** Confirmation can only shorten the time left on the original review link. */
+    public function hasReachedApplicationDeadline(): bool
     {
-        return $this->isApplying()
-            && ($this->updated_at ?? $this->confirmed_at)?->lte(now()->subHours(self::PROCESSING_INACTIVITY_HOURS)) === true;
+        $now = now();
+
+        return $this->expires_at->lte($now)
+            || $this->confirmed_at?->lte($now->subMinutes(self::LIFETIME_MINUTES)) === true;
     }
 
     /** @return Builder<static> */

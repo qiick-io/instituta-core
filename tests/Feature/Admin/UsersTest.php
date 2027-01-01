@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
+use Qiick\McpOAuth\Actions\RevokeUserOAuthGrantsAction;
 use Qiick\McpOAuth\Contracts\AccountGrantStoreContract;
 use Qiick\McpOAuth\Contracts\GrantStoreContract;
 
@@ -305,7 +306,8 @@ it('permanently revokes the deactivated person’s API keys and connected apps',
 
     $update(false);
     expect($user->fresh()->is_active)->toBeFalse()
-        ->and($oauthGrant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked');
+        ->and($oauthGrant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
+        ->and($oauthGrant->fresh()->revoked_by)->toBe($admin->id);
     foreach ($ownedKeys as $issued) {
         $read($issued)->assertUnauthorized();
         expect($issued['key']->fresh()->revoked_at)->not->toBeNull()
@@ -343,35 +345,45 @@ it('revokes credentials left on a previously deactivated account before reactiva
         'oauth_client_id' => Str::uuid()->toString(),
     ]);
 
-    $this->actingAs(managedUser(RoleEnum::Admin))
+    $admin = managedUser(RoleEnum::Admin);
+    $this->actingAs($admin)
         ->put(route('users.update', $user), userPayload(['email' => $user->email, 'password' => '']))
         ->assertRedirect(route('users.index'));
 
     expect($user->fresh()->is_active)->toBeTrue()
         ->and($key->fresh()->revoked_at)->not->toBeNull()
-        ->and($oauthGrant->fresh()->revoked_at)->not->toBeNull();
+        ->and($oauthGrant->fresh()->revoked_at)->not->toBeNull()
+        ->and($oauthGrant->fresh()->revoked_by)->toBe($admin->id);
 });
 
 it('keeps an account inactive when connected app revocation cannot finish', function (): void {
     $user = managedUser(attributes: ['is_active' => false]);
     $admin = managedUser(RoleEnum::Admin);
-    ApiKey::factory()->create([
+    $grant = ApiKey::factory()->create([
         'owner_principal_id' => $user->principals()->sole()->id,
         'created_by' => $user->id,
         'credential_kind' => CredentialKindEnum::OauthGrant->value,
         'oauth_client_id' => Str::uuid()->toString(),
     ]);
+    $originalStore = app(GrantStoreContract::class);
     $store = Mockery::mock(AccountGrantStoreContract::class);
     $store->shouldReceive('activeAcrossOrganisationsForUser')->once()->andThrow(new RuntimeException('Store temporarily unavailable'));
     $this->app->instance(GrantStoreContract::class, $store);
-    Bus::fake([RetryAccountMcpOAuthRevocationJob::class]);
+    Bus::fake([RetryAccountMcpOAuthRevocationJob::class])->serializeAndRestore();
 
     $this->actingAs($admin)
         ->put(route('users.update', $user), userPayload(['email' => $user->email, 'password' => '']))
         ->assertSessionHasErrors('is_active');
 
     expect($user->fresh()->is_active)->toBeFalse();
-    Bus::assertDispatched(RetryAccountMcpOAuthRevocationJob::class, fn ($job) => $job->userId === $user->id && $job->shouldOnlyRevokeInactiveAccount);
+    $retry = Bus::dispatched(RetryAccountMcpOAuthRevocationJob::class)->sole();
+    expect($retry->userId)->toBe($user->id)
+        ->and($retry->shouldOnlyRevokeInactiveAccount)->toBeTrue();
+
+    $this->app->instance(GrantStoreContract::class, $originalStore);
+    auth()->logout();
+    $retry->handle(app(RevokeUserOAuthGrantsAction::class));
+    expect($grant->fresh()->revoked_by)->toBe($admin->id);
 });
 
 it('reactivates an account without active apps without starting an OAuth sweep', function (): void {
@@ -427,6 +439,7 @@ it('ends personal key and connected-app access when an administrator sets a pass
         ->assertSessionHasNoErrors();
 
     expect($grant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
+        ->and($grant->fresh()->revoked_by)->toBe($administrator->id)
         ->and($key->fresh()->revocation_reason)->toBe('security')
         ->and($key->fresh()->revoked_by)->toBe($administrator->id)
         ->and($key->fresh()->revoked_at)->not->toBeNull();

@@ -822,6 +822,10 @@
                 "title": "Lücke gemeldet",
                 "body": "{{title}}"
             },
+            "reviewDecisionsUnapplied": {
+                "title": "Freigabe abgelaufen",
+                "body": "Bestätige eine neue Liste für die ausstehenden Entscheidungen. Referenz {{reference}}."
+            },
             "decisionsPrepared": {
                 "title_one": "{{count}} Entscheidung wartet auf dich",
                 "title_other": "{{count}} Entscheidungen warten auf dich",
@@ -1813,7 +1817,18 @@
             "depthLabel": "Graphtiefe",
             "searchPlaceholder": "Eintrag finden…",
             "legendLabel": "Bereichsfarben",
-            "partialGraph": "Ein Teil des Graphen wird angezeigt.",
+            "overviewCount_one": "Bereichsübersicht · {{count, number}} Eintrag",
+            "overviewCount_other": "Bereichsübersicht · {{count, number}} Einträge",
+            "areaNode": "{{area}} ({{items, number}})",
+            "overviewKeyboardHint": "Wähle mit den Pfeiltasten einen Bereich aus und drücke die Eingabetaste, um ihn zu öffnen.",
+            "shownCount": "{{shown, number}} von {{total, number}} Einträgen sichtbar.",
+            "loadingItems": "Gesamtes Wissen wird geladen · {{shown, number}} von {{total, number}} Einträgen",
+            "loadWholeBrain": "Gesamtes Wissen laden",
+            "continueLoading": "Weiterladen",
+            "stopLoading": "Stopp",
+            "loadingProgress": "Ladefortschritt des gesamten Wissens",
+            "loadFailed": "Der nächste Block konnte nicht geladen werden. Wähle Weiterladen, um es erneut zu versuchen.",
+            "partialLinks": "Einige Verbindungen können nicht angezeigt werden.",
             "focusLinks": "Verknüpfungen fokussieren",
             "emptyDescription": "Synchronisiere ein Repository: seine Einträge und Links erscheinen hier.",
             "links_one": "{{count}} Link",
@@ -2903,7 +2918,9 @@
             },
             "notice": {
                 "confirmed": "Deine Entscheidungen wurden angewendet. Nicht angewendete oder offen gelassene Einträge warten weiter auf die Prüfung.",
+                "unapplied": "Freigabe abgelaufen",
                 "completed_with_failures": "Die Verarbeitung wurde mit Fehlern abgeschlossen. Die betroffenen Einträge zeigen ihre Ergebnisse und Gründe.",
+                "unapplied": "Die Freigabefrist ist abgelaufen. Bestätige eine neue Liste für die verbleibenden Entscheidungen.",
                 "expired": "Dieser Link ist abgelaufen und nichts wurde angewendet. Bitte deinen Agenten, die Entscheidungen erneut vorzubereiten.",
                 "stale": "Nach der Vorbereitung hat sich etwas geändert, daher wurde nichts angewendet. Bitte deinen Agenten, sie erneut vorzubereiten.",
                 "changed": "Eine Änderung unten ist nicht mehr die, die du gewählt hast. Prüfe die markierten Einträge und bitte deinen Agenten, die Entscheidungen erneut vorzubereiten.",
@@ -2915,6 +2932,7 @@
             "reason": {
                 "processing_attempts_exhausted": "Dieser Eintrag konnte nach drei Versuchen nicht angewendet werden.",
                 "processing_timed_out": "Die Verarbeitung wurde nach einem Tag ohne Fortschritt beendet.",
+                "approval_deadline_elapsed": "Die Freigabe ist abgelaufen, bevor dieser Eintrag angewendet werden konnte.",
                 "reviewer_unavailable": "Die prüfende Person ist nicht mehr verfügbar.",
                 "changed": "Seit deiner Auswahl geändert, entschieden oder entfernt.",
                 "four_eyes": "Das wurde mit deinem eigenen Schlüssel vorgeschlagen. Eine andere Person muss entscheiden.",

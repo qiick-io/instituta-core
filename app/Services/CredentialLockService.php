@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\AccessAuthorityLockService;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
@@ -58,8 +59,18 @@ final class CredentialLockService
      * Take the credential's foreign-key locks in the same order as lifecycle writers.
      * Use at the start of transactions that only reference these rows.
      */
-    public function share(string $principalId, ?string $apiKeyId): void
+    public function share(string $principalId, ?string $apiKeyId, bool $shouldWait = true): void
     {
+        $connection = DB::connection();
+        if (! $shouldWait && $connection instanceof MySqlConnection && ! $connection->isMaria()) {
+            Principal::query()->lock('for share nowait')->find($principalId, ['id']);
+            if ($apiKeyId !== null) {
+                ApiKey::query()->lock('for share nowait')->find($apiKeyId, ['id']);
+            }
+
+            return;
+        }
+
         Principal::query()->sharedLock()->find($principalId, ['id']);
 
         if ($apiKeyId !== null) {

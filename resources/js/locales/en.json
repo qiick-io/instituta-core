@@ -822,6 +822,10 @@
                 "title": "Gap reported",
                 "body": "{{title}}"
             },
+            "reviewDecisionsUnapplied": {
+                "title": "Review approval expired",
+                "body": "Confirm a new list for the pending decisions. Reference {{reference}}."
+            },
             "decisionsPrepared": {
                 "title_one": "{{count}} decision waits for you",
                 "title_other": "{{count}} decisions wait for you",
@@ -1813,7 +1817,18 @@
             "depthLabel": "Graph depth",
             "searchPlaceholder": "Find an item…",
             "legendLabel": "Area colours",
-            "partialGraph": "Showing part of the graph.",
+            "overviewCount_one": "Area overview · {{count, number}} item",
+            "overviewCount_other": "Area overview · {{count, number}} items",
+            "areaNode": "{{area}} ({{items, number}})",
+            "overviewKeyboardHint": "Use the arrow keys to select an area, then press Enter to expand it.",
+            "shownCount": "Showing {{shown, number}} of {{total, number}} items.",
+            "loadingItems": "Loading the whole brain · {{shown, number}} of {{total, number}} items",
+            "loadWholeBrain": "Load the whole brain",
+            "continueLoading": "Continue loading",
+            "stopLoading": "Stop",
+            "loadingProgress": "Whole brain loading progress",
+            "loadFailed": "Loading stopped because the next batch could not be read. Continue loading to try again.",
+            "partialLinks": "Some links could not be shown.",
             "focusLinks": "Focus on links",
             "emptyDescription": "Sync a repository: its items and the links between them appear here.",
             "links_one": "{{count}} link",
@@ -2903,7 +2918,9 @@
             },
             "notice": {
                 "confirmed": "Your decisions were applied. Entries marked as not applied or left open still wait for review.",
+                "unapplied": "Approval expired",
                 "completed_with_failures": "Review processing finished with failures. See the affected entries for their results and reasons.",
+                "unapplied": "The approval deadline passed. Confirm a new list for the remaining decisions.",
                 "expired": "This link expired and nothing was applied. Ask your agent to prepare the decisions again.",
                 "stale": "Something changed after these decisions were prepared, so nothing was applied. Ask your agent to prepare them again.",
                 "changed": "A change below is no longer the one you chose. Check the marked entries, then ask your agent to prepare the decisions again.",
@@ -2915,6 +2932,7 @@
             "reason": {
                 "processing_attempts_exhausted": "This entry could not be applied after three attempts.",
                 "processing_timed_out": "Processing stopped after a full day without progress.",
+                "approval_deadline_elapsed": "The approval expired before this entry could be applied.",
                 "reviewer_unavailable": "The reviewer is no longer available.",
                 "changed": "Changed, decided or removed since you chose it.",
                 "four_eyes": "Your own key proposed this. Another person must decide it.",

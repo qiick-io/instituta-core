@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\EmbedAgentLessonAction;
 use App\Actions\RecordAgentLessonDeliveryAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Data\SearchQueryData;
@@ -14,6 +15,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Data\AgentLessonDeliveryData;
 use App\Data\AgentLessonRecallData;
+use App\Data\QueryEmbeddingData;
 use App\Enums\AgentLessonEndingEnum;
 use App\Enums\AgentLessonRecallReasonEnum;
 use App\Enums\AgentLessonRecallStatusEnum;
@@ -24,6 +26,7 @@ use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemRevision;
+use App\Models\ItemSection;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
@@ -53,6 +56,8 @@ final readonly class AgentLessonRecallService
     private const int MAX_TRIGGER_TERMS = 24;
 
     private const int MAX_TASK_TERMS = 200;
+
+    private const int MAX_EMBEDDING_TERMS = 32;
 
     private const float MIN_FOCUS_COVERAGE = 0.34;
 
@@ -113,7 +118,37 @@ final readonly class AgentLessonRecallService
         private BrainPerimeterQueryService $perimeters,
         private RecordAgentLessonDeliveryAction $deliveries,
         private PerimeterScopeColumnsService $scopes,
+        private BrainEmbeddingService $embeddings,
     ) {}
+
+    /** Prepare the minimal provider input for a live lesson-only opening after checking scope and opt-in. */
+    public function lessonQuery(PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, #[\SensitiveParameter] string $task): ?string
+    {
+        $activity = $key->metadata['lesson_activity_type'] ?? $recall->activity;
+        if ($perimeter->scopeType !== ScopeTypeEnum::Product || $perimeter->credentialId !== $key->id || $key->organisation_id === null
+            || $this->lessons->folderProblem($perimeter) !== null || ! $this->scopes->coversProduct($key->scope_type, $key->scope_id, $perimeter->scopeId)
+            || ($recall->activity !== null && $activity !== $recall->activity)
+            || ! $this->lessons->isEnabled($key->organisation_id, $perimeter->scopeId, AgentLessonService::RECALL_ENABLED)) {
+            return null;
+        }
+
+        $task = self::taskText($task);
+        $terms = array_slice(array_filter(self::matchingTerms($task), static fn (string $term): bool => preg_match('/\A\p{L}{2,32}\z/u', $term) === 1), 0, self::MAX_EMBEDDING_TERMS);
+        if ($terms === [] || app(ProposalContentScreeningService::class)->shortTextRefusals(['query' => [$task]]) !== []) {
+            return null;
+        }
+
+        $hasVectors = ItemSection::lessonVectorRows()->useWritePdo()
+            ->where('item_sections.organisation_id', $key->organisation_id)->where('item_sections.product_id', $perimeter->scopeId)
+            ->whereIn('item_sections.item_id', Item::query()->withinPerimeter($perimeter)->select('items.id'))
+            ->join('agent_lessons', 'agent_lessons.id', '=', 'item_sections.agent_lesson_id')
+            ->whereColumn('agent_lessons.native_revision_id', 'item_sections.lesson_revision_id')
+            ->whereNull('agent_lessons.suspended_at')->whereNotNull('agent_lessons.approval_fingerprint')->where('agent_lessons.expires_at', '>', now('UTC'))
+            ->when($activity !== null, static fn ($query) => $query->where('agent_lessons.activity_type', $activity))
+            ->whereHas('embeddings.modelVersion', fn ($query) => $query->where($this->embeddings->configuredModel()))->exists();
+
+        return $hasVectors ? 'Task keywords: '.implode(' ', $terms) : null;
+    }
 
     /**
      * The caller has validated any existing session and opens a consistent read when a vault is available.
@@ -125,7 +160,7 @@ final readonly class AgentLessonRecallService
      * @param  list<AgentLesson>|null  $indexCandidates  When requested, receives candidates before the lexical threshold.
      * @return non-empty-list<AgentLessonDeliveryData>|AgentLessonRecallReasonEnum The matches, or why there are none.
      */
-    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, ?VaultVersion $vault, ?string $area, ?string $session, int $remaining, ?Closure $governing = null, array &$conflicts = [], ?array &$indexCandidates = null): array|AgentLessonRecallReasonEnum
+    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, ?VaultVersion $vault, ?string $area, ?string $session, int $remaining, ?Closure $governing = null, array &$conflicts = [], ?QueryEmbeddingData $embedding = null, ?array &$indexCandidates = null): array|AgentLessonRecallReasonEnum
     {
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
             return AgentLessonRecallReasonEnum::ProductRequired;
@@ -165,7 +200,8 @@ final readonly class AgentLessonRecallService
         $focusWords = array_diff(self::stems($recall->focus ?? ''), $ignored);
         $taskTerms = array_slice(array_values(array_diff(self::stems($task), $ignored, $generic)), 0, self::MAX_TASK_TERMS);
         $hasLexicalInput = $recall->focus === null ? count($taskTerms) >= self::MIN_MATCHED_TERMS : $focusTerms !== [];
-        if (! $hasLexicalInput && $indexCandidates === null) {
+        $floor = $embedding !== null && $recall->focus === null ? EmbedAgentLessonAction::cosineFloor() : null;
+        if (! $hasLexicalInput && $floor === null && $indexCandidates === null) {
             return AgentLessonRecallReasonEnum::NoneMatched;
         }
 
@@ -201,6 +237,7 @@ final readonly class AgentLessonRecallService
 
         $readableEvidence = $this->lessons->readableEvidence($perimeter, $candidates);
         $triggers = [];
+        $reviewedHashes = [];
         foreach ($candidates as $lesson) {
             $item = $items->get($lesson->item_id);
             if ($item === null || ! isset($readableEvidence[$lesson->id]) || $item->source_id !== $lesson->source_id || $item->stable_key !== $lesson->id
@@ -213,12 +250,15 @@ final readonly class AgentLessonRecallService
             $triggerWords = array_diff(self::stems($lesson->situation), $ignored);
             $trigger = array_slice(array_values(array_diff($triggerWords, $generic)), 0, self::MAX_TRIGGER_TERMS);
             $triggers[] = ['lesson' => $lesson, 'item' => $item, 'terms' => $trigger, 'words' => $triggerWords];
+            if ($floor !== null && $lesson->native_revision_id !== null) {
+                $reviewedHashes[$lesson->native_revision_id] = EmbedAgentLessonAction::payloadHash($lesson);
+            }
         }
 
         if ($indexCandidates !== null) {
             $indexCandidates = array_column($triggers, 'lesson');
         }
-        if (! $hasLexicalInput) {
+        if (! $hasLexicalInput && $floor === null) {
             return AgentLessonRecallReasonEnum::NoneMatched;
         }
 
@@ -232,8 +272,19 @@ final readonly class AgentLessonRecallService
         $inputWeight = self::termWeight($input, $weights);
         $threshold = $recall->focus === null ? self::MIN_TASK_COVERAGE : self::MIN_FOCUS_COVERAGE;
         $canMatchTakeaway = count($input) >= self::MIN_TAKEAWAY_MATCHED_TERMS;
+        $semanticScores = $embedding === null || $floor === null ? [] : $this->embeddings->lessonScores($embedding, $reviewedHashes, $floor);
         $ranked = [];
         foreach ($triggers as ['lesson' => $lesson, 'item' => $item, 'terms' => $trigger, 'words' => $triggerWords]) {
+            if ($this->isCoveredByRule($lesson->takeaway, $statements)) {
+                continue;
+            }
+
+            // Lexical matches retain their precedence and strength gate. A cosine can fill an abstention.
+            $cosine = $semanticScores[$lesson->native_revision_id] ?? null;
+            if ($cosine !== null) {
+                $ranked[$lesson->id] = ['lesson' => $lesson, 'item' => $item, 'score' => [$cosine, 0, 0.0, 0.0]];
+            }
+
             $matched = array_intersect($trigger, $input);
             $matchedWeight = self::termWeight($matched, $weights);
             $triggerWeight = self::termWeight($trigger, $weights);
@@ -254,15 +305,11 @@ final readonly class AgentLessonRecallService
                     continue;
                 }
             }
-            if ($this->isCoveredByRule($lesson->takeaway, $statements)) {
-                continue;
-            }
-
             // A broad task can break a tie between relevant focuses, but cannot supply a missing focus match.
             $focusContext = count(array_intersect($triggerWords, $focusWords, $generic));
             $specificity = $recall->focus !== null && count($focusTerms) > 1 ? $matchedWeight / $triggerWeight : 0.0;
             $taskWeight = self::termWeight(array_intersect($trigger, $taskTerms), $weights);
-            $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => [$matchedWeight, $focusContext, $specificity, $taskWeight]];
+            $ranked[$lesson->id] = ['lesson' => $lesson, 'item' => $item, 'score' => [$matchedWeight, $focusContext, $specificity, $taskWeight]];
         }
         usort($ranked, static fn (array $left, array $right): int => ($right['score'] <=> $left['score']) ?: strcmp($left['lesson']->id, $right['lesson']->id));
 
@@ -365,7 +412,9 @@ final readonly class AgentLessonRecallService
             }
             $isClaimed = $this->deliveries->execute($candidate->lesson, $session, $perimeter);
             if ($isClaimed === null) {
-                // shortcut: a parallel request costs this one at most one lock wait, then it answers without more lessons. Claim outside the response transaction if that wait shows up.
+                if ($delivered === []) {
+                    $pack['lessons_reason'] = AgentLessonRecallReasonEnum::Unavailable->value;
+                }
                 break;
             }
             if (! $isClaimed) {
@@ -568,7 +617,7 @@ final readonly class AgentLessonRecallService
     }
 
     /** Dispatcher footers contain examples that are independent of the current task. */
-    public static function taskText(string $task): string
+    public static function taskText(#[\SensitiveParameter] string $task): string
     {
         return preg_split('/^\h*(?:\#{1,6}\h*)?(?:Instituta dogfooding|Lessons in daily work)\b/im', $task, 2)[0] ?? $task;
     }

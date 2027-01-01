@@ -61,6 +61,7 @@ use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
 use Tests\Support\LessonIndexReplayService;
+use Tests\Support\SemanticLessonEvalService;
 
 beforeEach(function (): void {
     config(['instituta.mcp.enabled' => true]);
@@ -727,7 +728,10 @@ it('measures lesson recall precision and recall on labelled tasks without activi
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
     $lessonIds = array_map(static fn (AgentLesson $lesson): string => $lesson->id, $approved);
     $index = $isIndexReplay ? new LessonIndexReplayService('lesson-recall.yaml', $approved) : null;
-    $truePositives = $falsePositives = $falseNegatives = $correctCases = $falseControls = 0;
+    $truePositives = $falsePositives = $falseNegatives = $correctCases = 0;
+    $falseControls = $controls = 0;
+    $deviations = [];
+    SemanticLessonEvalService::prepare();
     foreach ($dataset['tasks'] as $case) {
         $pack = lessonContext(['q' => $case['task'], 'lesson_focus' => $case['focus'] ?? null])->assertJsonPath('result.isError', false)->json('result.structuredContent');
         $actual = $index?->deliver($pack, static fn (array $sections): array => lessonMcp([
@@ -735,14 +739,32 @@ it('measures lesson recall precision and recall on labelled tasks without activi
         ], tool: 'instituta_read')->assertJsonPath('result.isError', false)->json('result.structuredContent.sections'))
             ?? array_column($pack['lessons'], 'lesson_id');
         $expected = array_map(fn (string $label) => $lessonIds[$label], $case['expected']);
-        if ($index === null && ! ($case['is_known_gap'] ?? false)) {
+        if ($index === null && ! SemanticLessonEvalService::isReporting() && ! ($case['is_known_gap'] ?? false)) {
             expect($actual)->toBe($expected, $case['task'].' / '.($case['focus'] ?? ''));
+        }
+        if ($expected === []) {
+            $controls++;
+            $falseControls += (int) ($actual !== []);
+        }
+        if ($actual !== $expected) {
+            $deviations[$case['task']] = [
+                'expected' => $case['expected'],
+                'delivered' => array_map(static fn (string $id): string => array_search($id, $lessonIds, true) ?: 'unknown', $actual),
+            ];
         }
         $truePositives += count(array_intersect($expected, $actual));
         $falsePositives += count(array_diff($actual, $expected));
-        $falseControls += (int) ($expected === [] && $actual !== []);
         $falseNegatives += count(array_diff($expected, $actual));
         $correctCases += (int) ($expected === $actual);
+    }
+
+    if (SemanticLessonEvalService::isReporting()) {
+        SemanticLessonEvalService::report('lesson-recall.yaml', [
+            'recalled' => $truePositives, 'expected_deliveries' => $truePositives + $falseNegatives,
+            'false_controls' => $falseControls, 'controls' => $controls, 'extra_deliveries' => $falsePositives, 'deviations' => $deviations,
+        ]);
+
+        return;
     }
 
     $index?->assertComplete();
@@ -750,7 +772,7 @@ it('measures lesson recall precision and recall on labelled tasks without activi
     expect($truePositives / max(1, $truePositives + $falsePositives))->toBeGreaterThanOrEqual(0.8)
         ->and($truePositives / max(1, $truePositives + $falseNegatives))->toBeGreaterThanOrEqual(0.8)
         ->and($correctCases / count($dataset['tasks']))->toBeGreaterThanOrEqual(0.8);
-})->with(['lexical' => [false], 'index fallback' => [true]]);
+})->with(['lexical' => [false], ...(! SemanticLessonEvalService::isReporting() ? ['index fallback' => [true]] : [])]);
 
 it('matches only the described step when a focus is present', function (): void {
     $task = approveLessonForRecall(['situation' => 'Adopting a package release that widens a database column on MySQL.']);

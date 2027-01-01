@@ -103,6 +103,7 @@ it('restores an authenticator app after a recovery-code sign-in and keeps sensit
     expect($personalKey->fresh()->revocation_reason)->toBe('security')
         ->and($personalKey->fresh()->revoked_at)->not->toBeNull()
         ->and($grant->fresh()->oauth_revocation_reason)->toBe('two_factor_reset')
+        ->and($grant->fresh()->revoked_by)->toBe($user->id)
         ->and($agentKey->fresh()->revoked_at)->toBeNull()
         ->and($organisationKey->fresh()->revoked_at)->toBeNull();
     $entry = Activity::query()->where('log_name', 'api-keys')->where('event', 'revoked')->where('subject_id', $personalKey->id)->sole();
@@ -158,6 +159,12 @@ it('revokes personal keys and ends other browser sessions when a saved recovery 
     app(GenerateNewRecoveryCodes::class)($user);
     $person = Principal::factory()->for($user)->create();
     $key = ApiKey::factory()->create(['owner_principal_id' => $person->id]);
+    $grant = ApiKey::factory()->create([
+        'owner_principal_id' => $person->id,
+        'created_by' => $user->id,
+        'credential_kind' => CredentialKindEnum::OauthGrant->value,
+        'oauth_client_id' => (string) Str::uuid(),
+    ]);
     $this->signInForConfirmation($user);
     $otherSession = session()->getId();
     $this->get(route('profile.edit'))->assertOk();
@@ -192,7 +199,9 @@ it('revokes personal keys and ends other browser sessions when a saved recovery 
     $this->postJson($url, $payload, [RequireIdentityConfirmationMiddleware::PROOF => $proof])->assertOk();
 
     expect($key->fresh()->revocation_reason)->toBe('security')
-        ->and($key->fresh()->revoked_at)->not->toBeNull();
+        ->and($key->fresh()->revoked_at)->not->toBeNull()
+        ->and($grant->fresh()->oauth_revocation_reason)->toBe('two_factor_reset')
+        ->and($grant->fresh()->revoked_by)->toBe($user->id);
     $this->get(route('profile.edit'))->assertOk();
     $this->assertDatabaseMissing('sessions', ['id' => $otherSession]);
 

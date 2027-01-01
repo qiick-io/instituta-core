@@ -841,6 +841,10 @@
                 "title": "Lacuna segnalata",
                 "body": "{{title}}"
             },
+            "reviewDecisionsUnapplied": {
+                "title": "Approvazione scaduta",
+                "body": "Conferma un nuovo elenco per le decisioni in sospeso. Riferimento {{reference}}."
+            },
             "decisionsPrepared": {
                 "title_one": "{{count}} decisione ti aspetta",
                 "title_other": "{{count}} decisioni ti aspettano",
@@ -1853,7 +1857,19 @@
             "depthLabel": "Profondità del grafo",
             "searchPlaceholder": "Trova una voce…",
             "legendLabel": "Colori delle aree",
-            "partialGraph": "È visualizzata una parte del grafo.",
+            "overviewCount_one": "Panoramica delle aree · {{count, number}} voce",
+            "overviewCount_many": "Panoramica delle aree · {{count, number}} voci",
+            "overviewCount_other": "Panoramica delle aree · {{count, number}} voci",
+            "areaNode": "{{area}} ({{items, number}})",
+            "overviewKeyboardHint": "Usa i tasti freccia per selezionare un’area, poi premi Invio per espanderla.",
+            "shownCount": "Visibili {{shown, number}} voci su {{total, number}}.",
+            "loadingItems": "Caricamento dell’intera base di conoscenza · {{shown, number}} voci su {{total, number}}",
+            "loadWholeBrain": "Carica l’intera base di conoscenza",
+            "continueLoading": "Continua il caricamento",
+            "stopLoading": "Interrompi",
+            "loadingProgress": "Avanzamento del caricamento della base di conoscenza",
+            "loadFailed": "Impossibile leggere il blocco successivo. Continua il caricamento per riprovare.",
+            "partialLinks": "Alcuni collegamenti non sono visibili.",
             "focusLinks": "Metti a fuoco i collegamenti",
             "emptyDescription": "Sincronizza un repository: qui compaiono le sue voci e i link tra loro.",
             "links_one": "{{count}} link",
@@ -2967,7 +2983,9 @@
             },
             "notice": {
                 "confirmed": "Le tue decisioni sono state applicate. Le voci non applicate o lasciate aperte attendono ancora la revisione.",
+                "unapplied": "Approvazione scaduta",
                 "completed_with_failures": "L’elaborazione è terminata con errori. Le voci interessate mostrano gli esiti e i motivi.",
+                "unapplied": "Il termine di approvazione è scaduto. Conferma un nuovo elenco per le decisioni rimanenti.",
                 "expired": "Questo link è scaduto e nulla è stato applicato. Chiedi al tuo agente di preparare di nuovo le decisioni.",
                 "stale": "Qualcosa è cambiato dopo la preparazione di queste decisioni, quindi nulla è stato applicato. Chiedi al tuo agente di prepararle di nuovo.",
                 "changed": "Una modifica qui sotto non è più quella che hai scelto. Controlla le voci segnalate e chiedi al tuo agente di preparare di nuovo le decisioni.",
@@ -2979,6 +2997,7 @@
             "reason": {
                 "processing_attempts_exhausted": "Non è stato possibile applicare questa voce dopo tre tentativi.",
                 "processing_timed_out": "L’elaborazione è stata interrotta dopo un giorno senza avanzamenti.",
+                "approval_deadline_elapsed": "L’approvazione è scaduta prima che questa voce potesse essere applicata.",
                 "reviewer_unavailable": "La persona incaricata della revisione non è più disponibile.",
                 "changed": "Modificata, decisa o rimossa dopo la tua scelta.",
                 "four_eyes": "È stata proposta con una tua chiave. Deve decidere un’altra persona.",

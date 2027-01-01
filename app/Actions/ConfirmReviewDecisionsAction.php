@@ -18,6 +18,7 @@ use App\Enums\ReviewDecisionSetStateEnum;
 use App\Enums\ReviewEntryResultEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\ProposerRefusedException;
+use App\Exceptions\ReviewDecisionDeadlineReachedException;
 use App\Exceptions\ReviewEntryInterruptedException;
 use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\ApiKey;
@@ -27,6 +28,7 @@ use App\Models\Proposal;
 use App\Models\ReviewDecisionEntry;
 use App\Models\ReviewDecisionSet;
 use App\Models\User;
+use App\Notifications\ReviewDecisionsUnappliedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AdminChangeService;
 use App\Services\AgentLessonDecisionService;
@@ -229,6 +231,11 @@ final readonly class ConfirmReviewDecisionsAction
         if ($set === null || ! $set->isApplying()) {
             return false;
         }
+        if ($set->hasReachedApplicationDeadline()) {
+            $this->finishExpired($set);
+
+            return false;
+        }
 
         if ($set->state === ReviewDecisionSetStateEnum::Queued) {
             $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person, array $keys): void {
@@ -326,8 +333,13 @@ final readonly class ConfirmReviewDecisionsAction
                         }
                     }
                 });
+                $this->assertApplicationTimeRemains($locked);
                 $locked->touch();
             }, proposalIds: $proposalIds);
+
+            return;
+        } catch (ReviewDecisionDeadlineReachedException) {
+            $this->finishExpired($set);
 
             return;
         } catch (Throwable $exception) {
@@ -342,9 +354,14 @@ final readonly class ConfirmReviewDecisionsAction
                 $this->withReviewLocks($set, $entry, function (ReviewDecisionSet $locked, User $person, array $keys, ?ReviewDecisionEntry $currentEntry) use ($attempt): void {
                     if ($currentEntry?->processing_attempts === $attempt) {
                         $this->processEntry($locked, $person, $keys, $currentEntry);
+                        $this->assertApplicationTimeRemains($locked);
                         $locked->touch();
                     }
                 });
+            } catch (ReviewDecisionDeadlineReachedException) {
+                $this->finishExpired($set);
+
+                return;
             } catch (Throwable $exception) {
                 // The entries this delivery did not reach go back untouched.
                 $untouched = array_map(static fn (array $reservation): int => $reservation[1], $reserved);
@@ -383,17 +400,17 @@ final readonly class ConfirmReviewDecisionsAction
         throw new ReviewEntryInterruptedException($unreturned, $exception);
     }
 
-    /** A non-moving set gets a final result even when the queue cannot run it. */
-    public function finishStalled(string $setId): void
+    /** The scheduler can settle a missed deadline while the queue is unavailable. */
+    public function finishExpired(ReviewDecisionSet $set): void
     {
-        $set = ReviewDecisionSet::query()->useWritePdo()->find($setId);
-        if ($set !== null && $set->hasStalled()) {
-            $this->withReviewLocks($set, null, function (ReviewDecisionSet $locked, User $person): void {
-                if ($locked->hasStalled()) {
-                    $this->failPending($locked, 'processing_timed_out');
-                    $this->finish($locked, $person, ReviewDecisionSetStateEnum::Confirmed);
-                }
-            }, shouldLockProposers: false);
+        $this->withReviewLocks($set, null, static fn (): null => null, shouldLockProposers: false);
+    }
+
+    /** Roll back an in-flight write if the deadline passed before it could commit. */
+    private function assertApplicationTimeRemains(ReviewDecisionSet $set): void
+    {
+        if ($set->hasReachedApplicationDeadline()) {
+            throw new ReviewDecisionDeadlineReachedException;
         }
     }
 
@@ -407,7 +424,7 @@ final readonly class ConfirmReviewDecisionsAction
     {
         return DB::transaction(function () use ($set, $entry): int|false|null {
             $locked = ReviewDecisionSet::query()->lockForUpdate()->find($set->id);
-            if ($locked?->state !== ReviewDecisionSetStateEnum::Processing) {
+            if ($locked?->state !== ReviewDecisionSetStateEnum::Processing || $locked->hasReachedApplicationDeadline()) {
                 return false;
             }
 
@@ -469,7 +486,7 @@ final readonly class ConfirmReviewDecisionsAction
     }
 
     /** A worker-only failure must leave every entry the person unticked open. */
-    private function failPending(ReviewDecisionSet $set, string $reason): void
+    private function failPending(ReviewDecisionSet $set, string $reason): int
     {
         $pending = $set->entries()->whereNull('result')->reorder();
         try {
@@ -482,7 +499,7 @@ final readonly class ConfirmReviewDecisionsAction
             report($exception);
         }
 
-        $pending->update(['result' => ReviewEntryResultEnum::Failed, 'reason' => $reason, 'processing_started_at' => null]);
+        return $pending->update(['result' => ReviewEntryResultEnum::Failed, 'reason' => $reason, 'processing_started_at' => null]);
     }
 
     /**
@@ -516,6 +533,16 @@ final readonly class ConfirmReviewDecisionsAction
             BrainAuthorizationMemoService::advance(request());
             $locked = ReviewDecisionSet::query()->lockForUpdate()->find($set->id);
             if ($locked === null || ! $locked->isApplying()) {
+                return null;
+            }
+            if ($locked->hasReachedApplicationDeadline()) {
+                $hasUnapplied = $this->failPending($locked, 'approval_deadline_elapsed') > 0;
+                $this->finish($locked, $person, $hasUnapplied ? ReviewDecisionSetStateEnum::Unapplied : ReviewDecisionSetStateEnum::Confirmed);
+                // Persist in the same commit as the outcome, without relying on the stalled worker.
+                if ($hasUnapplied && $person !== null) {
+                    $person->notifyNow(new ReviewDecisionsUnappliedNotification($locked));
+                }
+
                 return null;
             }
             if ($person === null) {
@@ -561,6 +588,7 @@ final readonly class ConfirmReviewDecisionsAction
             return;
         }
 
+        $this->assertApplicationTimeRemains($set);
         $answer = $confirmation[$entry->id];
         $result = $this->actors->forRecipient($person, fn (): array => $this->apply(
             $perimeter, $person, $entry, $set->api_key_id, $live[0]['lesson'] ?? null,

@@ -15,6 +15,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainGraphService;
 use Illuminate\Database\Eloquent\Factories\Sequence;
+use Pest\Browser\Api\PendingAwaitablePage;
 
 /**
  * Owner with a perimeter, three linked items (A→B→C), and a section on A for the side-card preview.
@@ -120,24 +121,180 @@ it('renders the graph in light and dark', function (string $mode): void {
         ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);
 
-it('pages a large graph and searches across page boundaries', function (): void {
+/** Holds the second real response so each test can interact while a batch is pending. */
+function pauseSecondGraphBatch(PendingAwaitablePage $page): void
+{
+    $page->script(<<<'JS'
+        () => {
+            const fetchPage = window.fetch;
+            const state = window.graphBatchTest = { requests: 0, active: 0, maxActive: 0, aborted: 0 };
+            window.fetch = async (input, options) => {
+                if (typeof input !== 'string' || !input.startsWith('/graph/batch?')) {
+                    return fetchPage(input, options);
+                }
+
+                const request = ++state.requests;
+                state.maxActive = Math.max(state.maxActive, ++state.active);
+                try {
+                    const response = await fetchPage(input, options);
+                    if (request === 2) {
+                        await new Promise((resolve, reject) => {
+                            options.signal.throwIfAborted();
+                            options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+                            state.release = resolve;
+                            document.documentElement.dataset.graphBatchHeld = '';
+                        });
+                    }
+
+                    return response;
+                } catch (error) {
+                    if (options.signal.aborted) {
+                        state.aborted++;
+                    }
+
+                    throw error;
+                } finally {
+                    state.active--;
+                }
+            };
+        }
+        JS);
+}
+
+function largeGraphBrowserSeed(): array
+{
     $seed = graphBrowserSeed();
-    $seed['far']->update(['title' => 'Unique distant result']);
-    Item::factory()->count(BrainGraphService::NODE_PAGE_SIZE)
+    Item::factory()->count(BrainGraphService::NODE_PAGE_SIZE - 1)
         ->sequence(fn (Sequence $sequence): array => ['path' => "notes/filler-{$sequence->index}.md"])
-        ->create(['organisation_id' => $seed['org']->id, 'source_id' => $seed['item']->source_id]);
+        ->create(['organisation_id' => $seed['org']->id, 'source_id' => $seed['item']->source_id, 'area' => 'notes']);
+    Item::factory()->create([
+        'id' => 'ffffffff-ffff-7fff-bfff-ffffffffffff',
+        'organisation_id' => $seed['org']->id,
+        'source_id' => $seed['item']->source_id,
+        'title' => 'Unique distant result',
+        'area' => 'notes',
+    ]);
+
+    return $seed;
+}
+
+it('opens an area and finds a result past the first batch', function (): void {
+    $seed = largeGraphBrowserSeed();
     $this->actingAs($seed['user']);
 
-    $page = visit(route('graph', absolute: false));
-    $page->assertSee('Showing part of the graph.')
-        ->click('Next')
-        ->assertQueryStringHas('page', '2')
+    visit(route('graph', absolute: false))->inLightMode()
+        ->assertSee('Area overview · 203 items')
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->click('button:has-text("Notes")')
+        ->assertQueryStringHas('area', 'notes')
+        ->assertPresent('canvas[data-node-count="200"]')
+        ->assertSee('Showing 200 of 203 items.')
         ->fill('[placeholder="Find an item…"]', 'Unique distant result')
         ->assertQueryStringHas('search', 'Unique distant result')
-        ->assertPresent('canvas[role="img"]')
-        ->assertDontSee('Showing part of the graph.')
+        ->assertPresent('canvas[data-node-count="1"]')
+        ->assertSee('Unique distant result')
+        ->assertSee('Showing 1 of 203 items.')
+        ->assertQueryStringMissing('page')
         ->assertNoJavaScriptErrors();
 });
+
+it('paints each graph batch while loading and keeps requests sequential', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inDarkMode();
+    pauseSecondGraphBatch($page);
+
+    $page->click('Load the whole brain')
+        ->assertPresent('[role="progressbar"]')
+        ->assertPresent('canvas[data-node-count="200"]')
+        ->assertSee('Loading the whole brain · 200 of 203 items')
+        ->assertPresent('html[data-graph-batch-held]')
+        ->assertScript('() => window.graphBatchTest.maxActive', 1);
+    $page->script('() => window.graphBatchTest.release()');
+
+    $page->assertPresent('canvas[data-node-count="203"]')
+        ->assertSee('Showing 203 of 203 items.')
+        ->assertNotPresent('[role="progressbar"]')
+        ->assertScript('() => window.graphBatchTest.requests', 2)
+        ->assertQueryStringMissing('page')
+        ->assertNoJavaScriptErrors();
+});
+
+it('stops the current graph request and resumes from the saved cursor', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    pauseSecondGraphBatch($page);
+
+    $page->click('Load the whole brain')
+        ->assertPresent('html[data-graph-batch-held]')
+        ->click('Stop')
+        ->assertScript('() => window.graphBatchTest.aborted', 1)
+        ->assertPresent('canvas[data-node-count="200"]')
+        ->assertSee('Showing 200 of 203 items.')
+        ->assertNotPresent('[role="progressbar"]')
+        ->assertScript('() => window.graphBatchTest.requests', 2)
+        ->click('Continue loading')
+        ->assertPresent('canvas[data-node-count="203"]')
+        ->assertScript('() => window.graphBatchTest.requests', 3)
+        ->assertScript('() => window.graphBatchTest.maxActive', 1)
+        ->assertNoJavaScriptErrors();
+});
+
+it('cancels the graph request on Inertia navigation', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inDarkMode();
+    pauseSecondGraphBatch($page);
+
+    $page->click('Load the whole brain')
+        ->assertPresent('html[data-graph-batch-held]')
+        ->click('a[data-sidebar="menu-button"][href="/explorer"]')
+        ->assertPathIs('/explorer')
+        ->assertScript('() => window.graphBatchTest.aborted', 1)
+        ->assertScript('() => window.graphBatchTest.requests', 2)
+        ->assertNoJavaScriptErrors();
+});
+
+it('retries the same graph batch after Retry-After', function (bool $shouldStop): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    $page->script(<<<'JS'
+        () => {
+            const fetchPage = window.fetch;
+            const requests = window.graphThrottleTest = [];
+            window.fetch = (input, options) => {
+                if (typeof input === 'string' && input.startsWith('/graph/batch?')) {
+                    requests.push({ url: input, time: Date.now() });
+                    if (requests.length === 2) {
+                        document.documentElement.dataset.graphBatchThrottled = '';
+                        return Promise.resolve(new Response(null, { status: 429, headers: { 'Retry-After': '2' } }));
+                    }
+                }
+
+                return fetchPage(input, options);
+            };
+        }
+        JS);
+
+    $page->click('Load the whole brain')
+        ->assertPresent('html[data-graph-batch-throttled]')
+        ->assertPresent('canvas[data-node-count="200"]');
+
+    if ($shouldStop) {
+        $page->click('Stop')
+            ->assertSee('Showing 200 of 203 items.')
+            ->assertScript('() => window.graphThrottleTest.length', 2)
+            ->click('Continue loading');
+    }
+
+    $page->assertPresent('canvas[data-node-count="203"]')
+        ->assertScript('() => window.graphThrottleTest.length', 3)
+        ->assertScript('() => window.graphThrottleTest[2].url === window.graphThrottleTest[1].url')
+        ->assertScript('() => window.graphThrottleTest[2].time - window.graphThrottleTest[1].time >= 2000')
+        ->assertNoJavaScriptErrors();
+})->with(['automatically' => false, 'after Stop and Continue' => true]);
 
 /**
  * `?focus=` opens the side card with the item title, preview section text and a linked neighbour.
@@ -210,6 +367,10 @@ it('walks the graph from the keyboard', function (): void {
     $page = visit(route('graph', absolute: false))->inLightMode();
 
     $page->assertPresent('canvas[role="img"]')
+        ->keys('canvas[role="img"]', ['ArrowRight'])
+        ->keys('canvas[role="img"]', ['Enter'])
+        ->assertQueryStringHas('area', 'notes')
+        ->assertPresent('canvas[data-node-count="2"]')
         ->keys('canvas[role="img"]', ['ArrowRight'])
         ->assertSee('Beta middle')
         ->assertSee('Preview')

@@ -264,7 +264,7 @@ it('persists a queued MCP read audit once when the handler throws', function (bo
     expect(fn () => $measurement->measure(function () use ($perimeter, $measurement, $hasLessonTransaction, $failure): never {
         app(ContractAuditService::class)->recordRead('instituta_read', $perimeter);
         if ($hasLessonTransaction) {
-            $measurement->beginLessonDelivery();
+            $measurement->beginLessonDelivery($this->organisation->id);
             Company::factory()->for($this->organisation)->create(['name' => 'Rolled back company']);
         }
 

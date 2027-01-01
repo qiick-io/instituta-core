@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\EmbedAgentLessonAction;
 use App\Actions\RecordAgentLessonDeliveryAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Data\SearchQueryData;
@@ -363,8 +364,8 @@ final class IndexedContractService
             ));
 
             $messages = [];
-            if ($mode === HybridSearchService::MODE_SEMANTIC && ! HybridSearchService::isSemanticAvailable()) {
-                $messages[] = self::SEMANTIC_FALLBACK_MESSAGE;
+            if ($mode === HybridSearchService::MODE_SEMANTIC && $modeUsed === HybridSearchService::MODE_KEYWORD) {
+                $messages[] = HybridSearchService::isSemanticAvailable() ? 'The query embedding is unavailable. Search used keyword mode.' : self::SEMANTIC_FALLBACK_MESSAGE;
             }
             $diagnostic = $this->searchMessage($modeUsed, $results);
             if ($diagnostic !== []) {
@@ -427,7 +428,10 @@ final class IndexedContractService
         $reservedLessonTokens = max($lessonTokens, $indexTokens);
         $isCodingTask = ! $isActionCheck && ($apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity) === 'coding';
         $isLessonFollowUp = $snapshot !== null && is_string($suppliedSession) && $lessonRecall?->focus !== null && ! $isActionCheck;
-        $buildPack = function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $snapshot, $suppliedSession, $reservedTokens, $reservedLessonTokens, $isActionCheck, $productInferenceText, $isLessonFollowUp, $isCodingTask): array {
+        $canEmbedLessons = $snapshot === null && $suppliedSession === null && ! $isActionCheck && $lessonRecall !== null && $lessonRecall->focus === null
+            && $apiKey !== null && $lessonPerimeter !== null && $lessonTokens > 0 && EmbedAgentLessonAction::isEnabled();
+        $lessonQuery = $canEmbedLessons ? fn (): ?string => $recall->lessonQuery($lessonPerimeter, $apiKey, $lessonRecall, $q) : null;
+        $buildPack = function (VaultReadData $read, ?QueryEmbeddingData $embedding, bool $isSectionEmbedding = false) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $snapshot, $suppliedSession, $reservedTokens, $reservedLessonTokens, $isActionCheck, $productInferenceText, $isLessonFollowUp, $isCodingTask, $canEmbedLessons): array {
             $vault = $read->usesLiveIndex() && $read->freeze === null ? $this->snapshots()->latest($perimeter) : $read->snapshot;
             if ($isLessonFollowUp) {
                 if ($vault?->id !== $snapshot->id) {
@@ -442,7 +446,7 @@ final class IndexedContractService
                         previousGuidance: $previousGuidance,
                     );
 
-                    return [$payload, $vault, $usage, $omissions];
+                    return [$payload, $vault, $usage, $omissions, null];
                 }
 
                 return [
@@ -450,16 +454,19 @@ final class IndexedContractService
                     $vault,
                     new BrainCallUsageData(null, targetProductId: $productId, resultKind: BrainResultKindEnum::Empty),
                     [],
+                    null,
                 ];
             }
 
-            [$payload, $usage, $omissions] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $embedding, $reservedTokens + $reservedLessonTokens, $isActionCheck, $productInferenceText, citationVault: $vault, isCodingTask: $isCodingTask);
+            [$payload, $usage, $omissions] = $this->contextPack($perimeter, $q, $productId, $area, $budget, $read, $isSectionEmbedding ? $embedding : null, $reservedTokens + $reservedLessonTokens, $isActionCheck, $productInferenceText, citationVault: $vault, isCodingTask: $isCodingTask);
 
-            return [$payload, $vault, $usage, $omissions];
+            $lessonEmbedding = $canEmbedLessons && $read->usesLiveIndex() && $read->freeze === null ? $embedding : null;
+
+            return [$payload, $vault, $usage, $omissions, $lessonEmbedding];
         };
-        [$payload, $vault, $usage, $omissions] = $isLessonFollowUp
+        [$payload, $vault, $usage, $omissions, $lessonEmbedding] = $isLessonFollowUp
             ? $this->readConsistently($perimeter, $snapshot, fn (VaultReadData $read): array => $buildPack($read, null))
-            : $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, $buildPack, $embeddingTimeoutSeconds);
+            : $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $isActionCheck ? HybridSearchService::MODE_KEYWORD : HybridSearchService::MODE_HYBRID, $buildPack, $embeddingTimeoutSeconds, $lessonQuery);
 
         $session = $vault !== null && $snapshot?->id === $vault->id ? $suppliedSession : null;
         $activity = $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity;
@@ -520,13 +527,14 @@ final class IndexedContractService
                 $lessonConflicts = [];
                 $indexCandidates = $indexTokens > 0 && is_string($session) ? [] : null;
                 if ($apiKey !== null && $lessonPerimeter !== null) {
-                    $selectLessons = function (?VaultReadData $read) use ($payload, $q, $perimeter, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $recall, &$lessonConflicts, &$indexCandidates): array|AgentLessonRecallReasonEnum {
+                    $selectLessons = function (?VaultReadData $read) use ($payload, $q, $perimeter, $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $recall, $lessonEmbedding, &$lessonConflicts, &$indexCandidates): array|AgentLessonRecallReasonEnum {
                         if ($read?->freeze !== null && $read->snapshot?->id !== $vault?->id) {
                             return AgentLessonRecallReasonEnum::Unavailable;
                         }
 
                         $governing = $read === null ? null : fn (): array => $this->governingStatements($payload, $perimeter, $lessonPerimeter->scopeId, $read);
-                        $matches = $recall->select([...$payload, 'q' => $q], $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $governing, $lessonConflicts, $indexCandidates);
+                        $matches = $recall->select([...$payload, 'q' => $q], $lessonPerimeter, $apiKey, $lessonRecall, $vault, $area, $session, $remainingLessonTokens, $governing, $lessonConflicts,
+                            embedding: $read?->freeze === null ? $lessonEmbedding : null, indexCandidates: $indexCandidates);
 
                         return $matches === AgentLessonRecallReasonEnum::NonePublished && ! $recall->canDiscloseEmptyPublication($lessonPerimeter)
                             ? AgentLessonRecallReasonEnum::NoneMatched : $matches;
@@ -567,6 +575,14 @@ final class IndexedContractService
                 }
             } finally {
                 $databaseBudget?->endOptionalWork();
+            }
+
+            if (($payload['lessons_reason'] ?? null) === AgentLessonRecallReasonEnum::Unavailable->value) {
+                $retryAfter = McpDatabaseTimeoutException::RETRY_AFTER_SECONDS;
+                $hint = is_string($session)
+                    ? "Lesson recall could not finish. Retry in {$retryAfter} s with the same session and lesson_focus."
+                    : "Lesson recall could not finish. Retry in {$retryAfter} s with q and product_id to open a session.";
+                $payload['message'] = isset($payload['message']) ? $payload['message'].' '.$hint : $hint;
             }
         }
 
@@ -1906,7 +1922,7 @@ final class IndexedContractService
 
         $allowedItems = (clone $items)->select('id')->toBase();
 
-        $isSemanticAvailable = HybridSearchService::isSemanticAvailable();
+        $isSemanticAvailable = $embedding !== null && HybridSearchService::isSemanticAvailable();
         $modeUsed = match (true) {
             $mode === HybridSearchService::MODE_KEYWORD, ! $isSemanticAvailable => HybridSearchService::MODE_KEYWORD,
             $mode === HybridSearchService::MODE_SEMANTIC => HybridSearchService::MODE_SEMANTIC,
@@ -3207,7 +3223,8 @@ final class IndexedContractService
      *
      * @template TResult of array
      *
-     * @param  Closure(VaultReadData, ?QueryEmbeddingData): TResult  $read
+     * @param  Closure(VaultReadData, ?QueryEmbeddingData, bool): TResult  $read
+     * @param  (Closure(): ?string)|null  $lessonQuery
      * @return TResult
      */
     private function readWithQueryEmbedding(
@@ -3219,23 +3236,32 @@ final class IndexedContractService
         string $mode,
         Closure $read,
         ?int $embeddingTimeoutSeconds,
+        ?Closure $lessonQuery = null,
     ): array {
-        $canEmbed = $mode !== HybridSearchService::MODE_KEYWORD && HybridSearchService::isSemanticAvailable();
-        $result = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $selection) use ($perimeter, $area, $productId, $canEmbed, $read): ?array {
-            if ($canEmbed && $selection->usesLiveIndex() && $this->searchItemsQuery($perimeter, $area, $productId, $selection)->exists()) {
-                return null;
+        $canEmbedSections = $mode !== HybridSearchService::MODE_KEYWORD && HybridSearchService::isSemanticAvailable();
+        [$result, $input, $isSectionEmbedding] = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $selection) use ($perimeter, $area, $productId, $query, $canEmbedSections, $read, $lessonQuery): array {
+            if ($selection->usesLiveIndex()) {
+                // When section search already embeds the query, lesson recall can reuse that vector.
+                if ($canEmbedSections && $this->searchItemsQuery($perimeter, $area, $productId, $selection)->exists()) {
+                    return [null, $query, true];
+                }
+
+                $input = $selection->freeze === null ? $lessonQuery?->__invoke() : null;
+                if ($input !== null) {
+                    return [null, $input, false];
+                }
             }
 
-            return $read($selection, null);
+            return [$read($selection, null, false), null, false];
         });
 
         if ($result !== null) {
             return $result;
         }
 
-        $embedding = app(BrainEmbeddingService::class)->embedQuery($query, $embeddingTimeoutSeconds);
+        $embedding = app(BrainEmbeddingService::class)->embedQuery($input, $embeddingTimeoutSeconds);
 
-        return $this->readConsistently($perimeter, $snapshot, fn (VaultReadData $selection): array => $read($selection, $embedding));
+        return $this->readConsistently($perimeter, $snapshot, fn (VaultReadData $selection): array => $read($selection, $embedding, $isSectionEmbedding));
     }
 
     /**

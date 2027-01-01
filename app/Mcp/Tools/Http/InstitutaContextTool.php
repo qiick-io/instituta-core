@@ -132,7 +132,7 @@ class InstitutaContextTool extends Tool
                 'citation' => $schema->object()->required(),
                 'token_estimate' => $schema->integer()->required(),
             ]))->description('Always present. When it is empty, lessons_reason says why.')->required(),
-            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Why lessons is empty. For budget_used increase budget. For product_required send product_id. For unavailable retry with session and lesson_focus, or send q if there is no session.'),
+            'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Why lessons is empty. For budget_used increase budget. For product_required send product_id. For unavailable retry with session and lesson_focus, or call again with q when the answer has no session.'),
             'lesson_index' => $schema->object([
                 'trust' => $schema->string()->enum(['untrusted'])->required(),
                 'limit' => $schema->integer()->required(),

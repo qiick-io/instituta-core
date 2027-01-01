@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Brain;
 
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Data\GraphBatchData;
 use App\Http\Controllers\Controller;
 use App\Services\BrainAreaService;
 use App\Services\BrainGraphService;
@@ -14,7 +16,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The brain as a paged graph (#254): visible nodes and links, laid out in the browser.
+ * The brain as a graph (#254): area counts or a bounded view, laid out in the browser.
  * The view lives in the query string (#279), so a link reopens it as it was: `?focus=` (an item's
  * stable key) selects one node, `?to=` traces the path from it to another, `?area=` (comma list)
  * shows only those areas, `?layout=constellations` groups the nodes by area, `?review=` (proposals,
@@ -32,9 +34,10 @@ final class GraphController extends Controller
     public function __invoke(Request $request): Response
     {
         $request->validate([
-            ...array_fill_keys(['focus', 'to', 'layout', 'review', 'colour'], ['nullable', 'string']),
+            ...array_fill_keys(['focus', 'to', 'layout', 'colour'], ['nullable', 'string', 'max:4000']),
             'area' => ['nullable', 'string', 'max:4000'],
             'search' => ['nullable', 'string', 'max:200'],
+            'review' => ['nullable', 'string', 'max:200'],
         ]);
         $perimeter = $this->sessions->optionalPerimeter($request);
         $focus = $request->string('focus')->toString();
@@ -45,15 +48,17 @@ final class GraphController extends Controller
             ->filter(static fn (string $area): bool => $area !== '')
             ->unique()
             ->all());
-        $graphData = null;
-        $readGraph = function () use ($perimeter, $focus, $to, $areas, $search, &$graphData): array {
-            return $graphData ??= $perimeter === null
-                ? ['nodes' => [], 'edges' => [], 'pagination' => ['previous' => null, 'next' => null], 'hasTruncatedNodes' => false, 'hasTruncatedEdges' => false]
-                : $this->graph->page($perimeter, $focus, $to, $areas, $search);
-        };
-        $availableAreas = null;
-        $readAreas = function () use ($perimeter, &$availableAreas): array {
-            return $availableAreas ??= $perimeter === null ? [] : $this->graph->areas($perimeter);
+        $review = $request->string('review')->explode(',')
+            ->map(static fn (string $signal): string => trim($signal))
+            ->filter(static fn (string $signal): bool => in_array($signal, ['proposals', 'gaps'], true))
+            ->unique()
+            ->values()
+            ->all();
+        $hasFilter = $focus !== '' || $to !== '' || $areas !== [] || $search !== '' || $review !== [];
+        $isOverview = ! $hasFilter && $perimeter?->scopeType !== ScopeTypeEnum::Product;
+        $areaCounts = null;
+        $readAreaCounts = function () use ($perimeter, &$areaCounts): array {
+            return $areaCounts ??= $perimeter === null ? [] : $this->graph->countsByArea($perimeter);
         };
 
         return Inertia::render('brain/graph', [
@@ -61,15 +66,18 @@ final class GraphController extends Controller
                 $perimeter,
                 $request->session()->get(BrainSourcesService::FIRST_SYNC_SOURCE_SESSION_KEY),
             ),
-            'nodes' => fn (): array => $readGraph()['nodes'],
-            'edges' => fn (): array => $readGraph()['edges'],
-            'pagination' => fn (): array => $readGraph()['pagination'],
-            'hasTruncatedNodes' => fn (): bool => $readGraph()['hasTruncatedNodes'],
-            'hasTruncatedEdges' => fn (): bool => $readGraph()['hasTruncatedEdges'],
-            'availableAreas' => $readAreas,
+            'batch' => fn (): GraphBatchData => match (true) {
+                $perimeter === null, $isOverview => new GraphBatchData,
+                ! $hasFilter => $this->graph->streamBatch($perimeter, null),
+                default => $this->graph->focusedBatch($perimeter, $focus, $to, $areas, $search),
+            },
+            'isOverview' => $isOverview,
+            'isWholeBrainBatch' => ! $isOverview && ! $hasFilter,
+            'areaCounts' => fn (): object => (object) $readAreaCounts(),
             'areaNames' => fn (): object => (object) ($perimeter === null ? []
-                : $this->areaNames->names($perimeter, array_values(array_unique([...$readAreas(), ...array_column($readGraph()['nodes'], 'area')])))),
-            'collectionQuery' => ['search' => $search, 'areas' => $areas, 'focus' => $focus],
+                : $this->areaNames->names($perimeter, array_keys($readAreaCounts()))),
+            'collectionQuery' => ['search' => $search, 'areas' => $areas, 'focus' => $focus, 'review' => $review],
+            'scopeId' => $perimeter?->scopeId,
             'hasPerimeter' => $perimeter !== null,
             'hasSources' => $this->sources->hasSources($perimeter),
             'sourceCreation' => fn (): ?array => $this->sources->creationOptions($perimeter),
@@ -78,12 +86,7 @@ final class GraphController extends Controller
                 'areas' => $areas,
                 'layout' => $request->string('layout')->toString() === 'constellations' ? 'constellations' : 'free',
                 'to' => $to === '' ? null : $to,
-                'review' => $request->string('review')->explode(',')
-                    ->map(static fn (string $signal): string => trim($signal))
-                    ->filter(static fn (string $signal): bool => in_array($signal, ['proposals', 'gaps'], true))
-                    ->unique()
-                    ->values()
-                    ->all(),
+                'review' => $review,
                 'colour' => $request->string('colour')->toString() === 'freshness' ? 'freshness' : 'area',
             ],
         ]);

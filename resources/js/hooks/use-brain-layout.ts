@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     type BrainGraphEdgeInput,
     type BrainGraphNodeInput,
+    brainNodeRadius,
     layoutBrainGraph,
     type PlacedBrainNode,
 } from '@/lib/brain-force-layout';
@@ -12,16 +13,22 @@ type Layouts = {
     grouped: PlacedBrainNode[] | null;
 };
 
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const ITEM_SPACING = 24;
+
 /**
  * The brain laid out for the graph (#282), computed in a Web Worker so a big brain does not
  * freeze the page; where workers are not available it runs on the main thread. Both layouts are
  * kept once computed. While the constellations layout is on its way the free one stays on screen,
- * so the canvas can glide from one to the other. Null until the first layout arrives.
+ * so the canvas can glide from one to the other. Streaming uses a stable spiral so a force
+ * simulation never queues behind each response. The worker settles the graph after streaming.
  */
 export function useBrainLayout(
     nodes: BrainGraphNodeInput[],
     edges: BrainGraphEdgeInput[],
     grouped: boolean,
+    isProgressive: boolean,
+    isStreaming: boolean,
 ): PlacedBrainNode[] | null {
     const [layouts, setLayouts] = useState<Layouts>({
         nodes: null,
@@ -44,7 +51,7 @@ export function useBrainLayout(
               : null;
 
     useEffect(() => {
-        if (wanted === null || nodes.length === 0) {
+        if (isStreaming || wanted === null || nodes.length === 0) {
             return;
         }
 
@@ -89,7 +96,7 @@ export function useBrainLayout(
             worker.removeEventListener('message', onMessage);
             worker.removeEventListener('error', onError);
         };
-    }, [wanted, nodes, edges]);
+    }, [wanted, nodes, edges, isStreaming]);
 
     useEffect(
         () => () => {
@@ -99,9 +106,29 @@ export function useBrainLayout(
         [],
     );
 
+    const progressive = useMemo(() => {
+        if (!isProgressive) {
+            return null;
+        }
+
+        return nodes.map((node, index) => {
+            const distance = ITEM_SPACING * Math.sqrt(index);
+
+            return {
+                ...node,
+                x: distance * Math.cos(GOLDEN_ANGLE * index),
+                y: distance * Math.sin(GOLDEN_ANGLE * index),
+                radius: brainNodeRadius(node.degree),
+            };
+        });
+    }, [nodes, isProgressive]);
+
     if (nodes.length === 0) {
         return [];
     }
 
-    return grouped ? (current.grouped ?? current.free) : current.free;
+    return (
+        (grouped ? (current.grouped ?? current.free) : current.free) ??
+        progressive
+    );
 }

@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { GraphColourBy } from '@/components/brain/brain-graph-canvas';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { legendColour } from '@/lib/brain-graph-render';
 
 type Props = {
@@ -9,6 +11,7 @@ type Props = {
     countsByArea: Map<string, number>;
     areaLabel: (area: string) => string;
     hasReviewItems: boolean;
+    onExpandArea?: (area: string) => void;
 };
 
 /**
@@ -22,12 +25,16 @@ export function GraphLegend({
     countsByArea,
     areaLabel,
     hasReviewItems,
+    onExpandArea,
 }: Props) {
     const { t } = useTranslation();
 
     return (
         <ul
-            className="pointer-events-none absolute top-3 right-3 hidden flex-col gap-1 rounded-lg border bg-card/80 px-3 py-2 text-xs text-muted-foreground shadow-sm backdrop-blur sm:flex"
+            className={cn(
+                'absolute top-3 right-3 hidden max-h-[55%] flex-col gap-1 overflow-y-auto rounded-lg border bg-card/80 px-3 py-2 text-xs text-muted-foreground shadow-sm backdrop-blur sm:flex',
+                !onExpandArea && 'pointer-events-none',
+            )}
             aria-label={t('brain.graph.legendLabel')}
         >
             {colourBy === 'freshness' ? (
@@ -55,10 +62,27 @@ export function GraphLegend({
                             backgroundColor: legendColour(area, areas),
                         }}
                     />
-                    <span className="flex-1">{areaLabel(area)}</span>
-                    <span className="tabular-nums">
-                        {countsByArea.get(area) ?? 0}
-                    </span>
+                    {onExpandArea ? (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 grow justify-between gap-2 px-1 text-xs"
+                            onClick={() => onExpandArea(area)}
+                        >
+                            <span>{areaLabel(area)}</span>
+                            <span className="tabular-nums">
+                                {countsByArea.get(area)}
+                            </span>
+                        </Button>
+                    ) : (
+                        <>
+                            <span className="flex-1">{areaLabel(area)}</span>
+                            <span className="tabular-nums">
+                                {countsByArea.get(area) ?? 0}
+                            </span>
+                        </>
+                    )}
                 </li>
             ))}
             {hasReviewItems ? (

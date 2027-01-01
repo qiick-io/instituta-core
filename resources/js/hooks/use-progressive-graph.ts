@@ -1,0 +1,221 @@
+import { router } from '@inertiajs/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+    BrainGraphEdgeInput,
+    BrainGraphNodeInput,
+} from '@/lib/brain-force-layout';
+import { batch as graphBatch } from '@/routes/graph';
+
+export type GraphBatch = {
+    nodes: BrainGraphNodeInput[];
+    edges: BrainGraphEdgeInput[];
+    nextCursor: string | null;
+    hasTruncatedEdges: boolean;
+};
+
+const BATCH_PAUSE_MILLISECONDS = 200;
+const DEFAULT_RETRY_PAUSE_MILLISECONDS = 1_000;
+const MAX_TIMEOUT_MILLISECONDS = 2_147_483_647;
+
+const EMPTY_BATCH: GraphBatch = {
+    nodes: [],
+    edges: [],
+    nextCursor: null,
+    hasTruncatedEdges: false,
+};
+
+/** Leave time between reads and clear the delay immediately when the user stops. */
+function pauseBetweenBatches(
+    signal: AbortSignal,
+    milliseconds = BATCH_PAUSE_MILLISECONDS,
+): Promise<void> {
+    return new Promise((resolve) => {
+        function resume(): void {
+            window.clearTimeout(timer);
+            signal.removeEventListener('abort', resume);
+            resolve();
+        }
+
+        const timer = window.setTimeout(
+            resume,
+            Math.min(milliseconds, MAX_TIMEOUT_MILLISECONDS),
+        );
+        signal.addEventListener('abort', resume, { once: true });
+    });
+}
+
+/** Retry-After can be a delay in seconds or an HTTP date. */
+function retryPause(retryAfter: string | null): number {
+    if (retryAfter === null) {
+        return DEFAULT_RETRY_PAUSE_MILLISECONDS;
+    }
+
+    const delay = /^\d+$/.test(retryAfter)
+        ? Number(retryAfter) * 1_000
+        : Date.parse(retryAfter) - Date.now();
+
+    return Number.isFinite(delay)
+        ? Math.max(BATCH_PAUSE_MILLISECONDS, delay)
+        : DEFAULT_RETRY_PAUSE_MILLISECONDS;
+}
+
+/** Repeated items and links can occur where a focused view overlaps the stream. */
+function mergeBatches(first: GraphBatch, second: GraphBatch): GraphBatch {
+    const nodes = new Map(
+        [...first.nodes, ...second.nodes].map((node) => [node.id, node]),
+    );
+    const edges = new Map<string, BrainGraphEdgeInput>();
+    const degrees = new Map<string, number>();
+
+    for (const edge of [...first.edges, ...second.edges]) {
+        const key = `${edge.from}:${edge.to}`;
+        if (edges.has(key) || !nodes.has(edge.from) || !nodes.has(edge.to)) {
+            continue;
+        }
+
+        edges.set(key, edge);
+        for (const id of [edge.from, edge.to]) {
+            degrees.set(id, (degrees.get(id) ?? 0) + 1);
+        }
+    }
+
+    return {
+        nodes: Array.from(nodes.values(), (node) => ({
+            ...node,
+            degree: degrees.get(node.id) ?? 0,
+        })),
+        hasTruncatedEdges: first.hasTruncatedEdges || second.hasTruncatedEdges,
+        nextCursor: second.nextCursor,
+        edges: [...edges.values()],
+    };
+}
+
+type LoadState = {
+    initial: GraphBatch;
+    streamed: GraphBatch;
+    displayed: GraphBatch;
+    isLoading: boolean;
+    hasFinished: boolean;
+    hasFailed: boolean;
+};
+
+/** Keeps one live background request, preserving completed batches on Stop or Retry. */
+export function useProgressiveGraph(
+    initial: GraphBatch,
+    scopeId: string | null,
+    isWholeBrainBatch: boolean,
+) {
+    const [state, setState] = useState<LoadState | null>(null);
+    const active = useRef<AbortController | null>(null);
+    const retryAt = useRef(0);
+    const stream = state?.initial === initial ? state : null;
+
+    const stop = useCallback((): void => active.current?.abort(), []);
+
+    useEffect(() => {
+        const cancelVisit = router.on('before', stop);
+        window.addEventListener('pagehide', stop);
+        window.addEventListener('popstate', stop);
+
+        return () => {
+            stop();
+            cancelVisit();
+            window.removeEventListener('pagehide', stop);
+            window.removeEventListener('popstate', stop);
+        };
+    }, [initial, stop]);
+
+    async function start(): Promise<void> {
+        if (
+            active.current !== null ||
+            scopeId === null ||
+            stream?.hasFinished
+        ) {
+            return;
+        }
+
+        const controller = new AbortController();
+        active.current = controller;
+        const { signal } = controller;
+        let streamed =
+            stream?.streamed ?? (isWholeBrainBatch ? initial : EMPTY_BATCH);
+        let displayed = stream?.displayed ?? initial;
+        const hasInitialSelection =
+            !isWholeBrainBatch && initial.nodes.length > 0;
+        let hasFinished = false;
+        let hasFailed = false;
+
+        function publish(isLoading: boolean): void {
+            setState({
+                initial,
+                streamed,
+                displayed,
+                isLoading,
+                hasFinished,
+                hasFailed,
+            });
+        }
+
+        publish(true);
+
+        try {
+            do {
+                const wait = retryAt.current - Date.now();
+                if (wait > 0) {
+                    await pauseBetweenBatches(signal, wait);
+                    continue;
+                }
+
+                const response = await fetch(
+                    graphBatch.url({
+                        query: { scope: scopeId, after: streamed.nextCursor },
+                    }),
+                    { signal, headers: { Accept: 'application/json' } },
+                );
+
+                if (response.status === 429) {
+                    retryAt.current =
+                        Date.now() +
+                        retryPause(response.headers.get('Retry-After'));
+                    continue;
+                }
+
+                if (!response.ok) {
+                    throw new Error('Graph batch failed');
+                }
+
+                const batch = (await response.json()) as GraphBatch;
+                signal.throwIfAborted();
+                streamed = mergeBatches(streamed, batch);
+                hasFinished = batch.nextCursor === null;
+                displayed =
+                    hasFinished || !hasInitialSelection
+                        ? streamed
+                        : mergeBatches(displayed, batch);
+                publish(!hasFinished);
+
+                if (!hasFinished) {
+                    await pauseBetweenBatches(signal);
+                }
+            } while (!signal.aborted && !hasFinished);
+        } catch {
+            hasFailed = !signal.aborted;
+        } finally {
+            active.current = null;
+            publish(false);
+        }
+    }
+
+    return {
+        batch: stream?.displayed ?? initial,
+        loadedCount: stream?.streamed.nodes.length ?? 0,
+        isLoading: stream?.isLoading ?? false,
+        hasStarted: stream !== null,
+        hasFinished:
+            stream?.hasFinished ??
+            (isWholeBrainBatch && initial.nextCursor === null),
+        hasFailed: stream?.hasFailed ?? false,
+        start,
+        stop,
+    };
+}

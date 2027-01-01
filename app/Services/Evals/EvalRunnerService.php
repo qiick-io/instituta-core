@@ -25,6 +25,7 @@ final readonly class EvalRunnerService
     {
         config([
             'ai.embeddings.enabled' => false,
+            'ai.embeddings.lesson_recall_enabled' => false,
             'app.key' => 'base64:'.base64_encode(random_bytes(32)),
             'cache.default' => 'array',
             'instituta.mcp.enabled' => true,
