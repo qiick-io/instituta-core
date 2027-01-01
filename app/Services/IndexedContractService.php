@@ -550,6 +550,14 @@ final class IndexedContractService
             } finally {
                 $databaseBudget?->endOptionalWork();
             }
+
+            if (($payload['lessons_reason'] ?? null) === AgentLessonRecallReasonEnum::Unavailable->value) {
+                $retryAfter = McpDatabaseTimeoutException::RETRY_AFTER_SECONDS;
+                $hint = is_string($session)
+                    ? "Lesson recall could not finish. Retry in {$retryAfter} s with the same session and lesson_focus."
+                    : "Lesson recall could not finish. Retry in {$retryAfter} s with q and product_id to open a session.";
+                $payload['message'] = isset($payload['message']) ? $payload['message'].' '.$hint : $hint;
+            }
         }
 
         $payload['response_token_estimate'] = self::responseTokens($payload);

@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Mcp;
 
 use App\Brain\Support\TokenEstimator;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Services\AppBuildService;
 use App\Services\AppVersionService;
+use App\Services\BrainUsageTotalsService;
 use App\Services\IndexedContractService;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +27,8 @@ final class McpReadResponseService
     private const string ATTRIBUTE = 'instituta.read_response_measurement';
 
     public const string ESTIMATE = 'response_token_estimate';
+
+    private const array LESSON_LOCK_BACKOFF_MILLISECONDS = [25, 75, 150];
 
     /** @var list<array{Closure(?ResponseMeasurement, bool): void, Closure(): void}> */
     private array $audits = [];
@@ -61,25 +65,35 @@ final class McpReadResponseService
     }
 
     /** A claimed lesson must roll back if the completed response cannot pass audit and quota admission. */
-    public function beginLessonDelivery(): void
+    public function beginLessonDelivery(string $organisationId): bool
     {
-        if ($this->lessonTransactionLevel !== null || $this->audits === []) {
-            return;
+        if ($this->lessonTransactionLevel !== null) {
+            return true;
+        }
+        if ($this->audits === []) {
+            return false;
         }
 
-        $previousLevel = DB::transactionLevel();
-        DB::beginTransaction();
-        try {
-            // Erasure locks credentials before the organisation and its lesson rows.
-            foreach ($this->audits as [, $lockCredential]) {
-                $lockCredential();
+        // Brief contention can clear before the next attempt. Release any acquired locks between attempts.
+        return retry(self::LESSON_LOCK_BACKOFF_MILLISECONDS, function () use ($organisationId): bool {
+            $previousLevel = DB::transactionLevel();
+            DB::beginTransaction();
+            try {
+                // Erasure locks credentials before the organisation and its lesson rows.
+                foreach ($this->audits as [, $lockCredential]) {
+                    $lockCredential();
+                }
+                // A failed lock must leave the audit outside the optional claim transaction.
+                app(BrainUsageTotalsService::class)->shareOrganisation($organisationId, shouldWait: false);
+            } catch (Throwable $failure) {
+                DB::rollBack($previousLevel);
+
+                throw $failure;
             }
-        } catch (Throwable $failure) {
-            DB::rollBack($previousLevel);
+            $this->lessonTransactionLevel = $previousLevel;
 
-            throw $failure;
-        }
-        $this->lessonTransactionLevel = $previousLevel;
+            return true;
+        }, when: McpDatabaseTimeoutException::isLockBusy(...));
     }
 
     public function measure(Closure $handle): mixed

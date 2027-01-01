@@ -6,6 +6,7 @@ use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\PublishVaultSnapshotAction;
+use App\Actions\RollUpBrainUsageAction;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\RuleSeverityEnum;
@@ -353,8 +354,44 @@ it('audits a response when the optional cutoff interrupts the lesson claim', fun
 
     expect(broadContext($this->wide, ['product_id' => $this->alpha->id]))
         ->toMatchArray(['lessons' => [], 'lessons_reason' => 'unavailable'])
-        ->and(ContractCall::query()->where('tool_or_endpoint', 'instituta_context')->sole()->response_token_estimate)->toBeGreaterThan(0)
+        ->and(ContractCall::query()->where('organisation_id', $this->organisation->id)->where('tool_or_endpoint', 'instituta_context')->sole()->response_token_estimate)->toBeGreaterThan(0)
         ->and(DB::table('agent_lesson_deliveries')->count())->toBe(0);
+});
+
+it('keeps context when a lesson lock is busy and delivers the lesson once on a focused retry', function (): void {
+    if (DB::getDriverName() !== 'mysql') {
+        $this->markTestSkipped('Exercises a MySQL NOWAIT refusal.');
+    }
+
+    $lesson = broadPublished($this->alpha);
+    $remainingRefusals = PHP_INT_MAX;
+    DB::connection()->beforeExecuting(static function (string $query) use (&$remainingRefusals): void {
+        if ($remainingRefusals > 0 && str_contains($query, 'from `organisations`') && str_ends_with($query, 'for share nowait')) {
+            $remainingRefusals--;
+            $failure = new PDOException('Statement aborted because a lock was busy.');
+            $failure->errorInfo = ['HY000', 3572, 'Statement aborted because a lock was busy.'];
+
+            throw $failure;
+        }
+    });
+
+    $pack = broadContext($this->wide, ['product_id' => $this->alpha->id]);
+    $remainingRefusals = 0;
+    expect($pack)->toMatchArray(['lessons' => [], 'lessons_reason' => 'unavailable'])
+        ->and($pack['message'])->toContain('Retry in 5 s with the same session and lesson_focus')
+        ->and(ContractCall::query()->where('agent_session_id', $pack['session'])->sole()->response_token_estimate)->toBeGreaterThan(0);
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+
+    $retry = ['q' => null, 'session' => $pack['session'], 'lesson_focus' => 'Shared query'];
+    expect(broadContext($this->wide, [...$retry, 'lesson_focus' => 'Plan dashboard keyboard navigation'])['lessons'])->toBe([]);
+    $remainingRefusals = 1;
+    expect(array_column(broadContext($this->wide, $retry)['lessons'], 'lesson_id'))->toBe([$lesson->id])
+        ->and(broadContext($this->wide, $retry)['lessons'])->toBe([])
+        ->and(DB::table('agent_lesson_deliveries')->value('is_count_pending'))->toBeTruthy();
+
+    app(RollUpBrainUsageAction::class)->execute();
+    app(RollUpBrainUsageAction::class)->execute();
+    expect(DB::table('brain_item_days')->where('item_id', $lesson->item_id)->value('lesson_deliveries'))->toBe(1);
 });
 
 it('withholds a lesson from a broader key that cannot read its task record', function (): void {

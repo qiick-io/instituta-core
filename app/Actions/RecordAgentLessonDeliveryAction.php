@@ -7,12 +7,10 @@ namespace App\Actions;
 use App\Brain\Data\PerimeterData;
 use App\Data\BrainCallUsageData;
 use App\Enums\AgentLessonDeliveryStateEnum;
-use App\Exceptions\McpDatabaseTimeoutException;
 use App\Models\AgentLesson;
 use App\Services\AgentLessonService;
 use App\Services\BrainUsageTotalsService;
 use App\Services\Mcp\McpReadResponseService;
-use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Support\Facades\DB;
 use PDOException;
 
@@ -27,16 +25,18 @@ final class RecordAgentLessonDeliveryAction
     /**
      * A query-start refusal escapes to recall so it can mark the response unavailable.
      *
-     * @return bool|null Whether this request claimed the delivery, or null when another request of the
-     *                   session holds the claim or a statement ran out of time, so recall should stop.
+     * @return bool|null Whether this request claimed the delivery, or null when a database failure
+     *                   prevented the claim and recall should stop.
      */
     public function execute(AgentLesson $lesson, string $session, ?PerimeterData $reader = null): ?bool
     {
         try {
-            McpReadResponseService::active()?->beginLessonDelivery();
+            $hasOrganisationLock = McpReadResponseService::active()?->beginLessonDelivery($lesson->organisation_id) === true;
 
-            return DB::transaction(function () use ($lesson, $session, $reader): bool {
-                $this->totals->shareOrganisation($lesson->organisation_id);
+            return DB::transaction(function () use ($lesson, $session, $reader, $hasOrganisationLock): bool {
+                if (! $hasOrganisationLock) {
+                    $this->totals->shareOrganisation($lesson->organisation_id);
+                }
                 // An ending holds this lock exclusively. Check it here, or a waiting request delivers a closed lesson.
                 if (app(AgentLessonService::class)->isEnded($lesson, $reader)) {
                     return false;
@@ -57,9 +57,9 @@ final class RecordAgentLessonDeliveryAction
                         ->where('delivery', AgentLessonDeliveryStateEnum::NotDelivered->value)->update(['delivery' => AgentLessonDeliveryStateEnum::After->value]);
                 }
 
-                // The daily total is one row per lesson, so counting inside the request-long lesson transaction would hold
-                // it against every other session. Count it once the claim commits. If that fails, the usage rollup counts it.
-                if ($isClaimed && $lesson->item_id !== null) {
+                // MCP reports the claim immediately. The scheduled rollup and session pruning drain
+                // pending counts without making each agent wait for the same daily total row.
+                if ($isClaimed && $lesson->item_id !== null && ! $hasOrganisationLock) {
                     DB::afterCommit(fn () => rescue(fn () => $this->countPending($lesson->organisation_id, $lesson->id, $session)));
                 }
 
@@ -68,9 +68,8 @@ final class RecordAgentLessonDeliveryAction
         } catch (PDOException $exception) {
             report($exception);
 
-            // A parallel request of the same session holds this claim until its answer is sent. Waiting for the next one would too.
-            return McpDatabaseTimeoutException::isDatabaseTimeout($exception) || app(ConcurrencyErrorDetector::class)->causedByConcurrencyError($exception)
-                ? null : false;
+            // A failed claim says nothing about whether the session has already received the lesson.
+            return null;
         }
     }
 

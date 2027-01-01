@@ -27,6 +27,8 @@ final class McpDatabaseTimeoutException extends RuntimeException
 
     private const int MYSQL_STATEMENT_TIMEOUT = 3024;
 
+    private const int MYSQL_LOCK_NOWAIT = 3572;
+
     public static function isDatabaseTimeout(Throwable $exception): bool
     {
         return $exception instanceof self || self::statementTimeout($exception) !== null;
@@ -42,8 +44,13 @@ final class McpDatabaseTimeoutException extends RuntimeException
         return $exception instanceof PDOException
             && (($exception->errorInfo[0] ?? null) === self::POSTGRES_QUERY_CANCELED
                 || in_array($exception->errorInfo[1] ?? null, [
-                    self::MYSQL_LOCK_WAIT_TIMEOUT, self::MARIADB_STATEMENT_TIMEOUT, self::MYSQL_STATEMENT_TIMEOUT,
+                    self::MYSQL_LOCK_WAIT_TIMEOUT, self::MARIADB_STATEMENT_TIMEOUT, self::MYSQL_STATEMENT_TIMEOUT, self::MYSQL_LOCK_NOWAIT,
                 ], true)) ? $exception : null;
+    }
+
+    public static function isLockBusy(Throwable $exception): bool
+    {
+        return (self::statementTimeout($exception)->errorInfo[1] ?? null) === self::MYSQL_LOCK_NOWAIT;
     }
 
     public static function clientMessage(): string
