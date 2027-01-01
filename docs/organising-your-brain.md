@@ -42,7 +42,7 @@ Each background request reads up to 200 items and 1,000 distinct links, includin
 
 The browser endpoint allows 5 batch requests per second per session and 8 per second per user. If either limit is reached, the graph waits for the time in the `Retry-After` response header and retries the same batch. **Stop** also cancels this wait.
 
-The area overview samples up to 200 readable items in rounds across areas and shows up to 1,000 distinct area connections. Linked items draw together after loading. On graphs with more than 600 items or 2,000 links, the canvas draws fewer background links and updates ambient motion less often. Zoom in for more detail, or select an item to show its visible connections. Drift and pulses pause while you zoom or drag. The graph follows your device’s reduced-motion preference.
+The area overview samples up to 200 readable items in rounds across areas and shows up to 1,000 distinct area connections. Linked items draw together after loading. On graphs with more than 600 items or 2,000 links, the canvas draws fewer background links and updates ambient motion less often. Zoom in for more detail, or select an item to show its visible connections. Drift and pulses pause while you zoom or drag. After about seven seconds of stillness, nodes drift more slowly and pulses become occasional. Interacting with the graph restores its usual motion. The graph follows your device’s reduced-motion preference.
 
 ## Rule and decision scope
 
