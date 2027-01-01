@@ -91,6 +91,40 @@ test('a user signs out one of their other browsers', function () {
         ->and(beginConfirmationFromBrowser($this->user, $otherBrowser))->toBe(403);
 });
 
+test('a signed-out browser cannot sign back in with its remember-me cookie', function () {
+    $sessionCookie = config()->string('session.cookie');
+    $currentSession = session()->getId();
+    $rememberCookie = Auth::guard('web')->getRecallerName();
+
+    Auth::forgetGuards();
+    session()->flush();
+    $signIn = $this->call('POST', route('login.store'), [
+        'email' => $this->user->email,
+        'password' => 'password',
+        'remember' => true,
+    ])->assertRedirect(route('dashboard', absolute: false))->assertCookie($rememberCookie);
+    $otherSession = session()->getId();
+
+    Auth::forgetGuards();
+    session()->flush();
+    $this->delete(route('sessions.destroy', hash('sha256', $otherSession)))
+        ->assertRedirect(route('sessions.index'));
+    $this->assertDatabaseMissing('sessions', ['id' => $otherSession]);
+
+    Auth::forgetGuards();
+    session()->flush();
+    $this->call('GET', route('profile.edit'), cookies: [
+        $sessionCookie => $signIn->getCookie($sessionCookie, decrypt: false)->getValue(),
+        $rememberCookie => $signIn->getCookie($rememberCookie, decrypt: false)->getValue(),
+    ])->assertRedirect(route('login'));
+    $this->assertGuest('web');
+
+    Auth::forgetGuards();
+    session()->flush();
+    $this->withCookie($sessionCookie, $currentSession)->get(route('profile.edit'))->assertOk();
+    $this->assertAuthenticatedAs($this->user, 'web');
+});
+
 test('a user cannot sign out a browser of another user', function () {
     $otherUser = User::factory()->create();
     insertSessionRow($otherUser, 'foreign-session-id', 'Firefox/130.0', time());
@@ -153,12 +187,15 @@ test('a refused proof stays in the audit trail, on a browser revocation as on an
 })->with(['sessions.destroy-others', 'profile.destroy']);
 
 test('a revocation deletes the session rows inside the transaction of its proof', function () {
+    $previousRememberToken = Str::random(60);
+    $this->user->forceFill(['remember_token' => $previousRememberToken])->save();
     insertSessionRow($this->user, 'one-browser', 'Firefox/130.0', time());
     insertSessionRow($this->user, 'another-browser', 'Chrome/130.0', time());
     $remaining = fn (): int => DB::table('sessions')->whereIn('id', ['one-browser', 'another-browser'])->count();
-    $revoke = function (bool $fails) use ($remaining): void {
-        DB::transaction(function () use ($fails, $remaining): void {
+    $revoke = function (bool $fails) use ($remaining, $previousRememberToken): void {
+        DB::transaction(function () use ($fails, $remaining, $previousRememberToken): void {
             app(RevokeBrowserSessionAction::class)->execute($this->user, 'one-browser');
+            expect($this->user->refresh()->remember_token)->not->toBe($previousRememberToken);
             app(RevokeBrowserSessionsAction::class)->execute($this->user, 'current-browser', $this->user);
             // Nothing is left to do after the commit, so nothing can fail there with the proof spent.
             expect($remaining())->toBe(0);
@@ -168,6 +205,7 @@ test('a revocation deletes the session rows inside the transaction of its proof'
 
     expect(fn () => $revoke(true))->toThrow(RuntimeException::class)
         ->and($remaining())->toBe(2)
+        ->and($this->user->refresh()->remember_token)->toBe($previousRememberToken)
         ->and(Activity::query()->where('event', 'browser_sessions_revoked')->exists())->toBeFalse();
 
     $revoke(false);
