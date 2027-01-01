@@ -322,6 +322,80 @@ it('moves overview nodes and runs beams along visible links unless reduced motio
     $page->assertNoJavaScriptErrors();
 })->with(['motion' => false, 'reduced motion' => true]);
 
+it('keeps drifting with a stationary pointer and wakes on the next movement', function (): void {
+    $seed = graphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit('/graph')->inLightMode()
+        ->assertPresent('canvas[data-node-count="2"][data-layout-settled="true"]');
+
+    $page->script(<<<'JS'
+        () => {
+            const canvas = document.querySelector('canvas[data-node-count="2"]');
+            const context = canvas.getContext('2d');
+            const clear = context.clearRect.bind(context);
+            const arc = context.arc.bind(context);
+            const gradient = context.createLinearGradient.bind(context);
+            const { left, top } = canvas.getBoundingClientRect();
+            const move = (offsetX, offsetY) => canvas.dispatchEvent(new PointerEvent('pointermove', {
+                clientX: left + offsetX, clientY: top + offsetY, pointerType: 'mouse', bubbles: true,
+            }));
+            const motion = window.graphIdleTest = {
+                paints: 0,
+                beams: 0,
+                positions: new Set(),
+                move,
+                stationary: setInterval(() => move(4, 4), 250),
+            };
+
+            context.clearRect = (...coordinates) => {
+                motion.paints++;
+                return clear(...coordinates);
+            };
+            context.arc = (x, y, radius, ...rest) => {
+                if (radius === 6) motion.positions.add([x, y].join(','));
+                return arc(x, y, radius, ...rest);
+            };
+            context.createLinearGradient = (...coordinates) => {
+                motion.beams++;
+                return gradient(...coordinates);
+            };
+        }
+        JS);
+    $page->wait(8);
+
+    $idle = $page->script(<<<'JS'
+        async () => {
+            const motion = window.graphIdleTest;
+            motion.paints = 0;
+            motion.positions.clear();
+            await new Promise(resolve => setTimeout(resolve, 600));
+            clearInterval(motion.stationary);
+            return { paints: motion.paints, keepsDrifting: motion.positions.size > 2 };
+        }
+        JS);
+    $active = $page->script(<<<'JS'
+        async () => {
+            const motion = window.graphIdleTest;
+            motion.paints = 0;
+            motion.beams = 0;
+            // Move over empty canvas so an ordinary hover redraw cannot account for waking.
+            motion.move(28, 20);
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const wakesOnNextFrame = motion.paints > 0;
+            await new Promise(resolve => setTimeout(resolve, 250));
+            return { paints: motion.paints, beams: motion.beams, wakesOnNextFrame };
+        }
+        JS);
+
+    expect($idle['paints'])->toBeBetween(2, 5)
+        ->and($idle['keepsDrifting'])->toBeTrue()
+        ->and($active['wakesOnNextFrame'])->toBeTrue()
+        ->and($active['paints'])->toBeGreaterThan($idle['paints'])
+        ->and($active['beams'])->toBeGreaterThan($active['paints']);
+    $page->assertNoJavaScriptErrors();
+});
+
 it('settles a dense graph using links and the streamed positions', function (): void {
     $seed = graphBrowserSeed();
     $items = Item::factory()->count(598)->create([

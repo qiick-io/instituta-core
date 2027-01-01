@@ -92,6 +92,11 @@ const LINK_LAYER_SETTLE_INTERVAL = 0.1;
 const AMBIENT_RESUME_DELAY = 0.15;
 // This interval produces about 30 ambient frames per second on a 60 Hz display.
 const AMBIENT_FRAME_INTERVAL = 0.031;
+const AMBIENT_IDLE_DELAY = 7;
+const IDLE_FRAME_INTERVAL = 0.16;
+const IDLE_DRIFT_SPEED = 0.35;
+const IDLE_BEAM_INTERVAL = 8;
+const IDLE_BEAM_DURATION = 2.4;
 
 type Point = { x: number; y: number };
 
@@ -216,6 +221,7 @@ type Scene = {
     animate: boolean;
     ambientTime: number;
     ambientPausedUntil: number;
+    lastActivity: number;
     isDragging: boolean;
     isZooming: boolean;
     dirty: boolean;
@@ -231,6 +237,15 @@ type Scene = {
 function pauseAmbient(scene: Scene): void {
     scene.ambientPausedUntil = performance.now() / 1000 + AMBIENT_RESUME_DELAY;
     scene.dirty = true;
+}
+
+function wakeAmbient(scene: Scene): void {
+    const time = performance.now() / 1000;
+    if (scene.animate && time - scene.lastActivity >= AMBIENT_IDLE_DELAY) {
+        scene.dirty = true;
+    }
+
+    scene.lastActivity = time;
 }
 
 type HitGrid = { version: number; cells: Map<number, number[]> };
@@ -638,6 +653,7 @@ function draw(
     scene: Scene,
     time: number,
     shouldDrawAmbient: boolean,
+    isIdle: boolean,
 ): void {
     const palette = scene.palette;
 
@@ -650,6 +666,15 @@ function draw(
     const hasDenseGraph = isDenseGraph(nodes.length, links.length);
     const hasSelection = scene.selected !== null;
     const hasPath = scene.path !== null && scene.path.length > 1;
+    const idleElapsed = time - scene.lastActivity - AMBIENT_IDLE_DELAY;
+    const idleBeam = isIdle
+        ? {
+              cycle: Math.floor(idleElapsed / IDLE_BEAM_INTERVAL),
+              progress: (idleElapsed % IDLE_BEAM_INTERVAL) / IDLE_BEAM_DURATION,
+          }
+        : null;
+    const shouldDrawBeams =
+        shouldDrawAmbient && (idleBeam === null || idleBeam.progress < 1);
 
     context.setTransform(scene.dpr, 0, 0, scene.dpr, 0, 0);
     context.clearRect(0, 0, scene.width, scene.height);
@@ -746,7 +771,7 @@ function draw(
               time,
           )
         : [];
-    const ambientLinks = shouldDrawAmbient
+    const ambientLinks = shouldDrawBeams
         ? quietLinks.filter(([from, to]) => linkInView(from, to))
         : [];
     const hasFocus = hasSelection || hasPath || scene.hovered !== null;
@@ -800,7 +825,7 @@ function draw(
             const [from, to] = link;
             context.moveTo(px[from], py[from]);
             context.lineTo(px[to], py[to]);
-            if (shouldDrawAmbient && strength >= 0.9) {
+            if (shouldDrawBeams && strength >= 0.9) {
                 ambientLinks.push(link);
             }
         }
@@ -844,7 +869,7 @@ function draw(
         );
     }
 
-    if (shouldDrawAmbient) {
+    if (shouldDrawBeams) {
         drawBeams(
             context,
             scene,
@@ -853,6 +878,7 @@ function draw(
             ambientLinks,
             linkInView,
             scene.ambientTime,
+            idleBeam,
         );
     }
 
@@ -991,7 +1017,10 @@ function draw(
               ? 0.24
               : isFreshGlow
                 ? // Recent changes breathe in the freshness view.
-                  0.22 + (scene.animate ? 0.1 * Math.sin(time * 2 + index) : 0)
+                  0.22 +
+                  (scene.animate
+                      ? 0.1 * Math.sin(scene.ambientTime * 2 + index)
+                      : 0)
                 : !hasSelection && node.degree >= LABELLED_DEGREE
                   ? 0.13
                   : 0;
@@ -1092,9 +1121,11 @@ function drawBeams(
     ambientLinks: Array<[number, number]>,
     linkInView: (from: number, to: number) => boolean,
     time: number,
+    idleBeam: { cycle: number; progress: number } | null,
 ): void {
     const { px, py, camera } = scene;
     const focus = scene.selected ?? scene.hovered;
+    const beamLimit = idleBeam === null ? MAX_SELECTED_BEAMS : 1;
     const beams: Array<{
         from: number;
         to: number;
@@ -1108,7 +1139,7 @@ function drawBeams(
 
         for (
             let step = 0;
-            step + 1 < path.length && beams.length < MAX_SELECTED_BEAMS;
+            step + 1 < path.length && beams.length < beamLimit;
             step++
         ) {
             if (!linkInView(path[step], path[step + 1])) {
@@ -1118,7 +1149,9 @@ function drawBeams(
             beams.push({
                 from: path[step],
                 to: path[step + 1],
-                progress: (((time * 0.7 - step * 0.3) % 1) + 1) % 1,
+                progress:
+                    idleBeam?.progress ??
+                    (((time * 0.7 - step * 0.3) % 1) + 1) % 1,
                 colour: palette.primary,
                 alpha: 1,
             });
@@ -1126,23 +1159,25 @@ function drawBeams(
     } else if (focus !== null && focusedLinks.length > 0) {
         focusedLinks
             .filter(([from, to]) => isShown(scene, from) && isShown(scene, to))
-            .slice(0, MAX_SELECTED_BEAMS)
+            .slice(0, beamLimit)
             .forEach(([from, to], index) => {
                 const outward = from === focus;
                 beams.push({
                     from: outward ? from : to,
                     to: outward ? to : from,
-                    progress: (time * 0.55 + index * 0.37) % 1,
+                    progress:
+                        idleBeam?.progress ?? (time * 0.55 + index * 0.37) % 1,
                     colour: palette.primary,
                     alpha: 0.95,
                 });
             });
     } else if (ambientLinks.length > 0) {
         const period = 2.8;
+        const beamCount = idleBeam === null ? AMBIENT_BEAMS : 1;
 
-        for (let beam = 0; beam < AMBIENT_BEAMS; beam++) {
-            const clock = time / period + beam / AMBIENT_BEAMS;
-            const cycle = Math.floor(clock);
+        for (let beam = 0; beam < beamCount; beam++) {
+            const clock = time / period + beam / beamCount;
+            const cycle = idleBeam?.cycle ?? Math.floor(clock);
             const link =
                 ambientLinks[
                     Math.floor(
@@ -1162,7 +1197,7 @@ function drawBeams(
             beams.push({
                 from: link[0],
                 to: link[1],
-                progress: clock - cycle,
+                progress: idleBeam?.progress ?? clock - cycle,
                 colour: nodeColour(scene, palette, link[0]),
                 alpha: 0.8,
             });
@@ -1679,6 +1714,7 @@ export function BrainGraphCanvas({
         animate: !prefersReducedMotion(),
         ambientTime: 0,
         ambientPausedUntil: 0,
+        lastActivity: 0,
         isDragging: false,
         isZooming: false,
         dirty: true,
@@ -1965,8 +2001,7 @@ export function BrainGraphCanvas({
         return () => motionQuery.removeEventListener('change', onMotionChange);
     }, []);
 
-    // The frame loop: always draws while animating, otherwise only when something changed.
-    // requestAnimationFrame pauses on its own while the tab is hidden.
+    // Keep an inexpensive frame callback when idle so the next input can repaint immediately.
     useEffect(() => {
         const canvas = canvasRef.current;
         const context = canvas?.getContext('2d');
@@ -1994,6 +2029,25 @@ export function BrainGraphCanvas({
             }
 
             const isMoving = scene.target !== null;
+            if (
+                scene.dirty ||
+                isMoving ||
+                isStreaming ||
+                !hasSettled ||
+                scene.glide !== null ||
+                scene.springsActive ||
+                scene.isDragging
+            ) {
+                scene.lastActivity = time;
+            }
+
+            const isIdle =
+                scene.animate &&
+                time - scene.lastActivity >= AMBIENT_IDLE_DELAY;
+            if (isIdle && time - scene.lastPaint < IDLE_FRAME_INTERVAL) {
+                return;
+            }
+
             if (scene.target !== null) {
                 const { camera, target } = scene;
                 const ease = 0.16;
@@ -2021,20 +2075,30 @@ export function BrainGraphCanvas({
                 !scene.isDragging &&
                 time >= scene.ambientPausedUntil;
             if (shouldDrawAmbient && scene.lastTime !== null) {
-                scene.ambientTime += Math.min(0.1, time - scene.lastTime);
+                scene.ambientTime += isIdle
+                    ? Math.min(IDLE_FRAME_INTERVAL * 2, time - scene.lastTime) *
+                      IDLE_DRIFT_SPEED
+                    : Math.min(0.1, time - scene.lastTime);
             }
 
-            const isSettling = stepTransitions(scene, time);
+            const isSettling = !isIdle && stepTransitions(scene, time);
+            if (isIdle) {
+                scene.lastTime = time;
+            } else if (isSettling) {
+                scene.lastActivity = time;
+            }
+
             const shouldThrottle =
                 isStreaming ||
                 isDenseGraph(scene.nodes.length, scene.links.length);
             const shouldPaintAnimation =
                 (shouldDrawAmbient || isMoving || isSettling) &&
-                (!shouldThrottle ||
+                (isIdle ||
+                    !shouldThrottle ||
                     time - scene.lastPaint >= AMBIENT_FRAME_INTERVAL);
 
             if (scene.dirty || shouldPaintAnimation) {
-                draw(context, scene, time, shouldDrawAmbient);
+                draw(context, scene, time, shouldDrawAmbient, isIdle);
                 scene.lastPaint = time;
                 scene.dirty = false;
             }
@@ -2042,7 +2106,7 @@ export function BrainGraphCanvas({
         frame = requestAnimationFrame(loop);
 
         return () => cancelAnimationFrame(frame);
-    }, [isProgressive, isStreaming]);
+    }, [hasSettled, isProgressive, isStreaming]);
 
     // Pointer: drag a node to move it, drag empty space to pan, the minimap moves the view,
     // a click without movement selects (Shift traces a path), wheel zooms around the cursor.
@@ -2065,6 +2129,7 @@ export function BrainGraphCanvas({
             shift: boolean;
         };
         let drag: Drag | null = null;
+        let lastPointer: Point | null = null;
         const touches = new Map<number, Point>();
 
         const local = (event: MouseEvent): Point => {
@@ -2126,6 +2191,7 @@ export function BrainGraphCanvas({
                 return;
             }
 
+            wakeAmbient(scene);
             const point = local(event);
 
             // Keep the gesture when the pointer leaves the canvas.
@@ -2180,6 +2246,17 @@ export function BrainGraphCanvas({
         };
 
         const onPointerMove = (event: PointerEvent): void => {
+            if (
+                lastPointer?.x === event.clientX &&
+                lastPointer.y === event.clientY &&
+                drag === null &&
+                !touches.has(event.pointerId)
+            ) {
+                return;
+            }
+
+            lastPointer = { x: event.clientX, y: event.clientY };
+            wakeAmbient(scene);
             const point = local(event);
 
             if (touches.has(event.pointerId)) {
@@ -2308,6 +2385,7 @@ export function BrainGraphCanvas({
         };
 
         const onPointerLeave = (): void => {
+            lastPointer = null;
             if (scene.hovered !== null) {
                 scene.hovered = null;
                 scene.dirty = true;
@@ -2495,6 +2573,7 @@ export function BrainGraphCanvas({
 
     const onKeyDown = (event: React.KeyboardEvent<HTMLCanvasElement>): void => {
         const scene = sceneRef.current;
+        wakeAmbient(scene);
         const arrows: Record<string, [number, number]> = {
             ArrowLeft: [-1, 0],
             ArrowRight: [1, 0],
@@ -2566,6 +2645,7 @@ export function BrainGraphCanvas({
                 )}
                 data-node-count={nodes.length}
                 data-layout-settled={hasSettled}
+                onFocus={() => wakeAmbient(sceneRef.current)}
                 onKeyDown={onKeyDown}
                 className="absolute inset-0 size-full cursor-grab touch-none rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
