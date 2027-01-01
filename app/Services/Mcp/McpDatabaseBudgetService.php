@@ -78,7 +78,7 @@ final class McpDatabaseBudgetService
             return;
         }
 
-        $this->assertCanStartQuery();
+        $this->assertCanStartQuery($connection);
         $this->watch($connection);
 
         $writePdo = $connection->getPdo();
@@ -201,17 +201,17 @@ final class McpDatabaseBudgetService
             return;
         }
 
-        $connection->beforeExecuting(static function (): void {
+        $connection->beforeExecuting(static function (string $query, array $bindings, Connection $connection): void {
             $budget = app()->bound('request') ? request()->attributes->get(self::REQUEST_ATTRIBUTE) : null;
 
             if ($budget instanceof self) {
-                $budget->assertCanStartQuery();
+                $budget->assertCanStartQuery($connection);
             }
         });
         self::$watchedConnections[$connection] = true;
     }
 
-    private function assertCanStartQuery(): void
+    private function assertCanStartQuery(Connection $connection): void
     {
         $now = ($this->monotonicNanoseconds)();
         $deadline = $this->isReadAudit ? $this->deadline + self::READ_AUDIT_GRACE_NANOSECONDS : $this->deadline;
@@ -227,8 +227,8 @@ final class McpDatabaseBudgetService
             throw new McpDatabaseTimeoutException;
         }
 
-        if ($this->isReadAudit && $now >= $this->deadline) {
-            // A PostgreSQL rollback can undo a SET inside the audit transaction. Apply it on retries too.
+        if ($this->isReadAudit && $now >= $this->deadline && (! $this->isLateReadAudit || $connection->getDriverName() === 'pgsql')) {
+            // MySQL keeps session settings across rollback. PostgreSQL can undo SET inside the audit transaction.
             $this->isLateReadAudit = true;
             $this->applyWorkLimits();
         }

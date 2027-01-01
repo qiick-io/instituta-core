@@ -19,6 +19,7 @@ use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseBudgetExhaustedException;
 use App\Exceptions\McpDatabaseTimeoutException;
+use App\Http\Middleware\LimitMcpDatabaseWorkMiddleware;
 use App\Mcp\Resources\InstitutaIdentityResource;
 use App\Mcp\Resources\InstitutaItemGraphResource;
 use App\Mcp\Resources\InstitutaItemOutlineResource;
@@ -62,6 +63,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponse;
@@ -360,6 +362,10 @@ it('keeps policy authority and citations consistent through a product session', 
     $call('instituta_read', ['id' => $selected->item_id, 'anchor' => $selected->anchor])
         ->assertJsonPath('result.structuredContent.section.authority', 'evidence');
 
+    $selected->item()->update(['resolution_key' => 'renewal.revised']);
+    $call('instituta_read', ['id' => $policies['fleet']->item_id, 'anchor' => $policies['fleet']->anchor, 'session' => $session])
+        ->assertJsonPath('result.structuredContent.section.overridden_for_product', true);
+
     $batch = $call('instituta_read', ['session' => $session, 'sections' => array_values(array_map(
         static fn (ItemSection $section): array => ['item' => $section->item_id, 'anchor' => $section->anchor],
         $policies,
@@ -480,16 +486,19 @@ it('bounds both sides of the authorization proof for a pinned product UUID', fun
             'name' => 'instituta_read',
             'arguments' => ['as_of' => $vault->label, 'id' => $rule->id, 'anchor' => $section->anchor],
         ])->assertOk()->assertJsonPath('result.structuredContent.section.anchor', $section->anchor);
-        $revisionReads = array_values(array_filter($connection->getQueryLog(),
+        $statements = $connection->getQueryLog();
+        $revisionReads = array_values(array_filter($statements,
             static fn (array $statement): bool => str_contains($statement['query'], 'vault_version_items')
                 && str_contains($statement['query'], 'brain_scoped_item_revisions')));
+        $pinLookups = array_filter($statements, static fn (array $statement): bool => str_contains($statement['query'], 'vault_version_items')
+            && ! str_contains($statement['query'], 'brain_scoped_item_revisions'));
     } finally {
         $connection->disableQueryLog();
         $connection->flushQueryLog();
     }
 
     // The CTEs must receive the IDs before the evaluator expands the historical and current memberships.
-    expect($revisionReads)->not->toBeEmpty();
+    expect($pinLookups)->toHaveCount(1)->and($revisionReads)->not->toBeEmpty();
     foreach ($revisionReads as $statement) {
         expect(str_contains($statement['query'], 'WITH brain_item_revisions_candidates AS'))->toBeTrue()
             ->and(str_contains($statement['query'], 'WITH brain_items_candidates AS'))->toBeTrue()
@@ -1629,6 +1638,36 @@ it('gives completed MCP reads a bounded audit window', function (string $tool, s
     'read' => ['instituta_read', 'id', 'instituta_get', 10_100_000_000, true],
     'past the audit window' => ['instituta_read', 'id', 'instituta_get', 13_000_000_000, false],
 ]);
+
+it('reserves the grace window for audit statements in the same MCP request', function (): void {
+    if (! in_array(DB::getDriverName(), ['mysql', 'pgsql'], true)) {
+        $this->markTestSkipped('This regression needs an engine with the MCP database budget enabled.');
+    }
+
+    $elapsedNanoseconds = 0;
+    app()->bind(McpDatabaseBudgetService::class, static function () use (&$elapsedNanoseconds): McpDatabaseBudgetService {
+        return new McpDatabaseBudgetService(static function () use (&$elapsedNanoseconds): int {
+            return $elapsedNanoseconds;
+        });
+    });
+
+    Route::post('/test-mcp-audit-window', static function () use (&$elapsedNanoseconds) {
+        $budget = request()->attributes->get(McpDatabaseBudgetService::REQUEST_ATTRIBUTE);
+        expect($budget)->toBeInstanceOf(McpDatabaseBudgetService::class);
+        $elapsedNanoseconds = 11_000_000_000;
+        expect(fn () => DB::scalar('select 1'))->toThrow(McpDatabaseTimeoutException::class);
+        $budget->writeReadAudit(static function (): void {
+            expect((int) DB::scalar('select 1'))->toBe(1);
+        });
+        expect(fn () => DB::scalar('select 1'))->toThrow(McpDatabaseTimeoutException::class);
+
+        return response()->noContent();
+    })->middleware(LimitMcpDatabaseWorkMiddleware::class);
+
+    Exceptions::fake();
+    $this->postJson('/test-mcp-audit-window')->assertNoContent();
+    Exceptions::assertReported(fn (McpDatabaseBudgetExhaustedException $failure): bool => $failure->context()['refused_statements'] === 2);
+});
 
 /** Moves the MCP budget clock past its window just before the first statement that starts with the prefix. */
 function exhaustMcpBudgetBefore(string $statementPrefix): void

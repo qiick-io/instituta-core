@@ -174,12 +174,32 @@ final readonly class VaultSnapshotService
         bool $isPublishedFallback = false,
         bool $shouldMaterializeKeys = false,
         ?array $itemIds = null,
+        bool $shouldIncludePolicyPeers = false,
     ): Builder {
         $authorization = app(BrainPerimeterQueryService::class);
         // Organisation-wide snapshot scans favor the existing set plan.
         $shouldUseRecordLookup = $perimeter->scopeType !== ScopeTypeEnum::Organisation;
-        $revisionIds = $itemIds === null ? null : array_values(array_map(strval(...), $vault->getConnection()->table('vault_version_items')->useWritePdo()
-            ->where('vault_version_id', $vault->id)->whereIn('item_id', $itemIds)->pluck('item_revision_id')->all()));
+        $revisionIds = null;
+        if ($itemIds !== null) {
+            $pins = $vault->getConnection()->table('vault_version_items')->useWritePdo()->where('vault_version_id', $vault->id);
+            if ($shouldIncludePolicyPeers) {
+                // Use the keys in this vault. A live edit can move a policy to a different key.
+                $requestedPins = (clone $pins)->whereIn('vault_version_items.item_id', $itemIds);
+                $policyKeys = (clone $requestedPins)->join('item_revisions', 'item_revisions.id', '=', 'vault_version_items.item_revision_id')
+                    ->where('item_revisions.resolution_key', '<>', '')->select('item_revisions.resolution_key');
+                $peerPins = $pins->join('item_revisions', 'item_revisions.id', '=', 'vault_version_items.item_revision_id')
+                    ->whereIn('item_revisions.resolution_key', $policyKeys)
+                    ->select('vault_version_items.item_revision_id', 'vault_version_items.item_id');
+
+                // Keep the point probe on the vault's item index even when there are no policy keys.
+                $revisionIdsByItem = $requestedPins->select('item_revision_id', 'item_id')->unionAll($peerPins)
+                    ->pluck('item_revision_id', 'item_id')->all();
+                $itemIds = array_map(strval(...), array_keys($revisionIdsByItem));
+                $revisionIds = array_values(array_map(strval(...), $revisionIdsByItem));
+            } else {
+                $revisionIds = array_values(array_map(strval(...), $pins->whereIn('item_id', $itemIds)->pluck('item_revision_id')->all()));
+            }
+        }
         $revisions = $authorization->restrict(ItemRevision::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup, recordIds: $revisionIds);
         $revisions->whereIn('id', $this->pinnedRevisionIds($revisions, $vault, isBounded: $revisionIds !== null));
 
