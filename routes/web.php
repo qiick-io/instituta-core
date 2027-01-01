@@ -129,7 +129,9 @@ Route::middleware(['auth', 'verified'])->whereUuid([
         ->where('item', '.*')
         ->name('explorer.show');
     Route::get('graph', GraphController::class)->name('graph');
-    Route::get('graph/batch', GraphBatchController::class)->name('graph.batch');
+    Route::get('graph/batch', GraphBatchController::class)
+        ->middleware('throttle:graph-batch')
+        ->name('graph.batch');
     Route::get('graph/preview/{item}', GraphPreviewController::class)
         ->where('item', '.*')
         ->name('graph.preview');

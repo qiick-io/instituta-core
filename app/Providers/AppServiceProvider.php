@@ -121,6 +121,10 @@ class AppServiceProvider extends ServiceProvider
 
     public const int SOURCE_ACCESS_CHECKS_PER_MINUTE = 10;
 
+    private const int GRAPH_BATCH_REQUESTS_PER_SECOND_PER_SESSION = 10;
+
+    private const int GRAPH_BATCH_REQUESTS_PER_SECOND_PER_USER = 15;
+
     /**
      * Register any application services.
      */
@@ -241,6 +245,16 @@ class AppServiceProvider extends ServiceProvider
 
     protected function configureRateLimiting(): void
     {
+        RateLimiter::for('graph-batch', static function (Request $request): array {
+            $userId = (string) $request->user()?->getAuthIdentifier();
+
+            // The browser streams at most five requests per second. A separate user budget also covers multiple sessions.
+            return [
+                Limit::perSecond(self::GRAPH_BATCH_REQUESTS_PER_SECOND_PER_SESSION)->by('session:'.$request->session()->getId()),
+                Limit::perSecond(self::GRAPH_BATCH_REQUESTS_PER_SECOND_PER_USER)->by('user:'.$userId),
+            ];
+        });
+
         RateLimiter::for('instituta-api', function (Request $request) {
             // Authenticated keys are limited only by AuthenticateApiKeyMiddleware
             // (rate_limit_per_minute on the key, form max 10000). The install

@@ -256,6 +256,46 @@ it('cancels the graph request on Inertia navigation', function (): void {
         ->assertNoJavaScriptErrors();
 });
 
+it('retries the same graph batch after Retry-After', function (bool $shouldStop): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    $page->script(<<<'JS'
+        () => {
+            const fetchPage = window.fetch;
+            const requests = window.graphThrottleTest = [];
+            window.fetch = (input, options) => {
+                if (typeof input === 'string' && input.startsWith('/graph/batch?')) {
+                    requests.push({ url: input, time: Date.now() });
+                    if (requests.length === 2) {
+                        document.documentElement.dataset.graphBatchThrottled = '';
+                        return Promise.resolve(new Response(null, { status: 429, headers: { 'Retry-After': '2' } }));
+                    }
+                }
+
+                return fetchPage(input, options);
+            };
+        }
+        JS);
+
+    $page->click('Load the whole brain')
+        ->assertPresent('html[data-graph-batch-throttled]')
+        ->assertPresent('canvas[data-node-count="200"]');
+
+    if ($shouldStop) {
+        $page->click('Stop')
+            ->assertSee('Showing 200 of 203 items.')
+            ->assertScript('() => window.graphThrottleTest.length', 2)
+            ->click('Continue loading');
+    }
+
+    $page->assertPresent('canvas[data-node-count="203"]')
+        ->assertScript('() => window.graphThrottleTest.length', 3)
+        ->assertScript('() => window.graphThrottleTest[2].url === window.graphThrottleTest[1].url')
+        ->assertScript('() => window.graphThrottleTest[2].time - window.graphThrottleTest[1].time >= 2000')
+        ->assertNoJavaScriptErrors();
+})->with(['automatically' => false, 'after Stop and Continue' => true]);
+
 /**
  * `?focus=` opens the side card with the item title, preview section text and a linked neighbour.
  */

@@ -14,6 +14,8 @@ export type GraphBatch = {
 };
 
 const BATCH_PAUSE_MILLISECONDS = 200;
+const DEFAULT_RETRY_PAUSE_MILLISECONDS = 1_000;
+const MAX_TIMEOUT_MILLISECONDS = 2_147_483_647;
 
 const EMPTY_BATCH: GraphBatch = {
     nodes: [],
@@ -23,7 +25,10 @@ const EMPTY_BATCH: GraphBatch = {
 };
 
 /** Leave time between reads and clear the delay immediately when the user stops. */
-function pauseBetweenBatches(signal: AbortSignal): Promise<void> {
+function pauseBetweenBatches(
+    signal: AbortSignal,
+    milliseconds = BATCH_PAUSE_MILLISECONDS,
+): Promise<void> {
     return new Promise((resolve) => {
         function resume(): void {
             window.clearTimeout(timer);
@@ -31,9 +36,27 @@ function pauseBetweenBatches(signal: AbortSignal): Promise<void> {
             resolve();
         }
 
-        const timer = window.setTimeout(resume, BATCH_PAUSE_MILLISECONDS);
+        const timer = window.setTimeout(
+            resume,
+            Math.min(milliseconds, MAX_TIMEOUT_MILLISECONDS),
+        );
         signal.addEventListener('abort', resume, { once: true });
     });
+}
+
+/** Retry-After can be a delay in seconds or an HTTP date. */
+function retryPause(retryAfter: string | null): number {
+    if (retryAfter === null) {
+        return DEFAULT_RETRY_PAUSE_MILLISECONDS;
+    }
+
+    const delay = /^\d+$/.test(retryAfter)
+        ? Number(retryAfter) * 1_000
+        : Date.parse(retryAfter) - Date.now();
+
+    return Number.isFinite(delay)
+        ? Math.max(BATCH_PAUSE_MILLISECONDS, delay)
+        : DEFAULT_RETRY_PAUSE_MILLISECONDS;
 }
 
 /** Repeated items and links can occur where a focused view overlaps the stream. */
@@ -84,6 +107,7 @@ export function useProgressiveGraph(
 ) {
     const [state, setState] = useState<LoadState | null>(null);
     const active = useRef<AbortController | null>(null);
+    const retryAt = useRef(0);
     const stream = state?.initial === initial ? state : null;
 
     const stop = useCallback((): void => active.current?.abort(), []);
@@ -136,12 +160,25 @@ export function useProgressiveGraph(
 
         try {
             do {
+                const wait = retryAt.current - Date.now();
+                if (wait > 0) {
+                    await pauseBetweenBatches(signal, wait);
+                    continue;
+                }
+
                 const response = await fetch(
                     graphBatch.url({
                         query: { scope: scopeId, after: streamed.nextCursor },
                     }),
                     { signal, headers: { Accept: 'application/json' } },
                 );
+
+                if (response.status === 429) {
+                    retryAt.current =
+                        Date.now() +
+                        retryPause(response.headers.get('Retry-After'));
+                    continue;
+                }
 
                 if (!response.ok) {
                     throw new Error('Graph batch failed');

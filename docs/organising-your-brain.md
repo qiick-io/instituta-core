@@ -40,6 +40,8 @@ Choose **Load the whole brain** to show the rest of the items available in your 
 
 Each background request reads up to 200 items and 1,000 distinct links, including links to items in earlier batches. The graph indicates when a batch's link cap leaves out connections. All requests use your current access and review permissions.
 
+The browser endpoint allows 10 batch requests per second per session and 15 per second per user. If either limit is reached, the graph waits for the time in the `Retry-After` response header and retries the same batch. **Stop** also cancels this wait.
+
 The canvas pauses decorative motion while loading and on graphs with more than 600 items or 2,000 links. On dense graphs, zoom in to see ordinary links, or select an item to see its connections at any zoom.
 
 ## Rule and decision scope

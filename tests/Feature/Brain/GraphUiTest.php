@@ -108,6 +108,8 @@ it('renders a complete small graph with each link once and its link counts', fun
 });
 
 it('shows area counts and streams visible nodes with links across batches', function (): void {
+    // Measure both batches within the same rate-limit window.
+    $this->freezeSecond();
     $seed = graphUiSeed();
     $last = Item::factory()->create([
         'id' => 'ffffffff-ffff-7fff-bfff-ffffffffffff',
@@ -149,6 +151,7 @@ it('shows area counts and streams visible nodes with links across batches', func
             ->where('areaCounts', fn ($counts): bool => $counts->sum() === 202)->missing('pagination'));
 
     $scope = ['scope' => $seed['org']->id];
+    $maximumBatchQueries = 40;
     DB::enableQueryLog();
     $first = $this->getJson(route('graph.batch', $scope))->assertOk()
         ->assertJsonCount(BrainGraphService::NODE_PAGE_SIZE, 'nodes');
@@ -166,6 +169,8 @@ it('shows area counts and streams visible nodes with links across batches', func
     expect($firstIds)->not->toContain($last->id)
         ->and(array_intersect($firstIds, $secondIds))->toBe([])
         ->and($secondIds)->toContain($last->id, $looseAsset->id)
+        ->and($firstQueryCount)->toBeLessThanOrEqual($maximumBatchQueries)
+        ->and($secondQueryCount)->toBeLessThanOrEqual($maximumBatchQueries)
         ->and($secondQueryCount)->toBeLessThanOrEqual($firstQueryCount);
 
     $this->get(route('graph', ['focus' => $last->stable_key, 'to' => $seed['item']->stable_key]))
@@ -180,6 +185,42 @@ it('shows area counts and streams visible nodes with links across batches', func
     ItemLink::query()->where('from_item_id', $looseAsset->id)->delete();
     $this->get(route('graph', ['search' => 'loose']))
         ->assertOk()->assertInertia(fn (Assert $page) => $page->has('batch.nodes', 0)->where('batch.nextCursor', null));
+});
+
+it('limits graph batches per session and across the user sessions', function (): void {
+    $seed = graphUiSeed();
+    $this->freezeSecond();
+    $url = route('graph.batch', ['scope' => $seed['org']->id]);
+    $sessionCookie = config()->string('session.cookie');
+    $this->actingAs($seed['user'])->withCookie($sessionCookie, Str::random(40));
+
+    foreach (range(1, 10) as $attempt) {
+        $this->getJson($url)->assertOk();
+    }
+
+    $this->getJson($url)->assertTooManyRequests()
+        ->assertHeader('X-RateLimit-Limit', '10')
+        ->assertHeader('X-RateLimit-Remaining', '0')
+        ->assertHeader('Retry-After', '1');
+
+    $secondSessionId = Str::random(40);
+    $this->withCookie($sessionCookie, $secondSessionId);
+    foreach (range(1, 5) as $attempt) {
+        $this->getJson($url)->assertOk();
+    }
+
+    $this->getJson($url)->assertTooManyRequests()
+        ->assertHeader('X-RateLimit-Limit', '15')
+        ->assertHeader('X-RateLimit-Remaining', '0')
+        ->assertHeader('Retry-After', '1');
+
+    $anotherUser = graphUiSeed();
+    $this->actingAs($anotherUser['user'])->withCookie($sessionCookie, Str::random(40))
+        ->getJson(route('graph.batch', ['scope' => $anotherUser['org']->id]))->assertOk();
+
+    $this->travel(1)->seconds();
+    $this->actingAs($seed['user'])->withCookie($sessionCookie, $secondSessionId)
+        ->getJson($url)->assertOk();
 });
 
 it('caps distinct visible links and prioritises links to the focused item', function (): void {
