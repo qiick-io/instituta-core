@@ -121,9 +121,9 @@ class AppServiceProvider extends ServiceProvider
 
     public const int SOURCE_ACCESS_CHECKS_PER_MINUTE = 10;
 
-    private const int GRAPH_BATCH_REQUESTS_PER_SECOND_PER_SESSION = 10;
+    private const int GRAPH_BATCH_REQUESTS_PER_SECOND_PER_SESSION = 5;
 
-    private const int GRAPH_BATCH_REQUESTS_PER_SECOND_PER_USER = 15;
+    private const int GRAPH_BATCH_REQUESTS_PER_SECOND_PER_USER = 8;
 
     /**
      * Register any application services.
@@ -248,7 +248,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('graph-batch', static function (Request $request): array {
             $userId = (string) $request->user()?->getAuthIdentifier();
 
-            // The browser streams at most five requests per second. A separate user budget also covers multiple sessions.
+            // The session budget covers the browser's sequential cadence. The user budget caps traffic across sessions.
             return [
                 Limit::perSecond(self::GRAPH_BATCH_REQUESTS_PER_SECOND_PER_SESSION)->by('session:'.$request->session()->getId()),
                 Limit::perSecond(self::GRAPH_BATCH_REQUESTS_PER_SECOND_PER_USER)->by('user:'.$userId),

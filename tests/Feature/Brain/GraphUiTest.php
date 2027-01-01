@@ -194,23 +194,23 @@ it('limits graph batches per session and across the user sessions', function ():
     $sessionCookie = config()->string('session.cookie');
     $this->actingAs($seed['user'])->withCookie($sessionCookie, Str::random(40));
 
-    foreach (range(1, 10) as $attempt) {
-        $this->getJson($url)->assertOk();
-    }
-
-    $this->getJson($url)->assertTooManyRequests()
-        ->assertHeader('X-RateLimit-Limit', '10')
-        ->assertHeader('X-RateLimit-Remaining', '0')
-        ->assertHeader('Retry-After', '1');
-
-    $secondSessionId = Str::random(40);
-    $this->withCookie($sessionCookie, $secondSessionId);
     foreach (range(1, 5) as $attempt) {
         $this->getJson($url)->assertOk();
     }
 
     $this->getJson($url)->assertTooManyRequests()
-        ->assertHeader('X-RateLimit-Limit', '15')
+        ->assertHeader('X-RateLimit-Limit', '5')
+        ->assertHeader('X-RateLimit-Remaining', '0')
+        ->assertHeader('Retry-After', '1');
+
+    $secondSessionId = Str::random(40);
+    $this->withCookie($sessionCookie, $secondSessionId);
+    foreach (range(1, 3) as $attempt) {
+        $this->getJson($url)->assertOk();
+    }
+
+    $this->getJson($url)->assertTooManyRequests()
+        ->assertHeader('X-RateLimit-Limit', '8')
         ->assertHeader('X-RateLimit-Remaining', '0')
         ->assertHeader('Retry-After', '1');
 
