@@ -191,14 +191,14 @@ it('refuses an invalid form post with JSON and flashes no description into the s
         ->and(json_encode(session()->all()))->not->toContain('zephyrquill');
 });
 
-it('never embeds the description and withholds provider text when context embedding fails', function (): void {
+it('keeps action descriptions local and returns lexical context without provider error text', function (): void {
     config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
     Embeddings::fake(function (): never {
         throw new RequestException(new Response(new Psr7Response(400, [], '{"error":"cannot embed zephyrquill"}')));
     });
     $logged = [];
     Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
-        $logged[] = $event->message.json_encode($event->context);
+        $logged[] = $event;
     });
 
     // Keyword only: a semantic hit has no absolute floor, so it never makes the outcome guidance_found.
@@ -206,13 +206,18 @@ it('never embeds the description and withholds provider text when context embedd
     expect($answer['outcome'])->toBe(ActionCheckService::OUTCOME_NEEDS_PERSON);
     Embeddings::assertNothingGenerated();
 
-    test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'instituta_context', 'arguments' => ['q' => 'refund zephyrquill']]], [
+    $task = 'Return a refund above the agreed threshold to the customer zephyrquill';
+    test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'instituta_context', 'arguments' => ['q' => $task]]], [
         'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0], 'Authorization' => 'Bearer '.$this->plain,
-    ])->assertOk()->assertJsonPath('result.isError', true);
+    ])->assertOk()
+        ->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.mode', 'keyword')
+        ->assertJsonPath('result.structuredContent.rules.0.citation.path', 'rules/refund-approval.md')
+        ->assertDontSee('cannot embed zephyrquill');
 
-    expect($logged)->not->toBe([])
-        ->and(implode("\n", $logged))->not->toContain('zephyrquill')
-        ->and(implode("\n", $logged))->toContain('External provider failure');
+    $failure = collect($logged)->sole('message', 'brain.query_embedding_failed');
+    expect($failure->context)->toMatchArray(['exception_type' => RequestException::class])
+        ->and(json_encode($logged))->not->toContain('zephyrquill');
 });
 
 it('selects the exception of a product whose name contains a function word', function (): void {

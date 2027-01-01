@@ -19,11 +19,15 @@ final class ItemSectionObserver
 
     public function saved(ItemSection $section): void
     {
-        $this->writer->upsertSection($section);
+        if ($section->lesson_revision_id === null) {
+            $this->writer->upsertSection($section);
+        }
     }
 
     public function deleted(ItemSection $section): void
     {
-        $this->writer->deleteSection($section->id, $section->item_id);
+        if ($section->lesson_revision_id === null) {
+            $this->writer->deleteSection($section->id, $section->item_id);
+        }
     }
 }

@@ -63,6 +63,8 @@ return [
 
     'embeddings' => [
         'enabled' => (bool) env('AI_EMBEDDINGS_ENABLED', false),
+        'lesson_recall_enabled' => (bool) env('AI_LESSON_RECALL_ENABLED', false),
+        'lesson_cosine_floor' => env('AI_LESSON_RECALL_COSINE_FLOOR'),
         'model_name' => env('AI_EMBEDDINGS_MODEL_NAME', 'local-embedding'),
         'model_version' => env('AI_EMBEDDINGS_MODEL_VERSION', '1'),
         'dimensions' => (int) env('AI_EMBEDDINGS_DIMENSIONS', 768),
