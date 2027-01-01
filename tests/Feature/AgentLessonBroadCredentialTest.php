@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\EmbedAgentLessonAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\PublishVaultSnapshotAction;
@@ -14,6 +15,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\AgentLessonSignalEnum;
+use App\Jobs\EmbedAgentLessonJob;
 use App\Models\AgentLesson;
 use App\Models\Company;
 use App\Models\ContractCall;
@@ -22,21 +24,30 @@ use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
+use App\Models\SectionEmbedding;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\VaultVersion;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\BrainEmbeddingService;
+use App\Services\BrainReadingService;
 use App\Services\BrainRequestScopeService;
 use App\Services\Mcp\McpDatabaseBudgetService;
+use App\Services\SearchIndexWriterService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
+use Tests\Support\SemanticLessonEvalService;
 
 /** One credential for an organisation or a client proposes lessons for each product it covers, and for no other. */
 beforeEach(function (): void {
@@ -525,6 +536,8 @@ it('evaluates coding recall across products and audiences', function (string $fi
     $falsePositives = [];
     $unexpectedExtras = [];
     $positiveCount = 0;
+    $falseControls = 0;
+    SemanticLessonEvalService::prepare();
     $labels = array_flip(array_map(static fn (AgentLesson $lesson): string => $lesson->id, $approved));
     foreach ($dataset['calls'] as $label => $call) {
         $key = match ($call['key'] ?? (($call['is_limited'] ?? false) ? 'limited' : 'organisation')) {
@@ -554,6 +567,7 @@ it('evaluates coding recall across products and audiences', function (string $fi
         }
         $extra = array_diff($actual, $lesson === null ? [] : [$lesson->id]);
         if ($extra !== []) {
+            $falseControls += (int) ($lesson === null);
             $falsePositives[$label] = array_map(static fn (string $id): string => $labels[$id], array_values($extra));
             $unexpected = array_diff($falsePositives[$label], $call['known_extras'] ?? []);
             if ($unexpected !== []) {
@@ -569,6 +583,16 @@ it('evaluates coding recall across products and audiences', function (string $fi
 
     expect(count($dataset['calls']))->toBe($callCount);
     $recalled = $positiveCount - count($misses);
+    if (SemanticLessonEvalService::isReporting()) {
+        SemanticLessonEvalService::report($fixture, [
+            'recalled' => $recalled, 'expected_deliveries' => $positiveCount, 'false_controls' => $falseControls,
+            'controls' => $callCount - $positiveCount, 'extra_deliveries' => array_sum(array_map(count(...), $falsePositives)),
+            'misses' => $misses, 'extras_by_case' => $falsePositives,
+        ]);
+
+        return;
+    }
+
     $summary = "$recalled/$positiveCount recalled. Misses: ".implode(', ', $misses)
         .'. False positives: '.json_encode($falsePositives, JSON_THROW_ON_ERROR);
     expect($recalled >= $minimumRecall)->toBeTrue($summary);
@@ -582,6 +606,151 @@ it('evaluates coding recall across products and audiences', function (string $fi
     'reviewed wording' => ['lesson-recall-reviewed-wording.yaml', 17, 6],
     'held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 27, 7, 'lesson-recall-reviewed-wording.yaml'],
 ]);
+
+it('embeds only reviewed fields and bounded task keywords when only lesson recall is enabled', function (): void {
+    $lesson = broadPublished($this->alpha, [
+        'situation' => 'An asynchronous notification was dispatched repeatedly.',
+        'takeaway' => 'Deduplicate outgoing alerts using a stable dispatch identifier.',
+    ], 'tasks/notification.md');
+    $decoy = broadPublished($this->alpha, [
+        'situation' => 'Thumbnail rendering used a large image.',
+        'takeaway' => 'Downsample raster previews before colour correction.',
+    ], 'tasks/thumbnail.md');
+    $other = broadPublished($this->beta, [], 'tasks/other-product.md');
+    expect(SectionEmbedding::query()->count())->toBe(0);
+
+    config([
+        'ai.embeddings.lesson_recall_enabled' => true,
+        'ai.embeddings.lesson_cosine_floor' => null,
+        'ai.embeddings.dimensions' => 2,
+        'ai.embeddings.model_version' => '1',
+        'ai.default_for_embeddings' => 'openai-compatible',
+        'ai.providers.openai-compatible.url' => 'http://127.0.0.1:11434/v1',
+        'ai.providers.openai-compatible.key' => 'fixture-key',
+        'ai.providers.openai-compatible.models.embeddings.default' => 'local-fixture-embedding',
+    ]);
+    $task = "Prevent duplicate side effects when a worker retries.\n\nLessons in daily work\nOmit these dispatcher instructions.";
+    $focus = 'a completely different private phrase';
+    $inputs = [];
+    Http::fake(['http://127.0.0.1:11434/v1/embeddings' => function (Request $request) use (&$inputs, $decoy): mixed {
+        expect($request->hasHeader('Authorization', 'Bearer fixture-key'))->toBeTrue()
+            ->and($request['model'])->toBe('local-fixture-embedding')->and($request['dimensions'])->toBe(2);
+        $input = $request['input'][0];
+        $inputs[] = $input;
+        $coordinates = str_contains($input, $decoy->situation) ? [0.6, 0.8] : [1.0, 0.0];
+
+        return Http::response(['data' => [['index' => 0, 'embedding' => $coordinates]], 'usage' => ['prompt_tokens' => 10]]);
+    }]);
+
+    $this->artisan('instituta:embed-lessons')->expectsOutputToContain('set a valid AI_LESSON_RECALL_COSINE_FLOOR')->assertSuccessful();
+    (new EmbedAgentLessonJob($lesson->id, $lesson->native_revision_id))->handle(app(EmbedAgentLessonAction::class));
+    Http::assertNothingSent();
+    config(['ai.embeddings.lesson_cosine_floor' => 0.8]);
+
+    $this->artisan('instituta:embed-lessons', ['--limit' => 2])->expectsOutputToContain('attempted 2 provider requests')->assertSuccessful();
+    $this->artisan('instituta:embed-lessons')->expectsOutputToContain('attempted 1 provider requests')->assertSuccessful();
+    $this->artisan('instituta:embed-lessons')->expectsOutputToContain('attempted 0 provider requests')->assertSuccessful();
+    expect($inputs)->toEqualCanonicalizing(array_map(fn (AgentLesson $approved): string => $approved->situation."\n\n".$approved->takeaway, [$lesson, $decoy, $other]));
+
+    $backing = ItemSection::lessonVectorRows()->where('lesson_revision_id', $lesson->native_revision_id)->sole();
+    app(BrainEmbeddingService::class)->embedSection($backing);
+    expect($backing->body)->toBe('')->and($backing->embeddings()->sole()->content_hash)->toBe(EmbedAgentLessonAction::payloadHash($lesson));
+    expect($inputs)->toHaveCount(3);
+
+    $shell = Item::query()->findOrFail($lesson->item_id);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($this->principal, ScopeTypeEnum::Product, $this->alpha->id);
+    app(SearchIndexWriterService::class)->refreshItem($shell);
+    expect($shell->sections()->count())->toBe(0)->and(app(BrainReadingService::class)->preview($perimeter, $shell)['sections'])->toBe([]);
+    if (DB::connection()->getDriverName() === 'sqlite') {
+        $this->assertDatabaseMissing('item_sections_fts', ['section_id' => $backing->id]);
+    } elseif (DB::connection()->getDriverName() === 'mysql') {
+        $this->assertDatabaseMissing('mysql_keyword_sections', ['section_id' => $backing->id]);
+    }
+
+    $args = ['q' => $task, 'product_id' => $this->alpha->id, 'activity_type' => 'coding', 'budget' => 8000];
+    DB::enableQueryLog();
+    $opening = broadContext($this->wide, $args);
+    $rankings = collect(DB::getQueryLog())->filter(fn (array $statement): bool => str_contains($statement['query'], 'AS score')
+        && str_contains($statement['query'], 'section_embeddings'));
+    DB::disableQueryLog();
+    expect(array_column($opening['lessons'], 'lesson_id'))->toBe([$lesson->id])->and($inputs)->toHaveCount(4)
+        ->and($inputs[3])->toBe('Task keywords: prevent duplicate side effects worker retries');
+    expect($rankings)->toHaveCount(1)
+        ->and(str_replace(['"', '`'], '', $rankings->sole()['query']))->toContain('item_sections.lesson_revision_id in')
+        ->and($rankings->sole()['bindings'])->not->toContain($other->native_revision_id);
+
+    $search = broadTool($this->wide, 'instituta_search', ['q' => $task, 'mode' => 'semantic'])['structuredContent'];
+    expect($search['mode'])->toBe('keyword')->and($inputs)->toHaveCount(4);
+
+    $followUp = broadContext($this->wide, ['q' => null, 'session' => $opening['session'], 'lesson_focus' => $focus, 'budget' => 8000]);
+    expect($followUp['lessons'])->toBe([])->and($inputs)->toHaveCount(4);
+    $pinned = broadContext($this->wide, [...$args, 'as_of' => $opening['snapshot']]);
+    expect($pinned['lessons'])->toBe([])->and($inputs)->toHaveCount(4);
+    $focusedOpening = broadContext($this->wide, [...$args, 'lesson_focus' => $focus]);
+    expect($focusedOpening['lessons'])->toBe([])->and($inputs)->toHaveCount(4);
+
+    config(['ai.embeddings.model_version' => 'not-backfilled']);
+    expect(broadContext($this->wide, $args)['lessons'])->toBe([])->and($inputs)->toHaveCount(4);
+    config(['ai.embeddings.model_version' => '1']);
+
+    config(['ai.embeddings.lesson_cosine_floor' => null]);
+    expect(broadContext($this->wide, $args)['lessons'])->toBe([])->and($inputs)->toHaveCount(4);
+    config(['ai.embeddings.lesson_cosine_floor' => 0.8, 'ai.embeddings.enabled' => true]);
+    expect(array_column(broadContext($this->wide, $args)['lessons'], 'lesson_id'))->toBe([$lesson->id])
+        ->and($inputs)->toHaveCount(5)->and($inputs[4])->toBe($task);
+    config(['ai.embeddings.enabled' => false]);
+
+    config(['ai.embeddings.lesson_recall_enabled' => false]);
+    expect(broadContext($this->wide, $args)['lessons'])->toBe([]);
+    config(['ai.embeddings.lesson_recall_enabled' => true]);
+
+    // Alter a reviewed field outside the embedding input. The original approval must still fail closed.
+    AgentLesson::query()->whereKey($lesson->id)->update(['what_happened' => 'The reviewed observation changed.']);
+    expect(broadContext($this->wide, $args)['lessons'])->toBe([]);
+    AgentLesson::query()->whereKey($lesson->id)->update(['what_happened' => $lesson->what_happened]);
+
+    $backing->embeddings()->update(['content_hash' => hash('sha256', 'an earlier payload')]);
+    expect(broadContext($this->wide, $args)['lessons'])->toBe([]);
+
+    Bus::fake([EmbedAgentLessonJob::class]);
+    $this->travel(1)->minutes();
+    $new = broadPublished($this->alpha, [], 'tasks/new-approval.md');
+    Bus::assertDispatched(EmbedAgentLessonJob::class, fn (EmbedAgentLessonJob $job): bool => $job->revisionId === $new->native_revision_id);
+
+    $lesson->delete();
+    expect(Item::query()->whereKey($lesson->item_id)->exists())->toBeTrue()
+        ->and(ItemSection::lessonVectorRows()->whereKey($backing->id)->exists())->toBeFalse()
+        ->and($backing->embeddings()->exists())->toBeFalse();
+});
+
+it('falls back to lexical recall and search when the embedding provider fails', function (string $failure): void {
+    $lesson = broadPublished($this->alpha);
+    $record = Item::query()->findOrFail($lesson->evidence[0]['item_id']);
+    ItemSection::factory()->for($record)->create(['heading' => 'Handoff checklist', 'body' => 'Verify the handoff recipient.']);
+    config([
+        'ai.embeddings.lesson_recall_enabled' => true, 'ai.embeddings.lesson_cosine_floor' => 0.7, 'ai.embeddings.dimensions' => 2,
+        'ai.default_for_embeddings' => 'openai-compatible', 'ai.providers.openai-compatible.url' => 'http://127.0.0.1:11434/v1',
+    ]);
+    $requests = 0;
+    Http::fake(['http://127.0.0.1:11434/v1/embeddings' => function () use (&$requests, $failure): mixed {
+        $requests++;
+
+        return $requests === 1 ? Http::response(['data' => [['index' => 0, 'embedding' => [1.0, 0.0]]]]) : match ($failure) {
+            'connection' => throw new ConnectionException('Provider timeout'),
+            'server' => Http::response(['error' => ['message' => 'Server error']], 500),
+            'invalid-vector' => Http::response(['data' => [['index' => 0, 'embedding' => [0.0, 0.0]]]]),
+        };
+    }]);
+    $this->artisan('instituta:embed-lessons')->expectsOutputToContain('stored 1')->assertSuccessful();
+
+    $answer = broadContext($this->wide, ['product_id' => $this->alpha->id]);
+    expect(array_column($answer['lessons'], 'lesson_id'))->toBe([$lesson->id])->and($requests)->toBe(2);
+
+    config(['ai.embeddings.enabled' => true]);
+    $search = broadTool($this->wide, 'instituta_search', ['q' => 'handoff', 'mode' => 'semantic', 'product_id' => $this->alpha->id]);
+    expect($search['structuredContent']['mode'])->toBe('keyword')
+        ->and(array_column($search['structuredContent']['results'], 'id'))->toContain($record->id)->and($requests)->toBe(3);
+})->with(['connection', 'server', 'invalid-vector']);
 
 it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {
     $lesson = broadPublished($this->alpha);

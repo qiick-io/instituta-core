@@ -37,6 +37,7 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `review_decision_sets.confirmation` (encrypted) | The reviewer’s confirmed selection and lesson explanations while the queue processes the decisions. Only the set ID goes into the job payload. The reviewer's export includes the pending choices and explanations | Cleared when the worker finishes or finds the list stale. Deleted with the reviewer's account |
 | `review_decision_entries`: `kind`, `payload` (encrypted) | An admin change an agent prepared: the email address and roles of an invitation, the person and roles of a role change, or the permissions or retention values | Deleted when the set is confirmed or outdated, or usually within a minute after it expires (30 minutes). On MySQL and MariaDB, the sweep clears locked entries on a later run. An invitation is also deleted when the person with that address is erased. The export shows only the kind, because the details can name someone else |
 | `agent_lessons` | Situation, observed result, takeaway, outcome, activity, proposal and scope references, pinned task record IDs, reviewer, approval time and rationale, and expiry | Deleted on rejection, approved withdrawal, submitter or reviewer erasure, or erasure of the parent source or scope. Expiry ends recall eligibility |
+| `item_sections`, `section_embeddings` (lesson pilot) | When lesson recall embeddings are enabled and a valid floor is set, a vector of the reviewed situation and takeaway, their revision-bound hash and the model version. | Deleted with the lesson, its item or its reviewed revision, including during account erasure and restore quarantine. Expiry ends recall eligibility. |
 | `agent_lesson_draft_buckets` | Organisation and key IDs, remaining credits, and refill time | Deleted on issuer erasure, or with the key or organisation |
 | `agent_lesson_occurrences` | Lesson, the item ID of the task record cited with a draft, whether the text came from it, the day, the opaque context session if sent, and a keyed hash of the lesson and the key's issuer | Deleted with the lesson or the task record. The session reference is cleared when the session expires, the hash when the issuer is erased |
 | `agent_lesson_outcomes` | Lesson, the item ID of the task record, whether the mistake returned, the lesson caused a new one, helped, was applied or did not help, whether the lesson had been delivered, the day, the opaque context session, and the same kind of keyed hash | Deleted with the lesson or the task record. The session reference is cleared when the session expires, the hash when the issuer is erased |
@@ -70,7 +71,9 @@ Instituta stores no assistant conversation: each question is answered on its own
 
 **Usage totals.** Instituta counts brain calls to show whether the brain is used. The totals describe work, never people. In a very small organisation, or for a product with one person, a colleague may still guess whose work a number describes. A breakdown by client label must combine groups of fewer than three people before anyone sees it. No page or tool shows these totals yet.
 
-**Outbound destinations.** An AI provider receives questions and brain excerpts only when the
+### Outbound destinations
+
+The assistant provider receives questions and brain excerpts when the
 operator configures it for the instance (`AI_ASSISTANT_PROVIDER` with its URL or key) and turns the
 assistant on (Settings → AI → Models). Without a configured provider the assistant is off,
 whatever the switch says. There are no per-organisation keys. Each question goes to the provider alone, without earlier
@@ -81,6 +84,16 @@ Git credential to the allowlisted remote host. Incoming source webhooks present 
 Instituta checks against the stored verifier. The verifier is shared with the sender when the
 operator sets up that route. Git credentials, push verifiers and their ciphertext are excluded from
 personal-data exports.
+
+The embedding endpoint defaults to a local OpenAI-compatible server. Its data flows depend on two independent switches:
+
+| Switch | Text sent to the embedding endpoint |
+| --- | --- |
+| `AI_LESSON_RECALL_ENABLED=true` with a valid `AI_LESSON_RECALL_COSINE_FLOOR` | On approval and backfill, the reviewed **situation** and **takeaway**, joined with a blank line. On a live task opening without a focus, the `Task keywords:` prefix and up to 32 distinct lowercase letter-only words of 2–32 characters from `q`, in their original order, after stop-word filtering, privacy screening and stripping the standard dispatcher footer. The query requires a product with recall enabled and stored lesson vectors. |
+| `AI_EMBEDDINGS_ENABLED=true` | During section indexing, each document section's trimmed heading and body, joined with a blank line. Personal-data-consented items and lesson vector rows are excluded. When semantic section search prepares a query, the endpoint receives the original query text from the live search, context or similar-search call. If both switches are enabled, a context opening that already embeds this query can reuse the vector for lesson recall. |
+
+Drafts, lesson evidence, the reviewed observation, and `lesson_focus` stay local. The assistant has a separate switch. Both embedding switches default to off.
+
 When a person registers a phone, notifications go through the push service of the browser maker:
 Google (`fcm.googleapis.com`), Apple (`push.apple.com`), Mozilla (`push.services.mozilla.com`) or
 Microsoft (`notify.windows.com`). It sees a technical address, the time and size of a message and

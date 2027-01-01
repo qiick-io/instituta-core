@@ -11,5 +11,6 @@ final readonly class QueryEmbeddingData
     public function __construct(
         public string $modelId,
         public array $vector,
+        public bool $usesPgVector = false,
     ) {}
 }

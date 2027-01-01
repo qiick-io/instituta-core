@@ -86,6 +86,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
 
         // Existing databases use the compatible path until their index has been populated.
         $ranked = DB::table('item_sections')->useWritePdo()
+            ->whereNull('item_sections.lesson_revision_id')
             // Materialize eligible IDs once, so authorization runs per item instead of per section.
             ->joinSub((clone $allowedItems)->distinct(), 'allowed_items', 'allowed_items.id', '=', 'item_sections.item_id')
             ->join('items', 'items.id', '=', 'item_sections.item_id')
@@ -166,6 +167,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         }
 
         $rows = DB::table('item_sections')->useWritePdo()
+            ->whereNull('item_sections.lesson_revision_id')
             ->whereIn('item_sections.id', $sectionIds)
             ->join('items', 'items.id', '=', 'item_sections.item_id')
             ->select(['item_sections.id as section_id', 'item_sections.item_id', 'item_sections.token_estimate as tokens', 'items.title', 'item_sections.heading'])
@@ -485,6 +487,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         }
 
         $sections = DB::table('item_sections')->useWritePdo()
+            ->whereNull('item_sections.lesson_revision_id')
             ->join('items', 'items.id', '=', 'item_sections.item_id')
             ->whereIn('item_sections.id', $sectionIds)->select('item_sections.id');
         $matches = [];

@@ -10,11 +10,14 @@ use App\Models\EmbeddingVersion;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\SectionEmbedding;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Ai\Embeddings;
 use RuntimeException;
+use Throwable;
 
 /**
  * Embeds live sections per model and asks the database to rank only authorized vectors.
@@ -24,17 +27,9 @@ final class BrainEmbeddingService
     /** Resolve the provider model used for both generation and vector lookup. */
     public function activeModel(): EmbeddingVersion
     {
-        $providerModel = (string) config(
-            'ai.providers.'.config('ai.default_for_embeddings').'.models.embeddings.default',
-            config('ai.embeddings.model_name', 'local-embedding'),
-        );
-        $version = (string) config('ai.embeddings.model_version', '1');
         $dimensions = (int) config('ai.embeddings.dimensions', 8);
 
-        $model = EmbeddingVersion::query()->firstOrCreate(
-            ['name' => $providerModel, 'version' => $version],
-            ['dimensions' => $dimensions],
-        );
+        $model = EmbeddingVersion::query()->firstOrCreate($this->configuredModel(), ['dimensions' => $dimensions]);
 
         if ($model->dimensions !== $dimensions) {
             throw new RuntimeException('Increment the embedding model version when changing its dimensions.');
@@ -43,13 +38,26 @@ final class BrainEmbeddingService
         return $model;
     }
 
+    /** @return array{name: string, version: string} */
+    public function configuredModel(): array
+    {
+        return [
+            'name' => (string) config(
+                'ai.providers.'.config('ai.default_for_embeddings').'.models.embeddings.default',
+                config('ai.embeddings.model_name', 'local-embedding'),
+            ),
+            'version' => (string) config('ai.embeddings.model_version', '1'),
+        ];
+    }
+
     /**
      * Sends section text to the configured provider and stores its vector only if the
      * source text is still current when the response arrives.
      */
     public function embedSection(ItemSection $section): ItemSection
     {
-        if (! config('ai.embeddings.enabled') || ! $section->item()->useWritePdo()->whereNull('personal_data_consent_id')->exists()) {
+        if (! config('ai.embeddings.enabled') || $section->lesson_revision_id !== null
+            || ! $section->item()->useWritePdo()->whereNull('personal_data_consent_id')->exists()) {
             return $section;
         }
 
@@ -61,13 +69,13 @@ final class BrainEmbeddingService
             return $section;
         }
 
-        $vector = $this->generate($payload, $model);
+        $embedding = $this->generateVector($payload, $model);
 
-        if ($vector === null) {
+        if ($embedding === null) {
             throw new RuntimeException('The embedding provider returned an invalid vector.');
         }
 
-        return DB::transaction(function () use ($section, $hash, $model, $vector): ItemSection {
+        return DB::transaction(function () use ($section, $hash, $model, $embedding): ItemSection {
             $current = ItemSection::query()->lockForUpdate()->find($section->id);
 
             if ($current === null || $current->embedding_input_hash !== $hash) {
@@ -76,7 +84,7 @@ final class BrainEmbeddingService
 
             $current->embeddings()->updateOrCreate(
                 ['embedding_model_id' => $model->id],
-                ['vector' => $vector, 'content_hash' => $hash, 'embedded_at' => now()],
+                ['vector' => $embedding['vector'], 'content_hash' => $hash, 'embedded_at' => now()],
             );
 
             return $current;
@@ -102,12 +110,20 @@ final class BrainEmbeddingService
     }
 
     /** The provider call can run before a search opens its consistent read transaction. */
-    public function embedQuery(string $query, ?int $timeoutSeconds = null): ?QueryEmbeddingData
+    public function embedQuery(#[\SensitiveParameter] string $query, ?int $timeoutSeconds = null): ?QueryEmbeddingData
     {
         $model = $this->activeModel();
-        $vector = $this->generate($query, $model, $timeoutSeconds);
+        try {
+            $embedding = $this->generateVector($query, $model, $timeoutSeconds);
+        } catch (Throwable $exception) {
+            // Provider errors can contain submitted text. A keyword read remains available.
+            Log::warning('brain.query_embedding_failed', ['exception_type' => $exception::class]);
 
-        return $vector === null ? null : new QueryEmbeddingData($model->id, $vector);
+            return null;
+        }
+
+        return $embedding === null ? null : new QueryEmbeddingData($model->id, $embedding['vector'],
+            DB::connection()->getDriverName() === 'pgsql' && Schema::getColumnType('section_embeddings', 'vector') === 'vector');
     }
 
     /**
@@ -128,15 +144,10 @@ final class BrainEmbeddingService
             $items->whereIn('id', $allowedItemIds);
         }
 
-        $score = $this->scoreExpression();
-        $ranked = SectionEmbedding::query()->useWritePdo()
-            ->join('item_sections', 'item_sections.id', '=', 'section_embeddings.item_section_id')
+        $ranked = $this->rankingQuery($embedding)->whereNull('item_sections.lesson_revision_id')
             ->whereIn('item_sections.item_id', $items)
-            ->where('section_embeddings.embedding_model_id', $embedding->modelId)
             ->whereColumn('section_embeddings.content_hash', 'item_sections.embedding_input_hash')
-            ->select(['item_sections.id as section_id', 'item_sections.item_id', 'item_sections.anchor', 'item_sections.heading'])
-            ->selectRaw($score, [json_encode($embedding->vector, JSON_THROW_ON_ERROR)])
-            ->orderByDesc('score')->orderBy('item_sections.id')
+            ->addSelect(['item_sections.id as section_id', 'item_sections.item_id', 'item_sections.anchor', 'item_sections.heading'])
             ->limit(max(1, min(50, $limit)))->toBase()->get();
 
         $results = [];
@@ -152,6 +163,44 @@ final class BrainEmbeddingService
         }
 
         return $results;
+    }
+
+    /**
+     * Score only the already-permitted revisions and match the vector to the reviewed payload.
+     *
+     * @param  array<string, string>  $hashesByRevision
+     * @return array<string, float>
+     */
+    public function lessonScores(QueryEmbeddingData $embedding, array $hashesByRevision, float $floor): array
+    {
+        if ($hashesByRevision === []) {
+            return [];
+        }
+
+        $ranked = $this->rankingQuery($embedding)
+            ->whereIn('item_sections.lesson_revision_id', array_keys($hashesByRevision))
+            ->whereIn('section_embeddings.content_hash', array_values($hashesByRevision))
+            ->addSelect(['item_sections.lesson_revision_id', 'section_embeddings.content_hash'])
+            ->limit(count($hashesByRevision))->toBase()->get();
+
+        $scores = [];
+        foreach ($ranked as $match) {
+            if ($match->content_hash === $hashesByRevision[$match->lesson_revision_id] && (float) $match->score >= $floor) {
+                $scores[$match->lesson_revision_id] = (float) $match->score;
+            }
+        }
+
+        return $scores;
+    }
+
+    /** @return Builder<SectionEmbedding> */
+    private function rankingQuery(QueryEmbeddingData $embedding): Builder
+    {
+        return SectionEmbedding::query()->useWritePdo()
+            ->join('item_sections', 'item_sections.id', '=', 'section_embeddings.item_section_id')
+            ->where('section_embeddings.embedding_model_id', $embedding->modelId)
+            ->selectRaw($this->scoreExpression($embedding->usesPgVector), [json_encode($embedding->vector, JSON_THROW_ON_ERROR)])
+            ->orderByDesc('score')->orderBy('item_sections.id');
     }
 
     /**
@@ -175,8 +224,8 @@ final class BrainEmbeddingService
             ->get();
     }
 
-    /** @return list<float>|null */
-    private function generate(string $text, EmbeddingVersion $model, ?int $timeoutSeconds = null): ?array
+    /** @return array{vector: list<float>, input_tokens: int}|null */
+    public function generateVector(#[\SensitiveParameter] string $text, EmbeddingVersion $model, ?int $timeoutSeconds = null): ?array
     {
         $pending = Embeddings::for([$text])->dimensions($model->dimensions);
 
@@ -192,7 +241,7 @@ final class BrainEmbeddingService
             return null;
         }
 
-        return $vector;
+        return ['vector' => $vector, 'input_tokens' => $response->usage->inputTokens];
     }
 
     /**
@@ -201,10 +250,10 @@ final class BrainEmbeddingService
      *
      * @return literal-string
      */
-    private function scoreExpression(): string
+    private function scoreExpression(bool $usesPgVector): string
     {
         return match (DB::connection()->getDriverName()) {
-            'pgsql' => Schema::getColumnType('section_embeddings', 'vector') === 'vector'
+            'pgsql' => $usesPgVector
                 ? '1 - (section_embeddings.vector <=> CAST(? AS vector)) AS score'
                 : <<<'SQL'
                     (SELECT SUM(stored.coordinate::double precision * needle.coordinate::double precision)
