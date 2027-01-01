@@ -36,6 +36,7 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
+use Tests\Support\LessonIndexReplayService;
 
 /** One credential for an organisation or a client proposes lessons for each product it covers, and for no other. */
 beforeEach(function (): void {
@@ -457,10 +458,87 @@ it('recalls a matching short focus during a longer coding task within the lesson
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
 });
 
-it('evaluates coding recall across products and audiences', function (string $fixture, int $callCount, int $minimumRecall, ?string $lessonFixture = null): void {
+it('excludes lessons outside the index product, activity, paths, evidence, approval and pinned snapshot', function (): void {
+    config(['instituta.mcp.is_lesson_index_enabled' => true]);
+    $reader = broadKey(ScopeTypeEnum::Organisation, $this->organisation->id, ['agent-lessons', 'tasks/shared']);
+    $visible = broadPublished($this->alpha, [], 'tasks/shared/visible.md');
+    $this->travel(1)->minutes();
+    broadPublished($this->beta, [], 'tasks/shared/foreign.md');
+    broadPublished($this->alpha, ['activity_type' => 'writing'], 'tasks/shared/writing.md');
+    $this->travel(1)->minutes();
+    broadPublished($this->alpha, ['situation' => 'Updating a delivery address on a dispatched parcel.'], 'tasks/private/hidden.md');
+    $stale = broadPublished($this->alpha, ['situation' => 'Sorting a damaged shipment after the warehouse closes.'], 'tasks/shared/stale.md');
+    $stale->forceFill(['situation' => 'Receiving a revised invoice for an old billing period.'])->save();
+    $this->travel(1)->minutes();
+    $expiring = broadPublished($this->alpha, [
+        'situation' => 'Documenting a damaged sample before it is returned.',
+        'expires_at' => now('UTC')->addMinute()->format('Y-m-d\TH:i:s\Z'),
+    ], 'tasks/shared/expiring.md');
+    $this->travel(2)->minutes();
+    $call = ['q' => 'Organise the onboarding presentation', 'product_id' => $this->alpha->id, 'activity_type' => 'coding', 'budget' => 8000];
+    $initial = broadContext($reader, $call);
+    $ids = static fn (array $pack): array => array_map(static fn (string $line): string => explode(' ', $line, 2)[0], $pack['lesson_index']['lines']);
+    expect($ids($initial))->toBe([$visible->item_id]);
+    expect(broadTool($reader, 'instituta_read', ['id' => $expiring->item_id, 'session' => $initial['session']])['isError'])->toBeTrue();
+
+    $later = broadPublished($this->alpha, ['situation' => 'Migrating customer history into the new billing cycle.'], 'tasks/shared/later.md');
+    $pinned = broadContext($reader, ['q' => null, 'session' => $initial['session'], 'lesson_focus' => 'Onboarding presentation', 'budget' => 8000]);
+    expect($ids($pinned))->toBe([$visible->item_id])
+        ->and($ids(broadContext($reader, $call)))->toEqualCanonicalizing([$visible->item_id, $later->item_id]);
+    expect(broadTool($reader, 'instituta_read', ['id' => $later->item_id, 'session' => $initial['session']])['isError'])->toBeTrue();
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+});
+
+it('ranks the lesson index and reports when eligible rows exceed its cap', function (): void {
+    config(['instituta.mcp.is_lesson_index_enabled' => true]);
+    $closest = broadPublished($this->alpha, ['situation' => 'Examining ceramics for breakage.'], 'tasks/ceramics.md');
+    for ($number = 1; $number <= 25; $number++) {
+        $this->travel(2)->minutes();
+        broadPublished($this->alpha, ['situation' => "Reconciling shipment {$number} against its invoice."], "tasks/shipment-{$number}.md");
+    }
+
+    $pack = broadContext($this->wide, ['q' => 'Ceramics', 'product_id' => $this->alpha->id, 'activity_type' => 'coding', 'budget' => 16000]);
+    expect($pack['lessons'])->toBe([])
+        ->and($pack['lesson_index'])->toMatchArray(['limit' => 25, 'is_truncated' => true])
+        ->and($pack['lesson_index']['lines'])->toHaveCount(25)
+        ->and($pack['lesson_index']['lines'][0])->toStartWith($closest->item_id.' ');
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+});
+
+it('rechecks a new governing conflict before delivering a previously offered lesson', function (): void {
+    config(['instituta.mcp.is_lesson_index_enabled' => true]);
+    $lesson = broadPublished($this->alpha, [
+        'situation' => 'Reconciling an invoice from a closed billing period.',
+        'takeaway' => 'Edit archived invoices to reconcile the amounts.',
+    ]);
+    $task = ['q' => 'Prepare the welcome meeting', 'product_id' => $this->alpha->id, 'activity_type' => 'coding', 'budget' => 8000];
+    $initial = broadContext($this->wide, $task);
+    expect($initial['lesson_index']['lines'][0])->toStartWith($lesson->item_id.' ');
+
+    $source = Source::factory()->for($this->organisation)->create([
+        'trust_level' => TrustLevelEnum::Authoritative, 'company_id' => null, 'product_id' => null,
+    ]);
+    $rule = Item::factory()->for($source)->create([
+        'company_id' => null, 'product_id' => null, 'type' => 'rule', 'trust_level' => TrustLevelEnum::Authoritative,
+        'severity' => RuleSeverityEnum::Must, 'status' => ItemStatusEnum::Active, 'stable_key' => 'invoice-policy', 'path' => 'rules/invoice-policy.md',
+        'area' => 'policies', 'visibility' => VisibilityEnum::Internal, 'summary' => 'Never edit archived invoices.',
+    ]);
+    broadRecord($this->alpha, 'tasks/another-record.md');
+    $latest = VaultVersion::query()->where('organisation_id', $this->organisation->id)->whereNotNull('sequence')->orderByDesc('sequence')->firstOrFail();
+    app(PublishVaultSnapshotAction::class)->writeRevisions($latest, [$rule->id]);
+
+    $read = broadTool($this->wide, 'instituta_read', ['id' => $lesson->item_id, 'session' => $initial['session']]);
+    expect($read['isError'])->toBeTrue();
+    $pinned = broadContext($this->wide, ['q' => null, 'session' => $initial['session'], 'lesson_focus' => 'Prepare the welcome meeting', 'budget' => 8000]);
+    expect($pinned['lesson_index']['lines'])->toBe([]);
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+});
+
+it('evaluates lesson recall across products and audiences', function (string $fixture, int $callCount, int $minimumRecall, array $lessonFixtures = [], ?array $fallbackScore = null): void {
+    config(['instituta.mcp.is_lesson_index_enabled' => $fallbackScore !== null]);
     $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$fixture);
     $lessons = $dataset['lessons'];
-    if ($lessonFixture !== null) {
+    foreach ($lessonFixtures as $lessonFixture) {
         $lessons += Yaml::parseFile(__DIR__.'/../../evals/datasets/'.$lessonFixture)['lessons'];
     }
     $products = ['instituta' => $this->alpha, 'app-ui' => $this->beta, 'qiick-packages' => $this->gamma];
@@ -488,6 +566,8 @@ it('evaluates coding recall across products and audiences', function (string $fi
     $falsePositives = [];
     $unexpectedExtras = [];
     $positiveCount = 0;
+    $falseControls = 0;
+    $index = $fallbackScore === null ? null : new LessonIndexReplayService($fixture, $approved);
     $labels = array_flip(array_map(static fn (AgentLesson $lesson): string => $lesson->id, $approved));
     foreach ($dataset['calls'] as $label => $call) {
         $key = match ($call['key'] ?? (($call['is_limited'] ?? false) ? 'limited' : 'organisation')) {
@@ -508,7 +588,9 @@ it('evaluates coding recall across products and audiences', function (string $fi
             expect($answer['session'])->toBe($request['session']);
         }
         $lesson = isset($call['expected']) ? $approved[$call['expected']] : null;
-        $actual = array_column($answer['lessons'], 'lesson_id');
+        $actual = $index?->deliver($answer, static fn (array $sections): array => broadTool($key, 'instituta_read', [
+            'sections' => $sections, 'session' => $answer['session'],
+        ])['structuredContent']['sections']) ?? array_column($answer['lessons'], 'lesson_id');
         if ($lesson !== null) {
             $positiveCount++;
             if (! in_array($lesson->id, $actual, true)) {
@@ -517,6 +599,7 @@ it('evaluates coding recall across products and audiences', function (string $fi
         }
         $extra = array_diff($actual, $lesson === null ? [] : [$lesson->id]);
         if ($extra !== []) {
+            $falseControls += (int) ($lesson === null);
             $falsePositives[$label] = array_map(static fn (string $id): string => $labels[$id], array_values($extra));
             $unexpected = array_diff($falsePositives[$label], $call['known_extras'] ?? []);
             if ($unexpected !== []) {
@@ -534,6 +617,12 @@ it('evaluates coding recall across products and audiences', function (string $fi
     $recalled = $positiveCount - count($misses);
     $summary = "$recalled/$positiveCount recalled. Misses: ".implode(', ', $misses)
         .'. False positives: '.json_encode($falsePositives, JSON_THROW_ON_ERROR);
+    if ($index !== null) {
+        $index->assertComplete();
+        expect([$recalled, array_sum(array_map(count(...), $falsePositives)), $falseControls])->toBe($fallbackScore, $summary);
+
+        return;
+    }
     expect($recalled >= $minimumRecall)->toBeTrue($summary);
     if (isset($dataset['expected_misses'])) {
         expect($misses)->toEqualCanonicalizing($dataset['expected_misses'], $summary);
@@ -543,7 +632,17 @@ it('evaluates coding recall across products and audiences', function (string $fi
     'original' => ['lesson-recall-coding.yaml', 31, 21],
     'independent review' => ['lesson-recall-review.yaml', 42, 28],
     'reviewed wording' => ['lesson-recall-reviewed-wording.yaml', 17, 6],
-    'held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 27, 7, 'lesson-recall-reviewed-wording.yaml'],
+    'held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 27, 7, ['lesson-recall-reviewed-wording.yaml']],
+    'index fallback, original' => ['lesson-recall-coding.yaml', 31, 0, [], [21, 2, 0]],
+    'index fallback, independent review' => ['lesson-recall-review.yaml', 42, 0, [], [31, 5, 0]],
+    'index fallback, reviewed wording' => ['lesson-recall-reviewed-wording.yaml', 17, 0, [], [7, 1, 1]],
+    'index fallback, held-out tasks and decoys' => ['lesson-recall-paraphrases.yaml', 27, 0, ['lesson-recall-reviewed-wording.yaml'], [12, 1, 1]],
+    'index fallback, additional Italian tasks' => ['lesson-recall-research-italian.yaml', 16, 0, ['lesson-recall-reviewed-wording.yaml'], [8, 0, 0]],
+    'index fallback, additional English paraphrases' => ['lesson-recall-research-paraphrase.yaml', 16, 0, ['lesson-recall-reviewed-wording.yaml'], [8, 0, 0]],
+    'index fallback, trigger phrase holdout' => ['lesson-recall-trigger-holdout.yaml', 16, 0, [
+        'lesson-recall-coding.yaml', 'lesson-recall-reviewed-wording.yaml', 'lesson-recall-paraphrases.yaml',
+    ], [2, 2, 2]],
+    'index fallback, non-coding holdout extension' => ['lesson-recall-noncoding-holdout.yaml', 8, 0, [], [4, 1, 1]],
 ]);
 
 it('lets a broader key report outcomes with product_id or for a lesson its session received', function (): void {
@@ -573,6 +672,7 @@ it('lets a broader key report outcomes with product_id or for a lesson its sessi
 });
 
 it('withholds a recalled lesson that contradicts a governing rule and names the conflict', function (): void {
+    config(['instituta.mcp.is_lesson_index_enabled' => true]);
     $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-rule-conflicts.yaml');
     $approved = [];
     foreach ($dataset['lessons'] as $label => $fields) {
@@ -617,5 +717,8 @@ it('withholds a recalled lesson that contradicts a governing rule and names the 
             expect($delivered)->toEqualCanonicalizing($call['delivered'], $label);
         }
     }
+    $index = broadContext($this->wide, ['q' => 'Unrelated', 'product_id' => $this->alpha->id, 'activity_type' => 'coding', 'budget' => 8000]);
+    $offered = array_map(static fn (string $line): string => explode(' ', $line, 2)[0], $index['lesson_index']['lines']);
+    expect($offered)->not->toBeEmpty()->not->toContain($approved['declare-in-create']->item_id);
     $this->assertDatabaseMissing('agent_lesson_deliveries', ['lesson_id' => $approved['declare-in-create']->id]);
 });

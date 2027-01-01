@@ -16,6 +16,7 @@ return [
     'mcp' => [
         'api_key_max_lifetime_days' => (int) env('INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS', 365),
         'enabled' => true,
+        'is_lesson_index_enabled' => (bool) env('INSTITUTA_LESSON_INDEX_ENABLED', false),
         'rate_limit_per_minute' => (int) env('INSTITUTA_MCP_RATE_LIMIT', 60),
     ],
 

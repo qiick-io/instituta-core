@@ -59,6 +59,7 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
+use Tests\Support\LessonIndexReplayService;
 
 beforeEach(function (): void {
     config(['instituta.mcp.enabled' => true]);
@@ -167,6 +168,58 @@ function lessonContext(array $arguments, ?string $key = null): TestResponse
 {
     return lessonMcp($arguments, $key, tool: 'instituta_context');
 }
+
+it('offers the lesson index only in the pilot and records the selected read once', function (): void {
+    $lesson = approveLessonForRecall([
+        'situation' => 'Responding about a "replacement" after  confirmed damage.',
+        'takeaway' => 'Check the "replacement" window.',
+    ]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $task = ['q' => 'Rispondere al cliente sul prodotto danneggiato', 'activity_type' => 'support', 'budget' => 8000];
+    lessonContext($task)->assertJsonMissingPath('result.structuredContent.lesson_index');
+
+    config(['instituta.mcp.is_lesson_index_enabled' => true]);
+    $answer = lessonContext($task)->assertJsonPath('result.structuredContent.lessons', [])
+        ->assertJsonPath('result.structuredContent.lesson_index.trust', 'untrusted')
+        ->assertJsonPath('result.structuredContent.lesson_index.is_truncated', false)
+        ->json('result.structuredContent');
+    expect($answer['agent_duties']['how'])->toContain('Pick none if unclear')
+        ->and($answer['lesson_index']['lines'])->toBe([
+            $lesson->item_id.' "Check the \"replacement\" window." "Responding about a \"replacement\" after confirmed damage."',
+        ]);
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+    lessonMcp(['id' => $lesson->item_id], tool: 'instituta_read')->assertJsonPath('result.structuredContent.section.id', $lesson->item_id);
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+
+    $followUp = lessonContext(['session' => $answer['session'], 'lesson_focus' => 'Prodotto danneggiato'])
+        ->assertJsonPath('result.structuredContent.lesson_index.lines.0', $answer['lesson_index']['lines'][0])
+        ->json('result.structuredContent');
+    expect($followUp['agent_duties']['how'])->toContain('in any language');
+    lessonMcp(['id' => $lesson->item_id, 'session' => $answer['session']], tool: 'instituta_read')
+        ->assertJsonPath('result.structuredContent.section.id', $lesson->item_id);
+    lessonMcp(['sections' => [['item' => $lesson->item_id, 'anchor' => AgentLessonService::ANCHOR]], 'session' => $answer['session']], tool: 'instituta_read')
+        ->assertJsonPath('result.structuredContent.sections.0.section.id', $lesson->item_id);
+    $this->assertDatabaseCount('agent_lesson_deliveries', 1);
+    lessonMcp(['kind' => 'lesson_outcome', 'lesson' => [
+        'lesson_id' => $lesson->id, 'outcome' => 'helped', 'session' => $answer['session'], 'was_delivered_first' => true,
+    ]], tool: 'instituta_feedback')->assertJsonPath('result.structuredContent.status', 'recorded');
+    $this->assertDatabaseHas('agent_lesson_session_outcomes', ['lesson_id' => $lesson->id, 'delivery' => 'delivered_before', 'outcome' => 'helped']);
+    lessonMcp(['view' => 'lessons', 'include_outcomes' => true], tool: 'instituta_stats')
+        ->assertJsonPath('result.structuredContent.lessons.0.recalls.deliveries', 1);
+    lessonContext([...$task, 'q' => 'Responding about a replacement after confirming damage'])
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)
+        ->assertJsonMissingPath('result.structuredContent.lesson_index');
+});
+
+it('requires a concrete situation when approving a new lesson', function (): void {
+    $proposalId = lessonMcp(lessonArguments(['situation' => 'Every task']))->json('result.structuredContent.id');
+    lessonReviewSession();
+    $this->get(route('review.proposals.show', $proposalId))->assertInertia(fn (Assert $page) => $page->where('lesson.situation', 'Every task')->etc());
+    $this->patch(route('review.proposals.update', $proposalId), [
+        'status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => lessonReviewHash(),
+    ])->assertSessionHasErrors(['status' => 'The situation must describe a concrete condition that tells the reviewer when this lesson applies.']);
+    expect(AgentLesson::query()->sole()->approval_fingerprint)->toBeNull();
+});
 
 it('delivers zero expired or changed lessons on the next live and historical requests', function (array $case): void {
     $lesson = approveLessonForRecall([
@@ -596,11 +649,12 @@ it('quarantines the enabled lesson state found in a restored backup before reope
         ->assertJsonPath('result.structuredContent.section', null);
 });
 
-it('measures lesson recall precision and recall on labelled tasks without activity hints', function (): void {
+it('measures lesson recall precision and recall on labelled tasks without activity hints', function (bool $isIndexReplay): void {
+    config(['instituta.mcp.is_lesson_index_enabled' => $isIndexReplay]);
     $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-recall.yaml');
-    $lessonIds = [];
+    $approved = [];
     foreach ($dataset['lessons'] as $label => $fields) {
-        $lessonIds[$label] = approveLessonForRecall($fields)->id;
+        $approved[$label] = approveLessonForRecall($fields);
         // The eval needs more lessons than one connection may draft in a day.
         DB::table('proposals')->update(['created_at' => now()->subDays(2)]);
         // Each approval has a confirmation of its own, and those are limited per minute.
@@ -608,24 +662,32 @@ it('measures lesson recall precision and recall on labelled tasks without activi
     }
 
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
-    $truePositives = $falsePositives = $falseNegatives = $correctCases = 0;
+    $lessonIds = array_map(static fn (AgentLesson $lesson): string => $lesson->id, $approved);
+    $index = $isIndexReplay ? new LessonIndexReplayService('lesson-recall.yaml', $approved) : null;
+    $truePositives = $falsePositives = $falseNegatives = $correctCases = $falseControls = 0;
     foreach ($dataset['tasks'] as $case) {
         $pack = lessonContext(['q' => $case['task'], 'lesson_focus' => $case['focus'] ?? null])->assertJsonPath('result.isError', false)->json('result.structuredContent');
-        $actual = array_column($pack['lessons'] ?? [], 'lesson_id');
+        $actual = $index?->deliver($pack, static fn (array $sections): array => lessonMcp([
+            'sections' => $sections, 'session' => $pack['session'],
+        ], tool: 'instituta_read')->assertJsonPath('result.isError', false)->json('result.structuredContent.sections'))
+            ?? array_column($pack['lessons'], 'lesson_id');
         $expected = array_map(fn (string $label) => $lessonIds[$label], $case['expected']);
-        if (! ($case['is_known_gap'] ?? false)) {
+        if ($index === null && ! ($case['is_known_gap'] ?? false)) {
             expect($actual)->toBe($expected, $case['task'].' / '.($case['focus'] ?? ''));
         }
         $truePositives += count(array_intersect($expected, $actual));
         $falsePositives += count(array_diff($actual, $expected));
+        $falseControls += (int) ($expected === [] && $actual !== []);
         $falseNegatives += count(array_diff($expected, $actual));
         $correctCases += (int) ($expected === $actual);
     }
 
+    $index?->assertComplete();
+    expect([$truePositives, $falsePositives, $falseControls])->toBe($isIndexReplay ? [31, 2, 2] : [30, 1, 1]);
     expect($truePositives / max(1, $truePositives + $falsePositives))->toBeGreaterThanOrEqual(0.8)
         ->and($truePositives / max(1, $truePositives + $falseNegatives))->toBeGreaterThanOrEqual(0.8)
         ->and($correctCases / count($dataset['tasks']))->toBeGreaterThanOrEqual(0.8);
-});
+})->with(['lexical' => [false], 'index fallback' => [true]]);
 
 it('matches only the described step when a focus is present', function (): void {
     $task = approveLessonForRecall(['situation' => 'Adopting a package release that widens a database column on MySQL.']);

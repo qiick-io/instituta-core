@@ -329,6 +329,9 @@ final readonly class AgentLessonService
             || $data->whatHappened !== $lesson->what_happened || $data->takeaway !== $lesson->takeaway) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The stored lesson is no longer valid.');
         }
+        if ($lesson->approved_at === null && ! AgentLessonData::hasConcreteSituation($data->situation)) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The situation must describe a concrete condition that tells the reviewer when this lesson applies.');
+        }
         $data->assertLiveExpiry();
         $this->screen($data);
 
@@ -358,6 +361,24 @@ final readonly class AgentLessonService
         return $this->matchesApproval($lesson, $policies)
             && Principal::query()->useWritePdo()->active()->whereKey($lesson->approved_by_principal_id)
                 ->where('type', Principal::HUMAN_TYPE)->whereHas('user', fn ($query) => $query->where('is_active', true))->exists();
+    }
+
+    /**
+     * Verify the same approval seals in a batch for metadata recall. Lessons with the same
+     * policy dependencies share a query, and every approver must still be active.
+     *
+     * @param  Collection<int, AgentLesson>  $lessons
+     * @param  array<string, string|null>  $coveringRules
+     * @return Collection<int, AgentLesson>
+     */
+    public function withLiveApprovals(Collection $lessons, array $coveringRules): Collection
+    {
+        $active = Principal::query()->useWritePdo()->active()->whereKey($lessons->pluck('approved_by_principal_id')->filter()->unique()->values()->all())
+            ->where('type', Principal::HUMAN_TYPE)->whereHas('user', fn ($query) => $query->where('is_active', true))->pluck('id')->flip();
+        $lessons = $lessons->filter(static fn (AgentLesson $lesson): bool => $lesson->approved_by_principal_id !== null && $active->has($lesson->approved_by_principal_id));
+        $policies = $this->batchedPolicyFingerprints($lessons, $coveringRules);
+
+        return $lessons->filter(fn (AgentLesson $lesson): bool => $this->matchesApproval($lesson, $policies[$lesson->id] ?? []));
     }
 
     /** @param list<string> $policies */
@@ -496,11 +517,21 @@ final readonly class AgentLessonService
      */
     public function reviewPolicies(Collection $lessons): array
     {
+        return array_map(static fn (array $policies): string => $policies[0], $this->batchedPolicyFingerprints($lessons, []));
+    }
+
+    /**
+     * @param  Collection<int, AgentLesson>  $lessons
+     * @param  array<string, string|null>  $coveringRules
+     * @return array<string, non-empty-list<string>>
+     */
+    private function batchedPolicyFingerprints(Collection $lessons, array $coveringRules): array
+    {
         if ($lessons->count() <= 1) {
             $lesson = $lessons->first();
-            $fingerprint = $lesson === null ? null : ($this->policyFingerprints($lesson)[0] ?? null);
+            $fingerprints = $lesson === null ? [] : $this->policyFingerprints($lesson, $coveringRules[$lesson->id] ?? null);
 
-            return $lesson === null || $fingerprint === null ? [] : [$lesson->id => $fingerprint];
+            return $lesson === null || $fingerprints === [] ? [] : [$lesson->id => $fingerprints];
         }
 
         $fingerprints = [];
@@ -517,9 +548,10 @@ final readonly class AgentLessonService
                 $ids = $evidence->intersectByKeys($policyIds)->keys()->sort()->values()->all();
                 $areas = $evidence->pluck('area')->filter()->unique()->sort()->values()->all();
                 $keys = $evidence->pluck('resolution_key')->filter()->unique()->sort()->values()->all();
-                $selector = serialize([$lesson->product_id, $ids, $areas, $keys]);
-                $signed[$selector] ??= $this->signRelatedPolicies($lesson, $ids, $areas, $keys)[0] ?? null;
-                if ($signed[$selector] !== null) {
+                $coveringRule = $coveringRules[$lesson->id] ?? null;
+                $selector = serialize([$lesson->product_id, $ids, $areas, $keys, $coveringRule]);
+                $signed[$selector] ??= $this->signRelatedPolicies($lesson, $ids, $areas, $keys, $coveringRule);
+                if ($signed[$selector] !== []) {
                     $fingerprints[$lesson->id] = $signed[$selector];
                 }
             }

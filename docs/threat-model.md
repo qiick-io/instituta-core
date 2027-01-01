@@ -32,6 +32,12 @@ Clients should send a short description of an error in `lesson_focus` and omit r
 
 Restore backups while traffic and workers are isolated. Quarantine drops restored lesson payloads and disables capture and recall, since the backup could predate a withdrawal or erasure. Follow the [restore runbook](runbooks/backup.md#restore).
 
+### Lesson index fallback pilot
+
+A universal title or vague applicability condition can crowd a capped index and induce unrelated reads. A persuasive title or condition can also try to direct the selecting agent. Review the first line of the takeaway alongside the situation and require a concrete condition at approval. Lines contain bounded, escaped, quoted text and remain untrusted. Select only UUIDs offered by the index and only when their condition fits the task. Selection requires only an exact read of the chosen IDs. A lesson stays evidence below governing rules.
+
+Monitor unexpected deliveries and false controls in the frozen replay, and check index delivery volume and `not_helped` outcomes during the pilot. Review broad titles that repeatedly draw irrelevant reads. Disable the pilot with `INSTITUTA_LESSON_INDEX_ENABLED=false`.
+
 ### Lesson drafts from signals
 
 A correction, ticket, test output or review comment can contain hostile or private text, and the agent that reads it writes the draft. A signal proves nothing about the lesson. It only selects a switch and labels the draft for the reviewer. Signal drafts use the same screening, forced review and four-eyes rules as other lessons in every publishing mode.

@@ -1,0 +1,54 @@
+# Fresh task prompts were frozen before any lesson was opened.
+# Gold labels were added before scoring against the three shared fixture corpora.
+lessons: {}
+calls:
+    h01:
+        product: instituta
+        task: 'Metti a posto il deploy: un vecchio worker legge ancora i job mentre gira la versione nuova.'
+    h02:
+        product: instituta
+        task: 'Reviewer says the same web hook can make the customer action happen twice. Reproduce that with a focused test and fix it.'
+    h03:
+        product: instituta
+        task: 'Dopo il rebase la pipeline è rossa solo sul DB. Controlla se stiamo usando per sbaglio quello della cartella principale.'
+        expected: migration-target
+    h04:
+        product: instituta
+        task: 'Write the handover for the teammate who will need to roll back the Friday release.'
+    h05:
+        product: instituta
+        task: "Voglio aprire la PR per questa patch, senza chiuderla, e tenere d'occhio i controlli finché sono verdi."
+        expected: ci-polling
+    h06:
+        product: instituta
+        task: 'The filter works until I go back from the detail view. Make the browser remember the selection.'
+    h07:
+        product: instituta
+        task: "Ci sono due fatture con lo stesso numero ma di aziende diverse. Il connettore deve distinguerle durante l'import."
+    h08:
+        product: instituta
+        task: 'Before touching the sign-in flow, exercise the callback when a previously linked account signs in again.'
+    h09:
+        product: instituta
+        task: 'Riduci lo spazio tra il titolo e le immagini nella scheda della presentazione.'
+    h10:
+        product: instituta
+        task: "Please draft a short announcement for the customer about next week's change in support hours."
+    h11:
+        product: instituta
+        task: 'Il bottone del menu si può usare con il mouse ma con la tastiera non si riesce ad aprire.'
+    h12:
+        product: instituta
+        task: 'Find out why rotating the logs on Tuesday made the container fill its disk again on Wednesday.'
+    h13:
+        product: instituta
+        task: 'I test passano sul portatile ma in CI dipendono da quale caso viene eseguito per primo.'
+    h14:
+        product: instituta
+        task: 'We received two reports of the same mistake from separate tasks. Work out how the existing record should be updated.'
+    h15:
+        product: instituta
+        task: 'Traduci in italiano questi tre nomi dei piani senza cambiare i codici usati dalla fatturazione.'
+    h16:
+        product: instituta
+        task: 'The report takes ten seconds with a hundred workspaces. Check for queries issued once per row before making changes.'

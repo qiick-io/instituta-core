@@ -122,9 +122,10 @@ final readonly class AgentLessonRecallService
      * @param  array<string, mixed>  $pack
      * @param  (Closure(): list<array{item: string, statement: string, citation: array<string, mixed>}>)|null  $governing  The governing rules and decisions a lesson cannot override.
      * @param  list<array<string, mixed>>  $conflicts  Receives the matching lessons that contradict one of them.
+     * @param  list<AgentLesson>|null  $indexCandidates  When requested, receives candidates before the lexical threshold.
      * @return non-empty-list<AgentLessonDeliveryData>|AgentLessonRecallReasonEnum The matches, or why there are none.
      */
-    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, ?VaultVersion $vault, ?string $area, ?string $session, int $remaining, ?Closure $governing = null, array &$conflicts = []): array|AgentLessonRecallReasonEnum
+    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, ?VaultVersion $vault, ?string $area, ?string $session, int $remaining, ?Closure $governing = null, array &$conflicts = [], ?array &$indexCandidates = null): array|AgentLessonRecallReasonEnum
     {
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
             return AgentLessonRecallReasonEnum::ProductRequired;
@@ -148,8 +149,7 @@ final readonly class AgentLessonRecallService
 
         /** @var string $task */
         $task = $pack['q'];
-        // Dispatcher prompts may carry a standard lesson footer whose examples are not task instructions.
-        $task = preg_split('/^\h*(?:\#{1,6}\h*)?(?:Instituta dogfooding|Lessons in daily work)\b/im', $task, 2)[0] ?? $task;
+        $task = self::taskText($task);
         $published = AgentLesson::query()->useWritePdo()->where('organisation_id', $organisationId)->where('product_id', $productId)
             ->whereNotNull('approval_fingerprint')
             ->whereIn('native_revision_id', DB::table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'))
@@ -164,7 +164,8 @@ final readonly class AgentLessonRecallService
         $focusTerms = $recall->focus === null ? [] : self::focusTerms($recall->focus, $ignored, $generic);
         $focusWords = array_diff(self::stems($recall->focus ?? ''), $ignored);
         $taskTerms = array_slice(array_values(array_diff(self::stems($task), $ignored, $generic)), 0, self::MAX_TASK_TERMS);
-        if ($recall->focus === null ? count($taskTerms) < self::MIN_MATCHED_TERMS : $focusTerms === []) {
+        $hasLexicalInput = $recall->focus === null ? count($taskTerms) >= self::MIN_MATCHED_TERMS : $focusTerms !== [];
+        if (! $hasLexicalInput && $indexCandidates === null) {
             return AgentLessonRecallReasonEnum::NoneMatched;
         }
 
@@ -212,6 +213,13 @@ final readonly class AgentLessonRecallService
             $triggerWords = array_diff(self::stems($lesson->situation), $ignored);
             $trigger = array_slice(array_values(array_diff($triggerWords, $generic)), 0, self::MAX_TRIGGER_TERMS);
             $triggers[] = ['lesson' => $lesson, 'item' => $item, 'terms' => $trigger, 'words' => $triggerWords];
+        }
+
+        if ($indexCandidates !== null) {
+            $indexCandidates = array_column($triggers, 'lesson');
+        }
+        if (! $hasLexicalInput) {
+            return AgentLessonRecallReasonEnum::NoneMatched;
         }
 
         $frequencies = array_count_values(array_merge(...array_column($triggers, 'terms')));
@@ -402,7 +410,7 @@ final readonly class AgentLessonRecallService
     }
 
     /** A historical selection cannot authorize a delivery after the vault transaction closes. */
-    private function isStillEligible(AgentLesson $selected, PerimeterData $perimeter): bool
+    public function isStillEligible(AgentLesson $selected, PerimeterData $perimeter): bool
     {
         $live = AgentLesson::query()->useWritePdo()->find($selected->id);
 
@@ -441,29 +449,85 @@ final readonly class AgentLessonRecallService
 
     private function hasCurrentPublishedRevision(AgentLesson $live, PerimeterData $perimeter): bool
     {
-        if ($live->item_id === null || $live->native_revision_id === null) {
-            return false;
-        }
-        $revision = ItemRevision::query()->useWritePdo()->whereNull('withdrawn_at')->find($live->native_revision_id);
-        $proposal = Proposal::query()->useWritePdo()->find($live->proposal_id);
+        return $this->withCurrentPublishedRevisions(collect([$live]), $perimeter)->isNotEmpty();
+    }
 
-        return $proposal !== null && $live->isPublishedBy($proposal)
-            && $revision !== null && $revision->item_id === $live->item_id
-            && Source::query()->useWritePdo()->whereKey($live->source_id)->whereNull('scope_rewrite_id')
-                ->where('organisation_id', $live->organisation_id)->where('product_id', $live->product_id)
-                ->where('scope_type', ScopeTypeEnum::Product->value)->where('provider', SourceProviderEnum::Native->value)->exists()
-            && $this->perimeters->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true, recordIds: [$live->item_id])
-                ->whereKey($live->item_id)->where('source_id', $live->source_id)->where('product_id', $live->product_id)
-                ->where('status', ItemStatusEnum::Active->value)->where('trust_level', TrustLevelEnum::Untrusted->value)
-                ->where('stable_key', $live->id)->where('path', AgentLessonService::path($live->id))
-                ->where('content_hash', $revision->metadata['item']['content_hash'] ?? null)
-                ->where('revision_generation', $revision->getRawOriginal('revision_generation'))->exists();
+    /**
+     * Load the same publication, revision and perimeter proof for exact reads and index offers.
+     *
+     * @param  Collection<int, AgentLesson>  $lessons
+     * @return Collection<int, AgentLesson>
+     */
+    private function withCurrentPublishedRevisions(Collection $lessons, PerimeterData $perimeter): Collection
+    {
+        $itemIds = array_values(array_unique(array_filter(
+            $lessons->map(static fn (AgentLesson $lesson): ?string => $lesson->item_id)->all(),
+            is_string(...),
+        )));
+        if ($itemIds === []) {
+            return collect();
+        }
+        $items = $this->perimeters->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true, recordIds: $itemIds)
+            ->whereKey($itemIds)->where('status', ItemStatusEnum::Active->value)->where('trust_level', TrustLevelEnum::Untrusted->value)->get()->keyBy('id');
+        $revisions = ItemRevision::query()->useWritePdo()->whereNull('withdrawn_at')
+            ->whereKey($lessons->pluck('native_revision_id')->filter()->unique()->values()->all())->get()->keyBy('id');
+        $proposals = Proposal::query()->useWritePdo()->whereKey($lessons->pluck('proposal_id')->unique()->values()->all())->get()->keyBy('id');
+        $sources = Source::query()->useWritePdo()->whereKey($lessons->pluck('source_id')->unique()->values()->all())->whereNull('scope_rewrite_id')
+            ->where('scope_type', ScopeTypeEnum::Product->value)->where('provider', SourceProviderEnum::Native->value)->get()->keyBy('id');
+
+        return $lessons->filter(static function (AgentLesson $lesson) use ($items, $revisions, $proposals, $sources): bool {
+            $item = $items->get($lesson->item_id);
+            $revision = $revisions->get($lesson->native_revision_id);
+            $proposal = $proposals->get($lesson->proposal_id);
+            $source = $sources->get($lesson->source_id);
+
+            return $proposal !== null && $lesson->isPublishedBy($proposal)
+                && $revision !== null && $revision->item_id === $lesson->item_id
+                && $source !== null && $source->organisation_id === $lesson->organisation_id && $source->product_id === $lesson->product_id
+                && $item !== null && $item->source_id === $lesson->source_id && $item->product_id === $lesson->product_id
+                && $item->stable_key === $lesson->id && $item->path === AgentLessonService::path($lesson->id)
+                && $item->getRawOriginal('content_hash') === ($revision->metadata['item']['content_hash'] ?? null)
+                && (int) $item->getRawOriginal('revision_generation') === (int) $revision->getRawOriginal('revision_generation');
+        });
+    }
+
+    /**
+     * Recheck the live gates for the index in a batch after reading candidates in the pinned vault.
+     *
+     * @param  list<AgentLesson>  $selected
+     * @return array<string, true>
+     */
+    public function eligibleIndexIds(array $selected, PerimeterData $perimeter): array
+    {
+        if ($selected === [] || ! $this->lessons->isEnabled($selected[0]->organisation_id, $perimeter->scopeId, AgentLessonService::RECALL_ENABLED)) {
+            return [];
+        }
+        $byId = collect($selected)->keyBy('id');
+        $live = AgentLesson::query()->useWritePdo()->whereKey($byId->keys()->all())
+            ->whereNull('suspended_at')->where('expires_at', '>', now('UTC'))->whereNotNull('evidence')->get()
+            ->filter(static function (AgentLesson $lesson) use ($byId): bool {
+                $previous = $byId->get($lesson->id);
+
+                return $previous !== null && $lesson->native_revision_id === $previous->native_revision_id
+                    && $lesson->approval_fingerprint === $previous->approval_fingerprint;
+            });
+        $endings = DB::table('agent_lesson_endings')->useWritePdo()->whereIn('lesson_id', $live->pluck('id')->all())->get()->keyBy('lesson_id');
+        $live = $live->reject(function (AgentLesson $lesson) use ($endings, $perimeter): bool {
+            $ending = $endings->get($lesson->id);
+
+            return $ending !== null && $this->lessons->endsFor($ending, $perimeter);
+        });
+        $live = $this->lessons->withLiveApprovals($live, $endings->pluck('reference_item_id', 'lesson_id')->all());
+        $live = $this->withCurrentPublishedRevisions($live, $perimeter);
+        $live = $this->lessons->withReadableEvidence($perimeter, $this->lessons->readable($perimeter, $live));
+
+        return $this->lessons->safeRecallIds(array_values($live->all()));
     }
 
     /**
      * Resolve an exact section after the historical read closes, using the same live gate as recall.
      *
-     * @return array<string, mixed>|null
+     * @return array{section: array<string, mixed>, lesson: AgentLesson, perimeter: PerimeterData}|null
      */
     public function exact(Item $item, string $anchor, PerimeterData $perimeter, ?ApiKey $key): ?array
     {
@@ -488,7 +552,7 @@ final readonly class AgentLessonRecallService
 
         $quote = '> '.$lesson->takeaway;
 
-        return [
+        return ['lesson' => $lesson, 'perimeter' => $perimeter, 'section' => [
             'id' => $item->id,
             'anchor' => $anchor,
             'trust' => TrustLevelEnum::Untrusted->value,
@@ -500,7 +564,13 @@ final readonly class AgentLessonRecallService
             'section_hash' => null,
             'content_hash' => null,
             'citation' => $citation,
-        ];
+        ]];
+    }
+
+    /** Dispatcher footers contain examples that are independent of the current task. */
+    public static function taskText(string $task): string
+    {
+        return preg_split('/^\h*(?:\#{1,6}\h*)?(?:Instituta dogfooding|Lessons in daily work)\b/im', $task, 2)[0] ?? $task;
     }
 
     /** What a pack of this budget keeps free for lessons. */

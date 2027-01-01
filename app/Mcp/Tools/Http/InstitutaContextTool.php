@@ -14,6 +14,7 @@ use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Support\HttpBrainContext;
+use App\Services\AgentLessonIndexService;
 use App\Services\BrainResolvedService;
 use App\Services\IndexedContractService;
 use App\Services\Mcp\McpAgentBriefingService;
@@ -132,6 +133,12 @@ class InstitutaContextTool extends Tool
                 'token_estimate' => $schema->integer()->required(),
             ]))->description('Always present. When it is empty, lessons_reason says why.')->required(),
             'lessons_reason' => $schema->string()->enum(AgentLessonRecallReasonEnum::class)->description('Only with an empty lessons list. no_snapshot: there is no vault snapshot for this call. none_published: no approved lesson in this product snapshot, for a connection that can read the entire product. activity_filtered: the requested activity has no candidates, and the connection can receive lessons in another activity. none_matched: no approved lesson can be delivered for this call. budget_used: one matches, but the pack has no room, so send a larger budget. product_required: send product_id. recall_off: the product does not show lessons to agents. not_permitted: the key excludes them. unavailable: recall could not finish; reuse the session and focus later, or call again with q when the answer has no session.'),
+            'lesson_index' => $schema->object([
+                'trust' => $schema->string()->enum(['untrusted'])->required(),
+                'limit' => $schema->integer()->required(),
+                'is_truncated' => $schema->boolean()->required(),
+                'lines' => $schema->array()->items($schema->string())->required(),
+            ])->description('Pilot fallback with no lexical delivery. Each line contains an item UUID and two quoted strings: title and applicability.'),
             'agent_duties' => $schema->object([
                 'propose_lesson_after' => $schema->array()->items($schema->string()->enum(AgentLessonSignalEnum::class))->required(),
                 'how' => $schema->string()->required(),
@@ -143,7 +150,7 @@ class InstitutaContextTool extends Tool
                     'drafts_remaining' => $schema->integer()->description('Whole tokens available to this connection across its products.')->required(),
                     'open_drafts_remaining' => $schema->integer()->description('Additional drafts the issuer can keep open in this product.')->required(),
                 ])->description('The hourly rate and burst apply to the connection. The open cap applies across the keys of its issuer in this product.'),
-            ])->description('On the first call of a task, when the product collects lessons and this key can propose them. A key for more than one product gets the duties of the product_id it sends, or of the only product its task names.'),
+            ])->description('Duties for capturing lessons at task opening or selecting lessons when the pilot offers index lines.'),
             'pending_review' => $schema->object([
                 'hint' => $schema->string()->required(),
                 'review_url' => $schema->string()->required(),
@@ -206,6 +213,12 @@ class InstitutaContextTool extends Tool
                     return $this->withBriefing($briefing, $this->brain->contract()->contextGuide($perimeter, $key, $snapshot, $session, $selectedId));
                 }
 
+                $canOfferIndex = AgentLessonIndexService::isEnabled() && ($isTaskStart || $focus !== null);
+                $reservedTokens = $briefing === [] ? 0 : IndexedContractService::responseTokens($briefing);
+                if ($canOfferIndex) {
+                    $reservedTokens += IndexedContractService::responseTokens(['agent_duties' => ['propose_lesson_after' => [], 'how' => AgentLessonIndexService::DUTY]]);
+                }
+
                 return $this->withBriefing($briefing, $this->brain->contract()->context(
                     $perimeter,
                     $key,
@@ -216,8 +229,9 @@ class InstitutaContextTool extends Tool
                     $snapshot,
                     embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
                     lessonRecall: new AgentLessonRecallData($activity ?? $defaults?->activity, $focus, $lessonProductId),
-                    reservedTokens: $briefing === [] ? 0 : IndexedContractService::responseTokens($briefing),
+                    reservedTokens: $reservedTokens,
                     canContinueOmissions: true,
+                    canOfferLessonIndex: $canOfferIndex,
                 ));
             }, shouldLoadContextDefaults: true);
         } catch (McpDatabaseTimeoutException|PDOException $exception) {
@@ -251,6 +265,10 @@ class InstitutaContextTool extends Tool
      */
     private function withBriefing(array $briefing, array $pack): array
     {
+        if (($pack['lesson_index']['lines'] ?? []) !== []) {
+            $briefing['agent_duties'] ??= ['propose_lesson_after' => [], 'how' => ''];
+            $briefing['agent_duties']['how'] = trim($briefing['agent_duties']['how'].' '.AgentLessonIndexService::DUTY);
+        }
         if ($briefing === []) {
             return $pack;
         }

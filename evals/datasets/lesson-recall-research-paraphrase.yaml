@@ -1,0 +1,102 @@
+lessons:
+    release-polling:
+        product: instituta
+        situation: A release manager hit the GitHub request limit by checking for the build result several times a second.
+        what_happened: The client could no longer read the status of the checks.
+        takeaway: Wait between requests for the result of a running check.
+    export-audit:
+        product: instituta
+        situation: A user could download an export without leaving a record of the transfer.
+        what_happened: An operator could not tell when the file left the application.
+        takeaway: Record downloads in the audit log.
+calls:
+    p01:
+        {
+            product: instituta,
+            task: 'The attachment fixtures leave disposable folders behind when an assertion throws before the normal shutdown step.',
+            expected: temporary-directories,
+        }
+    p02:
+        {
+            product: instituta,
+            task: 'Which underlying directory will Git operate in when the terminal was opened through a shortcut?',
+            expected: physical-path,
+        }
+    p03:
+        {
+            product: instituta,
+            task: 'The next attempt to build a download picks up a half-written bundle left by the aborted background run.',
+            expected: archive-export,
+        }
+    p04:
+        {
+            product: instituta,
+            task: 'Our tight loop asking whether the remote verification is finished has used up the requests allowance.',
+            expected: release-polling,
+        }
+    p05:
+        {
+            product: instituta,
+            task: 'We need a trace of who retrieved the generated bundle and when it was sent.',
+            expected: export-audit,
+        }
+    p06:
+        {
+            product: app-ui,
+            task: 'An exception while exercising the preview leaves disposable attachment files on disk. Make cleanup unconditional.',
+            expected: cartelle-temporanee,
+        }
+    p07:
+        {
+            product: instituta,
+            task: 'The runner reserves staging space for sample attachments. A red assertion must still release that workspace.',
+            expected: temporary-directories,
+        }
+    p08:
+        {
+            product: instituta,
+            task: 'Before changing branches, use the actual checkout location hidden behind the mounted alias.',
+            expected: physical-path,
+        }
+    p09:
+        {
+            product: instituta,
+            task: 'Change the compression level for the downloadable bundle to reduce its size.',
+        }
+    p10:
+        {
+            product: instituta,
+            task: 'Review how attachments are sent to object storage when someone uploads a large file.',
+        }
+    p11:
+        {
+            product: instituta,
+            task: 'Route checks with a browser dependency to a runner that already has Chromium.',
+        }
+    p12:
+        {
+            product: instituta,
+            task: 'List the remote branches that contain the current commit.',
+        }
+    p13:
+        {
+            product: app-ui,
+            task: 'Open the image preview on Enter and move focus to its close button.',
+        }
+    p14:
+        {
+            product: instituta,
+            task: 'Increase the wait between attempts to deliver an email with a broken link.',
+        }
+    p15:
+        {
+            product: app-ui,
+            key: client,
+            task: 'Which underlying directory will Git operate in when the terminal was opened through a shortcut?',
+        }
+    p16:
+        {
+            product: instituta,
+            key: limited,
+            task: 'The next attempt to build a download picks up a half-written bundle left by the aborted background run.',
+        }

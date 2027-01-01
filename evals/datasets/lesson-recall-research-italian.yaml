@@ -1,0 +1,102 @@
+lessons:
+    migration-target:
+        product: instituta
+        situation: An agent started a schema migration on a worktree and learned that the SQLite database was shared with the main checkout.
+        what_happened: The change ran against a database used by another checkout.
+        takeaway: Check the database connection in the environment file before migrating.
+    ci-polling:
+        product: instituta
+        situation: A CI status poll ran in a tight loop while waiting for queued checks to report their conclusions.
+        what_happened: The client exhausted the status API budget before the long job finished.
+        takeaway: Space out CI status checks and wait for the next event when possible.
+calls:
+    i01:
+        {
+            product: instituta,
+            task: 'Dopo un test interrotto rimangono sul disco le cartelle provvisorie degli allegati. Vorrei liberare quello spazio anche in caso di errore.',
+            expected: temporary-directories,
+        }
+    i02:
+        {
+            product: instituta,
+            task: 'Prima di cambiare ramo devo sapere dove punta il collegamento simbolico della copia di lavoro.',
+            expected: physical-path,
+        }
+    i03:
+        {
+            product: instituta,
+            task: 'La coda riprova a creare il pacchetto da scaricare, ma sul disco è rimasto il file incompleto del tentativo precedente.',
+            expected: archive-export,
+        }
+    i04:
+        {
+            product: instituta,
+            task: 'Devo aggiornare lo schema e sospetto che due checkout puntino allo stesso archivio SQLite. Verifica prima di procedere.',
+            expected: migration-target,
+        }
+    i05:
+        {
+            product: instituta,
+            task: 'La compilazione remota dura a lungo. Il nostro ciclo di richieste per sapere se è finita consuma tutta la quota API.',
+            expected: ci-polling,
+        }
+    i06:
+        {
+            product: app-ui,
+            task: 'Quando fallisce la prova per le anteprime, svuota gli spazi temporanei degli allegati in ogni caso.',
+            expected: cartelle-temporanee,
+        }
+    i07:
+        {
+            product: instituta,
+            task: 'L’esportazione si è interrotta a metà e un nuovo tentativo eredita il risultato corrotto del precedente.',
+            expected: archive-export,
+        }
+    i08:
+        {
+            product: instituta,
+            task: 'Verifica il database indicato nella configurazione locale prima di applicare le modifiche allo schema.',
+            expected: migration-target,
+        }
+    i09:
+        {
+            product: instituta,
+            task: 'Misura quanto spazio occupano gli indici a seguito di una migrazione riuscita.',
+        }
+    i10:
+        {
+            product: instituta,
+            task: 'L’utente deve poter scegliere quali colonne includere nel CSV esportato.',
+        }
+    i11:
+        {
+            product: instituta,
+            task: 'Il collegamento simbolico di un documento pubblicato deve restituire un URL accessibile.',
+        }
+    i12:
+        {
+            product: instituta,
+            task: 'Aumenta la memoria del processo che compila le risorse nel job remoto.',
+        }
+    i13:
+        {
+            product: app-ui,
+            task: 'Modifica i bordi delle anteprime per rispettare il tema scuro.',
+        }
+    i14:
+        {
+            product: instituta,
+            task: 'I file originali degli allegati vanno conservati per trenta giorni.',
+        }
+    i15:
+        {
+            product: app-ui,
+            key: client,
+            task: 'Prima di cambiare ramo devo sapere dove punta il collegamento simbolico della copia di lavoro.',
+        }
+    i16:
+        {
+            product: instituta,
+            key: limited,
+            task: 'Qual è la directory fisica a cui punta il collegamento simbolico del checkout Git?',
+        }

@@ -215,6 +215,22 @@ final readonly class AgentLessonData
     }
 
     /**
+     * Reject empty or plainly universal triggers at approval. The reviewer checks that any
+     * remaining prose identifies a real condition, in the language of the lesson.
+     */
+    public static function hasConcreteSituation(string $situation): bool
+    {
+        $words = trim((string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($situation)));
+
+        return preg_match('/(?:\p{L}|\p{N}).*(?:\p{L}|\p{N})/u', $words) === 1
+            && ! in_array($words, [
+                'all tasks', 'always', 'any task', 'any work', 'every task', 'general', 'when applicable',
+                'immer', 'bei jeder aufgabe', 'alle aufgaben',
+                'sempre', 'ogni attività', 'qualsiasi attività',
+            ], true);
+    }
+
+    /**
      * Accept the canonical UTC timestamp, a calendar date (end of that UTC day) or a relative day count.
      *
      * @return array{Carbon, ?int} The expiry to store and the original relative day count, if supplied.
