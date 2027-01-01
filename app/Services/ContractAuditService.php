@@ -62,7 +62,7 @@ final class ContractAuditService
                     self::READ_WRITE_ATTEMPTS,
                     function () use ($call, $shouldLockCredential): ContractCall {
                         try {
-                            return $this->persist($call, $shouldLockCredential, attempts: 1);
+                            return $this->persist($call, $shouldLockCredential, attempts: 1, isReadAudit: true);
                         } catch (PDOException $failure) {
                             // Retrying or deferring can absorb a lock timeout before the exception handler sees it.
                             $budget = request()->attributes->get(McpDatabaseBudgetService::REQUEST_ATTRIBUTE);
@@ -74,7 +74,7 @@ final class ContractAuditService
                         }
                     },
                     self::READ_RETRY_DELAY_MILLISECONDS,
-                    $this->canRetryReadAudit(...),
+                    fn (Throwable $failure): bool => ! McpDatabaseTimeoutException::isLockBusy($failure) && $this->canDeferReadAudit($failure),
                 );
             } catch (PDOException|McpDatabaseTimeoutException $failure) {
                 $this->deferRead($call, $failure);
@@ -106,7 +106,7 @@ final class ContractAuditService
 
         $response = McpReadResponseService::active();
         if ($response !== null) {
-            $response->add($write, fn () => app(CredentialLockService::class)->share($perimeter->principalId, $apiKey?->id));
+            $response->add($write, fn () => app(CredentialLockService::class)->share($perimeter->principalId, $apiKey?->id, shouldWait: false));
         } else {
             $write(null, false);
         }
@@ -115,9 +115,8 @@ final class ContractAuditService
     private function deferRead(ContractCall $call, PDOException|McpDatabaseTimeoutException $failure): void
     {
         try {
-            $queue = Queue::connection();
-            if (! $this->canRetryReadAudit($failure) || ! $queue instanceof DatabaseQueue || $queue->getDatabase() !== DB::connection()
-                || ! in_array(config('queue.failed.driver'), ['database', 'database-uuids'], true)) {
+            $queue = $this->durableReadAuditQueue();
+            if (! $this->canDeferReadAudit($failure) || $queue === null) {
                 throw $failure;
             }
 
@@ -199,12 +198,18 @@ final class ContractAuditService
     }
 
     /** @param positive-int $attempts */
-    private function persist(ContractCall $pending, bool $shouldLockCredential, int $attempts): ContractCall
+    private function persist(ContractCall $pending, bool $shouldLockCredential, int $attempts, bool $isReadAudit = false): ContractCall
     {
-        return DB::transaction(function () use ($pending, $shouldLockCredential): ContractCall {
+        return DB::transaction(function () use ($pending, $shouldLockCredential, $isReadAudit): ContractCall {
             $call = clone $pending;
+            $canDefer = $isReadAudit && $shouldLockCredential && DB::getDriverName() === 'mysql'
+                && request()->attributes->has(McpDatabaseBudgetService::REQUEST_ATTRIBUTE) && $this->durableReadAuditQueue() !== null;
             if ($shouldLockCredential && $call->principal_id !== null) {
-                app(CredentialLockService::class)->share($call->principal_id, $call->api_key_id);
+                app(CredentialLockService::class)->share($call->principal_id, $call->api_key_id, shouldWait: ! $canDefer);
+            }
+            if ($canDefer && $call->organisation_id !== null) {
+                // Take the foreign-key lock explicitly so a contended audit can go straight to replay.
+                app(BrainUsageTotalsService::class)->shareOrganisation($call->organisation_id, shouldWait: false);
             }
 
             // Take the foreign-key locks before quota locks, as feedback and lesson writers do.
@@ -222,8 +227,20 @@ final class ContractAuditService
         }
     }
 
+    private function durableReadAuditQueue(): ?DatabaseQueue
+    {
+        if (config('queue.connections.'.config('queue.default').'.driver') !== 'database'
+            || ! in_array(config('queue.failed.driver'), ['database', 'database-uuids'], true)) {
+            return null;
+        }
+
+        $queue = Queue::connection();
+
+        return $queue instanceof DatabaseQueue && $queue->getDatabase() === DB::connection() ? $queue : null;
+    }
+
     /** Retry a rolled-back statement, never an ambiguous commit or an exhausted request budget. */
-    private function canRetryReadAudit(Throwable $failure): bool
+    private function canDeferReadAudit(Throwable $failure): bool
     {
         return $failure instanceof PDOException && (McpDatabaseTimeoutException::isDatabaseTimeout($failure)
             || app(ConcurrencyErrorDetector::class)->causedByConcurrencyError($failure));

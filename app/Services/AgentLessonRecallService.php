@@ -357,7 +357,9 @@ final readonly class AgentLessonRecallService
             }
             $isClaimed = $this->deliveries->execute($candidate->lesson, $session, $perimeter);
             if ($isClaimed === null) {
-                // shortcut: a parallel request costs this one at most one lock wait, then it answers without more lessons. Claim outside the response transaction if that wait shows up.
+                if ($delivered === []) {
+                    $pack['lessons_reason'] = AgentLessonRecallReasonEnum::Unavailable->value;
+                }
                 break;
             }
             if (! $isClaimed) {

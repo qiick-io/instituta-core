@@ -16,6 +16,7 @@ use App\Enums\ReviewEntryResultEnum;
 use App\Exceptions\McpDatabaseBudgetExhaustedException;
 use App\Jobs\ProcessReviewDecisionsJob;
 use App\Models\Company;
+use App\Models\ContractCall;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
@@ -32,19 +33,19 @@ use Illuminate\Support\Facades\Queue;
 use Laravel\Mcp\Enums\ProtocolVersion;
 
 /**
- * A review chunk holds the organisation row for update. Every row a context call writes references
- * that row by foreign key, so each insert waits for MCP's two-second lock limit and fails.
+ * A review chunk holds the organisation row for update, blocking the read audit's foreign-key check.
  */
-it('exhausts the MCP budget of a normal context call while another transaction holds the organisation', function (): void {
+it('keeps a contended context when its audit can be queued durably', function (bool $canDefer): void {
     if (DB::getDriverName() !== 'mysql') {
         $this->markTestSkipped('This reproduces a MySQL lock wait.');
     }
 
-    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false, 'database.connections.organisation_holder' => config('database.connections.mysql')]);
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false, 'database.connections.organisation_holder' => config('database.connections.mysql'),
+        'queue.default' => $canDefer ? 'database' : 'sync', 'queue.failed.driver' => 'database-uuids']);
     $organisation = Organisation::factory()->create();
     $company = Company::factory()->for($organisation)->create();
     $product = Product::factory()->for($company)->create();
-    VaultVersion::factory()->for($organisation)->create(['sequence' => 1]);
+    $vault = VaultVersion::factory()->for($organisation)->create(['sequence' => 1]);
     $principal = Principal::factory()->for($organisation)->create();
     createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Company, 'scope_id' => $company->id,
         'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
@@ -67,18 +68,29 @@ it('exhausts the MCP budget of a normal context call while another transaction h
         $holder->disconnect();
     }
 
-    // The read succeeds, but its audit and session writes wait on the organisation row, so the agent gets an error.
-    $response->assertOk()->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
-    expect($elapsedSeconds)->toBeGreaterThan(2.0);
+    if ($canDefer) {
+        $response->assertOk()->assertJsonPath('result.isError', false)->assertJsonPath('result.structuredContent.snapshot', $vault->label);
+        expect($response->json('result.structuredContent.session'))->toBeString()
+            ->and(ContractCall::query()->where('tool_or_endpoint', 'instituta_context')->count())->toBe(0);
+        $job = Queue::connection('database')->pop();
+        expect($job)->not->toBeNull();
+        $job?->fire();
+        expect(ContractCall::query()->where('tool_or_endpoint', 'instituta_context')->sole()->agent_session_id)
+            ->toBe($response->json('result.structuredContent.session'));
+    } else {
+        // Without durable replay, a read must still fail closed when it cannot commit its audit.
+        $response->assertOk()->assertJsonPath('result.isError', true)
+            ->assertJsonPath('result.content.0.text', '[database_timeout] The MCP database time limit was reached. Narrow the request or try again later. Retry after 5 s.');
+        expect($elapsedSeconds)->toBeGreaterThan(2.0);
+    }
     Exceptions::assertReported(fn (McpDatabaseBudgetExhaustedException $exhaustion): bool => $exhaustion->context()['mcp_tool'] === 'instituta_context'
-        && $exhaustion->context()['statement_timeouts'] >= 1);
+        && $exhaustion->context()['statement_driver_code'] === ($canDefer ? 3572 : 1205));
 
     // Without the competing lock the same call keeps its session and reports nothing.
     Exceptions::fake();
     expect($call()->assertOk()->json('result.structuredContent.session'))->toBeString();
     Exceptions::assertNotReported(McpDatabaseBudgetExhaustedException::class);
-});
+})->with(['database queue' => true, 'synchronous queue' => false]);
 
 /**
  * The review worker and an agent share the organisation: a context call made while a chunk is applying

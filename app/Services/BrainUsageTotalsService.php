@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Facades\DB;
 
@@ -31,9 +32,17 @@ final class BrainUsageTotalsService
     }
 
     /** Client erasure holds this row exclusively, so it never interleaves with a writer of totals. */
-    public function shareOrganisation(string $organisationId): void
+    public function shareOrganisation(string $organisationId, bool $shouldWait = true): void
     {
-        DB::table('organisations')->where('id', $organisationId)->sharedLock()->first(['id']);
+        $connection = DB::connection();
+        $organisation = $connection->table('organisations')->where('id', $organisationId);
+        if (! $shouldWait && $connection instanceof MySqlConnection && ! $connection->isMaria()) {
+            $organisation->lock('for share nowait')->first(['id']);
+
+            return;
+        }
+
+        $organisation->sharedLock()->first(['id']);
     }
 
     /** @param list<array<string, int|string|null>> $rows */

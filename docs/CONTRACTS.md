@@ -215,7 +215,7 @@ Indexed item, section, table, resolved, graph, change and search content carries
 | `product_required` | The credential covers more than one product, and neither `product_id` nor the task selects one |
 | `recall_off` | The product does not show lessons to agents |
 | `not_permitted` | The folders, areas or bound activity of the credential exclude lessons |
-| `unavailable` | Lesson recall could not finish. Use the context already available and retry the lesson focus later. When the answer has no `session`, call again with `q` and no `session` |
+| `unavailable` | Lesson recall could not finish. Use the context already available and retry the lesson focus. In `instituta_context`, `message` gives a retry hint. When the answer has no `session`, call again with `q` and no `session` |
 
 A lesson withheld because the credential cannot read its records counts as `none_matched`. REST and the assistant return neither field.
 
