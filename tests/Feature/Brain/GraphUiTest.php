@@ -290,11 +290,39 @@ it('reauthorizes both endpoints of a link on a later batch', function (): void {
     ]);
 
     $url = route('graph.batch', ['scope' => $seed['org']->id, 'after' => $seed['item']->id]);
+    $this->actingAs($member)->get(route('graph'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('overviewEdges', [['from' => 'area:notes', 'to' => 'area:rules']]));
     $this->actingAs($member)->getJson($url)
         ->assertOk()->assertJsonCount(1, 'nodes')->assertJsonCount(1, 'edges');
     $seed['item']->update(['visibility' => VisibilityEnum::Restricted]);
 
+    $this->get(route('graph'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->has('overviewEdges', 0));
     $this->getJson($url)->assertOk()->assertJsonCount(1, 'nodes')->assertJsonCount(0, 'edges');
+});
+
+it('samples overview links in both directions across early and late areas', function (): void {
+    $seed = graphUiSeed();
+    $scope = ['organisation_id' => $seed['org']->id, 'source_id' => $seed['item']->source_id];
+    Item::factory()->count(BrainGraphService::NODE_PAGE_SIZE)->create([...$scope, 'area' => 'notes']);
+    $guides = Item::factory()->create([...$scope, 'area' => 'guides']);
+    $lateNote = Item::factory()->create([...$scope, 'area' => 'notes']);
+    foreach ([[$lateNote, $guides], [$guides, $seed['item']]] as [$from, $to]) {
+        ItemLink::factory()->create([
+            'organisation_id' => $seed['org']->id,
+            'from_item_id' => $from->id,
+            'to_item_id' => $to->id,
+            'target' => $to->stable_key,
+            'relation' => 'related',
+        ]);
+    }
+
+    $this->actingAs($seed['user'])->get(route('graph'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('overviewEdges', [
+            ['from' => 'area:guides', 'to' => 'area:notes'],
+            ['from' => 'area:guides', 'to' => 'area:rules'],
+            ['from' => 'area:notes', 'to' => 'area:rules'],
+        ]));
 });
 
 it('requires authentication for the graph', function (): void {

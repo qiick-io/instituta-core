@@ -1,4 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
+import type { TFunction } from 'i18next';
 import { Network } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,6 +27,7 @@ import {
     type GraphBatch,
 } from '@/hooks/use-progressive-graph';
 import AppLayout from '@/layouts/app-layout';
+import type { BrainGraphEdgeInput } from '@/lib/brain-force-layout';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { legendColour } from '@/lib/brain-graph-render';
 import { cn } from '@/lib/utils';
@@ -40,6 +42,7 @@ type Props = {
     firstSync: FirstSourceSync | null;
     batch: GraphBatch;
     isOverview: boolean;
+    overviewEdges: BrainGraphEdgeInput[];
     isWholeBrainBatch: boolean;
     areaCounts: Record<string, number>;
     scopeId: string | null;
@@ -60,6 +63,7 @@ type Props = {
 const GRAPH_CONTENT_PROPS = [
     'batch',
     'isOverview',
+    'overviewEdges',
     'isWholeBrainBatch',
     'areaCounts',
     'areaNames',
@@ -88,6 +92,61 @@ function replaceGraphQuery(values: Record<string, string | null>): void {
     }
 }
 
+/** Filter options share area colours with the canvas and reveal gaps only to owners. */
+function graphFilterDefinitions(
+    areas: string[],
+    areaLabel: (area: string) => string,
+    canSeeGaps: boolean,
+    t: TFunction,
+): FilterDefinition[] {
+    return [
+        {
+            key: 'area',
+            label: t('brain.graph.areaFilter'),
+            type: 'multiSelect',
+            options: areas.map((area) => ({
+                value: area,
+                label: areaLabel(area),
+                icon: ({ className }) => (
+                    <span
+                        aria-hidden="true"
+                        className={cn(
+                            'flex items-center justify-center',
+                            className,
+                        )}
+                    >
+                        <span
+                            className="size-2.5 rounded-full"
+                            style={{
+                                backgroundColor: legendColour(area, areas),
+                            }}
+                        />
+                    </span>
+                ),
+            })),
+        },
+        {
+            key: 'review',
+            label: t('brain.graph.reviewFilter'),
+            type: 'multiSelect',
+            options: [
+                {
+                    value: 'proposals',
+                    label: t('brain.graph.reviewProposals'),
+                },
+                ...(canSeeGaps
+                    ? [
+                          {
+                              value: 'gaps',
+                              label: t('brain.graph.reviewGaps'),
+                          },
+                      ]
+                    : []),
+            ],
+        },
+    ];
+}
+
 /** Opens an area overview or focused graph, with an opt-in stream for the current scope. */
 export default function BrainGraph({
     hasPerimeter,
@@ -97,6 +156,7 @@ export default function BrainGraph({
     batch,
     areaCounts,
     isOverview,
+    overviewEdges,
     isWholeBrainBatch,
     scopeId,
     collectionQuery,
@@ -151,53 +211,8 @@ export default function BrainGraph({
         [stream.batch.nodes, review],
     );
     const shownCount = stream.batch.nodes.length - (hiddenIds?.length ?? 0);
-    const filters = useMemo<FilterDefinition[]>(
-        () => [
-            {
-                key: 'area',
-                label: t('brain.graph.areaFilter'),
-                type: 'multiSelect',
-                options: areas.map((area) => ({
-                    value: area,
-                    label: areaLabel(area),
-                    icon: ({ className }) => (
-                        <span
-                            aria-hidden="true"
-                            className={cn(
-                                'flex items-center justify-center',
-                                className,
-                            )}
-                        >
-                            <span
-                                className="size-2.5 rounded-full"
-                                style={{
-                                    backgroundColor: legendColour(area, areas),
-                                }}
-                            />
-                        </span>
-                    ),
-                })),
-            },
-            {
-                key: 'review',
-                label: t('brain.graph.reviewFilter'),
-                type: 'multiSelect',
-                options: [
-                    {
-                        value: 'proposals',
-                        label: t('brain.graph.reviewProposals'),
-                    },
-                    ...(canSeeGaps
-                        ? [
-                              {
-                                  value: 'gaps',
-                                  label: t('brain.graph.reviewGaps'),
-                              },
-                          ]
-                        : []),
-                ],
-            },
-        ],
+    const filters = useMemo(
+        () => graphFilterDefinitions(areas, areaLabel, canSeeGaps, t),
         [areas, areaLabel, canSeeGaps, t],
     );
 
@@ -223,22 +238,75 @@ export default function BrainGraph({
 
     const hasNoMatches =
         !showsOverview && shownCount === 0 && !stream.isLoading;
+    const hasGraph = hasPerimeter && hasSources && totalCount > 0;
+    const hasFinished =
+        stream.hasFinished ||
+        (!showsOverview && shownCount >= totalCount && !stream.hasStarted);
+    const graphActions =
+        hasGraph && !hasFinished ? (
+            <GraphLoadControls
+                totalCount={totalCount}
+                loadedCount={stream.loadedCount}
+                isLoading={stream.isLoading}
+                hasStarted={stream.hasStarted}
+                onStart={start}
+                onStop={stream.stop}
+            />
+        ) : null;
 
     return (
         <AppLayout
             breadcrumbs={[{ title: t('brain.nav.graph'), href: graph.url() }]}
-            headerActions={addSource.action}
+            headerActions={
+                graphActions ? (
+                    <>
+                        {graphActions}
+                        {addSource.action}
+                    </>
+                ) : (
+                    addSource.action
+                )
+            }
         >
             <Head title={t('brain.nav.graph')} />
             <PageLayout
                 className="min-h-0"
+                description={
+                    hasGraph ? (
+                        <span role={stream.isLoading ? undefined : 'status'}>
+                            {showsOverview
+                                ? t('brain.graph.overviewCount', {
+                                      count: totalCount,
+                                  })
+                                : t('brain.graph.shownCount', {
+                                      shown: shownCount,
+                                      total: totalCount,
+                                  })}
+                            {stream.batch.hasTruncatedEdges
+                                ? ` ${t('brain.graph.partialLinks')}`
+                                : null}
+                        </span>
+                    ) : undefined
+                }
                 subheader={
-                    firstSync ? (
-                        <FirstSourceSyncStatus
-                            key={firstSync.id}
-                            sync={firstSync}
-                            contentProps={GRAPH_CONTENT_PROPS}
-                        />
+                    firstSync || stream.hasFailed ? (
+                        <>
+                            {firstSync ? (
+                                <FirstSourceSyncStatus
+                                    key={firstSync.id}
+                                    sync={firstSync}
+                                    contentProps={GRAPH_CONTENT_PROPS}
+                                />
+                            ) : null}
+                            {stream.hasFailed ? (
+                                <p
+                                    role="alert"
+                                    className="text-sm text-destructive"
+                                >
+                                    {t('brain.graph.loadFailed')}
+                                </p>
+                            ) : null}
+                        </>
                     ) : undefined
                 }
                 filters={
@@ -281,26 +349,6 @@ export default function BrainGraph({
                     ) : undefined
                 }
             >
-                {hasPerimeter && hasSources && totalCount > 0 ? (
-                    <GraphLoadControls
-                        shownCount={shownCount}
-                        totalCount={totalCount}
-                        loadedCount={stream.loadedCount}
-                        isOverview={showsOverview}
-                        isLoading={stream.isLoading}
-                        hasStarted={stream.hasStarted}
-                        hasFinished={
-                            stream.hasFinished ||
-                            (!showsOverview &&
-                                shownCount >= totalCount &&
-                                !stream.hasStarted)
-                        }
-                        hasFailed={stream.hasFailed}
-                        hasTruncatedEdges={stream.batch.hasTruncatedEdges}
-                        onStart={start}
-                        onStop={stream.stop}
-                    />
-                ) : null}
                 {!hasPerimeter ? (
                     <p className="text-sm text-muted-foreground">
                         {t('brain.scope.none')}
@@ -335,6 +383,7 @@ export default function BrainGraph({
                             collectionQuery.review,
                         ])}
                         batch={stream.batch}
+                        overviewEdges={overviewEdges}
                         areas={areas}
                         areaCounts={areaCounts}
                         hiddenIds={hiddenIds}
