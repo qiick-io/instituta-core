@@ -7,24 +7,32 @@ namespace App\Actions;
 use App\Models\User;
 use App\Services\StepUp\SessionConfirmationRevocationService;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Support\Str;
 
 /**
- * Sign one of the user's other browsers out by deleting its session row.
+ * Sign one of the user's other browsers out and invalidate its remember-me cookie.
  *
- * ponytail: a browser with a remember-me cookie signs back in silently; cycling the
- * remember token is left to "sign out all other browsers", which affects every device.
+ * shortcut: the token is shared across browsers until remember-me credentials are tracked per browser.
  */
 final class RevokeBrowserSessionAction
 {
     public function execute(User $user, string $sessionId): void
     {
-        $revocations = app(SessionConfirmationRevocationService::class);
-        // A revoked browser loses its identity confirmations with its session. The account lock comes first.
-        $revocations->revoke((string) $user->getKey(), $sessionId);
-        $revocations->deleteSessions(static fn (ConnectionInterface $sessions): int => $sessions
-            ->table((string) config('session.table'))
-            ->where('user_id', $user->getKey())
-            ->where('id', $sessionId)
-            ->delete());
+        $user->getConnection()->transaction(function () use ($user, $sessionId): void {
+            $revocations = app(SessionConfirmationRevocationService::class);
+            // A revoked browser loses its identity confirmations with its session. The account lock comes first.
+            $revocations->revoke((string) $user->getKey(), $sessionId);
+            $revocations->deleteSessions(static function (ConnectionInterface $sessions) use ($user, $sessionId): void {
+                $deleted = $sessions->table((string) config('session.table'))
+                    ->where('user_id', $user->getKey())
+                    ->where('id', $sessionId)
+                    ->delete();
+
+                if ($deleted > 0) {
+                    $user->setRememberToken(Str::random(60));
+                    $user->save();
+                }
+            });
+        });
     }
 }
