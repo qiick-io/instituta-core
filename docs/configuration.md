@@ -37,6 +37,8 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 
 Serve Instituta over HTTPS outside localhost. Inertia history encryption requires a [secure browser context](https://inertiajs.com/docs/v3/security/history-encryption), and plain HTTP on a non-localhost host stores browser history entries unencrypted.
 
+Browser Back and Forward to a private page perform a full reload so Instituta can check the current session before displaying the page. If the session timed out or was revoked remotely, the server refuses access. A full reload discards unsaved form edits.
+
 ## Activity log retention
 
 A super-admin sets how long the activity log is kept in **Settings → General → Activity log retention**. Each change is recorded in the activity log with the old and new values.

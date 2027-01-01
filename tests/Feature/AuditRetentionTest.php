@@ -14,6 +14,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\WithConsoleEvents;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
@@ -266,4 +267,27 @@ it('records a purge that skipped a damaged audit chain as failed and keeps purgi
     expect(DB::table('activity_log')->where('description', 'default-900')->exists())->toBeFalse()
         ->and(app(ActivityRetentionService::class)->lastPurge())->toMatchArray(['isSuccessful' => false, 'deletedRows' => 1])
         ->and(Activity::query()->where('event', PurgeActivityAction::EVENT)->latest('id')->value('properties')->get('failed_chains'))->toBe(['damaged-organisation']);
+});
+
+it('retains the purge outcome in the application log when the audit entry cannot be written', function (): void {
+    app(SettingsRepositoryService::class)->save(['activity_keep_latest' => 0, 'activity_max_rows' => null]);
+    loggedActivity('default', 900);
+    $failure = new RuntimeException('Unable to write the activity entry.');
+    Activity::creating(static function (Activity $activity) use ($failure): void {
+        if ($activity->event === PurgeActivityAction::EVENT) {
+            throw $failure;
+        }
+    });
+
+    Log::shouldReceive('error')->once()->with('The outcome of the activity purge could not be recorded.', [
+        'is_successful' => true,
+        'deleted_rows' => 1,
+        'cleared_rows' => 0,
+        'is_over_limit' => false,
+        'has_remaining_work' => false,
+        'failed_chains' => [],
+        'exception' => $failure,
+    ]);
+
+    app(PurgeActivityAction::class)->execute();
 });
