@@ -59,6 +59,7 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\LessonEvidenceFixture;
+use Tests\Support\LessonIndexEvalService;
 
 beforeEach(function (): void {
     config(['instituta.mcp.enabled' => true]);
@@ -598,9 +599,9 @@ it('quarantines the enabled lesson state found in a restored backup before reope
 
 it('measures lesson recall precision and recall on labelled tasks without activity hints', function (): void {
     $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-recall.yaml');
-    $lessonIds = [];
+    $approved = [];
     foreach ($dataset['lessons'] as $label => $fields) {
-        $lessonIds[$label] = approveLessonForRecall($fields)->id;
+        $approved[$label] = approveLessonForRecall($fields);
         // The eval needs more lessons than one connection may draft in a day.
         DB::table('proposals')->update(['created_at' => now()->subDays(2)]);
         // Each approval has a confirmation of its own, and those are limited per minute.
@@ -608,11 +609,21 @@ it('measures lesson recall precision and recall on labelled tasks without activi
     }
 
     app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $lessonIds = array_map(static fn (AgentLesson $lesson): string => $lesson->id, $approved);
+    $index = LessonIndexEvalService::isEnabled() ? new LessonIndexEvalService('lesson-recall.yaml', $approved) : null;
     $truePositives = $falsePositives = $falseNegatives = $correctCases = 0;
     foreach ($dataset['tasks'] as $case) {
         $pack = lessonContext(['q' => $case['task'], 'lesson_focus' => $case['focus'] ?? null])->assertJsonPath('result.isError', false)->json('result.structuredContent');
         $actual = array_column($pack['lessons'] ?? [], 'lesson_id');
         $expected = array_map(fn (string $label) => $lessonIds[$label], $case['expected']);
+        if ($index !== null) {
+            $index->record($case['task'], $case['focus'] ?? null, 'general', null, null, [], $case['expected'], $actual,
+                static fn (array $sections): array => lessonMcp([
+                    'sections' => $sections, 'session' => $pack['session'] ?? null,
+                ], tool: 'instituta_read')->assertJsonPath('result.isError', false)->json('result.structuredContent.sections'));
+
+            continue;
+        }
         if (! ($case['is_known_gap'] ?? false)) {
             expect($actual)->toBe($expected, $case['task'].' / '.($case['focus'] ?? ''));
         }
@@ -620,6 +631,10 @@ it('measures lesson recall precision and recall on labelled tasks without activi
         $falsePositives += count(array_diff($actual, $expected));
         $falseNegatives += count(array_diff($expected, $actual));
         $correctCases += (int) ($expected === $actual);
+    }
+
+    if ($index !== null) {
+        return;
     }
 
     expect($truePositives / max(1, $truePositives + $falsePositives))->toBeGreaterThanOrEqual(0.8)
