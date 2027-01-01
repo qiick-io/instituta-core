@@ -11,6 +11,7 @@ export type SharedSidebarModule = {
 export type SharedInstanceSettings = {
     reportBugUrl: string | null;
     sidebarModules: SharedSidebarModule[];
+    isLessonIndexEnabled: boolean;
 };
 
 /**

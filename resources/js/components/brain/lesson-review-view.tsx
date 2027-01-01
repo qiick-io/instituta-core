@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink } from '@/components/external-link';
@@ -123,20 +124,35 @@ export function useLessonFacts(lesson: LessonText | null): LessonFact[] {
 /** Situation and result, always quoted, next to each other where there is room. */
 export function LessonAccount({ lesson }: { lesson: LessonText }) {
     const { t } = useTranslation();
-    const quotes: [label: string, text: string][] = [
-        [t('brain.proposals.lesson.situation'), lesson.situation],
+    const { instanceSettings } = usePage().props;
+    const isLessonIndexEnabled = instanceSettings?.isLessonIndexEnabled;
+    const quotes: [label: string, text: string, help?: string][] = [
+        [
+            isLessonIndexEnabled
+                ? t('brain.proposals.lesson.whenItApplies')
+                : t('brain.proposals.lesson.situation'),
+            lesson.situation,
+            isLessonIndexEnabled
+                ? t('brain.proposals.lesson.situationReview')
+                : undefined,
+        ],
         [t('brain.proposals.lesson.whatHappened'), lesson.what_happened],
     ];
 
     return (
         <dl className="grid gap-x-6 gap-y-3 text-sm md:grid-cols-2">
-            {quotes.map(([label, text]) => (
+            {quotes.map(([label, text, help]) => (
                 <div key={label} className="min-w-0">
                     <dt className="text-xs text-muted-foreground">{label}</dt>
                     <dd>
                         <blockquote className="wrap-anywhere whitespace-pre-wrap">
                             {text}
                         </blockquote>
+                        {help && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                                {help}
+                            </p>
+                        )}
                     </dd>
                 </div>
             ))}
