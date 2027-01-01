@@ -1966,8 +1966,7 @@ final class IndexedContractService
     public function get(PerimeterData $perimeter, ?ApiKey $apiKey, string $id, ?VaultVersion $snapshot = null, bool $isMarkdownOnly = false, ?Product $policyProduct = null, bool $shouldOpenLessons = false): ?array
     {
         $result = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $isMarkdownOnly, $policyProduct, $shouldOpenLessons): Item|array|null {
-            $authorizedCandidates = $policyProduct !== null && Str::isUuid($id) ? $this->exactReadCandidates($perimeter, $read) : null;
-            $item = $this->findItem($perimeter, $id, $read, shouldIncludeLessonShells: $shouldOpenLessons, authorizedCandidates: $authorizedCandidates, knownProduct: $policyProduct);
+            $item = $this->findItem($perimeter, $id, $read, shouldIncludeLessonShells: $shouldOpenLessons, knownProduct: $policyProduct);
             if ($item !== null && $shouldOpenLessons && $this->isLessonShell($item)) {
                 return $item;
             }
@@ -1980,7 +1979,7 @@ final class IndexedContractService
             $item->loadMissing(['sections', 'structuredTables.rows']);
             $summary = $this->summary($item);
             $trust = $summary['trust'];
-            $sectionPolicy = $this->exactSectionPolicy($perimeter, $read, $policyProduct, [$item], $authorizedCandidates);
+            $sectionPolicy = $this->exactSectionPolicy($perimeter, $read, $policyProduct, [$item]);
             $frontmatter = $item->frontmatter ?? [];
 
             if ($trust !== TrustLevelEnum::Authoritative->value) {
@@ -2062,8 +2061,7 @@ final class IndexedContractService
         ?Product $policyProduct = null,
     ): array {
         $result = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $anchor, $shouldIncludeAnchors, $policyProduct): Item|array {
-            $authorizedCandidates = $policyProduct !== null && Str::isUuid($id) ? $this->exactReadCandidates($perimeter, $read) : null;
-            $item = $this->findItem($perimeter, $id, $read, shouldIncludeLessonShells: true, authorizedCandidates: $authorizedCandidates, knownProduct: $policyProduct);
+            $item = $this->findItem($perimeter, $id, $read, shouldIncludeLessonShells: true, knownProduct: $policyProduct);
             if ($item !== null && $this->isLessonShell($item)) {
                 return $item;
             }
@@ -2080,7 +2078,7 @@ final class IndexedContractService
             }
 
             return $this->sectionAnswer($item, $section, $read, $shouldIncludeAnchors ? $this->sectionAnchors([$item])[$item->id] ?? [] : null,
-                $this->exactSectionPolicy($perimeter, $read, $policyProduct, $section === null ? [] : [$item], $authorizedCandidates));
+                $this->exactSectionPolicy($perimeter, $read, $policyProduct, $section === null ? [] : [$item]));
         });
 
         return $result instanceof Item ? $this->lessonSectionAnswer($result, $anchor, $perimeter, $apiKey, $snapshot, $policyProduct) : $result;
@@ -2182,9 +2180,7 @@ final class IndexedContractService
     {
         [$answeredSections, $readItemIds, $lessonItems, $readSections, $visibilities] = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $requestedSections, $shouldIncludeAnchors, $policyProduct): array {
             $references = array_unique(array_column($requestedSections, 'item'));
-            $authorizedCandidates = $policyProduct !== null && array_any($references, static fn (string $reference): bool => Str::isUuid($reference))
-                ? $this->exactReadCandidates($perimeter, $read) : null;
-            $itemsByRequestedId = $this->findSectionItems($perimeter, $read, $references, $authorizedCandidates, $policyProduct);
+            $itemsByRequestedId = $this->findSectionItems($perimeter, $read, $references, $policyProduct);
             $answeredSections = [];
             $sectionRequests = [];
             $readItemIds = [];
@@ -2195,7 +2191,7 @@ final class IndexedContractService
             $lessonShells = array_filter($itemsByRequestedId, $this->isLessonShell(...));
             $regularItems = array_diff_key($itemsByRequestedId, $lessonShells);
             $anchorsByItem = $shouldIncludeAnchors ? $this->sectionAnchors($regularItems) : [];
-            $sectionPolicy = $this->exactSectionPolicy($perimeter, $read, $policyProduct, $regularItems, $authorizedCandidates);
+            $sectionPolicy = $this->exactSectionPolicy($perimeter, $read, $policyProduct, $regularItems);
 
             if ($read->usesLiveIndex()) {
                 foreach ($requestedSections as $index => $request) {
@@ -2318,10 +2314,9 @@ final class IndexedContractService
      * Resolve only the requested policy keys, using the same product layers as search.
      *
      * @param  array<array-key, Item>  $items
-     * @param  Builder<Item>|Builder<ItemRevision>|null  $authorizedCandidates
      * @return Closure(Item, ItemSection, string): array<string, mixed>
      */
-    private function exactSectionPolicy(PerimeterData $perimeter, VaultReadData $read, ?Product $product, array $items, ?Builder $authorizedCandidates): Closure
+    private function exactSectionPolicy(PerimeterData $perimeter, VaultReadData $read, ?Product $product, array $items): Closure
     {
         $effectiveAt = $read->snapshot->created_at ?? now();
         $policyItems = array_filter($items, static fn (Item $item): bool => SectionRetrievalService::policyScope($item) !== null);
@@ -2329,10 +2324,9 @@ final class IndexedContractService
         $applicableItems = [];
         $ranking = null;
         if ($product !== null && $company !== null && $policyItems !== []) {
-            $authorizedCandidates ??= $this->exactReadCandidates($perimeter, $read);
             $itemIds = array_values(array_unique(array_map(static fn (Item $item): string => $item->id, $policyItems)));
             $itemKey = $read->usesLiveIndex() ? 'id' : 'item_id';
-            $candidates = clone $authorizedCandidates;
+            $candidates = $this->exactReadCandidates($perimeter, $read, $itemIds);
             $this->applyProductLayers($candidates, $product, $company);
             $applicableItems = $candidates->whereIn($itemKey, $itemIds)->pluck($itemKey)->flip()->all();
             $resolutionKeys = array_values(array_unique(array_filter(array_map(
@@ -2340,7 +2334,7 @@ final class IndexedContractService
                 $policyItems,
             ), static fn (?string $key): bool => $key !== null && $key !== '')));
             $entries = $resolutionKeys === [] ? [] : $this->resolvedEntries($perimeter, $product->id, null, false, $read,
-                shouldResolveOnlyPolicies: true, visibleProduct: $product, resolutionKeys: $resolutionKeys, authorizedCandidates: $authorizedCandidates);
+                shouldResolveOnlyPolicies: true, visibleProduct: $product, resolutionKeys: $resolutionKeys);
             $ranking = $this->policyRanking($product->id, $entries ?? []);
         }
 
@@ -2395,17 +2389,17 @@ final class IndexedContractService
      * including alias resolution and the ordering for ambiguous paths.
      *
      * @param  array<int, string>  $references
-     * @param  Builder<Item>|Builder<ItemRevision>|null  $authorizedCandidates
      * @return array<string, Item>
      */
-    private function findSectionItems(PerimeterData $perimeter, VaultReadData $read, array $references, ?Builder $authorizedCandidates = null, ?Product $knownProduct = null): array
+    private function findSectionItems(PerimeterData $perimeter, VaultReadData $read, array $references, ?Product $knownProduct = null): array
     {
         $ids = array_values(array_filter($references, static fn (string $reference): bool => Str::isUuid($reference) && strtolower($reference) === $reference));
         $items = [];
         if ($ids !== []) {
-            $candidates = $authorizedCandidates === null
+            $candidates = $knownProduct === null
                 ? $this->itemsQuery($perimeter, $read, shouldIncludeParentPolicies: true, shouldIncludeLessonShells: true, itemIds: $ids)
-                : $this->exactReadItems($authorizedCandidates, $perimeter, $knownProduct)->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', $ids);
+                : $this->exactReadItems($this->exactReadCandidates($perimeter, $read, $ids), $perimeter, $knownProduct)
+                    ->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', $ids);
             $items = $candidates->get()->map($this->readItem(...))->keyBy('id')->all();
         }
 
@@ -2575,8 +2569,7 @@ final class IndexedContractService
     public function outline(PerimeterData $perimeter, ?ApiKey $apiKey, string $id, ?VaultVersion $snapshot = null, ?Product $policyProduct = null): ?array
     {
         return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $policyProduct): ?array {
-            $authorizedCandidates = $policyProduct !== null && Str::isUuid($id) ? $this->exactReadCandidates($perimeter, $read) : null;
-            $item = $this->findItem($perimeter, $id, $read, authorizedCandidates: $authorizedCandidates, knownProduct: $policyProduct);
+            $item = $this->findItem($perimeter, $id, $read, knownProduct: $policyProduct);
             if ($item === null) {
                 $this->audit->recordRead('instituta_outline', $perimeter, $apiKey, [], usage: new BrainCallUsageData(null));
 
@@ -2767,7 +2760,6 @@ final class IndexedContractService
      *
      * @param  Builder<Item>|null  $allowedLiveItems  Unmaterialized perimeter for this context read.
      * @param  list<string>|null  $resolutionKeys
-     * @param  Builder<Item>|Builder<ItemRevision>|null  $authorizedCandidates
      * @return list<array<string, mixed>>|null
      */
     private function resolvedEntries(
@@ -2782,7 +2774,6 @@ final class IndexedContractService
         bool $shouldDescribeExportWinners = false,
         ?Builder $allowedLiveItems = null,
         ?array $resolutionKeys = null,
-        ?Builder $authorizedCandidates = null,
     ): ?array {
         $product = $visibleProduct ?? $this->visibleProduct($perimeter, $productId);
         $company = $product?->company;
@@ -2792,7 +2783,7 @@ final class IndexedContractService
         }
 
         $shouldMaterializeKeys = $read->usesLiveIndex() && ($visibleProduct === null || ! app(MysqlKeywordIndexService::class)->canSearchLive());
-        $query = ($authorizedCandidates !== null ? clone $authorizedCandidates : ($read->usesLiveIndex()
+        $query = ($read->usesLiveIndex()
             ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(
                 ($allowedLiveItems === null ? Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys) : clone $allowedLiveItems)->select([
                     'id', 'stable_key', 'source_id', 'path', 'commit', 'resolution_key', 'trust_level', 'severity',
@@ -2801,7 +2792,7 @@ final class IndexedContractService
                     'decision_date', 'effective_date', 'review_date',
                 ]), $read->freeze,
             ))
-            : $this->readRevisions($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeSnapshotKeys)))
+            : $this->readRevisions($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeSnapshotKeys))
             ->where('type', '<>', 'archive')
             ->whereNotNull('resolution_key')
             ->where('resolution_key', '!=', '');
@@ -3100,12 +3091,12 @@ final class IndexedContractService
     }
 
     /**
-     * Reuse the current perimeter and, when pinned, the historical perimeter for exact reads and policy peers.
+     * Bound both the current item proof and, when pinned, the historical revision proof.
      *
-     * @param  list<string>|null  $itemIds  Restricts the authorization proof itself for a named lookup.
+     * @param  list<string>  $itemIds
      * @return Builder<Item>|Builder<ItemRevision>
      */
-    private function exactReadCandidates(PerimeterData $perimeter, VaultReadData $read, ?array $itemIds = null): Builder
+    private function exactReadCandidates(PerimeterData $perimeter, VaultReadData $read, array $itemIds): Builder
     {
         return $read->usesLiveIndex()
             ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(
@@ -3126,14 +3117,13 @@ final class IndexedContractService
         return $candidates;
     }
 
-    /** @param Builder<Item>|Builder<ItemRevision>|null $authorizedCandidates */
-    private function findItem(PerimeterData $perimeter, string $id, VaultReadData $read, bool $shouldIncludeLessonShells = false, ?Builder $authorizedCandidates = null, ?Product $knownProduct = null): ?Item
+    private function findItem(PerimeterData $perimeter, string $id, VaultReadData $read, bool $shouldIncludeLessonShells = false, ?Product $knownProduct = null): ?Item
     {
         if ($knownProduct !== null) {
-            $itemKey = $read->usesLiveIndex() ? 'id' : 'item_id';
             // A UUID match outranks a stable key or path spelled like a UUID.
-            $record = $authorizedCandidates !== null && Str::isUuid($id)
-                ? $this->exactReadItems($authorizedCandidates, $perimeter, $knownProduct)->where($itemKey, strtolower($id))->first()
+            $record = Str::isUuid($id)
+                ? $this->exactReadItems($this->exactReadCandidates($perimeter, $read, [strtolower($id)]), $perimeter, $knownProduct)
+                    ->where($read->usesLiveIndex() ? 'id' : 'item_id', strtolower($id))->first()
                 : null;
             $item = $record === null ? ($this->findNamedItems($perimeter, $read, $knownProduct, [$id])[$id] ?? null) : $this->readItem($record);
         } else {

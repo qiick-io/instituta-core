@@ -29,7 +29,10 @@ final class McpDatabaseBudgetService
     // Reserve time to start the audit and quota statements after the last optional query.
     private const int OPTIONAL_AUDIT_RESERVE_NANOSECONDS = 3_000_000_000;
 
-    private const int OPTIONAL_STATEMENT_LIMIT_MILLISECONDS = 2000;
+    // A completed read still needs to commit its audit, including quota, if retrieval used its window.
+    private const int READ_AUDIT_GRACE_NANOSECONDS = 3_000_000_000;
+
+    private const int SHORT_STATEMENT_LIMIT_MILLISECONDS = 2000;
 
     private readonly float $deadline;
 
@@ -43,6 +46,10 @@ final class McpDatabaseBudgetService
     private array $sessionRestores = [];
 
     private bool $isOptionalWork = false;
+
+    private bool $isReadAudit = false;
+
+    private bool $isLateReadAudit = false;
 
     private int $refusedStatements = 0;
 
@@ -85,12 +92,12 @@ final class McpDatabaseBudgetService
                 continue;
             }
 
-            [$apply, $optional, $restore] = $driver === 'pgsql'
+            [$apply, $short, $restore] = $driver === 'pgsql'
                 ? $this->postgresSettings($pdo)
                 : $this->mysqlSettings($pdo, $isMariaDb);
 
-            $this->sessionRestores[$id] = [$connection, $pdo, $apply, $optional, $restore];
-            $pdo->exec($this->isOptionalWork ? $optional : $apply);
+            $this->sessionRestores[$id] = [$connection, $pdo, $apply, $short, $restore];
+            $pdo->exec($this->isOptionalWork || $this->isLateReadAudit ? $short : $apply);
         }
     }
 
@@ -120,11 +127,27 @@ final class McpDatabaseBudgetService
         $this->applyWorkLimits();
     }
 
+    /**
+     * Give only the mandatory audit access to the grace window, with short limits on late statements.
+     *
+     * @param  Closure(): void  $write
+     */
+    public function writeReadAudit(Closure $write): void
+    {
+        $this->isReadAudit = true;
+
+        try {
+            $write();
+        } finally {
+            $this->isReadAudit = false;
+        }
+    }
+
     private function applyWorkLimits(): void
     {
-        foreach ($this->sessionRestores as [$connection, $pdo, $required, $optional]) {
+        foreach ($this->sessionRestores as [$connection, $pdo, $required, $short]) {
             if ($pdo === $connection->getRawPdo() || $pdo === $connection->getRawReadPdo()) {
-                $pdo->exec($this->isOptionalWork ? $optional : $required);
+                $pdo->exec($this->isOptionalWork || $this->isLateReadAudit ? $short : $required);
             }
         }
     }
@@ -191,7 +214,8 @@ final class McpDatabaseBudgetService
     private function assertCanStartQuery(): void
     {
         $now = ($this->monotonicNanoseconds)();
-        if ($now >= $this->deadline) {
+        $deadline = $this->isReadAudit ? $this->deadline + self::READ_AUDIT_GRACE_NANOSECONDS : $this->deadline;
+        if ($now >= $deadline) {
             $refusal = new McpDatabaseTimeoutException;
             $this->refusedStatements++;
             $this->firstRefusal ??= $refusal;
@@ -201,6 +225,12 @@ final class McpDatabaseBudgetService
 
         if ($this->isOptionalWork && $this->isPastOptionalCutoff($now)) {
             throw new McpDatabaseTimeoutException;
+        }
+
+        if ($this->isReadAudit && $now >= $this->deadline) {
+            // A PostgreSQL rollback can undo a SET inside the audit transaction. Apply it on retries too.
+            $this->isLateReadAudit = true;
+            $this->applyWorkLimits();
         }
     }
 
@@ -216,11 +246,11 @@ final class McpDatabaseBudgetService
         $previousLimit = $setting === false ? 0 : (int) $setting->fetchColumn();
         $limit = $previousLimit > 0 ? min($previousLimit, self::STATEMENT_LIMIT_MILLISECONDS) : self::STATEMENT_LIMIT_MILLISECONDS;
 
-        $optionalLimit = min($limit, self::OPTIONAL_STATEMENT_LIMIT_MILLISECONDS);
+        $shortLimit = min($limit, self::SHORT_STATEMENT_LIMIT_MILLISECONDS);
 
         return [
             "SET SESSION statement_timeout = $limit",
-            "SET SESSION statement_timeout = $optionalLimit",
+            "SET SESSION statement_timeout = $shortLimit",
             "SET SESSION statement_timeout = $previousLimit",
         ];
     }
@@ -239,14 +269,14 @@ final class McpDatabaseBudgetService
         $oldRowLock = (int) $previous[1];
         $oldMetadataLock = (int) $previous[2];
         $limit = $oldLimit > 0 ? min($oldLimit, $maximum) : $maximum;
-        $optionalLimit = min($limit, $isMariaDb ? self::OPTIONAL_STATEMENT_LIMIT_MILLISECONDS / 1000 : self::OPTIONAL_STATEMENT_LIMIT_MILLISECONDS);
+        $shortLimit = min($limit, $isMariaDb ? self::SHORT_STATEMENT_LIMIT_MILLISECONDS / 1000 : self::SHORT_STATEMENT_LIMIT_MILLISECONDS);
         $rowLock = min($oldRowLock, self::MYSQL_LOCK_LIMIT_SECONDS);
         $metadataLock = min($oldMetadataLock, self::MYSQL_LOCK_LIMIT_SECONDS);
         $statement = "SET SESSION $variable = %s, SESSION innodb_lock_wait_timeout = %d, SESSION lock_wait_timeout = %d";
 
         return [
             sprintf($statement, $isMariaDb ? sprintf('%.6F', $limit) : (string) (int) $limit, $rowLock, $metadataLock),
-            sprintf($statement, $isMariaDb ? sprintf('%.6F', $optionalLimit) : (string) (int) $optionalLimit, $rowLock, $metadataLock),
+            sprintf($statement, $isMariaDb ? sprintf('%.6F', $shortLimit) : (string) (int) $shortLimit, $rowLock, $metadataLock),
             sprintf($statement, $isMariaDb ? sprintf('%.6F', $oldLimit) : (string) (int) $oldLimit, $oldRowLock, $oldMetadataLock),
         ];
     }

@@ -452,14 +452,14 @@ it('uses the credential product for exact reads without a session', function ():
     }
 });
 
-it('keeps the item lookup plan for a pinned product read of one UUID', function (): void {
-    if (DB::getDriverName() !== 'mysql') {
-        $this->markTestSkipped('The snapshot-first hint is MySQL only.');
+it('bounds both sides of the authorization proof for a pinned product UUID', function (): void {
+    if (! in_array(DB::getDriverName(), ['mysql', 'pgsql'], true)) {
+        $this->markTestSkipped('This regression checks the MySQL and PostgreSQL authorization plans.');
     }
 
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
-    $rule = createExportRule($seed['source'], 'pinned-uuid-read');
+    $rule = createExportRule($seed['source'], 'pinned-uuid-read', ['resolution_key' => null]);
     $section = ItemSection::factory()->for($rule)->create();
     $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
     app(PublishVaultSnapshotAction::class)->writeRevisions($vault, [$rule->id]);
@@ -480,16 +480,21 @@ it('keeps the item lookup plan for a pinned product read of one UUID', function 
             'name' => 'instituta_read',
             'arguments' => ['as_of' => $vault->label, 'id' => $rule->id, 'anchor' => $section->anchor],
         ])->assertOk()->assertJsonPath('result.structuredContent.section.anchor', $section->anchor);
-        $revisionReads = array_values(array_filter(array_column($connection->getQueryLog(), 'query'),
-            static fn (string $sql): bool => str_contains($sql, 'vault_version_items') && str_contains($sql, 'brain_scoped_item_revisions')));
+        $revisionReads = array_values(array_filter($connection->getQueryLog(),
+            static fn (array $statement): bool => str_contains($statement['query'], 'vault_version_items')
+                && str_contains($statement['query'], 'brain_scoped_item_revisions')));
     } finally {
         $connection->disableQueryLog();
         $connection->flushQueryLog();
     }
 
-    // The item_id equality bounds the read, so MySQL starts from the item index and not from every snapshot membership.
-    expect($revisionReads)->not->toBeEmpty()
-        ->and(array_filter($revisionReads, static fn (string $sql): bool => str_contains($sql, 'JOIN_PREFIX(vault_version_items')))->toBe([]);
+    // The CTEs must receive the IDs before the evaluator expands the historical and current memberships.
+    expect($revisionReads)->not->toBeEmpty();
+    foreach ($revisionReads as $statement) {
+        expect(str_contains($statement['query'], 'WITH brain_item_revisions_candidates AS'))->toBeTrue()
+            ->and(str_contains($statement['query'], 'WITH brain_items_candidates AS'))->toBeTrue()
+            ->and(str_contains($statement['query'], 'JOIN_PREFIX(vault_version_items)'))->toBeFalse();
+    }
 });
 
 it('bounds MySQL row reads for product-key references in a published vault', function (): void {
@@ -1573,6 +1578,56 @@ it('preserves the audited guidance when optional lesson queries reach their cuto
 })->with([
     'check' => ['instituta_check', 'action_description'],
     'context' => ['instituta_context', 'q'],
+]);
+
+it('gives completed MCP reads a bounded audit window', function (string $tool, string $argument, string $auditTool, int $auditNanoseconds, bool $canAudit): void {
+    $connection = DB::connection();
+    if (! in_array($connection->getDriverName(), ['mysql', 'pgsql'], true)) {
+        $this->markTestSkipped('This regression needs an engine with the MCP database budget enabled.');
+    }
+
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
+    $seed = seedOwnerKey();
+    $seed['source']->update(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative]);
+    $rule = createExportRule($seed['source'], 'shipment-approval', ['title' => 'Shipment approval']);
+    ItemSection::factory()->for($rule)->create(['body' => 'Record shipment approval before dispatch.']);
+    $elapsedNanoseconds = 0;
+    app()->bind(McpDatabaseBudgetService::class, static function () use (&$elapsedNanoseconds): McpDatabaseBudgetService {
+        return new McpDatabaseBudgetService(static function () use (&$elapsedNanoseconds): int {
+            return $elapsedNanoseconds;
+        });
+    });
+
+    $connection->beforeExecuting(static function (string $query) use (&$elapsedNanoseconds, $auditNanoseconds): void {
+        // The handler can finish work inside its window and reach its final audit just outside it.
+        if (str_starts_with($query, 'insert into') && str_contains($query, 'contract_calls')) {
+            $elapsedNanoseconds = $auditNanoseconds;
+        }
+    });
+
+    Exceptions::fake();
+    $response = mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => [
+        $argument => $argument === 'id' ? $rule->id : 'Record shipment approval',
+        'product_id' => $seed['product']->id,
+    ]])->assertOk()->assertJsonPath('result.isError', ! $canAudit);
+
+    $audits = ContractCall::query()->where('tool_or_endpoint', $auditTool);
+    if (! $canAudit) {
+        $response->assertJsonPath('result._meta.instituta/error.code', 'database_timeout');
+        expect($audits->exists())->toBeFalse();
+        Exceptions::assertReported(McpDatabaseBudgetExhaustedException::class);
+
+        return;
+    }
+
+    $response->assertJsonPath($argument === 'id' ? 'result.structuredContent.item.id' : 'result.structuredContent.rules.0.item', $rule->id);
+    expect($audits->sole()->response_token_estimate)->toBeGreaterThan(0);
+    Exceptions::assertNotReported(McpDatabaseBudgetExhaustedException::class);
+})->with([
+    'check' => ['instituta_check', 'action_description', 'instituta_check', 10_100_000_000, true],
+    'context' => ['instituta_context', 'q', 'instituta_context', 10_100_000_000, true],
+    'read' => ['instituta_read', 'id', 'instituta_get', 10_100_000_000, true],
+    'past the audit window' => ['instituta_read', 'id', 'instituta_get', 13_000_000_000, false],
 ]);
 
 /** Moves the MCP budget clock past its window just before the first statement that starts with the prefix. */

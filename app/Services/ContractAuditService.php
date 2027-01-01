@@ -101,7 +101,13 @@ final class ContractAuditService
                 }
 
                 // In the lesson transaction, the credential is already locked and quota refusal rolls back the delivery.
-                $record($call, shouldLockCredential: ! $hasLessonTransaction);
+                $writeAudit = fn () => $record($call, ! $hasLessonTransaction);
+                $budget = request()->attributes->get(McpDatabaseBudgetService::REQUEST_ATTRIBUTE);
+                if ($budget instanceof McpDatabaseBudgetService) {
+                    $budget->writeReadAudit($writeAudit);
+                } else {
+                    $writeAudit();
+                }
             };
 
             if (! $hasLessonTransaction && DB::transactionLevel() > 0) {
