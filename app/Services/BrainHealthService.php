@@ -45,7 +45,7 @@ final class BrainHealthService
      */
     public function check(PerimeterData $perimeter, int $limit = self::ISSUE_LIMIT, int $offset = 0): array
     {
-        $items = Item::query()->withinPerimeter($perimeter);
+        $items = Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: DB::getDriverName() === 'pgsql');
         $canReadReports = app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope(
             $perimeter, BrainResourceRegistryService::READ,
         );

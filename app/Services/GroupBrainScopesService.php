@@ -9,6 +9,7 @@ use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The brain scopes a person may give a user group access to (#258): the organisation they own
@@ -32,8 +33,13 @@ final class GroupBrainScopesService
         $organisationId = $this->clients->ownerOrganisationIdFor($user);
 
         $perimeter = $organisationId === null ? null : $this->clients->ownerPerimeter($user, $organisationId);
+        if ($perimeter === null) {
+            return [];
+        }
 
-        return $perimeter === null ? [] : $this->map->areasOf(Item::query()->withinPerimeter($perimeter), $organisationId);
+        $items = Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: DB::getDriverName() === 'pgsql');
+
+        return $this->map->areasOf($items, $organisationId);
     }
 
     /** @return array<string, string> The names given to those areas, by key. */

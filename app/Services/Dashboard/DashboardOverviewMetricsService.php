@@ -223,7 +223,10 @@ final class DashboardOverviewMetricsService
             return $this->rollups[$key];
         }
 
-        $authorised = Item::query()->withinPerimeter($perimeter)->select('items.id', 'items.area', 'items.source_id')->toBase();
+        $isPostgres = DB::getDriverName() === 'pgsql';
+        // PostgreSQL would otherwise repeat the grant proof and its product joins for each item.
+        $authorised = Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $isPostgres)
+            ->select('items.id', 'items.area', 'items.source_id')->toBase();
         $items = DB::table('authorised_items as items');
         $ids = (clone $items)->select('items.id');
         // Group by the database's area collation and keep the oldest spelling for display.
@@ -250,7 +253,7 @@ final class DashboardOverviewMetricsService
         $areaCounts = DB::query()->fromSub($usedAreas->orderByDesc('total')->orderBy('area')->limit(self::AREA_LIMIT), 'area_counts')
             ->selectRaw("'area', area, total, 0, 0, 0, 0");
         $sourceCounts = $items->whereIn('items.source_id', $sourceIds)->groupBy('items.source_id')
-            ->selectRaw(DB::getDriverName() === 'pgsql'
+            ->selectRaw($isPostgres
                 ? "'source', cast(items.source_id as text), count(*), 0, 0, 0, 0"
                 : "'source', items.source_id, count(*), 0, 0, 0, 0");
         $rollups = $counts->unionAll($areaCounts)->unionAll($sourceCounts);
