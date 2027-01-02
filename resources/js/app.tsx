@@ -1,5 +1,6 @@
 import { createInertiaApp, router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
+import { FlashToasts } from '@/components/flash-toasts';
 import { IdentityConfirmation } from '@/components/identity-confirmation';
 import { PhoneRegistrationCheck } from '@/components/phone-registration-check';
 import { Toaster } from '@/components/ui/sonner';
@@ -44,6 +45,8 @@ void createInertiaApp({
             <TooltipProvider delayDuration={0}>
                 {app}
                 <Toaster />
+                {/* Every layout, so a toast flashed before a redirect to sign-in still shows. */}
+                <FlashToasts />
             </TooltipProvider>
         );
     },

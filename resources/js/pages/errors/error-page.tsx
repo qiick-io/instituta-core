@@ -13,6 +13,8 @@ type ErrorPageProps = {
     requestId?: string;
     /** The deployed build, so a report names the code that failed. */
     buildId?: string | null;
+    /** False after a form post or other change: a retry would repeat it as a GET. */
+    isRetryable?: boolean;
 };
 
 /**
@@ -24,6 +26,7 @@ export default function ErrorPage({
     homeUrl,
     requestId,
     buildId,
+    isRetryable = false,
 }: ErrorPageProps) {
     const { t } = useTranslation();
     const page = usePage();
@@ -49,8 +52,8 @@ export default function ErrorPage({
                         isSignedIn={isSignedIn}
                         requestId={requestId}
                     />
-                    {/* A server failure may pass: retry the same page without leaving it. */}
-                    {status >= 500 && (
+                    {/* A server failure may pass: retry the same page. After a change, the recovery link above stays the only action. */}
+                    {status >= 500 && isRetryable && (
                         <div className="flex justify-center">
                             <Button
                                 variant="outline"

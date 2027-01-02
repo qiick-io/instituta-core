@@ -10,10 +10,12 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Sleep;
 
 /**
- * Gives a dropped read of a safe (GET / HEAD) request a brief wake window before its single retry.
+ * Retries only a read-only statement of a GET or HEAD request after MySQL drops the connection.
  *
- * A hibernating MySQL drops idle connections with 2006 "gone away" or 2013 "lost connection". Laravel
- * retries once at once, which can reach the server before it is awake again.
+ * A hibernating MySQL drops idle connections with 2006 "gone away" or 2013 "lost connection". A read
+ * waits briefly for the server to wake, reconnects and runs once more. Laravel would also replay
+ * any other statement once, which can apply a write twice when the server ran it before the drop,
+ * so every other statement drops the stale connection and fails; the next query reconnects.
  */
 final class ReadRecoveringMySqlConnection extends MySqlConnection
 {
@@ -23,18 +25,25 @@ final class ReadRecoveringMySqlConnection extends MySqlConnection
 
     private const int WAKE_DELAY_MILLISECONDS = 250;
 
+    /** Locking reads, SELECT ... INTO and several statements in one string are not plain reads. */
+    private const string NOT_READ_ONLY = '/;|\b(for\s+update|for\s+share|lock\s+in\s+share\s+mode|into)\b/i';
+
     /** @param array<int|string, mixed> $bindings */
     protected function tryAgainIfCausedByLostConnection(QueryException $exception, $query, $bindings, Closure $callback): mixed
     {
-        if ($this->reconnecting
-            || ! in_array($exception->errorInfo[1] ?? null, [self::SERVER_GONE_AWAY, self::LOST_CONNECTION_DURING_QUERY], true)
-            || ! str_starts_with(strtolower(ltrim($query)), 'select ')
-            || ! app()->bound('request') || ! request()->isMethodSafe()) {
-            return parent::tryAgainIfCausedByLostConnection($exception, $query, $bindings, $callback);
+        $isLostConnection = in_array($exception->errorInfo[1] ?? null, [self::SERVER_GONE_AWAY, self::LOST_CONNECTION_DURING_QUERY], true)
+            || $this->causedByLostConnection($exception);
+        if (! $isLostConnection || $this->reconnecting) {
+            throw $exception;
         }
 
-        // Laravel calls this only outside transactions and usually classifies the original error by message.
-        // The driver code is sufficient here even if a proxy omits the standard wording.
+        if (! self::isReadOnly($query) || $this->transactionLevel() > 0 || ! $this->isSafeRequest()) {
+            $this->disconnect();
+
+            throw $exception;
+        }
+
+        // The driver code is enough even if a proxy omits the standard wording.
         $this->reconnecting = true;
         try {
             Sleep::for(self::WAKE_DELAY_MILLISECONDS)->milliseconds();
@@ -44,5 +53,15 @@ final class ReadRecoveringMySqlConnection extends MySqlConnection
         }
 
         return $this->runQueryCallback($query, $bindings, $callback);
+    }
+
+    public static function isReadOnly(string $query): bool
+    {
+        return preg_match('/\A\s*select\s/i', $query) === 1 && preg_match(self::NOT_READ_ONLY, $query) !== 1;
+    }
+
+    private function isSafeRequest(): bool
+    {
+        return app()->bound('request') && in_array(request()->getMethod(), ['GET', 'HEAD'], true);
     }
 }

@@ -12,26 +12,33 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Inertia\DeferProp;
 use Inertia\Inertia;
+use Inertia\Support\SessionKey;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 /**
- * Web 403 / 404 / 500 / 503 as one Inertia error page (app-ui `error-pages.md`, excubia-app `ErrorPageResponse`).
+ * Web errors as one Inertia error page (app-ui `error-pages.md`, excubia-app `ErrorPageResponse`).
  *
- * Guests on a 404 are sent to login so a missing URL does not reveal what exists. An expired
- * session (419) goes back with a toast. JSON / API clients keep Laravel's default payload.
- * An Inertia request never gets a plain HTML or text error: Inertia would show it in a modal.
+ * Full page loads render it for 403 / 404 / 500 / 503. An Inertia request gets it for every error
+ * status, because Inertia shows any other response in a modal. Guests on a 404 are sent to login so
+ * a missing URL does not reveal what exists. An expired session (419) goes back with a toast.
+ * JSON / API clients keep Laravel's default payload. The page never carries session flash.
  */
 final class RenderHttpErrorResponse
 {
     /**
+     * Statuses the page has copy for. Another status keeps its HTTP code and shows the nearest copy.
+     *
      * @var list<int>
      */
     private const RENDERABLE_STATUSES = [403, 404, 500, 503];
 
     private const int SESSION_EXPIRED = 419;
+
+    /** The identity challenge (RequireIdentityConfirmationMiddleware) that the client retries after confirmation. */
+    private const int IDENTITY_CHALLENGE = 423;
 
     public static function render(HttpExceptionInterface $exception, Request $request): ?Response
     {
@@ -44,14 +51,10 @@ final class RenderHttpErrorResponse
         if ($status === self::SESSION_EXPIRED && $request->hasSession()) {
             Inertia::flash('toast', ['type' => 'error', 'message' => __('Your session expired. Try again.')]);
 
-            return redirect()->back(Response::HTTP_SEE_OTHER);
+            return redirect()->to(self::sameOriginPreviousUrl($request), Response::HTTP_SEE_OTHER);
         }
 
-        if (! in_array($status, self::RENDERABLE_STATUSES, true)) {
-            return null;
-        }
-
-        if ($status === 500 && app()->hasDebugModeEnabled()) {
+        if (! self::isPageStatus($status, $request) || ($status === 500 && app()->hasDebugModeEnabled())) {
             return null;
         }
 
@@ -62,12 +65,21 @@ final class RenderHttpErrorResponse
         try {
             self::shareInertiaProps($request);
 
-            return self::page($request, $status, $request->user() !== null ? route('dashboard') : route('login'));
+            $page = self::page($request, $status, $request->user() !== null ? route('dashboard') : route('login'));
         } catch (Throwable) {
             // The shared props read the database, which may be what failed. A full page load keeps
             // Laravel's page: the root view reads settings and could wait on the same database.
-            return $request->headers->has('X-Inertia') ? self::withoutSharedProps($request, $status) : null;
+            if (! $request->headers->has('X-Inertia')) {
+                return null;
+            }
+
+            $page = self::withoutSharedProps($request, $status);
         }
+
+        // Keep Retry-After and the rate-limit headers of a 429 or 503.
+        $page->headers->add($exception->getHeaders());
+
+        return $page;
     }
 
     /**
@@ -77,14 +89,15 @@ final class RenderHttpErrorResponse
     public static function forInertia(Response $response, Request $request): Response
     {
         $status = $response->getStatusCode();
-        if (! $request->headers->has('X-Inertia') || $response->headers->has('X-Inertia') || self::shouldUseDefaultResponse($request)
-            || ! in_array($status, self::RENDERABLE_STATUSES, true) || ($status === 500 && app()->hasDebugModeEnabled())) {
+        if (! $request->headers->has('X-Inertia') || $response->headers->has('X-Inertia') || $response->isRedirection()
+            || $response->headers->has('X-Inertia-Location') || self::shouldUseDefaultResponse($request)
+            || ! self::isPageStatus($status, $request) || ($status === 500 && app()->hasDebugModeEnabled())) {
             return $response;
         }
 
         try {
             $page = self::withoutSharedProps($request, $status);
-            foreach (['Retry-After', 'Cache-Control'] as $header) {
+            foreach (['Retry-After', 'Cache-Control', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset'] as $header) {
                 if ($response->headers->has($header)) {
                     $page->headers->set($header, $response->headers->get($header));
                 }
@@ -104,18 +117,68 @@ final class RenderHttpErrorResponse
         return self::page($request, $status, route('login'), ['locale' => app()->getLocale(), 'name' => config()->string('app.name')]);
     }
 
-    /** @param array<string, mixed> $props */
+    private static function isPageStatus(int $status, Request $request): bool
+    {
+        return in_array($status, self::RENDERABLE_STATUSES, true)
+            || ($request->headers->has('X-Inertia') && $status >= 400 && $status !== self::IDENTITY_CHALLENGE);
+    }
+
+    /** The status whose copy the page shows: the nearest of the four it has. */
+    private static function copyStatus(int $status): int
+    {
+        return match (true) {
+            in_array($status, self::RENDERABLE_STATUSES, true) => $status,
+            $status === Response::HTTP_TOO_MANY_REQUESTS => 503,
+            $status === Response::HTTP_UNAUTHORIZED => 403,
+            $status >= 500 => 500,
+            default => 404,
+        };
+    }
+
+    /**
+     * Without any session flash: an error page must not show or use up a message meant for the next
+     * page, such as a new API key. The flash stays in the session for that page.
+     *
+     * @param  array<string, mixed>  $props
+     */
     private static function page(Request $request, int $status, string $homeUrl, array $props = []): Response
     {
-        $response = Inertia::render('errors/error-page', [
-            ...$props,
-            'status' => $status,
-            'homeUrl' => $homeUrl,
-            'buildId' => app(AppBuildService::class)->current()['id'] ?? null,
-        ])->toResponse($request)->setStatusCode($status);
+        $session = $request->hasSession() ? $request->session() : null;
+        $flash = $session?->get(SessionKey::FLASH_DATA);
+        $session?->forget(SessionKey::FLASH_DATA);
+
+        try {
+            $response = Inertia::render('errors/error-page', [
+                ...$props,
+                // The legacy success / error / warning strings that HandleInertiaRequests shares.
+                ...(Inertia::getShared('flash') !== null ? ['flash' => []] : []),
+                'status' => self::copyStatus($status),
+                'homeUrl' => $homeUrl,
+                'buildId' => app(AppBuildService::class)->current()['id'] ?? null,
+                // A retry repeats the request as a GET, which only a page visit survives.
+                'isRetryable' => $request->isMethod('GET') || $request->isMethod('HEAD'),
+            ])->toResponse($request)->setStatusCode($status);
+        } finally {
+            if ($session !== null && $flash !== null) {
+                // Still in the flash list, so it ages out after the next request as before.
+                $session->put(SessionKey::FLASH_DATA, $flash);
+            }
+        }
+
         $response->headers->set('Vary', 'X-Inertia');
 
         return $response;
+    }
+
+    /** The page the person came from on this site, never a foreign Referer. */
+    private static function sameOriginPreviousUrl(Request $request): string
+    {
+        $previous = url()->previous();
+        $isSameOrigin = parse_url($previous, PHP_URL_SCHEME) === $request->getScheme()
+            && parse_url($previous, PHP_URL_HOST) === $request->getHost()
+            && (parse_url($previous, PHP_URL_PORT) ?? ($request->isSecure() ? 443 : 80)) === $request->getPort();
+
+        return $isSameOrigin ? $previous : route($request->user() !== null ? 'dashboard' : 'login');
     }
 
     /**

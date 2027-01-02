@@ -53,14 +53,25 @@ it('does not replay a write beyond laravel\'s single reconnect retry', function 
         ->and($connection->failMessages)->toHaveCount(1);
 });
 
-it('gives a read of a GET request one reconnect after a wake delay on 2006 or 2013', function (string $path, int $driverCode, bool $isRecovered): void {
-    app()->instance('request', Request::create($path));
+const MYSQL_DISCONNECTS = [
+    'gone away' => [2006, 'SQLSTATE[HY000]: General error: 2006 MySQL server has gone away'],
+    'lost connection' => [2013, 'SQLSTATE[HY000]: General error: 2013 Lost connection to MySQL server during query'],
+];
+
+function mysqlDisconnect(int $driverCode, string $message): PDOException
+{
+    $exception = new PDOException($message);
+    $exception->errorInfo = ['HY000', $driverCode, $message];
+
+    return $exception;
+}
+
+it('gives a read of a GET or HEAD request one reconnect after a wake delay', function (string $method, string $path, int $driverCode, string $message, bool $isRecovered): void {
+    app()->instance('request', Request::create($path, $method));
     Sleep::fake();
     $connection = app('db')->connection('mysql');
     $query = 'select id from gap_reports';
-    // No standard wording, so only the driver code can classify it.
-    $interruption = new PDOException('SQLSTATE[HY000]: General error: '.$driverCode);
-    $interruption->errorInfo = ['HY000', $driverCode, ''];
+    $interruption = mysqlDisconnect($driverCode, $message);
     $stalePdo = Mockery::mock(PDO::class);
     $stalePdo->shouldReceive('prepare')->with($query)->once()->andThrow($interruption);
     $connection->setPdo($stalePdo);
@@ -86,46 +97,48 @@ it('gives a read of a GET request one reconnect after a wake delay on 2006 or 20
     expect($reconnectCount)->toBe(1);
     Sleep::assertSleptTimes(1);
 })->with([
-    'review, lost connection' => ['/review/gaps', 2013],
-    'graph page, gone away' => ['/graph', 2006],
-    'graph batch, lost connection' => ['/graph/batch', 2013],
-])->with(['recovered' => true, 'still down' => false]);
+    'review page' => ['GET', '/review/gaps'],
+    'graph page' => ['GET', '/graph'],
+    'graph batch' => ['GET', '/graph/batch'],
+    'head' => ['HEAD', '/graph'],
+])->with(MYSQL_DISCONNECTS)->with(['recovered' => true, 'still down' => false]);
 
-it('does not add the wake retry for writes or from inside a transaction', function (bool $isInTransaction): void {
-    app()->instance('request', Request::create('/review/gaps'));
+it('never replays a statement that is not a read of a GET or HEAD request', function (string $method, string $query, int $driverCode, string $message): void {
+    app()->instance('request', Request::create('/graph', $method));
     Sleep::fake();
     $connection = app('db')->connection('mysql');
-    $query = $isInTransaction ? 'select id from gap_reports' : 'update gap_reports set status = ?';
-    $interruption = new PDOException('SQLSTATE[HY000]: General error: 2013');
-    $interruption->errorInfo = ['HY000', 2013, ''];
     $pdo = Mockery::mock(PDO::class);
-    $pdo->shouldReceive('prepare')->with($query)->once()->andThrow($interruption);
+    // Laravel's own retry would prepare it a second time after reconnecting.
+    $pdo->shouldReceive('prepare')->with($query)->once()->andThrow(mysqlDisconnect($driverCode, $message));
     $connection->setPdo($pdo);
     $connection->setReconnector(static fn () => throw new LogicException('Unexpected reconnect.'));
 
-    if ($isInTransaction) {
-        $pdo->shouldReceive('beginTransaction')->once()->andReturnTrue();
-        $connection->beginTransaction();
-        expect(fn () => $connection->selectOne($query))->toThrow(QueryException::class);
-    } else {
-        expect(fn () => $connection->update($query, ['dismissed']))->toThrow(QueryException::class);
-    }
-
+    expect(fn () => $connection->statement($query))->toThrow(QueryException::class)
+        // The stale connection is dropped, so the next query connects again.
+        ->and($connection->getRawPdo())->toBeNull();
     Sleep::assertNeverSlept();
-})->with([true, false]);
+})->with([
+    'write of a GET' => ['GET', 'update gap_reports set status = ?'],
+    'read of a POST' => ['POST', 'select id from gap_reports'],
+    'read of an OPTIONS' => ['OPTIONS', 'select id from gap_reports'],
+    'read of a TRACE' => ['TRACE', 'select id from gap_reports'],
+    'locking read' => ['GET', 'select id from gap_reports for update'],
+    'select into' => ['GET', 'select id into @gap from gap_reports'],
+    'two statements' => ['GET', 'select 1; delete from gap_reports'],
+])->with(MYSQL_DISCONNECTS);
 
-it('leaves a read of a POST request to laravel\'s immediate retry', function (): void {
-    app()->instance('request', Request::create('/graph', 'POST'));
+it('does not retry a read inside a transaction', function (int $driverCode, string $message): void {
+    app()->instance('request', Request::create('/graph'));
     Sleep::fake();
     $connection = app('db')->connection('mysql');
     $query = 'select id from gap_reports';
-    $interruption = new PDOException('SQLSTATE[HY000]: General error: 2006');
-    $interruption->errorInfo = ['HY000', 2006, ''];
     $pdo = Mockery::mock(PDO::class);
-    $pdo->shouldReceive('prepare')->with($query)->once()->andThrow($interruption);
+    $pdo->shouldReceive('beginTransaction')->once()->andReturnTrue();
+    $pdo->shouldReceive('prepare')->with($query)->once()->andThrow(mysqlDisconnect($driverCode, $message));
     $connection->setPdo($pdo);
     $connection->setReconnector(static fn () => throw new LogicException('Unexpected reconnect.'));
+    $connection->beginTransaction();
 
     expect(fn () => $connection->selectOne($query))->toThrow(QueryException::class);
     Sleep::assertNeverSlept();
-});
+})->with(MYSQL_DISCONNECTS);

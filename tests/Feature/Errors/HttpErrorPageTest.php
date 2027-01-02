@@ -2,11 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\User;
 use App\Services\AppBuildService;
 use Illuminate\Database\QueryException;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
+use Inertia\Support\SessionKey;
 use Inertia\Testing\AssertableInertia;
 
 beforeEach(function (): void {
@@ -167,7 +170,7 @@ test('an inertia request that loses the database gets the inertia error page, no
     $user = User::factory()->create();
 
     $this->actingAs($user)
-        ->get('/__test/inertia-database-unavailable', ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) Inertia::getVersion()])
+        ->get('/__test/inertia-database-unavailable', ['X-Inertia' => 'true', 'X-Inertia-Version' => inertiaVersion()])
         ->assertStatus(503)
         ->assertHeader('X-Inertia', 'true')
         ->assertHeader('Retry-After', '5')
@@ -221,3 +224,104 @@ test('an expired session goes back with a toast instead of an error page', funct
         ->assertRedirect('/dashboard')
         ->assertSessionHas('inertia.flash_data.toast.type', 'error');
 });
+
+test('an error page never carries or uses up session flash such as a new api key', function (string $url): void {
+    config(['app.debug' => false]);
+    Route::middleware('web')->get('/__test/flash-database-unavailable', static function (): never {
+        throw new QueryException('mysql', 'select 1', [], mysqlGoneAway());
+    });
+
+    $this->actingAs(User::factory()->create())
+        ->withSession([SessionKey::FLASH_DATA => ['plain_text_api_key' => 'iak_private_key_value'], 'success' => 'Private success.'])
+        ->get($url, ['X-Inertia' => 'true', 'X-Inertia-Version' => inertiaVersion()])
+        ->assertHeader('X-Inertia', 'true')
+        ->assertJsonPath('component', 'errors/error-page')
+        ->assertJsonMissingPath('flash')
+        ->assertJsonPath('props.flash', static fn (mixed $flash): bool => empty($flash))
+        ->assertDontSee('iak_private_key_value')
+        ->assertDontSee('Private success.')
+        // Still there for the page it was meant for.
+        ->assertSessionHas(SessionKey::FLASH_DATA.'.plain_text_api_key', 'iak_private_key_value');
+})->with([
+    'database fallback' => ['/__test/flash-database-unavailable'],
+    'page with shared props' => ['/__test/http-error/403'],
+]);
+
+test('an expired session goes back only to this site and shows the toast on sign-in', function (?string $referer, string $destination): void {
+    // The real CSRF check, which Laravel skips while running tests.
+    app()->bind(PreventRequestForgery::class, static fn ($app): PreventRequestForgery => new class($app, $app['encrypter']) extends PreventRequestForgery
+    {
+        protected function runningUnitTests(): bool
+        {
+            return false;
+        }
+    });
+    Route::middleware('web')->post('/__test/csrf-protected', static fn () => response('Unreachable.'));
+
+    $this->withHeaders(array_filter(['X-Inertia' => 'true', 'Referer' => $referer]))
+        ->post('/__test/csrf-protected')
+        ->assertStatus(303)
+        ->assertRedirect($destination)
+        ->assertDontSee('Unreachable.');
+
+    $this->get(route('login'), ['X-Inertia' => 'true', 'X-Inertia-Version' => inertiaVersion()])
+        ->assertJsonPath('component', 'auth/login')
+        ->assertJsonPath('flash.toast.type', 'error')
+        ->assertJsonPath('flash.toast.message', 'Your session expired. Try again.');
+})->with([
+    'foreign referer' => ['https://attacker.example/login', 'http://localhost/login'],
+    'other port' => ['http://localhost:8080/login', 'http://localhost/login'],
+    'same site' => ['http://localhost/login', 'http://localhost/login'],
+]);
+
+test('the retry is offered only when the failed request was a page visit', function (string $method, bool $isRetryable): void {
+    config(['app.debug' => false]);
+    Route::middleware('web')->match(['GET', 'POST'], '/__test/failing', static fn () => throw new LogicException('Private detail.'));
+
+    $this->actingAs(User::factory()->create())
+        ->call($method, '/__test/failing', server: ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => inertiaVersion()])
+        ->assertStatus(500)
+        ->assertJsonPath('props.isRetryable', $isRetryable);
+})->with(['page visit' => ['GET', true], 'form post' => ['POST', false]]);
+
+test('an inertia request gets the error page for every error status', function (int $status, int $copyStatus): void {
+    config(['app.debug' => false]);
+    Route::middleware('web')->get('/__test/throttled', static fn () => 'ok')->middleware('throttle:1,1');
+
+    $this->actingAs(User::factory()->create())->withHeaders(['X-Inertia' => 'true', 'X-Inertia-Version' => inertiaVersion()]);
+    if ($status === 429) {
+        $this->get('/__test/throttled')->assertOk();
+    }
+    $response = match ($status) {
+        405 => $this->post('/dashboard'),
+        429 => $this->get('/__test/throttled'),
+        default => $this->get('/__test/http-error/'.$status),
+    };
+
+    $response->assertStatus($status)
+        ->assertHeader('X-Inertia', 'true')
+        ->assertJsonPath('component', 'errors/error-page')
+        ->assertJsonPath('props.status', $copyStatus);
+    if ($status === 429) {
+        $response->assertHeader('Retry-After');
+    }
+})->with([
+    'method not allowed' => [405, 404],
+    'too many requests' => [429, 503],
+    'gone' => [410, 404],
+    'bad gateway' => [502, 500],
+]);
+
+function mysqlGoneAway(): PDOException
+{
+    $exception = new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+    $exception->errorInfo = ['HY000', 2006, 'MySQL server has gone away'];
+
+    return $exception;
+}
+
+/** The asset version the middleware expects, which a build manifest changes. */
+function inertiaVersion(): string
+{
+    return (string) app(HandleInertiaRequests::class)->version(request());
+}
